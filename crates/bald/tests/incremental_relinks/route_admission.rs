@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 const IBT: &str =
@@ -10,17 +10,15 @@ fn deferred_scalar_routes_require_the_invocations_binding_proof() {
     for rewrite in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             &format!(
                 ".text\n.globl entry\n.type entry,@function\nentry: endbr64\ncall *pointer(%rip)\nmov %eax,%edi\nmov $60,%eax\nsyscall\n{IBT}"
             ),
         );
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "targets",
             &format!(
                 ".text\n.globl first,second\n.hidden first,second\n.type first,@function\n.type second,@function\nfirst: endbr64\nmov $11,%eax\nret\nsecond: endbr64\nmov $19,%eax\nret\n{IBT}"
@@ -48,9 +46,8 @@ fn deferred_scalar_routes_require_the_invocations_binding_proof() {
             ]))
         };
         for (step, target, exit) in [(0, "first", 11), (1, "second", 19), (2, "first", 11)] {
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "pointer",
                 &format!(
                     ".globl first,second\n.data\n.globl pointer\npointer: .quad {target}\n\
@@ -91,9 +88,8 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
     for packed in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             &format!(
                 ".text\n.globl entry\nentry: endbr64\ncall *aligned(%rip)\nmov %eax,%ebx\ncall *odd(%rip)\n\
@@ -109,24 +105,19 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
             if packed {
                 cmd.args(["-z", "pack-relative-relocs"]);
             }
-            checked(cmd.args([
-                "-pie",
-                "--dynamic-linker",
-                interpreter,
-                "-z",
-                "rewrite-endbr",
-                "--incremental",
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--build-id=none",
-                "-e",
-                "entry",
-                "entry.o",
-                "pointers.o",
-                "-o",
-                if cold { "fresh" } else { "out" },
-            ]))
+            checked(
+                cmd.args(["-pie", "--dynamic-linker", interpreter, "-z", "rewrite-endbr", "--incremental"])
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args([
+                        "--build-id=none",
+                        "-e",
+                        "entry",
+                        "entry.o",
+                        "pointers.o",
+                        "-o",
+                        if cold { "fresh" } else { "out" },
+                    ]),
+            )
         };
         // entry.o contributes two odd-address RELA rows before pointers.o. The
         // latter's run starts past both, even when its aligned pointer moves to RELR.
@@ -135,9 +126,8 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
                 .into_iter()
                 .enumerate()
         {
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "pointers",
                 &format!(
                     ".globl first,second\n.data\n.p2align 3\n.globl aligned,odd\naligned: .quad {aligned}\n\

@@ -10,7 +10,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    Command::new("clang").args(flags).arg("-c").arg(&c).arg("-o").arg(&object).checked_output();
+    Command::new("clang").args(flags).arg("-c").input_output(&c, &object).checked_output();
     object
 }
 

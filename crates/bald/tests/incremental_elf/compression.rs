@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{compile, fixture, fresh_equal, link};
+use bald_test_support_incremental::{compile, fixture, fresh_equal, link, x86_64_object};
 use std::process::Command;
 
 fn compression(triple: &str) {
@@ -112,16 +112,14 @@ fn relocated_debug_and_custom_sections_reuse_only_unchanged_shards() {
         let args =
             ["--no-fork", "--threads=1", "--incremental", "--stats", "--build-id=none", "-e", "entry", flag, "entry.o"];
         for step in 0..4 {
-            compile(
+            x86_64_object(
                 dir,
-                "x86_64-linux-gnu",
                 "entry",
                 &format!(
                     ".text\n.globl entry\nentry: .byte {}\n.space {}\ntarget: .byte 0\n.section {section},\"\",@progbits\n.quad target\n.incbin \"payload\"\n",
                     step / 2,
                     (step.min(1)) * 8192
                 ),
-                false,
             );
             let log = link(dir, &args, false);
             if step == 1 {
@@ -141,7 +139,7 @@ fn debug_relocations_follow_symbol_movement_inside_fixed_sections() {
             let dir = temp.path();
             let debug = ".section .debug_blob,\"\",@progbits\n.quad target\n.fill 3145841,1,7\n";
             if separate {
-                compile(dir, "x86_64-linux-gnu", "debug", debug, false);
+                x86_64_object(dir, "debug", debug);
             }
             let mut args = vec![
                 "--no-fork",
@@ -161,9 +159,8 @@ fn debug_relocations_follow_symbol_movement_inside_fixed_sections() {
                 args.push("--icf=all");
             }
             for step in 0..4 {
-                compile(
+                x86_64_object(
                     dir,
-                    "x86_64-linux-gnu",
                     "entry",
                     &format!(
                         ".text\n.globl entry,target\nentry: .byte {}\n.space {}\ntarget: .byte 0\n.space {}\n{}",
@@ -172,7 +169,6 @@ fn debug_relocations_follow_symbol_movement_inside_fixed_sections() {
                         64 - step % 2,
                         if separate { "" } else { debug }
                     ),
-                    false,
                 );
                 link(dir, &args, false);
                 fresh_equal(dir, &args);
@@ -187,13 +183,7 @@ fn compressed_debug_observes_symbol_size_only_edits_in_another_object() {
         for scheme in ["zlib", "zstd"] {
             let temp = fixture();
             let dir = temp.path();
-            compile(
-                dir,
-                "x86_64-linux-gnu",
-                "debug",
-                ".section .debug_blob,\"\",@progbits\n.long target@SIZE\n.fill 32768,1,7\n",
-                false,
-            );
+            x86_64_object(dir, "debug", ".section .debug_blob,\"\",@progbits\n.long target@SIZE\n.fill 32768,1,7\n");
             let flag = format!("--compress-debug-sections={scheme}");
             let mut args = vec![
                 "--no-fork",
@@ -210,14 +200,12 @@ fn compressed_debug_observes_symbol_size_only_edits_in_another_object() {
                 args.push("--incremental");
             }
             for size in [1u32, 2, 3] {
-                compile(
+                x86_64_object(
                     dir,
-                    "x86_64-linux-gnu",
                     "entry",
                     &format!(
                         ".text\n.globl entry,target\nentry: ret\ntarget: ret\n.size target,{size}\n.section .rodata,\"a\",@progbits\n.space 4096\n"
                     ),
-                    false,
                 );
                 link(dir, &args, false);
                 fresh_equal(dir, &args);

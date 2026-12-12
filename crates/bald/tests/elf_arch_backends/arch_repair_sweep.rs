@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{CheckedCommand, uncached, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -45,9 +46,7 @@ fn la32_tls_descriptor_pcadd_relocations_link() {
         let obj = dir.path().join(format!("desc{attr}.o"));
         let st = Command::new(&llc)
             .args(["-filetype=obj", &format!("-mattr={attr}")])
-            .arg(dir.path().join("desc.ll"))
-            .arg("-o")
-            .arg(&obj)
+            .input_output(dir.path().join("desc.ll"), &obj)
             .status()
             .expect("run llc");
         assert!(st.success(), "llc failed");
@@ -64,8 +63,7 @@ fn la32_tls_descriptor_pcadd_relocations_link() {
         }
         for (personality, kind) in [("ld.lld", None), ("ld.lld", Some("-shared")), ("ld", None)] {
             let image = dir.path().join(format!("{personality}{attr}{}", kind.unwrap_or("")));
-            let out = Command::new(bald_as(dir.path(), personality))
-                .env("BALD_CACHE", "0")
+            let out = uncached(bald_as(dir.path(), personality))
                 .arg(&obj)
                 .args(kind)
                 .arg("-o")
@@ -108,9 +106,7 @@ fn lld_armv7_position_independent_thunks_are_named_like_lld() {
     for name in ["near", "far"] {
         let st = Command::new("clang")
             .args(["--target=thumbv7m-none-eabi", "-O1", "-fPIC", "-c"])
-            .arg(dir.join(format!("{name}.c")))
-            .arg("-o")
-            .arg(dir.join(format!("{name}.o")))
+            .input_output(dir.join(format!("{name}.c")), dir.join(format!("{name}.o")))
             .status()
             .expect("run clang");
         assert!(st.success(), "clang failed");
@@ -122,9 +118,7 @@ fn lld_armv7_position_independent_thunks_are_named_like_lld() {
     .unwrap();
     let thunks = |linker: &Path, option: &str| -> Vec<String> {
         let out = dir.join("out");
-        let st = Command::new(linker)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let st = uncached_in(linker, dir)
             .args([option, "-T", "m.lds", "near.o", "far.o", "-o"])
             .arg(&out)
             .output()

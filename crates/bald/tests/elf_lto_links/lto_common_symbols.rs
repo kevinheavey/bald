@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::ok;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -9,7 +8,7 @@ use std::process::Command;
 
 fn have_clang_thin_lto(dir: &Path) -> bool {
     let probe = write_fixture(dir.join("probe.c"), "int main(void){return 0;}\n");
-    let out = Command::new("clang").args(["-flto=thin", "-c"]).arg(&probe).arg("-o").arg(dir.join("probe.o")).output();
+    let out = Command::new("clang").args(["-flto=thin", "-c"]).input_output(&probe, dir.join("probe.o")).output();
     if !out.is_ok_and(|out| out.status.success()) {
         eprintln!("skipping: clang -flto=thin unavailable");
         return false;
@@ -27,8 +26,7 @@ fn have_clang_thin_lto(dir: &Path) -> bool {
 /// first copy's COMMON size.
 #[test]
 fn lld_thin_lto_larger_ir_common_prevails_over_an_earlier_smaller_one() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     bald_test_support_host_tools::skip_unless!(have_clang_thin_lto(dir));
     std::fs::write(
         dir.join("d1.c"),
@@ -53,12 +51,9 @@ int main(int argc, char **argv) {
     )
     .unwrap();
     for name in ["d1", "d2"] {
-        Command::new("clang")
+        command_in("clang", dir)
             .args(["-O2", "-fcommon", "-flto=thin", "-c"])
-            .arg(format!("{name}.c"))
-            .arg("-o")
-            .arg(format!("{name}.o"))
-            .current_dir(dir)
+            .input_output(format!("{name}.c"), format!("{name}.o"))
             .checked_output();
     }
     let bald_dir = dir.join("bald-bin");
@@ -73,7 +68,7 @@ int main(int argc, char **argv) {
         ("thin", "thin", true, false),
     ] {
         for (name, mode) in [("d1", first), ("d2", second), ("d3", "thin")] {
-            Command::new("clang")
+            command_in("clang", dir)
                 .args([
                     "-O2",
                     "-fcommon",
@@ -83,7 +78,6 @@ int main(int argc, char **argv) {
                     "-o",
                     &format!("{name}.o"),
                 ])
-                .current_dir(dir)
                 .checked_as("clang LTO variant");
             if hidden {
                 let path = dir.join(format!("{name}.o"));
@@ -95,14 +89,12 @@ int main(int argc, char **argv) {
         for (linker, tag) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald.clone(), "bald")] {
             let inputs = if reverse { ["d2.o", "d1.o", "d3.o"] } else { ["d1.o", "d2.o", "d3.o"] };
             ok(
-                Command::new("clang")
+                uncached_in("clang", dir)
                     .arg("-fuse-ld=lld")
                     .arg(format!("--ld-path={}", linker.display()))
                     .args(["-O2", "-flto=thin", "-rdynamic"])
                     .args(inputs)
-                    .args(["-o", tag])
-                    .current_dir(dir)
-                    .env("BALD_CACHE", "0"),
+                    .args(["-o", tag]),
                 tag,
             );
             let out = ok(&mut Command::new(dir.join(tag)), tag);

@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -14,9 +14,9 @@ fn speculative_root_parse_errors_only_matter_for_selected_members() {
     for index in 0..16_384 {
         writeln!(first_source, ".globl pad_{index}\n.set pad_{index},1").unwrap();
     }
-    let first = t.obj("first.s", &first_source, &[]);
-    let unused = t.obj("unused.s", ".data\n.globl bar\nbar: .quad missing\n", &[]);
-    let last = t.obj("last.s", ".text\n.globl baz,bar\nbaz: ret\nbar: mov $60,%eax\n mov $37,%edi\n syscall\n", &[]);
+    let first = t.object("first.s", &first_source);
+    let unused = t.object("unused.s", ".data\n.globl bar\nbar: .quad missing\n");
+    let last = t.object("last.s", ".text\n.globl baz,bar\nbaz: ret\nbar: mov $60,%eax\n mov $37,%edi\n syscall\n");
     for object in [&first, &unused] {
         std::fs::OpenOptions::new().write(true).open(object).unwrap().set_len(8 << 20).unwrap();
     }
@@ -38,8 +38,7 @@ fn speculative_root_parse_errors_only_matter_for_selected_members() {
             let image = t.path(&format!("image-{threads}-{fork}"));
             // Explicit -u foo precedes the entry root bar. foo pulls baz,
             // whose member defines bar before that entry root is settled.
-            Command::new(&linker)
-                .env("BALD_CACHE", "0")
+            uncached(&linker)
                 .arg(fork)
                 .arg(format!("--threads={threads}"))
                 .args(["-u", "foo", "-e", "bar", "-o"])
@@ -49,8 +48,7 @@ fn speculative_root_parse_errors_only_matter_for_selected_members() {
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(37));
         }
     }
-    let required = Command::new(&linker)
-        .env("BALD_CACHE", "0")
+    let required = uncached(&linker)
         .args(["--no-fork", "-u", "bar", "-o"])
         .arg(t.path("required"))
         .arg(&archive)

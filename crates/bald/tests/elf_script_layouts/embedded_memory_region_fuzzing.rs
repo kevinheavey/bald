@@ -56,9 +56,7 @@ fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
         let obj = src.with_extension("o");
         Command::new("aarch64-linux-gnu-gcc")
             .args(["-O2", "-fno-pie", "-ffreestanding", "-c"])
-            .arg(src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(src, &obj)
             .checked_as("aarch64-linux-gnu-gcc -c");
         objects.push(obj);
     }
@@ -103,7 +101,7 @@ fn lld_at_region_load_address_is_aligned_from_region_cursor() {
          \t.data\n\t.p2align 3\n\t.quad 3\n",
     );
     let obj = t.path("fw.o");
-    Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("aarch64-linux-gnu-as").input_output(&src, &obj).checked_output();
     let script = write(
         &t,
         "fw.ld",

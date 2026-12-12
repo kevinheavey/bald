@@ -1,9 +1,8 @@
 #![cfg(not(windows))]
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_cache::assert_verdict;
-use bald_test_support_elf::elf_harness::{assert_success, touch_future, write_file};
+use bald_test_support_elf::elf_harness::{assert_success, touch_future};
 use bald_test_support_verdict::Verdict;
 use std::path::Path;
 use std::process::Command;
@@ -21,7 +20,7 @@ fn python_check(script: &str, args: &[&Path], what: &str) -> String {
 #[test]
 fn llvm_temporal_profiles_order_startup_and_invalidate_cached_order() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "startup.s",
         r#"
 .section .text.cold_a,"ax"
@@ -44,7 +43,6 @@ xor %edi,%edi
 mov $60,%eax
 syscall
 "#,
-        &[],
     );
     let profile = t.path("temporal.txt");
     let indexed = t.path("temporal.profdata");
@@ -102,7 +100,7 @@ fn compression_order_groups_similar_data_and_is_deterministic() {
         source += &bytes.join(",");
         source += "\n.endr\n";
     }
-    t.compile("data.s", &source, &[]);
+    t.add_source("data.s", &source);
     let plain = t.path("plain");
     t.link_ok(&["--bp-compression-sort=none", "-o", plain.to_str().unwrap()]);
     let sorted = t.path("sorted");
@@ -141,7 +139,7 @@ fn changed_compression_inputs_are_reordered_on_warm_relink() {
     for (i, byte) in [17, 34, 17, 34].iter().enumerate() {
         source += &format!(".section .rodata.part{i},\"a\"\n.globl part{i}\npart{i}: .fill 256,1,{byte}\n");
     }
-    t.compile("parts.s", &source, &[]);
+    t.add_source("parts.s", &source);
     let options = ["--no-fork", "--stats", "--bp-compression-sort=data"];
     let (exe, first) = t.link(&options);
     assert_success(&first);
@@ -172,7 +170,7 @@ fn changed_compression_inputs_are_reordered_on_warm_relink() {
 #[test]
 fn scripted_profiles_respect_wildcards_commands_sorts_and_link_order() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "scripted.s",
         r#"
 .text
@@ -214,12 +212,8 @@ sort_a: ret
 .section .table.b.hot,"ao",@progbits,.work.b.hot
 .quad b_hot
 "#,
-        &[],
     );
-    let profile = write_fixture(
-        t.path("scripted.profile"),
-        ":ir\n:temporal_prof_traces\n1\n1\n1\nb_hot,b_cold,a_hot,a_cold,sort_b,sort_a\n\nb_hot\n0\n1\n1\nb_cold\n0\n1\n1\na_hot\n0\n1\n1\na_cold\n0\n1\n1\nsort_b\n0\n1\n1\nsort_a\n0\n1\n1\n",
-    );
+    let profile = t.write("scripted.profile", ":ir\n:temporal_prof_traces\n1\n1\n1\nb_hot,b_cold,a_hot,a_cold,sort_b,sort_a\n\nb_hot\n0\n1\n1\nb_cold\n0\n1\n1\na_hot\n0\n1\n1\na_cold\n0\n1\n1\nsort_b\n0\n1\n1\nsort_a\n0\n1\n1\n");
     let body = r"
 .optimized : {
     begin = .;
@@ -288,7 +282,7 @@ assert s['table_end']-s['table_begin'] == 32
 #[test]
 fn raw_temporal_profiles_match_llvm_profdata_order() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "raw-target.s",
         r#"
 .section .text.hot_a,"ax"
@@ -305,10 +299,8 @@ xor %edi,%edi
 mov $60,%eax
 syscall
 "#,
-        &[],
     );
-    let src = write_file(
-        &t,
+    let src = t.write(
         "collect.c",
         r#"
 __attribute__((noinline)) void hot_a(void) { __asm__ volatile("" ::: "memory"); }
@@ -373,7 +365,7 @@ int main(int argc, char **argv) {
 #[test]
 fn incomplete_profile_diagnostic_reaches_the_command_line() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("empty.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    t.add_source("empty.s", ".text\n.globl _start\n_start: ret\n");
     let path = t.path("incomplete.profraw");
     for debug in [false, true] {
         // LLVM raw format 9 with a timestamp but no function records/names.

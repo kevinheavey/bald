@@ -9,8 +9,7 @@ use super::*;
 #[test]
 fn pr_14769_incremental_relro_executables_run() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "a.c",
         "#include <stdio.h>\nint b(void);\nstatic int inited;\n\
          __attribute__((constructor)) static void init(void) { inited = 1; }\n\
@@ -18,7 +17,7 @@ fn pr_14769_incremental_relro_executables_run() {
         &[],
     );
     for (value, expected) in [(1, "1 1\n"), (22, "1 22\n")] {
-        f.cc("gcc", "b.c", &format!("int b(void) {{ return {value}; }}\n"), &[]);
+        f.gcc("b.c", &format!("int b(void) {{ return {value}; }}\n"), &[]);
         f.driver_link_ok("gcc", &["-Wl,--incremental", "-Wl,-z,relro", "a.o", "b.o", "-o", "p"]);
         let run = f.exec("p");
         assert!(run.status.success(), "{:?}", run.status);
@@ -45,7 +44,7 @@ fn pr_14769_incremental_relro_executables_run() {
 #[test]
 fn pr_15758_emit_relocs_with_tls_and_eh_frame() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "t.c", "__thread int a;\nvoid _start(void) { a = 2; }\n", &["-fPIC", "-O1"]);
+    f.gcc("t.c", "__thread int a;\nvoid _start(void) { a = 2; }\n", &["-fPIC", "-O1"]);
     let out = f.gold(&["t.o", "-q", "-o", "t"]);
     let text = no_crash(&out, "-q with TLS");
     assert!(out.status.success(), "{text}");
@@ -66,12 +65,10 @@ fn pr_15864_incremental_link_without_plt() {
         "\t.text\n\t.globl _sysInit\n_sysInit:\n\tcall __wrap__printf\n\tmov %eax, %edi\n\tmov $60, %eax\n\tsyscall\n\
          \t.globl __wrap__printf\n__wrap__printf:\n\tmov $5, %eax\n\tret\n",
     );
-    f.gas(
-        "as",
+    f.asm32(
         "t32",
         "\t.text\n\t.globl _sysInit\n_sysInit:\n\tcall __wrap__printf\n\tmov %eax, %ebx\n\tmov $1, %eax\n\tint $0x80\n\
          \t.globl __wrap__printf\n__wrap__printf:\n\tmov $5, %eax\n\tret\n",
-        &["--32"],
     );
     let common = ["--incremental", "--wrap", "_printf", "-X", "-N", "-e", "_sysInit"];
     for (emulation, object, exe) in [(None, "t64.o", "h64"), (Some("elf_i386"), "t32.o", "h32")] {

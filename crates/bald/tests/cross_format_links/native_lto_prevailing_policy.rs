@@ -5,7 +5,7 @@ use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use bald_test_support_macho::tbd::Tbd;
 use bald_test_support_pe::pe::{P, contains_bytes, has, run};
 use bald_test_support_wasm_reader::export_names;
@@ -38,16 +38,14 @@ fn ld64_lto_weak_ir_definition_prevails_over_a_native_common() {
                 let mut holds = Vec::new();
                 for (who, linker) in [("lld", &reference), ("bald", &bald)] {
                     let out = t.path(&format!("{label}-{order}.{who}"));
-                    let output = Command::new(linker)
+                    Command::new(linker)
                         .env("BALD_CACHE", "0")
                         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-o"])
                         .arg(&out)
                         .arg(&main)
                         .args(inputs)
                         .arg(&system)
-                        .output()
-                        .unwrap();
-                    assert_success(&output, &format!("{who} {label} {order}"));
+                        .checked_as(&format!("{who} {label} {order}"));
                     holds.push(contains_bytes(&std::fs::read(&out).unwrap(), &marker));
                 }
                 assert!(holds[0], "ld64.lld 23 {label} {order} no longer keeps the weak definition's value");
@@ -71,22 +69,19 @@ fn wasm_compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf
     Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c"])
         .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }
 
 fn wasm_link(reference: bool, options: &[&str], inputs: &[&Path], out: &Path) -> Output {
-    let mut command = if reference {
-        Command::new(reference_lld_path(Flavor::WasmLd))
-    } else {
-        let mut command = Command::new(bald_executable());
-        command.env("BALD_CACHE", "0").args(["-flavor", "wasm"]);
-        command
-    };
-    command.args(options.iter().map(OsStr::new)).args(inputs).arg("-o").arg(out).output().unwrap()
+    bald_test_support_wasm_objects::wasm_linker(reference)
+        .args(options.iter().map(OsStr::new))
+        .args(inputs)
+        .arg("-o")
+        .arg(out)
+        .output()
+        .unwrap()
 }
 
 /// wasm-ld 23 defines `__start_<sec>`/`__stop_<sec>` only for live output

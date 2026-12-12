@@ -18,9 +18,7 @@ fn compile_pic(dir: &Path, name: &str, target: &str, source: &str) -> PathBuf {
     Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-fPIC", "-fvisibility=default", "-O1", "-c"])
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }

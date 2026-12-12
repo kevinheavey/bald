@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -64,13 +65,10 @@ fn gnu_got_referenced_linker_markers_stay_out_of_the_riscv_and_s390x_dynamic_sym
         let (tmp, bin) = scratch(triple);
         let source = write_fixture(tmp.path().join("main.c"), RESERVED_REFERENCES);
         let exe = tmp.path().join("main");
-        let out = Command::new(&gcc)
+        let out = uncached(&gcc)
             .arg(format!("-B{}/", bin.display()))
             .args(["-O1", "-pie", "-fPIE"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&exe)
-            .env("BALD_CACHE", "0")
+            .input_output(&source, &exe)
             .output()
             .unwrap();
         assert!(out.status.success(), "{triple} link failed:\n{}", String::from_utf8_lossy(&out.stderr));

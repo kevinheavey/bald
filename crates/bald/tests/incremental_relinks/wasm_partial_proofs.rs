@@ -28,9 +28,8 @@ fn link_order(dir: &Path, fresh: bool, padding_first: bool) -> String {
     )
 }
 fn data_proof(wide: bool, tls: bool) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     let word = if wide { "int64" } else { "int32" };
     let ty = if wide { "i64" } else { "i32" };
     let pointer = if tls {
@@ -65,10 +64,7 @@ fn data_proof(wide: bool, tls: bool) {
         );
         link(dir, false);
         link(dir, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
     let log = link(dir, false);
     assert!(log.contains("null-link:"), "{log}");
@@ -133,9 +129,8 @@ fn local_relative_object(dir: &Path, wide: bool) {
 #[test]
 fn partial_patches_retain_resolved_fields_when_input_bytes_change() {
     for (wide, code) in [(false, false), (false, true), (true, false), (true, true)] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         compile(
             dir,
             wide,
@@ -211,9 +206,8 @@ fn partial_patches_retain_resolved_fields_when_input_bytes_change() {
     }
 }
 fn relative_proof(wide: bool) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         wide,
@@ -244,10 +238,7 @@ fn relative_proof(wide: bool) {
         );
         link_order(dir, false, true);
         link_order(dir, true, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]

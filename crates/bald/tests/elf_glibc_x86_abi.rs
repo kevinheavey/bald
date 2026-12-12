@@ -4,7 +4,6 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -295,7 +294,7 @@ int main(void) {printf("foo %d\n", *extra);return 0;}
 "#,
         &["-fPIE"],
     );
-    let script = write_fixture(t.path("layout.ld"), "SECTIONS { .bar : { *(.bar) } } INSERT AFTER .rela.dyn;\n");
+    let script = t.write("layout.ld", "SECTIONS { .bar : { *(.bar) } } INSERT AFTER .rela.dyn;\n");
     let exe = link(&t, "split", &[&main], &["-pie", &format!("-Wl,-T,{}", script.display())]);
     let sections = readelf_stdout(&["-WS"], &exe);
     let start = sections.find(" .rela.dyn ").unwrap();

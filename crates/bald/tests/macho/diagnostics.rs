@@ -74,14 +74,12 @@ fn debug_map_names_the_source_and_an_absolute_object_path() {
         // Run from the temp directory naming the object relatively, as a
         // build system does; an absolute argument would pass trivially.
         let name = format!("dm_{}.out", what.trim_start_matches('-'));
-        let out = bald_test_support_macho::macho::link_command()
+        bald_test_support_macho::macho::link_command()
             .args(["-o", &name])
             .args(&args)
             .arg("srcname.o")
             .current_dir(t.dir.path())
-            .output()
-            .unwrap();
-        assert_success(&out, &format!("bald {what}"));
+            .checked_as(&format!("bald {what}"));
         let text = nm_with(&["-a", "-p"], &t.path(&name));
         assert!(
             text.lines().any(|l| l.contains(" SO ") && l.trim_end().ends_with("srcname.c")),
@@ -105,7 +103,7 @@ fn debug_map_names_the_source_and_an_absolute_object_path() {
     let exe = t.path("dm_exe");
     assert!(Command::new("clang").arg(&partial).arg("-o").arg(&exe).status().unwrap().success());
     let dsym = t.path("elsewhere.dSYM");
-    let ds = Command::new("dsymutil").arg(&exe).arg("-o").arg(&dsym).current_dir("/").checked_output();
+    let ds = Command::new("dsymutil").input_output(&exe, &dsym).current_dir("/").checked_output();
     let dwarf = dsym.join("Contents/Resources/DWARF").join(exe.file_name().unwrap());
     let dump = llvm_tool("llvm-dwarfdump").arg("--debug-info").arg(&dwarf).output().unwrap();
     assert!(

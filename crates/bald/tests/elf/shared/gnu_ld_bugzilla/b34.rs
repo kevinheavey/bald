@@ -1,8 +1,7 @@
 //! Batch b34: GNU ld PRs 28138-28844.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::command_in;
 
 /// The `(type, vaddr, memsz, align)` of each program header `readelf -lW`
 /// lists for `image`.
@@ -57,15 +56,12 @@ fn pr_28138_lto_members_of_a_thin_archive() {
     checked(Command::new("gcc-ar").arg("rcT").arg(&archive).args(&members));
     let exe = t.path("chain");
     let gcc = driver(&t, "gcc");
-    Command::new("sh")
-        .current_dir(t.dir.path())
+    command_in("sh", t.dir.path())
         .args(["-c", "ulimit -n 25 && exec \"$@\"", "sh", "gcc"])
         .args(gcc.get_args())
         .args(["-O2", "-flto"])
         .arg(&main)
-        .arg(&archive)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&archive, &exe)
         .checked_output();
     let result = run(&exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n", "{result:?}");
@@ -79,15 +75,12 @@ fn pr_28138_lto_members_of_a_thin_archive() {
 fn pr_28198_hash_comments_in_linker_scripts() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".globl _start, foo\n_start: ret\nfoo: ret\n");
-    write(
-        &t,
+    let script = t.write(
         "a.lds",
         "# leading comment\nSECTIONS {\n  # inside\n  .text : { *(.text) } # trailing\n}\n# meow\n\
          VERSION {\n# meow\nV1 { global: foo; local: *; };\n}\n",
     );
-    let script = t.path("a.lds");
-    let lib = t.path("a.so");
-    assert_success(&ld(&["-shared", "-T", script.to_str().unwrap()], &[&object], &lib));
+    let lib = linked(t.path("a.so"), &["-shared", "-T", script.to_str().unwrap()], &[&object]);
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(dynsyms.contains("foo@@V1"), "{dynsyms}");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &t.path("a.out")));
@@ -107,13 +100,11 @@ fn pr_28264_lto_symver_attributes_with_version_script() {
         "void __attribute__ ((symver (\"foo@VERSION.1\"))) foo (void) {}\n\
          void __attribute__ ((symver (\"bar@@VERSION.1\"))) bar1 (void) {}\n",
     );
-    write(&t, "pr28264.ver", "VERSION.1\n{\n  global:\n    foo;\n    bar;\n  local:\n    *;\n};\n");
+    t.write("pr28264.ver", "VERSION.1\n{\n  global:\n    foo;\n    bar;\n  local:\n    *;\n};\n");
     let lib = t.path("pr28264.so");
     driver(&t, "gcc")
         .args(["-O2", "-flto", "-shared", "-Wl,--version-script=pr28264.ver"])
-        .arg(&object)
-        .arg("-o")
-        .arg(&lib)
+        .input_output(&object, &lib)
         .checked_output();
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     let names: Vec<&str> = dynsyms.lines().filter_map(|line| line.split_whitespace().nth(7)).collect();
@@ -149,9 +140,8 @@ fn pr_28370_aarch64_adrp_address_of_hidden_ifunc_in_shared_object() {
          __attribute__((ifunc(\"resolver\"), visibility(\"hidden\"))) void ifunc(void);\n\
          void (*addr(void))(void);\nint check(void) { addr()(); ifunc(); return hits == 2 ? 42 : 1; }\n",
     );
-    let lib = t.path("libt.so");
-    assert_success(&ld(&["-m", "aarch64linux", "-shared"], &[&a, &b], &lib));
-    write(&t, "m.c", "int check(void);\nint main(void) { return check(); }\n");
+    let lib = linked(t.path("libt.so"), &["-m", "aarch64linux", "-shared"], &[&a, &b]);
+    t.write("m.c", "int check(void);\nint main(void) { return check(); }\n");
     let exe = t.path("m");
     driver(&t, "aarch64-linux-gnu-gcc")
         .arg("m.c")
@@ -205,15 +195,12 @@ fn pr_28410_riscv_region_check_after_align_relaxation() {
         " .section .entry, \"xa\"\n .align 5\n .globl _start\n .type _start, @function\n_start:\n tail _start\n \
          .size _start, . - _start\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "align.ld",
         "MEMORY\n{\n reset : ORIGIN = 0x0, LENGTH = 32\n}\n\
          SECTIONS\n{\n .entry :\n {\n KEEP (*(.entry))\n } > reset\n}\n",
     );
-    let script = t.path("align.ld");
-    let exe = t.path("a");
-    assert_success(&ld(&["-m", "elf64lriscv", "-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("a"), &["-m", "elf64lriscv", "-T", script.to_str().unwrap()], &[&object]);
     let headers = readelf_stdout(&["-SW"], &exe);
     let row = headers.lines().find(|line| line.contains(" .entry ")).unwrap();
     let fields: Vec<&str> = row.split(']').nth(1).unwrap().split_whitespace().collect();
@@ -231,8 +218,8 @@ fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 2\n");
     for relro in ["PT_GNU_RELRO", "1685382482"] {
-        let script = write_fixture(
-            t.path("a.lds"),
+        let script = t.write(
+            "a.lds",
             format!(
                 "PHDRS {{\n  exec PT_LOAD;\n  rw   PT_LOAD;\n  dynamic PT_DYNAMIC;\n  relro {relro};\n}}\n\
                  SECTIONS {{\n  .text : {{ *(.text) }} : exec\n  .dynamic : {{ *(.data) }} : rw : dynamic : relro\n  \
@@ -243,10 +230,9 @@ fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
         let stderr = assert_success(&out);
         assert!(!stderr.contains("unknown phdr type"), "{relro}: {stderr}");
     }
-    write(&t, "p.lds", "PHDRS { text PT_LOAD; prop PT_GNU_PROPERTY; }\nSECTIONS { .text : { *(.text) } :text }\n");
-    let script = t.path("p.lds");
-    let exe = t.path("p");
-    assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &exe));
+    let script =
+        t.write("p.lds", "PHDRS { text PT_LOAD; prop PT_GNU_PROPERTY; }\nSECTIONS { .text : { *(.text) } :text }\n");
+    let exe = linked(t.path("p"), &["-T", script.to_str().unwrap()], &[&object]);
     assert!(b34_segments(&exe).iter().any(|segment| segment.0 == "GNU_PROPERTY"), "{}", readelf_stdout(&["-lW"], &exe));
 }
 
@@ -287,14 +273,12 @@ fn pr_28509_riscv_jal_against_preemptible_symbol_is_rejected() {
 fn pr_28597_discarded_plt_is_a_diagnostic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "pr28597.s", "\t.text\n\t.globl\tfoo\nfoo:\n\tjmp\tbar@PLT\n");
-    write(
-        &t,
+    let script = t.write(
         "pr28597.t",
         "SECTIONS\n{\n  .text : { *(.text .text.*) }\n  /DISCARD/ : { *(.dynsym) }\n  /DISCARD/ : { *(.dynstr*) }\n  \
          /DISCARD/ : { *(.dynamic*) }\n  /DISCARD/ : { *(.plt*) }\n  /DISCARD/ : { *(.interp*) }\n  \
          /DISCARD/ : { *(.gnu*) }\n  /DISCARD/ : { *(.note.gnu.property) }\n}\n",
     );
-    let script = t.path("pr28597.t");
     let args = ["-shared", "-T", script.to_str().unwrap(), "--no-warn-rwx-segments"];
     let stderr = rejected(&ld(&args, &[&object], &t.path("a.so")));
     assert!(stderr.contains("discarded output section") && stderr.contains(".plt"), "{stderr}");
@@ -333,8 +317,7 @@ fn pr_28673_output_named_like_a_dash_l_library() {
 #[test]
 fn pr_28695_load_alignment_covers_large_section_alignment() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "load.c",
         "#include <stdio.h>\n#include <stdint.h>\n#include <stdlib.h>\n#define ALIGN 0x200000\n\
          int foo __attribute__ ((aligned (ALIGN))) = 1;\n\
@@ -388,8 +371,7 @@ fn pr_28743_no_page_hole_before_relro() {
         );
         for code in ["separate-code", "noseparate-code"] {
             for pie in ["-pie", "-no-pie"] {
-                let exe = t.path("r");
-                assert_success(&ld(&[pie, "-z", "relro", "-z", code], &[&object], &exe));
+                let exe = linked(t.path("r"), &[pie, "-z", "relro", "-z", code], &[&object]);
                 let mut loads: Vec<_> = b34_segments(&exe).into_iter().filter(|s| s.0 == "LOAD").collect();
                 loads.sort_by_key(|load| load.1);
                 for pair in loads.windows(2) {
@@ -408,16 +390,14 @@ fn pr_28743_no_page_hole_before_relro() {
 #[test]
 fn pr_28751_common_page_size_alone_keeps_ppc64_max_page_size() {
     let Some(t) = fixture(&["powerpc64le-linux-gnu-gcc", "qemu-ppc64le-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "mbind2a.s",
         "\t.globl bss_in_mbind0\n\t.section .mbind.bss,\"adw\",%nobits,0\n\t.type bss_in_mbind0, %object\n\
          \t.size bss_in_mbind0, 1\nbss_in_mbind0:\n\t.zero 1\n\t.globl data_in_mbind3\n\
          \t.section .mbind.data,\"adw\",%progbits,0x3\n\t.type data_in_mbind3, %object\n\t.size data_in_mbind3, 1\n\
          data_in_mbind3:\n\t.byte 0\n",
     );
-    write(
-        &t,
+    t.write(
         "mbind2b.c",
         "#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\nextern char bss_in_mbind0;\n\
          extern char data_in_mbind3;\nint main (void)\n{\n  if (((intptr_t) &bss_in_mbind0 & (0x4000 - 1)) != 0)\n\
@@ -459,8 +439,7 @@ fn pr_28789_riscv_pcrel_against_absolute_symbol_in_pic_output() {
         let stderr = rejected(&out);
         assert!(stderr.contains("R_RISCV_PCREL_HI20") && stderr.contains("sym"), "{kind}: {stderr}");
     }
-    write(&t, "sym.lds", "sym = 0x8000;\n");
-    let script = t.path("sym.lds");
+    let script = t.write("sym.lds", "sym = 0x8000;\n");
     assert_success(&ld(&["-melf64lriscv", "--pie", "--no-relax"], &[&user, &script], &t.path("pie")));
 }
 
@@ -496,8 +475,7 @@ fn pr_28824_relro_end_aligned_to_max_page_size() {
             ".text\n.globl f\nf: .long 0\n.section .rodata\n.space 300\n.section .data.rel.ro,\"aw\"\n.space 100\n\
              .data\n.long 1\n",
         );
-        let lib = t.path(&format!("{emulation}.so"));
-        assert_success(&ld(&["-m", emulation, "-shared", "-z", "relro"], &[&object], &lib));
+        let lib = linked(t.path(&format!("{emulation}.so")), &["-m", emulation, "-shared", "-z", "relro"], &[&object]);
         let segments = b34_segments(&lib);
         let page = segments.iter().filter(|s| s.0 == "LOAD").map(|s| s.3).max().unwrap();
         let relro = segments.iter().find(|s| s.0 == "GNU_RELRO").expect("PT_GNU_RELRO");
@@ -538,12 +516,12 @@ fn pr_28827_ppc64_many_plt_call_stubs_after_eh_frame_editing() {
     for i in 0..5000 {
         callees.push_str(&format!("void f{i:04}(void) {{ count++; }}\n"));
     }
-    write(&t, "f.c", &callees);
+    t.write("f.c", &callees);
     let libf = t.path("libf.so");
     let gcc = "powerpc64le-linux-gnu-gcc";
     driver(&t, gcc).args(["-O1", "-fPIC", "-shared", "f.c", "-o"]).arg(&libf).checked_output();
     let main = "extern int count;\nvoid callall(void);\nint main(void) { callall(); return count == 5000 ? 0 : 1; }\n";
-    write(&t, "m.c", main);
+    t.write("m.c", main);
     let exe = t.path("m");
     driver(&t, gcc)
         .arg("m.c")
@@ -565,17 +543,14 @@ fn pr_28827_ppc64_many_plt_call_stubs_after_eh_frame_editing() {
 fn pr_28841_output_section_type_keyword() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n");
-    write(
-        &t,
+    let script = t.write(
         "types.t",
         "SECTIONS {\n  .text : { *(.text) }\n  progbits (TYPE=SHT_PROGBITS) : { BYTE(1) }\n  \
          strtab (TYPE = SHT_STRTAB) : { BYTE(0) }\n  note (TYPE =SHT_NOTE) : { BYTE(8) }\n  \
          init_array (TYPE= 14) : { QUAD(14) }\n  fini_array ( TYPE=SHT_FINI_ARRAY) : { QUAD(15) }\n  \
          preinit_array (TYPE=SHT_PREINIT_ARRAY ) : { QUAD(16) }\n}\n",
     );
-    let script = t.path("types.t");
-    let exe = t.path("types");
-    assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("types"), &["-T", script.to_str().unwrap()], &[&object]);
     for (name, sh_type) in [
         ("progbits", "PROGBITS"),
         ("strtab", "STRTAB"),

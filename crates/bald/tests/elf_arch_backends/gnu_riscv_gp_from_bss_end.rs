@@ -20,13 +20,11 @@ fn gp_is_measured_from_the_aligned_bss_end() {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);
     std::fs::write(path("gp.s"), ".globl _start\n_start: ret\n.data\n.space 5001\n").unwrap();
-    let status = Command::new("riscv64-linux-gnu-as").arg(path("gp.s")).arg("-o").arg(path("gp.o")).status().unwrap();
+    let status = Command::new("riscv64-linux-gnu-as").input_output(path("gp.s"), path("gp.o")).status().unwrap();
     assert!(status.success());
     Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-flavor", "ld.bfd"])
-        .arg(path("gp.o"))
-        .arg("-o")
-        .arg(path("gp"))
+        .input_output(path("gp.o"), path("gp"))
         .checked_output();
     let exe = path("gp");
     let (edata, bss_end) = (symbol(&exe, "_edata"), symbol(&exe, "__BSS_END__"));

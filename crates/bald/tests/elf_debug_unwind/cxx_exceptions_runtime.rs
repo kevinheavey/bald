@@ -1,9 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,20 +8,14 @@ use std::process::Command;
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("as").input_output(&src, &obj).checked_output();
     obj
 }
 
 fn link(dir: &Path, name: &str, tag: &str, args: &[&str]) -> Result<PathBuf, String> {
     let exe = dir.join(format!("{name}-{tag}.out"));
-    let out = Command::new(bald_bin(dir, &["ld", "ld.lld"]).join(name))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .arg("-o")
-        .arg(&exe)
-        .output()
-        .unwrap();
+    let out =
+        uncached_in(bald_bin(dir, &["ld", "ld.lld"]).join(name), dir).args(args).arg("-o").arg(&exe).output().unwrap();
     if out.status.success() { Ok(exe) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
 }
 
@@ -43,8 +34,7 @@ fn a34_ehrun_01_gnu_static_insert_of_an_empty_eh_frame_hdr_links_and_runs() {
         println!("skipping: no host `as`");
         return;
     }
-    let tmp = TestDir::new();
-    let dir = tmp.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let mut ran = 0;
     for (tag, extra) in [
         ("tdata", ".section .tdata,\"awT\",@progbits\n.long 3\n"),

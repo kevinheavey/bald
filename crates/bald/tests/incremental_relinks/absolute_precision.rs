@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{compile, fixture, fresh_equal, link, relocated};
+use bald_test_support_incremental::{compile, fixture, relocated};
 
 fn absolute_fields(triple: &str, relative: bool) {
     let temp = fixture();
@@ -19,24 +19,13 @@ fn absolute_fields(triple: &str, relative: bool) {
         let target = base + 0x2000 + if step == 2 { 16 } else { 0 };
         compile(dir, triple, "target", &format!(".globl target\n.set target,{target}\n"), false);
         let base_arg = format!("/base:{base}");
-        let args = [
-            "--no-fork",
-            "--stats",
-            "/incremental",
-            "/release",
-            "/timestamp:0",
-            "/entry:entry",
-            "/subsystem:console",
-            "/nodefaultlib",
-            &base_arg,
-            "entry.o",
-            "target.o",
-        ];
-        let log = link(dir, &args, false);
+        let linker = bald_test_support_incremental::pe_release(dir);
+        let args = [&base_arg, "entry.o", "target.o"];
+        let log = linker.link(&args);
         // PE applies relocation fields directly: nothing is replayed, and the
         // relinked image must still follow each effective address.
         assert_eq!(relocated(&log), 0, "step={step}: {log}");
-        fresh_equal(dir, &args);
+        linker.fresh_equal(&args);
     }
 }
 #[test]

@@ -1,7 +1,6 @@
 //! Batch b31: GNU ld PRs 26048-26626.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// Link `inputs` with `gcc <flags>` through the GNU personality into `name`
 /// in the temp dir; the link must succeed.
@@ -27,19 +26,6 @@ fn b31_sections(headers: &str) -> Vec<(String, u64, u64)> {
         .collect()
 }
 
-/// A hex field (`ImageBase`, `SizeOfImage`, ...) of `objdump -p` output.
-fn b31_pe_field(headers: &str, field: &str) -> u64 {
-    let line = headers.lines().find(|line| line.split_whitespace().next() == Some(field)).expect(field);
-    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
-}
-
-/// The address `nm` gives `symbol` in `image`.
-fn b31_symbol(image: &Path, symbol: &str) -> u64 {
-    let symbols = nm(&[], image);
-    let line = symbols.lines().find(|line| line.split_whitespace().nth(2) == Some(symbol)).expect(symbol);
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
 /// PR ld/26048: a MinGW `-gsplit-dwarf` object's `.debug_*.dwo` sections
 /// (long COFF names `/4`, `/24`, ...) were placed at a VMA below the image
 /// base, giving an image Windows refused to load ("section below image
@@ -62,8 +48,8 @@ fn pr_26048_pe_split_dwarf_sections_stay_inside_the_image() {
     let stderr = assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&object], &exe));
     assert!(!stderr.contains("below image base"), "{stderr}");
     let headers = objdump(&["-h", "-p"], &exe);
-    let base = b31_pe_field(&headers, "ImageBase");
-    let end = base + b31_pe_field(&headers, "SizeOfImage");
+    let base = pe_field(&headers, "ImageBase");
+    let end = base + pe_field(&headers, "SizeOfImage");
     let sections = b31_sections(&headers);
     assert!(!sections.is_empty(), "{headers}");
     for (name, vma, size) in &sections {
@@ -243,8 +229,7 @@ fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
     }
     library.push_str("\t.section .note.GNU-stack,\"\",@progbits\n");
     let lib_object = aarch64_asm(&t, "l.s", &library);
-    let lib = t.path("libl.so");
-    assert_success(&ld(&["-m", "aarch64linux", "-shared"], &[&lib_object], &lib));
+    let lib = linked(t.path("libl.so"), &["-m", "aarch64linux", "-shared"], &[&lib_object]);
     let rpath = t.dir.path().to_str().unwrap();
     for pac in [false, true] {
         let exe = t.path(if pac { "x-pac" } else { "x" });
@@ -319,12 +304,10 @@ fn pr_26378_script_data_sections_are_not_writable() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".section .text.foo,\"ax\",@progbits\n.global foo\n.type foo,%function\nfoo:\n ret\n";
     let object = native_asm(&t, "a.s", source);
-    write(&t, "a.ld", "SECTIONS {\n .plt (NOLOAD) : { BYTE(0) }\n .text.foo (NOLOAD) : { BYTE(0) }\n}\n");
-    write(&t, "b.ld", "SECTIONS {\n .text : { *(.text*) }\n .rodata : { BYTE(1) }\n ROM : { LONG(5) }\n}\n");
-    let noload = t.path("a.out");
-    assert_success(&ld(&["-T", t.path("a.ld").to_str().unwrap()], &[&object], &noload));
-    let rom = t.path("b.out");
-    assert_success(&ld(&["-T", t.path("b.ld").to_str().unwrap()], &[&object], &rom));
+    t.write("a.ld", "SECTIONS {\n .plt (NOLOAD) : { BYTE(0) }\n .text.foo (NOLOAD) : { BYTE(0) }\n}\n");
+    t.write("b.ld", "SECTIONS {\n .text : { *(.text*) }\n .rodata : { BYTE(1) }\n ROM : { LONG(5) }\n}\n");
+    let noload = linked(t.path("a.out"), &["-T", t.path("a.ld").to_str().unwrap()], &[&object]);
+    let rom = linked(t.path("b.out"), &["-T", t.path("b.ld").to_str().unwrap()], &[&object]);
     let headers = |image: &Path| -> Vec<(String, String, String)> {
         readelf_stdout(&["-SW"], image)
             .lines()
@@ -416,8 +399,7 @@ fn pr_26569_riscv_rvc_jump_at_end_of_section() {
     let relocs = readelf_stdout(&["-rW"], &object);
     assert!(relocs.contains("R_RISCV_RVC_JUMP"), "{relocs}");
     for relax in ["--relax", "--no-relax"] {
-        let exe = t.path(&format!("a{relax}"));
-        assert_success(&ld(&["-m", "elf64lriscv", "-static", relax], &[&object], &exe));
+        let exe = linked(t.path(&format!("a{relax}")), &["-m", "elf64lriscv", "-static", relax], &[&object]);
         let result = Command::new("qemu-riscv64-static").arg(&exe).output().unwrap();
         assert_eq!(result.status.code(), Some(42), "{relax}: {result:?}");
     }
@@ -436,8 +418,7 @@ fn pr_26583_pe_rel32_to_common_symbol() {
          \tleaq var(%rip), %rax\n\tret\n\t.globl getaddr2\ngetaddr2:\n\tleaq var2(%rip), %rax\n\tret\n\
          \t.comm var, 1\n\t.comm var2, 8\n\t.globl begin\nbegin:\n\tret\n",
     );
-    let exe = t.path("x.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "begin"], &[&object], &exe));
+    let exe = linked(t.path("x.exe"), &["-m", "i386pep", "-e", "begin"], &[&object]);
     let disassembly = objdump(&["-dw"], &exe);
     for (function, symbol) in [("getaddr1", "var"), ("getaddr2", "var2")] {
         let header = format!("<{function}>:");
@@ -445,7 +426,7 @@ fn pr_26583_pe_rel32_to_common_symbol() {
         let lea = body.lines().find(|line| line.contains("lea")).unwrap();
         let target = lea.split("# ").nth(1).unwrap().split_whitespace().next().unwrap();
         let target = u64::from_str_radix(target, 16).unwrap();
-        assert_eq!(target, b31_symbol(&exe, symbol), "{function}: {lea}");
+        assert_eq!(target, nm_address(&exe, symbol), "{function}: {lea}");
     }
 }
 

@@ -1,8 +1,6 @@
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{
-    P, bald, bald_as_lld_link, header_field, pe_section, read_at_rva, readobj, run, run_err,
-};
+use bald_test_support_pe::pe::{P, PeCommand, bald, header_field, pe_section, read_at_rva, readobj, run, run_err};
 
 fn word(bytes: &[u8]) -> u64 {
     bytes.iter().rev().fold(0, |value, &byte| (value << 8) | u64::from(byte))
@@ -25,7 +23,7 @@ fn mingw_runtime_lists_override_libgcc_bss_fallbacks() {
         );
         for reference in [true, false] {
             let exe = t.path("lists.exe");
-            let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+            let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
             run(command
                 .args(["-lldmingw", "-entry:entry", "-subsystem:console", "-safeseh:no"])
                 .arg(format!("-out:{}", exe.display()))
@@ -55,16 +53,16 @@ fn gnu_ignores_msvc_default_libraries_and_live_mismatch_directives() {
     let archive = t.llvm_ar("member.a", &[&member]);
     run(bald("entry", &t.path("gnu.exe")).args([&root, &archive]));
     let error = run_err(
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:entry", "/subsystem:console"])
-            .arg(format!("/out:{}", t.path("lld.exe").display()))
+            .path_arg("/out", &t.path("lld.exe"))
             .args([&root, &archive]),
     );
     assert!(error.contains("missing"), "{error}");
     let error = run_err(
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("mismatch.exe").display()))
+            .path_arg("/out", &t.path("mismatch.exe"))
             .args([&root, &archive]),
     );
     assert!(error.contains("mismatch detected"), "{error}");
@@ -98,7 +96,7 @@ fn i386_cdecl_startup_and_extra_underscore_rtti_names_are_auto_exported() {
     let object = t.assemble("exports", "i686-windows-gnu", ".text\n.globl _DllMain, _DllEntryPoint, _DllMainCRTStartup, _DllMain@12, ___rtti_visible, __rtti_hidden\n_DllMain: ret\n_DllEntryPoint: ret\n_DllMainCRTStartup: ret\n_DllMain@12: ret\n___rtti_visible: ret\n__rtti_hidden: ret\n");
     for reference in [true, false] {
         let dll = t.path("exports.dll");
-        let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+        let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
         run(command
             .args(["-lldmingw", "-dll", "-noentry", "-safeseh:no"])
             .arg(format!("-out:{}", dll.display()))

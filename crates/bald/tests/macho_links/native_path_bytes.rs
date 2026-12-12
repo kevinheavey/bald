@@ -43,9 +43,7 @@ fn member(arch: &str, folder: &Path, value: u64) {
     std::fs::write(folder.join("m.s"), format!(".data\n.globl _answer\n_answer: .quad {value}\n")).unwrap();
     Command::new("clang")
         .args(["-target", &format!("{arch}-apple-macos11"), "-c"])
-        .arg(folder.join("m.s"))
-        .arg("-o")
-        .arg(folder.join("m.o"))
+        .input_output(folder.join("m.s"), folder.join("m.o"))
         .checked_output();
 }
 

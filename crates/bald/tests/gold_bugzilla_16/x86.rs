@@ -115,7 +115,7 @@ fn pr_28196_symver_stays_non_default_when_listed_first() {
 #[test]
 fn pr_28385_script_assigned_versioned_alias_is_exported() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "test.c", "void symtest_new() {}\nvoid symtest_old() {}\n", &["-fPIC"]);
+    f.gcc_pic("test.c", "void symtest_new() {}\nvoid symtest_old() {}\n");
     f.write("test.lds", "\"symtest_o@SYM_1.0\" = symtest_old;\n");
     f.write("test.ver", "SYM_1.0 {\nglobal: symtest_o;\nlocal: *;\n};\nSYM_1.1 {\nglobal: symtest_new;\n};\n");
     f.gold_ok(&["-shared", "test.o", "--version-script=test.ver", "test.lds", "-o", "libtest.so"]);
@@ -186,7 +186,7 @@ fn pr_28876_address_of_protected_function_from_non_pic_is_rejected() {
          __attribute__((visibility(\"protected\"))) long internal_f() { return 2; }\n",
     );
     f.driver_link_ok("gcc", &["-shared", "-fPIC", "libb.c", "-o", "libb.so"]);
-    f.cc("gcc", "main.c", "extern long internal_f();\nint main() { return (long) &internal_f; }\n", &["-fno-pic"]);
+    f.gcc("main.c", "extern long internal_f();\nint main() { return (long) &internal_f; }\n", &["-fno-pic"]);
     let text = rejected(&f.driver_link("gcc", &["-no-pie", "main.o", "./libb.so", "-o", "main"]), "protected address");
     assert!(text.contains("internal_f"), "{text}");
 }
@@ -197,7 +197,7 @@ fn pr_28876_address_of_protected_function_from_non_pic_is_rejected() {
 #[test]
 fn pr_30187_enable_linker_version_records_linker_in_comment() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "int main(void) { return 0; }\n", &[]);
+    f.gcc("m.c", "int main(void) { return 0; }\n", &[]);
     f.gold_ok(&["--enable-linker-version", "-e", "main", "m.o", "-o", "m"]);
     let comment = f.section_bytes("m", ".comment");
     let strings: Vec<String> = comment
@@ -237,7 +237,7 @@ fn pr_30524_gc_sections_with_emit_relocs_links() {
 #[test]
 fn pr_30552_rosegment_loads_do_not_share_pages() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "int main(void) { return 0; }\n", &[]);
+    f.gcc("m.c", "int main(void) { return 0; }\n", &[]);
     f.gold_ok(&["-rosegment", "-Ttext", "0x08500000", "-no-pie", "-e", "main", "m.o", "-o", "a"]);
     assert_eq!(f.section("a", ".text").map(|s| s.0), Some(0x0850_0000));
     f.driver_link_ok("gcc", &["-pie", "-Wl,-rosegment", "-Wl,-z,now", "-Wl,-z,relro", "m.c", "-o", "b"]);
@@ -314,9 +314,8 @@ fn pr_33262_gnu_property_1_needed_is_merged() {
     let probe = f.command("gcc").args(["-mno-direct-extern-access", "-E", "-x", "c", "/dev/null"]).output().unwrap();
     skip_unless!(probe.status.success(), "skipping: gcc lacks -mno-direct-extern-access");
     let export = "#define EXPORT __attribute__((visibility(\"protected\")))\n";
-    f.cc("gcc", "a.c", &format!("{export}EXPORT void my_func() {{}}\n"), &flags);
-    f.cc(
-        "gcc",
+    f.gcc("a.c", &format!("{export}EXPORT void my_func() {{}}\n"), &flags);
+    f.gcc(
         "b.c",
         &format!(
             "{export}EXPORT void my_func(void);\nstatic void (*vtable[])(void) = {{ &my_func, }};\n\

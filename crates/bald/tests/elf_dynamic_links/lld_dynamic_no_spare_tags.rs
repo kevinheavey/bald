@@ -14,7 +14,7 @@ fn dynamic_size(t: &TestDir, args: &[&str]) -> u64 {
 #[test]
 fn only_gnu_mode_pads_dynamic() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let lld = dynamic_size(&t, &["-flavor", "ld.lld", "-pie"]);
     let gnu = dynamic_size(&t, &["-flavor", "ld.bfd", "-pie"]);
     assert_eq!(gnu, lld + 5 * 16);

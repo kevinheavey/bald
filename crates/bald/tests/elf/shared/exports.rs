@@ -16,7 +16,7 @@ fn shared_gc_keeps_exported_definitions_live() {
         "int kept_export(void) { return 42; }\n",
         &["-ffunction-sections", "-Wl,--gc-sections"],
     );
-    let mainsrc = write_fixture(t.path("main.c"), "int kept_export(void); int main(void) { return kept_export(); }\n");
+    let mainsrc = t.write("main.c", "int kept_export(void); int main(void) { return kept_export(); }\n");
     let res = run_against(&t, &mainsrc, "keep");
     assert_eq!(res.status.code(), Some(42), "stderr: {}", String::from_utf8_lossy(&res.stderr));
 }
@@ -68,14 +68,14 @@ fn executable_exports_for_shared_libraries_follow_the_version_script() {
     let main = ".text\n.globl _start\n_start:\n call lf@PLT\n mov %eax, %edi\n mov $60, %eax\n \
                 syscall\n.globl foo\n.type foo,@function\nfoo:\n mov $1, %eax\n ret\n";
     let mut t = TestDir::new();
-    let script = write_fixture(t.path("v.map"), "V1 { global: foo; local: *; };\n");
+    let script = t.write("v.map", "V1 { global: foo; local: *; };\n");
     let script = format!("--version-script={}", script.display());
-    t.compile("main.s", main, &[]);
+    t.add_source("main.s", main);
     let exe = t.link_ok(&["-dynamic-linker", interpreter, &script, &library]);
     assert!(readelf_stdout(&["--dyn-syms", "-W"], &exe).contains(" foo@@V1"));
     assert_eq!(run(&exe).status.code(), Some(100));
 
-    write_fixture(t.path("v.map"), "{ global: _start; local: *; };\n");
+    t.write("v.map", "{ global: _start; local: *; };\n");
     let exe = t.link_ok(&["-dynamic-linker", interpreter, &script, &library]);
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     assert!(!dynsyms.contains(" foo"), "{dynsyms}");
@@ -99,12 +99,8 @@ fn executable_exports_for_shared_libraries_follow_the_version_script() {
     assert!(readelf_stdout(&["--dyn-syms", "-W"], &exe).contains(" foo@@V2"));
     assert_eq!(run(&exe).status.code(), Some(2));
     let mut t = TestDir::new();
-    t.compile(
-        "main.s",
-        ".text\n.globl _start\n_start:\n call lf@PLT\n mov %eax, %edi\n mov $60, %eax\n syscall\n",
-        &[],
-    );
-    let member = t.obj("foo.s", ".text\n.globl foo\n.type foo,@function\nfoo:\n mov $1, %eax\n ret\n", &[]);
+    t.add_source("main.s", ".text\n.globl _start\n_start:\n call lf@PLT\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
+    let member = t.object("foo.s", ".text\n.globl foo\n.type foo,@function\nfoo:\n mov $1, %eax\n ret\n");
     t.archive("libfoo.a", &[&member], "rcs");
     let (_, out) = t.link(&["-dynamic-linker", interpreter, "--exclude-libs=ALL", "-u", "foo", &library]);
     assert!(!out.status.success(), "linked an excluded foo a library needs");
@@ -143,9 +139,8 @@ fn exclude_libs_hides_common_symbols() {
     );
     let library = lib.link_ok(&["-shared"]).display().to_string();
     let mut t = TestDir::new();
-    t.compile("main.s", ".text\n.globl _start\n_start:\n call lf@PLT\n call af\n mov $60, %eax\n syscall\n", &[]);
-    let member =
-        t.obj("a.s", ".text\n.globl af\n.type af,@function\naf:\n mov c(%rip), %eax\n ret\n.comm c,4,4\n", &[]);
+    t.add_source("main.s", ".text\n.globl _start\n_start:\n call lf@PLT\n call af\n mov $60, %eax\n syscall\n");
+    let member = t.object("a.s", ".text\n.globl af\n.type af,@function\naf:\n mov c(%rip), %eax\n ret\n.comm c,4,4\n");
     t.archive("liba.a", &[&member], "rcs");
     let (_, out) = t.link(&["-dynamic-linker", interpreter, "--exclude-libs=ALL", &library]);
     assert!(!out.status.success(), "linked an excluded c a library needs");
@@ -173,16 +168,12 @@ fn a_dropped_as_needed_librarys_reference_to_an_excluded_definition_links() {
     lib.compile("l.s", ".text\n.globl lf\n.type lf,@function\nlf:\n jmp cb@PLT\n", &[]);
     let library = lib.link_ok(&["-shared"]).display().to_string();
     let mut t = TestDir::new();
-    let main = t.obj(
-        "main.s",
-        ".text\n.globl _start\n_start:\n call helper\n mov %eax, %edi\n mov $60, %eax\n syscall\n",
-        &[],
-    );
-    let member = t.obj(
+    let main =
+        t.object("main.s", ".text\n.globl _start\n_start:\n call helper\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
+    let member = t.object(
         "cb.s",
         ".text\n.globl cb\n.type cb,@function\ncb:\n mov $5, %eax\n ret\n\
          .globl helper\n.type helper,@function\nhelper:\n mov $1, %eax\n ret\n",
-        &[],
     );
     let archive = t.path("libcb.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();
@@ -211,7 +202,7 @@ fn a_dropped_as_needed_librarys_reference_to_an_excluded_definition_links() {
 fn a_dropped_as_needed_library_exports_nothing_under_gnu_ld() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let mut library = |name: &str, source: &str, extra: &[&str]| {
-        let object = t.obj(&format!("{name}.s"), source, &[]);
+        let object = t.object(&format!("{name}.s"), source);
         let path = t.path(&format!("lib{name}.so"));
         let soname = format!("-soname=lib{name}.so");
         Command::new(bald_bfd_executable())
@@ -228,14 +219,13 @@ fn a_dropped_as_needed_library_exports_nothing_under_gnu_ld() {
     let liba = library("a", ".text\n.globl af\n.type af,@function\naf:\n ret\n", &[&libl]);
     let libd = library("d", ".text\n.globl helper\n.type helper,@function\nhelper:\n ret\n", &[]);
     let start = ".text\n.globl _start\n_start:\n call helper\n mov $60, %eax\n syscall\n";
-    let main = t.obj("main.s", start, &[]).display().to_string();
-    let main_af = t.obj("main_af.s", &format!("{start} call af@PLT\n"), &[]);
+    let main = t.object("main.s", start).display().to_string();
+    let main_af = t.object("main_af.s", &format!("{start} call af@PLT\n"));
     let main_af = main_af.display().to_string();
-    let member = t.obj(
+    let member = t.object(
         "cb.s",
         ".text\n.globl cb\n.type cb,@function\ncb:\n ret\n\
          .globl helper\n.type helper,@function\nhelper:\n ret\n",
-        &[],
     );
     let archive = t.path("libcb.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();

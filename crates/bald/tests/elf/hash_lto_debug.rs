@@ -5,10 +5,10 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run}
 use bald_test_support_base::elf_libc::{bald_as_ld, build_id_of, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::uncached;
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_fixtures::{PLAIN, START_EXIT_STATIC_VALUE, TLS_SETUP};
-use bald_test_support_elf::elf_harness::{driver, plain_with, readelf_ok, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{driver, plain_with, readelf_ok, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
@@ -84,7 +84,7 @@ fn build_id_styles_control_length_and_value() {
 #[test]
 fn build_id_fast_tree_sha256_and_unknown_styles() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.compile("a.s", ".globl _start\n_start: ret\n", &[]);
+    let obj = t.add_source("a.s", ".globl _start\n_start: ret\n");
     for (style, hex_len) in [("fast", 16), ("tree", 40), ("sha1", 40), ("sha256", 64)] {
         let exe = t.link_ok(&[&format!("--build-id={style}")]);
         let id = build_id_of(&exe).unwrap_or_else(|| panic!("{style}: no build ID"));
@@ -93,7 +93,7 @@ fn build_id_fast_tree_sha256_and_unknown_styles() {
             let (at, len) = build_id_descriptor(&exe);
             let mut zeroed = std::fs::read(&exe).unwrap();
             zeroed[at..at + len].fill(0);
-            let copy = write_fixture(t.path("zeroed"), &zeroed);
+            let copy = t.write("zeroed", &zeroed);
             let sum = Command::new("sha256sum").arg(&copy).output().unwrap();
             let sum = String::from_utf8_lossy(&sum.stdout);
             assert_eq!(sum.split_whitespace().next(), Some(id.as_str()));
@@ -173,8 +173,7 @@ fn gnu_hash_present_and_lookups_work() {
     // executable through .gnu.hash.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_file(
-        &t,
+    let src = t.write(
         "gh.c",
         r#"
 #include <stdio.h>
@@ -218,8 +217,7 @@ fn shared_library_built_by_bald() {
     // import (a symbolic R_X86_64_64), used by a system-linked executable.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(
-        &t,
+    let libsrc = t.write(
         "mathlib.c",
         r"
 #include <stdlib.h>
@@ -246,8 +244,7 @@ char *dup3(const char *s) { return strdup(s); } /* PLT call into libc */
     assert!(ret.contains("libmath.so"), "SONAME missing:\n{ret}");
     assert!(!ret.is_empty() && !ret.contains("Error"), "readelf errors:\n{ret}");
 
-    let mainsrc = write_file(
-        &t,
+    let mainsrc = t.write(
         "usemath.c",
         r#"
 #include <stdio.h>
@@ -290,8 +287,7 @@ fn shared_library_cxx_exceptions_built_by_bald() {
     // C++ library.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(
-        &t,
+    let libsrc = t.write(
         "shape.cpp",
         r#"
 #include <stdexcept>
@@ -311,8 +307,7 @@ extern "C" int throws_on_negative(double r) {
     let so = t.path("libshape.so");
     driver(&t, "g++").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_as("bald C++ -shared");
 
-    let mainsrc = write_file(
-        &t,
+    let mainsrc = t.write(
         "useshape.cpp",
         r#"
 #include <cstdio>
@@ -348,16 +343,12 @@ fn shared_library_dlopened() {
     // A bald-built .so loaded with dlopen and resolved with dlsym.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(
-        &t,
-        "plug.c",
-        "int plugin_answer(void) { return 42; }\nint plugin_double(int x) { return x * 2; }\n",
-    );
+    let libsrc =
+        t.write("plug.c", "int plugin_answer(void) { return 42; }\nint plugin_double(int x) { return x * 2; }\n");
     let so = t.path("libplug.so");
     driver(&t, "gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_as("gcc/bald");
 
-    let mainsrc = write_file(
-        &t,
+    let mainsrc = t.write(
         "host.c",
         r#"
 #include <dlfcn.h>
@@ -385,7 +376,7 @@ int main(void) {
 #[test]
 fn output_is_valid_per_readelf() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("start.s", START_EXIT_STATIC_VALUE, &[]);
+    t.add_source("start.s", START_EXIT_STATIC_VALUE);
     t.compile("val.c", "int exit_code = 3;", PLAIN);
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(3));
@@ -491,7 +482,7 @@ void _start(void) { exit(f()); }
 fn lazy_lto_archive_members_follow_symbol_reachability() {
     let Some(t) = TestDir::x86_64() else { return };
     let compile = |name: &str, source: &str, lto: bool| {
-        let src = write_file(&t, name, source);
+        let src = t.write(name, source);
         let obj = src.with_extension("o");
         let mut command = Command::new("gcc");
         command.args(["-c", "-ffreestanding", "-fno-pic", "-fno-pie", "-fno-asynchronous-unwind-tables"]);
@@ -628,7 +619,7 @@ void _start(void) { exit(f()); }
 "#;
     let flags = ["-flto", "-ffat-lto-objects", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables"];
     // Not every compiler supports -ffat-lto-objects (older clang); skip if so.
-    let probe = write_file(&t, "probe.c", "int x;");
+    let probe = t.write("probe.c", "int x;");
     let ok = Command::new("cc")
         .args(["-c", "-o", t.path("probe.o").to_str().unwrap()])
         .args(flags)
@@ -645,7 +636,7 @@ void _start(void) { exit(f()); }
 /// Compile `source` with `cc -flto -ffat-lto-objects` plus `flags`, or
 /// `None` when the compiler cannot write fat LTO objects.
 fn fat_lto_object(t: &mut TestDir, name: &str, source: &str, flags: &[&str]) -> Option<PathBuf> {
-    let probe = write_file(t, "fat-probe.c", "int x;");
+    let probe = t.write("fat-probe.c", "int x;");
     let fat = ["-flto", "-ffat-lto-objects"];
     let supported = Command::new("cc")
         .args(["-c", "-o", t.path("fat-probe.o").to_str().unwrap()])
@@ -775,9 +766,9 @@ fn x86_used_properties_merge_with_or_and_semantics() {
     let start = ".text\n.globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n";
     let notes = |first: u32, others: &[(&str, String)]| {
         let mut t = TestDir::new();
-        t.compile("a.s", &format!("{start}{}", used(first)), &[]);
+        t.add_source("a.s", &format!("{start}{}", used(first)));
         for (name, source) in others {
-            t.compile(name, source, &[]);
+            t.add_source(name, source);
         }
         readelf_stdout(&["-n"], &t.link_ok(&[]))
     };
@@ -863,7 +854,7 @@ fn unsupported_debug_relocation_is_rejected_during_output() {
     // Non-allocated relocations are validated only when applied, with or
     // without debug-section compression, never copied as zero.
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "bad-debug.s",
         r#"
     .globl _start
@@ -877,7 +868,6 @@ _start:
     .quad 0
     .reloc 0, R_X86_64_RELATIVE64, _start
 "#,
-        &[],
     );
     for args in [&[][..], &["--compress-debug-sections=zlib"][..]] {
         let (_, out) = t.link(args);
@@ -1024,12 +1014,11 @@ fn tlsdesc_import_relaxed_to_initial_exec() {
     // to initial-exec: a GOT slot the loader fills via TPOFF64.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_file(&t, "tlslib.c", "__thread int lib_tls = 40;\n");
+    let libsrc = t.write("tlslib.c", "__thread int lib_tls = 40;\n");
     let so = t.path("libtls.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = write_file(
-        &t,
+    let mainsrc = t.write(
         "main.c",
         r"
 extern __thread int lib_tls;
@@ -1088,12 +1077,12 @@ fn large_streamed_build_id_hashes_every_output_byte() {
             let n = stamp.len().min(chunk.len());
             chunk[..n].copy_from_slice(&stamp[..n]);
         }
-        write_fixture(t.path(name), bytes)
+        t.write(name, bytes)
     };
     let rodata = stamped("rodata.bin", (260 << 20) + 12345, 1);
     let note = stamped("note.bin", (9 << 20) + 777, 2);
     let symbols: String = (0..100_000).map(|i| format!("local_symbol_{i}:\n")).collect();
-    let big = t.compile(
+    let big = t.add_source(
         "big.s",
         &format!(
             ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n{symbols}\
@@ -1102,17 +1091,13 @@ fn large_streamed_build_id_hashes_every_output_byte() {
             rodata.display(),
             note.display()
         ),
-        &[],
     );
-    let tiny = t.compile("tiny.s", ".data\n.byte 1\n", &[]);
+    let tiny = t.add_source("tiny.s", ".data\n.byte 1\n");
     let link = |style: &str, out: &Path| {
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["--no-fork", &format!("--build-id={style}")])
             .args(std::iter::repeat_n(&tiny, 199))
-            .arg(&big)
-            .arg("-o")
-            .arg(out)
+            .input_output(&big, out)
             .checked_output();
         std::fs::read(out).unwrap()
     };
@@ -1155,17 +1140,16 @@ fn build_id_covers_script_data_and_emitted_relocations() {
     // tables were written: the id then ignored them and changed with the
     // thread count.
     let mut t = TestDir::new();
-    let big = t.compile(
+    let big = t.add_source(
         "big.s",
         ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n\
          mov big(%rip), %eax\n.data\nbig: .fill 3*1024*1024,1,7\n",
-        &[],
     );
     let outputs: Vec<_> = [1u8, 2]
         .iter()
         .map(|value| {
-            let script = write_fixture(
-                t.path(&format!("s{value}.ld")),
+            let script = t.write(
+                &format!("s{value}.ld"),
                 format!(
                     "SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS;\n\
                      .note.gnu.build-id : {{ *(.note.gnu.build-id) }}\n\
@@ -1176,15 +1160,12 @@ fn build_id_covers_script_data_and_emitted_relocations() {
             let mut per_threads = Vec::new();
             for threads in ["1", "16"] {
                 let out = t.path(&format!("out{value}-{threads}"));
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
+                uncached(bald_bfd_executable())
                     .args(["--no-fork", "--build-id", "--emit-relocs", "-static"])
                     .arg(format!("--threads={threads}"))
                     .arg("-T")
                     .arg(&script)
-                    .arg(&big)
-                    .arg("-o")
-                    .arg(&out)
+                    .input_output(&big, &out)
                     .checked_output();
                 assert_build_id_covers(&out, &format!("LONG({value}), {threads} threads"));
                 per_threads.push(std::fs::read(&out).unwrap());
@@ -1206,21 +1187,20 @@ fn streamed_build_id_waits_for_merged_strings_between_copy_jobs() {
     let sections = |prefix: &str, count: usize| -> String {
         (0..count).map(|i| format!(".section .rodata.{prefix}{i},\"a\"\n.fill 65536,1,{}\n", i * 7 % 251 + 1)).collect()
     };
-    let qa = t.compile("qa.s", &sections("qa", 16), &[]);
-    let qc = t.compile("qc.s", &sections("qc", 40), &[]);
-    let huge_bin = write_fixture(t.path("huge.bin"), vec![0x33u8; 300 << 20]);
-    let main = t.compile(
+    let qa = t.add_source("qa.s", &sections("qa", 16));
+    let qc = t.add_source("qc.s", &sections("qc", 40));
+    let huge_bin = t.write("huge.bin", vec![0x33u8; 300 << 20]);
+    let main = t.add_source(
         "m.s",
         &format!(
             ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n\
              .section .data.huge,\"aw\"\n.incbin \"{}\"\n",
             huge_bin.display()
         ),
-        &[],
     );
     std::fs::remove_file(&huge_bin).unwrap();
-    let script = write_fixture(
-        t.path("midq.ld"),
+    let script = t.write(
+        "midq.ld",
         "SECTIONS { . = 0x400000 + SIZEOF_HEADERS;\n\
          .note.gnu.build-id : { *(.note.gnu.build-id) }\n.text : { *(.text*) }\n\
          .rodata : { KEEP(*(.rodata.qa*)) KEEP(*(.rodata.str*)) KEEP(*(.rodata.qc*)) }\n\
@@ -1230,10 +1210,9 @@ fn streamed_build_id_waits_for_merged_strings_between_copy_jobs() {
         let strings: String =
             (0..40_000).map(|i| format!(".asciz \"string-number-{i:08}-{}\"\n", tag.repeat(16))).collect();
         let strings =
-            t.compile(&format!("p{tag}.s"), &format!(".section .rodata.str1.1,\"aMS\",@progbits,1\n{strings}"), &[]);
+            t.add_source(&format!("p{tag}.s"), &format!(".section .rodata.str1.1,\"aMS\",@progbits,1\n{strings}"));
         let out = t.path(&format!("out-{tag}"));
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["--no-fork", "--build-id", "-static", "--gc-sections"])
             .args(["--threads=16", "-T"])
             .arg(&script)

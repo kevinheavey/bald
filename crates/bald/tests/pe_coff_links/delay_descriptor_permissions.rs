@@ -3,7 +3,7 @@
 use crate::lld_link_fixture::Image;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, read_at_rva, run};
+use bald_test_support_pe::pe::{P, PeCommand, read_at_rva, run};
 use std::path::Path;
 
 fn directory(image: &Path, index: usize) -> (u32, u32) {
@@ -30,8 +30,8 @@ fn read_only_didat_keeps_delay_handles_and_iat_in_writable_data() {
         run(reference_lld(Flavor::LldLink)
             .args(["/dll", "/noentry", "/nodefaultlib", "/safeseh:no"])
             .arg(format!("/machine:{machine}"))
-            .arg(format!("/out:{}", t.path("payload.dll").display()))
-            .arg(format!("/implib:{}", library.display()))
+            .path_arg("/out", &t.path("payload.dll"))
+            .path_arg("/implib", &library)
             .arg(payload));
         let entry = t.cc_target(
             target,
@@ -56,8 +56,7 @@ int entry(void) { return answer(); }
         for option in ["/merge:.didat=.rdata", "/section:.didat,R"] {
             for reference in [true, false] {
                 let image = t.path("delay.exe");
-                let mut command =
-                    if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+                let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
                 run(command
                     .args([
                         "/entry:entry",
@@ -68,7 +67,7 @@ int entry(void) { return answer(); }
                         option,
                     ])
                     .arg(format!("/machine:{machine}"))
-                    .arg(format!("/out:{}", image.display()))
+                    .path_arg("/out", &image)
                     .arg(&entry)
                     .arg(&library));
                 let (rva, size) = directory(&image, 13);
@@ -104,8 +103,8 @@ fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
         run(reference_lld(Flavor::LldLink)
             .args(["/dll", "/noentry", "/nodefaultlib", "/safeseh:no"])
             .arg(&payload)
-            .arg(format!("/out:{}", t.path("payload.dll").display()))
-            .arg(format!("/implib:{}", t.path("payload.lib").display())));
+            .path_arg("/out", &t.path("payload.dll"))
+            .path_arg("/implib", &t.path("payload.lib")));
         let entry = t.cc_target(
             target,
             "entry.c",
@@ -124,7 +123,7 @@ fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
                         let mut command = if name == "reference" {
                             reference_lld(Flavor::LldLink)
                         } else {
-                            let mut command = bald_as_lld_link(t.dir.path());
+                            let mut command = t.as_lld_link();
                             command
                                 .args(["--threads=1", "--stats"])
                                 .env("BALD_CACHE", cache.map_or("0".as_ref(), |c| c.as_os_str()));
@@ -139,7 +138,7 @@ fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
                             .arg(&readonly)
                             .arg(t.path("payload.lib"))
                             .args(extra)
-                            .arg(format!("/out:{}", image.display()));
+                            .path_arg("/out", &image);
                         run(&mut command);
                         let (rva, _) = directory(&image, 13);
                         assert_ne!(rva, 0);

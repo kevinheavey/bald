@@ -1,9 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::tool;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -14,9 +12,7 @@ fn assemble_with(dir: &Path, triple: &str, extra: &[&str], name: &str, source: &
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple])
         .args(extra)
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -68,8 +64,7 @@ fn section_names(image: &Path) -> Vec<String> {
 /// `-r`, so this is ld.lld-mode only.
 #[test]
 fn lld_relocatable_link_writes_no_package_note() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "t", ".globl _start\n_start: ret\n");
     linked(&dir, &["-r", "t.o", "--package-metadata={}", "-o", "r.o"]);
     let names = section_names(&dir.join("r.o"));
@@ -82,8 +77,7 @@ fn lld_relocatable_link_writes_no_package_note() {
 /// and `libz.a` is also named directly) is one tar member.
 #[test]
 fn lld_reproduce_stores_a_file_once() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "t", ".globl _start\n_start: ret\n");
     assemble(&dir, "m", ".globl m\nm: ret\n");
     Command::new("ar").current_dir(&dir).args(["rc", "libz.a", "m.o"]).checked_output();
@@ -102,8 +96,7 @@ fn lld_reproduce_stores_a_file_once() {
 /// ld's rule (its `elf_link_input_bfd` / `elf_link_output_extsym`).
 #[test]
 fn lld_symtab_has_no_synthesized_file_symbols() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "t", ".globl _start\n_start: call loc\n ret\nloc: ret\n.globl h\n.hidden h\nh: ret\n");
     linked(&dir, &["t.o", "-o", "t"]);
     let symbols = tool("llvm-readelf", &["-s", "-W"], &dir.join("t"));
@@ -118,8 +111,7 @@ fn lld_symtab_has_no_synthesized_file_symbols() {
 /// table keeps its order and has no count.
 #[test]
 fn lld_nocombreloc_writes_no_relacount() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "t", ".globl _start, g1\n_start: ret\ng1: ret\n.data\n.quad g1\n.quad .data\n");
     linked(&dir, &["-shared", "-z", "nocombreloc", "t.o", "-o", "t.so"]);
     let dynamic = tool("llvm-readelf", &["-d", "-W"], &dir.join("t.so"));
@@ -136,8 +128,7 @@ fn lld_nocombreloc_writes_no_relacount() {
 /// PC-relative relocations however large `.ltext` grows.
 #[test]
 fn lld_large_text_is_placed_before_small_sections() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "t",
@@ -163,8 +154,7 @@ fn lld_large_text_is_placed_before_small_sections() {
 /// `.lrodata` exceeds 2 GiB.
 #[test]
 fn lld_lrodata_after_bss_moves_lrodata_after_lbss() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "t",
@@ -183,8 +173,7 @@ fn lld_lrodata_after_bss_moves_lrodata_after_lbss() {
 /// each (nothing is deduplicated between them).
 #[test]
 fn lld_unique_keeps_mergeable_inputs_apart() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "t",
@@ -205,8 +194,7 @@ fn lld_unique_keeps_mergeable_inputs_apart() {
 /// markers and relaxation.
 #[test]
 fn lld_loongarch_got_pair_becomes_pc_relative_without_relaxation() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let source = ".globl _start\n_start: pcalau12i $a0, %got_pc_hi20(f)\n ld.d $a0, $a0, %got_pc_lo12(f)\n\
                   la.got $a1, f\n ret\n.globl f\nf: ret\n";
     assemble_with(&dir, "loongarch64-linux-gnu", &["-mattr=-relax"], "n", source);
@@ -234,8 +222,7 @@ fn symbols_by_address(image: &Path) -> Vec<String> {
 /// in file order, and only the rest is disturbed.
 #[test]
 fn lld_shuffle_sections_keeps_ordering_file_priorities() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let mut source = String::from(".globl _start\n.section .text._start,\"ax\"\n_start: ret\n");
     for i in 0..6 {
         source.push_str(&format!(".section .text.f{i},\"ax\"\n.globl f{i}\nf{i}: ret\n"));
@@ -262,8 +249,7 @@ fn lld_shuffle_sections_keeps_ordering_file_priorities() {
 /// `'.text.dead' in file 't.o'` quoting are GNU ld's (`_bfd_error_handler`).
 #[test]
 fn lld_report_lines_use_lld_format() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "t",
@@ -289,8 +275,7 @@ fn lld_report_lines_use_lld_format() {
 /// foo`.
 #[test]
 fn lld_trace_symbol_reports_lazy_and_command_line_references() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(&dir, "t", ".globl _start\n_start: ret\n");
     assemble(&dir, "f", ".globl foo\nfoo: call bar\n ret\n");
     assemble(&dir, "m", ".globl bar\nbar: ret\n");
@@ -309,8 +294,7 @@ fn lld_trace_symbol_reports_lazy_and_command_line_references() {
 /// with `--shuffle-sections='*=-1'` places `_start f5 f4 f3 f2 f1 f0`.
 #[test]
 fn lld_shuffle_sections_applies_under_a_script() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let mut source = String::from(".globl _start\n.section .text._start,\"ax\"\n_start: ret\n");
     for i in 0..6 {
         source.push_str(&format!(".section .text.f{i},\"ax\"\n.globl f{i}\nf{i}: ret\n"));
@@ -328,8 +312,7 @@ fn lld_shuffle_sections_applies_under_a_script() {
 /// program headers stay in the first, read-only LOAD.
 #[test]
 fn lld_nobits_relro_input_keeps_relro_after_text() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "t",
@@ -361,8 +344,7 @@ fn lld_nobits_relro_input_keeps_relro_after_text() {
 /// and fold).
 #[test]
 fn lld_icf_keeps_text_prefix_outputs_apart() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     assemble(
         &dir,
         "t",
@@ -388,8 +370,7 @@ fn lld_icf_keeps_text_prefix_outputs_apart() {
 /// not a relaxation LLD lets `--no-relax` turn off.
 #[test]
 fn lld_loongarch_tls_ie_becomes_le_under_no_relax() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let source =
         ".globl _start\n_start:\n la.tls.ie $a0, tv\n ret\n.section .tbss,\"awT\",@nobits\n.globl tv\ntv: .zero 8\n";
     assemble_with(&dir, "loongarch64-linux-gnu", &["-mattr=+relax"], "t", source);
@@ -402,8 +383,7 @@ fn lld_loongarch_tls_ie_becomes_le_under_no_relax() {
 /// and disabling the option must preserve ordinary cross-prefix folding.
 #[test]
 fn lld_icf_text_prefixes_fold_only_within_their_output() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let groups =
         [".text", ".text.hot", ".text.unknown", ".text.unlikely", ".text.startup", ".text.exit", ".text.split"];
     let mut source = String::from(".globl _start\n_start: ret\n");
@@ -446,8 +426,7 @@ fn lld_icf_text_prefixes_fold_only_within_their_output() {
 
 #[test]
 fn lld_loongarch_ie_rewrite_preserves_shared_library_accesses() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let source = ".globl _start\n_start: la.tls.ie $a0, tv\nret\n\
                   .section .tbss,\"awT\",@nobits\n.globl tv\ntv: .zero 8\n";
     for markers in ["+relax", "-relax"] {

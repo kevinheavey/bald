@@ -1,15 +1,6 @@
 //! Batch b03: GNU ld PRs 858-2112.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-
-/// `compiler <args> -o <out>` linking through Bald inside the temp dir; the
-/// link must succeed.
-fn b03_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
-    let out = t.path(name);
-    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
-    out
-}
 
 /// `(VMA, LMA, size)` of output section `name`, from `objdump -h`.
 #[track_caller]
@@ -52,7 +43,7 @@ int main(void) {
 }
 "#;
     let object = gcc_with(&t, &["-fpie", "-O1"], "m.c", source);
-    let exe = b03_driver_link(&t, "gcc", &["-pie", object.to_str().unwrap()], "m");
+    let exe = driver_link(&t, "gcc", &["-pie", object.to_str().unwrap()], "m");
     let out = run(&exe);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
@@ -79,10 +70,10 @@ fn pr_882_version_script_hides_executable_symbols() {
                     int main(void) { bar(); foo(); bar(); return 0; }\n";
     let lib_obj = gcc_pic(&t, "foo.c", lib_src);
     let main_obj = gcc(&t, "main.c", main_src);
-    write(&t, "main.v", "{\n  local: bar*;\n};\n");
-    b03_driver_link(&t, "gcc", &["-shared", lib_obj.to_str().unwrap()], "libfoo.so");
+    t.write("main.v", "{\n  local: bar*;\n};\n");
+    driver_link(&t, "gcc", &["-shared", lib_obj.to_str().unwrap()], "libfoo.so");
     let args = [main_obj.to_str().unwrap(), "libfoo.so", "-Wl,--version-script,main.v"];
-    let exe = b03_driver_link(&t, "gcc", &args, "foo");
+    let exe = driver_link(&t, "gcc", &args, "foo");
     let out = run_with_library_path(&exe, t.dir.path());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
@@ -100,8 +91,7 @@ fn pr_948_at_lma_kept_for_section_without_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.data\n.long 1234\n.bss\n.long 0\n";
     let object = asm64(&t, "a.s", source);
-    write(
-        &t,
+    t.write(
         "script.ld",
         "MEMORY\n{\n  code : ORIGIN = 0x20000000, LENGTH = 0x1000\n  data : ORIGIN = 0x40000000, LENGTH = 0x1000\n}\n\
          SECTIONS\n{\n\
@@ -110,8 +100,7 @@ fn pr_948_at_lma_kept_for_section_without_input() {
          .rodata : AT(LOADADDR(.data) + SIZEOF(.data)) { *(.rodata) . = ALIGN(16); edata = .; } >data\n\
          .bss : AT(LOADADDR(.rodata) + SIZEOF(.rodata)) { *(.bss) *(COMMON) . = ALIGN(4); end = .; } >data\n}\n",
     );
-    let out = t.path("a.out");
-    assert_success(&ld(&["-T", t.path("script.ld").to_str().unwrap()], &[&object], &out));
+    let out = linked(t.path("a.out"), &["-T", t.path("script.ld").to_str().unwrap()], &[&object]);
     let (data_vma, data_lma, data_size) = b03_section(&out, ".data");
     assert_eq!((data_vma, data_lma, data_size), (0x4000_0000, 0x1000, 4));
     let (rodata_vma, rodata_lma, rodata_size) = b03_section(&out, ".rodata");
@@ -130,7 +119,7 @@ fn pr_975_pie_nocombreloc_has_no_textrel() {
     let source = "#include <stdio.h>\nconst int bar = 20;\nvoid foo(void) { printf(\"hello: %d\\n\", bar); }\n\
                   int main(void) { foo(); return 0; }\n";
     let object = gcc_pic(&t, "y.c", source);
-    let exe = b03_driver_link(&t, "gcc", &["-pie", object.to_str().unwrap(), "-Wl,-z,nocombreloc"], "y");
+    let exe = driver_link(&t, "gcc", &["-pie", object.to_str().unwrap(), "-Wl,-z,nocombreloc"], "y");
     let out = run(&exe);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "hello: 20\n");
@@ -184,8 +173,7 @@ fn pr_1042_ppc32_script_pt_dynamic_starts_with_dynamic() {
         "a.s",
         "\t.text\n\t.globl f\n\t.type f,@function\nf:\tblr\n\t.size f, .-f\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "v.lds",
         "SECTIONS\n{\n  . = 0x100000 + SIZEOF_HEADERS;\n  .hash : { *(.hash) } :text\n\
          .dynsym : { *(.dynsym) }\n  .dynstr : { *(.dynstr) }\n  .text : { *(.text) }\n\
@@ -194,7 +182,6 @@ fn pr_1042_ppc32_script_pt_dynamic_starts_with_dynamic() {
          PHDRS\n{\n  text PT_LOAD FILEHDR PHDRS FLAGS(5);\n  dynamic PT_DYNAMIC FLAGS(4);\n}\n",
     );
     let out = t.path("vdso32.so");
-    let script = t.path("v.lds");
     let args = ["-shared", "-m", "elf32ppclinux", "-s", "-soname=linux-vdso32.so.1", "-T", script.to_str().unwrap()];
     assert_success(&ld(&args, &[&object], &out));
     let (dynamic_vma, _, dynamic_size) = b03_section(&out, ".dynamic");
@@ -248,7 +235,7 @@ fn pr_1147_arm_objcopy_binary_blob_links() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objcopy", "qemu-arm-static"]) else {
         return;
     };
-    std::fs::write(t.path("data"), "data\n").unwrap();
+    t.write("data", "data\n");
     checked(
         Command::new("arm-linux-gnueabihf-objcopy")
             .args(["-Ibinary", "-Oelf32-littlearm", "data", "data.o"])
@@ -258,8 +245,7 @@ fn pr_1147_arm_objcopy_binary_blob_links() {
                    \tldr r1, =_binary_data_start\n\tldr r2, =_binary_data_size\n\tmov r7, #4\n\tsvc #0\n\
                    \tmov r0, #0\n\tmov r7, #1\n\tsvc #0\n";
     let object = arm_asm(&t, "p.s", program);
-    let exe = t.path("prog");
-    assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&object, &t.path("data.o")], &exe));
+    let exe = linked(t.path("prog"), &["-m", "armelf_linux_eabi"], &[&object, &t.path("data.o")]);
     let out = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "data\n");
@@ -290,8 +276,11 @@ fn pr_1157_shared_with_bstatic_uses_archive() {
         let symbols = nm(&[], &out);
         assert!(symbols.lines().any(|line| line.ends_with(" T logger")), "{name}\n{symbols}");
     }
-    let out = t.path("dynamic.so");
-    assert_success(&ld(&["-shared", search.as_str(), mylib.to_str().unwrap(), "-Bdynamic", "-lLogger"], &[], &out));
+    let out = linked(
+        t.path("dynamic.so"),
+        &["-shared", search.as_str(), mylib.to_str().unwrap(), "-Bdynamic", "-lLogger"],
+        &[],
+    );
     let dynamic = readelf_ok(&["-dW"], &out);
     assert!(dynamic.contains("[libLogger.so]"), "{dynamic}");
 }
@@ -308,8 +297,7 @@ fn pr_1208_hidden_undefined_defined_only_in_dso_is_refused() {
         [("elf_i386", "--32", "x: leal foo@GOTOFF(%ebx), %eax\n"), ("elf_x86_64", "--64", "x: leaq foo(%rip), %rax\n")];
     for (emulation, flag, code) in cases {
         let lib_obj = gas(&t, "as", &[flag], &format!("f-{emulation}.s"), ".data\n.globl foo\nfoo: .long 1\n");
-        let lib = t.path(&format!("libfoo-{emulation}.so"));
-        assert_success(&ld(&["-m", emulation, "-shared"], &[&lib_obj], &lib));
+        let lib = linked(t.path(&format!("libfoo-{emulation}.so")), &["-m", emulation, "-shared"], &[&lib_obj]);
         let source = format!(".text\n.globl x\n{code}ret\n.hidden foo\n");
         let object = gas(&t, "as", &[flag], &format!("x-{emulation}.s"), &source);
         let result = ld(&["-m", emulation, "-e", "x"], &[&object, &lib], &t.path(&format!("y-{emulation}")));
@@ -329,8 +317,7 @@ fn pr_1301_undefined_option_naming_tls_symbol() {
     let archive = t.path("libx.a");
     checked(Command::new("ar").arg("rc").arg(&archive).arg(&object));
     for (name, input) in [("obj", &object), ("ar", &archive)] {
-        let relocatable = t.path(&format!("foo-{name}.o"));
-        assert_success(&ld(&["-ufoo", "-r"], &[input], &relocatable));
+        let relocatable = linked(t.path(&format!("foo-{name}.o")), &["-ufoo", "-r"], &[input]);
         let symbols = readelf_ok(&["-sW"], &relocatable);
         assert!(
             symbols.lines().any(|line| line.ends_with(" foo") && line.contains("TLS") && line.contains("GLOBAL")),
@@ -360,17 +347,14 @@ fn pr_1396_nocrossrefs_ignores_local_symbol_after_relocatable_link() {
         "cross4.c",
         "__attribute__ ((section (\".nocrossrefs\"))) static void foo() {}\nvoid (*dummy) () = foo;\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "cross3.t",
         "NOCROSSREFS(.nocrossrefs .text)\nSECTIONS\n{\n  .text : { *(.text) *(.text.*) }\n\
          .nocrossrefs : { *(.nocrossrefs) }\n  .data : { *(.data) *(.data.*) }\n\
          .bss : { *(.bss) *(COMMON) }\n  /DISCARD/ : { *(*) }\n}\n",
     );
-    let script = t.path("cross3.t");
     for (name, order) in [("a", [&cross1, &cross4]), ("b", [&cross4, &cross1])] {
-        let partial = t.path(&format!("partial-{name}.o"));
-        assert_success(&ld(&["-r"], &[order[0], order[1]], &partial));
+        let partial = linked(t.path(&format!("partial-{name}.o")), &["-r"], &[order[0], order[1]]);
         let out = t.path(&format!("cross3-{name}"));
         let args = ["-T", script.to_str().unwrap(), "--no-error-rwx-segments"];
         let result = ld(&args, &[&partial, &cross2], &out);
@@ -397,13 +381,12 @@ fn pr_1396_nocrossrefs_ignores_local_symbol_after_relocatable_link() {
 #[test]
 fn pr_1540_versioned_reference_and_plain_reference_to_dso_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "vers3.ver", "VER_0 {\n  global: foo;\n  local: old*; new*;\n};\nVER_1 {\n} VER_0;\n");
+    let version_script = t.write("vers3.ver", "VER_0 {\n  global: foo;\n  local: old*; new*;\n};\nVER_1 {\n} VER_0;\n");
     let vers1 = " .data\n .symver my_foo, foo@VER_1\n .dc.a my_foo\n";
     let vers2 = " .data\n .dc.a foo\n";
     let vers3 = " .data\n .global old_foo\n .global new_foo\n .symver old_foo, foo@VER_0\n\
                  .symver new_foo, foo@@VER_1\nnew_foo:\n .dc.a new_foo\n .size new_foo, . - new_foo\n\
                  old_foo:\n .dc.a old_foo\n .size old_foo, . - old_foo\n";
-    let version_script = t.path("vers3.ver");
     for (emulation, flag, reloc) in [("elf_i386", "--32", "R_386_32"), ("elf_x86_64", "--64", "R_X86_64_64")] {
         let o1 = gas(&t, "as", &[flag], &format!("vers1-{emulation}.s"), vers1);
         let o2 = gas(&t, "as", &[flag], &format!("vers2-{emulation}.s"), vers2);
@@ -411,8 +394,7 @@ fn pr_1540_versioned_reference_and_plain_reference_to_dso_symbol() {
         let lib = t.path(&format!("vers3-{emulation}.so"));
         let lib_args = ["-m", emulation, "-shared", "--version-script", version_script.to_str().unwrap()];
         assert_success(&ld(&lib_args, &[&o3], &lib));
-        let exe = t.path(&format!("vers-{emulation}"));
-        assert_success(&ld(&["-m", emulation], &[&o1, &o2, &lib], &exe));
+        let exe = linked(t.path(&format!("vers-{emulation}")), &["-m", emulation], &[&o1, &o2, &lib]);
         let relocs = readelf_ok(&["-rW"], &exe);
         let foo_relocs = relocs.lines().filter(|line| line.contains(reloc) && line.contains("foo@VER_1")).count();
         assert_eq!(foo_relocs, 2, "{emulation}\n{relocs}");
@@ -426,8 +408,7 @@ fn pr_1540_versioned_reference_and_plain_reference_to_dso_symbol() {
 fn pr_2112_addr_of_memory_region_is_a_clean_error() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm64(&t, "a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad SYM\n");
-    write(
-        &t,
+    t.write(
         "t.ld",
         "MEMORY { mem : ORIGIN = 0x100000, LENGTH = 0x10000 }\n\
          SECTIONS\n{\n  .text : { *(.text) } > mem\n  .data : { *(.data) } > mem\n  SYM = ADDR(mem);\n}\n",

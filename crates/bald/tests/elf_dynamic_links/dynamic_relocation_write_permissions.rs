@@ -3,26 +3,24 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::Command;
 
 #[test]
 fn dynamic_relocations_use_the_output_sections_write_permission() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "merged.s",
         ".text\n.globl get\n.type get,@function\n\
          get: mov ptr(%rip),%rax\n mov (%rax),%eax\n ret\n\
          .section .rodata,\"a\",@progbits\nptr: .quad value\n\
          .data\nvalue: .long 42\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let script =
-        write_fixture(t.path("merged.ld"), "SECTIONS { .merged : { *(.rodata) *(.data) } } INSERT AFTER .text;");
+    let script = t.write("merged.ld", "SECTIONS { .merged : { *(.rodata) *(.data) } } INSERT AFTER .text;");
     let loader = t.path("loader");
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         "#include <dlfcn.h>\nint main(int c, char **v) {\n\
          void *h = dlopen(v[1], RTLD_NOW); if (!h) return 1;\n\
          int (*get)(void) = dlsym(h, \"get\"); return !get || get() != 42; }\n",
@@ -48,12 +46,9 @@ fn dynamic_relocations_use_the_output_sections_write_permission() {
         }
     }
     // Without the writable merge, this really is a text relocation.
-    let output = Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    let output = uncached(bald_bfd_executable())
         .args(["--no-fork", "-shared", "-z", "text"])
-        .arg(&object)
-        .arg("-o")
-        .arg(t.path("readonly.so"))
+        .input_output(&object, t.path("readonly.so"))
         .output()
         .unwrap();
     assert!(!output.status.success());

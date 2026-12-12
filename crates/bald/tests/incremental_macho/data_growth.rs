@@ -29,21 +29,8 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
                     command.arg("-all_load");
                 }
                 let result = command
-                    .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "--incremental",
-                        "-dylib",
-                        "-arch",
-                        "arm64",
-                        "-platform_version",
-                        "macos",
-                        "11",
-                        "11",
-                        "-install_name",
-                        "/data-growth",
-                    ])
+                    .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                    .args(bald_test_support_incremental::dylib_args("arm64", "11", "/data-growth"))
                     .arg(input)
                     .arg("-o")
                     .arg(t.path(if cold { "fresh/out" } else { "out" }))

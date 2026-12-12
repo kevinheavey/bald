@@ -13,7 +13,7 @@ fn run_ok(command: &mut Command, what: &str) -> String {
 
 /// Assemble `source` as an i386 object with llvm-mc.
 fn mc32(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.s")), source);
+    let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
     run_ok(
         Command::new("llvm-mc").args(["--triple=i386-linux-gnu", "--filetype=obj", "-o"]).arg(&obj).arg(&src),
@@ -61,8 +61,7 @@ fn i386_section_symbol_offset_wraps_to_32_bits() {
         ".globl _start\n_start = entry - 0x80000000\nlocal_start = entry - 0x80000000\n\
          .text\n.globl entry\nentry:\n movl $1, %eax\n int $0x80\n",
     );
-    let script = write_fixture(
-        t.path("kernel.ld"),
+    let script = t.write("kernel.ld",
         "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-i386\")\nOUTPUT_ARCH(i386)\nENTRY(_start)\n\
          SECTIONS\n{\n\t. = 0x80100000;\n\t.text : AT(0x100000) {\n\t\t*(.text .stub .text.* .gnu.linkonce.t.*)\n\t}\n\
          \tPROVIDE(etext = .);\n\t. = ALIGN(0x1000);\n\t.data : { *(.data) }\n\t.bss : { *(.bss) }\n\tPROVIDE(end = .);\n}\n",
@@ -308,8 +307,8 @@ fn i386_pie_iplt_slot_below_the_got_base_links() {
     else {
         return;
     };
-    let src = write_fixture(
-        t.path("ifunc.c"),
+    let src = t.write(
+        "ifunc.c",
         "static int impl(void) { return 42; }\nstatic void *res(void) { return (void *)impl; }\n\
          int ifn(void) __attribute__((ifunc(\"res\")));\nvoid _start(void) { ifn(); }\n",
     );
@@ -325,8 +324,8 @@ fn i386_pie_iplt_slot_below_the_got_base_links() {
         "skipping: cc -m32 cannot compile: {}",
         String::from_utf8_lossy(&cc.stderr)
     );
-    let script = write_fixture(
-        t.path("pie.x"),
+    let script = t.write(
+        "pie.x",
         "SECTIONS\n{\n  . = SEGMENT_START(\"text-segment\", 0) + SIZEOF_HEADERS;\n  .interp : { *(.interp) }\n\
          .dynsym : { *(.dynsym) }\n  .dynstr : { *(.dynstr) }\n\
          .rel.dyn : { *(.rel.text .rel.text.*) *(.rel.got) *(.rel.ifunc) }\n\

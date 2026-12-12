@@ -3,6 +3,7 @@
 use crate::support::{bald_as, ok, write};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,7 +23,7 @@ fn have(tools: &[&str]) -> bool {
 fn cc(dir: &Path, cc: &str, flags: &[&str], stem: &str, source: &str) -> PathBuf {
     let src = write(dir, &format!("{stem}.c"), source);
     let obj = dir.join(format!("{stem}.o"));
-    ok(Command::new(cc).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj), cc);
+    ok(Command::new(cc).args(flags).arg("-c").input_output(&src, &obj), cc);
     obj
 }
 
@@ -164,17 +165,7 @@ fn ctor_order(dir: &Path, compiler: &str, flags: &[&str], ar_tool: &str, link: &
     ok(Command::new(ar_tool).args(["rcs", "lib.a", "a.o", "b.o"]).current_dir(dir), ar_tool);
     let exe = dir.join("prog");
     let _ = std::fs::remove_file(&exe);
-    ok(
-        Command::new(compiler)
-            .args(flags)
-            .args(link)
-            .arg(&main)
-            .arg(dir.join("lib.a"))
-            .arg("-o")
-            .arg(&exe)
-            .env("BALD_CACHE", "0"),
-        "link",
-    );
+    ok(uncached(compiler).args(flags).args(link).arg(&main).input_output(dir.join("lib.a"), &exe), "link");
     let run = ok(&mut Command::new(&exe), "program");
     Some(String::from_utf8_lossy(&run.stdout).into_owned())
 }

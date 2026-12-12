@@ -1,34 +1,30 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
-use std::path::{Path, PathBuf};
+use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::write(dir.join("a.s"), ".text\n.globl _start\n_start: ret\n").unwrap();
         Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
         for name in ["ld", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     /// Assemble `source` into `a.o`, replacing the default object.
     fn assemble(&self, source: &str) {
-        self.write("a.s", source);
+        self.dir.write("a.s", source);
         Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&self.dir).checked_output();
     }
 
@@ -46,13 +42,11 @@ impl Case {
 
     /// Link `a.o` with bald run as `ld` or `ld.lld`, then return `nm` lines.
     fn link(&self, linker: &str, args: &[&str]) -> String {
-        let out = Command::new(self.dir.join(linker))
+        let out = uncached_in(self.dir.join(linker), &self.dir)
             .arg("--no-fork")
             .arg("a.o")
             .args(args)
             .args(["-o", "out"])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         assert!(out.status.success(), "{linker} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -94,7 +88,7 @@ fn defsym_dot_without_a_script_defines_no_symbol() {
 #[test]
 fn implicit_script_precedes_a_later_defsym_for_defined() {
     let case = Case::new();
-    case.write("implicit.ld", "x = DEFINED(a) ? 5 : 6;\n");
+    case.dir.write("implicit.ld", "x = DEFINED(a) ? 5 : 6;\n");
     let symbols = case.link("ld", &["-T", "implicit.ld", "--defsym", "a=1"]);
     assert_eq!(value(&symbols, "x"), Some(6), "-T control:\n{symbols}");
     let symbols = case.link("ld", &["implicit.ld", "--defsym", "a=1"]);
@@ -108,12 +102,8 @@ fn implicit_script_precedes_a_later_defsym_for_defined() {
 fn defined_sees_native_absolute_symbols_after_an_implicit_script() {
     let case = Case::new();
     case.assemble(".text\n.globl _start\n_start: ret\n.globl native_abs\n.set native_abs, 123\n");
-    case.write("implicit.ld", "x = DEFINED(native_abs) ? native_abs : 1;\n");
-    Command::new(case.dir.join("ld"))
-        .args(["--no-fork", "implicit.ld", "a.o", "-o", "out"])
-        .current_dir(&case.dir)
-        .env("BALD_CACHE", "0")
-        .checked_output();
+    case.dir.write("implicit.ld", "x = DEFINED(native_abs) ? native_abs : 1;\n");
+    uncached_in(case.dir.join("ld"), &case.dir).args(["--no-fork", "implicit.ld", "a.o", "-o", "out"]).checked_output();
     assert_eq!(value(&nm(&case.dir.join("out")), "x"), Some(123));
 }
 
@@ -146,8 +136,8 @@ fn defined_is_false_for_unassigned_reserved_symbols() {
         script.push_str(&format!("d{index} = DEFINED({name});\n"));
         implicit.push_str(&format!("d{index} = DEFINED({name});\n"));
     }
-    case.write("script.ld", &script);
-    case.write("implicit.ld", &implicit);
+    case.dir.write("script.ld", &script);
+    case.dir.write("implicit.ld", &implicit);
     for linker in ["ld", "ld.lld"] {
         for args in [&["-T", "script.ld"][..], &["implicit.ld"][..]] {
             let symbols = case.link(linker, args);
@@ -166,7 +156,7 @@ fn defined_is_false_for_unassigned_reserved_symbols() {
 #[test]
 fn lld_phdrs_flags_ignore_empty_sections() {
     let case = Case::new();
-    case.write(
+    case.dir.write(
         "phdrs.ld",
         "PHDRS { t PT_LOAD FILEHDR PHDRS; d PT_LOAD; }\n\
          SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :t .d : { BYTE(1) } :d }\n",
@@ -197,13 +187,13 @@ fn memory_expressions_see_headers_and_symbols_as_the_reference_does() {
              a = ORIGIN(ram); b = LENGTH(ram); h = SIZEOF_HEADERS;\n"
         )
     };
-    case.write("headers.ld", &script("ORIGIN = 0x8000 + SIZEOF_HEADERS, LENGTH = 0x1000 - SIZEOF_HEADERS"));
+    case.dir.write("headers.ld", script("ORIGIN = 0x8000 + SIZEOF_HEADERS, LENGTH = 0x1000 - SIZEOF_HEADERS"));
     let symbols = case.link("ld", &["-T", "headers.ld"]);
     assert_eq!((value(&symbols, "a"), value(&symbols, "b")), (Some(0), Some(u64::MAX)), "GNU defaults:\n{symbols}");
     let symbols = case.link("ld.lld", &["-T", "headers.ld"]);
     let headers = value(&symbols, "h").unwrap();
     assert_eq!(value(&symbols, "a"), Some(0x8000 + headers), "LLD header size:\n{symbols}");
-    case.write("symbol.ld", &script("ORIGIN = _start, LENGTH = 1K"));
+    case.dir.write("symbol.ld", script("ORIGIN = _start, LENGTH = 1K"));
     let symbols = case.link("ld.lld", &["-T", "symbol.ld"]);
     assert_eq!(value(&symbols, "a"), Some(0x1000), "LLD object symbol:\n{symbols}");
 }
@@ -217,7 +207,7 @@ fn memory_expressions_see_headers_and_symbols_as_the_reference_does() {
 #[test]
 fn gnu_phdrs_at_keeps_header_extension_in_vaddr() {
     let case = Case::new();
-    case.write(
+    case.dir.write(
         "at.ld",
         "PHDRS { t PT_LOAD FILEHDR PHDRS AT(0x10000); }\n\
          SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :t }\n",
@@ -244,7 +234,7 @@ fn gnu_phdrs_at_keeps_header_extension_in_vaddr() {
 #[test]
 fn gnu_filehdr_only_load_spans_the_program_headers() {
     let case = Case::new();
-    case.write(
+    case.dir.write(
         "filehdr.ld",
         "PHDRS { p0 PT_LOAD FILEHDR; p1 PT_LOAD; }\nSECTIONS { . = 0x1000; .text : { *(.text) } :p1 }\n",
     );
@@ -271,7 +261,7 @@ fn lld_phdrs_filesz_runs_to_the_last_member_offset() {
     case.assemble(
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n.bss\n.zero 16\n",
     );
-    case.write(
+    case.dir.write(
         "nobits.ld",
         "PHDRS { a PT_LOAD; }\nSECTIONS { . = 0x1000; .text : { *(.text) } :a .rodata : { *(.rodata) } :a \
          .data : { *(.data) } :NONE .bss : { *(.bss) } :a }\n",

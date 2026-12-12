@@ -90,9 +90,7 @@ fn lld_aarch64_memtag_globals_get_dynamic_descriptors() {
             "-O2",
             "-c",
         ])
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join("g.o"))
+        .input_output(&src, dir.join("g.o"))
         .output()
         .expect("run clang");
     skip_unless!(compiled.status.success(), "skipping: clang cannot build memtag-globals objects");
@@ -102,9 +100,7 @@ fn lld_aarch64_memtag_globals_get_dynamic_descriptors() {
     let padding = write(dir, "padding.s", ".section .bss.lazy_planning,\"aw\",@nobits\n.space 67108864\n");
     Command::new("clang")
         .args(["--target=aarch64-linux-android34", "-c"])
-        .arg(&padding)
-        .arg("-o")
-        .arg(dir.join("padding.o"))
+        .input_output(&padding, dir.join("padding.o"))
         .checked_as("assemble untagged NOBITS padding");
     for (case, padding) in [("small", &[][..]), ("long-planning", &["padding.o"][..])] {
         let args: Vec<&str> = ["-shared", "-z", "memtag-mode=sync", "-z", "memtag-heap", "g.o"]

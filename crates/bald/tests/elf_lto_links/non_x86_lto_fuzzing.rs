@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use bald_test_support_base::cross::sysroot_path;
 use bald_test_support_base::elf_tools::available;
@@ -32,25 +32,14 @@ impl Target {
     }
 
     fn gcc(&self, dir: &Path, bin: &Path, args: &[&str]) {
-        let out = Command::new(self.gcc)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
-            .arg(format!("-B{}/", bin.display()))
-            .args(args)
-            .output()
-            .expect("run gcc");
+        let out = uncached_in(self.gcc, dir).arg(format!("-B{}/", bin.display())).args(args).output().expect("run gcc");
         assert!(out.status.success(), "{} {args:?} failed: {}", self.gcc, String::from_utf8_lossy(&out.stderr));
     }
 
     /// Runs `exe` under qemu; returns stdout and whether it exited with 0.
     fn run(&self, dir: &Path, exe: &str) -> (String, bool) {
-        let out = Command::new(self.qemu)
-            .current_dir(dir)
-            .arg("-L")
-            .arg(sysroot_path(self.sysroot))
-            .arg(exe)
-            .output()
-            .expect("run qemu");
+        let out =
+            command_in(self.qemu, dir).arg("-L").arg(sysroot_path(self.sysroot)).arg(exe).output().expect("run qemu");
         (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.success())
     }
 }
@@ -116,9 +105,7 @@ fn arm_gnu_pie_ifunc_got_load_without_data_word_links() {
          }\n",
     )
     .expect("write main.c");
-    let out = Command::new(ARM.gcc)
-        .current_dir(dir.path())
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(ARM.gcc, dir.path())
         .arg(format!("-B{}/", bin.display()))
         .args(["-O2", "-fPIE", "-pie", "main.c", "-o", "prog"])
         .output()

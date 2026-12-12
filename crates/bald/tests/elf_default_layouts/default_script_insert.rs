@@ -1,14 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::cross::Cross;
-use bald_test_support_drivers::bald_bin;
 
 fn hex(field: &str) -> u64 {
     u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap_or_else(|_| panic!("not hex: {field}"))
@@ -140,18 +138,14 @@ fn gnu_ppc64_plt_binding_policy_matches_both_abis_with_and_without_insert() {
             .unwrap();
             Command::new("powerpc64le-linux-gnu-as")
                 .args(["-a64", endian])
-                .arg(&source)
-                .arg("-o")
-                .arg(&object)
+                .input_output(&source, &object)
                 .checked_as("assemble PPC64 fixture");
             objects.push(object);
         }
         let library = dir.path().join(format!("abi{abi}-lib.so"));
         Command::new("powerpc64le-linux-gnu-ld")
             .args(["-m", emulation, "-shared"])
-            .arg(&objects[0])
-            .arg("-o")
-            .arg(&library)
+            .input_output(&objects[0], &library)
             .checked_as("link PPC64 reference library");
         for binding in ["lazy", "now"] {
             for insert in [false, true] {
@@ -243,17 +237,13 @@ fn gnu_insert_ahead_of_full_script_keeps_data_only_package_note() {
         ".globl _start\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n.data\n.quad 1\n",
     );
     let obj = dir.path().join("s.o");
-    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("as").input_output(&src, &obj).checked_output();
     write_fixture(dir.path().join("package-notes.ld"), PACKAGE_NOTES);
     write_fixture(dir.path().join("full.ld"), FULL_SCRIPT);
     let exe = dir.path().join("s");
-    Command::new(bin.join("ld"))
-        .env("BALD_CACHE", "0")
-        .current_dir(dir.path())
+    uncached_in(bin.join("ld"), dir.path())
         .args(["--build-id", "-T", "package-notes.ld", "-T", "full.ld"])
-        .arg(&obj)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&obj, &exe)
         .checked_as("bald ld");
     let status = Command::new(&exe).status().expect("run the program");
     assert_eq!(status.code(), Some(0));
@@ -275,7 +265,7 @@ fn gnu_generated_notes_do_not_reuse_data_only_statements() {
     let src =
         write_fixture(dir.path().join("s.s"), ".globl _start\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n");
     let obj = dir.path().join("s.o");
-    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("as").input_output(&src, &obj).checked_output();
     let data = "LONG(4) LONG(8) LONG(0x12345678) LONG(0x00445541) \
                 BYTE(0x61) BYTE(0x75) BYTE(0x64) BYTE(0x69) \
                 BYTE(0x74) BYTE(0x2d) BYTE(0x6f) BYTE(0x6b)";
@@ -294,14 +284,11 @@ fn gnu_generated_notes_do_not_reuse_data_only_statements() {
             ),
         );
         let image = dir.path().join("s");
-        Command::new(bin.join("ld"))
-            .env("BALD_CACHE", "0")
+        uncached(bin.join("ld"))
             .args(["-T"])
             .arg(&script)
             .arg(option)
-            .arg(&obj)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&obj, &image)
             .checked_as("bald notes link");
         assert_eq!(Command::new(&image).status().expect("run notes image").code(), Some(0));
         let notes = readelf(&["-n"], &image);

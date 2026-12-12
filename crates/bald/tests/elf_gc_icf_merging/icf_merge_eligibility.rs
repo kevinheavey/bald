@@ -33,7 +33,7 @@ fn check_binding(sections: &str, body: &str, start: &str, distinct: bool, global
         t.objects.clear();
         // The second revision grows the data, so its relink is a full one.
         let data = ".quad 1\n".repeat(revision);
-        let object = t.compile("merge.s", &format!("{source}{data}"), &[]);
+        let object = t.add_source("merge.s", &format!("{source}{data}"));
         for (mode, cache) in [("--icf=none", false), ("--icf=all", true)] {
             let image = t.path(if cache { "cached" } else { "plain" });
             if cache && revision == 2 && !globals {
@@ -41,9 +41,7 @@ fn check_binding(sections: &str, body: &str, start: &str, distinct: bool, global
             }
             Command::new(bald_bfd_executable())
                 .args(["--no-fork", "--threads=2", "--stats", "--incremental", mode])
-                .arg(&object)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&object, &image)
                 .env("BALD_CACHE", if cache { t.path("cache") } else { "0".into() })
                 .checked_as("link merge eligibility regression");
             assert_eq!(run(&image).status.code(), Some(i32::from(distinct)), "{mode}/{revision}");
@@ -130,7 +128,7 @@ fn identical_strings_with_incompatible_placements_keep_their_addresses() {
 #[test]
 fn nonallocated_merge_targets_keep_anchor_and_addend_separate() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "nonalloc.s",
         r#"
 .text
@@ -155,7 +153,6 @@ a: .asciz "prefix1"
 b: .asciz "same"
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     for mode in ["--icf=none", "--icf=all"] {
         let image = t.link_ok(&["--no-fork", mode]);
@@ -166,15 +163,13 @@ b: .asciz "same"
 #[test]
 fn comdat_and_plain_code_fold() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile("groups.s", ".text\n.globl _start\n_start: ret\n.section .text.a,\"axG\",@progbits,a,comdat\n.globl a\na: mov $42,%eax; ret\n.section .text.b,\"ax\",@progbits\n.globl b\nb: mov $42,%eax; ret\n.data\n.globl probes\nprobes: .quad a,b\n", &[]);
+    let object = t.add_source("groups.s", ".text\n.globl _start\n_start: ret\n.section .text.a,\"axG\",@progbits,a,comdat\n.globl a\na: mov $42,%eax; ret\n.section .text.b,\"ax\",@progbits\n.globl b\nb: mov $42,%eax; ret\n.data\n.globl probes\nprobes: .quad a,b\n");
     {
         let mode = "--icf=all";
         let image = t.path("groups");
         Command::new(bald_bfd_executable())
             .args(["--no-fork", mode])
-            .arg(&object)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&object, &image)
             .checked_as("link group ICF");
         let pointers = read_at_va(&image, sym_addr(&image, "probes"), 16);
         assert_eq!(&pointers[..8], &pointers[8..]);

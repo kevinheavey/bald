@@ -473,9 +473,7 @@ fn a_universal_binary_builds_and_both_slices_run() {
         .arg("clang")
         .args(["-arch", "x86_64", "-arch", "arm64"])
         .arg(format!("-B{}", stage.display()))
-        .arg(&src)
-        .arg("-o")
-        .arg(&out_path)
+        .input_output(&src, &out_path)
         .output()
         .unwrap();
     if !cc.status.success() {

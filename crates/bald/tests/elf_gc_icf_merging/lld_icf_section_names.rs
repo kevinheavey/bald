@@ -5,8 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::{available, clang_object};
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn lld_icf_folds_sections_by_content_not_name() {
@@ -31,8 +30,7 @@ fn lld_icf_folds_sections_by_content_not_name() {
         &[],
     );
     for mode in ["all", "safe"] {
-        let output = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let output = uncached(bald_bfd_executable())
             .args(["-flavor", "ld.lld", &format!("--icf={mode}"), "--print-icf-sections", "-o"])
             .arg(t.path("out"))
             .arg(&object)

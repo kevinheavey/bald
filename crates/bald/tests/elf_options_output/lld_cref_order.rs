@@ -4,22 +4,18 @@
 //! names.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 
 #[test]
 fn lld_cross_reference_table_follows_input_order() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let a = t.obj(
+    let a = t.object(
         "a.s",
         ".globl _start, zeta, alpha, hid, intern\n.hidden hid\n.internal intern\n.weak wundef\n.text\n\
          _start: call zeta\n  call bfn\n  ret\nzeta: ret\nalpha: ret\nhid: ret\nintern: ret\n.data\n.quad wundef\n",
-        &[],
     );
-    let b = t.obj("b.s", ".globl bfn\n.text\nbfn: call alpha\n  ret\n", &[]);
-    let output = Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.dir.path())
+    let b = t.object("b.s", ".globl bfn\n.text\nbfn: call alpha\n  ret\n");
+    let output = uncached_in(bald_bfd_executable(), t.dir.path())
         .args(["-flavor", "ld.lld", "a.o", "b.o", "--cref", "-o", "out"])
         .checked_output();
     let table = String::from_utf8_lossy(&output.stdout);

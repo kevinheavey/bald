@@ -1,5 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,14 +10,12 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_host_tools::works;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new(reference: &Path) -> Self {
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (name, linker) in [("bald", bald_bfd_executable()), ("ref", reference.to_path_buf())] {
             let bin = dir.join(name);
             std::fs::create_dir(&bin).unwrap();
@@ -23,11 +23,7 @@ impl Case {
                 bald_test_support_lld::stage_elf_linker(&linker, bin.join(alias)).unwrap();
             }
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     fn compile(&self, compiler: &str, flags: &[&str], source: &str) {
@@ -37,12 +33,10 @@ impl Case {
 
     /// `driver -B<linker>/ <args> -o <output>`: Ok, or the diagnostics.
     fn link(&self, linker: &str, driver: &str, args: &[&str], output: &str) -> Result<(), String> {
-        let link = Command::new(driver)
+        let link = uncached_in(driver, &self.dir)
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(args)
             .args(["-o", output])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         if link.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&link.stderr).into_owned()) }
@@ -106,11 +100,11 @@ fn gnu_non_pie_got_slot_of_a_unique_object_stays_dynamic() {
             continue;
         }
         let case = Case::new(Path::new(gnu));
-        case.write(
+        case.dir.write(
             "l.cc",
             "inline int *counter() { static int c = 9; return &c; }\nint *lib_counter() { return counter(); }\n",
         );
-        case.write(
+        case.dir.write(
             "m.cc",
             "#include <cstdio>\ninline int *counter() { static int c = 9; return &c; }\nint *lib_counter();\n\
              int main() { std::printf(\"%d\\n\", counter() == lib_counter()); return 0; }\n",
@@ -152,8 +146,8 @@ fn gnu_arm_exported_executable_unique_tls_keeps_a_dynamic_tls_index() {
         "skipping: arm-linux-gnueabihf g++, GNU ld or qemu-arm-static unavailable"
     );
     let case = Case::new(gnu);
-    case.write("lu.cc", "inline thread_local int tl0 = 500;\nint libget() { return tl0++; }\n");
-    case.write(
+    case.dir.write("lu.cc", "inline thread_local int tl0 = 500;\nint libget() { return tl0++; }\n");
+    case.dir.write(
         "mu.cc",
         "#include <cstdio>\ninline thread_local int tl0 = 500;\nint libget();\n\
          int main() { int a = libget(); int b = tl0++; int c = libget(); std::printf(\"%d %d %d\\n\", a, b, c); }\n",
@@ -202,9 +196,9 @@ fn gnu_exported_object_got_binding_preserves_direct_words_pie_and_visibility() {
     let case = Case::new(&reference);
     for binding in ["", "__attribute__((weak)) ", "inline "] {
         for visibility in ["default", "protected", "hidden"] {
-            case.write(
+            case.dir.write(
                 "object.cc",
-                &format!(
+                format!(
                     "extern \"C\" {{ {binding}__attribute__((visibility(\"{visibility}\"))) int probe = 9;\n\
                      int *pointer = &probe; int *get() {{ return &probe; }}\n\
                      int main() {{ return *get() != 9 || *pointer != 9; }} }}\n"
@@ -249,9 +243,9 @@ fn gnu_arm_exported_tls_index_respects_pie_and_visibility() {
     let case = Case::new(reference);
     for binding in ["", "__attribute__((weak)) ", "inline "] {
         for visibility in ["default", "protected", "hidden"] {
-            case.write(
+            case.dir.write(
                 "tls.cc",
-                &format!(
+                format!(
                     "extern \"C\" {{ {binding}__attribute__((visibility(\"{visibility}\"))) thread_local int probe = 9;\n\
                      int main() {{ return probe++; }} }}\n"
                 ),
@@ -292,14 +286,14 @@ fn gnu_exported_common_and_absolute_object_got_slots_stay_symbolic() {
         "skipping: g++, readelf or GNU ld unavailable"
     );
     let case = Case::new(&reference);
-    case.write(
+    case.dir.write(
         "storage.cc",
         "extern \"C\" { extern int probe; int *pointer = &probe;\n\
          int *get() { return &probe; } int main() { return 0; } }\n",
     );
     case.compile("g++", &["-O1", "-fPIC"], "storage.cc");
     for definition in [".comm probe,8,8\n", ".globl probe\n.type probe,@object\n.size probe,8\n.set probe,0x1234\n"] {
-        case.write("definition.s", &format!("{definition}.section .note.GNU-stack,\"\",@progbits\n"));
+        case.dir.write("definition.s", format!("{definition}.section .note.GNU-stack,\"\",@progbits\n"));
         case.compile("g++", &[], "definition.s");
         for pie in [false, true] {
             for exported in [false, true] {
@@ -347,8 +341,9 @@ fn gnu_aarch64_object_got_relaxation_follows_final_export_selection() {
         "skipping: AArch64 g++, readelf or GNU ld2.44 unavailable"
     );
     let case = Case::new(reference);
-    case.write("main.cc", "extern \"C\" { int probe = 9; int *get() { return &probe; } int main() { return 0; } }\n");
-    case.write("library.cc", "extern \"C\" { int probe = 11; }\n");
+    case.dir
+        .write("main.cc", "extern \"C\" { int probe = 9; int *get() { return &probe; } int main() { return 0; } }\n");
+    case.dir.write("library.cc", "extern \"C\" { int probe = 11; }\n");
     for source in ["main.cc", "library.cc"] {
         case.compile(cxx, &["-O1", "-fPIC"], source);
     }
@@ -392,13 +387,13 @@ fn gnu_exported_typed_object_alias_got_slots_stay_symbolic() {
         "skipping: g++, readelf or GNU ld unavailable"
     );
     let case = Case::new(&reference);
-    case.write("alias.cc", "extern \"C\" { extern int probe; int *pointer = &probe; int *get() { return &probe; } int main() { return 0; } }\n");
-    case.write("alias.ld", "probe = source;\nSECTIONS { .extra : { BYTE(0) } } INSERT AFTER .data;\n");
+    case.dir.write("alias.cc", "extern \"C\" { extern int probe; int *pointer = &probe; int *get() { return &probe; } int main() { return 0; } }\n");
+    case.dir.write("alias.ld", "probe = source;\nSECTIONS { .extra : { BYTE(0) } } INSERT AFTER .data;\n");
     case.compile("g++", &["-O1", "-fPIC"], "alias.cc");
     for definition in
         [".comm source,8,8\n", ".data\n.globl source\n.type source,@object\n.size source,8\nsource: .quad 9\n"]
     {
-        case.write("definition.s", &format!("{definition}.section .note.GNU-stack,\"\",@progbits\n"));
+        case.dir.write("definition.s", format!("{definition}.section .note.GNU-stack,\"\",@progbits\n"));
         case.compile("g++", &[], "definition.s");
         for script in [false, true] {
             for pie in [false, true] {
@@ -448,8 +443,8 @@ fn gnu_aarch64_deferred_object_slots_deduplicate_across_bulk_reservation_boundar
         text
     };
     for (namespace, unique, mixed) in [(63, 63, false), (64, 64, false), (64, 64, true), (256, 64, false)] {
-        case.write("base.s", &definitions(namespace));
-        case.write("shadow.s", &definitions(unique));
+        case.dir.write("base.s", definitions(namespace));
+        case.dir.write("shadow.s", definitions(unique));
         for source in ["base.s", "shadow.s"] {
             case.compile(cxx, &[], source);
         }
@@ -465,7 +460,7 @@ fn gnu_aarch64_deferred_object_slots_deduplicate_across_bulk_reservation_boundar
             }
             text.push_str("ret\n.section .note.GNU-stack,\"\",%progbits\n");
             let source = format!("references{file}.s");
-            case.write(&source, &text);
+            case.dir.write(&source, &text);
             case.compile(cxx, &[], &source);
         }
         for kept in [false, true] {

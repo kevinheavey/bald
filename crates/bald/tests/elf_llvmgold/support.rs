@@ -32,6 +32,13 @@ impl Case {
         Some(Self { dir: TestDir::new(), source: Path::new(FIXTURES).join(source), plugin })
     }
 
+    /// Start a test with the primary input assembled as tmp.o.
+    pub(super) fn assembled(source: &str, tools: &[&str]) -> Option<Self> {
+        let case = Self::new(source, tools)?;
+        case.tool("llvm-as", &[case.source(), "-o", "tmp.o"]);
+        Some(case)
+    }
+
     /// Whether the plugin knows the option `name` (its option names are
     /// strings in the library). Says why a case skips when it does not.
     pub(super) fn plugin_knows(&self, name: &str) -> bool {
@@ -109,8 +116,22 @@ impl Case {
         self.run(Command::new(llvm_tool(self.plugin, program)).args(args), false)
     }
 
+    fn plugin_link(&self) -> Command {
+        let mut command = self.link_command();
+        command.arg("-plugin").arg(self.plugin);
+        command
+    }
+
     pub(super) fn link(&self, args: &[&str]) -> Output {
-        self.run(self.link_command().arg("-plugin").arg(self.plugin).args(args), true)
+        self.run(self.plugin_link().args(args), true)
+    }
+
+    pub(super) fn link_x86_64(&self, args: &[&str]) -> Output {
+        self.run(self.plugin_link().args(["-m", "elf_x86_64"]).args(args), true)
+    }
+
+    pub(super) fn thin_lto(&self, args: &[&str]) -> Output {
+        self.run(self.plugin_link().args(["-m", "elf_x86_64", "--plugin-opt=thinlto"]).args(args), true)
     }
 
     pub(super) fn link_native(&self, args: &[&str]) {
@@ -119,7 +140,7 @@ impl Case {
     }
 
     pub(super) fn link_error(&self, args: &[&str]) -> Output {
-        self.run(self.link_command().arg("-plugin").arg(self.plugin).args(args), false)
+        self.run(self.plugin_link().args(args), false)
     }
 
     pub(super) fn check(&self, input: &[u8], args: &[&str]) {

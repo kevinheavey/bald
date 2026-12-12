@@ -1,14 +1,15 @@
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_wasm_objects::wasm_link_output as wasm_link;
 use bald_test_support_wasm_reader::export_names;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 use crate::support::wasm_setup;
+use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_base::{bald_as, bald_executable};
-use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Compiles C `source` at -O2 for wasm32 into `dir/name.o`.
 fn wasm_compile(dir: &Path, name: &str, source: &str) -> PathBuf {
@@ -16,29 +17,9 @@ fn wasm_compile(dir: &Path, name: &str, source: &str) -> PathBuf {
     let object = dir.join(format!("{name}.o"));
     Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-c"])
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
-}
-
-fn wasm_link(reference: bool, args: &[&OsStr], out: &Path) -> Output {
-    let mut command = if reference {
-        Command::new(reference_lld_path(Flavor::WasmLd))
-    } else {
-        let mut command = Command::new(bald_executable());
-        command.env("BALD_CACHE", "0").args(["-flavor", "wasm"]);
-        command
-    };
-    let output = command.args(args).arg("-o").arg(out).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{} failed: {}",
-        if reference { "wasm-ld" } else { "bald" },
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output
 }
 
 /// The module's export names, in section order.
@@ -124,7 +105,7 @@ fn gnu_pe_ld() -> PathBuf {
 fn mingw_cc(dir: &Path, name: &str, source: &str) -> PathBuf {
     let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).arg(&c).arg("-o").arg(&object).checked_output();
+    Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).input_output(&c, &object).checked_output();
     object
 }
 
@@ -182,8 +163,7 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_defines() {
         let mut images = Vec::new();
         for (linker, who) in [(gnu_pe_ld(), "ref"), (link.clone(), "bald")] {
             let image = dir.join(format!("{who}{}.exe", extra.len()));
-            let output = Command::new(linker)
-                .env("BALD_CACHE", "0")
+            let output = uncached(linker)
                 .current_dir(dir)
                 .args(["-e", "start", "-L.", "m.o", "-ll", "o.o", "-lk32"])
                 .args(extra)
@@ -275,8 +255,7 @@ fn gnu_pe_archive_scan_loads_a_member_for_a_name_a_later_object_references() {
         let mut images = Vec::new();
         for (linker, who) in [(gnu_pe_ld(), "ref"), (link.clone(), "bald")] {
             let image = dir.join(format!("{who}{index}.exe"));
-            let output = Command::new(linker)
-                .env("BALD_CACHE", "0")
+            let output = uncached(linker)
                 .current_dir(dir)
                 .args(["-e", "start", "-L.", "m.o"])
                 .args(inputs)

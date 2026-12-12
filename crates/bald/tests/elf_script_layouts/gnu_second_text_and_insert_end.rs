@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,16 +9,15 @@ fn gas(dir: &Path, name: &str, source: &str) -> PathBuf {
     let src =
         write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    Command::new("as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("as").input_output(&src, &obj).checked_output();
     obj
 }
 
 fn link(dir: &Path, script: &str, args: &[&str], object: &Path) -> PathBuf {
     std::fs::write(dir.join("t.ld"), script).unwrap();
     let image = dir.join("t");
-    let out = Command::new(bald_as(dir, "ld.bfd"))
+    let out = uncached(bald_as(dir, "ld.bfd"))
         .args(["-flavor", "ld.bfd"])
-        .env("BALD_CACHE", "0")
         .args(args)
         .arg(object)
         .arg("-T")

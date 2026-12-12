@@ -3,8 +3,8 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lto::{cache_snapshot, helper::helper_for_library};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, pdb_streams_without_invocation, pe_command, pe_section, pe_section_bytes, readobj, run, run_err,
-    tools,
+    P, PeCommand, assert_runs_42, pdb_streams_without_invocation, pe_command, pe_section, pe_section_bytes, readobj,
+    run, run_err, tools,
 };
 use std::{
     fs,
@@ -73,8 +73,8 @@ fn command(t: &P, library: &Path, machine: &str) -> Command {
     ])
     .arg(library)
     .arg(format!("/machine:{machine}"))
-    .arg(format!("/out:{}", t.path("app.exe").display()))
-    .arg(format!("/pdb:{}", t.path("app.pdb").display()));
+    .path_arg("/out", &t.path("app.exe"))
+    .path_arg("/pdb", &t.path("app.pdb"));
     c
 }
 fn disassemble(path: &Path) -> String {
@@ -259,8 +259,8 @@ fn lto_discovers_codegen_runtime_bitcode_and_default_libraries() {
                     "--lto-library",
                 ])
                 .arg(&library)
-                .arg(format!("/libpath:{}", t.dir.path().display()))
-                .arg(format!("/out:{}", t.path("runtime-app.exe").display()))
+                .path_arg("/libpath", t.dir.path())
+                .path_arg("/out", &t.path("runtime-app.exe"))
                 .arg(entry)
                 .arg(other),
         );
@@ -279,7 +279,7 @@ fn lto_deduplicates_paths_and_rejects_wrong_targets_and_missing_libraries() {
     run(command(&t, &library, "x64").arg(&input).arg(&input));
     run(bald_test_support_lld::reference_lld(bald_test_support_lld::Flavor::LldLink)
         .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("duplicate-reference.exe").display()))
+        .path_arg("/out", &t.path("duplicate-reference.exe"))
         .arg(&input)
         .arg(&input));
     run_err(command(&t, &t.path("missing-library"), "x64").arg(&input));
@@ -315,7 +315,7 @@ fn native_definitions_override_weak_bitcode_and_library_discovery_works() {
             "/incremental",
             "--stats",
         ])
-        .arg(format!("/out:{}", t.path("app.exe").display()))
+        .path_arg("/out", &t.path("app.exe"))
         .arg(weak)
         .arg(native)
         .env("BALD_CACHE", t.path("cache"));
@@ -366,7 +366,7 @@ fn thinlto_cache_reuses_objects_across_parallel_and_edited_links() {
         );
         let cache = t.path("thin-cache");
         let mut c = command(&t, &library, "x64");
-        c.args([&root, &changing, &stable]).arg(format!("/lldltocache:{}", cache.display())).env("BALD_CACHE", "0");
+        c.args([&root, &changing, &stable]).path_arg("/lldltocache", &cache).env("BALD_CACHE", "0");
         run(c.arg("--threads=1"));
         let cold = cache_snapshot(&cache);
         assert_eq!(cold.len(), if mixed { 2 } else { 3 }, "ThinLTO must cache separate module objects");
@@ -407,7 +407,7 @@ fn thinlto_cache_reuses_objects_across_parallel_and_edited_links() {
         let other_cache = t.path("other-thin-cache");
         for cache_dir in [None, Some(&other_cache)] {
             if let Some(cache_dir) = cache_dir {
-                fresh.arg(format!("/lldltocache:{}", cache_dir.display()));
+                fresh.path_arg("/lldltocache", cache_dir);
             }
             run(&mut fresh);
             for (kind, expected) in [("exe", &edited), ("pdb", &pdb)] {
@@ -442,7 +442,7 @@ fn thinlto_cache_reuses_objects_across_parallel_and_edited_links() {
         assert_eq!(automatic_pdb, fs::read(t.path("app.pdb")).unwrap(), "same-argv cached/fresh PDB");
         assert_runs_42(&t.path("app.exe"));
         let invalid = write_fixture(t.path("cache-is-a-file"), b"keep me");
-        let failed = run_err(c.arg(format!("/lldltocache:{}", invalid.display())));
+        let failed = run_err(c.path_arg("/lldltocache", &invalid));
         assert!(failed.contains("ThinLTO cache"), "{failed}");
         assert_eq!(fs::read(invalid).unwrap(), b"keep me");
     }
@@ -544,7 +544,7 @@ fn lto_backend_options_change_codegen_and_separate_thin_cache_entries() {
         let cache = t.path("cache");
         let link = |option: &str| {
             let mut c = command(&t, &library, "x64");
-            c.arg(&object).arg(option).arg(format!("/lldltocache:{}", cache.display())).env("BALD_CACHE", "0");
+            c.arg(&object).arg(option).path_arg("/lldltocache", &cache).env("BALD_CACHE", "0");
             run(&mut c);
             pe_section_bytes(&t.path("app.exe"), b".text")
         };
@@ -699,7 +699,7 @@ fn lld_link_lto_tuning_options_take_effect() {
         let cache = t.path("policy-cache");
         let _ = fs::remove_dir_all(&cache);
         let mut c = command(&t, &library, "x64");
-        c.args([&thin, &other]).arg(format!("/lldltocache:{}", cache.display())).args(policy).env("BALD_CACHE", "0");
+        c.args([&thin, &other]).path_arg("/lldltocache", &cache).args(policy).env("BALD_CACHE", "0");
         run(&mut c);
         let mut files = 0;
         // Pruning leaves LLVM's `llvmcache.timestamp` in the root beside the
@@ -791,7 +791,7 @@ fn i386_lto_links_keep_safeseh() {
             .arg("--lto-library")
             .arg(&library)
             .arg("/machine:x86")
-            .arg(format!("/out:{}", t.path("app.exe").display()))
+            .path_arg("/out", &t.path("app.exe"))
             .args(inputs)
             .env("BALD_CACHE", "0");
         run(&mut c);
@@ -814,7 +814,7 @@ fn bitcode_only_lld_link_links_infer_the_machine() {
         let image = t.path(&format!("{machine}.exe"));
         run(Command::new(env!("CARGO_BIN_EXE_bald"))
             .args(["--no-fork", "/entry:entry", "/nodefaultlib", "/subsystem:console"])
-            .arg(format!("/out:{}", image.display()))
+            .path_arg("/out", &image)
             .arg(&bitcode)
             .env("BALD_CACHE", "0"));
         let header = readobj(&["--file-headers"], &image);
@@ -902,7 +902,7 @@ fn fat_lto_objects_link_their_bitcode() {
                 .args(["--no-fork", "/entry:entry", "/nodefaultlib", "/subsystem:console"])
                 .arg("--lto-library")
                 .arg(&library)
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .args(&inputs)
                 .args(option)
                 .env("BALD_CACHE", "0"));

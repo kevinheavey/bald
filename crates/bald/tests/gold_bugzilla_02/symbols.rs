@@ -9,13 +9,11 @@ use super::*;
 #[test]
 fn pr_10471_hidden_symbol_referenced_by_dso_is_not_exported() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "bar.c", "int foo(void);\nint bar(void) { return foo(); }\n", &["-fPIC"]);
-    f.cc(
-        "gcc",
+    f.gcc_pic("bar.c", "int foo(void);\nint bar(void) { return foo(); }\n");
+    f.gcc_pic(
         "foo.c",
         "int foo(void) __attribute((visibility(\"hidden\")));\nint foo(void) { return 42; }\n\
          int main(void) { return foo(); }\n",
-        &["-fPIC"],
     );
     f.driver_link_ok("gcc", &["-shared", "bar.o", "-o", "libbar.so"]);
     let out = f.driver_link("gcc", &["foo.o", "-L.", "-lbar", "-o", "a.out"]);

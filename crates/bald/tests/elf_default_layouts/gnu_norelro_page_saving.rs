@@ -7,11 +7,10 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 #[test]
 fn norelro_data_segment_saves_a_page_beside_a_got() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.zero 2000\n.section .got,\"aw\"\n.zero 2000\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-z", "norelro", "-z", "noseparate-code"]);
     let headers = readelf_stdout(&["-lW"], &exe);

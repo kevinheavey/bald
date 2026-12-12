@@ -2,7 +2,7 @@
 
 use crate::support::success;
 use bald_test_support_base::bald_executable;
-use bald_test_support_incremental::{checked, compile};
+use bald_test_support_incremental::{checked, x86_64_object};
 use std::io::Write as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
@@ -38,7 +38,7 @@ fn changed_directory_rechecks_origin_dependencies() {
     }
     let binary = bald_test_support_base::bald_bfd_executable();
     let assemble = |cwd: &Path, name, source: &str| {
-        compile(cwd, "x86_64-linux-gnu", name, source, false);
+        x86_64_object(cwd, name, source);
     };
     assemble(&a, "dep", ".text\n.globl dep\ndep: ret\n");
     assemble(&a, "root", ".text\n.globl root\nroot: jmp dep@PLT\n");
@@ -102,7 +102,7 @@ fn a_linked_or_copied_linker_keeps_its_cache() {
     if !String::from_utf8_lossy(&has_id.stdout).contains("NT_GNU_BUILD_ID") {
         return;
     }
-    compile(dir, "x86_64-linux-gnu", "entry", ".text\n.globl _start\n_start: mov $60,%eax; syscall\n", false);
+    x86_64_object(dir, "entry", ".text\n.globl _start\n_start: mov $60,%eax; syscall\n");
     let (output, cache) = (dir.join("out"), dir.join("cache"));
     success(invoke(&binary, dir, &output, &cache, &["entry.o"]));
     std::fs::hard_link(&binary, dir.join("linked")).unwrap();
@@ -119,14 +119,12 @@ fn in_place_linker_upgrade_cannot_reuse_its_old_output() {
     let dir = temp.path();
     let binary = dir.join("bald");
     std::fs::copy(bald_executable(), &binary).unwrap();
-    compile(
+    x86_64_object(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl _start,_entry\n\
         _start: mov $7,%edi; jmp exit\n_entry: mov $9,%edi\n\
         exit: mov $60,%eax; syscall\n",
-        false,
     );
     let output = dir.join("out");
     let cache = dir.join("cache");

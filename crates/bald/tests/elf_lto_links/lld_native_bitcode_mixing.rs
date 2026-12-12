@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -15,13 +16,7 @@ fn compile(dir: &Path, file: &str, source: &str, flags: &[&str]) {
     let (stem, ext) = file.rsplit_once('.').unwrap();
     let driver = if ext == "c" { "clang" } else { "clang++" };
     output_ok(
-        Command::new(driver)
-            .current_dir(dir)
-            .args(["-c", "-O1", "-fPIC"])
-            .args(flags)
-            .arg(file)
-            .arg("-o")
-            .arg(format!("{stem}.o")),
+        command_in(driver, dir).args(["-c", "-O1", "-fPIC"]).args(flags).input_output(file, format!("{stem}.o")),
         file,
     );
 }
@@ -30,9 +25,7 @@ fn compile(dir: &Path, file: &str, source: &str, flags: &[&str]) {
 /// `$ORIGIN` as the run path.
 fn link(dir: &Path, linker: &Path, args: &[&str], out: &str) {
     output_ok(
-        Command::new("clang++")
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        uncached_in("clang++", dir)
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", linker.display()))
             .args(args)

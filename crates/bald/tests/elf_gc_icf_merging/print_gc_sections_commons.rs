@@ -17,11 +17,10 @@ fn report(t: &TestDir, personality: &str) -> (String, String) {
 #[test]
 fn commons_are_reported_where_each_linker_reports_them() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("m.s", ".comm c1,4,4\n.globl main\nmain: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    t.compile(
+    t.add_source("m.s", ".comm c1,4,4\n.globl main\nmain: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    t.add_source(
         "n.s",
         ".comm unused,4,4\n.section .rodata.x,\"a\"\n.long 1\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let (stdout, stderr) = report(&t, "ld.bfd");
     assert_eq!(stdout, "");

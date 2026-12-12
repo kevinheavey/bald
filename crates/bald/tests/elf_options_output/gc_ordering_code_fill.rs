@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -18,12 +18,8 @@ fn bald_lld(t: &TestDir) -> PathBuf {
 }
 
 fn compile(t: &TestDir, compiler: &[&str], name: &str, source: &str, object: &str) {
-    std::fs::write(t.path(name), source).unwrap();
-    Command::new(compiler[0])
-        .current_dir(t.dir.path())
-        .args(&compiler[1..])
-        .args(["-c", name, "-o", object])
-        .checked_as("compile");
+    t.write(name, source);
+    command_in(compiler[0], t.dir.path()).args(&compiler[1..]).args(["-c", name, "-o", object]).checked_as("compile");
 }
 
 /// LLD sorts every input-section description of a SECTIONS script by the order
@@ -37,12 +33,10 @@ fn lld_script_symbol_order_moves_sections_across_input_files() {
     compile(&t, &cc, "c.c", "int tc(void) { return 3; }\n", "c.o");
     std::fs::write(t.path("order.txt"), "tc\ntb\n").unwrap();
     std::fs::write(t.path("t.ld"), "SECTIONS { . = 0x10000; .text : { *(.text.*) } }\n").unwrap();
-    Command::new(bald_lld(&t))
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_lld(&t), t.dir.path())
         .args(["-T", "t.ld", "--symbol-ordering-file=order.txt", "-e", "ta", "ab.o", "c.o", "-o", "out"])
         .checked_as("bald link");
-    let nm = Command::new("nm").current_dir(t.dir.path()).args(["-n", "out"]).checked_output();
+    let nm = command_in("nm", t.dir.path()).args(["-n", "out"]).checked_output();
     let order: Vec<String> = String::from_utf8_lossy(&nm.stdout)
         .lines()
         .filter_map(|line| line.split_whitespace().nth(2).map(str::to_owned))
@@ -80,9 +74,7 @@ fn lld_riscv_gc_does_not_root_functions_through_their_fde_range_relocations() {
          int main(void) { return 0; }\n",
         "b.o",
     );
-    let out = Command::new(bald_lld(&t))
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(bald_lld(&t), t.dir.path())
         .args(["--gc-sections", "-e", "main", "b.o", "-o", "out"])
         .output()
         .unwrap();
@@ -91,6 +83,6 @@ fn lld_riscv_gc_does_not_root_functions_through_their_fde_range_relocations() {
         "LLD 23 collects optional_feature and links: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let nm = Command::new("nm").current_dir(t.dir.path()).arg("out").checked_output();
+    let nm = command_in("nm", t.dir.path()).arg("out").checked_output();
     assert!(!String::from_utf8_lossy(&nm.stdout).contains("optional_feature"), "optional_feature must be collected");
 }

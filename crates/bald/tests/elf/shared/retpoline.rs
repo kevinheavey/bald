@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_base::i386;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 
 const CALLS: &str = ".text\n.globl call_all\n.type call_all, @function\ncall_all:\n \
@@ -35,7 +34,7 @@ fn disassemble(image: &Path, section: &str) -> String {
 #[test]
 fn retpoline_plts_match_lld() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let script = write_fixture(t.path("pinned.lds"), PINNED);
+    let script = t.write("pinned.lds", PINNED);
     for bits in ["64", "32"] {
         let flag = format!("-m{bits}");
         let calls = t.obj(&format!("calls{bits}.s"), CALLS, &[&flag]);
@@ -84,7 +83,7 @@ fn retpoline_plts_match_lld() {
 #[test]
 fn retpolineplt_refuses_forced_ibt_and_mark_plt() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("start.s", ".globl _start\n_start:\n ret\n", &[]);
+    t.add_source("start.s", ".globl _start\n_start:\n ret\n");
     for other in ["force-ibt", "ibt", "mark-plt"] {
         for args in [["-z", other, "-z", "retpolineplt"], ["-z", "retpolineplt", "-z", other]] {
             let (_, out) = t.link(&args);
@@ -134,7 +133,7 @@ int plugin(int x) { return lib_a(x) + lib_b(x) + ifn(x); }
 fn retpoline_plts_bind_lazily_and_run() {
     let Some(t) = TestDir::x86_64() else { return };
     let dir = t.dir.path().to_str().unwrap().to_owned();
-    let source = |name: &str, text: &str| write_fixture(t.path(name), text);
+    let source = |name: &str, text: &str| t.write(name, text);
     let (library, program, plugin) = (source("lib.c", LIBRARY), source("main.c", PROGRAM), source("plugin.c", PLUGIN));
     let rpath = format!("-Wl,-rpath,{dir}");
     for cet in ["-fcf-protection=none", "-fcf-protection=full"] {
@@ -212,7 +211,7 @@ void _start(void) {
 fn i386_iplt_stubs_run_through_the_retpoline_thunk() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-m32", "-ffreestanding", "-fno-pic", "-fno-stack-protector", "-O1"];
-    let src = write_fixture(t.path("free.c"), FREESTANDING);
+    let src = t.write("free.c", FREESTANDING);
     let object = t.path("free.o");
     let compiled = Command::new("cc").args(flags).arg("-c").arg("-o").arg(&object).arg(&src).output();
     bald_test_support_host_tools::skip_unless!(

@@ -209,7 +209,7 @@ fn tst_pie_bss_static() {
 fn absolute(value: usize) {
     let mut t = TestDir::new();
     let lib = t.obj("absolute.c", "extern char absolute; void *get_absolute(void) { return &absolute; }", &["-fPIC"]);
-    std::fs::write(t.path("absolute.lds"), format!("absolute = 0x{value:x};\n")).unwrap();
+    t.write("absolute.lds", format!("absolute = 0x{value:x};\n"));
     let dso = link(&t, "absolute.so", &[&lib], &["-shared", "-Wl,-soname,absolute.so,absolute.lds"]);
     let symbols = readelf_stdout(&["-Ws"], &dso);
     assert!(symbols.lines().any(|line| line.contains(" ABS ") && line.ends_with(" absolute")), "{symbols}");
@@ -342,7 +342,7 @@ fn stack_callbacks(t: &mut TestDir, dso: bool) -> PathBuf {
     // The callback is entered with %rsp == 8 (mod 16) on SysV x86-64.
     // Pass its entry stack alignment and a marker without a compiler prologue.
     let source = format!("{STACK_ASM}\nreport {id}_init,{init},.init_array\nreport {id}_fini,{fini},.fini_array\n");
-    t.obj(&format!("stack-{id}.s"), &source, &[])
+    t.object(&format!("stack-{id}.s"), &source)
 }
 
 #[test]

@@ -9,7 +9,7 @@ mod sections_and_relocations;
 mod symbols;
 
 use bald_test_support_base::bald_as;
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, run, tools};
+use bald_test_support_pe::pe::{P, has, run, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -30,7 +30,7 @@ fn available(extra: &[&str]) -> bool {
 
 /// Bald as `lld-link` in `t`, run in `t`'s directory, with `args`.
 fn lld_link(t: &P, args: &[&str]) -> Output {
-    bald_as_lld_link(t.dir.path()).current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args).output().unwrap()
+    t.as_lld_link().current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args).output().unwrap()
 }
 
 /// Bald as `ld.lld` (MinGW front end with `-m i386pe*`) in `t`, with `args`.

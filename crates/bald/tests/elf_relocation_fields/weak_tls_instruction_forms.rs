@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -92,9 +92,7 @@ fn check(target: &str) {
     let library = t.path("helper.so");
     Command::new(reference_lld_path(Flavor::LdLld))
         .arg("-shared")
-        .arg(&helper)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&helper, &library)
         .checked_as("link unrelated runtime provider");
     for personality in ["gnu", "lld"] {
         for gd in [false, true] {
@@ -140,8 +138,7 @@ fn check(target: &str) {
                 for threads in ["--threads=1", "--threads=4"] {
                     let image = t.path("image");
                     output_ok(
-                        Command::new(bald_bfd_executable())
-                            .env("BALD_CACHE", "0")
+                        uncached(bald_bfd_executable())
                             .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
                             .args([
                                 "--no-fork",
@@ -154,9 +151,7 @@ fn check(target: &str) {
                                 "--dynamic-linker=/runtime/loader",
                             ])
                             .arg(&object)
-                            .arg(&library)
-                            .arg("-o")
-                            .arg(&image),
+                            .input_output(&library, &image),
                         &format!("cold {target}/{model}/{mode}/{threads}"),
                     );
                     let records = readelf_stdout(&["-rW"], &image);

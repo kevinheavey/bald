@@ -3,23 +3,15 @@ use crate::support::gcc_lld;
 use crate::support::{assemble, exit_code};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Links with bald run as `ld.lld`.
 fn link(dir: &Path, out: &str, args: &[&str]) -> PathBuf {
     let exe = dir.join(out);
-    let result = Command::new(bald_bin(dir, &["ld.lld"]).join("ld.lld"))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .arg("-o")
-        .arg(&exe)
-        .output()
-        .unwrap();
+    let result =
+        uncached_in(bald_bin(dir, &["ld.lld"]).join("ld.lld"), dir).args(args).arg("-o").arg(&exe).output().unwrap();
     assert!(result.status.success(), "bald as ld.lld {args:?}: {}", String::from_utf8_lossy(&result.stderr));
     exe
 }
@@ -92,8 +84,7 @@ fn a34_lldinsert_02_lld_overwrite_sections_noseparate_code_aligns_pt_tls() {
         tools_available(&["gcc", "readelf"]) && Path::new("/usr/lib/x86_64-linux-gnu/rcrt1.o").exists(),
         "skipping: needs gcc, readelf and the x86-64 glibc static-pie start files"
     );
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     for body in [
         ".init_array : { KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP(*(.init_array)) }",
         ".fini_array : { KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*))) KEEP(*(.fini_array)) }",
@@ -151,9 +142,7 @@ fn a34_lldinsert_03_lld_insert_fragments_naming_each_other_link() {
         std::fs::write(dir.join(&name), script).unwrap();
         for kind in ["-static", "-pie"] {
             let exe = dir.join(format!("c{i}{kind}.out"));
-            let result = Command::new(bald_bin(&dir, &["ld.lld"]).join("ld.lld"))
-                .current_dir(&dir)
-                .env("BALD_CACHE", "0")
+            let result = uncached_in(bald_bin(&dir, &["ld.lld"]).join("ld.lld"), &dir)
                 .args([kind, o, "-T", &name, "-o"])
                 .arg(&exe)
                 .output()
@@ -189,9 +178,7 @@ fn a34_lldinsert_04_riscv_insert_expression_reads_bss_start_as_symbol() {
     let obj = dir.join("r.o");
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=riscv64", "-mattr=-relax"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     std::fs::write(dir.join("f.ld"), "SECTIONS { .dc : { dcw = .; QUAD(__bss_start) } } INSERT AFTER .data;\n")
         .unwrap();

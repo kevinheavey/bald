@@ -2,7 +2,6 @@
 use crate::support::{bald, clang};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -84,7 +83,7 @@ fn arm_kernel_orphan_error_ignores_got_sections_ld_never_makes() {
         ARM_KERNEL_C,
         &["-O2", "-marm", "-mfloat-abi=soft", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables"],
     );
-    std::fs::write(t.path("vmlinux.lds"), ARM_VMLINUX_LDS).unwrap();
+    t.write("vmlinux.lds", ARM_VMLINUX_LDS);
     let args = ["-EL", "-p", "--no-undefined", "-X", "--orphan-handling=error", "-T", "vmlinux.lds", "kernel.o"];
     let mut reference_args = args.to_vec();
     reference_args.extend(["-o", "vmlinux.ref"]);
@@ -122,8 +121,8 @@ fn nmagic_image_without_data_ends_at_its_last_section() {
     let Some(t) = TestDir::requiring(&["gcc", "readelf"], "gcc or readelf not installed") else {
         return;
     };
-    let src = write_fixture(
-        t.path("boot.c"),
+    let src = t.write(
+        "boot.c",
         "static const char msg[] = \"booting\";\n\
          void _start(void) { volatile unsigned short *vga = (unsigned short *)0xb8000;\n\
          for (int i = 0; msg[i]; i++) vga[i] = 0x0f00 | msg[i]; for (;;) __asm__(\"hlt\"); }\n",
@@ -131,9 +130,7 @@ fn nmagic_image_without_data_ends_at_its_last_section() {
     Command::new("gcc")
         .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-stack-protector"])
         .args(["-fcf-protection=none", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(t.path("boot.o"))
+        .input_output(&src, t.path("boot.o"))
         .checked_output();
     let args = ["-n", "-Ttext=0x100000", "-z", "noexecstack", "boot.o"];
     let reference = "/opt/bald-test/binutils-2.44/bin/ld";

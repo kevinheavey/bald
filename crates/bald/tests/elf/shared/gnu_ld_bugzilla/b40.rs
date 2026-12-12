@@ -80,23 +80,20 @@ fn pr_32387_ppc64_tls_get_addr_through_inline_plt_call() {
          unsigned long *dsofunc_gd(void) {\n  static _Thread_local unsigned long w = 0xcafe;\n  return &w;\n}\n",
     );
     let lib = t.path("libtls.so");
-    let out = driver(&t, "powerpc64le-linux-gnu-gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
-    write(
-        &t,
+    driver(&t, "powerpc64le-linux-gnu-gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).checked_output();
+    t.write(
         "m.c",
         "unsigned long *dsofunc_ld(void);\nunsigned long *dsofunc_gd(void);\n\
          int main(void) { return *dsofunc_ld() == 0xdeadbeef && *dsofunc_gd() == 0xcafe ? 0 : 1; }\n",
     );
     let exe = t.path("m");
-    let out = driver(&t, "powerpc64le-linux-gnu-gcc")
+    driver(&t, "powerpc64le-linux-gnu-gcc")
         .arg("m.c")
         .arg(&lib)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let result = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(0), "{}", String::from_utf8_lossy(&result.stderr));
 }
@@ -108,8 +105,7 @@ fn pr_32387_ppc64_tls_get_addr_through_inline_plt_call() {
 fn pr_32433_eh_frame_terminator_without_crtend() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gcc_with(&t, &["-fPIC", "-O0"], "x.c", "void foo(void) {}\n");
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-shared"], &[&object]);
     let frames = readelf_stdout(&["--debug-dump=frames"], &lib);
     assert!(frames.contains("FDE"), "{frames}");
     assert!(frames.trim_end().ends_with("ZERO terminator"), "{frames}");
@@ -129,10 +125,8 @@ fn pr_32491_compress_debug_sections_with_empty_debug_str() {
     );
     for mode in ["zlib", "zlib-gabi"] {
         let flag = format!("--compress-debug-sections={mode}");
-        let relocatable = t.path(&format!("r-{mode}.o"));
-        assert_success(&ld(&["-r", flag.as_str()], &[&object], &relocatable));
-        let exe = t.path(&format!("e-{mode}"));
-        assert_success(&ld(&[flag.as_str()], &[&relocatable], &exe));
+        let relocatable = linked(t.path(&format!("r-{mode}.o")), &["-r", flag.as_str()], &[&object]);
+        let exe = linked(t.path(&format!("e-{mode}")), &[flag.as_str()], &[&relocatable]);
         let sections = readelf_stdout(&["-SW"], &exe);
         assert!(sections.contains(".debug_info"), "{sections}");
     }
@@ -167,18 +161,16 @@ fn pr_32499_riscv_ifunc_relocation_after_resolver_dependencies() {
     for (name, flags) in variants {
         let lib = t.path(&format!("libc-{name}.so"));
         let mut command = driver(&t, "riscv64-linux-gnu-gcc");
-        let out = command.arg("-shared").args(flags).arg(&object).arg("-o").arg(&lib).output();
-        assert_success(&out.unwrap());
+        command.arg("-shared").args(flags).arg(&object).arg("-o").arg(&lib).checked_output();
         let exe = t.path(&format!("m-{name}"));
-        let out = driver(&t, "riscv64-linux-gnu-gcc")
+        driver(&t, "riscv64-linux-gnu-gcc")
             .arg("-no-pie")
             .arg(&main)
             .arg(&lib)
             .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
             .arg("-o")
             .arg(&exe)
-            .output();
-        assert_success(&out.unwrap());
+            .checked_output();
         let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "OK\n", "{name}: {}", readelf_stdout(&["-rW"], &lib));
     }
@@ -203,8 +195,7 @@ fn pr_32572_aarch64_force_bti_with_text_segment_plt() {
         "\t.text\n\t.global foo\n\t.type foo, %function\nfoo:\n\tmov w0, #42\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-m", "aarch64linux", "-shared"], &[&foo], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-m", "aarch64linux", "-shared"], &[&foo]);
     let rpath = t.dir.path().to_str().unwrap();
     for pie in ["-pie", "-no-pie"] {
         for bind in ["now", "lazy"] {
@@ -255,13 +246,11 @@ fn pr_32591_gotpcrel_relaxation_out_of_range_keeps_working() {
          movq __stop_data@GOTPCREL(%rip), %rax\nmovl __stop_data@GOTPCREL(%rip), %eax\n\
          .section foo,\"aw\",@progbits\n.space 1\nfoo_1:\n.space 1\n.section data,\"aw\",@progbits\n.space 13\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "one.t",
         "SECTIONS {\n  .text.foo 0x100000 : { *(.text.foo) }\n  .text 0x200000 : { *(.text) }\n\
          .got 0x300000 : { *(.got) }\n  foo 0x7fffffff : { *(foo) }\n  data 0x80200000 : { *(data) }\n}\n",
     );
-    let script = t.path("one.t");
     let exe = t.path("one");
     let stderr = assert_success(&ld(&[&common[..], &[script.to_str().unwrap()][..]].concat(), &[&first], &exe));
     assert!(!stderr.contains("failed to convert"), "{stderr}");
@@ -279,12 +268,10 @@ fn pr_32591_gotpcrel_relaxation_out_of_range_keeps_working() {
         ".text\n.globl _start\n.type _start, @function\n_start:\n\
          movq foo@GOTPCREL(%rip), %rax\naddq foo@GOTPCREL(%rip), %rbx\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "three.t",
         "SECTIONS {\n  .text 0xf0000000 : { *(.text) }\n  .got 0xff300000 : { *(.got) }\n  foo = .;\n}\n",
     );
-    let script = t.path("three.t");
     let exe = t.path("three");
     let stderr = assert_success(&ld(&[&common[..], &[script.to_str().unwrap()][..]].concat(), &[&second], &exe));
     assert!(!stderr.contains("failed to convert"), "{stderr}");
@@ -306,7 +293,7 @@ fn pr_32591_gotpcrel_relaxation_out_of_range_keeps_working() {
 fn pr_32603_uncreatable_output_with_w_is_a_clean_error() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm64(&t, "a.s", ".globl _start\n_start: ret\n");
-    write(&t, "afile", "");
+    t.write("afile", "");
     let output = t.path("afile").join("out");
     let stderr = rejected(&ld(&["-w"], &[&object], &output));
     assert!(stderr.contains("afile"), "{stderr}");
@@ -321,7 +308,7 @@ fn pr_32603_uncreatable_output_with_w_is_a_clean_error() {
 #[test]
 fn pr_32659_arm_thumb_only_plt_under_lto() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objdump"]) else { return };
-    write(&t, "p.c", "extern void foo(void);\nvoid _start(void) {\n    foo();\n}\n");
+    t.write("p.c", "extern void foo(void);\nvoid _start(void) {\n    foo();\n}\n");
     for lto in [false, true] {
         let lib = t.path(if lto { "lto.so" } else { "plain.so" });
         let mut command = driver(&t, "arm-linux-gnueabihf-gcc");
@@ -387,8 +374,7 @@ fn pr_32664_allocated_debug_info_with_compress_debug_sections() {
         "b.s",
         ".section .debug_info,\"\",@progbits\n.fill 300, 1, 0x42\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let exe = t.path("e");
-    assert_success(&ld(&["--compress-debug-sections=zlib-gabi"], &[&alloc, &debug], &exe));
+    let exe = linked(t.path("e"), &["--compress-debug-sections=zlib-gabi"], &[&alloc, &debug]);
     let sections = readelf_stdout(&["-SW"], &exe);
     // Name, type, address, offset, size, entsize, flags, ...
     let rows: Vec<Vec<&str>> = sections
@@ -409,8 +395,7 @@ fn pr_32664_allocated_debug_info_with_compress_debug_sections() {
 #[test]
 fn pr_32690_pie_now_copy_relocated_rodata() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "pr32690.h",
         "struct data1\n{\n  char c[0x1000];\n} __attribute__ ((aligned (128)));\n\n\
          struct data2\n{\n  char c[872];\n};\n\nextern const struct data1 d1[];\nextern const struct data2 d2;\n\
@@ -435,20 +420,18 @@ fn pr_32690_pie_now_copy_relocated_rodata() {
          j++)\n    if (strcmp (argv[0], phdr_types[j]) == 0)\n      i++;\n\n\
          if (i == 3)\n    printf (\"PASS\\n\");\n\n  return 0;\n}\n",
     );
-    write(&t, "pr32690b.c", &lib);
-    write(&t, "pr32690a.c", &main);
+    t.write("pr32690b.c", &lib);
+    t.write("pr32690a.c", &main);
     let so = t.path("pr32690.so");
-    let out = driver(&t, "gcc").args(["-shared", "-O2", "-fPIC", "pr32690b.c", "-o"]).arg(&so).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-shared", "-O2", "-fPIC", "pr32690b.c", "-o"]).arg(&so).checked_output();
     let exe = t.path("pr32690");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-O2", "-fPIE", "-pie", "-Wl,-z,now", "pr32690a.c"])
         .arg(&so)
         .arg(format!("-Wl,-R,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let result = run(&exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n");
 }
@@ -467,15 +450,13 @@ fn pr_32718_riscv_pie_relaxation_keeps_pc_relative_addressing() {
         "main.c",
         "volatile unsigned temp;\nint main(void) { temp = 0x12345678; return 0; }\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "link.ld",
         "ENTRY(main)\nSECTIONS {\n  .text : { *(.text .text.*) }\n\
          .rodata : ALIGN(16) { *(.srodata .srodata.*) *(.rodata .rodata.*) }\n\
          .data ALIGN(16): { _data_start = .; *(.got .got.*) *(.sdata .sdata.*) *(.data .data.*) }\n\
          .bss ALIGN(16): { _bss_start = .; *(.sbss .sbss.*) *(.bss .bss.*) _bss_end = .; }\n}\n",
     );
-    let script = t.path("link.ld");
     let kinds: [&[&str]; 2] = [&["-pie", "--no-dynamic-linker"], &["-shared"]];
     for kind in kinds {
         let out = t.path("m.elf");
@@ -506,10 +487,9 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
          \tbeqz a0, 1f\n\tcall missing\n1:\tli a0, 40\n\tcall helper\n\tld ra, 8(sp)\n\taddi sp, sp, 16\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    write(&t, "m.c", "int call_if(int);\nint main(void) { return call_if(0) == 41 ? 0 : 1; }\n");
+    t.write("m.c", "int call_if(int);\nint main(void) { return call_if(0) == 41 ? 0 : 1; }\n");
     let lib = t.path("libw.so");
-    let out = driver(&t, "riscv64-linux-gnu-gcc").arg("-shared").arg(&calls).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
+    driver(&t, "riscv64-linux-gnu-gcc").arg("-shared").arg(&calls).arg("-o").arg(&lib).checked_output();
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     let object = calls.to_str().unwrap();
     let variants: [(&str, [&str; 2]); 4] = [
@@ -520,8 +500,7 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
     ];
     for (name, flags) in variants {
         let exe = t.path(name);
-        let out = driver(&t, "riscv64-linux-gnu-gcc").arg("m.c").args(flags).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "riscv64-linux-gnu-gcc").arg("m.c").args(flags).arg("-o").arg(&exe).checked_output();
         let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
         assert_eq!(result.status.code(), Some(0), "{name}: {}", String::from_utf8_lossy(&result.stderr));
     }
@@ -535,16 +514,14 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
 fn pr_32443_hidden_absolute_symbol_through_got_in_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gcc_o2_pic(&t, "lib.c", "extern char value[];\nlong lib_func(void) { return (long)value; }\n");
-    write(&t, "lib.lds", "PROVIDE_HIDDEN (value = 42);\n");
-    write(&t, "m.c", "long lib_func(void);\nint main(void) { return lib_func() == 42 ? 0 : 1; }\n");
+    t.write("lib.lds", "PROVIDE_HIDDEN (value = 42);\n");
+    t.write("m.c", "long lib_func(void);\nint main(void) { return lib_func() == 42 ? 0 : 1; }\n");
     let variants: [(&str, &[&str]); 2] = [("relax", &[]), ("norelax", &["-Wl,--no-relax"])];
     for (name, flags) in variants {
         let lib = t.path(&format!("lib{name}.so"));
-        let out = driver(&t, "gcc").arg("-shared").args(flags).arg(&object).arg("lib.lds").arg("-o").arg(&lib).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").arg("-shared").args(flags).arg(&object).arg("lib.lds").arg("-o").arg(&lib).checked_output();
         let exe = t.path(&format!("m{name}"));
-        let out = driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).checked_output();
         let result = run_with_library_path(&exe, t.dir.path());
         assert_eq!(result.status.code(), Some(0), "{name}: {}", readelf_stdout(&["-rW"], &lib));
     }

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -171,11 +171,10 @@ fn ppc64le_lld_pie_pcrel_got_load_of_ifunc_matches_its_data_word() {
         ]),
         "link",
     );
-    let out = Command::new("qemu-ppc64le-static")
+    let out = command_in("qemu-ppc64le-static", dir.path())
         .args(["-cpu", "power10", "-L"])
         .arg(sysroot_path("/usr/powerpc64le-linux-gnu"))
         .arg("./prog")
-        .current_dir(dir.path())
         .output()
         .expect("run program");
     let (stdout, ok) = (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.success());
@@ -205,18 +204,15 @@ fn aarch64_lld_static_lto_keeps_linkonce_helpers_shared_with_libstdcxx_archive()
     )
     .expect("write main.cc");
     for mode in ["-static", "-static-libstdc++"] {
-        Command::new("clang++")
-            .current_dir(dir.path())
-            .env("BALD_CACHE", "0")
+        uncached_in("clang++", dir.path())
             .args(["--target=aarch64-linux-gnu", "-fuse-ld=lld"])
             .arg(format!("--ld-path={}", bin.join("ld.lld").display()))
             .args(["-O0", "-flto", mode, "main.cc", "-o", "prog"])
             .checked_as("link");
-        let out = Command::new("qemu-aarch64-static")
+        let out = command_in("qemu-aarch64-static", dir.path())
             .arg("-L")
             .arg(&sysroot)
             .arg("./prog")
-            .current_dir(dir.path())
             .output()
             .expect("run program");
         assert_eq!(

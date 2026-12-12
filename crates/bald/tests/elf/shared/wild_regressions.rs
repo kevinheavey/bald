@@ -122,7 +122,7 @@ fn wild_3148_ctf_and_btf_sections_are_kept() {
     let source = "struct record { int value; };\nint main(void) { struct record item = { 42 }; return item.value == 42 ? 0 : 1; }\n";
     for (flag, section) in [("-gctf", ".ctf"), ("-gbtf", ".BTF")] {
         let t = TestDir::new();
-        write(&t, "main.c", source);
+        t.write("main.c", source);
         let probe =
             Command::new("gcc").args(["-O1", flag, "-c", "main.c", "-o", "main.o"]).current_dir(t.dir.path()).output();
         if !probe.is_ok_and(|out| out.status.success()) {
@@ -243,7 +243,7 @@ fn wild_3142_retain_symbols_file_keeps_inlined_function() {
         "main.c",
         "int retained_api(void) { return 42; }\nint main(void) { return retained_api() == 42 ? 0 : 1; }\n",
     );
-    write(&t, "retain.txt", "main\nretained_api\n");
+    t.write("retain.txt", "main\nretained_api\n");
     let program = t.path("program");
     clang_with_bald(&t, "clang")
         .arg(&main)
@@ -434,8 +434,8 @@ fn wild_3014_common_allocation_does_not_wrap() {
     let tls_half = objects("tls_half.s", ".tls_common tls_half, 0x8000000000000000, 8\n");
     let tls_other_half = objects("tls_other_half.s", ".tls_common tls_other_half, 0x8000000000000000, 8\n");
     let start = objects("start.s", ".globl _start\n.text\n_start: ret\n.section .bss\n.quad 0\n");
-    write(&t, "order.txt", "small\nhuge\n");
-    write(&t, "common.ld", "SECTIONS { .text : { *(.text) } .bss : { *(.bss) *(COMMON) } }\n");
+    t.write("order.txt", "small\nhuge\n");
+    t.write("common.ld", "SECTIONS { .text : { *(.text) } .bss : { *(.bss) *(COMMON) } }\n");
     let order = format!("--symbol-ordering-file={}", t.path("order.txt").display());
     let script = format!("-T{}", t.path("common.ld").display());
     let pairs = [(&huge, &small), (&small, &huge), (&half, &other_half), (&tls_half, &tls_other_half)];
@@ -454,9 +454,7 @@ fn wild_3014_common_allocation_does_not_wrap() {
                 .args(args)
                 .arg(&start)
                 .arg(first)
-                .arg(second)
-                .arg("-o")
-                .arg(t.path("out"))
+                .input_output(second, t.path("out"))
                 .output()
                 .unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -469,9 +467,7 @@ fn wild_3014_common_allocation_does_not_wrap() {
             .args(args)
             .arg(&start)
             .arg(&small)
-            .arg(&half)
-            .arg("-o")
-            .arg(t.path("out"))
+            .input_output(&half, t.path("out"))
             .checked_output();
     }
 }
@@ -549,12 +545,10 @@ fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
 #[test]
 fn wild_3000_sort_section_name_with_relative_relocations() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("start.s", ".text\n.globl _start\n_start: mov $60, %eax; xor %edi, %edi; syscall\n", &[]);
-    t.compile(
+    t.add_source("start.s", ".text\n.globl _start\n_start: mov $60, %eax; xor %edi, %edi; syscall\n");
+    t.add_source(
         "t.s",
-        ".text\n.globl fn\nfn: leaq self(%rip), %rax\nret\n.section .data.rel.local,\"aw\",@progbits\n.p2align 3\nself: .quad self\n.section .init_array,\"aw\",@init_array\n.p2align 3\n.quad fn\n",
-        &[],
-    );
+        ".text\n.globl fn\nfn: leaq self(%rip), %rax\nret\n.section .data.rel.local,\"aw\",@progbits\n.p2align 3\nself: .quad self\n.section .init_array,\"aw\",@init_array\n.p2align 3\n.quad fn\n");
     for sort in [None, Some("--sort-section=name")] {
         let mut args = vec!["-pie", "--no-dynamic-linker"];
         args.extend(sort);
@@ -563,8 +557,8 @@ fn wild_3000_sort_section_name_with_relative_relocations() {
         assert_eq!(relocations.matches("R_X86_64_RELATIVE").count(), 2, "{sort:?}: {relocations}");
     }
     // The same through a compiler driver, for a PIE and a shared library.
-    write(&t, "hello.c", "#include <stdio.h>\nint main(void) { puts(\"hello\"); return 0; }\n");
-    write(&t, "library.c", "int library_value(void) { return 42; }\n");
+    t.write("hello.c", "#include <stdio.h>\nint main(void) { puts(\"hello\"); return 0; }\n");
+    t.write("library.c", "int library_value(void) { return 42; }\n");
     with_bald_in_dir(&t, "cc", &["-fPIE", "-pie", "-Wl,--sort-section=name", "hello.c", "-o", "hello"]);
     assert_eq!(String::from_utf8_lossy(&run(&t.path("hello")).stdout), "hello\n");
     with_bald_in_dir(&t, "cc", &["-fPIC", "-shared", "-Wl,--sort-section=name", "library.c", "-o", "library.so"]);
@@ -650,9 +644,7 @@ fn wild_2995_3001_truncated_x86_64_relaxation_spans_do_not_crash() {
         for mode in ["-static", "-pie"] {
             let out = Command::new(bald_bfd_executable())
                 .args([mode, "-e", "_start"])
-                .arg(&object)
-                .arg("-o")
-                .arg(t.path("out"))
+                .input_output(&object, t.path("out"))
                 .output()
                 .unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -712,7 +704,7 @@ fn wild_1302_versioned_and_unversioned_alias_of_one_definition() {
         "model.s",
         ".data\n.p2align 4\n.globl cpu_model\n.type cpu_model,@object\n.size cpu_model, 16\ncpu_model: .long 7, 0, 0, 0\n.symver cpu_model, cpu_model@V0\n",
     );
-    write(&t, "model.map", "V0 { };\nV1 { cpu_model; } V0;\n");
+    t.write("model.map", "V0 { };\nV1 { cpu_model; } V0;\n");
     let library = t.path("libmodel.so");
     checked(
         Command::new(bald_as(t.dir.path(), "ld.lld"))

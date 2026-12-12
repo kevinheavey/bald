@@ -7,7 +7,7 @@ use bald_test_support_base::elf_core::TestDir;
 #[test]
 fn malformed_globs_fail_the_link() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for option in [
         "--shuffle-sections=[=1",
         "--remap-inputs=[=x",

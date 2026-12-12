@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, compile_asm, x86_64_asm};
 use std::fs;
 use std::process::Command;
 
@@ -101,9 +101,9 @@ fn retained_windows_patch_sampled_edits_or_rebuild_then_rearm() {
 fn sampled_edits(input_count: usize, limit: usize) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, value) in [("base", 1), ("body", 2), ("next", 3)] {
-        compile_asm(dir, "x86_64-linux-gnu", name, &format!(".data\n.quad entry\n.fill 16384,1,{value}\n"));
+        x86_64_asm(dir, name, &format!(".data\n.quad entry\n.fill 16384,1,{value}\n"));
     }
     let inputs: Vec<_> = (0..input_count).map(|i| format!("input-{i}.o")).collect();
     fs::write(dir.join("inputs.rsp"), inputs.join("\n")).unwrap();

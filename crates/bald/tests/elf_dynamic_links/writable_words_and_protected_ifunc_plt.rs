@@ -3,13 +3,12 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.s")), source);
+    let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
     Command::new("llvm-mc")
         .args([&format!("-triple={triple}"), "-filetype=obj", "-o"])
@@ -23,14 +22,7 @@ fn mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
 fn link(t: &TestDir, linker: Option<&Path>, out: &str, args: &[&str], inputs: &[&Path]) -> PathBuf {
     let image = t.path(out);
     let program = linker.map_or_else(bald_bfd_executable, Path::to_path_buf);
-    let o = Command::new(program)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .args(inputs)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .expect("run bald");
+    let o = uncached(program).args(args).args(inputs).arg("-o").arg(&image).output().expect("run bald");
     assert!(o.status.success(), "bald {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     image
 }
@@ -113,17 +105,15 @@ fn arm_dynamic_executable_writes_own_tls_module_id_statically() {
         ".syntax unified\n.globl __tls_get_addr\n.type __tls_get_addr,%function\n__tls_get_addr: bx lr\n",
     );
     let lib = link(&t, None, "libtga.so", &["-shared"], &[&lib_obj]);
-    let src = write_fixture(
-        t.path("t.c"),
+    let src = t.write(
+        "t.c",
         "__thread int own = 7;\nstatic __thread int st = 9;\nint *p1(void) { return &own; }\n\
          int *p2(void) { return &st; }\nvoid _start(void) { p1(); p2(); }\n",
     );
     let obj = t.path("t.o");
     Command::new("clang")
         .args(["--target=armv7a-linux-gnueabihf", "-fPIC", "-O1", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     let lld = bald_as(t.dir.path(), "ld.lld");
     let mut bad = Vec::new();

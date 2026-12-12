@@ -4,8 +4,7 @@ use bald_test_support_base::{
     elf_core::TestDir,
     elf_tools::{read_at_va, readelf_stdout},
 };
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::Command;
 
@@ -48,9 +47,7 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
                         .env("BALD_CACHE", if cache == "0" { std::path::PathBuf::from("0") } else { t.path("cache") })
                         .args(["--gc-sections", "--eh-frame-hdr", "-T"])
                         .arg(&script)
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image)
+                        .input_output(&object, &image)
                         .output()
                         .unwrap();
                     assert!(out.status.success(), "{linker:?}: {out:?}");
@@ -86,19 +83,16 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
     .unwrap();
     for linker in [std::path::PathBuf::from("ld"), bald_bfd_executable()] {
         let image = t.path("rooted");
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
+        uncached(linker)
             .args(["--gc-sections", "--undefined=frame_root", "-T"])
             .arg(&script)
-            .arg(&rooted)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&rooted, &image)
             .checked_output();
         assert!(readelf_stdout(&["-SW"], &image).contains(" .eh_frame "));
     }
     // Default GNU scripts, INSERT augmentations and LLD mode retain unwind.
     std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text*) } }").unwrap();
-    let insert = write_fixture(t.path("insert.ld"), "SECTIONS { .marker : { BYTE(0) } } INSERT AFTER .text;");
+    let insert = t.write("insert.ld", "SECTIONS { .marker : { BYTE(0) } } INSERT AFTER .text;");
     let script_arg = script.to_str().unwrap();
     let insert_arg = insert.to_str().unwrap();
     for flags in [
@@ -108,13 +102,10 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
         vec!["--gc-sections", "-T", insert_arg],
     ] {
         let image = t.path("retained");
-        let out = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let out = uncached(bald_bfd_executable())
             .args(&flags)
             .arg("--eh-frame-hdr")
-            .arg(&object)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&object, &image)
             .output()
             .unwrap();
         assert!(out.status.success(), "{flags:?}: {out:?}");
@@ -129,8 +120,6 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
     Command::new(bald_bfd_executable())
         .args(["--gc-sections", "-T"])
         .arg(&script)
-        .arg(&object)
-        .arg("-o")
-        .arg(t.path("firmware"))
+        .input_output(&object, t.path("firmware"))
         .checked_output();
 }

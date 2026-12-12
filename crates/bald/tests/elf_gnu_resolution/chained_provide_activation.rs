@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -56,8 +57,8 @@ fn chain_outputs(statements: &str) -> Option<Vec<(String, String, String)>> {
         format!("SECTIONS\n{{\n  .text.extra : {{ *(.text.extra) }}\n  {statements}\n}}\nINSERT AFTER .text;\n"),
     )
     .expect("write script");
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c", "generic.c", "fallback.c"]), "gcc -c");
-    run_ok(Command::new("ar").current_dir(dir).args(["rcs", "libsupport.a", "generic.o", "fallback.o"]), "ar");
+    run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c", "generic.c", "fallback.c"]), "gcc -c");
+    run_ok(command_in("ar", dir).args(["rcs", "libsupport.a", "generic.o", "fallback.o"]), "ar");
     let ref_dir = linker_dir(dir, "ref", &reference);
     let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
     let mut results = Vec::new();
@@ -66,8 +67,7 @@ fn chain_outputs(statements: &str) -> Option<Vec<(String, String, String)>> {
         for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
             let exe = dir.join(format!("{side}.out"));
             run_ok(
-                Command::new("gcc")
-                    .current_dir(dir)
+                command_in("gcc", dir)
                     .arg(format!("-B{}", ld_dir.display()))
                     .args(["main.o", &format!("-Wl,{script}"), "libsupport.a", "-o"])
                     .arg(&exe),
@@ -166,15 +166,14 @@ fn gnu_insert_fragment_provide_opened_before_the_full_script_keeps_its_value() {
          int main(void) { printf(\"stack=%#lx\\n\", (unsigned long)__stack_size); return 0; }\n",
     )
     .expect("write main.c");
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c"]), "gcc -c");
+    run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c"]), "gcc -c");
     let ref_dir = linker_dir(dir, "ref", &reference);
     let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
     let mut outputs = Vec::new();
     for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
         let exe = dir.join(format!("{side}.out"));
         run_ok(
-            Command::new("gcc")
-                .current_dir(dir)
+            command_in("gcc", dir)
                 .arg(format!("-B{}", ld_dir.display()))
                 .args(["-no-pie", "main.o", "-Wl,-T,stack.ld", "-Wl,-T,board.ld", "-o"])
                 .arg(&exe),
@@ -224,7 +223,7 @@ fn gnu_defined_of_another_name_assigned_by_an_earlier_insert_fragment_follows_la
     ] {
         std::fs::write(dir.join(name), text).expect("write input");
     }
-    run_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c"]), "gcc -c");
+    run_ok(command_in("gcc", dir).args(["-O1", "-c", "main.c"]), "gcc -c");
     let ref_dir = linker_dir(dir, "ref", &reference);
     let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
     for script in ["defaults.ld", "-Wl,--defsym=__stack_reserve=DEFINED(__stack_size)?__stack_size:0x2000"] {
@@ -232,8 +231,7 @@ fn gnu_defined_of_another_name_assigned_by_an_earlier_insert_fragment_follows_la
         for (side, ld_dir) in [("ref", &ref_dir), ("bald", &bald_dir)] {
             let exe = dir.join(format!("{side}.out"));
             run_ok(
-                Command::new("gcc")
-                    .current_dir(dir)
+                command_in("gcc", dir)
                     .arg(format!("-B{}", ld_dir.display()))
                     .args(["-no-pie", "main.o", "-Wl,-T,stack.ld", script, "-o"])
                     .arg(&exe),

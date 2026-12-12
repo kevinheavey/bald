@@ -6,7 +6,7 @@ use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_pe::coff_object::{READ, RawSection, RawSymbol, TEXT, coff_object, section, sym};
 use bald_test_support_pe::pe::P;
-use bald_test_support_pe::pe::bald_as_lld_link;
+use bald_test_support_pe::pe::PeCommand;
 use bald_test_support_pe::pe::has;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -90,7 +90,7 @@ impl Fixture {
 
     pub(crate) fn command(&self, linker: Linker) -> Command {
         let mut command = match linker {
-            Linker::Bald => bald_as_lld_link(self.t.dir.path()),
+            Linker::Bald => self.t.as_lld_link(),
             Linker::Lld => Command::new(reference_lld_path(Flavor::LldLink)),
         };
         command.current_dir(self.t.dir.path()).env("DEBUGINFOD_URLS", "");
@@ -163,7 +163,7 @@ impl Fixture {
         let output = self
             .command(linker)
             .args(["/entry:entry", "/subsystem:console", "/safeseh:no"])
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .args(flags)
             .args(inputs)
             .output()

@@ -12,8 +12,7 @@ use super::*;
 #[test]
 fn pr_22628_wrap_keeps_symver_reference() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "wrapper.c",
         "#include <string.h>\n__asm__(\".symver memcpy,memcpy@GLIBC_2.2.5\");\n\
          void *__wrap_memcpy(void *dest, const void *src, size_t n) { return memcpy(dest, src, n); }\n",
@@ -117,8 +116,7 @@ fn pr_23455_as_needed_weak_ref_no_version_warning() {
 #[test]
 fn pr_23644_hidden_weak_undefined_gets_no_dynamic_relocs() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "test.c",
         "__attribute__((weak, visibility(\"hidden\"))) extern void foo();\n\
          int main() {\n  if (foo)\n    foo();\n  return 0;\n}\n",
@@ -143,12 +141,7 @@ fn pr_23644_hidden_weak_undefined_gets_no_dynamic_relocs() {
 #[test]
 fn pr_22844_pie_pc32_to_shared_function() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
-    f.cc(
-        "gcc",
-        "lib.c",
-        "#include <stdio.h>\nvoid foo(void *bar) { printf(\"%d\\n\", bar == (void *)foo); }\n",
-        &["-fPIC"],
-    );
+    f.gcc_pic("lib.c", "#include <stdio.h>\nvoid foo(void *bar) { printf(\"%d\\n\", bar == (void *)foo); }\n");
     f.driver_link_ok("gcc", &["-shared", "lib.o", "-o", "libpc.so"]);
     f.asm(
         "main",

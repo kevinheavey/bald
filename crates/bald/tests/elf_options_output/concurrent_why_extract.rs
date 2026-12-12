@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{command_in, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -8,8 +9,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn compile(dir: &Path, name: &str, source: &str) {
     std::fs::write(dir.join(format!("{name}.c")), source).expect("write source");
-    let status = Command::new("gcc")
-        .current_dir(dir)
+    let status = command_in("gcc", dir)
         .args(["-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
         .status()
         .expect("run gcc");
@@ -22,9 +22,7 @@ fn why_extract(dir: &Path, linker: &Path) -> String {
 }
 
 fn why_extract_with(dir: &Path, linker: &Path, archives: &[&str]) -> String {
-    let out = Command::new(linker)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(linker, dir)
         .args(["-o", "out", "-e", "main", "main.o"])
         .args(archives)
         .args(["--unresolved-symbols=ignore-all", "--why-extract=-"])
@@ -59,8 +57,7 @@ fn lld_why_extract_names_the_member_whose_recursive_extraction_pulled_a_shared_d
     compile(dir, "p", "int q(void);\nint p(void) { return q() + 1; }\n");
     compile(dir, "q", "int q(void) { return 2; }\n");
     // x.o last: p and q are lazy before x.o is extracted.
-    let status =
-        Command::new("ar").current_dir(dir).args(["rcs", "lib.a", "p.o", "q.o", "x.o"]).status().expect("run ar");
+    let status = command_in("ar", dir).args(["rcs", "lib.a", "p.o", "q.o", "x.o"]).status().expect("run ar");
     assert!(status.success(), "ar failed");
     let bald_dir = dir.join("bald");
     std::fs::create_dir(&bald_dir).expect("mkdir");
@@ -93,8 +90,7 @@ fn archive(dir: &Path, name: &str, members: &[&str]) {
 
 #[test]
 fn lld_why_extract_keeps_independent_roots_in_order() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let Some((reference, bald)) = report_linkers(dir) else { return };
     for (name, source) in [
         ("main", "int x(void),y(void); int main(void){return x()+y();}"),
@@ -113,8 +109,7 @@ fn lld_why_extract_keeps_independent_roots_in_order() {
 #[test]
 fn lld_why_extract_does_not_move_future_lazy_reads_before_their_referrer() {
     for split in [false, true] {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
+        let dir = &scratch_dir();
         let Some((reference, bald)) = report_linkers(dir) else { return };
         for (name, source) in [
             ("main", "int x(void); int main(void){return x();}"),

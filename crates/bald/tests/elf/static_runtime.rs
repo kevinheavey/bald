@@ -7,7 +7,6 @@ use bald_test_support_base::elf_libc::{
 };
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PLAIN};
 use bald_test_support_host_tools::skip_unless;
@@ -137,8 +136,8 @@ fn musl_real_unwinder_walks_our_eh_frame() {
         return;
     };
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("unwind.c"),
+    let src = t.write(
+        "unwind.c",
         r#"
 #include <stdio.h>
 #include <unwind.h>
@@ -306,8 +305,8 @@ fn merge_strings_pie_data_pointers() {
     skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
     let t = TestDir::new();
     // Two TUs share strings, so dedup reorders output offsets vs each input.
-    let a = write_fixture(
-        t.path("ma.c"),
+    let a = t.write(
+        "ma.c",
         r#"#include <stdio.h>
 #include <string.h>
 const char *A[] = {"alpha_one", "bravo_two", "charlie_three"};
@@ -319,7 +318,7 @@ int main(void){
     return 0;
 }"#,
     );
-    let b = write_fixture(t.path("mb.c"), r#"const char *B[] = {"charlie_three", "bravo_two"};"#);
+    let b = t.write("mb.c", r#"const char *B[] = {"charlie_three", "bravo_two"};"#);
     let ao = t.path("ma.o");
     let bo = t.path("mb.o");
     for (src, obj) in [(&a, &ao), (&b, &bo)] {
@@ -362,23 +361,21 @@ fn merge_constants_preserve_strictest_duplicate_alignment() {
     // One cst8 fragment per dedup shard leaves the align-1 cst16 below eight
     // bytes into its shard; the identical align-16 copy may share it only if
     // the shared address is 16-aligned.
-    t.compile(
+    t.add_source(
         "shard-prefix.s",
         ".section .rodata.cst8,\"aM\",@progbits,8\n\
          .p2align 3\n\
          .quad 0, 2, 3, 4, 5, 8, 10, 15\n",
-        &[],
     );
-    let loose = t.compile(
+    let loose = t.add_source(
         "loose-constant.s",
         ".section .rodata.cst16,\"aM\",@progbits,16\n\
          .ascii \"abcdefghijklmno\"\n\
          .byte 0\n",
-        &[],
     );
     // GNU as aligns cst16 to 16; lower it to the alignment LLVM may emit.
     Command::new("objcopy").args(["--set-section-alignment", ".rodata.cst16=1"]).arg(&loose).checked_output();
-    t.compile(
+    t.add_source(
         "strict-constant.s",
         ".section .rodata.cst16,\"aM\",@progbits,16\n\
          .p2align 4\n\
@@ -392,7 +389,6 @@ fn merge_constants_preserve_strictest_duplicate_alignment() {
          xor %edi, %edi\n\
          mov $60, %eax\n\
          syscall\n",
-        &[],
     );
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(0), "an align-16 merge constant was emitted at a misaligned address");
@@ -431,7 +427,7 @@ fn merge_constants_keep_duplicate_alignment_when_gc_compacts_them() {
         loose += &format!("lea .Lloose{i}(%rip), %rax\n");
     }
     loose += "ret\n";
-    t.compile("loose.s", &loose, &[]);
+    t.add_source("loose.s", &loose);
     let mut strict = String::from(".section .rodata.cst16,\"aM\",@progbits,16\n.p2align 4\n");
     for i in 0..PIECES {
         strict += &format!(".Lstrict{i}: .quad {i}, 12\n");
@@ -441,10 +437,10 @@ fn merge_constants_keep_duplicate_alignment_when_gc_compacts_them() {
         strict += &format!("movaps .Lstrict{i}(%rip), %xmm0\n");
     }
     strict += "xor %edi, %edi\nmov $60, %eax\nsyscall\n";
-    t.compile("strict.s", &strict, &[]);
+    t.add_source("strict.s", &strict);
     let filler: String =
         (0..8200).map(|i| format!(".section .text.f{i},\"ax\",@progbits\n.globl f{i}\nf{i}: ret\n")).collect();
-    t.compile("filler.s", &filler, &[]);
+    t.add_source("filler.s", &filler);
     let exe = t.link_ok(&["--gc-sections"]);
     assert_eq!(
         run(&exe).status.code(),
@@ -506,8 +502,8 @@ fn glibc_static_hello() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("hello.c"),
+    let src = t.write(
+        "hello.c",
         r#"
 #include <stdio.h>
 #include <string.h>
@@ -537,8 +533,8 @@ fn glibc_static_cxx_exceptions() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("exc.cpp"),
+    let src = t.write(
+        "exc.cpp",
         r#"
 #include <iostream>
 #include <stdexcept>
@@ -577,8 +573,8 @@ fn glibc_static_cxx_exceptions_without_eh_frame_hdr() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("exc.cpp"),
+    let src = t.write(
+        "exc.cpp",
         r#"
 #include <cstdio>
 #include <stdexcept>
@@ -611,7 +607,7 @@ fn gcc_driver_uses_bald_as_ld() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(t.path("d.c"), "#include <stdio.h>\nint main(void){puts(\"driver ok\");return 9;}\n");
+    let src = t.write("d.c", "#include <stdio.h>\nint main(void){puts(\"driver ok\");return 9;}\n");
     let exe = t.path("d.out");
     with_bald("gcc", &t).args(["-static", "-o"]).arg(&exe).arg(&src).checked_output();
     let res = run(&exe);
@@ -627,8 +623,8 @@ fn rustc_uses_bald_as_linker() {
         return;
     }
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("hi.rs"),
+    let src = t.write(
+        "hi.rs",
         r#"
 fn main() {
     let v: Vec<String> = (1..=3).map(|i| format!("rust-{i}")).collect();
@@ -695,8 +691,8 @@ fn static_executable_protects_its_relro_sections() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("r.c"),
+    let src = t.write(
+        "r.c",
         "extern void (*__init_array_start[])(void);\n\
          static void f(void) {}\n\
          __attribute__((constructor)) static void c(void) {}\n\
@@ -724,8 +720,8 @@ fn tls_template_lies_inside_relro() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("tl.c"),
+    let src = t.write(
+        "tl.c",
         "int g; __thread int t = 5; __thread int z;\n\
          int *const cp[] = {&g};\n\
          int main(void) { return t - 5 + z + (cp[0] != &g); }\n",

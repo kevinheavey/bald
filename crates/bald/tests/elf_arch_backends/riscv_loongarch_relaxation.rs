@@ -1,9 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::linked;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,9 +11,7 @@ fn assemble(dir: &Path, triple: &str, attrs: &str, name: &str, source: &str) -> 
     let obj = dir.join(format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple, &format!("-mattr={attrs}")])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -39,8 +35,7 @@ fn symbol(image: &Path, name: &str) -> u64 {
 /// whose SUBALIGN lowers the alignment of a separate input section.
 #[test]
 fn a34_relax_01_align_padding_under_subalign() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     for (arch, triple, attrs, call, low) in [
         ("rv", "riscv64", "+c,+relax", " call f\n ret\n", 2),
         ("la", "loongarch64", "+relax", " la.local $a0, g\n ret\n", 4),
@@ -108,8 +103,7 @@ fn disassemble(image: &Path) -> String {
 /// and the image has no `.got` (non-PIE and PIE alike).
 #[test]
 fn a34_relax_02_gnu_loongarch_relaxable_ie_becomes_le() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "loongarch64",
@@ -142,8 +136,7 @@ fn a34_relax_02_gnu_loongarch_relaxable_ie_becomes_le() {
 /// move onto gp).
 #[test]
 fn a34_relax_03_gp_window_when_gp_follows_bss_end() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "riscv64",
@@ -179,8 +172,7 @@ fn a34_relax_03_gp_window_when_gp_follows_bss_end() {
 /// now emits PCADD relocations, which LLD 23 also leaves as a GOT load.
 #[test]
 fn a34_relax_04_lld_loongarch32_ie_becomes_le() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "loongarch32",

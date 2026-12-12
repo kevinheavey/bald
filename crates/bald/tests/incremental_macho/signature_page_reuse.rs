@@ -24,34 +24,24 @@ fn resized_full_links_reuse_pages_and_reject_a_mutated_predecessor() {
                 t.archive("inputs.a", &[&one, &two]);
             }
         };
-        let link = |cold: bool| {
-            let mut command = bald_test_support_macho::macho::link_command();
-            command.args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/signature-reuse",
-            ]);
-            if archive {
-                command.arg("-force_load").arg(t.path("inputs.a"));
-            } else {
-                command.arg(t.path("one.o")).arg(&two);
-            }
-            let result = command
-                .arg("-o")
-                .arg(t.path("out"))
-                .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .checked_output();
-            String::from_utf8_lossy(&result.stderr).into_owned()
-        };
+        let link =
+            |cold: bool| {
+                let mut command = bald_test_support_macho::macho::link_command();
+                command
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(bald_test_support_incremental::dylib_args("arm64", "11", "/signature-reuse"));
+                if archive {
+                    command.arg("-force_load").arg(t.path("inputs.a"));
+                } else {
+                    command.arg(t.path("one.o")).arg(&two);
+                }
+                let result = command
+                    .arg("-o")
+                    .arg(t.path("out"))
+                    .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
+                    .checked_output();
+                String::from_utf8_lossy(&result.stderr).into_owned()
+            };
         stage(0);
         link(false);
         stage(16);

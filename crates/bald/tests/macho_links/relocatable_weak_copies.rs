@@ -1,5 +1,6 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -47,8 +48,7 @@ fn x86_64_relocatable_link_drops_losing_weak_copies_with_unwind_tables() {
     );
 
     let relocatable = t.path("prelink.o");
-    Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_executable())
         .args(["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-r", "-o"])
         .arg(&relocatable)
         .arg(&a)

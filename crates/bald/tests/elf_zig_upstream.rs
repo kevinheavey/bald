@@ -6,10 +6,9 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn link(t: &TestDir, output: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let output = t.path(output);
@@ -24,11 +23,7 @@ fn link(t: &TestDir, output: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf 
 }
 
 fn run(t: &TestDir, exe: &Path) -> Vec<u8> {
-    Command::new(exe)
-        .current_dir(t.dir.path())
-        .env("LD_LIBRARY_PATH", t.dir.path())
-        .checked_as("run Zig ELF fixture")
-        .stdout
+    command_in(exe, t.dir.path()).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run Zig ELF fixture").stdout
 }
 
 fn symbol<'a>(table: &'a str, name: &str) -> Vec<&'a str> {
@@ -45,7 +40,7 @@ fn symbol<'a>(table: &'a str, name: &str) -> Vec<&'a str> {
 fn merge_visibility() {
     let mut t = TestDir::new();
     let definitions = t.compile("data.c", "int plain = 1, protected = 2, hidden = 3, mixed = 4;", &["-fPIC"]);
-    let references = t.compile(
+    let references = t.add_source(
         "refs.s",
         r#"
 .data
@@ -55,9 +50,8 @@ pointers: .quad plain, protected, hidden, mixed, mixed
 .hidden hidden
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    t.compile("hidden.s", ".hidden mixed\n.data\n.quad mixed\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("hidden.s", ".hidden mixed\n.data\n.quad mixed\n.section .note.GNU-stack,\"\",@progbits\n");
     let input_symbols = readelf_stdout(&["-Ws"], &definitions);
     assert_eq!(symbol(&input_symbols, "mixed")[5], "DEFAULT");
     assert_eq!(symbol(&readelf_stdout(&["-Ws"], &references), "mixed")[5], "PROTECTED");
@@ -115,8 +109,7 @@ fn textrel() {
     let mut t = TestDir::new();
     let data = t.obj("data.c", "int answer = 42;", &["-fPIC"]);
     let library = link(&t, "libdata.so", &[&data], &["-shared", "-Wl,-soname,libdata.so"]);
-    let readonly =
-        t.obj("readonly.s", ".section .rodata\n.quad answer\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    let readonly = t.object("readonly.s", ".section .rodata\n.quad answer\n.section .note.GNU-stack,\"\",@progbits\n");
     let linked = link(&t, "libreadonly.so", &[&readonly, &library], &["-shared", "-Wl,-z,notext"]);
     let tags = readelf_stdout(&["-Wd"], &linked);
     assert!(tags.contains("(TEXTREL)"), "{tags}");
@@ -160,13 +153,13 @@ int main(void) {
 fn static_symbol_versions() {
     bald_test_support_host_tools::skip_unless!(glibc_static_available(), "skipping: static glibc unavailable");
     let mut t = TestDir::new();
-    let provider = t.obj("versions.c", VERSION_DEFINITIONS, &[]);
+    let provider = t.object("versions.c", VERSION_DEFINITIONS);
     let archive = t.archive("libversions.a", &[&provider], "crs");
     let symbols = readelf_stdout(&["-Ws"], &archive);
     for name in ["versioned@V1", "versioned@V2", "versioned@@V3"] {
         assert_ne!(symbol(&symbols, name)[6], "UND");
     }
-    let caller = t.obj("caller.c", VERSION_CALLS, &[]);
+    let caller = t.object("caller.c", VERSION_CALLS);
     let exe = link(&t, "static-versions", &[&caller, &archive], &["-static"]);
     assert!(run(&t, &exe).is_empty());
 }
@@ -174,7 +167,7 @@ fn static_symbol_versions() {
 #[test]
 fn dynamic_symbol_versions() {
     let mut t = TestDir::new();
-    std::fs::write(t.path("versions.map"), "V1 {}; V2 {} V1; V3 {} V2;").unwrap();
+    t.write("versions.map", "V1 {}; V2 {} V1; V3 {} V2;");
     let provider = t.obj("versions.c", VERSION_DEFINITIONS, &["-fPIC"]);
     let library = link(
         &t,
@@ -186,7 +179,7 @@ fn dynamic_symbol_versions() {
     for name in ["versioned@V1", "versioned@V2", "versioned@@V3"] {
         assert_ne!(symbol(&provided, name)[6], "UND");
     }
-    let caller = t.obj("caller.c", VERSION_CALLS, &[]);
+    let caller = t.object("caller.c", VERSION_CALLS);
     let exe = link(&t, "dynamic-versions", &[&caller, &library], &[]);
     let required = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     for name in ["versioned@V1", "versioned@V2", "versioned@V3"] {
@@ -197,13 +190,12 @@ fn dynamic_symbol_versions() {
 
 fn common_symbols(strong: bool) {
     let mut t = TestDir::new();
-    t.compile("small.s", ".comm shared,64,16\n", &[]);
-    t.compile(
+    t.add_source("small.s", ".comm shared,64,16\n");
+    t.add_source(
         "alternate.s",
         if strong { ".globl shared\n.set shared,0x1234\n" } else { ".data\n.weak shared\nshared: .short 0\n" },
-        &[],
     );
-    t.compile("large.s", ".comm shared,256,4\n", &[]);
+    t.add_source("large.s", ".comm shared,256,4\n");
     let object = t.link_ok(&["-r"]);
     let table = readelf_stdout(&["-Ws"], &object);
     let relocatable = symbol(&table, "shared");
@@ -253,14 +245,14 @@ fn add_arrays(t: &mut TestDir) -> PathBuf {
         }
     }
     source.push_str(".section .preinit_array,\"aw\",@preinit_array\n.p2align 3\n.quad preinit\n.section .note.GNU-stack,\"\",@progbits\n");
-    t.compile("arrays.s", &source, &[])
+    t.add_source("arrays.s", &source)
 }
 
 #[test]
 fn init_array_order() {
     let mut t = TestDir::new();
     let arrays = add_arrays(&mut t);
-    let main = t.obj(
+    let main = t.object(
         "main.c",
         r#"
 #include <stdio.h>
@@ -270,7 +262,6 @@ SHOW(fini_00000) SHOW(fini_00100) SHOW(fini_60000) SHOW(fini_65535) SHOW(fini_de
 SHOW(preinit)
 int main(void) { puts("main"); }
 "#,
-        &[],
     );
     let exe = link(&t, "arrays", &[&arrays, &main], &[]);
     assert_eq!(
@@ -302,7 +293,7 @@ fn init_array_obj() {
 #[test]
 fn sframe_section_ok() {
     let mut t = TestDir::new();
-    let frame = t.obj(
+    let frame = t.object(
         "frame.s",
         r#"
 .section .sframe,"a",@0x6ffffff4
@@ -315,9 +306,8 @@ fn sframe_section_ok() {
 answer: mov $1234, %eax; ret
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let main = t.obj("main.c", "int answer(void); int main(void) { return answer() != 1234; }", &[]);
+    let main = t.object("main.c", "int answer(void); int main(void) { return answer() != 1234; }");
     let exe = link(&t, "sframe", &[&main, &frame], &[]);
     assert!(run(&t, &exe).is_empty());
 }
@@ -325,7 +315,7 @@ answer: mov $1234, %eax; ret
 #[test]
 fn size_reloc_addend() {
     let mut t = TestDir::new();
-    let data = t.obj(
+    let data = t.object(
         "size.s",
         r#"
 .section .rodata
@@ -336,9 +326,8 @@ array: .zero 24
 .size array, . - array
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let main = t.obj("main.c", "extern const unsigned long measured; int main(void) { return measured != 25; }", &[]);
+    let main = t.object("main.c", "extern const unsigned long measured; int main(void) { return measured != 25; }");
     let exe = link(&t, "size", &[&main, &data], &[]);
     assert!(run(&t, &exe).is_empty());
 }

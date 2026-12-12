@@ -5,7 +5,6 @@ use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
@@ -206,8 +205,8 @@ fn tst_unwind_ctor() {
 fn tst_ro_dynamic() {
     let mut t = TestDir::new();
     let object = t.obj("readonly.c", "int value = -1;", &["-fPIC"]);
-    let script = write_fixture(
-        t.path("layout.ld"),
+    let script = t.write(
+        "layout.ld",
         r#"
 PHDRS {
     load PT_LOAD FLAGS(4) FILEHDR PHDRS;
@@ -886,7 +885,7 @@ int main(int argc, char **argv) {
 #[test]
 fn tst_big_note() {
     let mut t = TestDir::new();
-    let marker = t.obj(
+    let marker = t.object(
         "note.S",
         r#"
 .section .note.fixture,"a",@note
@@ -904,7 +903,6 @@ answer:
 .size answer,.-answer
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     let library = link(&t, "note.so", &[&marker], &["-shared", "-nostdlib", "-Wl,-soname,note.so"]);
     let phdr = readelf_stdout(&["-Wl"], &library);

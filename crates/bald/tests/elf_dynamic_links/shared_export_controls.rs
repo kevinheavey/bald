@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::{Command, Output};
 
@@ -12,11 +12,8 @@ fn gnu_ld() -> std::path::PathBuf {
 }
 
 fn object(t: &TestDir, name: &str, text: &str) {
-    std::fs::write(t.path(name), text).unwrap();
-    Command::new("gcc")
-        .current_dir(t.dir.path())
-        .args(["-O2", "-fPIC", "-c", name, "-o", &format!("{name}.o")])
-        .checked_output();
+    t.write(name, text);
+    command_in("gcc", t.dir.path()).args(["-O2", "-fPIC", "-c", name, "-o", &format!("{name}.o")]).checked_output();
 }
 
 /// Runs bald under `personality` (a symlink name), or the reference linker
@@ -33,7 +30,7 @@ fn link(t: &TestDir, personality: &str, reference: bool, args: &[&str]) -> Outpu
 
 /// `(name, binding)` of every `.symtab` entry named `name`.
 fn symtab_bindings(t: &TestDir, output: &str, name: &str) -> Vec<String> {
-    let out = Command::new("readelf").current_dir(t.dir.path()).args(["-sW", output]).checked_output();
+    let out = command_in("readelf", t.dir.path()).args(["-sW", output]).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let mut bindings: Vec<String> = text
         .lines()
@@ -52,8 +49,8 @@ fn defsym_alias_is_classified_by_its_own_name_when_localizing_symtab() {
     );
     let t = TestDir::new();
     object(&t, "real.c", "int realfn(void) { return 1; }\n");
-    std::fs::write(t.path("alias.map"), "V1 { global: alias_fn; local: *; };\n").unwrap();
-    std::fs::write(t.path("real.map"), "V1 { global: realfn; local: *; };\n").unwrap();
+    t.write("alias.map", "V1 { global: alias_fn; local: *; };\n");
+    t.write("real.map", "V1 { global: realfn; local: *; };\n");
     for personality in ["ld", "ld.lld"] {
         for (map, global, local) in [("alias.map", "alias_fn", "realfn"), ("real.map", "realfn", "alias_fn")] {
             let mut args = vec!["-shared", "--defsym=alias_fn=realfn", "--version-script", map, "real.c.o", "-o"];
@@ -86,7 +83,7 @@ fn defsym_alias_is_classified_by_its_own_name_when_localizing_symtab() {
         "__attribute__((weak)) int alpha_v3 = 1;\n__asm__(\".symver alpha_v3,alpha@@V3\");\nint get(void) { return alpha_v3; }\n",
     );
     object(&t, "s.c", "int alpha = 50;\n");
-    std::fs::write(t.path("v3.map"), "V3 { global: get; local: *; };\n").unwrap();
+    t.write("v3.map", "V3 { global: get; local: *; };\n");
     let args = ["-shared", "--version-script", "v3.map", "w.c.o", "s.c.o", "-o"];
     let reference = link(&t, "ld.lld", true, &[args.as_slice(), &["ref3.so"]].concat());
     assert!(reference.status.success(), "reference: {}", String::from_utf8_lossy(&reference.stderr));
@@ -117,9 +114,9 @@ fn lld_strong_default_version_preempts_a_weak_bitcode_definition_under_local_sta
     write("lib.map", "LIB_1.0 { global: lib_report; local: *; };\n");
     write("main.c", "void lib_report(void);\nint main(void) { lib_report(); return 0; }\n");
     let dir = t.dir.path();
-    Command::new("clang").current_dir(dir).args(["-flto", "-O2", "-fPIC", "-c", "core.c"]).checked_output();
-    Command::new("clang").current_dir(dir).args(["-O2", "-fPIC", "-c", "backend.c"]).checked_output();
-    Command::new("gcc").current_dir(dir).args(["-c", "main.c"]).checked_output();
+    command_in("clang", dir).args(["-flto", "-O2", "-fPIC", "-c", "core.c"]).checked_output();
+    command_in("clang", dir).args(["-O2", "-fPIC", "-c", "backend.c"]).checked_output();
+    command_in("gcc", dir).args(["-c", "main.c"]).checked_output();
     let mut results = Vec::new();
     for (sub, reference) in [("ref", true), ("bald", false)] {
         std::fs::create_dir_all(t.path(sub)).unwrap();
@@ -132,8 +129,7 @@ fn lld_strong_default_version_preempts_a_weak_bitcode_definition_under_local_sta
         );
         assert!(linked.status.success(), "{sub}: {}", String::from_utf8_lossy(&linked.stderr));
         let program = format!("{sub}/main");
-        Command::new("gcc")
-            .current_dir(dir)
+        command_in("gcc", dir)
             .args(["main.o", &format!("-L{sub}"), "-lcore", "-Wl,-rpath,$ORIGIN", "-o", &program])
             .checked_output();
         let ran = Command::new(t.path(&program)).output().unwrap();
@@ -157,9 +153,9 @@ fn lld_excluded_bitcode_weak_fallback_does_not_hide_a_winning_default_version() 
     write("helper.c", "__attribute__((weak)) int hook(void) { return 50; }\nint helper_init(void) { return 0; }\n");
     write("lib.map", "V4 { global: lib_start; };\n");
     let dir = t.dir.path();
-    Command::new("clang").current_dir(dir).args(["-O1", "-fPIC", "-c", "lib.c"]).checked_output();
-    Command::new("clang").current_dir(dir).args(["-flto", "-O1", "-fPIC", "-c", "helper.c"]).checked_output();
-    Command::new("llvm-ar").current_dir(dir).args(["rc", "libhelper.a", "helper.o"]).checked_output();
+    command_in("clang", dir).args(["-O1", "-fPIC", "-c", "lib.c"]).checked_output();
+    command_in("clang", dir).args(["-flto", "-O1", "-fPIC", "-c", "helper.c"]).checked_output();
+    command_in("llvm-ar", dir).args(["rc", "libhelper.a", "helper.o"]).checked_output();
     let mut exports = Vec::new();
     for (output, reference) in [("ref.so", true), ("bald.so", false)] {
         let linked = link(
@@ -169,7 +165,7 @@ fn lld_excluded_bitcode_weak_fallback_does_not_hide_a_winning_default_version() 
             &["-shared", "--version-script", "lib.map", "--exclude-libs=ALL", "lib.o", "libhelper.a", "-o", output],
         );
         assert!(linked.status.success(), "{output}: {}", String::from_utf8_lossy(&linked.stderr));
-        let out = Command::new("readelf").current_dir(dir).args(["--dyn-syms", "-W", output]).checked_output();
+        let out = command_in("readelf", dir).args(["--dyn-syms", "-W", output]).checked_output();
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         let mut names: Vec<String> = text
             .lines()

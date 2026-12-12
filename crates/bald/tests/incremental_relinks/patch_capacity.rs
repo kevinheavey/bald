@@ -1,6 +1,6 @@
 //! Capacity refusals must precede expensive proofs without losing reuse of
 //! large pinned contributions that need no room in the patch segments.
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
@@ -28,9 +28,8 @@ fn link(dir: &Path, cold: bool, inputs: &[&str]) -> String {
 fn broad_local_data(unwind: bool) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         &format!(
             ".text\n.globl entry\nentry: {}\n.section .note.GNU-stack,\"\",@progbits\n",
@@ -38,9 +37,8 @@ fn broad_local_data(unwind: bool) {
         ),
     );
     for (name, value) in [("base", 1), ("body", 2), ("next", 3)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.local payload\npayload: .quad entry\n.fill 256,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -96,9 +94,8 @@ fn unsupported_output_declines_before_foreign_input_proof() {
 fn localized_resize_without_unwind_tables(unwind: bool) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         &format!(
             ".text\n.globl entry\nentry: {}\n.section .note.GNU-stack,\"\",@progbits\n",
@@ -107,9 +104,8 @@ fn localized_resize_without_unwind_tables(unwind: bool) {
     );
     let inputs = ["entry.o", "input.o", if unwind { "--no-eh-frame-hdr" } else { "--eh-frame-hdr" }];
     for (size, value) in [(4096, 1), (4112, 2), (4112, 3)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "input",
             &format!(
                 ".data\n.local payload\npayload: .quad entry\n.fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -148,16 +144,14 @@ fn localized_resize_without_eh_frame_header_declines_before_binding_scan() {
 fn localized_resize_without_unwind_declines_before_binding_scan() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl entry\nentry: movzbl payload(%rip),%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     for (name, size, value) in [("base", 4096, 1), ("resize", 4112, 2)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.globl payload\npayload: .fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -185,23 +179,16 @@ fn localized_resize_without_unwind_declines_before_binding_scan() {
 fn an_unselected_rlib_definition_can_change_without_unwind_tables() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl entry\nentry: call f\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "f",
-        ".text\n.globl f\nf: mov $7,%eax\nret\n.section .note.GNU-stack,\"\",@progbits\n",
-    );
+    x86_64_asm(dir, "f", ".text\n.globl f\nf: mov $7,%eax\nret\n.section .note.GNU-stack,\"\",@progbits\n");
     std::fs::write(dir.join("lib.rmeta"), b"metadata").unwrap();
     for extra in ["", ".globl extra\nextra: ret\n"] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "unused",
             &format!(".text\n.globl unused\nunused: ret\n{extra}.section .note.GNU-stack,\"\",@progbits\n"),
         );
@@ -226,16 +213,14 @@ fn an_unselected_rlib_definition_can_change_without_unwind_tables() {
 fn pinned_data_larger_than_patch_capacity_still_replaces_in_place() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl entry\nentry: .cfi_startproc\nmovzbl payload(%rip),%edi\nmov $60,%eax\nsyscall\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     for (name, value, alias) in [("base", 1, ""), ("body", 2, ".globl alias\n.set alias,payload\n")] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.globl payload\npayload: .fill 524288,1,{value}\n{alias}.section .note.GNU-stack,\"\",@progbits\n"
@@ -262,10 +247,10 @@ fn a_resized_archive_member_past_the_limit_declines_before_the_archive_is_read()
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let entry = ".text\n.globl entry\nentry: .cfi_startproc\nlea big(%rip), %rax\nret\n.cfi_endproc\n";
-    compile_asm(dir, "x86_64-linux-gnu", "entry", &format!("{entry}.section .note.GNU-stack,\"\",@progbits\n"));
+    x86_64_asm(dir, "entry", &format!("{entry}.section .note.GNU-stack,\"\",@progbits\n"));
     let member = |bytes: usize| {
         let asm = format!(".data\n.globl big\nbig: .fill {bytes},1,7\n.section .note.GNU-stack,\"\",@progbits\n");
-        compile_asm(dir, "x86_64-linux-gnu", "big", &asm);
+        x86_64_asm(dir, "big", &asm);
         let _ = std::fs::remove_file(dir.join("libbig.a"));
         checked(Command::new("ar").current_dir(dir).args(["rcs", "libbig.a", "big.o"]));
     };

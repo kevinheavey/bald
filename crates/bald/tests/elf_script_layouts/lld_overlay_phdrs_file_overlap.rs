@@ -5,20 +5,18 @@
 //! the other in the file, and so does Bald (LLD #222577).
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
 fn overlay_members_follow_each_other_in_the_file() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".globl _start\n_start: ret\n.section .fast,\"ax\"\n.quad 1\n.section .mydata,\"aw\"\n.quad 2, 3\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let script = write_fixture(
-        t.path("s.ld"),
+    let script = t.write(
+        "s.ld",
         "PHDRS { hdr PT_LOAD FILEHDR PHDRS; }\nSECTIONS { . = 0x400000 + SIZEOF_HEADERS;\n\
          .text : { *(.text*) } :hdr\nOVERLAY 0x500000 : AT(0x600000) { .ov1 { *(.fast) } .ov2 { *(.mydata) } } }",
     );

@@ -4,7 +4,6 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -34,38 +33,35 @@ fn linked(t: &TestDir, objects: &[&Path], flags: &[&str]) -> PathBuf {
 }
 
 fn entry(t: &mut TestDir, versioned: bool) -> PathBuf {
-    t.obj(
+    t.object(
         "entry.s",
         &format!(
             ".text\n.globl _start\n_start: call requested; mov %eax,%edi; mov $60,%eax; syscall\n{}",
             if versioned { ".symver requested,foo@V1\n" } else { ".set requested,foo\n" },
         ),
-        &[],
     )
 }
 
 fn definition(t: &mut TestDir, name: &str, binding: &str, version: &str, value: u8) -> PathBuf {
-    t.obj(
+    t.object(
         name,
         &format!(
             ".section .text.{name},\"ax\",@progbits\n.{binding} impl_{value}\n\
              .type impl_{value},@function\nimpl_{value}: mov ${value},%eax; ret\n\
              .symver impl_{value},foo{version}\n",
         ),
-        &[],
     )
 }
 
 #[test]
 fn gc_follows_version_aliases_and_their_transitive_references() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let implementation = t.obj(
+    let implementation = t.object(
         "implementation.s",
         ".section .text.impl,\"ax\",@progbits\n.globl impl\n.type impl,@function\n\
          impl: jmp helper\n.symver impl,foo@@V1\n\
          .section .text.helper,\"ax\",@progbits\nhelper: mov $42,%eax; ret\n\
          .section .text.unused,\"ax\",@progbits\n.globl unused\nunused: ret\n",
-        &[],
     );
     for versioned in [false, true] {
         let start = entry(&mut t, versioned);
@@ -92,11 +88,8 @@ fn default_version_obeys_strong_weak_and_first_definition_precedence() {
         let mut t = TestDir::new();
         let start = entry(&mut t, false);
         let version = definition(&mut t, "version.s", version_binding, "@@V1", 42);
-        let plain = t.obj(
-            "plain.s",
-            &format!(".text\n.{plain_binding} foo\n.type foo,@function\nfoo: mov $7,%eax; ret\n"),
-            &[],
-        );
+        let plain =
+            t.object("plain.s", &format!(".text\n.{plain_binding} foo\n.type foo,@function\nfoo: mov $7,%eax; ret\n"));
         let objects = if reverse { [&start, &plain, &version] } else { [&start, &version, &plain] };
         for flags in [&[][..], &["--gc-sections"][..]] {
             let out = linked(&t, &objects.map(PathBuf::as_path), flags);
@@ -119,7 +112,7 @@ fn default_version_rejects_duplicate_strong_aliases() {
         let other = if explicit {
             definition(&mut t, "other.s", "globl", "@V1", 7)
         } else {
-            t.obj("other.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $7,%eax; ret\n", &[])
+            t.object("other.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $7,%eax; ret\n")
         };
         for reverse in [false, true] {
             let objects = if reverse { [&start, &other, &version] } else { [&start, &version, &other] };
@@ -139,15 +132,14 @@ fn hidden_version_alias_stays_local_under_interposition() {
     for explicit in [false, true] {
         let mut t = TestDir::new();
         let version = definition(&mut t, "version.s", "globl", "@@V1", 42);
-        let reference = t.obj(
+        let reference = t.object(
             "reference.s",
             &format!(
                 ".text\n.globl probe\n.type probe,@function\nprobe: jmp requested@PLT\n.hidden requested\n{}",
                 if explicit { ".symver requested,foo@V1\n" } else { ".set requested,foo\n.hidden foo\n" },
             ),
-            &[],
         );
-        let map = write_fixture(t.path("versions.map"), "V1 {};\n");
+        let map = t.write("versions.map", "V1 {};\n");
         let library = linked(&t, &[&version, &reference], &["-shared", "--version-script", map.to_str().unwrap()]);
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
         assert!(!symbols.contains("foo"), "hidden alias escaped into .dynsym:\n{symbols}");
@@ -164,7 +156,7 @@ fn hidden_version_alias_stays_local_under_interposition() {
 fn version_alias_cannot_hide_a_tls_type_mismatch() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let version = definition(&mut t, "version.s", "globl", "@@V1", 42);
-    let reference = t.obj("tls.s", ".text\n.globl _start\n_start: mov foo@tpoff,%eax\n.type foo,@tls_object\n", &[]);
+    let reference = t.object("tls.s", ".text\n.globl _start\n_start: mov foo@tpoff,%eax\n.type foo,@tls_object\n");
     let (_, result) = link(&t, &[&reference, &version], &[]);
     assert!(!result.status.success(), "accepted TLS reference to a non-TLS version definition");
     let error = String::from_utf8_lossy(&result.stderr);
@@ -177,16 +169,15 @@ fn competing_version_definitions_preserve_both_tls_constraints() {
     for default_tls in [false, true] {
         let mut t = TestDir::new();
         let normal = definition(&mut t, "normal.s", "globl", if default_tls { "@V1" } else { "@@V1" }, 42);
-        let tls = t.obj(
+        let tls = t.object(
             "tls.s",
             &format!(
                 ".section .tdata,\"awT\",@progbits\n.weak storage\n\
                  .type storage,@tls_object\nstorage: .long 7\n.symver storage,foo{}V1\n",
                 if default_tls { "@@" } else { "@" },
             ),
-            &[],
         );
-        let map = write_fixture(t.path("versions.map"), "V1 {};\n");
+        let map = t.write("versions.map", "V1 {};\n");
         for objects in [[normal.as_path(), tls.as_path()], [tls.as_path(), normal.as_path()]] {
             let (_, result) = link(&t, &objects, &["-shared", "--version-script", map.to_str().unwrap()]);
             assert!(!result.status.success(), "accepted incompatible versioned TLS definitions");
@@ -231,7 +222,7 @@ fn explicit_and_default_definitions_of_one_version_obey_gnu_precedence() {
         }
         // The winning body must also be exported under its default version,
         // including when it came from the single-@ spelling.
-        let map = write_fixture(t.path("versions.map"), "V1 {};\n");
+        let map = t.write("versions.map", "V1 {};\n");
         let objects = if reverse { [&explicit, &default] } else { [&default, &explicit] };
         let library =
             linked(&t, &objects.map(PathBuf::as_path), &["-shared", "--version-script", map.to_str().unwrap()]);
@@ -252,7 +243,7 @@ fn plain_definitions_before_and_after_a_weak_default_bind_in_order() {
     let default = definition(&mut t, "default.s", "weak", "@@V1", 42);
     for explicit_binding in ["globl", "weak"] {
         let explicit = definition(&mut t, "explicit.s", explicit_binding, "@V1", 7);
-        let plain = t.obj("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $11,%eax; ret\n", &[]);
+        let plain = t.object("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: mov $11,%eax; ret\n");
         for versioned in [false, true] {
             let start = entry(&mut t, versioned);
             let out = linked(&t, &[&start, &plain, &default, &explicit], &[]);
@@ -321,7 +312,7 @@ fn version_definition_orders_match_gnu_ld() {
         "skipping: GNU ld required for version-binding differential cases"
     );
     let mut t = TestDir::new();
-    let start = t.obj("checksum.s", ".text\n.globl _start\n_start: call foo\n mov %eax,%ebx\n shl $4,%ebx\n call version_ref\n add %eax,%ebx\n mov %ebx,%edi\n mov $60,%eax\n syscall\n.symver version_ref,foo@V1\n", &[]);
+    let start = t.object("checksum.s", ".text\n.globl _start\n_start: call foo\n mov %eax,%ebx\n shl $4,%ebx\n call version_ref\n add %eax,%ebx\n mov %ebx,%edi\n mov $60,%eax\n syscall\n.symver version_ref,foo@V1\n");
     let defaults = [
         definition(&mut t, "default-strong.s", "globl", "@@V1", 2),
         definition(&mut t, "default-weak.s", "weak", "@@V1", 2),
@@ -331,8 +322,8 @@ fn version_definition_orders_match_gnu_ld() {
         definition(&mut t, "explicit-weak.s", "weak", "@V1", 3),
     ];
     let plain = [
-        t.obj("plain-strong.s", ".text\n.globl foo\nfoo: mov $5,%eax; ret\n", &[]),
-        t.obj("plain-weak.s", ".text\n.weak foo\nfoo: mov $5,%eax; ret\n", &[]),
+        t.object("plain-strong.s", ".text\n.globl foo\nfoo: mov $5,%eax; ret\n"),
+        t.object("plain-weak.s", ".text\n.weak foo\nfoo: mov $5,%eax; ret\n"),
     ];
     let reference = t.path("reference");
     for default in &defaults {

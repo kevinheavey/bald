@@ -2,13 +2,12 @@
 //! With --no-undefined-version, GNU ld and lld report every name a version
 //! script assigns but nothing defines.
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn every_missing_version_script_name_is_reported() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
-    let map = write_fixture(t.path("v.map"), "V1 { global: foo; n1; n2; };\n");
+    let map = t.write("v.map", "V1 { global: foo; n1; n2; };\n");
     let script = format!("--version-script={}", map.display());
     for personality in ["ld.bfd", "ld.lld"] {
         let (_, output) = t.link(&["-flavor", personality, "-shared", &script, "--no-undefined-version"]);

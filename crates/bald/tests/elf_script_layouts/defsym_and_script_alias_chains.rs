@@ -6,20 +6,12 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(linker: &Path, output: &Path, inputs: &[PathBuf], flags: &[&str]) {
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
-        .arg("--no-fork")
-        .args(flags)
-        .arg("-o")
-        .arg(output)
-        .args(inputs)
-        .checked_as("cold alias link");
+    uncached(linker).arg("--no-fork").args(flags).arg("-o").arg(output).args(inputs).checked_as("cold alias link");
 }
 
 #[test]
@@ -168,8 +160,7 @@ fn seeded_alias_cycles_keep_gnu_assignment_order_and_unseeded_cycles_fail() {
             &["--defsym=alias=middle", "--defsym=middle=target", "--defsym=target=middle", threads],
         );
         assert_eq!(run(&output).status.code(), Some(23));
-        let result = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let result = uncached(bald_bfd_executable())
             .args([
                 "--no-fork",
                 "--defsym=alias=missing_a",

@@ -10,7 +10,6 @@ use crate::support::tool_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -47,12 +46,12 @@ fn program_headers_follow_the_reference_order() {
         return;
     };
     let t = TestDir::new();
-    let program = write_fixture(
-        t.path("p.c"),
+    let program = t.write(
+        "p.c",
         "#include <stdio.h>\n__thread int t = 3;\n__thread int tb;\n\
          int main(void) { printf(\"%d\\n\", t + tb); return 0; }\n",
     );
-    let library = write_fixture(t.path("lib.c"), "__thread int lt = 1;\nint f(void) { return lt; }\n");
+    let library = t.write("lib.c", "__thread int lt = 1;\nint f(void) { return lt; }\n");
     let (program, library) = (program.to_str().unwrap(), library.to_str().unwrap());
     let gnu = which(gnu);
     let reference = [
@@ -127,14 +126,14 @@ fn program_header_and_note_headers_match_the_reference() {
         return;
     };
     let t = TestDir::new();
-    let program = write_fixture(
-        t.path("p.c"),
+    let program = t.write(
+        "p.c",
         "#include <stdio.h>\n__thread int t = 3;\n\
          int main(void) { printf(\"%d\\n\", t); return 0; }\n",
     );
-    let library = write_fixture(t.path("lib.c"), "int f(void) { return 42; }\n");
-    let loader = write_fixture(
-        t.path("dl.c"),
+    let library = t.write("lib.c", "int f(void) { return 42; }\n");
+    let loader = t.write(
+        "dl.c",
         "#include <dlfcn.h>\n#include <stdio.h>\n\
          int main(int c, char **v) { void *h = dlopen(v[1], RTLD_NOW);\n\
          if (!h) { puts(dlerror()); return 1; }\n\
@@ -147,8 +146,8 @@ fn program_header_and_note_headers_match_the_reference() {
     let ours = tool_dir(&t, "bald", &bald_bfd_executable());
     let lld = tool_dir(&t, "lld", &reference_lld_path(Flavor::LdLld));
     // Input notes aligned to 4 and 8, for GNU ld to sort around its own.
-    let extra = write_fixture(
-        t.path("notes.c"),
+    let extra = t.write(
+        "notes.c",
         r#"__asm__(".pushsection .note.four,\"a\",@note\n.p2align 2\n"
         ".long 4,4,1\n.asciz \"XYZ\"\n.long 0\n.popsection\n"
         ".pushsection .note.eight,\"a\",@note\n.p2align 3\n"

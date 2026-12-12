@@ -3,13 +3,13 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::uncached;
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn link(t: &TestDir, objects: &[&Path], script: &str, flags: &[&str]) -> Output {
-    std::fs::write(t.path("script.ld"), script).unwrap();
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    t.write("script.ld", script);
+    uncached(bald_bfd_executable())
         .args(flags)
         .args(["--no-fork", "-T"])
         .arg(t.path("script.ld"))
@@ -29,7 +29,7 @@ const FREESTANDING: &str = ".text\n.globl _start\n_start: ret\n.data\n.byte 1\n"
 #[test]
 fn script_relro_region_without_contents_reserves_no_program_header() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("start.s", FREESTANDING, &[]);
+    let object = t.object("start.s", FREESTANDING);
     // GNU ld's default script shape, with nothing to protect between
     // DATA_SEGMENT_ALIGN and DATA_SEGMENT_RELRO_END.
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } \
@@ -47,7 +47,7 @@ fn script_relro_region_without_contents_reserves_no_program_header() {
 fn script_relro_end_before_data_segment_align_is_rejected() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object =
-        t.obj("pic.s", ".text\n.globl f\nf: mov g@GOTPCREL(%rip), %rax\n ret\n.data\n.globl g\ng: .quad 1\n", &[]);
+        t.object("pic.s", ".text\n.globl f\nf: mov g@GOTPCREL(%rip), %rax\n ret\n.data\n.globl g\ng: .quad 1\n");
     for (script, flags) in [
         (
             "SECTIONS { .text : { *(.text) } . = DATA_SEGMENT_RELRO_END(0, .); \
@@ -66,7 +66,7 @@ fn script_relro_end_before_data_segment_align_is_rejected() {
 #[test]
 fn script_relro_region_holding_only_got_plt_head_emits_no_relro_segment() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("start.s", FREESTANDING, &[]);
+    let object = t.object("start.s", FREESTANDING);
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } \
         . = DATA_SEGMENT_ALIGN(0x1000, 0x1000); \
         . = DATA_SEGMENT_RELRO_END(SIZEOF (.got.plt) >= 24 ? 24 : 0, .); }";
@@ -79,7 +79,7 @@ fn script_relro_region_holding_only_got_plt_head_emits_no_relro_segment() {
 #[test]
 fn script_discarding_linker_made_plt_is_an_error() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("call.s", ".text\n.globl f\nf: call ext@PLT\n ret\n", &[]);
+    let object = t.object("call.s", ".text\n.globl f\nf: call ext@PLT\n ret\n");
     let kept = "SECTIONS { .plt : { *(.plt) } .text : { *(.text) } }";
     let result = link(&t, &[&object], kept, &["-shared"]);
     assert!(result.status.success(), "{}", stderr(&result));
@@ -95,8 +95,8 @@ fn start_stop_reference_to_section_merged_by_script_is_undefined() {
     let body = "_start: lea __start_mysec(%rip), %rax\n\
         test %rax,%rax\nsetne %dil\nmovzbl %dil,%edi\nmov $60,%eax\nsyscall\n\
         .section mysec,\"aw\"\n.globl item\nitem: .quad 1\n";
-    let strong = t.obj("strong.s", &format!(".text\n.globl _start\n{body}"), &[]);
-    let weak = t.obj("weak.s", &format!(".text\n.globl _start\n.weak __start_mysec\n{body}"), &[]);
+    let strong = t.object("strong.s", &format!(".text\n.globl _start\n{body}"));
+    let weak = t.object("weak.s", &format!(".text\n.globl _start\n.weak __start_mysec\n{body}"));
     // Separate pages make the successful controls runnable in both dialects.
     let script = "SECTIONS { .text 0x400000 : { *(.text) } .data ALIGN(0x1000) : { *(.data) *(mysec) } }";
     let own = "SECTIONS { .text 0x400000 : { *(.text) } mysec ALIGN(0x1000) : { *(mysec) } }";

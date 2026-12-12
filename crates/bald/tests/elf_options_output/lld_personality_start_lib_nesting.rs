@@ -6,8 +6,8 @@ use bald_test_support_base::elf_core::TestDir;
 #[test]
 fn unbalanced_lib_brackets_fail() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let main = t.obj("m.s", ".globl _start\n_start: call f\nret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    let lib = t.obj("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    let main = t.object("m.s", ".globl _start\n_start: call f\nret\n.section .note.GNU-stack,\"\",@progbits\n");
+    let lib = t.object("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let (main, lib) = (main.to_str().unwrap(), lib.to_str().unwrap());
     for (args, error) in [
         (&["--start-lib", lib, "--start-lib", "--end-lib"][..], "nested --start-lib"),

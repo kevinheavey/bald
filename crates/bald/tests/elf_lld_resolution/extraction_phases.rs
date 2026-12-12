@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -8,12 +9,9 @@ use std::process::Command;
 
 fn cc(dir: &Path, name: &str, source: &str) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    let out = Command::new("clang")
+    let out = command_in("clang", dir)
         .args(["-c", "-O1", "-ffreestanding", "-fno-pic", "-fno-stack-protector"])
-        .arg(format!("{name}.c"))
-        .arg("-o")
-        .arg(format!("{name}.o"))
-        .current_dir(dir)
+        .input_output(format!("{name}.c"), format!("{name}.o"))
         .output()
         .unwrap();
     assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -25,14 +23,12 @@ fn ar(dir: &Path, name: &str, members: &[&str]) {
 }
 
 fn clang_link_and_run(dir: &Path, linker: &Path, out: &str, args: &[&str]) -> String {
-    let link = Command::new("clang")
-        .env("BALD_CACHE", "0")
+    let link = uncached_in("clang", dir)
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
         .arg("-o")
         .arg(out)
         .args(args)
-        .current_dir(dir)
         .output()
         .unwrap();
     if !link.status.success() {
@@ -53,8 +49,7 @@ fn lld_undefined_glob_keeps_weak_reference_insertion_of_a_member_extracted_while
     skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang/llvm-ar missing");
     let reference = reference_lld_path(Flavor::LdLld);
     skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     cc(
         dir,
         "core",

@@ -5,10 +5,8 @@ fn link(dir: &Path, arm: bool, fresh: bool) -> String {
     checked(
         bald_test_support_macho::macho::link_command()
             .current_dir(dir)
+            .args(bald_test_support_incremental::SERIAL_STATS)
             .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
                 "-static",
                 "-order_file",
                 "order",
@@ -26,27 +24,20 @@ fn link(dir: &Path, arm: bool, fresh: bool) -> String {
     )
 }
 fn run(arm: bool) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     std::fs::write(dir.join("order"), "_entry\n").unwrap();
     for (step, split) in [false, true, false].into_iter().enumerate() {
-        std::fs::write(
-            dir.join("input.s"),
+        bald_test_support_incremental::clang_object(
+            dir,
+            "input",
+            "s",
             format!(
                 ".text\n.globl _entry\n_entry: ret\n{}ret\n.subsections_via_symbols\n",
                 if split { ".globl _marker\n_marker:\n" } else { "" }
             ),
-        )
-        .unwrap();
-        checked(Command::new("clang").current_dir(dir).args([
-            "-target",
-            if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" },
-            "-c",
-            "input.s",
-            "-o",
-            "input.o",
-        ]));
+            &["-target", if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" }],
+        );
         if step > 0 {
             std::fs::remove_file(dir.join("out")).unwrap();
         }
@@ -55,10 +46,7 @@ fn run(arm: bool) {
             assert!(log.contains("incremental layout: reused 1 groups, rebuilt 0 groups"), "arm={arm}: {log}");
         }
         link(dir, arm, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]

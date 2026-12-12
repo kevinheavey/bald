@@ -7,12 +7,11 @@ use bald_test_support_base::elf_core::TestDir;
 #[test]
 fn unnamed_sections_of_addrsig_less_objects_fold() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "v.s",
         ".globl _start\n_start: ret\n\
          .section .rodata.x,\"a\",@progbits\n.quad 7\n.section .rodata.y,\"a\",@progbits\n.quad 7\n\
          .section .rodata.named,\"a\",@progbits\nnamed: .quad 7\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let (_, output) = t.link(&["-flavor", "ld.lld", "--icf=safe", "--print-icf-sections"]);
     let report = String::from_utf8_lossy(&output.stdout);

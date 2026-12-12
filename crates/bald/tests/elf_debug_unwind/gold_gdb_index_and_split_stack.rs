@@ -3,8 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -53,21 +52,19 @@ fn gdb_index_preserves_lookup_when_only_some_units_have_pubnames() {
 #[test]
 fn split_stack_objects_link_in_both_personalities() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let split = t.obj(
+    let split = t.object(
         "split.s",
         ".text\n.globl split_function\nsplit_function: ret\n\
                      .section .note.GNU-split-stack,\"\",@progbits\n\
                      .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let archive = t.path("libsplit.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&split).checked_as("create split archive");
-    let ordinary = t.compile(
+    let ordinary = t.add_source(
         "ordinary.s",
         ".text\n.globl _start\n_start: ret\n\
                              .section .note.GNU-split-stack.suffix,\"\",@progbits\n\
                              .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (linker, lld_mode) in [(bald_bfd_executable(), false), (lld, true)] {
@@ -75,14 +72,11 @@ fn split_stack_objects_link_in_both_personalities() {
             for input in [&split, &archive] {
                 let image = t.path("split-out");
                 let _ = std::fs::remove_file(&image);
-                let output = Command::new(&linker)
-                    .env("BALD_CACHE", "0")
+                let output = uncached(&linker)
                     .args(&flags)
                     .arg(&ordinary)
                     .args(["-u", "split_function"])
-                    .arg(input)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(input, &image)
                     .output()
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -107,8 +101,8 @@ fn gcc_split_stack_program_runs_when_linked_by_the_gnu_personality() {
     let probe = Command::new("gcc").args(["-fsplit-stack", "-x", "c", "-c", "-o", "/dev/null", "-"]).output();
     skip_unless!(probe.is_ok_and(|output| output.status.success()), "skipping: gcc -fsplit-stack unavailable");
     let t = TestDir::new();
-    let source = write_fixture(
-        t.path("deep.c"),
+    let source = t.write(
+        "deep.c",
         "#include <stdio.h>\n\
          static int deep(int n) { volatile char pad[256]; pad[0] = (char)n; \
          return n == 0 ? pad[0] : deep(n - 1) + 1; }\n\
@@ -118,13 +112,10 @@ fn gcc_split_stack_program_runs_when_linked_by_the_gnu_personality() {
     std::fs::create_dir_all(&bin).unwrap();
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), bin.join("ld")).unwrap();
     let exe = t.path("deep");
-    Command::new("gcc")
-        .env("BALD_CACHE", "0")
+    uncached("gcc")
         .arg(format!("-B{}/", bin.display()))
         .args(["-O0", "-fsplit-stack"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&source, &exe)
         .checked_as("link a gcc -fsplit-stack program with bald");
     let run = Command::new(&exe).checked_as("run the split-stack program");
     assert_eq!(String::from_utf8_lossy(&run.stdout), "100000\n");

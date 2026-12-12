@@ -7,8 +7,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -39,7 +38,7 @@ fn icf_drops_the_link_order_metadata_of_folded_functions() {
         ));
     }
     source.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    t.compile("pfe.s", &source, &[]);
+    t.add_source("pfe.s", &source);
     for flavor in ["ld", "ld.lld"] {
         for cache in ["0", "on"] {
             for _ in 0..2 {
@@ -66,28 +65,25 @@ fn icf_drops_the_link_order_metadata_of_folded_functions() {
 #[test]
 fn markers_only_a_shared_library_names_are_defined_and_exported() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let library = t.obj(
+    let library = t.object(
         "lib.s",
         ".text\n.globl span\n.type span,@function\n\
          span: mov __stop_mysec@GOTPCREL(%rip),%rax\n\
          sub __start_mysec@GOTPCREL(%rip),%rax\n ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let shared = t.path("libspan.so");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .args(["-shared", "-soname", "libspan.so", "-o"])
         .arg(&shared)
         .arg(&library)
         .checked_as("link the library");
-    t.compile(
+    t.add_source(
         "main.s",
         ".text\n.globl _start\n_start: call span@PLT\n mov %eax,%edi\n\
          mov $60,%eax\n syscall\n\
          .section mysec,\"aw\",@progbits\n.fill 12,1,0\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for flavor in ["ld", "ld.lld"] {
         for gc in [false, true] {
@@ -132,18 +128,16 @@ fn markers_only_a_shared_library_names_are_defined_and_exported() {
 #[test]
 fn gc_keeps_jcr() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "jcr.s",
         ".text\n.globl _start\n_start: xor %edi,%edi\n mov $60,%eax\n syscall\n\
          .section .jcr,\"aw\",@progbits\n.quad 0\n\
          .section .unused,\"aw\",@progbits\n.quad 0\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for flavor in ["ld", "ld.lld"] {
         let output = t.path("out");
-        Command::new(bald_as(t.dir.path(), flavor))
-            .env("BALD_CACHE", "0")
+        uncached(bald_as(t.dir.path(), flavor))
             .args(["--gc-sections", "-o"])
             .arg(&output)
             .args(&t.objects)
@@ -157,19 +151,17 @@ fn gc_keeps_jcr() {
 fn lld_wrap_redirects_references_to_a_files_own_definition() {
     let Some(mut t) = TestDir::x86_64() else { return };
     // `foo` and a caller share a file; the wrapper adds 10 to the real one.
-    t.compile(
+    t.add_source(
         "foo.s",
         ".text\n.globl _start, foo\n_start: call foo\n mov %eax,%edi\n\
          mov $60,%eax\n syscall\n\
          foo: mov $3,%eax\n ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    t.compile(
+    t.add_source(
         "wrap.s",
         ".text\n.globl __wrap_foo\n__wrap_foo: call __real_foo\n add $10,%eax\n ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     // ld.lld redirects every reference to `foo`; GNU ld only undefined ones.
     for (flavor, status) in [("ld.lld", 13), ("ld", 3)] {
@@ -197,8 +189,8 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
     let clang = |args: &[&str]| Command::new("clang").args(args).output();
     skip_unless!(clang(&["--version"]).is_ok_and(|output| output.status.success()), "skipping: clang required");
     let t = TestDir::new();
-    let source = write_fixture(
-        t.path("m.c"),
+    let source = t.write(
+        "m.c",
         "int ga = 1;\nint fa(int x){ return ga + x; }\nint fc(int x){ return ga + x; }\n\
          int sa(int x){ return ga * x + 7; }\nint sc(int x){ return ga * x + 7; }\n\
          void _start(void){}\nint __aeabi_unwind_cpp_pr0(void){ return 3; }\n",
@@ -210,8 +202,7 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
     skip_unless!(built.is_ok_and(|output| output.status.success()), "skipping: clang cannot target armv7a");
     let size = |icf: &str| {
         let output = t.path(&format!("out{icf}"));
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-static", "--no-merge-exidx-entries", icf, "-o"])
             .arg(&output)
             .arg(&object)
@@ -231,14 +222,8 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
 /// image, which counts `meta`'s non-null records, or the failure.
 fn meta_records(t: &TestDir, flavor: &str, args: &[&str], objects: &[&Path]) -> Option<i32> {
     let output = t.path(&format!("meta-{flavor}"));
-    let result = Command::new(bald_as(t.dir.path(), flavor))
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .arg("-o")
-        .arg(&output)
-        .args(objects)
-        .output()
-        .unwrap();
+    let result =
+        uncached(bald_as(t.dir.path(), flavor)).args(args).arg("-o").arg(&output).args(objects).output().unwrap();
     assert!(result.status.success(), "{flavor} {args:?}: {}", String::from_utf8_lossy(&result.stderr));
     run(&output).status.code()
 }
@@ -259,8 +244,8 @@ fn discarding_a_section_drops_its_link_order_metadata() {
              .section meta,\"awo\",@progbits,.text.{f},unique,{n}\n.quad {f}\n"
         ));
     }
-    let object = t.obj("lo.s", &source, &[]);
-    write_fixture(t.path("dd.ld"), "SECTIONS { /DISCARD/ : { *(.text.drop1) } } INSERT AFTER .text;");
+    let object = t.object("lo.s", &source);
+    t.write("dd.ld", "SECTIONS { /DISCARD/ : { *(.text.drop1) } } INSERT AFTER .text;");
     let script = t.path("dd.ld");
     for flavor in ["ld", "ld.lld"] {
         for gc in [&[][..], &["--gc-sections", "-z", "nostart-stop-gc"]] {
@@ -275,14 +260,14 @@ fn discarding_a_section_drops_its_link_order_metadata() {
 #[test]
 fn link_order_metadata_of_a_losing_comdat_copy_goes_with_it() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let main = t.obj("main.s", &format!("{COUNT_META} call f1\n call f2\n"), &[]);
+    let main = t.object("main.s", &format!("{COUNT_META} call f1\n call f2\n"));
     // GCC <= 10's patchable entries: `"ao"` without G, linked to a COMDAT
     // function, once by symbol and once by a local label.
     let mut copies = Vec::new();
     for (n, label) in [(1, "inl"), (2, ".Lp")] {
         let mut pair = Vec::new();
         for f in ["f1", "f2"] {
-            pair.push(t.obj(
+            pair.push(t.object(
                 &format!("{f}-{n}.s"),
                 &format!(
                     ".section .text.inl,\"axG\",@progbits,inl,comdat\n.weak inl\n\
@@ -291,7 +276,6 @@ fn link_order_metadata_of_a_losing_comdat_copy_goes_with_it() {
                      .section .text.{f},\"ax\",@progbits\n.globl {f}\n{f}: ret\n\
                      .section meta,\"ao\",@progbits,.text.{f},unique,1\n.quad {f}\n"
                 ),
-                &[],
             ));
         }
         copies.push(pair);
@@ -301,12 +285,7 @@ fn link_order_metadata_of_a_losing_comdat_copy_goes_with_it() {
         // inl's record once, f1's and f2's: as GNU ld keeps them.
         assert_eq!(meta_records(&t, "ld", &["-z", "notext"], &objects), Some(3));
         let partial = t.path("partial.o");
-        Command::new(bald_as(t.dir.path(), "ld.bfd"))
-            .env("BALD_CACHE", "0")
-            .args(["-r", "-o"])
-            .arg(&partial)
-            .args(&objects[1..])
-            .checked_output();
+        uncached(bald_as(t.dir.path(), "ld.bfd")).args(["-r", "-o"]).arg(&partial).args(&objects[1..]).checked_output();
         assert_eq!(meta_records(&t, "ld", &["-z", "notext"], &[main.as_path(), partial.as_path()]), Some(3));
     }
 }

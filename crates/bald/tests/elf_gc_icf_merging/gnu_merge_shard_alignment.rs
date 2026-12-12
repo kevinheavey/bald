@@ -7,13 +7,12 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 #[test]
 fn merged_strings_are_not_padded_to_a_constants_alignment() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "p1.s",
         ".globl _start\n.text\n_start: ret\n\
          .section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"abc\"\n.asciz \"x\"\n.asciz \"defg\"\n\
          .section .rodata.cst4,\"aM\",@progbits,4\n.p2align 4\n.long 5\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for personality in ["ld.bfd", "ld.lld"] {
         let exe = t.link_ok(&["-flavor", personality]);

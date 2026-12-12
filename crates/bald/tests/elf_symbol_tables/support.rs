@@ -4,6 +4,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::command_in;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -23,11 +24,8 @@ impl Dir {
 
     pub(crate) fn assemble(&self, name: &str, source: &str) {
         self.write(&format!("{name}.s"), source);
-        let status = Command::new("as")
-            .current_dir(&self.0)
-            .args([&format!("{name}.s"), "-o", &format!("{name}.o")])
-            .status()
-            .unwrap();
+        let status =
+            command_in("as", &self.0).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status().unwrap();
         assert!(status.success());
     }
 
@@ -41,7 +39,7 @@ impl Dir {
     }
 
     pub(crate) fn readelf(&self, args: &[&str]) -> String {
-        let out = Command::new("readelf").current_dir(&self.0).args(args).output().unwrap();
+        let out = command_in("readelf", &self.0).args(args).output().unwrap();
         String::from_utf8(out.stdout).unwrap()
     }
 }

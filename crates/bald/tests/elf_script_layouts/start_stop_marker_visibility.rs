@@ -3,7 +3,6 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::read_at_va;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::BTreeMap;
@@ -69,7 +68,7 @@ fn link(t: &TestDir, linker: &Path, object: &Path, script: Option<&str>, policy:
     let mut command = Command::new(linker);
     command.env("BALD_CACHE", "0").arg("-shared").arg(object);
     if let Some(script) = script {
-        let path = write_fixture(t.path("fragment.ld"), script);
+        let path = t.write("fragment.ld", script);
         command.arg("-T").arg(path);
     }
     if !policy.is_empty() {

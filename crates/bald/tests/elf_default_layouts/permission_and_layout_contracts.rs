@@ -4,23 +4,21 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn check_combined_sections(first: &str, second: &str, executable: bool) {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let entry_size = if first.contains('M') { ",1" } else { "" };
-    t.compile("first.s", &format!(".section .pool,\"{first}\",@progbits{entry_size}\n.byte 90,0\n"), &[]);
-    t.compile(
+    t.add_source("first.s", &format!(".section .pool,\"{first}\",@progbits{entry_size}\n.byte 90,0\n"));
+    t.add_source(
         "second.s",
         &format!(
             ".section .pool,\"{second}\",@progbits{entry_size}\n.globl value\nvalue:\n{}\n",
             if executable { ".byte 0x31,0xc0,0xc3,0" } else { ".byte 42,0" }
         ),
-        &[],
     );
     let probe = if executable { "call value\nmov %eax,%edi" } else { "movzbl value(%rip),%edi\nsub $42,%edi" };
-    t.compile("start.s", &format!(".text\n.globl _start\n_start:\n{probe}\nmov $60,%eax\nsyscall\n"), &[]);
+    t.add_source("start.s", &format!(".text\n.globl _start\n_start:\n{probe}\nmov $60,%eax\nsyscall\n"));
     for large in [false, true] {
         if large {
             if first.contains('M') {
@@ -30,7 +28,7 @@ fn check_combined_sections(first: &str, second: &str, executable: bool) {
             } else {
                 // Exercise classification/folding above the 8192-section threshold.
                 let padding = (0..8192).map(|i| format!(".section .padding.{i},\"\",@progbits\n")).collect::<String>();
-                t.compile("padding.s", &padding, &[]);
+                t.add_source("padding.s", &padding);
             }
         }
         let threads = if large { "--threads=4" } else { "--threads=1" };
@@ -62,7 +60,7 @@ fn merged_sections_keep_execution_permissions() {
 #[test]
 fn version_indices_cannot_use_the_hidden_bit() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("start.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    t.add_source("start.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.path("versions.map");
     // Indices 0 and 1 are reserved. 32766 named versions fit; one more
     // would turn an ordinary index into VER_NDX_LOCAL | VERSYM_HIDDEN.
@@ -79,17 +77,15 @@ fn version_indices_cannot_use_the_hidden_bit() {
     // Definitions and imported versions share the same index space.
     versions.truncate(valid_len);
     std::fs::write(&script, &versions).unwrap();
-    let provider = t.obj("provider.s", ".data\n.globl imported\nimported: .quad 1\n", &[]);
-    let provider_map = write_fixture(t.path("provider.map"), "IMPORT { global: imported; };\n");
+    let provider = t.object("provider.s", ".data\n.globl imported\nimported: .quad 1\n");
+    let provider_map = t.write("provider.map", "IMPORT { global: imported; };\n");
     let dso = t.path("provider.so");
     Command::new("ld")
         .args(["-shared", "--version-script"])
         .arg(provider_map)
-        .arg(provider)
-        .arg("-o")
-        .arg(&dso)
+        .input_output(provider, &dso)
         .checked_as("version provider");
-    t.compile("reference.s", ".data\n.quad imported\n", &[]);
+    t.add_source("reference.s", ".data\n.quad imported\n");
     t.objects.push(dso);
     let (_, out) = t.link(&["-shared", &option]);
     assert!(!out.status.success());
@@ -105,8 +101,7 @@ fn misaligned_ppc64_branch_is_an_error_instead_of_a_thunk_panic() {
         ".text\n.globl _start\n_start: bl target\nnop\n.globl target\n.set target,0x7fffffff\n",
         &["--target=powerpc64le-linux-gnu"],
     );
-    let out =
-        Command::new(bald_bfd_executable()).arg("--no-fork").arg(obj).arg("-o").arg(t.path("out")).output().unwrap();
+    let out = Command::new(bald_bfd_executable()).arg("--no-fork").input_output(obj, t.path("out")).output().unwrap();
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("not 4-byte aligned"), "{err}");
@@ -117,15 +112,14 @@ fn misaligned_ppc64_branch_is_an_error_instead_of_a_thunk_panic() {
 fn defsym_can_alias_an_import_with_a_copy_relocation() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib =
-        t.obj("lib.s", ".data\n.globl original\n.type original,@object\n.size original,4\noriginal: .long 42\n", &[]);
+        t.object("lib.s", ".data\n.globl original\n.type original,@object\n.size original,4\noriginal: .long 42\n");
     let dso = t.path("libalias.so");
-    Command::new("ld").arg("-shared").arg(lib).arg("-o").arg(&dso).checked_as("shared input");
-    t.compile(
+    Command::new("ld").arg("-shared").input_output(lib, &dso).checked_as("shared input");
+    t.add_source(
         "start.s",
         ".text\n.globl _start\n_start:\n\
         mov original(%rip),%eax\nmov alias(%rip),%edi\nsub %eax,%edi\n\
         mov $60,%eax\nsyscall\n",
-        &[],
     );
     t.objects.push(dso);
     let exe =
@@ -138,12 +132,11 @@ fn defsym_can_alias_an_import_with_a_copy_relocation() {
 #[test]
 fn a_later_tls_contributor_still_gets_a_tls_template() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let plain = t.obj("plain.s", ".section .pool,\"aw\",@progbits\n.quad 7\n", &[]);
-    let tls = t.obj(
+    let plain = t.object("plain.s", ".section .pool,\"aw\",@progbits\n.quad 7\n");
+    let tls = t.object(
         "tls.s",
         ".section .pool,\"awT\",@progbits\n\
         .globl value\n.type value,@tls_object\nvalue: .quad 42\n",
-        &[],
     );
     // Both personalities reject mixing ordinary and TLS storage, even though
     // GNU ld permits it. Keep that contract separate from valid TLS merging.
@@ -156,14 +149,14 @@ fn a_later_tls_contributor_still_gets_a_tls_template() {
             assert!(String::from_utf8_lossy(&out.stderr).contains("incompatible section flags"), "{out:?}");
         }
     }
-    let padding = t.obj("padding.s", ".section .pool,\"awT\",@progbits\n.quad 7\n", &[]);
+    let padding = t.object("padding.s", ".section .pool,\"awT\",@progbits\n.quad 7\n");
     t.objects = vec![padding, tls];
-    let client = t.obj("client.c", "extern __thread long value; int main(void) { return value != 42; }", &[]);
+    let client = t.object("client.c", "extern __thread long value; int main(void) { return value != 42; }");
     let exe = t.path("client");
     for personality in ["gnu", "lld"] {
         let mode = bald_test_support_drivers::elf_flavor(personality);
         let lib = t.link_ok(&["-flavor", mode, "-shared"]);
-        Command::new("cc").arg(&client).arg(lib).arg("-o").arg(&exe).checked_as("TLS client");
+        Command::new("cc").arg(&client).input_output(lib, &exe).checked_as("TLS client");
         assert_eq!(run(&exe).status.code(), Some(0), "{mode}: later TLS contributor");
     }
 }
@@ -171,10 +164,9 @@ fn a_later_tls_contributor_still_gets_a_tls_template() {
 #[test]
 fn defsym_import_aliases_need_a_copy_or_plt_address() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let lib =
-        t.obj("function.s", ".text\n.globl original\n.type original,@function\noriginal: mov $42,%eax\nret\n", &[]);
+    let lib = t.object("function.s", ".text\n.globl original\n.type original,@function\noriginal: mov $42,%eax\nret\n");
     let dso = t.path("function.so");
-    Command::new("ld").arg("-shared").arg(lib).arg("-o").arg(&dso).checked_as("function provider");
+    Command::new("ld").arg("-shared").input_output(lib, &dso).checked_as("function provider");
     let source = |reference: &str| {
         format!(
             ".text\n.globl _start\n_start:\n{reference}\ncall alias\nsub $42,%eax\nmov %eax,%edi\nmov $60,%eax\nsyscall\n"
@@ -182,7 +174,7 @@ fn defsym_import_aliases_need_a_copy_or_plt_address() {
     };
     for reference in ["call original", "mov $original,%rax"] {
         t.objects.clear();
-        t.compile("start.s", &source(reference), &[]);
+        t.add_source("start.s", &source(reference));
         t.objects.push(dso.clone());
         let exe = t.link_ok(&[
             "--dynamic-linker=/lib64/ld-linux-x86-64.so.2",
@@ -192,7 +184,7 @@ fn defsym_import_aliases_need_a_copy_or_plt_address() {
         assert_eq!(run(&exe).status.code(), Some(0));
     }
     t.objects.clear();
-    t.compile("unmaterialized.s", &source(""), &[]);
+    t.add_source("unmaterialized.s", &source(""));
     t.objects.push(dso);
     let (_, out) = t.link(&["--defsym=alias=original"]);
     assert!(!out.status.success());
@@ -202,7 +194,7 @@ fn defsym_import_aliases_need_a_copy_or_plt_address() {
 #[test]
 fn nobits_sizes_cannot_wrap_during_binning_or_address_assignment() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let obj = t.compile("huge.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 8\n", &[]);
+    let obj = t.add_source("huge.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 8\n");
     let original = std::fs::read(&obj).unwrap();
     let headers = u64::from_le_bytes(original[40..48].try_into().unwrap()) as usize;
     let count = u16::from_le_bytes(original[60..62].try_into().unwrap()) as usize;
@@ -237,8 +229,8 @@ fn elf32_nobits_cannot_extend_past_the_address_space() {
 #[test]
 fn script_alignment_past_the_address_space_wraps_like_gnu_ld() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("start.s", ".text\n.globl _start\n_start: ret\n", &[]);
-    let script = write_fixture(t.path("wrap.ld"), "SECTIONS { .text 0xffffffffffffffff : ALIGN(16) { *(.text) } }");
+    t.add_source("start.s", ".text\n.globl _start\n_start: ret\n");
+    let script = t.write("wrap.ld", "SECTIONS { .text 0xffffffffffffffff : ALIGN(16) { *(.text) } }");
     // GNU ld moves the start to 0 with a warning (lld rejects the script).
     let script = script.to_str().unwrap();
     let exe = t.link_ok(&["-T", script]);
@@ -250,7 +242,7 @@ fn script_alignment_past_the_address_space_wraps_like_gnu_ld() {
 #[test]
 fn common_alignment_that_is_not_a_power_of_two_rounds_up_like_gnu_ld() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.compile("commons.s", ".text\n.globl _start\n_start: ret\n.comm one,1,1\n.comm odd,8,4\n", &[]);
+    let object = t.add_source("commons.s", ".text\n.globl _start\n_start: ret\n.comm one,1,1\n.comm odd,8,4\n");
     // Rewrite `odd`'s alignment (a COMMON symbol's st_value) to 3, which
     // assemblers refuse to write.
     let mut bytes = std::fs::read(&object).unwrap();

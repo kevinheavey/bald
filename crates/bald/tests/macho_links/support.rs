@@ -7,6 +7,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::{MachoSection, c_str};
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
@@ -62,8 +63,7 @@ pub(crate) fn binds_of(image: &Path, symbol: &str) -> Vec<String> {
 pub(crate) fn link(t: &Md, out: &str, arch: &str, inputs: &[&Path], extra: &[&str]) -> (PathBuf, Output) {
     let sdk = write_system_stub(t);
     let path = t.path(out);
-    let output = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
+    let output = uncached(bald_executable())
         .args(["-arch", arch, "-platform_version", "macos", "13", "13", "-o"])
         .arg(&path)
         .args(inputs)
@@ -123,8 +123,7 @@ pub(crate) fn sdk_with_stubs(t: &Md, stubs: &[(&str, &str)]) -> PathBuf {
 
 /// Run `linker` as ld64 for `arch` against `root`, writing `out`.
 pub(crate) fn ld64(linker: &Path, arch: &str, root: &Path, out: &Path, args: &[&std::ffi::OsStr]) -> Output {
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
         .arg(root)
         .arg("-o")

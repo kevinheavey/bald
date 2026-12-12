@@ -291,9 +291,7 @@ fn tst_origin() {
     Command::new("cc")
         .args(["-fuse-ld=bfd", "-pie", "-Wl,-rpath,$ORIGIN"])
         .arg(t.path("main.o"))
-        .arg(&dso)
-        .arg("-o")
-        .arg(&reference)
+        .input_output(&dso, &reference)
         .checked_as("link the ORIGIN reference executable");
     symlink("sub/reference", t.path("reference")).unwrap();
     let reference = command(&loader).current_dir(t.dir.path()).arg("./reference").output().unwrap();

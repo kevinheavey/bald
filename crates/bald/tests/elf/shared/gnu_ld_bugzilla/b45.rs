@@ -109,8 +109,11 @@ fn pr_34235_riscv_got32_pcrel_words_reach_a_got_slot() {
          pm4: .reloc ., R_RISCV_GOT32_PCREL, bar-4\n.word 0\n",
     );
     for shared in [false, true] {
-        let image = t.path(if shared { "got.so" } else { "got.exe" });
-        assert_success(&ld(if shared { &["-shared"][..] } else { &[][..] }, &[&object], &image));
+        let image = linked(
+            t.path(if shared { "got.so" } else { "got.exe" }),
+            if shared { &["-shared"][..] } else { &[][..] },
+            &[&object],
+        );
         let mut slots = Vec::new();
         for (name, addend) in [("p0", 0i64), ("p4", 4), ("pm4", -4)] {
             let at = b45_sym(&image, name);
@@ -142,8 +145,11 @@ fn pr_34242_riscv_plt32_words_reach_the_function_or_its_plt() {
          pm1: .reloc ., R_RISCV_PLT32, foo-1\n.word 0\n",
     );
     for shared in [false, true] {
-        let image = t.path(if shared { "plt.so" } else { "plt.exe" });
-        assert_success(&ld(if shared { &["-shared"][..] } else { &[][..] }, &[&object], &image));
+        let image = linked(
+            t.path(if shared { "plt.so" } else { "plt.exe" }),
+            if shared { &["-shared"][..] } else { &[][..] },
+            &[&object],
+        );
         let mut targets = Vec::new();
         for (name, addend) in [("p0", 0i64), ("p1", 1), ("pm1", -1)] {
             let at = b45_sym(&image, name);
@@ -199,8 +205,7 @@ fn pr_34253_riscv_set_or_add_then_sub_at_one_offset() {
         ));
     }
     let object = b45_rv(&t, "case.s", &source);
-    let image = t.path("case.exe");
-    assert_success(&ld(&[], &[&object], &image));
+    let image = linked(t.path("case.exe"), &[], &[&object]);
     let difference = (b45_sym(&image, "w2") + 1).wrapping_sub(b45_sym(&image, "w1") + 2);
     for (name, _, first, _, size) in fields {
         let mask = if first == "SET6" { 0x3f } else { u64::MAX >> (64 - 8 * size) };
@@ -220,8 +225,7 @@ fn pr_34254_riscv_no_copy_on_protected_property_refuses_the_copy() {
         "p.s",
         ".section .rodata,\"a\"\n.globl x\n.protected x\n.type x,@object\n.p2align 6\nx: .dword 1\n.size x,8\n",
     );
-    let library = t.path("libp.so");
-    assert_success(&ld(&["-shared"], &[&provider], &library));
+    let library = linked(t.path("libp.so"), &["-shared"], &[&provider]);
     let consumer = b45_rv(
         &t,
         "c.s",
@@ -250,8 +254,7 @@ fn pr_34259_riscv_copy_of_protected_data_is_refused() {
                 if protected { ".protected x" } else { "" }
             ),
         );
-        let library = t.path("libp.so");
-        assert_success(&ld(&["-shared"], &[&provider], &library));
+        let library = linked(t.path("libp.so"), &["-shared"], &[&provider]);
         let image = t.path("e");
         let out = ld(&[], &[&consumer, &library], &image);
         if protected {
@@ -275,10 +278,8 @@ fn pr_34266_riscv_versioned_variant_cc_ifunc_sets_the_dynamic_tag() {
         ".text\n.global foo\n.type foo, %gnu_indirect_function\n.variant_cc foo\n.symver foo, foo@@@VER_1\n\
          foo:\ncall foo\nret\n",
     );
-    write(&t, "ver.script", "VER_1 { global: foo; local: *; };\n");
-    let script = t.path("ver.script");
-    let image = t.path("case.so");
-    assert_success(&ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&object], &image));
+    let script = t.write("ver.script", "VER_1 { global: foo; local: *; };\n");
+    let image = linked(t.path("case.so"), &["-shared", "--version-script", script.to_str().unwrap()], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &image);
     assert!(relocs.lines().any(|l| l.contains("R_RISCV_JUMP_SLOT") && l.contains("foo")), "{relocs}");
     let dynamic = readelf_stdout(&["-dW"], &image);
@@ -311,16 +312,14 @@ fn pr_34267_riscv_conflicting_x3_reg_usage_is_refused() {
 fn pr_34270_riscv_pie_pcrel_address_of_import_is_canonical_plt() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let provider = b45_rv(&t, "p.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
-    let library = t.path("libp.so");
-    assert_success(&ld(&["-shared"], &[&provider], &library));
+    let library = linked(t.path("libp.so"), &["-shared"], &[&provider]);
     let consumer = b45_rv(
         &t,
         "c.s",
         ".text\n.globl _start\n.type _start,@function\n_start:\n1: auipc a0, %pcrel_hi(foo)\n\
          addi a0, a0, %pcrel_lo(1b)\ncall foo\nret\n",
     );
-    let image = t.path("e");
-    assert_success(&ld(&["-pie"], &[&consumer, &library], &image));
+    let image = linked(t.path("e"), &["-pie"], &[&consumer, &library]);
     let (value, _) = b45_dynsym(&image, "foo").expect("foo in .dynsym");
     assert_ne!(value, 0, "foo has no canonical address");
     assert_eq!(b45_auipc_target(&image, b45_sym(&image, "_start")), value);
@@ -345,8 +344,7 @@ fn pr_34350_ppc32_pc_relative_ifunc_reference_is_canonical() {
          .section .rodata\n.p2align 2\n.globl rel\nrel: .4byte ifunc - .\n.data\n.globl abs\nabs: .4byte ifunc\n",
     );
     for mode in ["-no-pie", "-pie", "-shared"] {
-        let image = t.path("out");
-        assert_success(&ld(&["-m", "elf32ppclinux", mode], &[&object], &image));
+        let image = linked(t.path("out"), &["-m", "elf32ppclinux", mode], &[&object]);
         let big_endian = |va: u64| {
             let bytes = bald_test_support_base::elf_tools::read_at_va(&image, va, 4);
             u32::from_be_bytes(bytes.try_into().unwrap())
@@ -374,10 +372,9 @@ fn pr_34350_ppc32_pc_relative_ifunc_reference_is_canonical() {
 fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-windres", "x86_64-w64-mingw32-as"]) else { return };
     let manifest = |name: &str, language: &str, marker: &str| {
-        write(
-            &t,
+        t.write(
             &format!("{name}.rc"),
-            &format!(
+            format!(
                 "LANGUAGE {language}\n1 24\nBEGIN\n  \"<assembly xmlns=\"\"urn:schemas-microsoft-com:asm.v1\"\" \
                  manifestVersion=\"\"1.0\"\"><!--{marker}--></assembly>\"\nEND\n"
             ),
@@ -393,8 +390,7 @@ fn pr_34362_mingw_default_manifest_yields_to_the_programs() {
     let user = manifest("user", "9, 1", "program-manifest");
     let start = mingw64_asm(&t, "s.s", ".text\n.globl mainCRTStartup\nmainCRTStartup: xor %eax, %eax\nret\n");
     for order in [[&user, &default], [&default, &user]] {
-        let image = t.path("m.exe");
-        assert_success(&ld(&["-m", "i386pep"], &[&start, order[0], order[1]], &image));
+        let image = linked(t.path("m.exe"), &["-m", "i386pep"], &[&start, order[0], order[1]]);
         let bytes = std::fs::read(&image).unwrap();
         let has = |needle: &[u8]| bytes.windows(needle.len()).any(|window| window == needle);
         assert!(has(b"program-manifest"), "the program's manifest was dropped");
@@ -440,15 +436,13 @@ fn pr_34397_riscv_relaxation_keeps_function_alignment() {
         "test.c",
         &source,
     );
-    write(
-        &t,
+    let script = t.write(
         "link.ld",
         "OUTPUT_ARCH(riscv)\nSECTIONS {\n  . = 0x80000000;\n  .init : { *(.init.text) }\n\
          .text . : { *(.text*) }\n  /DISCARD/ : { *(.riscv.attributes) *(.comment) *(.note*) *(.eh_frame*) }\n}\n",
     );
-    let script = t.path("link.ld");
-    let image = t.path("test.elf");
-    assert_success(&ld(&["-m", "elf32lriscv", "-T", script.to_str().unwrap(), "--relax"], &[&object], &image));
+    let image =
+        linked(t.path("test.elf"), &["-m", "elf32lriscv", "-T", script.to_str().unwrap(), "--relax"], &[&object]);
     assert_eq!(b45_sym(&image, "init_aligned") % 128, 0);
     assert_eq!(b45_sym(&image, "protected_execute") % 0x1000, 0);
 }
@@ -475,8 +469,7 @@ fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
 fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
     let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
     let object = b45_rv(&t, "caller.s", ".text\n.globl caller\n.type caller,@function\ncaller: call ext\nret\n");
-    write(
-        &t,
+    let script = t.write(
         "over.ld",
         "PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); dynamic PT_DYNAMIC FLAGS(6); }\n\
          SECTIONS {\n  . = 0xffc0;\n  .text : { *(.text .text.*) } :text\n  . = 0x10000;\n\
@@ -487,7 +480,6 @@ fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
          .dynamic : AT(0x30200) { *(.dynamic) } :data :dynamic\n}\n",
     );
     let image = t.path("over.so");
-    let script = t.path("over.ld");
     let out = ld(&["-shared", "-T", script.to_str().unwrap()], &[&object], &image);
     if out.status.code() == Some(1) {
         no_crash(&out);
@@ -595,10 +587,8 @@ fn pr_34268_riscv_exact_local_beats_global_wildcard_for_symver_alias() {
          .globl _start\n.type _start,@function\n_start: ret\n",
     );
     for (map, exported) in [("v1 { global: *; };", true), ("v1 { global: *; local: foo3; };", false)] {
-        write(&t, "v.map", map);
-        let script = t.path("v.map");
-        let image = t.path("d.so");
-        assert_success(&ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&object], &image));
+        let script = t.write("v.map", map);
+        let image = linked(t.path("d.so"), &["-shared", "--version-script", script.to_str().unwrap()], &[&object]);
         assert_eq!(b45_dynsym(&image, "foo3").is_some(), exported, "{map}");
     }
 }
@@ -633,8 +623,7 @@ fn b45_ifunc_address_agrees(source: &str) {
 /// Link `addend` and `control` as shared libraries; unless `addend` is
 /// refused, both must give the same `readelf <args>` output.
 fn b45_same_tls_output(t: &TestDir, addend: &Path, control: &Path, args: &[&str]) {
-    let control_image = t.path("control.so");
-    assert_success(&ld(&["-shared"], &[control], &control_image));
+    let control_image = linked(t.path("control.so"), &["-shared"], &[control]);
     let image = t.path("addend.so");
     let out = ld(&["-shared"], &[addend], &image);
     if out.status.code() == Some(1) {

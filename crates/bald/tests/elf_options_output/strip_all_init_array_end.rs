@@ -1,7 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,20 +32,13 @@ _start:
 
 #[test]
 fn lld_strip_all_with_an_init_array_end_reference_links_and_runs() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     std::fs::write(dir.join("a.s"), INIT_ARRAY_END).unwrap();
     Command::new("as").current_dir(&dir).args(["a.s", "-o", "a.o"]).checked_output();
     let lld = lld_driver(&dir);
     let mut failures = Vec::new();
     for mode in [&["-s"][..], &["-pie", "-s"], &["--strip-all", "-static"]] {
-        let out = Command::new(&lld)
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
-            .args(mode)
-            .args(["a.o", "-o", "a.out"])
-            .output()
-            .unwrap();
+        let out = uncached_in(&lld, &dir).args(mode).args(["a.o", "-o", "a.out"]).output().unwrap();
         let _ = std::fs::remove_file(dir.join(".a.out.bald-cache.d/a.out.bald-cache"));
         if !out.status.success() {
             failures.push(format!(
@@ -62,9 +54,7 @@ fn lld_strip_all_with_an_init_array_end_reference_links_and_runs() {
     }
     // The everyday form: a static glibc program linked with -s.
     std::fs::write(dir.join("m.c"), "#include <stdio.h>\nint main(void){puts(\"hi\");return 7;}\n").unwrap();
-    let out = Command::new("gcc")
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
+    let out = uncached_in("gcc", &dir)
         .arg(format!("-B{}/", dir.join("bin").display()))
         .args(["-fuse-ld=lld", "-static", "-s", "m.c", "-o", "m.out"])
         .output()

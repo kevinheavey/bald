@@ -1,6 +1,7 @@
-use crate::support::{setup_with, wasm_linker};
+use crate::support::setup_with;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_wasm_objects::wasm_linker;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,9 +30,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     Command::new(compiler)
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
-        .arg(&file)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&file, &object)
         .checked_output();
     object
 }

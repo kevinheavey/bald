@@ -28,9 +28,9 @@ fn strs<'a>(paths: &[&'a PathBuf]) -> Vec<&'a str> {
 #[test]
 fn duplicate_and_signature_errors_preserve_output() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("a", "int value(void) { return 42; }", &[]);
-    let b = t.obj("b", "int value(void) { return 1; }", &[]);
-    let c = t.obj("c", "extern int value(int); int result(void) { return value(1); }", &[]);
+    let a = t.cc("a", "int value(void) { return 42; }");
+    let b = t.cc("b", "int value(void) { return 1; }");
+    let c = t.cc("c", "extern int value(int); int result(void) { return value(1); }");
     let out = write_fixture(t.path("output.wasm"), b"keep me");
     for (inputs, expected) in [([&a, &b], "duplicate symbol"), ([&a, &c], "function signature mismatch")] {
         let result = t.run(BALD, &[&["--no-entry", "--fatal-warnings"], &strs(&inputs)[..], &["-o", p(&out)]].concat());
@@ -209,15 +209,15 @@ fn competing_signature_pointers_and_three_variants_match_wasm_ld() {
 #[test]
 fn signature_mismatch_stubs_keep_valid_callers() {
     let Some(t) = W::new() else { return };
-    let definition = t.obj("signature_def", "int value(int x){return x+1;}", &[]);
-    let good = t.obj("signature_good", "extern int value(int); int good(void){return value(41);}", &[]);
+    let definition = t.cc("signature_def", "int value(int x){return x+1;}");
+    let good = t.cc("signature_good", "extern int value(int); int good(void){return value(41);}");
     let bad = t.obj(
         "signature_bad",
         "extern int value(void); int bad(void){return value();} int (*p)(void)=value; \
          int indirect(void){return p();} int address(void){return p!=0;}",
         &["-g"],
     );
-    let other = t.obj("signature_other", "extern double value(double); double other(void){return value(1.0);}", &[]);
+    let other = t.cc("signature_other", "extern double value(double); double other(void){return value(1.0);}");
     let expression = format!("[e.good(),e.value(41),e.address(),... [e.bad,e.indirect,e.other].{TRAPS}]");
     let out = t.path("mismatch.wasm");
     let exports =
@@ -239,7 +239,7 @@ fn signature_mismatch_stubs_keep_valid_callers() {
 #[test]
 fn signature_mismatch_stubs_with_lto_and_partial_inputs() {
     let Some(t) = W::new() else { return };
-    let bad = t.obj("bad_partial", "extern int value(void); int bad(void){return value();}", &[]);
+    let bad = t.cc("bad_partial", "extern int value(void); int bad(void){return value();}");
     let bad_partial = t.partial(&[&bad], &[], BALD);
     for lto in [&[][..], &["-flto"], &["-flto=thin"]] {
         let definition = t.obj("definition_lto", "int value(int x){return x+1;}", lto);
@@ -330,7 +330,7 @@ const ADDRESS_USER: &str = "extern void value(void);\nvoid (*volatile p)(void)=v
 #[test]
 fn address_only_signature_mismatch_is_no_mismatch() {
     let Some(t) = W::new() else { return };
-    let definition = t.obj("address_def", "int value(int x){return x+1;}", &[]);
+    let definition = t.cc("address_def", "int value(int x){return x+1;}");
     let caller = t.obj("address_user", ADDRESS_USER, &["-g"]);
     let flags = ["--export=indirect", "--export=address"];
     let expression = "[e.indirect(),e.address()>0]";
@@ -382,8 +382,8 @@ fn address_only_signature_mismatch_in_shared_modules_of_both_widths() {
 #[test]
 fn signature_mismatched_imports_are_rejected() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("import_sig_a", "extern int host(void); int a(void){return host();}", &[]);
-    let b = t.obj("import_sig_b", "extern int host(int); int b(void){return host(1);}", &[]);
+    let a = t.cc("import_sig_a", "extern int host(void); int a(void){return host();}");
+    let b = t.cc("import_sig_b", "extern int host(int); int b(void){return host(1);}");
     for linker in LINKERS {
         let out = write_fixture(t.path("imports.wasm"), b"previous");
         let result = t
@@ -397,14 +397,12 @@ fn signature_mismatched_imports_are_rejected() {
 #[test]
 fn address_only_import_takes_the_direct_call_signature() {
     let Some(t) = W::new() else { return };
-    let direct = t.obj("import_direct", "extern int host(int); int direct(void){return host(41);}", &[]);
-    let address = t.obj(
+    let direct = t.cc("import_direct", "extern int host(int); int direct(void){return host(41);}");
+    let address = t.cc(
         "import_address",
         "extern void host(void);\nvoid (*volatile p)(void)=host;\nint indirect(void){return ((int (*)(int))p)(41);}",
-        &[],
     );
-    let same =
-        t.obj("import_same", "extern int host(int); int (*volatile q)(int)=host; int same(void){return q(41);}", &[]);
+    let same = t.cc("import_same", "extern int host(int); int (*volatile q)(int)=host; int same(void){return q(41);}");
     let flags = ["--allow-undefined", "--export=direct", "--export=indirect", "--export=same", "--fatal-warnings"];
     let expression = "[e.direct(),e.indirect(),e.same()]";
     let imports = "{env:{host:x=>x+1}}";
@@ -425,16 +423,10 @@ fn address_only_import_takes_the_direct_call_signature() {
 #[test]
 fn address_only_imports_without_direct_calls_take_the_first_signature() {
     let Some(t) = W::new() else { return };
-    let integer = t.obj(
-        "address_integer",
-        "extern int host(int); int (*volatile p)(int)=host; int integer(void){return p(41);}",
-        &[],
-    );
-    let empty = t.obj(
-        "address_empty",
-        "extern void host(void); void (*volatile q)(void)=host; int empty(void){q();return 0;}",
-        &[],
-    );
+    let integer =
+        t.cc("address_integer", "extern int host(int); int (*volatile p)(int)=host; int integer(void){return p(41);}");
+    let empty =
+        t.cc("address_empty", "extern void host(void); void (*volatile q)(void)=host; int empty(void){q();return 0;}");
     let expression = "[e.integer,e.empty].map(f=>{try{return f()}catch(x){if(x instanceof WebAssembly.RuntimeError)\
                       return \"trap\";throw x}})";
     for (inputs, expected) in [([&integer, &empty], json!([42, "trap"])), ([&empty, &integer], json!(["trap", 0]))] {
@@ -487,13 +479,10 @@ fn address_only_imports_in_shared_modules_of_both_widths() {
 #[test]
 fn address_only_import_keeps_direct_signature_errors() {
     let Some(t) = W::new() else { return };
-    let address = t.obj(
-        "conflict_address",
-        "extern int host(int); int (*volatile p)(int)=host; int address(void){return p(41);}",
-        &[],
-    );
-    let direct = t.obj("conflict_direct", "extern int host(int); int direct(void){return host(41);}", &[]);
-    let bad = t.obj("conflict_bad", "extern int host(void); int bad(void){return host();}", &[]);
+    let address =
+        t.cc("conflict_address", "extern int host(int); int (*volatile p)(int)=host; int address(void){return p(41);}");
+    let direct = t.cc("conflict_direct", "extern int host(int); int direct(void){return host(41);}");
+    let bad = t.cc("conflict_bad", "extern int host(void); int bad(void){return host();}");
     for inputs in [[&address, &direct, &bad], [&bad, &address, &direct]] {
         for linker in LINKERS {
             for flags in [
@@ -513,9 +502,9 @@ fn address_only_import_keeps_direct_signature_errors() {
 #[test]
 fn noinhibit_exec_keeps_the_last_duplicate_unless_multiple_definitions_are_allowed() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("duplicate_first", "int value(void){return 21;}", &[]);
-    let b = t.obj("duplicate_last", "int value(void){return 42;}", &[]);
-    let caller = t.obj("duplicate_caller", "extern int value(void); int result(void){return value();}", &[]);
+    let a = t.cc("duplicate_first", "int value(void){return 21;}");
+    let b = t.cc("duplicate_last", "int value(void){return 42;}");
+    let caller = t.cc("duplicate_caller", "extern int value(void); int result(void){return value();}");
     let out = t.path("duplicate.wasm");
     for linker in LINKERS {
         for (extra, expected) in [(&[][..], 42), (&["--allow-multiple-definition"], 21), (&["-z", "muldefs"], 21)] {

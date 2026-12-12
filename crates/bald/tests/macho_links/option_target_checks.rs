@@ -3,12 +3,12 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::uncached;
 use std::process::Command;
 
 #[test]
 fn macho_icf_safe_thunks_is_refused_off_arm64() {
-    let out = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
+    let out = uncached(bald_executable())
         .args(["-flavor", "darwin", "-arch", "x86_64", "-platform_version", "macos", "13", "13", "--icf=safe_thunks"])
         .args(["missing.o", "-o", "/dev/null"])
         .output()

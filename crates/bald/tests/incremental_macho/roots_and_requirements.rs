@@ -2,7 +2,6 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
-use bald_test_support_incremental::checked;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -18,24 +17,13 @@ impl Project {
         self.0.path()
     }
     fn compile(&self, name: &str, source: &str) {
-        std::fs::write(self.dir().join(format!("{name}.s")), source).unwrap();
-        checked(Command::new("clang").current_dir(self.dir()).args([
-            "-target",
-            "arm64-apple-macos11",
-            "-c",
-            &format!("{name}.s"),
-            "-o",
-            &format!("{name}.o"),
-        ]));
+        bald_test_support_incremental::compile_asm(self.dir(), "arm64-apple-macos11", name, source);
     }
     fn link(&self, flags: &[&str], fresh: bool) -> Output {
         Command::new(bald_executable())
             .current_dir(self.dir())
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
             .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--incremental",
                 "-arch",
                 "arm64",
                 "-platform_version",

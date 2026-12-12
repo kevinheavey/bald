@@ -2,8 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::process::Command;
 
 #[test]
@@ -46,9 +45,7 @@ fn gnu_tls_relro_gaps_match_mapped_and_unmapped_reference_cases() {
                      . = DATA_SEGMENT_END(.); }}\n"
                 ),
             );
-            let build = Command::new("gcc")
-                .current_dir(directory.path(""))
-                .env("BALD_CACHE", "0")
+            let build = uncached_in("gcc", directory.path(""))
                 .arg(format!("-B{}/", driver.display()))
                 .args(["-O2", "-fPIC", "-pie", "main.c", "-Wl,-T,image.ld", "-o", "image"])
                 .output()

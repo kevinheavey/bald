@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 use crate::support::{ok, text_records};
@@ -14,29 +15,24 @@ fn ppc64_tls_link(x: &str, y: &str, flags: &[&str]) -> Option<Vec<(String, Strin
     };
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
-    std::fs::write(t.path("x.c"), x).unwrap();
-    std::fs::write(t.path("y.c"), y).unwrap();
+    t.write("x.c", x);
+    t.write("y.c", y);
     for stem in ["x", "y"] {
         ok(
             Command::new(gcc)
                 .args(["-O2", "-fPIC", "-c"])
                 .args(flags)
-                .arg(t.path(&format!("{stem}.c")))
-                .arg("-o")
-                .arg(t.path(&format!("{stem}.o"))),
+                .input_output(t.path(&format!("{stem}.c")), t.path(&format!("{stem}.o"))),
             "compile",
         );
     }
     let exe = t.path("e");
     ok(
-        Command::new(gcc)
-            .env("BALD_CACHE", "0")
+        uncached(gcc)
             .arg(format!("-B{}", bdir.display()))
             .args(["-pie", "-Wl,--emit-relocs"])
             .arg(t.path("x.o"))
-            .arg(t.path("y.o"))
-            .arg("-o")
-            .arg(&exe),
+            .input_output(t.path("y.o"), &exe),
         "bald link",
     );
     let run =

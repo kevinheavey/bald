@@ -1,8 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -70,9 +69,7 @@ fn script(text: &str, back: &str) -> String {
 }
 
 fn link(t: &TestDir, linker: &Path, args: &[&str]) {
-    Command::new(linker)
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    uncached_in(linker, t.dir.path())
         .args(args)
         .args(["-T", "t.ld", "-e", "_start", "-o", "out"])
         .args(&t.objects)
@@ -86,7 +83,7 @@ fn link(t: &TestDir, linker: &Path, args: &[&str]) {
 #[test]
 fn backwards_script_outputs_have_consistent_file_pages_and_permissions() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", source(), &[]);
+    t.add_source("a.s", source());
     for (seed, text, back) in [
         (550204, "0x1000 + SIZEOF_HEADERS", "3"),
         (550205, "0x200000", "ALIGN(2260, 8)"),
@@ -95,7 +92,7 @@ fn backwards_script_outputs_have_consistent_file_pages_and_permissions() {
         (550256, "0x1000 + SIZEOF_HEADERS", "0"),
         (550261, "0x400000", "0x100"),
     ] {
-        std::fs::write(t.path("t.ld"), script(text, back)).unwrap();
+        t.write("t.ld", script(text, back));
         link(&t, &bald_bfd_executable(), &["-flavor", "ld.lld", "--no-fork"]);
         assert!(std::fs::metadata(t.path("out")).unwrap().len() < 0x10000, "seed {seed}");
     }
@@ -106,8 +103,8 @@ fn backwards_script_outputs_have_consistent_file_pages_and_permissions() {
 #[test]
 fn backwards_same_page_code_and_data_run_after_both_data_regions_are_written() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", source(), &[]);
-    std::fs::write(t.path("t.ld"), script("0x400200", "0x400004")).unwrap();
+    t.add_source("a.s", source());
+    t.write("t.ld", script("0x400200", "0x400004"));
     let gnu = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "ld.bfd".into());
     if Command::new(&gnu).arg("--version").output().is_ok_and(|out| out.status.success()) {
         link(&t, Path::new(&gnu), &[]);
@@ -120,15 +117,14 @@ fn backwards_same_page_code_and_data_run_after_both_data_regions_are_written() {
 #[test]
 fn a_backwards_group_inside_an_earlier_loads_gap_keeps_the_later_member_in_the_file() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".section .a,\"ax\"\n.globl _start\n_start: call at_c\nmov $60,%eax\nsyscall\n\
         .section .c,\"ax\"\nat_c: mov $42,%edi\nret\n\
         .section .b,\"aw\"\n.byte 42\n.section .d,\"ax\"\nret\n.section .e,\"aw\"\n.byte 43\n",
-        &[],
     );
-    write_fixture(
-        t.path("t.ld"),
+    t.write(
+        "t.ld",
         "SECTIONS { .a 0x401000 : { *(.a) }\n\
         .c 0x403000 : { *(.c) } .b 0x402000 : { *(.b) }\n\
         .d 0x405000 : { *(.d) } .e 0x404000 : { *(.e) } }\n",
@@ -140,15 +136,14 @@ fn a_backwards_group_inside_an_earlier_loads_gap_keeps_the_later_member_in_the_f
 #[test]
 fn a_sparse_backwards_data_page_preserves_the_headers_mapped_in_its_prefix() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: movl $42,state(%rip)\n\
         mov state(%rip),%edi\nmov $60,%eax\nsyscall\n.data\nstate: .long 0\n\
         .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    write_fixture(
-        t.path("t.ld"),
+    t.write(
+        "t.ld",
         "SECTIONS { .text 0x500100 : { *(.text) }\n\
         .data 0x4008d8 : { *(.data) } }\n",
     );
@@ -261,17 +256,16 @@ fn fixed_backwards_sections(image: &Path) -> Vec<FixedSection> {
 #[test]
 fn fixed_backwards_sections_match_gnu_and_have_complete_load_coverage() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "fixed.s",
         ".text\n.p2align 2\n.globl _start\n_start: .fill 517,1,0x90\n\
          .section .rodata,\"a\",@progbits\n.p2align 6\n.fill 262,1,0x31\n\
          .data\n.p2align 4\n.fill 202,1,0xfd\n\
          .section .data2,\"aw\",@progbits\n.p2align 6\n.fill 494,1,0x92\n\
          .bss\n.p2align 8\n.zero 339\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    write_fixture(
-        t.path("t.ld"),
+    t.write(
+        "t.ld",
         "SECTIONS { .text 0x10000 : { *(.text) }\n\
          .rodata 0x10240 : { *(.rodata) } .data 0x10350 : ALIGN(8) { *(.data) }\n\
          .data2 0x2000 : { *(.data2) } .bss 0x2200 : { *(.bss) }\n\

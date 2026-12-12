@@ -3,24 +3,21 @@
 //! page size, so `--fatal-warnings` fails the link.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn an_unaligned_image_base_warns_as_in_lld() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("a.s", ".globl _start\n_start: ret\n", &[]);
+    let object = t.object("a.s", ".globl _start\n_start: ret\n");
     for (args, warns) in [
         (&["--image-base=0x123"][..], true),
         (&["--image-base=0x1000", "-z", "max-page-size=0x10000"], true),
         (&["--image-base=0x200000"], false),
     ] {
-        let output = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        let output = uncached(bald_bfd_executable())
             .args(["-flavor", "ld.lld", "--fatal-warnings"])
             .args(args)
-            .arg(&object)
-            .arg("-o")
-            .arg(t.path("out"))
+            .input_output(&object, t.path("out"))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);

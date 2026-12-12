@@ -4,7 +4,6 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_libc::link_via_gcc;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{readelf_ok, with_bald};
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
@@ -66,11 +65,10 @@ fn unreferenced_undefined_global_is_not_an_error() {
     // in gcrt1.o).
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let s =
-        write_fixture(t.path("u.s"), ".globl spurious_undef\n.text\n.globl helper\nhelper:\n\tmovl $7, %eax\n\tret\n");
+    let s = t.write("u.s", ".globl spurious_undef\n.text\n.globl helper\nhelper:\n\tmovl $7, %eax\n\tret\n");
     let o = t.path("u.o");
     Command::new("gcc").arg("-c").arg(&s).arg("-o").arg(&o).checked_output();
-    let m = write_fixture(t.path("um.c"), "extern int helper(void);\nint main(void){ return helper() - 7; }\n");
+    let m = t.write("um.c", "extern int helper(void);\nint main(void){ return helper() - 7; }\n");
     let exe = t.path("u.out");
     with_bald("gcc", &t)
         .args(["-O2", "-o"])
@@ -86,10 +84,7 @@ fn profiling_build_links_and_runs() {
     // gcrt1.o needs the linker-defined `etext`; the program writes gmon.out.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("pg.c"),
-        "#include <stdio.h>\nint work(int n){int s=0;for(int i=0;i<n;i++)s+=i;return s;}\nint main(void){printf(\"%d\\n\", work(100));return work(100)-4950;}\n",
-    );
+    let src = t.write("pg.c", "#include <stdio.h>\nint work(int n){int s=0;for(int i=0;i<n;i++)s+=i;return s;}\nint main(void){printf(\"%d\\n\", work(100));return work(100)-4950;}\n");
     let probe = Command::new("gcc").args(["-pg", "-c"]).arg(&src).arg("-o").arg(t.path("pg.o")).output().unwrap();
     skip_unless!(probe.status.success(), "skipping: -pg not supported");
     let exe = t.path("pg.out");
@@ -105,8 +100,8 @@ fn large_code_model_relocations_resolve() {
     // -mcmodel=large uses GOTPC64, GOTOFF64, PLTOFF64 and GOT64.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("lg.c"),
+    let src = t.write(
+        "lg.c",
         r#"
 #include <stdio.h>
 static int table[4] = {10, 20, 30, 40};
@@ -120,13 +115,8 @@ int main(void){
 "#,
     );
     let obj = t.path("lg.o");
-    let cc = Command::new("gcc")
-        .args(["-O2", "-mcmodel=large", "-no-pie", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .unwrap();
+    let cc =
+        Command::new("gcc").args(["-O2", "-mcmodel=large", "-no-pie", "-c"]).input_output(&src, &obj).output().unwrap();
     skip_unless!(cc.status.success(), "skipping: gcc lacks -mcmodel=large");
     let exe = t.path("lg.out");
     with_bald("gcc", &t).args(["-mcmodel=large", "-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("large-model link");
@@ -142,7 +132,7 @@ int main(void){
 #[test]
 fn gotpcrel64_and_gotplt64_name_the_got_slot() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("gpr.s", GOT_WORDS, &[]);
+    t.add_source("gpr.s", GOT_WORDS);
     for mode in [&["-no-pie"][..], &["-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"][..]] {
         let exe = t.link_ok(mode);
         assert_eq!(run(&exe).status.code(), Some(0), "{mode:?}");
@@ -156,8 +146,8 @@ fn protected_visibility_symbols_are_exported() {
     // STV_PROTECTED symbols are exported, keep their visibility, and bind.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    write_fixture(
-        t.path("p.c"),
+    t.write(
+        "p.c",
         r#"
 __attribute__((visibility("protected"))) int prot_var = 42;
 __attribute__((visibility("protected"))) int prot_fn(void){ return prot_var + 1; }
@@ -175,7 +165,7 @@ __attribute__((visibility("hidden")))    int hidden_fn(void){ return 7; }
     assert!(ds.contains("prot_var"), "protected prot_var not exported:\n{ds}");
     assert!(!ds.contains("hidden_fn"), "hidden symbol leaked into dynsym:\n{ds}");
 
-    write_fixture(t.path("pm.c"), "extern int prot_fn(void);\nint main(void){ return prot_fn() - 43; }\n");
+    t.write("pm.c", "extern int prot_fn(void);\nint main(void){ return prot_fn() - 43; }\n");
     let exe = t.path("p.out");
     let ld = t.path("").display().to_string();
     with_bald("gcc", &t)

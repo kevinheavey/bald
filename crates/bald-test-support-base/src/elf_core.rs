@@ -7,9 +7,8 @@ use std::process::{Command, Output};
 pub fn output_ok(command: &mut Command, what: &str) -> Output {
     let mut output = command.output();
     for _ in 0..100 {
-        match &output {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
-            _ => break,
+        if !output.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+            break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
         output = command.output();
@@ -40,13 +39,8 @@ pub fn elf_x86_64_host() -> bool {
         if std::fs::write(&s, ".text\n.globl _start\n_start:\n mov $60, %rax\n syscall\n").is_err() {
             return false;
         }
-        Command::new("cc")
-            .arg("-c")
-            .arg("-o")
-            .arg(d.path().join("probe.o"))
-            .arg(&s)
-            .output()
-            .is_ok_and(|r| r.status.success())
+        let mut cc = Command::new("cc");
+        cc.args(["-c", "-o"]).arg(s.with_extension("o")).arg(&s).output().is_ok_and(|r| r.status.success())
     })
 }
 
@@ -90,6 +84,23 @@ impl TestDir {
         self.dir.path().join(name)
     }
 
+    #[track_caller]
+    pub fn write(&self, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
+        let path = self.path(name);
+        std::fs::write(&path, contents).unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
+        path
+    }
+
+    /// Compile with the default flags and add the result to the link line.
+    pub fn add_source(&mut self, name: &str, source: &str) -> PathBuf {
+        self.compile(name, source, &[])
+    }
+
+    /// Build a standalone object with the default flags.
+    pub fn object(&mut self, name: &str, source: &str) -> PathBuf {
+        self.obj(name, source, &[])
+    }
+
     /// Compile a source file (C or assembly, by extension) to an object file.
     pub fn compile(&mut self, name: &str, source: &str, extra_flags: &[&str]) -> PathBuf {
         self.compile_with("cc", name, source, &[], extra_flags)
@@ -109,8 +120,7 @@ impl TestDir {
     }
 
     fn compile_with(&mut self, cc: &str, name: &str, source: &str, flags: &[&str], extra: &[&str]) -> PathBuf {
-        let src = self.path(name);
-        std::fs::write(&src, source).expect("write source");
+        let src = self.write(name, source);
         let obj = src.with_extension("o");
         output_ok(
             Command::new(cc).arg("-c").args(flags).args(extra).arg("-o").arg(&obj).arg(&src),

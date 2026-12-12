@@ -3,9 +3,8 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::collections::HashSet;
-use std::process::Command;
 
 #[test]
 fn local_and_global_names_keep_boundary_lengths_and_terminators() {
@@ -20,14 +19,13 @@ fn local_and_global_names_keep_boundary_lengths_and_terminators() {
         }
     }
     source.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    let object = t.obj("names.s", &source, &[]);
+    let object = t.object("names.s", &source);
     let lld = bald_as(t.dir.path(), "ld.lld");
     for driver in [bald_bfd_executable(), lld] {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("names");
-            Command::new(&driver)
-                .env("BALD_CACHE", "0")
+            uncached(&driver)
                 .args(["--no-fork", threads, "-o"])
                 .arg(&image)
                 .arg(&object)

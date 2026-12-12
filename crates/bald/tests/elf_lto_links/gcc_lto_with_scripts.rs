@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -8,9 +8,8 @@ fn have_gcc_lto() -> bool {
     let dir = std::env::temp_dir().join(format!("bald-audit18-probe-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     std::fs::write(dir.join("p.c"), "int main(void) { return 0; }\n").unwrap();
-    let ok = Command::new("gcc")
+    let ok = command_in("gcc", &dir)
         .args(["-flto", "-c", "p.c", "-o", "p.o"])
-        .current_dir(&dir)
         .output()
         .is_ok_and(|out| out.status.success());
     let _ = std::fs::remove_dir_all(&dir);
@@ -61,11 +60,9 @@ fn static_export_dynamic_keeps_lto_definitions_like_gnu_ld() {
     )
     .unwrap();
     Command::new("gcc").args(["-O2", "-flto", "-c", "r.c", "-o", "r.o"]).current_dir(&dir).checked_output();
-    let link = Command::new("gcc")
+    let link = uncached_in("gcc", &dir)
         .arg(format!("-B{}", dir.join("bin").display()))
         .args(["-O2", "-flto", "-static", "-Wl,-E", "r.o", "-o", "r.out"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
         .output()
         .unwrap();
     if !link.status.success() {

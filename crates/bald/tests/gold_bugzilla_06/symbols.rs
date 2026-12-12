@@ -26,13 +26,12 @@ fn pr_14754_undefined_ifunc_is_an_undefined_reference() {
 #[test]
 fn pr_15153_no_allow_shlib_undefined_sees_through_weak_undefined() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "foo.c",
         "extern int xxx __attribute__((weak));\nextern int bar ();\nint main () { bar (); return xxx; }\n",
         &[],
     );
-    f.cc("gcc", "yyy.c", "extern int xxx;\nint bar (void) { return xxx; }\n", &["-fPIC"]);
+    f.gcc_pic("yyy.c", "extern int xxx;\nint bar (void) { return xxx; }\n");
     f.run_ok("gcc", &["-shared", "yyy.o", "-o", "libyyy.so"]);
     let out =
         f.driver_link("gcc", &["-Wl,--no-allow-shlib-undefined", "foo.o", "libyyy.so", "-Wl,-rpath,.", "-o", "y"]);
@@ -47,13 +46,8 @@ fn pr_15153_no_allow_shlib_undefined_sees_through_weak_undefined() {
 #[test]
 fn pr_15574_hidden_definition_with_dso_definition_links_quietly() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "v.c", "#include <stdio.h>\nvoid foo(void) { puts(\"dso foo\"); }\n", &["-fPIC"]);
-    f.cc(
-        "gcc",
-        "u.c",
-        "#include <stdio.h>\nvoid foo(void);\nvoid bar(void) { puts(\"dso bar\"); foo(); }\n",
-        &["-fPIC"],
-    );
+    f.gcc_pic("v.c", "#include <stdio.h>\nvoid foo(void) { puts(\"dso foo\"); }\n");
+    f.gcc_pic("u.c", "#include <stdio.h>\nvoid foo(void);\nvoid bar(void) { puts(\"dso bar\"); foo(); }\n");
     f.run_ok("gcc", &["-shared", "v.o", "-o", "libv.so"]);
     f.run_ok("gcc", &["-shared", "u.o", "-o", "libu.so"]);
     f.write(

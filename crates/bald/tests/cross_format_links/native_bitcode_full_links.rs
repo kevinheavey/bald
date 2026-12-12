@@ -1,9 +1,10 @@
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success, have_clangxx, have_tools};
+use bald_test_support_macho::macho::{Md, have_clangxx, have_tools};
 use bald_test_support_macho::tbd::Tbd;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
@@ -121,15 +122,13 @@ fn ld64_dead_strip_dylibs_keeps_a_dylib_only_a_coalesced_weak_default_used() {
             let mut loads = Vec::new();
             for (who, linker) in [("lld", &reference), ("bald", &bald)] {
                 let out = t.path(&format!("{arch}-{order}.{who}"));
-                let output = Command::new(linker)
+                Command::new(linker)
                     .env("BALD_CACHE", "0")
                     .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-dead_strip_dylibs", "-o"])
                     .arg(&out)
                     .args(objects)
                     .args(&tbds)
-                    .output()
-                    .unwrap();
-                assert_success(&output, &format!("{who} {arch} {order}"));
+                    .checked_as(&format!("{who} {arch} {order}"));
                 loads.push(loaded_dylibs(&out));
             }
             assert!(

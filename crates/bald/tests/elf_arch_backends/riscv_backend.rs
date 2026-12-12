@@ -3,8 +3,7 @@ use crate::support::{link, linked, tool};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, read_at_va};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,9 +17,7 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let obj = dir.join(format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "riscv64-linux-gnu", "-mattr=+c,-relax"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }

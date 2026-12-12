@@ -42,8 +42,7 @@ fn pr_25948_group_fetches_archive_member_for_shared_object_reference() {
 #[test]
 fn pr_25968_emit_relocs_with_gc_sections() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "a.c",
         "void foo(void) {}\nvoid unused(void) { foo(); }\nvoid _start(void) { foo(); }\n",
         &["-O0", "-ffunction-sections"],

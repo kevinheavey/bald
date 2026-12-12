@@ -3,15 +3,14 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn provider(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let input = write_fixture(t.path(&format!("{name}.c")), source);
+    let input = t.write(&format!("{name}.c"), source);
     let library = t.path(&format!("{name}.so"));
-    Command::new("cc").args(["-shared", "-fPIC"]).arg(&input).arg("-o").arg(&library).checked_as("build weak provider");
+    Command::new("cc").args(["-shared", "-fPIC"]).input_output(&input, &library).checked_as("build weak provider");
     library
 }
 
@@ -70,8 +69,8 @@ fn check(t: &TestDir, source: &Path, library: &Path, model: &[&str], names: &[&s
 fn dropped_providers_do_not_make_locally_bound_weak_references_dynamic() {
     let Some(t) = TestDir::x86_64() else { return };
     let library = provider(&t, "provider", "int hookfn(void) { return 42; } int hookdata = 42;");
-    let source = write_fixture(
-        t.path("main.c"),
+    let source = t.write(
+        "main.c",
         r#"
 extern int hookfn(void) __attribute__((weak));
 extern int hookdata __attribute__((weak));
@@ -98,8 +97,8 @@ fn dropped_tls_providers_do_not_change_executable_relaxation_binding() {
     for model in [&[][..], &["-mtls-dialect=gnu2"][..], &["-ftls-model=initial-exec"][..]] {
         let t = TestDir::new();
         let library = provider(&t, "tlsprovider", "__thread int hooktls = 42;");
-        let source = write_fixture(
-            t.path("main.c"),
+        let source = t.write(
+            "main.c",
             r#"
 #include <dlfcn.h>
 extern __thread int hooktls __attribute__((weak));
@@ -120,8 +119,8 @@ int main(int argc, char **argv) {
 #[test]
 fn locally_bound_versioned_weak_references_need_no_dropped_provider() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = write_fixture(t.path("provider.c"), "int hookfn(void) { return 42; }");
-    let versions = write_fixture(t.path("versions"), "V1 { global: hookfn; };");
+    let source = t.write("provider.c", "int hookfn(void) { return 42; }");
+    let versions = t.write("versions", "V1 { global: hookfn; };");
     let library = t.path("provider.so");
     Command::new("cc")
         .args(["-shared", "-fPIC"])
@@ -194,34 +193,29 @@ fn undefined_weak_size_is_link_time_zero_without_pie() {
          int main(void) { return size64 + size32 + size64ro != 0; }\n",
         &["-O1"],
     );
-    let sizes = t.obj(
+    let sizes = t.object(
         "sizes.s",
         ".data\n.globl size64,size32\nsize64: .quad wsym@SIZE\n\
          size32: .long wsym@SIZE\n\
          .section .rodata,\"a\"\n.globl size64ro\nsize64ro: .quad wsym@SIZE\n\
          .weak wsym\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     // Read-only bytes of a PIE take no record, so only the data word does.
-    let pie_sizes = t.obj(
+    let pie_sizes = t.object(
         "pie-sizes.s",
         ".data\n.globl size64,size32,size64ro\n\
          size64: .quad wsym@SIZE\nsize64ro: .quad 0\nsize32: .long 0\n\
          .weak wsym\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for fuse in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("sizes");
             output_ok(
-                Command::new("cc")
-                    .env("BALD_CACHE", "0")
+                uncached("cc")
                     .arg(format!("-B{}", driver.display()))
                     .args([fuse, "-no-pie", "-Wl,--no-fork", &format!("-Wl,{threads}")])
                     .arg(&main)
-                    .arg(&sizes)
-                    .arg("-o")
-                    .arg(&image),
+                    .input_output(&sizes, &image),
                 &format!("link -no-pie {fuse} {threads}"),
             );
             let records = readelf_stdout(&["-rW"], &image);
@@ -230,14 +224,11 @@ fn undefined_weak_size_is_link_time_zero_without_pie() {
             assert_eq!(run(&image).status.code(), Some(0), "{fuse} {threads}");
 
             output_ok(
-                Command::new("cc")
-                    .env("BALD_CACHE", "0")
+                uncached("cc")
                     .arg(format!("-B{}", driver.display()))
                     .args([fuse, "-pie", "-Wl,--no-fork", &format!("-Wl,{threads}")])
                     .arg(&main)
-                    .arg(&pie_sizes)
-                    .arg("-o")
-                    .arg(&image),
+                    .input_output(&pie_sizes, &image),
                 &format!("link -pie {fuse} {threads}"),
             );
             // GNU ld gives it size 0 in place; lld leaves it to the loader.

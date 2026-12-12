@@ -3,8 +3,7 @@ use crate::support::have;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,9 +38,9 @@ fn gnu_ld_dir(t: &TestDir) -> PathBuf {
 }
 
 fn mingw_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.c")), source);
+    let src = t.write(&format!("{name}.c"), source);
     let object = t.path(&format!("{name}.o"));
-    Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-g", "-c"]).arg(&src).arg("-o").arg(&object).checked_output();
+    Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-g", "-c"]).input_output(&src, &object).checked_output();
     object
 }
 
@@ -55,24 +54,23 @@ fn mingw_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
 fn gnu_icf_and_gc_sections_accept_gcc_lto_early_debug_objects() {
     skip_unless!(have("gcc") && have("ld.gold"));
     let t = TestDir::new();
-    let src = write_fixture(
-        t.path("a.c"),
+    let src = t.write(
+        "a.c",
         "#include <stdio.h>\n\
          __attribute__((noinline)) int f1(int x) { return x * 3 + 7; }\n\
          __attribute__((noinline)) int f2(int x) { return x * 3 + 7; }\n\
          int main(int c, char **v) { printf(\"%d %s\\n\", f1(c) + f2(c), \"hi\"); return 0; }\n",
     );
     let object = t.path("a.o");
-    Command::new("gcc").args(["-O2", "-g", "-flto", "-c"]).arg(&src).arg("-o").arg(&object).checked_output();
+    Command::new("gcc").args(["-O2", "-g", "-flto", "-c"]).input_output(&src, &object).checked_output();
     let link = |out: &str, how: &[&str]| {
         let exe = t.path(out);
-        let output = Command::new("gcc")
+        let output = uncached("gcc")
             .args(how)
             .args(["-flto", "-g", "-o"])
             .arg(&exe)
             .arg(&object)
             .arg("-Wl,--icf=all,--gc-sections")
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         (exe, output)
@@ -112,8 +110,7 @@ fn gnu_pe_pdb_does_not_record_the_gcc_resolution_temp_file() {
     let link = |linker: &Path, resolution: &str| {
         let pdb = t.path("out.pdb");
         let _ = std::fs::remove_file(&pdb);
-        Command::new(linker)
-            .current_dir(t.dir.path())
+        uncached_in(linker, t.dir.path())
             .arg("-plugin")
             .arg(&plugin)
             .arg(format!("-plugin-opt={}", wrapper.display()))
@@ -121,7 +118,6 @@ fn gnu_pe_pdb_does_not_record_the_gcc_resolution_temp_file() {
             .args(["-m", "i386pep", "-e", "start", "-o", "out.exe"])
             .arg(&object)
             .arg("--pdb=out.pdb")
-            .env("BALD_CACHE", "0")
             .checked_as("PE link");
         pdb_bytes(&pdb)
     };
@@ -146,12 +142,10 @@ fn gnu_pe_pdb_guid_does_not_depend_on_the_working_directory_with_a_defsym() {
     let link = |linker: &Path, dir: &str| {
         let dir = t.path(dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Command::new(linker)
-            .current_dir(&dir)
+        uncached_in(linker, &dir)
             .args(["-m", "i386pep", "-e", "start", "--defsym=build_flag=1", "-o", "out.exe"])
             .arg(&object)
             .arg("--pdb=out.pdb")
-            .env("BALD_CACHE", "0")
             .checked_as("PE link");
         std::fs::read(dir.join("out.exe")).unwrap()
     };

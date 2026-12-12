@@ -6,12 +6,11 @@
 //! `-z common-page-size`.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn ordered_defsyms_see_the_address_options() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (option, expression, expected) in [
         ("-Ttext-segment=0x500000", "SEGMENT_START(\"text-segment\",0x1000)", 0x500000u64),
         ("-Tbss=0x900000", "SEGMENT_START(\"bss\",0x1000)", 0x900000),
@@ -33,12 +32,12 @@ fn ordered_defsyms_see_the_address_options() {
 #[test]
 fn positional_layouts_inherit_the_same_page_size_as_ordered_defsyms() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (name, script) in [
         ("assign.ld", "pages = CONSTANT(COMMONPAGESIZE);"),
         ("sections.ld", "SECTIONS { pages = CONSTANT(COMMONPAGESIZE); .text : { *(.text) } }"),
     ] {
-        let path = write_fixture(t.path(name), script);
+        let path = t.write(name, script);
         let exe = t.link_ok(&["-flavor", "ld.bfd", "-zcommon-page-size=0x2000", path.to_str().unwrap()]);
         let symbols = readelf_stdout(&["-sW"], &exe);
         let line = symbols.lines().find(|line| line.ends_with(" pages")).unwrap_or_else(|| panic!("{symbols}"));

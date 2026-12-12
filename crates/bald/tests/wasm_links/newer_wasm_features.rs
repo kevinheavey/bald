@@ -1,7 +1,6 @@
 use std::ffi::OsStr;
 
 use crate::support::{compile, setup_with, wasm_link};
-use bald_test_support_wasm_reader::{leb, name, sections};
 
 /// A scratch directory, when clang, llvm-mc and the reference wasm-ld exist.
 fn wasm_setup() -> Option<tempfile::TempDir> {
@@ -10,20 +9,7 @@ fn wasm_setup() -> Option<tempfile::TempDir> {
 
 /// The exports of a module as `(name, kind)`, in export-section order.
 fn exports(module: &[u8]) -> Vec<(String, u8)> {
-    let Some((_, _, payload)) = sections(module).into_iter().find(|(id, _, _)| *id == 7) else {
-        return Vec::new();
-    };
-    let mut at = 0;
-    let count = leb(payload, &mut at);
-    let mut exports = Vec::new();
-    for _ in 0..count {
-        let name = name(payload, &mut at);
-        let kind = payload[at];
-        at += 1;
-        leb(payload, &mut at);
-        exports.push((name, kind));
-    }
-    exports
+    bald_test_support_wasm_reader::exports(module).collect()
 }
 
 /// Wasm-ld exports only symbols of its global symbol table

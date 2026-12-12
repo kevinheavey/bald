@@ -3,13 +3,11 @@
 use crate::support::{Case, Step, messages};
 
 case!(lto_1, 56, "LTO 1", [], |case, _| {
-    case.link_ok(
-        "gcc",
+    case.gcc_link(
         "-flto -fuse-linker-plugin",
         "lto-1a.c lto-1b.c",
         "-O2 -flto -fuse-linker-plugin",
         "tmpdir/lto-1.exe",
-        "",
     );
 });
 
@@ -30,8 +28,7 @@ case!(compile_3c, 69, "Compile 3c", [], |case, _| {
 });
 
 case!(build_liblto_3_a, 72, "Build liblto-3.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -ffat-lto-objects", "lto-3b.c");
-    case.archive("", "tmpdir/liblto-3.a", &objects);
+    case.gcc_archive("-flto -ffat-lto-objects", "lto-3b.c", "", "tmpdir/liblto-3.a");
 });
 
 case!(compile_4a, 75, "Compile 4a", [], |case, _| {
@@ -83,8 +80,7 @@ case!(compile_11c, 108, "Compile 11c", [], |case, _| {
 });
 
 case!(build_liblto_12_a, 111, "Build liblto-12.a", [], |case, _| {
-    let objects = case.compile("gcc", "-O2 -flto", "lto-12c.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/liblto-12.a", &objects);
+    case.gcc_archive("-O2 -flto", "lto-12c.c", "--plugin=PLUGIN", "tmpdir/liblto-12.a");
 });
 
 case!(compile_12, 114, "Compile 12", [], |case, _| {
@@ -96,8 +92,7 @@ case!(compile_13, 117, "Compile 13", [], |case, _| {
 });
 
 case!(build_liblto_13_a, 120, "Build liblto-13.a", [], |case, _| {
-    let objects = case.compile("gcc", "-O2", "lto-13c.c");
-    case.archive("", "tmpdir/liblto-13.a", &objects);
+    case.gcc_archive("-O2", "lto-13c.c", "", "tmpdir/liblto-13.a");
 });
 
 case!(compile_14a, 123, "Compile 14a", [], |case, _| {
@@ -105,8 +100,7 @@ case!(compile_14a, 123, "Compile 14a", [], |case, _| {
 });
 
 case!(build_liblto_14_a, 126, "Build liblto-14.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto", "lto-14c.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/liblto-14.a", &objects);
+    case.gcc_archive("-flto", "lto-14c.c", "--plugin=PLUGIN", "tmpdir/liblto-14.a");
 });
 
 case!(compile_15a, 129, "Compile 15a", [], |case, _| {
@@ -114,8 +108,7 @@ case!(compile_15a, 129, "Compile 15a", [], |case, _| {
 });
 
 case!(build_liblto_15_a, 132, "Build liblto-15.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto", "lto-15b.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/liblto-15.a", &objects);
+    case.gcc_archive("-flto", "lto-15b.c", "--plugin=PLUGIN", "tmpdir/liblto-15.a");
 });
 
 case!(pr_12696, 135, "PR ld/12696", [], |case, _| {
@@ -134,8 +127,7 @@ case!(compile_pr_ld_12758, 138, "Compile PR ld/12758", [], |case, _| {
 });
 
 case!(build_libpr12758_a, 141, "Build libpr12758.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -O2 -ffat-lto-objects", "pr12758b.c");
-    case.archive("", "tmpdir/libpr12758.a", &objects);
+    case.gcc_archive("-flto -O2 -ffat-lto-objects", "pr12758b.c", "", "tmpdir/libpr12758.a");
 });
 
 case!(pr_12758, 144, "PR ld/12758", [compile_pr_ld_12758::STEP, build_libpr12758_a::STEP], |case, _| {
@@ -143,8 +135,7 @@ case!(pr_12758, 144, "PR ld/12758", [compile_pr_ld_12758::STEP, build_libpr12758
 });
 
 case!(build_libpr13183_a, 148, "Build libpr13183.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -O2 -ffat-lto-objects -finline", "pr13183a.c");
-    case.archive("-T", "tmpdir/libpr13183.a", &objects);
+    case.gcc_archive("-flto -O2 -ffat-lto-objects -finline", "pr13183a.c", "-T", "tmpdir/libpr13183.a");
 });
 
 case!(compile_pr_ld_13183, 151, "Compile PR ld/13183", [], |case, _| {
@@ -208,8 +199,7 @@ case!(
 );
 
 case!(pr_19317_1, 178, "PR ld/19317 (1)", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-fat-lto-objects", "pr19317.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/libpr19317.a", &objects);
+    case.gcc_archive("-flto -fno-fat-lto-objects", "pr19317.c", "--plugin=PLUGIN", "tmpdir/libpr19317.a");
 });
 
 case!(build_pr20276a_o, 181, "Build pr20276a.o", [], |case, _| {
@@ -225,13 +215,11 @@ case!(build_pr20267a_o, 187, "Build pr20267a.o", [], |case, _| {
 });
 
 case!(build_libpr20267a_a, 190, "Build libpr20267a.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -ffat-lto-objects -fcommon", "pr20267b.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/libpr20267a.a", &objects);
+    case.gcc_archive("-flto -ffat-lto-objects -fcommon", "pr20267b.c", "--plugin=PLUGIN", "tmpdir/libpr20267a.a");
 });
 
 case!(build_libpr20267b_a, 193, "Build libpr20267b.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-fat-lto-objects -fcommon", "pr20267b.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/libpr20267b.a", &objects);
+    case.gcc_archive("-flto -fno-fat-lto-objects -fcommon", "pr20267b.c", "--plugin=PLUGIN", "tmpdir/libpr20267b.a");
 });
 
 case!(build_pr20321, 196, "Build pr20321", [], |case, _| {
@@ -249,8 +237,7 @@ case!(build_pr22502b_o, 203, "Build pr22502b.o", [], |case, _| {
 });
 
 case!(build_pr22751_a, 206, "Build pr22751.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-fat-lto-objects", "pr22751.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/pr22751.a", &objects);
+    case.gcc_archive("-flto -fno-fat-lto-objects", "pr22751.c", "--plugin=PLUGIN", "tmpdir/pr22751.a");
 });
 
 case!(build_pr24406_2b_o, 209, "Build pr24406-2b.o", [], |case, _| {
@@ -341,8 +328,12 @@ case!(nm_pr26389, 248, "nm", [build_pr26389_o::STEP], |case, _| {
 });
 
 case!(build_libdefinition_1_a, 249, "Build libdefinition-1.a", [], |case, _| {
-    let objects = case.compile("gcc", "-O2 -fcommon -flto -fno-fat-lto-objects", "definition-1.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/libdefinition-1.a", &objects);
+    case.gcc_archive(
+        "-O2 -fcommon -flto -fno-fat-lto-objects",
+        "definition-1.c",
+        "--plugin=PLUGIN",
+        "tmpdir/libdefinition-1.a",
+    );
 });
 
 case!(build_common_2a_o, 256, "Build common-2a.o", [], |case, _| {
@@ -350,8 +341,12 @@ case!(build_common_2a_o, 256, "Build common-2a.o", [], |case, _| {
 });
 
 case!(build_libcommon_2_a, 265, "Build libcommon-2.a", [], |case, _| {
-    let objects = case.compile("gcc", "-O2 -fcommon -flto -fno-fat-lto-objects", "common-2b.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/libcommon-2.a", &objects);
+    case.gcc_archive(
+        "-O2 -fcommon -flto -fno-fat-lto-objects",
+        "common-2b.c",
+        "--plugin=PLUGIN",
+        "tmpdir/libcommon-2.a",
+    );
 });
 
 case!(pr25355_o, 277, "pr25355.o", [], |case, _| {
@@ -408,13 +403,11 @@ case!(compile_8b, 312, "Compile 8b", [], |case, _| {
 });
 
 case!(pr_23309, 315, "PR ld/23309", [], |case, check| {
-    case.link_ok(
-        "gcc",
+    case.gcc_link(
         "-O2 -flto -fuse-linker-plugin -fvisibility=hidden -ffunction-sections",
         "pr23309.c",
         "-O2 -flto -fuse-linker-plugin -fvisibility=hidden -ffunction-sections -Wl,--gc-sections,-u,KeepMe",
         "tmpdir/pr23309.exe",
-        "",
     )
     .compare_if(check, "nm", "", "pr23309.d");
 });

@@ -5,7 +5,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, ok, works};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -22,12 +22,10 @@ pub(crate) fn assert_clean(failures: &[String]) {
 /// return the program's output.
 pub(crate) fn gcc_link_and_run(dir: &Path, linker: &str, args: &[&str]) -> Result<String, String> {
     let out = format!("{linker}.out");
-    let link = Command::new("gcc")
+    let link = uncached_in("gcc", dir)
         .arg(format!("-B{}", dir.join(linker).display()))
         .args(args)
         .args(["-o", &out])
-        .env("BALD_CACHE", "0")
-        .current_dir(dir)
         .output()
         .unwrap();
     if !link.status.success() {
@@ -122,9 +120,7 @@ pub(crate) fn gnu_and_bald(files: &[(&str, &str)], prepare: &[&[&str]], args: [&
         outputs.iter_mut().zip([("ref", &ref_dir, args[0]), ("bald", &bald_dir, args[1])])
     {
         let exe = dir.join(format!("{side}.out"));
-        let link = Command::new("gcc")
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let link = uncached_in("gcc", dir)
             .arg(format!("-B{}", ld_dir.display()))
             .args(args)
             .arg("-o")
@@ -221,15 +217,13 @@ impl LtoCase {
         let dir = &case.dir;
         std::fs::write(dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
         let mut ok = works("ar", &["--version"])
-            && Command::new("gcc")
+            && command_in("gcc", dir)
                 .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-                .current_dir(dir)
                 .output()
                 .is_ok_and(|out| out.status.success());
         if clang {
-            ok &= Command::new("clang")
+            ok &= command_in("clang", dir)
                 .args(["-flto", "-c", "probe.c", "-o", "probe_ir.o"])
-                .current_dir(dir)
                 .output()
                 .is_ok_and(|out| out.status.success())
                 && llvm_gold();
@@ -272,9 +266,8 @@ impl LtoCase {
     /// clang: the LLVM gold plugin is installed).
     pub(crate) fn lto(&self, driver: &str) -> bool {
         self.write("probe.c", "int probe(void) { return 0; }\n");
-        let built = Command::new(driver)
+        let built = command_in(driver, &self.dir)
             .args(["-flto", "-c", "probe.c", "-o", "probe_ir.o"])
-            .current_dir(&self.dir)
             .output()
             .is_ok_and(|out| out.status.success());
         let plugin = driver != "clang" || llvm_gold();
@@ -427,11 +420,7 @@ impl ProvideCase {
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).into_owned());
         }
-        let run = Command::new(self.dir.join(&exe))
-            .env("LD_LIBRARY_PATH", &self.dir)
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
+        let run = command_in(self.dir.join(&exe), &self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
         if !run.status.success() {
             return Err(format!("{exe} exited with {}", run.status));
         }
@@ -472,11 +461,7 @@ pub(crate) fn archive(dir: &Path, archive: &str, members: &[&str]) {
 pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
     run_ok(
-        Command::new("gcc")
-            .arg("-O1")
-            .args(flags)
-            .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(dir),
+        command_in("gcc", dir).arg("-O1").args(flags).args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")]),
         "gcc -c",
     );
 }

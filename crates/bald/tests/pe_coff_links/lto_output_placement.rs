@@ -4,7 +4,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::constructors::constructor_order;
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run};
+use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -87,14 +87,14 @@ fn lto_output_precedes_libcall_members_it_loads() {
                int pmain(void) { cp(&g1, &g2); return impl_n() + g1.b[3]; }\n"),
         &["-flto"],
     );
-    let mut bald = bald_as_lld_link(t.dir.path());
+    let mut bald = t.as_lld_link();
     bald.env("BALD_CACHE", "0");
     let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("libcall.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
             .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .arg(format!("/map:{}", out.with_extension("map").display()))
             .arg(&runtime)
             .arg(&main)

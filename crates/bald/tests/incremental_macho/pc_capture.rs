@@ -46,23 +46,9 @@ fn exercise(introduce: bool, distant: bool, mixed: bool) {
     );
     let link = |fresh| {
         let output = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--incremental",
-                "-dylib",
-                "-arch",
-                "x86_64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/pc-capture",
-                "-no_fixup_chains",
-                "-o",
-            ])
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+            .args(bald_test_support_incremental::dylib_args("x86_64", "11", "/pc-capture"))
+            .args(["-no_fixup_chains", "-o"])
             .arg(t.path(if fresh { "fresh" } else { "out" }))
             .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })

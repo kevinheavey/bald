@@ -3,7 +3,6 @@ use crate::support::output;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_link;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,7 +19,7 @@ fn ok(command: &mut Command, what: &str) -> String {
 }
 
 fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    write_fixture(t.path(name), text)
+    t.write(name, text)
 }
 
 fn compile(compiler: &str, flags: &[&str], source: &Path, object: &Path) {

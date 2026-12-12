@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{cache, checked, compile_asm, fixture};
+use bald_test_support_incremental::{cache, checked, compile_asm, fixture, x86_64_asm};
 use std::{path::Path, process::Command};
 
 fn link(dir: &Path, args: &[&str], fresh: bool, range: Option<u64>) -> String {
@@ -16,10 +16,7 @@ fn link(dir: &Path, args: &[&str], fresh: bool, range: Option<u64>) -> String {
 }
 fn equal(dir: &Path, args: &[&str], range: Option<u64>) {
     link(dir, args, true, range);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-    );
+    bald_test_support_incremental::assert_scratch(dir);
 }
 #[test]
 fn aarch64_body_patches_preserve_trailing_veneers() {
@@ -124,9 +121,8 @@ fn section_resizes_do_not_invalidate_unchanged_symbol_sizes() {
     let dir = temp.path();
     let args = ["--incremental", "-e", "_start", "input.o"];
     for (step, count) in [16, 17, 16].into_iter().enumerate() {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "input",
             &format!(
                 ".text\n.globl _start\n_start: mov $1,%eax\n.rept {count}\nnop\n.endr\nret\n\

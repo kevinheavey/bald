@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_elf::elf_harness::{assert_success, driver, readelf_ok, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{assert_success, driver, readelf_ok, x86_64_host};
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
 use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::elf_image::Image;
@@ -16,7 +16,7 @@ const OBJECT: &str = ".text\n.globl _start\n_start: ret\n\
     .section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n.bss\n.zero 8\n";
 
 fn link(t: &TestDir, name: &str, script: &str, args: &[&str]) -> (PathBuf, Output) {
-    let script = write_file(t, &format!("{name}.ld"), script);
+    let script = t.write(&format!("{name}.ld"), script);
     let mut all = vec!["-T", script.to_str().unwrap()];
     all.extend(args);
     let (out, output) = t.link(&all);
@@ -59,7 +59,7 @@ fn contents(exe: &Path, section: &str) -> Vec<u8> {
 #[test]
 fn provides_read_by_the_script_are_defined() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "provide",
@@ -97,7 +97,7 @@ fn provides_read_by_the_script_are_defined() {
 #[test]
 fn alignments_round_as_ld_rounds_them() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "align",
@@ -128,7 +128,7 @@ fn alignments_round_as_ld_rounds_them() {
 #[test]
 fn memory_regions_may_reach_the_top_of_the_address_space() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     for (i, (origin, length)) in
         [(0xffff_ffff_8000_0000u64, 0x8000_0000u64), (0x1000, u64::MAX)].into_iter().enumerate()
     {
@@ -171,7 +171,7 @@ fn layout(exe: &Path) -> Vec<(String, u64)> {
 #[test]
 fn only_if_constraints_decide_the_whole_description() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let cases: [(&str, &[(&str, u64)]); 5] = [
         (".ro : ONLY_IF_RO { *(.rodata) *(.data) }", &[(".text", 0), (".rodata", 1), (".data", 9), (".bss", 0x11)]),
         (
@@ -220,8 +220,8 @@ fn program_headers_are_loaded_below_a_script_that_leaves_no_room() {
         return;
     };
     let mut t = TestDir::new();
-    let script = write_file(&t, "nohdr.ld", script.replace(" + SIZEOF_HEADERS", ""));
-    let src = write_file(&t, "h.c", "#include <stdio.h>\nint main(void){ printf(\"ok\\n\"); return 3; }\n");
+    let script = t.write("nohdr.ld", script.replace(" + SIZEOF_HEADERS", ""));
+    let src = t.write("h.c", "#include <stdio.h>\nint main(void){ printf(\"ok\\n\"); return 3; }\n");
     let exe = t.path("h.out");
     driver(&t, "gcc")
         .args(["-no-pie", "-O1", "-o"])
@@ -249,7 +249,7 @@ fn program_headers_are_loaded_below_a_script_that_leaves_no_room() {
 
     // A script that reads SIZEOF_HEADERS has ld load the headers, here in
     // a segment of their own on the page below the first section.
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "sizeof",
@@ -268,7 +268,7 @@ fn program_headers_are_loaded_below_a_script_that_leaves_no_room() {
 #[test]
 fn header_only_phdrs_segments_describe_the_loaded_headers() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     for (i, (filehdr, offset, size)) in [("", 0x40, 3 * 56), ("FILEHDR", 0, 0x40 + 3 * 56)].into_iter().enumerate() {
         let exe = link_ok(
             &t,
@@ -298,7 +298,7 @@ fn header_only_phdrs_segments_describe_the_loaded_headers() {
 #[test]
 fn none_phdr_puts_a_section_in_no_segment() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "none",
@@ -335,11 +335,10 @@ fn loads(exe: &Path) -> Vec<(String, u64)> {
 #[test]
 fn lld_loads_follow_declared_regions_that_overlap() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n\
          .section .data.rel.ro,\"aw\"\n.quad 2\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let exe = link_ok(
         &t,
@@ -361,11 +360,10 @@ fn lld_loads_follow_declared_regions_that_overlap() {
 #[test]
 fn lld_backwards_order_keeps_code_executable_on_a_shared_page() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n\
          .section .data.rel.ro,\"aw\"\n.quad 2\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let exe = link_ok(
         &t,
@@ -396,12 +394,11 @@ fn lld_backwards_order_keeps_code_executable_on_a_shared_page() {
 #[test]
 fn phdrs_at_moves_the_other_segments_over_its_sections() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\n\
          .section .note.x,\"a\",@note\n.long 4,4,1\n.ascii \"abc\\0\"\n.long 0\n\
          .data\n.long 7\n.section .tdata,\"awT\"\n.long 3\n",
-        &[],
     );
     let exe = link_ok(
         &t,
@@ -434,7 +431,7 @@ fn phdrs_at_moves_the_other_segments_over_its_sections() {
 #[test]
 fn conditional_dot_alignment_keeps_no_empty_section() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     for body in ["*(.ldata) . = ALIGN(. != 0 ? 64 / 8 : 1);", "*(.ldata) . = 0;"] {
         let exe = link_ok(
             &t,
@@ -460,7 +457,7 @@ fn conditional_dot_alignment_keeps_no_empty_section() {
 #[test]
 fn empty_sections_keep_declared_segments_intact() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "empty",
@@ -474,7 +471,7 @@ fn empty_sections_keep_declared_segments_intact() {
     assert!(phdrs.contains("00     .text .rodata \n"), "{phdrs}");
     assert!(phdrs.contains("01     .data .bss \n"), "{phdrs}");
     let mut t = TestDir::new();
-    t.compile("t.s", ".globl _start\n_start: ret\n.section .tdata,\"awT\"\n.long 5\n", &[]);
+    t.add_source("t.s", ".globl _start\n_start: ret\n.section .tdata,\"awT\"\n.long 5\n");
     let exe = link_ok(
         &t,
         "tls",
@@ -499,7 +496,7 @@ fn empty_sections_keep_declared_segments_intact() {
 #[test]
 fn segment_options_reach_a_scripts_segment_start() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
          x_seg = SEGMENT_START(\"rodata-segment\", 0x111000);\n\
          y_seg = SEGMENT_START(\"ldata-segment\", 0x222000); .data : { *(.data) } }\n";
@@ -520,7 +517,7 @@ fn segment_options_reach_a_scripts_segment_start() {
 #[test]
 fn command_line_addresses_reach_a_script_layout() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let script = "SECTIONS { . = SEGMENT_START(\"text-segment\", 0x400000);\n\
          .text : { *(.text) } .rodata : { *(.rodata) } .data : { *(.data) }\n\
          .bss : { *(.bss) } }\n";
@@ -590,11 +587,10 @@ fn script_symbols_take_their_visibility_into_dynamic_output() {
 #[test]
 fn empty_sections_have_an_address_and_alignment_but_take_no_room() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.data\n.quad 2\n\
          .section .zs,\"aw\"\n.balign 16\n",
-        &[],
     );
     let exe = link_ok(
         &t,
@@ -619,7 +615,7 @@ fn empty_sections_have_an_address_and_alignment_but_take_no_room() {
 #[test]
 fn undefined_sections_and_wrapping_dots_are_errors() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     for (name, script, want) in [
         ("sizeof", "SECTIONS { .text : { *(.text) } x = SIZEOF(.nonexistent); }\n", "undefined section `.nonexistent'"),
         (
@@ -703,7 +699,7 @@ const DEFSYM_OBJECT: &str = ".text\n.globl _start\n_start: ret\n\
 #[test]
 fn defsym_expressions_are_script_assignments() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile("d.s", DEFSYM_OBJECT, &[]);
+    let object = t.add_source("d.s", DEFSYM_OBJECT);
     // (name=expr, value from dv's address, absolute)
     let table: [DefsymCase; 11] = [
         ("a=dv+0x10", |dv| dv + 0x10, true),
@@ -755,11 +751,10 @@ fn defsym_expressions_are_script_assignments() {
 #[test]
 fn defsym_expressions_in_pie_relocate_what_moves_with_the_image() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "p.s",
         ".text\n.globl _start\n_start: leaq x(%rip), %rax\nret\n\
          .data\n.globl dv\ndv: .quad x\n",
-        &[],
     );
     // (defsym, absolute in the symbol table, relocated)
     for (defsym, absolute, relocated) in [
@@ -808,12 +803,11 @@ fn defsym_expressions_in_pie_relocate_what_moves_with_the_image() {
 #[test]
 fn defsym_expressions_keep_what_they_read_under_gc_sections() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "g.s",
         ".text\n.globl _start\n_start: ret\n\
          .section .data.kept,\"aw\"\n.globl kept\nkept: .quad 1\n\
          .section .data.alias,\"aw\"\n.globl aliased\naliased: .quad 2\n",
-        &[],
     );
     let exe = t.path("lld-gc");
     std::process::Command::new(bald_test_support_base::bald_bfd_executable())
@@ -836,11 +830,10 @@ fn defsym_expressions_keep_what_they_read_under_gc_sections() {
 #[test]
 fn defsym_aliases_name_linker_made_symbols() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "m.s",
         ".text\n.globl _start\n_start: ret\n\
          .section foo,\"aw\"\n.quad 1\n.quad 2\n.data\n.quad 3\n.bss\n.zero 8\n",
-        &[],
     );
     let names = [
         ("a", "__start_foo"),
@@ -876,7 +869,7 @@ fn defsym_aliases_name_linker_made_symbols() {
 #[test]
 fn expressions_read_linker_made_symbols() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "m.s",
         ".text\n.globl _start\n_start: ret\n\
          .section foo,\"aw\"\n.quad 1\n.quad 2\n.data\n.quad 3\n.bss\n.zero 8\n\
@@ -884,7 +877,6 @@ fn expressions_read_linker_made_symbols() {
          .section .data.refs,\"aw\"\n.quad __start_foo, __stop_foo, _end, __ehdr_start\n\
          .quad _etext, __bss_start, _edata, __executable_start\n\
          .quad __init_array_start, __init_array_end\n",
-        &[],
     );
     let names = [
         ("a", "__start_foo", 1),
@@ -936,7 +928,7 @@ fn expressions_read_linker_made_symbols() {
 #[test]
 fn memory_regions_read_earlier_regions() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "regions",
@@ -957,7 +949,7 @@ fn memory_regions_read_earlier_regions() {
 #[test]
 fn memory_region_redeclaration_warns_and_takes_the_last() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let (exe, out) = link(
         &t,
         "dupm",
@@ -978,7 +970,7 @@ fn memory_region_redeclaration_warns_and_takes_the_last() {
 #[test]
 fn memory_region_redeclared_through_an_alias_moves_the_region() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let (exe, out) = link(
         &t,
         "aliasm",
@@ -997,9 +989,8 @@ fn memory_region_redeclared_through_an_alias_moves_the_region() {
 
 fn check_relocatable_object_reference(source: &str, expected: i32) {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("referenced.s", source, &[]);
-    let script =
-        write_file(&t, "reference.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } } result = datum;");
+    let object = t.object("referenced.s", source);
+    let script = t.write("reference.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } } result = datum;");
     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
         let partial = t.path("reference-partial.o");
         run_script(std::process::Command::new(&linker).arg("-r"), &script, &[&object], &partial);
@@ -1042,11 +1033,10 @@ fn scripts_read_object_symbols_with_extended_section_indices() {
          .text\n.globl _start\n_start: mov result(%rip),%edi\n\
          mov $60,%eax\nsyscall\n",
     );
-    let object = t.obj("extended.s", &source, &[]);
+    let object = t.object("extended.s", &source);
     let bald = bald_test_support_base::bald_bfd_executable();
     for partial in [false, true] {
-        let script = write_file(
-            &t,
+        let script = t.write(
             "extended.ld",
             if partial {
                 "SECTIONS { .text : { *(.text) } .data : { *(.last) } result = datum; }"
@@ -1079,8 +1069,8 @@ fn check_common_script(script: &str, reads_common: bool, partial: bool) {
         ".text\n.globl _start\n_start: movl $42,datum(%rip)\n\
          mov {target}(%rip),%edi\nmov $60,%eax\nsyscall\n.comm datum,8,8\n"
     );
-    let object = t.obj("common.s", &source, &[]);
-    let script = write_file(&t, "common.ld", script);
+    let object = t.object("common.s", &source);
+    let script = t.write("common.ld", script);
     let mut expected = None;
     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
         let executable = t.path("common.out");
@@ -1182,17 +1172,15 @@ fn partial_define_common_emits_allocated_symbols() {
 #[test]
 fn common_blocks_follow_script_command_order() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "common-order.s",
         ".text\n.globl _start\n_start: ret\n.comm datum,8,16\n\
          .section .tail,\"aw\"\n.byte 0x6b\n",
-        &[],
     );
     for mode in ["replace", "insert", "partial"] {
         let prefix = if mode == "replace" { ". = 0x400000;" } else { "" };
         let suffix = if mode == "insert" { "INSERT AFTER .text;" } else { "" };
-        let script = write_file(
-            &t,
+        let script = t.write(
             "common-order.ld",
             format!(
                 "SECTIONS {{ {prefix} .text : {{ *(.text) }}\n\
@@ -1204,8 +1192,7 @@ fn common_blocks_follow_script_command_order() {
                  }} {suffix}"
             ),
         );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("common-order.out");
             let mut command = std::process::Command::new(linker);
             if mode == "partial" {
@@ -1223,9 +1210,9 @@ fn common_blocks_follow_script_command_order() {
                 .into_iter()
                 .map(|name| sym(&output, name) - begin)
                 .collect();
-            let observed = (symbols, bytes);
-            assert_reference_snapshot(&mut expected, observed, format_args!("{mode}"));
-        }
+            (symbols, bytes)
+        });
+        assert_eq!(observed, expected, "{mode}");
     }
 }
 
@@ -1246,9 +1233,8 @@ fn common_only_script_sections_keep_their_boundary_symbols() {
 fn common_placement_skips_dropped_script_descriptions() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
-        t.obj("common-constraint.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.comm datum,8,8\n", &[]);
-    let script = write_file(
-        &t,
+        t.object("common-constraint.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.comm datum,8,8\n");
+    let script = t.write(
         "common-constraint.ld",
         "SECTIONS { . = 0x400000; .text : { *(.text) }\n\
          .bad : ONLY_IF_RO { *(.data) *(COMMON) }\n\
@@ -1266,24 +1252,19 @@ fn common_placement_skips_dropped_script_descriptions() {
 #[test]
 fn partial_script_data_commands_read_script_and_object_symbols() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("partial-data.s", ".data\n.long 0x1234\n.globl item\nitem: .long 0x5678\n", &[]);
-    let script = write_file(
-        &t,
+    let object = t.object("partial-data.s", ".data\n.long 0x1234\n.globl item\nitem: .long 0x5678\n");
+    let script = t.write(
         "partial-data.ld",
         "SECTIONS { absolute = 0x12345678; .storage 0x2000 : {\n\
          begin = .; *(.data) end = .; LONG(end - begin); LONG(item - begin);\n\
          QUAD(ABSOLUTE(item)); LONG(absolute); LONG(. - begin); } }",
     );
-    let mut expected = None;
-    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+    let [expected, observed] = linker_snapshots(ld, |linker| {
         let output = t.path("partial-data.out");
         run_script(std::process::Command::new(linker).arg("-r"), &script, &[&object], &output);
-        let bytes = contents(&output, ".storage");
-        if let Some(previous) = &expected {
-            assert_eq!(&bytes, previous);
-        }
-        expected = Some(bytes);
-    }
+        contents(&output, ".storage")
+    });
+    assert_eq!(observed, expected);
 }
 
 #[test]
@@ -1292,12 +1273,11 @@ fn common_symbols_count_as_writable_for_script_constraints() {
     let Some(ld) = system_ld() else { return };
     for (name, source) in [("common", ".comm datum,8,8\n"), ("empty", ""), ("overridden", ".comm datum,8,8\n")] {
         let mut t = TestDir::new();
-        let object = t.obj("constraint.s", &format!(".text\n.globl _start\n_start: ret\n{source}"), &[]);
+        let object = t.object("constraint.s", &format!(".text\n.globl _start\n_start: ret\n{source}"));
         let override_object =
-            (name == "overridden").then(|| t.obj("override.s", ".data\n.globl datum\ndatum: .quad 0\n", &[]));
+            (name == "overridden").then(|| t.object("override.s", ".data\n.globl datum\ndatum: .quad 0\n"));
         for constraint in ["ONLY_IF_RO", "ONLY_IF_RW"] {
-            let script = write_file(
-                &t,
+            let script = t.write(
                 "constraint.ld",
                 format!(
                     "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }}\n\
@@ -1305,8 +1285,7 @@ fn common_symbols_count_as_writable_for_script_constraints() {
                      .fallback : {{ *(COMMON) }} }}"
                 ),
             );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("constraint.out");
                 std::process::Command::new(linker)
                     .arg("-T")
@@ -1316,12 +1295,9 @@ fn common_symbols_count_as_writable_for_script_constraints() {
                     .arg(&object)
                     .args(override_object.as_ref())
                     .checked_output();
-                let observed = ["begin", "end"].map(|symbol| symbol_value(&output, symbol));
-                if let Some(previous) = expected {
-                    assert_eq!(observed, previous, "{name} {constraint}");
-                }
-                expected = Some(observed);
-            }
+                ["begin", "end"].map(|symbol| symbol_value(&output, symbol))
+            });
+            assert_eq!(observed, expected, "{name} {constraint}");
         }
     }
 }
@@ -1329,11 +1305,10 @@ fn common_symbols_count_as_writable_for_script_constraints() {
 #[test]
 fn common_symbols_name_their_actual_output_section() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "common-section.s",
         ".text\n.globl _start\n_start: ret\n\
         .comm datum,8,8\n.bss\n.zero 3\n",
-        &[],
     );
     for args in [&[][..], &["-shared"][..]] {
         let output = link_ok(
@@ -1384,18 +1359,16 @@ fn common_storage_makes_data_command_sections_writable() {
 #[test]
 fn input_section_flags_prefix_filters_ordinary_sections() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "filtered.s",
         ".text\n.globl _start\n_start: ret\n\
          .section .one,\"a\"\n.quad 17\n.section .two,\"aw\"\n.quad 34\n",
-        &[],
     );
     for spec in [
         "INPUT_SECTION_FLAGS(SHF_WRITE & !SHF_EXECINSTR) *(.one .two)",
         "KEEP(INPUT_SECTION_FLAGS(SHF_WRITE & !SHF_EXECINSTR) *(.one .two))",
     ] {
-        let script = write_file(
-            &t,
+        let script = t.write(
             "filtered.ld",
             format!(
                 "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }}\n\
@@ -1431,9 +1404,8 @@ fn scripts_discard_allocated_common_symbols() {
     ] {
         let mut t = TestDir::new();
         let object =
-            t.obj("discard-common.s", &format!(".text\n.globl _start\n_start: ret\n.comm datum,8,8\n{source}"), &[]);
-        let script = write_file(
-            &t,
+            t.object("discard-common.s", &format!(".text\n.globl _start\n_start: ret\n.comm datum,8,8\n{source}"));
+        let script = t.write(
             "discard-common.ld",
             "SECTIONS { . = 0x400000; .text : { *(.text) }\n\
              /DISCARD/ : { *(COMMON) } .storage : { *(COMMON) } }",
@@ -1509,12 +1481,8 @@ fn common_discards_preserve_prior_placements_and_nonmatching_specs() {
 #[test]
 fn discarded_common_values_are_zero_in_script_expressions() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("zero-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
-    let script = write_file(
-        &t,
-        "zero-common.ld",
-        "SECTIONS { . = 0x400000; .text : { *(.text) } /DISCARD/ : { *(COMMON) } alias = datum; .values : { QUAD(datum) } ASSERT(alias == 0, \"discarded value\") }",
-    );
+    let object = t.object("zero-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n");
+    let script = t.write("zero-common.ld", "SECTIONS { . = 0x400000; .text : { *(.text) } /DISCARD/ : { *(COMMON) } alias = datum; .values : { QUAD(datum) } ASSERT(alias == 0, \"discarded value\") }");
     for args in [&[][..], &["-r", "-d"][..], &["-shared"][..]] {
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
             let output = t.path("zero-common.out");
@@ -1528,26 +1496,18 @@ fn discarded_common_values_are_zero_in_script_expressions() {
 #[test]
 fn discarded_common_does_not_satisfy_later_script_constraints() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("constraint-discard.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
+    let object = t.object("constraint-discard.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n");
     for prefix in ["", ".reject : ONLY_IF_RO { *(COMMON) }"] {
         for constraint in ["ONLY_IF_RO", "ONLY_IF_RW"] {
-            let script = write_file(
-                &t,
-                "constraint-discard.ld",
-                format!(
+            let script = t.write("constraint-discard.ld", format!(
                     "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }} {prefix} /DISCARD/ : {{ *(COMMON) }} .after : {constraint} {{ begin = .; *(COMMON) end = .; }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("constraint-discard.out");
                 run_script(&mut std::process::Command::new(linker), &script, &[&object], &output);
-                let observed = ["begin", "end"].map(|name| symbol_value(&output, name));
-                if let Some(previous) = expected {
-                    assert_eq!(observed, previous, "{prefix} {constraint}");
-                }
-                expected = Some(observed);
-            }
+                ["begin", "end"].map(|name| symbol_value(&output, name))
+            });
+            assert_eq!(observed, expected, "{prefix} {constraint}");
         }
     }
 }
@@ -1559,16 +1519,12 @@ fn common_discard_ignores_flag_filters_and_keeps_strong_overrides() {
     for overridden in [false, true] {
         let mut t = TestDir::new();
         let common =
-            t.obj("discard-flags.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n.data\n.quad datum\n", &[]);
-        let strong = overridden.then(|| t.obj("strong.s", ".data\n.globl datum\ndatum: .quad 42\n", &[]));
+            t.object("discard-flags.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n.data\n.quad datum\n");
+        let strong = overridden.then(|| t.object("strong.s", ".data\n.globl datum\ndatum: .quad 42\n"));
         for flags in ["SHF_WRITE", "!SHF_WRITE", "SHF_EXECINSTR", "!SHF_ALLOC"] {
-            let script = write_file(
-                &t,
-                "discard-flags.ld",
-                format!(
+            let script = t.write("discard-flags.ld", format!(
                     "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }} /DISCARD/ : {{ INPUT_SECTION_FLAGS({flags}) *(COMMON) }} .storage : {{ *(COMMON) }} }}"
-                ),
-            );
+                ));
             for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                 let output = t.path("discard-flags.out");
                 let result = std::process::Command::new(linker)
@@ -1592,16 +1548,11 @@ fn common_discard_ignores_flag_filters_and_keeps_strong_overrides() {
 #[test]
 fn partial_common_discards_write_debug_range_tombstones() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "ranges-common.s",
         ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n.section .debug_ranges,\"\"\n.quad datum+3\n",
-        &[],
     );
-    let script = write_file(
-        &t,
-        "ranges-common.ld",
-        "SECTIONS { .text : { *(.text) } /DISCARD/ : { *(COMMON) } .debug_ranges : { BYTE(0x7f); *(.debug_ranges) BYTE(0x6e); } }",
-    );
+    let script = t.write("ranges-common.ld", "SECTIONS { .text : { *(.text) } /DISCARD/ : { *(COMMON) } .debug_ranges : { BYTE(0x7f); *(.debug_ranges) BYTE(0x6e); } }");
     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
         let output = t.path("ranges-common.out");
         run_script(std::process::Command::new(linker).args(["-r", "-d"]), &script, &[&object], &output);
@@ -1624,12 +1575,8 @@ fn partial_common_discards_write_debug_range_tombstones() {
 fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
-        t.obj("debug-script.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 0x11\n", &[]);
-    let script = write_file(
-        &t,
-        "debug-script.ld",
-        "SECTIONS { .text : { *(.text) } .debug_info : { BYTE(0xaa); *(.debug_info) FILL(0x65); . += 3; BYTE(0xbb); } }",
-    );
+        t.object("debug-script.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 0x11\n");
+    let script = t.write("debug-script.ld", "SECTIONS { .text : { *(.text) } .debug_info : { BYTE(0xaa); *(.debug_info) FILL(0x65); . += 3; BYTE(0xbb); } }");
     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
         let output = t.path("debug-script.out");
         run_script(std::process::Command::new(linker).arg("-r"), &script, &[&object], &output);
@@ -1641,11 +1588,10 @@ fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
 #[test]
 fn common_placement_honors_input_section_flags() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("filtered-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
+    let object = t.object("filtered-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n");
     for flags in ["SHF_WRITE", "SHF_ALLOC", "SHF_EXECINSTR", "!SHF_WRITE", "!SHF_ALLOC"] {
         for args in [&[][..], &["-r", "-d"][..]] {
-            let script = write_file(
-                &t,
+            let script = t.write(
                 "filtered-common.ld",
                 format!(
                     "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }}\n\
@@ -1653,17 +1599,14 @@ fn common_placement_honors_input_section_flags() {
                      .fallback : {{ BYTE(2); *(COMMON) }} }}"
                 ),
             );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("filtered-common.out");
                 run_script(std::process::Command::new(linker).args(args), &script, &[&object], &output);
                 let observed: Vec<_> =
                     section_table(&output).into_iter().filter(|s| s.0 == ".filtered" || s.0 == ".fallback").collect();
-                if let Some(previous) = expected {
-                    assert_eq!(observed, previous, "{flags} {args:?}");
-                }
-                expected = Some(observed);
-            }
+                observed
+            });
+            assert_eq!(observed, expected, "{flags} {args:?}");
         }
     }
 }
@@ -1672,10 +1615,9 @@ fn common_placement_honors_input_section_flags() {
 fn common_blocks_follow_script_subalign() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
-        t.obj("subalign-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,16\n.comm other,3,8\n", &[]);
+        t.object("subalign-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,16\n.comm other,3,8\n");
     for alignment in [1, 2, 4, 8, 12, 32] {
-        let script = write_file(
-            &t,
+        let script = t.write(
             "subalign-common.ld",
             format!(
                 "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }}\n\
@@ -1683,8 +1625,7 @@ fn common_blocks_follow_script_subalign() {
              *(COMMON) end = .; BYTE(2); }} }}"
             ),
         );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("subalign-common.out");
             run_script(
                 std::process::Command::new(linker).arg("--sort-common=descending"),
@@ -1693,35 +1634,31 @@ fn common_blocks_follow_script_subalign() {
                 &output,
             );
             let values = ["begin", "datum", "other", "end"].map(|name| sym(&output, name));
-            let observed = (values, contents(&output, ".storage"));
-            assert_reference_snapshot(&mut expected, observed, format_args!("SUBALIGN({alignment})"));
-        }
+            (values, contents(&output, ".storage"))
+        });
+        assert_eq!(observed, expected, "SUBALIGN({alignment})");
     }
 }
 
 #[test]
 fn script_data_survives_discarding_every_input_section() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("discard-input.s", ".text\n.byte 0\n", &[]);
-    let script = write_file(
-        &t,
+    let object = t.object("discard-input.s", ".text\n.byte 0\n");
+    let script = t.write(
         "discard-input.ld",
         "SECTIONS { /DISCARD/ : { *(.text .data .bss) }\n\
          .storage 0x400000 : { begin = .; BYTE(0x11); . += 3; LONG(0x12345678); end = .; } }",
     );
     for args in [&[][..], &["-r"][..]] {
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("discard-input.out");
             run_script(std::process::Command::new(linker).args(args), &script, &[&object], &output);
             assert_eq!(sym(&output, "end") - sym(&output, "begin"), 8);
             let observed = contents(&output, ".storage");
             assert_eq!(observed, [0x11, 0, 0, 0, 0x78, 0x56, 0x34, 0x12]);
-            if let Some(previous) = &expected {
-                assert_eq!(&observed, previous);
-            }
-            expected = Some(observed);
-        }
+            observed
+        });
+        assert_eq!(observed, expected);
     }
 }
 
@@ -1744,14 +1681,13 @@ fn wildcard_script_patterns_claim_common_storage() {
 fn partial_scripts_replay_nonallocated_symbols_and_alignment_in_order() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
-        t.obj("debug-order.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 17,18,19\n", &[]);
+        t.object("debug-order.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 17,18,19\n");
     for (address, kind, body) in [
         ("", "", "*(.debug_info)"),
         ("0", "(INFO)", "BYTE(170); *(.debug_info) FILL(0x65); . = ALIGN(8);"),
         ("0x8001", "(INFO)", "BYTE(170); *(.debug_info) FILL(0x65); . = ALIGN(8);"),
     ] {
-        let script = write_file(
-            &t,
+        let script = t.write(
             "debug-order.ld",
             format!(
                 "SECTIONS {{ .text 0x1000 : {{ *(.text) }} \
@@ -1760,8 +1696,7 @@ fn partial_scripts_replay_nonallocated_symbols_and_alignment_in_order() {
                  after = ABSOLUTE(.); .next : {{ next = ABSOLUTE(.); BYTE(3) }} }}"
             ),
         );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("debug-order.out");
             run_script(std::process::Command::new(linker).arg("-r"), &script, &[&object], &output);
             let values = ["begin", "end", "start", "finish", "after", "next"].map(|name| sym(&output, name));
@@ -1778,9 +1713,9 @@ fn partial_scripts_replay_nonallocated_symbols_and_alignment_in_order() {
                         .collect::<String>()
                 })
                 .collect();
-            let observed = (values, bytes);
-            assert_reference_snapshot(&mut expected, observed, format_args!("{address} {kind} {body}"));
-        }
+            (values, bytes)
+        });
+        assert_eq!(observed, expected, "{address} {kind} {body}");
     }
 }
 
@@ -1808,11 +1743,10 @@ fn script_section_snapshot(path: &Path, name: &str) -> (String, u64, u64, String
 #[test]
 fn output_section_types_and_script_data_match_gnu() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "section-types.s",
         ".text\n.globl _start\n_start: ret\n.section .payload,\"aw\"\n.byte 17,18,19\n\
          .section .debug_info,\"\"\n.byte 33,34,35\n.section .zero,\"aw\",@nobits\n.space 3\n",
-        &[],
     );
     for partial in [false, true] {
         for kind in ["", "(INFO)", "(COPY)", "(DSECT)", "(OVERLAY)", "(NOLOAD)"] {
@@ -1826,8 +1760,7 @@ fn output_section_types_and_script_data_match_gnu() {
                         if input.is_empty() { String::new() } else { format!("*({input})") },
                         if writes_bytes { "BYTE(170);" } else { "" }
                     );
-                    let script = write_file(
-                        &t,
+                    let script = t.write(
                         "section-types.ld",
                         format!(
                             "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .storage 0x8001 {kind} : {{\
@@ -1865,11 +1798,10 @@ fn output_section_types_and_script_data_match_gnu() {
 #[test]
 fn unused_section_provides_do_not_evaluate_their_expressions() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("unused-provide.s", ".text\n.globl _start\n_start: ret\n.globl overridden\n.set overridden,7\n.section .debug_info,\"\"\n.byte 33\n", &[]);
+    let object = t.object("unused-provide.s", ".text\n.globl _start\n_start: ret\n.globl overridden\n.set overridden,7\n.section .debug_info,\"\"\n.byte 33\n");
     for mode in ["final", "partial", "insert"] {
         for section in [".text", ".debug_info"] {
-            let script = write_file(
-                &t,
+            let script = t.write(
                 "unused-provide.ld",
                 format!(
                     "SECTIONS {{ {section} {} : {{ PROVIDE(unused = missing_symbol);\
@@ -1899,9 +1831,9 @@ fn unused_section_provides_do_not_evaluate_their_expressions() {
 #[test]
 fn referenced_section_provides_still_evaluate_their_expressions() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("used-provide.s", ".text\n.globl _start\n_start: ret\n.quad used\n", &[]);
+    let object = t.object("used-provide.s", ".text\n.globl _start\n_start: ret\n.quad used\n");
     let script =
-        write_file(&t, "used-provide.ld", "SECTIONS { .text 0x400000 : { *(.text) PROVIDE(used = missing_symbol); } }");
+        t.write("used-provide.ld", "SECTIONS { .text 0x400000 : { *(.text) PROVIDE(used = missing_symbol); } }");
     for partial in [false, true] {
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
             let output = t.path("used-provide.out");
@@ -1916,7 +1848,7 @@ fn referenced_section_provides_still_evaluate_their_expressions() {
 #[test]
 fn section_dot_cannot_move_before_its_start() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("backwards-section.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let object = t.object("backwards-section.s", ".text\n.globl _start\n_start: ret\n");
     for partial in [false, true] {
         for (prefix, movement) in [
             ("", ". = ABSOLUTE(0x7000);"),
@@ -1924,21 +1856,15 @@ fn section_dot_cannot_move_before_its_start() {
             ("", ". += -1;"),
             ("BYTE(1);", ". += -1;"),
         ] {
-            let script = write_file(
-                &t,
-                "backwards-section.ld",
-                format!(
+            let script = t.write("backwards-section.ld", format!(
                     "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .storage 0x8000 : {{ {prefix} {movement} BYTE(170); }} }}"
-                ),
-            );
+                ));
             for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                 let mut command = script_command(linker, false, partial);
                 let result = command
                     .arg("-T")
                     .arg(&script)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(t.path("backwards-section.out"))
+                    .input_output(&object, t.path("backwards-section.out"))
                     .output()
                     .unwrap();
                 assert!(!result.status.success(), "accepted a backwards dot: {prefix}");
@@ -1951,15 +1877,11 @@ fn section_dot_cannot_move_before_its_start() {
 #[test]
 fn final_nonallocated_sections_replay_data_symbols_and_dynamic_padding() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
-        "nonalloc-final.s",
-        ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 17,18,19\n",
-        &[],
-    );
+    let object =
+        t.object("nonalloc-final.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 17,18,19\n");
     for partial in [false, true] {
         for address in ["0", "0x8001"] {
-            let script = write_file(
-                &t,
+            let script = t.write(
                 "nonalloc-final.ld",
                 format!(
                     "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .metadata {address} (INFO) : {{\
@@ -1968,17 +1890,13 @@ fn final_nonallocated_sections_replay_data_symbols_and_dynamic_padding() {
                  after = ABSOLUTE(.); .tail : {{ tail = ABSOLUTE(.); BYTE(204); }} }}"
                 ),
             );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("nonalloc-final.out");
                 run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
                 let values = ["begin", "aligned", "end", "after", "tail"].map(|name| sym(&output, name));
-                let observed = (script_section_snapshot(&output, ".metadata"), values);
-                if let Some(previous) = &expected {
-                    assert_eq!(&observed, previous);
-                }
-                expected = Some(observed);
-            }
+                (script_section_snapshot(&output, ".metadata"), values)
+            });
+            assert_eq!(observed, expected);
         }
     }
 }
@@ -1986,20 +1904,18 @@ fn final_nonallocated_sections_replay_data_symbols_and_dynamic_padding() {
 #[test]
 fn nonallocated_section_types_keep_memory_region_selection() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "info-memory.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .payload,\"aw\"\n.byte 17,18,19\n.section .ro_payload,\"a\"\n.byte 33,34,35\n\
         .section .debug_info,\"\"\n.byte 49,50,51\n",
-        &[],
     );
     for partial in [false, true] {
         for attributes in ["r", "a", "i"] {
             for input in [".payload", ".ro_payload", ".debug_info"] {
                 for data in ["", "BYTE(170);"] {
                     for at in ["", "AT(0x700000)"] {
-                        let script = write_file(
-                            &t,
+                        let script = t.write(
                             "info-memory.ld",
                             format!(
                                 "MEMORY {{ ROM ({attributes}) : ORIGIN = 0x400000, LENGTH = 64K \
@@ -2013,19 +1929,14 @@ fn nonallocated_section_types_keep_memory_region_selection() {
                              /DISCARD/ : {{ *(.payload .ro_payload .debug_info .data .bss) }} }}"
                             ),
                         );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("info-memory.out");
                             run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
                             let values = ["metadata_start", "metadata_load", "tail_start", "tail_load"]
                                 .map(|name| sym(&output, name));
-                            let observed = (script_section_snapshot(&output, ".metadata"), values);
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("partial={partial}, ({attributes}), {input}, {data}, {at}"),
-                            );
-                        }
+                            (script_section_snapshot(&output, ".metadata"), values)
+                        });
+                        assert_eq!(observed, expected, "partial={partial}, ({attributes}), {input}, {data}, {at}");
                     }
                 }
             }
@@ -2036,17 +1947,15 @@ fn nonallocated_section_types_keep_memory_region_selection() {
 #[test]
 fn noload_sections_suppress_input_relocations_and_undefined_references() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "noload-relocs.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .payload,\"aw\"\n.quad _start+3,missing+7,datum\n\
         .section .debug_info,\"\"\n.quad _start+3,missing+7,datum\n.comm datum,8,8\n",
-        &[],
     );
     for input in [".payload", ".debug_info"] {
         for args in [&[][..], &["--emit-relocs"][..], &["-r", "-d"][..]] {
-            let script = write_file(
-                &t,
+            let script = t.write(
                 "noload-relocs.ld",
                 format!(
                     "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .metadata 0x8000 (NOLOAD) : {{ *({input}) }}\
@@ -2060,9 +1969,7 @@ fn noload_sections_suppress_input_relocations_and_undefined_references() {
                     .args(args)
                     .arg("-T")
                     .arg(&script)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&output)
+                    .input_output(&object, &output)
                     .output()
                     .unwrap();
                 // Bald keeps and relocates a non-allocated NOLOAD input's
@@ -2096,24 +2003,18 @@ fn noload_sections_suppress_input_relocations_and_undefined_references() {
 #[test]
 fn noload_only_excuses_references_in_its_own_inputs() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "noload-live-ref.s",
         ".text\n.globl _start\n_start: ret\n.quad missing\n\
         .section .payload,\"aw\"\n.quad missing\n",
-        &[],
     );
-    let script = write_file(
-        &t,
-        "noload-live-ref.ld",
-        "SECTIONS { .text 0x400000 : { *(.text) } .metadata (NOLOAD) : { *(.payload) } }",
-    );
+    let script = t
+        .write("noload-live-ref.ld", "SECTIONS { .text 0x400000 : { *(.text) } .metadata (NOLOAD) : { *(.payload) } }");
     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
         let result = std::process::Command::new(linker)
             .arg("-T")
             .arg(&script)
-            .arg(&object)
-            .arg("-o")
-            .arg(t.path("noload-live-ref.out"))
+            .input_output(&object, t.path("noload-live-ref.out"))
             .output()
             .unwrap();
         assert!(!result.status.success());
@@ -2124,17 +2025,13 @@ fn noload_only_excuses_references_in_its_own_inputs() {
 #[test]
 fn discarded_input_references_do_not_keep_discarded_common_live() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "dead-common-ref.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .junk,\"aw\"\n.quad datum\n.comm datum,8,8\n",
-        &[],
     );
-    let script = write_file(
-        &t,
-        "dead-common-ref.ld",
-        "SECTIONS { .text 0x400000 : { *(.text) } /DISCARD/ : { *(COMMON .junk) } }",
-    );
+    let script =
+        t.write("dead-common-ref.ld", "SECTIONS { .text 0x400000 : { *(.text) } /DISCARD/ : { *(COMMON .junk) } }");
     for args in [&[][..], &["-r", "-d"][..]] {
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
             let output = t.path("dead-common-ref.out");
@@ -2147,24 +2044,18 @@ fn discarded_input_references_do_not_keep_discarded_common_live() {
 #[test]
 fn script_body_overflow_is_a_diagnostic_instead_of_a_panic() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("overflow.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let object = t.object("overflow.s", ".text\n.globl _start\n_start: ret\n");
     for args in [&[][..], &["-r"][..]] {
         for command in [". += 3;", "QUAD(0);", ". = ALIGN(16);", ". = ALIGN(12);"] {
-            let script = write_file(
-                &t,
-                "overflow.ld",
-                format!(
+            let script = t.write("overflow.ld", format!(
                     "SECTIONS {{ .text : {{ *(.text) . += 0x7fffffffffffffff; . += 0x7fffffffffffffff; {command} }} /DISCARD/ : {{ *(*) }} }}"
-                ),
-            );
+                ));
             for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                 let result = std::process::Command::new(&linker)
                     .args(args)
                     .arg("-T")
                     .arg(&script)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(t.path("overflow.out"))
+                    .input_output(&object, t.path("overflow.out"))
                     .output()
                     .unwrap();
                 assert!(!result.status.success(), "{linker:?} accepted overflowing {command}");
@@ -2182,11 +2073,10 @@ fn script_body_overflow_is_a_diagnostic_instead_of_a_panic() {
 #[test]
 fn discarded_local_references_in_noload_and_discarded_inputs_are_ignored() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "discard-local.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .drop,\"aw\"\nlocal: .byte 1\n.section .payload,\"aw\"\n.quad local\n",
-        &[],
     );
     for args in [&[][..], &["-r"][..], &["--emit-relocs"][..]] {
         for noload in [true, false] {
@@ -2195,8 +2085,7 @@ fn discarded_local_references_in_noload_and_discarded_inputs_are_ignored() {
             for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                 let bald = linker == bald_test_support_base::bald_bfd_executable();
                 let discard = if bald { "" } else { "/DISCARD/ : { *(.drop) }" };
-                let script = write_file(
-                    &t,
+                let script = t.write(
                     "discard-local.ld",
                     format!("SECTIONS {{ .text 0x400000 : {{ *(.text) }} {body} {discard} }}"),
                 );
@@ -2225,24 +2114,18 @@ fn discarded_local_references_in_noload_and_discarded_inputs_are_ignored() {
 #[test]
 fn discarded_local_references_in_live_inputs_remain_errors() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "discard-live-local.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .drop,\"aw\"\nlocal: .byte 1\n.section .payload,\"aw\"\n.quad local\n",
-        &[],
     );
-    let script = write_file(
-        &t,
-        "discard-live-local.ld",
-        "SECTIONS { .text 0x400000 : { *(.text) } .payload : { *(.payload) } }",
-    );
+    let script =
+        t.write("discard-live-local.ld", "SECTIONS { .text 0x400000 : { *(.text) } .payload : { *(.payload) } }");
     let result = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("--discard-section=.drop")
         .arg("-T")
         .arg(script)
-        .arg(object)
-        .arg("-o")
-        .arg(t.path("discard-live-local.out"))
+        .input_output(object, t.path("discard-live-local.out"))
         .output()
         .unwrap();
     assert!(!result.status.success());
@@ -2254,13 +2137,10 @@ fn discarded_local_references_in_live_inputs_remain_errors() {
 #[test]
 fn script_discarded_global_definitions_refuse_live_references() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let caller = t.obj("discard-global-caller.s", ".section .text.s,\"ax\"\n.globl _start\n_start: call g\n", &[]);
-    let callee = t.obj("discard-global-callee.s", ".section .text.g,\"ax\"\n.globl g\ng: ret\n", &[]);
-    let script = write_file(
-        &t,
-        "discard-global.ld",
-        "SECTIONS { /DISCARD/ : { *discard-global-callee.o(*) } .text : { *(.text*) } }",
-    );
+    let caller = t.object("discard-global-caller.s", ".section .text.s,\"ax\"\n.globl _start\n_start: call g\n");
+    let callee = t.object("discard-global-callee.s", ".section .text.g,\"ax\"\n.globl g\ng: ret\n");
+    let script =
+        t.write("discard-global.ld", "SECTIONS { /DISCARD/ : { *discard-global-callee.o(*) } .text : { *(.text*) } }");
     // --noinhibit-exec reports the reference and writes the output anyway,
     // as GNU ld does.
     for noinhibit in [false, true] {
@@ -2289,11 +2169,10 @@ fn script_discarded_global_definitions_refuse_live_references() {
 #[test]
 fn insert_nonallocated_bodies_replay_at_their_actual_addresses() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "insert-metadata.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .debug_info\n.byte 1,2\n.global marker\nmarker: .byte 3\n",
-        &[],
     );
     for kind in ["INFO", "COPY", "DSECT", "OVERLAY"] {
         for address in ["", "0", "0x8001"] {
@@ -2301,16 +2180,12 @@ fn insert_nonallocated_bodies_replay_at_their_actual_addresses() {
                 if address.is_empty() && direction == "BEFORE" {
                     continue;
                 }
-                let script = write_file(
-                    &t,
-                    "insert-metadata.ld",
-                    format!(
+                let script = t.write("insert-metadata.ld", format!(
                         "SECTIONS {{ .metadata {address} ({kind}) : {{ begin = .; BYTE(0xaa) . = ALIGN(4); *(.debug_info) \
                     FILL(0x65) . = ALIGN(8); aligned = .; . += 3; . = aligned + 5; \
                     LONG(end - begin); LONG(marker - begin); end = .; }} \
                     after = ABSOLUTE(.); .tail (INFO) : {{ BYTE(0xcc) }} }} INSERT {direction} .text;"
-                    ),
-                );
+                    ));
                 let mut expected = None;
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let output = t.path("insert-metadata.out");
@@ -2339,17 +2214,13 @@ fn insert_nonallocated_bodies_replay_at_their_actual_addresses() {
 #[test]
 fn insert_trailing_commands_run_before_the_following_allocated_sections() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("insert-command-order.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n", &[]);
+    let object = t.object("insert-command-order.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n");
     for body in ["", ".metadata (INFO) : { BYTE(1) }"] {
-        let script = write_file(
-            &t,
-            "insert-command-order.ld",
-            format!(
+        let script = t.write("insert-command-order.ld", format!(
                 "SECTIONS {{ {body} observed = ABSOLUTE(.); \
             ASSERT(observed == ADDR(.text) + SIZEOF(.text) + {extra}, \"trailing commands ran too late\") }} INSERT AFTER .text;",
                 extra = usize::from(!body.is_empty()),
-            ),
-        );
+            ));
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
             let output = t.path("insert-command-order.out");
             run_script(
@@ -2365,19 +2236,15 @@ fn insert_trailing_commands_run_before_the_following_allocated_sections() {
 #[test]
 fn script_only_storage_with_data_is_read_only_whatever_comes_first() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("script-only-flags.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let object = t.object("script-only-flags.s", ".text\n.globl _start\n_start: ret\n");
     for args in [&[][..], &["-r"][..]] {
         for kind in ["", "(INFO)", "(COPY)", "(DSECT)", "(OVERLAY)", "(NOLOAD)"] {
             for prefix in
                 ["", "*(.absent)", "first = .;", ". += 0;", "FILL(0x65);", "PROVIDE(unused = .);", "ASSERT(1, \"ok\");"]
             {
-                let script = write_file(
-                    &t,
-                    "script-only-flags.ld",
-                    format!(
+                let script = t.write("script-only-flags.ld", format!(
                         "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .storage 0x8001 {kind} : {{ {prefix} BYTE(0xaa); last = .; }} /DISCARD/ : {{ *(.data .bss) }} }}"
-                    ),
-                );
+                    ));
                 let mut expected = None;
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let output = t.path("script-only-flags.out");
@@ -2398,22 +2265,18 @@ fn script_only_storage_with_data_is_read_only_whatever_comes_first() {
 #[test]
 fn common_allocation_keeps_nonallocated_types_and_replays_insert_offsets() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("common-info.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
+    let object = t.object("common-info.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n");
     for mode in ["final", "partial", "insert"] {
         for kind in ["INFO", "COPY", "DSECT", "OVERLAY"] {
             for address in ["0", "0x8001"] {
                 for data in ["", "BYTE(0xaa);"] {
                     let text = if mode == "insert" { "" } else { ".text 0x400000 : { *(.text) }" };
                     let insert = if mode == "insert" { "INSERT AFTER .text;" } else { "" };
-                    let script = write_file(
-                        &t,
-                        "common-info.ld",
-                        format!(
+                    let script = t.write("common-info.ld", format!(
                             "SECTIONS {{ {text} .metadata {address} ({kind}) : {{ begin = .; {data} *(COMMON) end = .; }} \
                         observed = ABSOLUTE(datum); after = ABSOLUTE(.); \
                         .tail (INFO) : {{ LONG(datum - begin); }} /DISCARD/ : {{ *(.data .bss) }} }} {insert}"
-                        ),
-                    );
+                        ));
                     let mut expected = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("common-info.out");
@@ -2442,21 +2305,18 @@ fn common_allocation_keeps_nonallocated_types_and_replays_insert_offsets() {
 #[test]
 fn insert_nonallocated_fixed_offsets_keep_data_and_fill_sites() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "insert-static-metadata.s",
         ".text\n.globl _start\n_start: ret\n\
         .section .debug_info\n.byte 1,2\n.global marker\nmarker: .byte 3\n",
-        &[],
     );
-    let script = write_file(
-        &t,
+    let script = t.write(
         "insert-static-metadata.ld",
         "SECTIONS { \
         .metadata (INFO) : { begin = .; BYTE(0xaa); *(.debug_info) FILL(0x65); . += 3; \
         LONG(end - begin); LONG(marker - begin); end = .; } after = ABSOLUTE(.); } INSERT AFTER .text;",
     );
-    let mut expected = None;
-    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+    let [expected, observed] = linker_snapshots(ld, |linker| {
         let output = t.path("insert-static-metadata.out");
         run_script(
             std::process::Command::new(linker).arg("--section-start=.text=0x401001"),
@@ -2464,15 +2324,12 @@ fn insert_nonallocated_fixed_offsets_keep_data_and_fill_sites() {
             &[&object],
             &output,
         );
-        let observed = (
+        (
             script_section_snapshot(&output, ".metadata"),
             ["begin", "end", "marker", "after"].map(|name| sym(&output, name)),
-        );
-        if let Some(previous) = &expected {
-            assert_eq!(&observed, previous);
-        }
-        expected = Some(observed);
-    }
+        )
+    });
+    assert_eq!(observed, expected);
 }
 
 type SectionSnapshot = (String, u64, u64, String, u64, Vec<String>);
@@ -2579,8 +2436,8 @@ fn script_symbol_snapshot(path: &Path, name: &str) -> (u64, String, String, Stri
 fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     // Reverse input order ensures identities come from the script, not encounter order.
-    let object = t.obj("repeated.s", ".text\n.global _start\n_start: ret\n.section .two,\"aw\"\n.global marker2\nmarker2: .byte 4,5\n.section .one,\"aw\"\n.global marker1\nmarker1: .byte 1,2,3\n", &[]);
-    let common_object = t.obj("repeated-common.s", ".comm arena,5,4\n", &[]);
+    let object = t.object("repeated.s", ".text\n.global _start\n_start: ret\n.section .two,\"aw\"\n.global marker2\nmarker2: .byte 4,5\n.section .one,\"aw\"\n.global marker1\nmarker1: .byte 1,2,3\n");
+    let common_object = t.object("repeated-common.s", ".comm arena,5,4\n");
     for partial in [false, true] {
         for (kind1, kind2, address1, address2, common1, common2) in [
             ("", "", "", "", "", ""),
@@ -2594,15 +2451,10 @@ fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
             ("", "", "", "", "", "*(COMMON)"),
             ("", "", "", "", "BYTE(0xaa);", "BYTE(0xbb);"),
         ] {
-            let script = write_file(
-                &t,
-                "repeated.ld",
-                format!(
+            let script = t.write("repeated.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .storage {address1} {kind1} : {{ begin1 = .; *(.one) {common1} end1 = .; }} middle = ABSOLUTE(.); .storage {address2} {kind2} : {{ begin2 = .; *(.two) {common2} end2 = .; }} finish = ABSOLUTE(.); distance = end2 - begin2; /DISCARD/ : {{ *(.data .bss) }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("repeated.out");
                 let mut command = std::process::Command::new(&linker);
                 if partial {
@@ -2613,17 +2465,13 @@ fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
                     command.arg(&common_object);
                 }
                 assert_success(&command.arg("-o").arg(&output).output().unwrap());
-                let observed = (
+                (
                     repeated_section_snapshots(&output, ".storage"),
                     ["begin1", "end1", "middle", "begin2", "end2", "finish", "distance", "marker1", "marker2"]
                         .map(|name| script_symbol_snapshot(&output, name)),
-                );
-                assert_reference_snapshot(
-                    &mut expected,
-                    observed,
-                    format_args!("{partial} {kind1} {kind2} {address1} {address2} {common1} {common2}"),
-                );
-            }
+                )
+            });
+            assert_eq!(observed, expected, "{partial} {kind1} {kind2} {address1} {address2} {common1} {common2}");
         }
     }
 }
@@ -2631,12 +2479,8 @@ fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
 #[test]
 fn repeated_descriptions_keep_relocation_targets_and_noload_routes_distinct() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("repeated-relocs.s", ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.global marker1\nmarker1: .quad marker2,alias2\n.section .two,\"aw\"\n.global marker2\nmarker2: .quad marker1\n", &[]);
-    let script = write_file(
-        &t,
-        "repeated-relocs.ld",
-        "SECTIONS { .text 0x8000 : { *(.text) } .storage : { begin1 = .; *(.one) end1 = .; } middle = ABSOLUTE(.); .storage : { begin2 = .; *(.two) alias2 = marker2; end2 = .; } finish = ABSOLUTE(.); named = ADDR(.storage); named_size = SIZEOF(.storage); named_load = LOADADDR(.storage); }",
-    );
+    let object = t.object("repeated-relocs.s", ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.global marker1\nmarker1: .quad marker2,alias2\n.section .two,\"aw\"\n.global marker2\nmarker2: .quad marker1\n");
+    let script = t.write("repeated-relocs.ld", "SECTIONS { .text 0x8000 : { *(.text) } .storage : { begin1 = .; *(.one) end1 = .; } middle = ABSOLUTE(.); .storage : { begin2 = .; *(.two) alias2 = marker2; end2 = .; } finish = ABSOLUTE(.); named = ADDR(.storage); named_size = SIZEOF(.storage); named_load = LOADADDR(.storage); }");
     for (partial, override_address) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut expected = None;
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
@@ -2669,24 +2513,18 @@ fn repeated_descriptions_keep_relocation_targets_and_noload_routes_distinct() {
             }
         }
     }
-    let undefined = t.obj("repeated-undefined.s", ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.quad missing_one\n.section .two,\"aw\"\n.quad missing_two\n", &[]);
+    let undefined = t.object("repeated-undefined.s", ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.quad missing_one\n.section .two,\"aw\"\n.quad missing_two\n");
     for suppressed in ["one", "two"] {
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
-            let script = write_file(
-                &t,
-                "repeated-undefined.ld",
-                format!(
+            let script = t.write("repeated-undefined.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .storage {} : {{ *(.one) }} .storage {} : {{ *(.two) }} }}",
                     if suppressed == "one" { "(NOLOAD)" } else { "" },
                     if suppressed == "two" { "(NOLOAD)" } else { "" }
-                ),
-            );
+                ));
             let result = std::process::Command::new(linker)
                 .arg("-T")
                 .arg(script)
-                .arg(&undefined)
-                .arg("-o")
-                .arg(t.path("undefined.out"))
+                .input_output(&undefined, t.path("undefined.out"))
                 .output()
                 .unwrap();
             assert!(!result.status.success());
@@ -2700,18 +2538,12 @@ fn repeated_descriptions_keep_relocation_targets_and_noload_routes_distinct() {
 #[test]
 fn repeated_descriptions_preserve_load_addresses_and_declared_segments() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "repeated-regions.s",
         ".text\n.global _start\n_start: ret\n.section .two,\"aw\"\n.byte 4,5\n.section .one,\"aw\"\n.byte 1,2,3\n",
-        &[],
     );
-    let script = write_file(
-        &t,
-        "repeated-regions.ld",
-        "MEMORY { rom (rx) : ORIGIN = 0x8000, LENGTH = 0x1000 ram1 (rw) : ORIGIN = 0x9000, LENGTH = 0x1000 ram2 (rw) : ORIGIN = 0xa000, LENGTH = 0x1000 } PHDRS { code PT_LOAD FLAGS(5); first PT_LOAD FLAGS(4); second PT_LOAD FLAGS(6); } SECTIONS { .text : { *(.text) } >rom :code .storage : { begin1 = .; *(.one) end1 = .; } >ram1 AT>rom :first middle = ABSOLUTE(.); .storage : { begin2 = .; *(.two) end2 = .; } >ram2 AT>rom :second finish = ABSOLUTE(.); load1 = LOADADDR(.storage); }",
-    );
-    let mut expected = None;
-    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+    let script = t.write("repeated-regions.ld", "MEMORY { rom (rx) : ORIGIN = 0x8000, LENGTH = 0x1000 ram1 (rw) : ORIGIN = 0x9000, LENGTH = 0x1000 ram2 (rw) : ORIGIN = 0xa000, LENGTH = 0x1000 } PHDRS { code PT_LOAD FLAGS(5); first PT_LOAD FLAGS(4); second PT_LOAD FLAGS(6); } SECTIONS { .text : { *(.text) } >rom :code .storage : { begin1 = .; *(.one) end1 = .; } >ram1 AT>rom :first middle = ABSOLUTE(.); .storage : { begin2 = .; *(.two) end2 = .; } >ram2 AT>rom :second finish = ABSOLUTE(.); load1 = LOADADDR(.storage); }");
+    let [expected, observed] = linker_snapshots(ld, |linker| {
         let output = t.path("repeated-regions.out");
         run_script(&mut std::process::Command::new(linker), &script, &[&object], &output);
         let headers = readelf_ok(&["-lW"], &output);
@@ -2720,17 +2552,14 @@ fn repeated_descriptions_preserve_load_addresses_and_declared_segments() {
             .filter(|line| line.trim_start().starts_with("LOAD "))
             .map(|line| line.split_whitespace().skip(2).map(str::to_owned).collect())
             .collect();
-        let observed = (
+        (
             repeated_section_snapshots(&output, ".storage"),
             ["begin1", "end1", "middle", "begin2", "end2", "finish", "load1"]
                 .map(|name| script_symbol_snapshot(&output, name)),
             segments,
-        );
-        if let Some(previous) = &expected {
-            assert_eq!(&observed, previous);
-        }
-        expected = Some(observed);
-    }
+        )
+    });
+    assert_eq!(observed, expected);
 }
 
 #[test]
@@ -2742,19 +2571,14 @@ fn parallel_binning_preserves_repeated_output_description_identity() {
             source.push_str(&format!(".section .{family}.{index},\"aw\"\n.byte {}\n", index % 256));
         }
     }
-    let object = t.obj("parallel-repeated.s", &source, &[]);
+    let object = t.object("parallel-repeated.s", &source);
     for insert in [false, true] {
-        let script = write_file(
-            &t,
-            "parallel-repeated.ld",
-            format!(
+        let script = t.write("parallel-repeated.ld", format!(
                 "SECTIONS {{ {} .storage : {{ begin1 = .; *(.one.*) end1 = .; }} middle = ABSOLUTE(.); .storage : {{ begin2 = .; *(.two.*) end2 = .; }} finish = ABSOLUTE(.); }} {}",
                 if insert { "" } else { ".text 0x8000 : { *(.text) }" },
                 if insert { "INSERT AFTER .text;" } else { "" }
-            ),
-        );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            ));
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("parallel-repeated.out");
             run_script(
                 std::process::Command::new(linker).args(["-z", "noseparate-code"]),
@@ -2762,7 +2586,7 @@ fn parallel_binning_preserves_repeated_output_description_identity() {
                 &[&object],
                 &output,
             );
-            let observed = (
+            (
                 repeated_section_snapshots(&output, ".storage")
                     .into_iter()
                     .map(|(ty, _, size, flags, align, bytes)| (ty, size, flags, align, bytes))
@@ -2774,40 +2598,31 @@ fn parallel_binning_preserves_repeated_output_description_identity() {
                     sym(&output, "middle") - sym(&output, "begin1"),
                     sym(&output, "finish") - sym(&output, "begin1"),
                 ],
-            );
-            if let Some(previous) = &expected {
-                assert_eq!(&observed, previous);
-            }
-            expected = Some(observed);
-        }
+            )
+        });
+        assert_eq!(observed, expected);
     }
 }
 
 #[test]
 fn repeated_array_descriptions_keep_their_runtime_section_type() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "repeated-array.s",
         ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.quad 1\n.section .two,\"aw\"\n.quad 2\n",
-        &[],
     );
     for name in [".init_array", ".fini_array", ".preinit_array"] {
         for partial in [false, true] {
-            let script = write_file(
-                &t,
+            let script = t.write(
                 "repeated-array.ld",
                 format!("SECTIONS {{ .text 0x8000 : {{ *(.text) }} {name} : {{ *(.one) }} {name} : {{ *(.two) }} }}"),
             );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("repeated-array.out");
                 run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
-                let observed = repeated_section_snapshots(&output, name);
-                if let Some(previous) = &expected {
-                    assert_eq!(&observed, previous);
-                }
-                expected = Some(observed);
-            }
+                repeated_section_snapshots(&output, name)
+            });
+            assert_eq!(observed, expected);
         }
     }
 }
@@ -2816,7 +2631,7 @@ fn repeated_array_descriptions_keep_their_runtime_section_type() {
 fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
-        t.obj("nonallocated-cursors.s", ".text\n.global _start\n_start: ret\n.section .debug_info\n.byte 1,2,3\n", &[]);
+        t.object("nonallocated-cursors.s", ".text\n.global _start\n_start: ret\n.section .debug_info\n.byte 1,2,3\n");
     for insert in [false, true] {
         for partial in [false, true].into_iter().filter(|partial| !insert || !partial) {
             for address in ["", "0x9001"] {
@@ -2830,15 +2645,11 @@ fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it
                     "/DISCARD/ : { *(.none) }",
                     ".empty : { *(.none) }",
                 ] {
-                    let script = write_file(
-                        &t,
-                        "nonallocated-cursors.ld",
-                        format!(
+                    let script = t.write("nonallocated-cursors.ld", format!(
                             "SECTIONS {{ {} .metadata {address} (INFO) : {{ begin = .; *(.debug_info) end = .; }} {separator} .tail (INFO) : {{ tail_start = .; BYTE(0xcc); }} finish = ABSOLUTE(.); /DISCARD/ : {{ *(.data .bss) }} }} {}",
                             if insert { "" } else { ".text 0x401001 : { *(.text) }" },
                             if insert { "INSERT AFTER .text;" } else { "" }
-                        ),
-                    );
+                        ));
                     let mut expected = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("nonallocated-cursors.out");
@@ -2871,30 +2682,20 @@ fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it
 #[test]
 fn empty_descriptions_evaluate_symbols_at_their_declared_address() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object =
-        t.obj("empty-cursors.s", ".text\n.global _start\n_start: ret\n.section .zero,\"aw\"\n.balign 16\n", &[]);
+    let object = t.object("empty-cursors.s", ".text\n.global _start\n_start: ret\n.section .zero,\"aw\"\n.balign 16\n");
     for partial in [false, true] {
         for address in ["", "0x9001", "ALIGN(32)"] {
             for alignment in ["", "ALIGN(8)"] {
                 for inputs in ["", "*(.zero)"] {
-                    let script = write_file(
-                        &t,
-                        "empty-cursors.ld",
-                        format!(
+                    let script = t.write("empty-cursors.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .empty {address} : {alignment} {{ {inputs} a = ABSOLUTE(.); b = ABSOLUTE(ADDR(.empty)); }} after = ABSOLUTE(.); .tail : {{ tail_start = ABSOLUTE(.); BYTE(0xcc); }} /DISCARD/ : {{ *(.data .bss .zero) }} }}"
-                        ),
-                    );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                        ));
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("empty-cursors.out");
                         run_script(&mut script_command(linker, false, partial), &script, &[&object], &output);
-                        let observed = ["a", "b", "after", "tail_start"].map(|name| sym(&output, name));
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{partial} {address} {alignment} {inputs}"),
-                        );
-                    }
+                        ["a", "b", "after", "tail_start"].map(|name| sym(&output, name))
+                    });
+                    assert_eq!(observed, expected, "{partial} {address} {alignment} {inputs}");
                 }
             }
         }
@@ -2904,35 +2705,27 @@ fn empty_descriptions_evaluate_symbols_at_their_declared_address() {
 #[test]
 fn partial_empty_descriptions_retain_relative_symbol_sections() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("empty-partial.s", ".text\n.global _start\n_start: ret\n", &[]);
+    let object = t.object("empty-partial.s", ".text\n.global _start\n_start: ret\n");
     for body in ["a = .; b = 5;", "FILL(0x78); a = .; b = 5;"] {
-        let script = write_file(
-            &t,
-            "empty-partial.ld",
-            format!(
+        let script = t.write("empty-partial.ld", format!(
                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .empty 0x9001 : ALIGN(8) {{ {body} }} after = ABSOLUTE(.); /DISCARD/ : {{ *(.data .bss) }} }}"
-            ),
-        );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            ));
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("empty-partial.out");
             run_script(std::process::Command::new(linker).arg("-r"), &script, &[&object], &output);
-            let observed = (
+            (
                 script_section_snapshot(&output, ".empty"),
                 ["a", "b", "after"].map(|name| script_symbol_snapshot(&output, name)),
-            );
-            if let Some(previous) = &expected {
-                assert_eq!(&observed, previous);
-            }
-            expected = Some(observed);
-        }
+            )
+        });
+        assert_eq!(observed, expected);
     }
 }
 
 #[test]
 fn noload_dynamic_sources_do_not_initialize_discarded_words() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let provider = t.obj("noload-provider.s", ".text\n.global external_function\n.type external_function,@function\nexternal_function: ret\n.data\n.global external_data,external_got\n.type external_data,@object\n.size external_data,8\nexternal_data: .quad 1\n.type external_got,@object\n.size external_got,8\nexternal_got: .quad 2\n", &[]);
+    let provider = t.object("noload-provider.s", ".text\n.global external_function\n.type external_function,@function\nexternal_function: ret\n.data\n.global external_data,external_got\n.type external_data,@object\n.size external_data,8\nexternal_data: .quad 1\n.type external_got,@object\n.size external_got,8\nexternal_got: .quad 2\n");
     let library = t.path("noload-provider.so");
     std::process::Command::new(ld).arg("-shared").arg(&provider).arg("-o").arg(&library).checked_output();
     for scripted in [false, true] {
@@ -2943,13 +2736,9 @@ fn noload_dynamic_sources_do_not_initialize_discarded_words() {
                 &["-pie"][..],
                 &["-pie", "-z", "pack-relative-relocs"][..],
             ] {
-                let object = t.obj("noload-dynamic.s", &format!(".text\n.global _start,live\n_start:\nlive: ret\n.section .payload,\"awx\"\n.quad external_data,live\ncall external_function@PLT\nmov external_got@GOTPCREL(%rip),%rax\n.section .bss,\"aw\",@nobits\nbss_word: .zero 8\n.reloc bss_word,R_X86_64_64,external_data\nbss_relative: .zero 8\n.reloc bss_relative,R_X86_64_64,live\n.section .kept,\"aw\"\n{}\n", if keep_absolute { ".quad external_data,live" } else { "" }), &[]);
+                let object = t.object("noload-dynamic.s", &format!(".text\n.global _start,live\n_start:\nlive: ret\n.section .payload,\"awx\"\n.quad external_data,live\ncall external_function@PLT\nmov external_got@GOTPCREL(%rip),%rax\n.section .bss,\"aw\",@nobits\nbss_word: .zero 8\n.reloc bss_word,R_X86_64_64,external_data\nbss_relative: .zero 8\n.reloc bss_relative,R_X86_64_64,live\n.section .kept,\"aw\"\n{}\n", if keep_absolute { ".quad external_data,live" } else { "" }));
 
-                let script = write_file(
-                    &t,
-                    "noload-dynamic.ld",
-                    "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } .storage : { *(.kept) } .storage (NOLOAD) : { *(.payload) } }",
-                );
+                let script = t.write("noload-dynamic.ld", "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } .storage : { *(.kept) } .storage (NOLOAD) : { *(.payload) } }");
                 let mut expected = None;
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let output = t.path("noload-dynamic.out");
@@ -2995,38 +2784,21 @@ fn noload_dynamic_sources_do_not_initialize_discarded_words() {
 #[test]
 fn insert_addresses_are_validated_after_input_allocation_is_known() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
-        "insert-natural-metadata.s",
-        ".text\n.global _start\n_start: ret\n.section .debug_info\n.byte 1,2,3\n",
-        &[],
-    );
+    let object = t
+        .object("insert-natural-metadata.s", ".text\n.global _start\n_start: ret\n.section .debug_info\n.byte 1,2,3\n");
     for address in ["0x9001", "0xa003"] {
-        let script = write_file(
-            &t,
-            "insert-natural-metadata.ld",
-            format!(
+        let script = t.write("insert-natural-metadata.ld", format!(
                 "SECTIONS {{ .metadata {address} : {{ begin = .; *(.debug_info) end = .; }} after = ABSOLUTE(.); }} INSERT AFTER .text;"
-            ),
-        );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            ));
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("insert-natural-metadata.out");
             run_script(&mut std::process::Command::new(linker), &script, &[&object], &output);
-            let observed = (
-                script_section_snapshot(&output, ".metadata"),
-                ["begin", "end", "after"].map(|name| sym(&output, name)),
-            );
-            if let Some(previous) = &expected {
-                assert_eq!(&observed, previous);
-            }
-            expected = Some(observed);
-        }
+            (script_section_snapshot(&output, ".metadata"), ["begin", "end", "after"].map(|name| sym(&output, name)))
+        });
+        assert_eq!(observed, expected);
     }
-    let script = write_file(
-        &t,
-        "insert-allocated-address.ld",
-        "SECTIONS { .payload 0x9001 : { *(.text) } } INSERT AFTER .data;",
-    );
+    let script =
+        t.write("insert-allocated-address.ld", "SECTIONS { .payload 0x9001 : { *(.text) } } INSERT AFTER .data;");
     let mut expected = None;
     for (name, linker) in [
         ("insert-allocated-gnu.out", PathBuf::from(ld)),
@@ -3042,8 +2814,8 @@ fn insert_addresses_are_validated_after_input_allocation_is_known() {
 #[test]
 fn file_selected_common_preserves_ownership_and_each_script_position() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let a = t.obj("common-owner-a.s", ".text\n.global _start\n_start: ret\n.comm aa,3,1\n.comm merged,4,4\n", &[]);
-    let b = t.obj("common-owner-b.s", ".comm bb,5,8\n.comm merged,16,16\n", &[]);
+    let a = t.object("common-owner-a.s", ".text\n.global _start\n_start: ret\n.comm aa,3,1\n.comm merged,4,4\n");
+    let b = t.object("common-owner-b.s", ".comm bb,5,8\n.comm merged,16,16\n");
     for body in [
         ".a : { *common-owner-a.o(COMMON) } .b : { *common-owner-b.o(COMMON) }",
         ".a : { EXCLUDE_FILE(*common-owner-b.o) *(COMMON) } .b : { *(COMMON) }",
@@ -3066,13 +2838,11 @@ fn file_selected_common_preserves_ownership_and_each_script_position() {
     ] {
         for args in [&[][..], &["-r", "-d"][..], &["--sort-common=ascending"][..], &["--sort-common=descending"][..]] {
             for inputs in [[&a, &b], [&b, &a]] {
-                let script = write_file(
-                    &t,
+                let script = t.write(
                     "selected-common.ld",
                     format!("SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} {body} }}"),
                 );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("selected-common.out");
                     std::process::Command::new(linker)
                         .args(args)
@@ -3087,12 +2857,12 @@ fn file_selected_common_preserves_ownership_and_each_script_position() {
                         .filter(|s| [".a", ".b", ".bss", ".fallback"].contains(&s.0.as_str()))
                         .collect();
                     sections.sort();
-                    let observed = (
+                    (
                         sections,
                         ["aa", "bb", "merged", "first", "middle", "last"].map(|name| symbol_value(&output, name)),
-                    );
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{body} {args:?} {inputs:?}"));
-                }
+                    )
+                });
+                assert_eq!(observed, expected, "{body} {args:?} {inputs:?}");
             }
         }
     }
@@ -3102,24 +2872,21 @@ fn file_selected_common_preserves_ownership_and_each_script_position() {
 fn equal_size_common_owners_keep_the_first_input_declaration() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for (a_size, a_align, b_size, b_align) in [(8, 4, 8, 16), (4, 16, 8, 1), (8, 4, 8, 4), (0, 1, 0, 16)] {
-        let a = t.obj(
+        let a = t.object(
             "tie-common-a.s",
             &format!(".text\n.global _start\n_start: ret\n.comm merged,{a_size},{a_align}\n"),
-            &[],
         );
-        let b = t.obj("tie-common-b.s", &format!(".comm merged,{b_size},{b_align}\n"), &[]);
+        let b = t.object("tie-common-b.s", &format!(".comm merged,{b_size},{b_align}\n"));
         for body in [
             ".a : { *tie-common-a.o(COMMON) } .b : { *tie-common-b.o(COMMON) }",
             "/DISCARD/ : { *tie-common-a.o(COMMON) } .b : { *(COMMON) }",
         ] {
             for inputs in [[&a, &b], [&b, &a]] {
-                let script = write_file(
-                    &t,
+                let script = t.write(
                     "tie-common.ld",
                     format!("SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} {body} }}"),
                 );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("tie-common.out");
                     std::process::Command::new(linker)
                         .arg("-T")
@@ -3131,12 +2898,9 @@ fn equal_size_common_owners_keep_the_first_input_declaration() {
                     let mut sections: Vec<_> =
                         section_table(&output).into_iter().filter(|s| [".a", ".b"].contains(&s.0.as_str())).collect();
                     sections.sort();
-                    let observed = (sections, symbol_value(&output, "merged"));
-                    if let Some(previous) = &expected {
-                        assert_eq!(&observed, previous, "{body} {:?} {inputs:?}", (a_size, a_align, b_size, b_align));
-                    }
-                    expected = Some(observed);
-                }
+                    (sections, symbol_value(&output, "merged"))
+                });
+                assert_eq!(observed, expected, "{body} {:?} {inputs:?}", (a_size, a_align, b_size, b_align));
             }
         }
     }
@@ -3145,13 +2909,9 @@ fn equal_size_common_owners_keep_the_first_input_declaration() {
 #[test]
 fn file_selected_common_survives_gc_and_relocation_rewriting() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let a = t.obj("live-common-a.s", ".text\n.global _start\n_start:\nmovb $2,aa(%rip)\nmovb $3,bb(%rip)\nmovb $35,merged(%rip)\nmovzbl payload(%rip),%edi\nmovzbl aa(%rip),%eax\nadd %eax,%edi\nmovzbl bb(%rip),%eax\nadd %eax,%edi\nmovzbl merged(%rip),%eax\nadd %eax,%edi\nmov $60,%eax\nsyscall\n.comm aa,3,1\n.comm merged,4,4\n.section .payload,\"aw\"\npayload: .byte 2\n", &[]);
-    let b = t.obj("live-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n", &[]);
-    let script = write_file(
-        &t,
-        "live-common.ld",
-        "SECTIONS { .text 0x400000 : { *(.text) } .a : { *live-common-a.o(.payload COMMON) } .b : { *live-common-b.o(COMMON) } }",
-    );
+    let a = t.object("live-common-a.s", ".text\n.global _start\n_start:\nmovb $2,aa(%rip)\nmovb $3,bb(%rip)\nmovb $35,merged(%rip)\nmovzbl payload(%rip),%edi\nmovzbl aa(%rip),%eax\nadd %eax,%edi\nmovzbl bb(%rip),%eax\nadd %eax,%edi\nmovzbl merged(%rip),%eax\nadd %eax,%edi\nmov $60,%eax\nsyscall\n.comm aa,3,1\n.comm merged,4,4\n.section .payload,\"aw\"\npayload: .byte 2\n");
+    let b = t.object("live-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n");
+    let script = t.write("live-common.ld", "SECTIONS { .text 0x400000 : { *(.text) } .a : { *live-common-a.o(.payload COMMON) } .b : { *live-common-b.o(COMMON) } }");
     for args in [&[][..], &["--gc-sections"][..], &["-r", "-d"][..]] {
         let mut expected = None;
         for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
@@ -3180,36 +2940,30 @@ fn file_selected_common_survives_gc_and_relocation_rewriting() {
 #[test]
 fn outer_exclude_file_prefix_applies_to_the_following_input_spec() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let a = t.obj(
+    let a = t.object(
         "excluded-a.s",
         ".text\n.global _start\n_start: ret\n.section .payload,\"aw\"\n.global payload_a\npayload_a: .byte 1\n",
-        &[],
     );
-    let b = t.obj("excluded-b.s", ".section .payload,\"aw\"\n.global payload_b\npayload_b: .byte 2\n", &[]);
+    let b = t.object("excluded-b.s", ".section .payload,\"aw\"\n.global payload_b\npayload_b: .byte 2\n");
     for input in [
         "EXCLUDE_FILE(*excluded-b.o) *(.payload)",
         "KEEP(EXCLUDE_FILE(*excluded-b.o) *(.payload))",
         "*(EXCLUDE_FILE(*excluded-b.o) .payload)",
     ] {
         for args in [&[][..], &["-r"][..]] {
-            let script = write_file(
-                &t,
-                "excluded.ld",
-                format!(
+            let script = t.write("excluded.ld", format!(
                     "SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} .a : {{ {input} }} .b : {{ *(.payload) }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("excluded.out");
                 run_script(std::process::Command::new(linker).args(args), &script, &[&a, &b], &output);
-                let observed = (
+                (
                     contents(&output, ".a"),
                     contents(&output, ".b"),
                     ["payload_a", "payload_b"].map(|name| sym(&output, name)),
-                );
-                assert_reference_snapshot(&mut expected, observed, format_args!("{input} {args:?}"));
-            }
+                )
+            });
+            assert_eq!(observed, expected, "{input} {args:?}");
         }
     }
 }
@@ -3222,18 +2976,13 @@ fn partial_subalign_retains_natural_section_header_alignment() {
         ".section .payload,\"aw\",@nobits\n.balign 16\n.global datum\ndatum: .zero 16\n",
         ".comm datum,16,16\n",
     ] {
-        let object = t.obj("subalign-kind.s", &format!(".text\n.global _start\n_start: ret\n{source}"), &[]);
+        let object = t.object("subalign-kind.s", &format!(".text\n.global _start\n_start: ret\n{source}"));
         for alignment in [8, 32, 64] {
             for args in [&[][..], &["-r", "-d"][..], &["-r"][..]] {
-                let script = write_file(
-                    &t,
-                    "subalign-kind.ld",
-                    format!(
+                let script = t.write("subalign-kind.ld", format!(
                         "SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} .a : SUBALIGN({alignment}) {{ BYTE(1); *(.payload COMMON) BYTE(2); }} }}"
-                    ),
-                );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    ));
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("subalign-kind.out");
                     run_script(std::process::Command::new(linker).args(args), &script, &[&object], &output);
                     let headers = readelf_ok(&["-SW"], &output);
@@ -3244,14 +2993,14 @@ fn partial_subalign_retains_natural_section_header_alignment() {
                         })
                         .find(|fields| fields.first() == Some(&".a"))
                         .unwrap();
-                    let observed = (
+                    (
                         section_table(&output).into_iter().find(|s| s.0 == ".a").unwrap(),
                         header[9].to_owned(),
                         sym(&output, "datum"),
                         contents(&output, ".a"),
-                    );
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{source} {alignment} {args:?}"));
-                }
+                    )
+                });
+                assert_eq!(observed, expected, "{source} {alignment} {args:?}");
             }
         }
     }
@@ -3264,31 +3013,25 @@ fn parallel_binning_keeps_file_selected_common_and_fallback_groups_distinct() {
     for index in 0..8193 {
         source.push_str(&format!(".section .padding{index:05},\"aw\"\n.byte 1\n"));
     }
-    let a = t.obj("parallel-common-a.s", &source, &[]);
-    let b = t.obj("parallel-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n", &[]);
+    let a = t.object("parallel-common-a.s", &source);
+    let b = t.object("parallel-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n");
     for body in [
         ".a : { *parallel-common-a.o(COMMON) } .a : { *parallel-common-b.o(COMMON) }",
         ".a : { first = .; *parallel-common-a.o(COMMON) last = .; BYTE(2); }",
     ] {
         for args in [&[][..], &["-r", "-d"][..]] {
-            let script = write_file(
-                &t,
-                "parallel-common.ld",
-                format!(
+            let script = t.write("parallel-common.ld", format!(
                     "SECTIONS {{ /DISCARD/ : {{ *(.data .bss) }} .text 0x8000 : {{ *(.text) }} {body} .padding : {{ *(.padding*) }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("parallel-common.out");
                 run_script(std::process::Command::new(linker).args(args), &script, &[&a, &b], &output);
                 let mut sections: Vec<_> =
                     section_table(&output).into_iter().filter(|s| [".a", ".padding"].contains(&s.0.as_str())).collect();
                 sections.sort();
-                let observed =
-                    (sections, ["aa", "bb", "merged", "first", "last"].map(|name| symbol_value(&output, name)));
-                assert_reference_snapshot(&mut expected, observed, format_args!("{body} {args:?}"));
-            }
+                (sections, ["aa", "bb", "merged", "first", "last"].map(|name| symbol_value(&output, name)))
+            });
+            assert_eq!(observed, expected, "{body} {args:?}");
         }
     }
 }
@@ -3296,23 +3039,21 @@ fn parallel_binning_keeps_file_selected_common_and_fallback_groups_distinct() {
 #[test]
 fn common_file_selectors_match_archive_member_owners() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let a = t.obj("archive-common-a.s", ".comm aa,3,1\n.comm merged,4,4\n", &[]);
-    let b = t.obj("archive-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n", &[]);
-    let start = t.obj("archive-common-start.s", ".text\n.global _start\n_start: ret\n.data\n.quad aa,bb,merged\n", &[]);
+    let a = t.object("archive-common-a.s", ".comm aa,3,1\n.comm merged,4,4\n");
+    let b = t.object("archive-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n");
+    let start = t.object("archive-common-start.s", ".text\n.global _start\n_start: ret\n.data\n.quad aa,bb,merged\n");
     let archive = t.path("lib-common.a");
     std::process::Command::new("ar").arg("rcs").arg(&archive).arg(&a).arg(&b).checked_output();
     for body in [
         ".a : { *archive-common-a.o(COMMON) } .b : { *archive-common-b.o(COMMON) }",
         ".a : { EXCLUDE_FILE(*archive-common-a.o) *(COMMON) } .b : { *(COMMON) }",
     ] {
-        let script = write_file(
-            &t,
+        let script = t.write(
             "archive-common.ld",
             format!("SECTIONS {{ .text 0x8000 : {{ *(.text) }} .data : {{ *(.data) }} {body} }}"),
         );
         for whole in [false, true] {
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("archive-common.out");
                 let mut command = std::process::Command::new(linker);
                 command.arg("-T").arg(&script).arg(&start);
@@ -3324,16 +3065,16 @@ fn common_file_selectors_match_archive_member_owners() {
                     command.arg("--no-whole-archive");
                 }
                 assert_success(&command.arg("-o").arg(&output).output().unwrap());
-                let observed = (
+                (
                     section_table(&output)
                         .into_iter()
                         .filter(|s| [".a", ".b"].contains(&s.0.as_str()))
                         .collect::<Vec<_>>(),
                     ["aa", "bb", "merged"].map(|name| sym(&output, name)),
                     contents(&output, ".data"),
-                );
-                assert_reference_snapshot(&mut expected, observed, format_args!("{body} {whole}"));
-            }
+                )
+            });
+            assert_eq!(observed, expected, "{body} {whole}");
         }
     }
 }
@@ -3341,24 +3082,19 @@ fn common_file_selectors_match_archive_member_owners() {
 #[test]
 fn bare_file_specs_route_their_common_symbols() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let start = t.obj("bare-common-start.s", ".text\n.global _start\n_start: ret\n", &[]);
-    let a = t.obj("bare-common-a.s", ".comm aa,3,1\n.comm merged,4,4\n", &[]);
-    let b = t.obj("bare-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n", &[]);
+    let start = t.object("bare-common-start.s", ".text\n.global _start\n_start: ret\n");
+    let a = t.object("bare-common-a.s", ".comm aa,3,1\n.comm merged,4,4\n");
+    let b = t.object("bare-common-b.s", ".comm bb,5,8\n.comm merged,16,16\n");
     for body in [
         ".a : { *bare-common-a.o } .b : { *bare-common-b.o }",
         ".a : { *bare-common-a.o(*) } .b : { *bare-common-b.o(*) }",
     ] {
         for args in [&[][..], &["-r", "-d"][..]] {
             for owners in [[&a, &b], [&b, &a]] {
-                let script = write_file(
-                    &t,
-                    "bare-common.ld",
-                    format!(
+                let script = t.write("bare-common.ld", format!(
                         "SECTIONS {{ /DISCARD/ : {{ *bare-common-a.o(.text .data .bss) *bare-common-b.o(.text .data .bss) }} .text 0x8000 : {{ *(.text) }} {body} }}"
-                    ),
-                );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    ));
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("bare-common.out");
                     std::process::Command::new(linker)
                         .args(args)
@@ -3372,9 +3108,9 @@ fn bare_file_specs_route_their_common_symbols() {
                     let mut sections: Vec<_> =
                         section_table(&output).into_iter().filter(|s| [".a", ".b"].contains(&s.0.as_str())).collect();
                     sections.sort();
-                    let observed = (sections, ["aa", "bb", "merged"].map(|name| sym(&output, name)));
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{body} {args:?} {owners:?}"));
-                }
+                    (sections, ["aa", "bb", "merged"].map(|name| sym(&output, name)))
+                });
+                assert_eq!(observed, expected, "{body} {args:?} {owners:?}");
             }
         }
     }
@@ -3398,7 +3134,7 @@ fn rejected_symbol_view(image: &Path, name: &str, dynamic: bool) -> Option<(u64,
 #[test]
 fn rejected_constraints_evaluate_body_assignments_and_temporary_counters() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("rejected-symbols.s", ".text\n.global _start\n_start: ret\n.data\n.global existing\nexisting: .byte 2\n.quad supplied\n.weak weak_symbol\n.quad weak_symbol\n.section .rodata,\"a\"\n.byte 1\n", &[]);
+    let object = t.object("rejected-symbols.s", ".text\n.global _start\n_start: ret\n.data\n.global existing\nexisting: .byte 2\n.quad supplied\n.weak weak_symbol\n.quad weak_symbol\n.section .rodata,\"a\"\n.byte 1\n");
     for (constraint, input) in [("ONLY_IF_RO", ".data"), ("ONLY_IF_RW", ".rodata")] {
         for body in [
             "a = .; b = 7; c = ABSOLUTE(.); HIDDEN(h = 9); PROVIDE(unused = missing); PROVIDE(supplied = 17); weak_symbol = 18;",
@@ -3411,13 +3147,9 @@ fn rejected_constraints_evaluate_body_assignments_and_temporary_counters() {
             "PROVIDE(supplied = ABSOLUTE(17)); PROVIDE(weak_symbol = 18);",
         ] {
             for args in [&[][..], &["-r"][..], &["--emit-relocs"][..]] {
-                let script = write_file(
-                    &t,
-                    "rejected-symbols.ld",
-                    format!(
+                let script = t.write("rejected-symbols.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected 0x9000 : {constraint} {{ *({input}) {body} }} after = ABSOLUTE(.); .rodata : {{ *(.rodata) }} .data : {{ *(.data) }} }}"
-                    ),
-                );
+                    ));
                 let mut previous = None;
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let out = t.path("rejected-symbols.out");
@@ -3439,25 +3171,19 @@ fn rejected_constraints_evaluate_body_assignments_and_temporary_counters() {
 #[test]
 fn rejected_constraints_reject_dot_assignments_and_evaluate_data_expressions() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("rejected-errors.s", OBJECT, &[]);
+    let object = t.object("rejected-errors.s", OBJECT);
     for (constraint, input) in [("ONLY_IF_RO", ".data"), ("ONLY_IF_RW", ".rodata")] {
         for body in [". = .;", ". += 0;", ". += 5;", ". = ABSOLUTE(.);", "BYTE(missing);"] {
             for args in [&[][..], &["-r"][..], &["-shared"][..]] {
-                let script = write_file(
-                    &t,
-                    "rejected-errors.ld",
-                    format!(
+                let script = t.write("rejected-errors.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected : {constraint} {{ *({input}) {body} }} .rodata : {{ *(.rodata) }} .data : {{ *(.data) }} }}"
-                    ),
-                );
+                    ));
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let output = std::process::Command::new(linker)
                         .args(args)
                         .arg("-T")
                         .arg(&script)
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(t.path("rejected-errors.out"))
+                        .input_output(&object, t.path("rejected-errors.out"))
                         .output()
                         .unwrap();
                     assert!(!output.status.success(), "{constraint} {body} {args:?}");
@@ -3479,7 +3205,7 @@ fn rejected_constraints_reject_dot_assignments_and_evaluate_data_expressions() {
 #[test]
 fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("rejected-dynamic.s", ".text\n.global _start\n_start: ret\n.data\n.global existing\nexisting: .byte 2\n.quad supplied\n.weak weak_symbol\n.quad weak_symbol\n", &[]);
+    let object = t.object("rejected-dynamic.s", ".text\n.global _start\n_start: ret\n.data\n.global existing\nexisting: .byte 2\n.quad supplied\n.weak weak_symbol\n.quad weak_symbol\n");
     for body in [
         "a = 7; supplied = 17; weak_symbol = 18; existing = 23;",
         "a = ABSOLUTE(7); supplied = ABSOLUTE(17); weak_symbol = ABSOLUTE(18); existing = ABSOLUTE(23);",
@@ -3489,15 +3215,10 @@ fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
         "a = 7; supplied = 0 ? 17 : ABSOLUTE(4); weak_symbol = ABSOLUTE(18); existing = 23;",
     ] {
         for opts in [&["-shared"][..], &["-shared", "-Bsymbolic"][..]] {
-            let script = write_file(
-                &t,
-                "rejected-dynamic.ld",
-                format!(
+            let script = t.write("rejected-dynamic.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected : ONLY_IF_RO {{ *(.data) {body} }} .data : {{ *(.data) }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let out = t.path("rejected-dynamic.out");
                 run_script(std::process::Command::new(linker).args(opts), &script, &[&object], &out);
                 let observed = ["a", "supplied", "weak_symbol", "existing"]
@@ -3516,9 +3237,9 @@ fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
                     })
                     .collect();
                 relocations.sort();
-                let observed = (observed, relocations);
-                assert_reference_snapshot(&mut expected, observed, format_args!("{body} {opts:?}"));
-            }
+                (observed, relocations)
+            });
+            assert_eq!(observed, expected, "{body} {opts:?}");
         }
     }
 }
@@ -3526,24 +3247,19 @@ fn rejected_constraints_keep_existing_dynamic_exports_and_bindings() {
 #[test]
 fn rejected_temporary_counters_resume_before_outputs_and_outer_dot_assignments() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("rejected-counters.s", OBJECT, &[]);
+    let object = t.object("rejected-counters.s", OBJECT);
     for data in ["BYTE(1);", "SHORT(2);", "QUAD(3);"] {
         for between in ["", "after = ABSOLUTE(.);", ". += 5;", "after = ABSOLUTE(.); . += 5;"] {
             for opts in [&[][..], &["-r"][..]] {
-                let script = write_file(
-                    &t,
-                    "rejected-counters.ld",
-                    format!(
+                let script = t.write("rejected-counters.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected 0x9000 : ONLY_IF_RO {{ *(.data) {data} a = .; }} {between} .data : {{ start = ABSOLUTE(.); *(.data) }} .rodata : {{ *(.rodata) }} }}"
-                    ),
-                );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    ));
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let out = t.path("rejected-counters.out");
                     run_script(std::process::Command::new(linker).args(opts), &script, &[&object], &out);
-                    let observed = ["a", "after", "start"].map(|n| rejected_symbol_view(&out, n, false));
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{data} {between} {opts:?}"));
-                }
+                    ["a", "after", "start"].map(|n| rejected_symbol_view(&out, n, false))
+                });
+                assert_eq!(observed, expected, "{data} {between} {opts:?}");
             }
         }
     }
@@ -3552,22 +3268,14 @@ fn rejected_temporary_counters_resume_before_outputs_and_outer_dot_assignments()
 #[test]
 fn rejected_self_aliases_converge_when_gc_collects_the_original_definition() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
-        "rejected-self.s",
-        ".text\n.global _start\n_start: ret\n.data\n.global existing\nexisting: .byte 2\n",
-        &[],
-    );
+    let object =
+        t.object("rejected-self.s", ".text\n.global _start\n_start: ret\n.data\n.global existing\nexisting: .byte 2\n");
     for expression in ["existing", "existing + 4"] {
         for opts in [&[][..], &["--gc-sections"][..]] {
-            let script = write_file(
-                &t,
-                "rejected-self.ld",
-                format!(
+            let script = t.write("rejected-self.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .rejected : ONLY_IF_RO {{ *(.data) existing = {expression}; a = existing; }} .data : {{ *(.data) }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let out = t.path("rejected-self.out");
                 run_script(
                     std::process::Command::new(linker).args(opts).args(["-e", "_start"]),
@@ -3575,9 +3283,9 @@ fn rejected_self_aliases_converge_when_gc_collects_the_original_definition() {
                     &[&object],
                     &out,
                 );
-                let observed = ["a", "existing"].map(|n| rejected_symbol_view(&out, n, false));
-                assert_reference_snapshot(&mut expected, observed, format_args!("{expression} {opts:?}"));
-            }
+                ["a", "existing"].map(|n| rejected_symbol_view(&out, n, false))
+            });
+            assert_eq!(observed, expected, "{expression} {opts:?}");
         }
     }
 }
@@ -3606,7 +3314,7 @@ fn file_selected_linker_storage_belongs_to_the_first_regular_input() {
         ".text\n.global _start\n_start: mov foo@GOTPCREL(%rip), %rax\nret\n",
         &["-Wa,-mrelax-relocations=no"],
     );
-    let b = t.obj("linker-owner-b.s", ".data\n.global foo\nfoo: .quad 42\n", &[]);
+    let b = t.object("linker-owner-b.s", ".data\n.global foo\nfoo: .quad 42\n");
     for reversed in [false, true] {
         for symbolic in [false, true] {
             for selector in [
@@ -3619,13 +3327,9 @@ fn file_selected_linker_storage_belongs_to_the_first_regular_input() {
                 "EXCLUDE_FILE(*linker-owner-a.o) *(.got)",
                 "*linker-owner-?.o(.got)",
             ] {
-                let script = write_file(
-                    &t,
-                    "synthetic-owner.ld",
-                    format!(
+                let script = t.write("synthetic-owner.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ begin = .; {selector} end = .; LONG(0x12345678) tail = .; }} .data : {{ *(.data) }} }}"
-                    ),
-                );
+                    ));
                 let mut expected = None;
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let output = t.path("synthetic-owner.out");
@@ -3678,15 +3382,10 @@ fn synthetic_inputs_participate_in_output_constraints() {
             ] {
                 for writable in [false, true] {
                     let constraint = if writable { "ONLY_IF_RW" } else { "ONLY_IF_RO" };
-                    let script = write_file(
-                        &t,
-                        "synthetic-constraints.ld",
-                        format!(
+                    let script = t.write("synthetic-constraints.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {constraint} {{ *synthetic-constraints.o({name}) LONG(0x12345678) }} }}"
-                        ),
-                    );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                        ));
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("synthetic-constraints.out");
                         let mut command = std::process::Command::new(linker);
                         // Compare constraints with the same synthetic tables,
@@ -3706,13 +3405,9 @@ fn synthetic_inputs_participate_in_output_constraints() {
                         }
                         run_script(&mut command, &script, &[&object], &output);
                         let present = section_table(&output).iter().any(|(n, _, _)| n == ".host");
-                        let observed = present.then(|| synthetic_header(&output, ".host"));
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("elf32={elf32} {mode} {name} {constraint}"),
-                        );
-                    }
+                        present.then(|| synthetic_header(&output, ".host"))
+                    });
+                    assert_eq!(observed, expected, "elf32={elf32} {mode} {name} {constraint}");
                 }
             }
         }
@@ -3728,13 +3423,9 @@ fn empty_backend_inputs_keep_permissions_alignment_and_do_not_pad_data() {
         for shared in [false, true] {
             for name in [".got", ".plt", ".igot.plt", ".iplt"] {
                 for prefix in ["", "BYTE(0x11)"] {
-                    let script = write_file(
-                        &t,
-                        "empty-backend.ld",
-                        format!(
+                    let script = t.write("empty-backend.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {prefix} begin = .; *empty-backend.o({name}) end = .; LONG(0x12345678) }} }}"
-                        ),
-                    );
+                        ));
                     let mut expected = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("empty-backend.out");
@@ -3764,19 +3455,14 @@ fn empty_backend_inputs_keep_permissions_alignment_and_do_not_pad_data() {
 #[test]
 fn build_id_notes_take_the_type_of_the_first_input_or_data_command() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("synthetic-note.s", ".text\n.global _start\n_start: ret\n", &[]);
+    let object = t.object("synthetic-note.s", ".text\n.global _start\n_start: ret\n");
     for shared in [false, true] {
         for prefix in ["", "begin = .;", "LONG(0x11223344)", "begin = .; LONG(0x11223344)"] {
             for suffix in ["", "LONG(0x55667788)"] {
-                let script = write_file(
-                    &t,
-                    "synthetic-note.ld",
-                    format!(
+                let script = t.write("synthetic-note.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {prefix} *synthetic-note.o(.note.gnu.build-id) {suffix} }} }}"
-                    ),
-                );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    ));
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("synthetic-note.out");
                     let mut command = std::process::Command::new(linker);
                     if shared {
@@ -3787,15 +3473,13 @@ fn build_id_notes_take_the_type_of_the_first_input_or_data_command() {
                             .arg("--build-id=sha1")
                             .arg("-T")
                             .arg(&script)
-                            .arg(&object)
-                            .arg("-o")
-                            .arg(&output)
+                            .input_output(&object, &output)
                             .output()
                             .unwrap(),
                     );
-                    let observed = synthetic_header(&output, ".host");
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{shared} {prefix} {suffix}"));
-                }
+                    synthetic_header(&output, ".host")
+                });
+                assert_eq!(observed, expected, "{shared} {prefix} {suffix}");
             }
         }
     }
@@ -3818,13 +3502,9 @@ fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
         for reversed in [false, true] {
             for selector in ["*(.got.plt)", "*reserved-got-a.o(.got.plt)", "*reserved-got-b.o(.got.plt)"] {
                 for prefix in ["", "BYTE(0x11)"] {
-                    let script = write_file(
-                        &t,
-                        "reserved-got.ld",
-                        format!(
+                    let script = t.write("reserved-got.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {prefix} begin = .; {selector} end = .; LONG(0x12345678) }} .data : {{ *(.data) }} table = _GLOBAL_OFFSET_TABLE_; }}"
-                        ),
-                    );
+                        ));
                     let mut expected = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("reserved-got.out");
@@ -3882,15 +3562,11 @@ fn scripts_read_got_and_dynamic_symbols_as_their_storage_moves() {
             for inside_section in [false, true] {
                 for selector in ["*(.got.plt)", "*backend-values-a.o(.got.plt)"] {
                     let aliases = "got_alias = _GLOBAL_OFFSET_TABLE_; dynamic_alias = _DYNAMIC;";
-                    let script = write_file(
-                        &t,
-                        "backend-values.ld",
-                        format!(
+                    let script = t.write("backend-values.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ BYTE(0x11) {} begin = .; {selector} end = .; LONG(_DYNAMIC) }} .data : {{ *(.data) }} .dynamic : {{ *(.dynamic) }} {} }}",
                             if inside_section { aliases } else { "" },
                             if inside_section { "" } else { aliases }
-                        ),
-                    );
+                        ));
                     let mut expected_span = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("backend-values.out");
@@ -3930,15 +3606,13 @@ fn shared_script_aliases_keep_their_declared_section_outside_its_address_range()
         for symbolic in [false, true] {
             for stripped in [false, true] {
                 for expression in ["7", "0x10000", ". + 0x10000", ". - 0x1000"] {
-                    let script = write_file(
-                        &t,
+                    let script = t.write(
                         "relative-alias.ld",
                         format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ *(.data) alias = {expression}; }} }}"
                         ),
                     );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("relative-alias.so");
                         let mut command = std::process::Command::new(linker);
                         command.arg("-shared");
@@ -3955,12 +3629,9 @@ fn shared_script_aliases_keep_their_declared_section_outside_its_address_range()
                         let mut observed = script_symbol_snapshot(&output, "alias");
                         let host = section_table(&output).into_iter().find(|(name, _, _)| name == ".host").unwrap().1;
                         observed.0 = observed.0.wrapping_sub(host);
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{elf32} {symbolic} {stripped} {expression}"),
-                        );
-                    }
+                        observed
+                    });
+                    assert_eq!(observed, expected, "{elf32} {symbolic} {stripped} {expression}");
                 }
             }
         }
@@ -3970,15 +3641,13 @@ fn shared_script_aliases_keep_their_declared_section_outside_its_address_range()
 #[test]
 fn dlopen_relocates_out_of_range_script_aliases() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
+    let object = t.object(
         "loader-alias.s",
         ".data\n.global pointer\npointer: .quad alias\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let script =
-        write_file(&t, "loader-alias.ld", "SECTIONS { . = SIZEOF_HEADERS; .host : { * (.data) alias = 0x10000; } }\n");
-    let source = write_file(
-        &t,
+        t.write("loader-alias.ld", "SECTIONS { . = SIZEOF_HEADERS; .host : { * (.data) alias = 0x10000; } }\n");
+    let source = t.write(
         "loader-alias.c",
         r#"
 #define _GNU_SOURCE
@@ -4036,17 +3705,12 @@ fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
                     for assignments in [false, true] {
                         let input = format!("*backend-empty.o({name})");
                         let input = if keep { format!("KEEP({input})") } else { input };
-                        let script = write_file(
-                            &t,
-                            "backend-empty.ld",
-                            format!(
+                        let script = t.write("backend-empty.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .dynamic : {{ *(.dynamic) }} .host : {{ {} {input} {} }} before = ABSOLUTE(.); alignment = ALIGNOF(.host); address = ADDR(.host); extent = SIZEOF(.host); .after : {{ LONG(123) }} }}",
                                 if assignments { "begin = .; fixed = 123; far = . + 0x10000;" } else { "" },
                                 if assignments { "end = .;" } else { "" }
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("backend-empty.out");
                             let mut command = std::process::Command::new(linker);
                             // Hash defaults differ: GNU on this host emits only GNU hash,
@@ -4063,7 +3727,7 @@ fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
                             let after =
                                 section_table(&output).into_iter().find(|(name, _, _)| name == ".after").unwrap().1;
                             let address = sym(&output, "address");
-                            let observed = (
+                            (
                                 host.then(|| synthetic_header(&output, ".host")),
                                 sym(&output, "alignment"),
                                 sym(&output, "extent"),
@@ -4076,13 +3740,9 @@ fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
                                         symbol
                                     })
                                 }),
-                            );
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {args:?} {name} {keep} {assignments}"),
-                            );
-                        }
+                            )
+                        });
+                        assert_eq!(observed, expected, "{elf32} {args:?} {name} {keep} {assignments}");
                     }
                 }
             }
@@ -4093,7 +3753,7 @@ fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
 #[test]
 fn empty_counter_commands_keep_only_explicit_dot_identity_headers() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("empty-counter.s", ".text\n.global _start\n_start: ret\n", &[]);
+    let object = t.object("empty-counter.s", ".text\n.global _start\n_start: ret\n");
     for start in ["0x8001", "0x8008"] {
         for body in [
             ". = .;",
@@ -4110,24 +3770,19 @@ fn empty_counter_commands_keep_only_explicit_dot_identity_headers() {
             "FILL(1);",
             "a = 123;",
         ] {
-            let script = write_file(
-                &t,
-                "empty-counter.ld",
-                format!(
+            let script = t.write("empty-counter.ld", format!(
                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} . = {start}; .host : {{ {body} }} .after : {{ LONG(123) }} }}"
-                ),
-            );
-            let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                ));
+            let [expected, observed] = linker_snapshots(ld, |linker| {
                 let output = t.path("empty-counter.out");
                 run_script(&mut std::process::Command::new(linker), &script, &[&object], &output);
                 let header = readelf_ok(&["-SW"], &output);
-                let observed = header
+                header
                     .lines()
                     .any(|line| line.split_whitespace().any(|field| field == ".host"))
-                    .then(|| script_section_snapshot(&output, ".host"));
-                assert_reference_snapshot(&mut expected, observed, format_args!("{body}"));
-            }
+                    .then(|| script_section_snapshot(&output, ".host"))
+            });
+            assert_eq!(observed, expected, "{body}");
         }
     }
 }
@@ -4157,17 +3812,12 @@ fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
                             2 => format!("KEEP(*(.missing)) {selector}"),
                             _ => selector,
                         };
-                        let script = write_file(
-                            &t,
-                            "regular-empty.ld",
-                            format!(
+                        let script = t.write("regular-empty.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .dynamic : {{ *(.dynamic) }} .host : {{ {} {selector} {} }} address = ADDR(.host); alignment = ALIGNOF(.host); .after : {{ LONG(123) }} }}",
                                 if assignments { "begin = .; fixed = 123; far = . + 0x10000;" } else { "" },
                                 if assignments { "end = .;" } else { "" }
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("regular-empty.out");
                             let mut command = std::process::Command::new(linker);
                             command.args(args);
@@ -4179,7 +3829,7 @@ fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
                             let header =
                                 headers.lines().any(|line| line.split_whitespace().any(|field| field == ".host"));
                             let address = sym(&output, "address");
-                            let observed = (
+                            (
                                 header,
                                 sym(&output, "alignment"),
                                 assignments.then(|| {
@@ -4189,13 +3839,9 @@ fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
                                         symbol
                                     })
                                 }),
-                            );
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {flags} {args:?} {keeper} {assignments}"),
-                            );
-                        }
+                            )
+                        });
+                        assert_eq!(observed, expected, "{elf32} {flags} {args:?} {keeper} {assignments}");
                     }
                 }
             }
@@ -4206,31 +3852,23 @@ fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
 #[test]
 fn repeated_empty_descriptions_use_their_own_header_retention_rules() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj(
-        "empty-repeated.s",
-        ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.section .two,\"aw\"\n",
-        &[],
-    );
+    let object = t
+        .object("empty-repeated.s", ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.section .two,\"aw\"\n");
     for (first, second) in [
         (". = .;", "begin2 = .; *(.two) end2 = .;"),
         ("begin1 = .; *(.one) end1 = .;", ". = .;"),
         ("KEEP(*(.one))", "*(.two)"),
         ("*(.one)", "KEEP(*(.two))"),
     ] {
-        let script = write_file(
-            &t,
-            "empty-repeated.ld",
-            format!(
+        let script = t.write("empty-repeated.ld", format!(
                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host : {{ {first} }} .host : {{ {second} }} .after : {{ LONG(123) }} }}"
-            ),
-        );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            ));
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("empty-repeated.out");
             run_script(&mut std::process::Command::new(linker), &script, &[&object], &output);
-            let observed = repeated_section_snapshots(&output, ".host");
-            assert_reference_snapshot(&mut expected, observed, format_args!("{first} / {second}"));
-        }
+            repeated_section_snapshots(&output, ".host")
+        });
+        assert_eq!(observed, expected, "{first} / {second}");
     }
 }
 
@@ -4247,17 +3885,12 @@ fn subalign_does_not_raise_empty_backend_input_alignment() {
                         for keep in [false, true] {
                             let input = format!("*({name})");
                             let input = if keep { format!("KEEP({input})") } else { input };
-                            let script = write_file(
-                                &t,
-                                "backend-subalign.ld",
-                                format!(
+                            let script = t.write("backend-subalign.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .dynamic : {{ *(.dynamic) }} .host : SUBALIGN({subalign}) {{ {} begin = .; {input} end = .; {} }} alignment = ALIGNOF(.host); address = ADDR(.host); .after : {{ LONG(123) }} }}",
                                     if bytes { "BYTE(0x11);" } else { "" },
                                     if bytes { "LONG(0x12345678);" } else { "" }
-                                ),
-                            );
-                            let mut expected = None;
-                            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                                ));
+                            let [expected, observed] = linker_snapshots(ld, |linker| {
                                 let output = t.path("backend-subalign.out");
                                 let mut command = std::process::Command::new(linker);
                                 if shared {
@@ -4271,18 +3904,14 @@ fn subalign_does_not_raise_empty_backend_input_alignment() {
                                 let headers = readelf_ok(&["-SW"], &output);
                                 let header =
                                     headers.lines().any(|line| line.split_whitespace().any(|field| field == ".host"));
-                                let observed = (
+                                (
                                     sym(&output, "alignment"),
                                     sym(&output, "begin").wrapping_sub(address),
                                     sym(&output, "end").wrapping_sub(address),
                                     header.then(|| synthetic_header(&output, ".host")),
-                                );
-                                assert_reference_snapshot(
-                                    &mut expected,
-                                    observed,
-                                    format_args!("{elf32} {shared} {name} {subalign} {bytes} {keep}"),
-                                );
-                            }
+                                )
+                            });
+                            assert_eq!(observed, expected, "{elf32} {shared} {name} {subalign} {bytes} {keep}");
                         }
                     }
                 }
@@ -4306,28 +3935,19 @@ fn discarded_empty_inputs_leave_memory_and_load_region_cursors_unchanged() {
                     for load_region in [false, true] {
                         let input = format!("*({name})");
                         let input = if keep { format!("KEEP({input})") } else { input };
-                        let script = write_file(
-                            &t,
-                            "empty-region.ld",
-                            format!(
+                        let script = t.write("empty-region.ld", format!(
                                 "MEMORY {{ ROM (rx) : ORIGIN = 0x8000, LENGTH = 0x1000 RAM (rw) : ORIGIN = 0x9001, LENGTH = 0x1000 LOAD (r) : ORIGIN = 0xa003, LENGTH = 0x1000 }} SECTIONS {{ .text : {{ *(.text) }} >ROM .host : {{ {} {input} {} }} >RAM {} address = ADDR(.host); load = LOADADDR(.host); .after : {{ BYTE(1) }} >RAM {} tail = ADDR(.after); tail_load = LOADADDR(.after); /DISCARD/ : {{ *(.raw) }} }}",
                                 if assignments { "begin = .;" } else { "" },
                                 if assignments { "end = .;" } else { "" },
                                 if load_region { "AT>LOAD" } else { "" },
                                 if load_region { "AT>LOAD" } else { "" }
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("empty-region.out");
                             run_script(&mut script_command(linker, elf32, false), &script, &[&object], &output);
-                            let observed = ["address", "load", "tail", "tail_load"].map(|name| sym(&output, name));
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {name} {keep} {assignments} {load_region}"),
-                            );
-                        }
+                            ["address", "load", "tail", "tail_load"].map(|name| sym(&output, name))
+                        });
+                        assert_eq!(observed, expected, "{elf32} {name} {keep} {assignments} {load_region}");
                     }
                 }
             }
@@ -4348,15 +3968,10 @@ fn kept_empty_inputs_own_pending_outer_dot_symbols() {
             for name in [".got", ".raw", ".plt"] {
                 for keep in [false, true] {
                     let input = if keep { format!("KEEP(*({name}))") } else { format!("KEEP(*(.missing)) *({name})") };
-                    let script = write_file(
-                        &t,
-                        "kept-empty-dot.ld",
-                        format!(
+                    let script = t.write("kept-empty-dot.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .dynamic : {{ *(.dynamic) }} . = ALIGN(32); before = .; .host : {{ {input} }} address = ADDR(.host); .after : {{ LONG(123) }} /DISCARD/ : {{ *(.raw) }} }}"
-                        ),
-                    );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                        ));
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("kept-empty-dot.out");
                         let mut command = std::process::Command::new(linker);
                         command.args(args);
@@ -4366,12 +3981,9 @@ fn kept_empty_inputs_own_pending_outer_dot_symbols() {
                         run_script(&mut command, &script, &[&object], &output);
                         let mut observed = script_symbol_snapshot(&output, "before");
                         observed.0 = observed.0.wrapping_sub(sym(&output, "address"));
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{elf32} {args:?} {name} {keep}"),
-                        );
-                    }
+                        observed
+                    });
+                    assert_eq!(observed, expected, "{elf32} {args:?} {name} {keep}");
                 }
             }
         }
@@ -4392,15 +4004,13 @@ fn partial_links_create_unavailable_backend_headers_only_when_addresses_are_read
                 "extent = SIZEOF(.host);",
                 "alignment = ALIGNOF(.host);",
             ] {
-                let script = write_file(
-                    &t,
+                let script = t.write(
                     "partial-backend.ld",
                     format!(
                         "SECTIONS {{ .text : {{ *(.text) }} .host : {{ *({name}) }} {query} .after : {{ BYTE(1) }} }}"
                     ),
                 );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("partial-backend.out");
                     let mut command = std::process::Command::new(linker);
                     command.arg("-r");
@@ -4410,9 +4020,9 @@ fn partial_links_create_unavailable_backend_headers_only_when_addresses_are_read
                     run_script(&mut command, &script, &[&object], &output);
                     let headers = readelf_ok(&["-SW"], &output);
                     let header = headers.lines().any(|line| line.split_whitespace().any(|field| field == ".host"));
-                    let observed = header.then(|| synthetic_header(&output, ".host"));
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{elf32} {name} {query}"));
-                }
+                    header.then(|| synthetic_header(&output, ".host"))
+                });
+                assert_eq!(observed, expected, "{elf32} {name} {query}");
             }
         }
     }
@@ -4440,15 +4050,13 @@ fn partial_link_note_headers_require_actual_requested_notes() {
                     "extent = SIZEOF(.host);",
                     "alignment = ALIGNOF(.host);",
                 ] {
-                    let script = write_file(
-                        &t,
+                    let script = t.write(
                         "partial-notes.ld",
                         format!(
                             "SECTIONS {{ .text : {{ *(.text) }} .host : {{ {input} }} {query} .tail : {{ BYTE(1) }} }}"
                         ),
                     );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("partial-notes.out");
                         let mut command = std::process::Command::new(linker);
                         command.arg("-r").args(args);
@@ -4456,20 +4064,10 @@ fn partial_link_note_headers_require_actual_requested_notes() {
                             command.args(["-m", "elf_i386"]);
                         }
                         run_script(&mut command, &script, &[&object], &output);
-                        let observed = [
-                            ".host",
-                            ".note.gnu.build-id",
-                            ".note.package",
-                            ".note.gnu.property",
-                            ".note.android.memtag",
-                        ]
-                        .map(|name| repeated_section_snapshots(&output, name));
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{elf32} {input} {args:?} {query}"),
-                        );
-                    }
+                        [".host", ".note.gnu.build-id", ".note.package", ".note.gnu.property", ".note.android.memtag"]
+                            .map(|name| repeated_section_snapshots(&output, name))
+                    });
+                    assert_eq!(observed, expected, "{elf32} {input} {args:?} {query}");
                 }
             }
         }
@@ -4489,17 +4087,12 @@ fn requested_build_id_and_package_notes_obey_script_discard_order() {
                 {
                     for discard_first in [false, true] {
                         let discard = format!("/DISCARD/ : {{ {selector} }}");
-                        let script = write_file(
-                            &t,
-                            "discard-notes.ld",
-                            format!(
+                        let script = t.write("discard-notes.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {} .host : {{ *({name}) }} {} .tail : {{ BYTE(1) }} }}",
                                 if discard_first { &discard } else { "" },
                                 if discard_first { "" } else { &discard }
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("discard-notes.out");
                             let mut command = std::process::Command::new(linker);
                             command.args(args).args(["--build-id=0x11223344", "--package-metadata={}"]);
@@ -4507,18 +4100,14 @@ fn requested_build_id_and_package_notes_obey_script_discard_order() {
                                 command.args(["-m", "elf_i386"]);
                             }
                             run_script(&mut command, &script, &[&object], &output);
-                            let observed = [".host", name].map(|name| {
+                            [".host", name].map(|name| {
                                 repeated_section_snapshots(&output, name)
                                     .into_iter()
                                     .map(|(kind, _, size, flags, align, bytes)| (kind, size, flags, align, bytes))
                                     .collect::<Vec<_>>()
-                            });
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {args:?} {name} {selector} {discard_first}"),
-                            );
-                        }
+                            })
+                        });
+                        assert_eq!(observed, expected, "{elf32} {args:?} {name} {selector} {discard_first}");
                     }
                 }
             }
@@ -4546,16 +4135,11 @@ fn partial_note_payloads_follow_body_commands_and_noload() {
                         ("", "BYTE(0xdd);"),
                     ] {
                         let output_name = if own_name { name } else { ".host" };
-                        let script = write_file(
-                            &t,
-                            "note-bodies.ld",
-                            format!(
+                        let script = t.write("note-bodies.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {output_name} 0x8001 {} : {{ begin = .; {before} *({name}) {after} end = .; }} .tail : {{ LONG(0x12345678) }} }}",
                                 if noload { "(NOLOAD)" } else { "" }
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("note-bodies.out");
                             let linker_is_bald = linker == bald_test_support_base::bald_bfd_executable();
                             let mut command = std::process::Command::new(linker);
@@ -4569,7 +4153,7 @@ fn partial_note_payloads_follow_body_commands_and_noload() {
                             let dots = ["begin", "end"].map(|name| script_symbol_snapshot(&output, name));
                             // GNU 2.42 corrupts following data/symbols when writing NOLOAD
                             // notes. Compare headers, and independently check Bald's intact data.
-                            let observed = if noload {
+                            if noload {
                                 if linker_is_bald {
                                     assert_eq!(tail[0].5, vec!["78563412".to_owned()]);
                                     assert_eq!(dots[1].0, header[0].2);
@@ -4578,13 +4162,9 @@ fn partial_note_payloads_follow_body_commands_and_noload() {
                                 (header, Vec::new(), None)
                             } else {
                                 (header, tail, Some(dots))
-                            };
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {name} {own_name} {noload} {before} / {after}"),
-                            );
-                        }
+                            }
+                        });
+                        assert_eq!(observed, expected, "{elf32} {name} {own_name} {noload} {before} / {after}");
                     }
                 }
             }
@@ -4601,13 +4181,9 @@ fn partial_build_id_hashes_are_written_after_complete_output() {
             for name in [".note.gnu.build-id", ".host"] {
                 let mut ids = Vec::new();
                 for byte in [17, 17, 23] {
-                    let script = write_file(
-                        &t,
-                        "hash-notes.ld",
-                        format!(
+                    let script = t.write("hash-notes.ld", format!(
                             "SECTIONS {{ .text : {{ *(.text) }} {name} : {{ *(.note.gnu.build-id) }} .changed : {{ BYTE({byte}) }} }}"
-                        ),
-                    );
+                        ));
                     let output = t.path("hash-notes.out");
                     let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
                     command.arg("-r").arg(format!("--build-id={style}"));
@@ -4645,15 +4221,10 @@ fn partial_section_headers_describe_the_actual_address_alignment() {
         for args in [&[][..], &["-r"][..], &["-shared"][..]] {
             for address in [0x8001, 0x8002, 0x8004, 0x8008, 0x8010, 0x8020] {
                 for body in ["*(.payload)", "BYTE(0x11); *(.payload)"] {
-                    let script = write_file(
-                        &t,
-                        "header-alignment.ld",
-                        format!(
+                    let script = t.write("header-alignment.ld", format!(
                             "SECTIONS {{ .text 0x7000 : {{ *(.text) }} .host {address} : {{ {body} }} measured = ALIGNOF(.host); }}"
-                        ),
-                    );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                        ));
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("header-alignment.out");
                         let mut command = std::process::Command::new(linker);
                         command.args(args);
@@ -4661,14 +4232,9 @@ fn partial_section_headers_describe_the_actual_address_alignment() {
                             command.args(["-m", "elf_i386"]);
                         }
                         run_script(&mut command, &script, &[&object], &output);
-                        let observed =
-                            (repeated_section_snapshots(&output, ".host"), script_symbol_snapshot(&output, "measured"));
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{elf32} {args:?} {address} {body}"),
-                        );
-                    }
+                        (repeated_section_snapshots(&output, ".host"), script_symbol_snapshot(&output, "measured"))
+                    });
+                    assert_eq!(observed, expected, "{elf32} {args:?} {address} {body}");
                 }
             }
         }
@@ -4678,12 +4244,11 @@ fn partial_section_headers_describe_the_actual_address_alignment() {
 #[test]
 fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("android-notes.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let object = t.object("android-notes.s", ".text\n.globl _start\n_start: ret\n");
     for args in [&[][..], &["-r"][..], &["-shared"][..]] {
         for mode in ["none", "sync", "async"] {
             for discard in [false, true] {
-                let script = write_file(
-                    &t,
+                let script = t.write(
                     "android-notes.ld",
                     format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {} .host : {{ *(.note.android.memtag) }} }}",
@@ -4697,9 +4262,7 @@ fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
                     .arg(format!("--android-memtag-mode={mode}"))
                     .arg("-T")
                     .arg(&script)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&output)
+                    .input_output(&object, &output)
                     .checked_output();
                 let headers = readelf_ok(&["-SW"], &output);
                 assert!(
@@ -4730,8 +4293,7 @@ fn literal_build_id_payload_sizes_match_gnu_without_padding() {
         for args in [&[][..], &["-r"][..], &["-shared"][..]] {
             for id in ["11", "112233", "1122334455", "11223344556677"] {
                 for renamed in [false, true] {
-                    let script = write_file(
-                        &t,
+                    let script = t.write(
                         "literal-note.ld",
                         if renamed {
                             "SECTIONS { .text 0x8000 : { *(.text) } .host : { *(.note.gnu.build-id) } }"
@@ -4740,8 +4302,7 @@ fn literal_build_id_payload_sizes_match_gnu_without_padding() {
                         },
                     );
                     let name = if renamed { ".host" } else { ".note.gnu.build-id" };
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("literal-note.out");
                         let mut command = std::process::Command::new(linker);
                         command.args(args).arg(format!("--build-id=0x{id}"));
@@ -4753,12 +4314,9 @@ fn literal_build_id_payload_sizes_match_gnu_without_padding() {
                             .into_iter()
                             .map(|(kind, _, size, flags, align, bytes)| (kind, size, flags, align, bytes))
                             .collect();
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{elf32} {args:?} {id} {renamed}"),
-                        );
-                    }
+                        observed
+                    });
+                    assert_eq!(observed, expected, "{elf32} {args:?} {id} {renamed}");
                 }
             }
         }
@@ -4787,15 +4345,10 @@ fn final_note_payloads_follow_their_own_patterns_and_keep_types() {
                         ("", ""),
                     ] {
                         let host = if own { name } else { ".host" };
-                        let script = write_file(
-                            &t,
-                            "final-note-body.ld",
-                            format!(
+                        let script = t.write("final-note-body.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 : {{ begin = .; {before} *({name}) {after} end = .; }} }}"
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("final-note-body.out");
                             let mut command = std::process::Command::new(linker);
                             command.args(mode).args(args);
@@ -4819,17 +4372,13 @@ fn final_note_payloads_follow_their_own_patterns_and_keep_types() {
                                 })
                                 .collect();
                             notes.sort();
-                            let observed = (
+                            (
                                 repeated_section_snapshots(&output, host),
                                 ["begin", "end"].map(|name| sym(&output, name)),
                                 notes,
-                            );
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {mode:?} {name} {own} {before} / {after}"),
-                            );
-                        }
+                            )
+                        });
+                        assert_eq!(observed, expected, "{elf32} {mode:?} {name} {own} {before} / {after}");
                     }
                 }
             }
@@ -4847,15 +4396,10 @@ fn rebuilt_property_notes_preserve_the_input_section_type() {
                 for own in [false, true] {
                     for before in ["", "BYTE(0xee);"] {
                         let host = if own { ".note.gnu.property" } else { ".host" };
-                        let script = write_file(
-                            &t,
-                            "typed-property.ld",
-                            format!(
+                        let script = t.write("typed-property.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {before} *(.note.gnu.property) }} }}"
-                            ),
-                        );
-                        let mut expected = None;
-                        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                            ));
+                        let [expected, observed] = linker_snapshots(ld, |linker| {
                             let output = t.path("typed-property.out");
                             let mut command = std::process::Command::new(linker);
                             command.args(mode);
@@ -4863,13 +4407,9 @@ fn rebuilt_property_notes_preserve_the_input_section_type() {
                                 command.args(["-m", "elf_i386"]);
                             }
                             run_script(&mut command, &script, &[&object], &output);
-                            let observed = repeated_section_snapshots(&output, host);
-                            assert_reference_snapshot(
-                                &mut expected,
-                                observed,
-                                format_args!("{elf32} {input_type} {mode:?} {own} {before}"),
-                            );
-                        }
+                            repeated_section_snapshots(&output, host)
+                        });
+                        assert_eq!(observed, expected, "{elf32} {input_type} {mode:?} {own} {before}");
                     }
                 }
             }
@@ -4893,13 +4433,9 @@ fn final_noload_notes_do_not_write_past_the_file_contents() {
                 for own in [false, true] {
                     for tail in ["", ".tail 0x9100 : { LONG(0x12345678) }"] {
                         let host = if own { name } else { ".host" };
-                        let script = write_file(
-                            &t,
-                            "noload-note.ld",
-                            format!(
+                        let script = t.write("noload-note.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 (NOLOAD) : {{ begin = .; *({name}) end = .; }} {tail} }}"
-                            ),
-                        );
+                            ));
                         let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
                         command.args(mode).args(args);
                         if elf32 {
@@ -4934,13 +4470,9 @@ fn final_build_id_hashes_preserve_script_prefixes() {
             let host = if own { ".note.gnu.build-id" } else { ".host" };
             let mut previous = None;
             for data in [17, 17, 23] {
-                let script = write_file(
-                    &t,
-                    "prefixed-hash.ld",
-                    format!(
+                let script = t.write("prefixed-hash.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ BYTE(0xee); *(.note.gnu.build-id) LONG({data}); }} }}"
-                    ),
-                );
+                    ));
                 let exe = t.path("prefixed-hash.out");
                 let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
                 command.arg("--build-id=sha1");
@@ -4980,15 +4512,10 @@ fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
                     let host = if own { ".note.gnu.property" } else { ".host" };
                     let selector = if keep { "KEEP(*(.note.gnu.property))" } else { "*(.note.gnu.property)" };
                     let read = if query.is_empty() { String::new() } else { format!("probe = {query}({host});") };
-                    let script = write_file(
-                        &t,
-                        "cancelled-property.ld",
-                        format!(
+                    let script = t.write("cancelled-property.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {selector} }} .tail : {{ BYTE(0xee); }} here = ADDR(.tail); {read} }}"
-                        ),
-                    );
-                    let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                        ));
+                    let [expected, observed] = linker_snapshots(ld, |linker| {
                         let output = t.path("cancelled-property.out");
                         let mut command = std::process::Command::new(linker);
                         command.arg("-r");
@@ -5000,24 +4527,18 @@ fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
                                 .arg("-T")
                                 .arg(&script)
                                 .arg(&property)
-                                .arg(&plain)
-                                .arg("-o")
-                                .arg(&output)
+                                .input_output(&plain, &output)
                                 .output()
                                 .unwrap(),
                         );
-                        let observed = (
+                        (
                             repeated_section_snapshots(&output, host),
                             repeated_section_snapshots(&output, ".tail"),
                             sym(&output, "here"),
                             if query.is_empty() { None } else { Some(sym(&output, "probe")) },
-                        );
-                        assert_reference_snapshot(
-                            &mut expected,
-                            observed,
-                            format_args!("{elf32} {own} {query} {keep}"),
-                        );
-                    }
+                        )
+                    });
+                    assert_eq!(observed, expected, "{elf32} {own} {query} {keep}");
                 }
             }
         }
@@ -5027,22 +4548,20 @@ fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
 #[test]
 fn empty_partial_note_descriptions_have_name_derived_types() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("empty-note-type.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let object = t.object("empty-note-type.s", ".text\n.globl _start\n_start: ret\n");
     for name in [".note.gnu.build-id", ".note.package", ".note.foo", ".notefoo", ".note", "note.foo"] {
         for query in ["ADDR", "LOADADDR"] {
             for body in ["*(missing)", "boundary = .; *(missing)", "FILL(0x11); *(missing)"] {
-                let script = write_file(
-                    &t,
+                let script = t.write(
                     "empty-note-type.ld",
                     format!("SECTIONS {{ {name} : {{ {body} }} probe = {query}({name}); }}"),
                 );
-                let mut expected = None;
-                for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                let [expected, observed] = linker_snapshots(ld, |linker| {
                     let output = t.path("empty-note-type.out");
                     run_script(std::process::Command::new(linker).arg("-r"), &script, &[&object], &output);
-                    let observed = repeated_section_snapshots(&output, name);
-                    assert_reference_snapshot(&mut expected, observed, format_args!("{name} {query} {body}"));
-                }
+                    repeated_section_snapshots(&output, name)
+                });
+                assert_eq!(observed, expected, "{name} {query} {body}");
             }
         }
     }
@@ -5072,13 +4591,9 @@ fn absent_property_padding_preserves_following_section_addresses() {
                     "BYTE(0xee); . += 7;",
                     "LONG(0x12345678);",
                 ] {
-                    let script = write_file(
-                        &t,
-                        "absent-padding.ld",
-                        format!(
+                    let script = t.write("absent-padding.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 : {{ *(.note.gnu.property) {padding} }} .tail : {{ BYTE(0x5a); }} here = ADDR(.tail); probe = ALIGNOF({host}); late = 7; }}"
-                        ),
-                    );
+                        ));
                     let mut expected = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("absent-padding.out");
@@ -5094,9 +4609,7 @@ fn absent_property_padding_preserves_following_section_addresses() {
                                 .arg("-T")
                                 .arg(&script)
                                 .arg(&property)
-                                .arg(&plain)
-                                .arg("-o")
-                                .arg(&output)
+                                .input_output(&plain, &output)
                                 .output()
                                 .unwrap(),
                         );
@@ -5159,13 +4672,9 @@ fn rebuilt_riscv_attributes_follow_script_patterns() {
                     ("", "LONG(0x12345678);"),
                     ("BYTE(0xee);", "LONG(0x12345678);"),
                 ] {
-                    let script = write_file(
-                        &t,
-                        "placed-attributes.ld",
-                        format!(
+                    let script = t.write("placed-attributes.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {before} begin = .; *(.riscv.attributes) end = .; {after} }} .tail : {{ BYTE(0x5a); }} }}"
-                        ),
-                    );
+                        ));
                     let output = t.path("placed-attributes.out");
                     let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
                     if partial {
@@ -5238,13 +4747,9 @@ fn counter_operands_wait_for_section_and_symbol_values() {
                 "(1 + 2) * 3",
                 "CONSTANT(COMMONPAGESIZE)",
             ] {
-                let script = write_file(
-                    &t,
-                    "counter-operands.ld",
-                    format!(
+                let script = t.write("counter-operands.ld", format!(
                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .pad 0x9001 : {{ before = .; . += {operand}; after = .; }} .tail 0x20000 : {{ BYTE(0x5a); }} }}"
-                    ),
-                );
+                    ));
                 for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                     let output = t.path("counter-operands.out");
                     run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
@@ -5288,13 +4793,9 @@ fn script_only_note_storage_uses_name_derived_types() {
                     ("(INFO)", "BYTE(0xee); LONG(0x12345678);"),
                     ("(NOLOAD)", "BYTE(0xee); LONG(0x12345678);"),
                 ] {
-                    let script = write_file(
-                        &t,
-                        "script-only-note.ld",
-                        format!(
+                    let script = t.write("script-only-note.ld", format!(
                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {name} 0x9001 {kind} : {{ begin = .; {body} end = .; }} .tail 0xa000 : {{ BYTE(0x5a); }} }}"
-                        ),
-                    );
+                        ));
                     let mut expected = None;
                     for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
                         let output = t.path("script-only-note.out");
@@ -5344,13 +4845,9 @@ fn nonallocated_notes_preserve_script_data_and_metadata() {
                     for kind in ["INFO", "COPY", "DSECT"] {
                         for prefix in [false, true] {
                             let before = if prefix { "LONG(0x12345678);" } else { "" };
-                            let script = write_file(
-                                &t,
-                                "nonallocated-note.ld",
-                                format!(
+                            let script = t.write("nonallocated-note.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 ({kind}) : {{ {before} begin = .; *({name}) end = .; LONG(0x87654321); }} .tail 0xa000 : {{ BYTE(0x5a); }} }}"
-                                ),
-                            );
+                                ));
                             let output = t.path("nonallocated-note.out");
                             let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
                             if partial {
@@ -5364,9 +4861,7 @@ fn nonallocated_notes_preserve_script_data_and_metadata() {
                                     .args(args)
                                     .arg("-T")
                                     .arg(&script)
-                                    .arg(&object)
-                                    .arg("-o")
-                                    .arg(&output)
+                                    .input_output(&object, &output)
                                     .output()
                                     .unwrap(),
                             );
@@ -5416,16 +4911,11 @@ fn nonallocated_allocated_inputs_advance_following_sections() {
                 for input in [".payload", ".note.sample", ".init_array", ".debug_info", "COMMON"] {
                     for (before, after) in [("", ""), ("BYTE(0xee);", ""), ("", "BYTE(0xee);")] {
                         for commit in [false, true] {
-                            let script = write_file(
-                                &t,
-                                "typed-counter.ld",
-                                format!(
+                            let script = t.write("typed-counter.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host 0x9001 ({kind}) : {{ {before} begin = .; *({input}) end = .; {after} }} {} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.payload .note.sample .init_array .debug_info COMMON) }} }}",
                                     if commit { "observed = ABSOLUTE(.);" } else { "" }
-                                ),
-                            );
-                            let mut expected = None;
-                            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                                ));
+                            let [expected, observed] = linker_snapshots(ld, |linker| {
                                 let output = t.path("typed-counter.out");
                                 let mut command = script_command(linker, false, partial);
                                 if partial && input == "COMMON" {
@@ -5435,17 +4925,16 @@ fn nonallocated_allocated_inputs_advance_following_sections() {
                                     command.args(["-m", "elf_i386"]);
                                 }
                                 run_script(&mut command, &script, &[&object], &output);
-                                let observed = (
+                                (
                                     repeated_section_snapshots(&output, ".host"),
                                     repeated_section_snapshots(&output, ".tail"),
                                     ["begin", "end", "tail"].map(|name| sym(&output, name)),
-                                );
-                                assert_reference_snapshot(
-                                    &mut expected,
-                                    observed,
-                                    format_args!("{elf32} {partial} {kind} {input} {before} {after} {commit}"),
-                                );
-                            }
+                                )
+                            });
+                            assert_eq!(
+                                observed, expected,
+                                "{elf32} {partial} {kind} {input} {before} {after} {commit}"
+                            );
                         }
                     }
                 }
@@ -5464,24 +4953,15 @@ fn ordinary_typed_inputs_obey_script_section_kinds() {
                 for host in [".host", ".note.host", ".init_array", ".fini_array"] {
                     for kind in ["", "(INFO)", "(COPY)", "(NOLOAD)"] {
                         for (before, after) in [("", ""), ("BYTE(0xee);", ""), ("", "BYTE(0xee);")] {
-                            let script = write_file(
-                                &t,
-                                "data-types.ld",
-                                format!(
+                            let script = t.write("data-types.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 {kind} : {{ {before} begin = .; *({input}) end = .; {after} }} /DISCARD/ : {{ *(.note.sample .init_array .fini_array .preinit_array) }} }}"
-                                ),
-                            );
-                            let mut expected = None;
-                            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                                ));
+                            let [expected, observed] = linker_snapshots(ld, |linker| {
                                 let output = t.path("data-types.out");
                                 run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
-                                let observed = repeated_section_snapshots(&output, host);
-                                assert_reference_snapshot(
-                                    &mut expected,
-                                    observed,
-                                    format_args!("{elf32} {partial} {input} {host} {kind} {before} {after}"),
-                                );
-                            }
+                                repeated_section_snapshots(&output, host)
+                            });
+                            assert_eq!(observed, expected, "{elf32} {partial} {input} {host} {kind} {before} {after}");
                         }
                     }
                 }
@@ -5519,13 +4999,9 @@ fn attribute_section_kinds_preserve_types_and_following_addresses() {
                         (". += SIZEOF(.text);", 4, "00000000"),
                         (". += 0;", 0, ""),
                     ] {
-                        let script = write_file(
-                            &t,
-                            "attribute-kinds.ld",
-                            format!(
+                        let script = t.write("attribute-kinds.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
-                            ),
-                        );
+                            ));
                         let mut expected = None;
                         for (candidate, linker) in [
                             (false, PathBuf::from("riscv64-linux-gnu-ld")),
@@ -5588,28 +5064,19 @@ fn readonly_noload_blocks_do_not_capture_writable_orphans() {
                         for writable_tail in [false, true] {
                             // A writable input makes the tail writable.
                             let marker = if writable_tail { "*(.tailw)" } else { "" };
-                            let script = write_file(
-                                &t,
-                                "readonly-noload.ld",
-                                format!(
+                            let script = t.write("readonly-noload.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 (NOLOAD) : {{ {prefix} begin = .; *({input}) end = .; }} .tail : {{ {marker} BYTE(0x5a); }} /DISCARD/ : {{ *(.payload .instructions .writable .note.sample .tailw) }} }}"
-                                ),
-                            );
-                            let mut expected = None;
-                            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                                ));
+                            let [expected, observed] = linker_snapshots(ld, |linker| {
                                 let output = t.path("readonly-noload.out");
                                 run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
-                                let observed = (
+                                (
                                     repeated_section_snapshots(&output, host),
                                     repeated_section_snapshots(&output, ".tail"),
                                     ["begin", "end"].map(|name| sym(&output, name)),
-                                );
-                                assert_reference_snapshot(
-                                    &mut expected,
-                                    observed,
-                                    format_args!("{elf32} {partial} {input} {own} {prefix} {writable_tail}"),
-                                );
-                            }
+                                )
+                            });
+                            assert_eq!(observed, expected, "{elf32} {partial} {input} {own} {prefix} {writable_tail}");
                         }
                     }
                 }
@@ -5647,13 +5114,9 @@ fn attribute_hosts_preserve_ordinary_input_permissions() {
                             } else {
                                 format!("*(.riscv.attributes) middle = .; *({input})")
                             };
-                            let script = write_file(
-                                &t,
-                                "mixed-attributes.ld",
-                                format!(
+                            let script = t.write("mixed-attributes.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ begin = .; {body} end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.ro_payload .rw_payload .debug_payload) }} }}"
-                                ),
-                            );
+                                ));
                             let mut expected = None;
                             for (candidate, linker) in [
                                 (false, PathBuf::from("riscv64-linux-gnu-ld")),
@@ -5745,13 +5208,9 @@ fn rebuilt_notes_honor_subalignment() {
                             for (prefix, prefix_size, bytes) in
                                 [("", 0, ""), ("BYTE(0xee);", 1, "ee"), (". += 3;", 3, "000000")]
                             {
-                                let script = write_file(
-                                    &t,
-                                    "subalign-notes.ld",
-                                    format!(
+                                let script = t.write("subalign-notes.ld", format!(
                                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *({name}) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
-                                    ),
-                                );
+                                    ));
                                 let mut expected = None;
                                 for (candidate, linker) in
                                     [(false, PathBuf::from(ld)), (true, bald_test_support_base::bald_bfd_executable())]
@@ -5763,9 +5222,7 @@ fn rebuilt_notes_honor_subalignment() {
                                             .args(args)
                                             .arg("-T")
                                             .arg(&script)
-                                            .arg(&object)
-                                            .arg("-o")
-                                            .arg(&output)
+                                            .input_output(&object, &output)
                                             .output()
                                             .unwrap(),
                                     );
@@ -5839,13 +5296,9 @@ fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
                             (". += 3;", 3, "000000"),
                             (". = ALIGN(16);", 15, "000000000000000000000000000000"),
                         ] {
-                            let script = write_file(
-                                &t,
-                                "subalign-attributes.ld",
-                                format!(
+                            let script = t.write("subalign-attributes.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
-                                ),
-                            );
+                                ));
                             let mut expected = None;
                             for (candidate, linker) in [
                                 (false, PathBuf::from("riscv64-linux-gnu-ld")),
@@ -5928,13 +5381,9 @@ fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
                     let host = if own { metadata } else { ".host" };
                     for kind in ["", "(INFO)", "(COPY)", "(NOLOAD)"] {
                         for (before, after) in [("", ""), ("BYTE(0xee);", ""), ("", "BYTE(0xee);")] {
-                            let script = write_file(
-                                &t,
-                                "metadata-orphan.ld",
-                                format!(
+                            let script = t.write("metadata-orphan.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *({metadata}) end = .; {after} }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
-                                ),
-                            );
+                                ));
                             let mut expected = None;
                             for (candidate, linker) in
                                 [(false, PathBuf::from(ld)), (true, bald_test_support_base::bald_bfd_executable())]
@@ -5946,9 +5395,7 @@ fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
                                         .args(args)
                                         .arg("-T")
                                         .arg(&script)
-                                        .arg(&object)
-                                        .arg("-o")
-                                        .arg(&output)
+                                        .input_output(&object, &output)
                                         .output()
                                         .unwrap(),
                                 );
@@ -5998,9 +5445,7 @@ fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
         );
         let reference = t.path("symbolic-attributes-reference.out");
         std::process::Command::new(bald_test_support_base::bald_bfd_executable())
-            .arg(&object)
-            .arg("-o")
-            .arg(&reference)
+            .input_output(&object, &reference)
             .checked_output();
         let reference = repeated_section_snapshots(&reference, ".riscv.attributes");
         let payload = reference[0].5.concat();
@@ -6012,13 +5457,9 @@ fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
                     for address in [0x9000u64, 0x9001] {
                         for subalign in [1, 16] {
                             for declared in ["attraddr", "ALIGN(attraddr)", ". + attraddr - 0x8004"] {
-                                let script = write_file(
-                                    &t,
-                                    "symbolic-attributes.ld",
-                                    format!(
+                                let script = t.write("symbolic-attributes.ld", format!(
                                         "SECTIONS {{ attraddr = {address}; .text 0x8000 : {{ *(.text) }} {host} {declared} {kind} : SUBALIGN({subalign}) {{ begin = .; . = ALIGN(16); aligned = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
-                                    ),
-                                );
+                                    ));
                                 let mut expected = None;
                                 for (candidate, linker) in [
                                     (false, PathBuf::from("riscv64-linux-gnu-ld")),
@@ -6081,28 +5522,19 @@ fn explicit_script_addresses_keep_compatible_header_alignment() {
                 for subalign in [1, 16, 64] {
                     for address in ["0x9000", "0x9001", "base", "ALIGN(base)"] {
                         for kind in ["", "(NOLOAD)"] {
-                            let script = write_file(
-                                &t,
-                                "address-alignment.ld",
-                                format!(
+                            let script = t.write("address-alignment.ld", format!(
                                     "SECTIONS {{ base = 0x9000; .text 0x8000 : {{ *(.text) }} .host {address} {kind} : SUBALIGN({subalign}) {{ begin = .; *(.payload) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
-                                ),
-                            );
-                            let mut expected = None;
-                            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                                ));
+                            let [expected, observed] = linker_snapshots(ld, |linker| {
                                 let output = t.path("address-alignment.out");
                                 run_script(&mut script_command(linker, elf32, partial), &script, &[&object], &output);
-                                let observed = (
+                                (
                                     repeated_section_snapshots(&output, ".host"),
                                     repeated_section_snapshots(&output, ".tail"),
                                     ["begin", "end", "tail"].map(|name| sym(&output, name)),
-                                );
-                                assert_reference_snapshot(
-                                    &mut expected,
-                                    observed,
-                                    format_args!("{elf32} {natural} {partial} {subalign} {address} {kind}"),
-                                );
-                            }
+                                )
+                            });
+                            assert_eq!(observed, expected, "{elf32} {natural} {partial} {subalign} {address} {kind}");
                         }
                     }
                 }
@@ -6160,13 +5592,9 @@ fn rebuilt_notes_obey_wildcard_sort_modes() {
                             for sort in sorts {
                                 for subalign in [1, 128] {
                                     for address in [0x9000, 0x9001] {
-                                        let script = write_file(
-                                            &t,
-                                            "sorted-notes.ld",
-                                            format!(
+                                        let script = t.write("sorted-notes.ld", format!(
                                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} {address} : SUBALIGN({subalign}) {{ begin = .; *({sort}) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
-                                            ),
-                                        );
+                                            ));
                                         let mut expected = None;
                                         for (name, linker) in [
                                             ("gnu-sorted.out", PathBuf::from(ld)),
@@ -6214,13 +5642,9 @@ fn metadata_hosts_retain_natural_alignment_and_body_boundaries() {
                     for subalign in [1, 4, 128] {
                         for address in [0x9000, 0x9001] {
                             for prefix in ["", "BYTE(0xa5);"] {
-                                let script = write_file(
-                                    &t,
-                                    "metadata-host-alignment.ld",
-                                    format!(
+                                let script = t.write("metadata-host-alignment.ld", format!(
                                         "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} {address} : SUBALIGN({subalign}) {{ {prefix} begin = .; *({sort}) end = .; BYTE(0x7b); after = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
-                                    ),
-                                );
+                                    ));
                                 let mut expected = None;
                                 for (name, linker) in [
                                     ("gnu-aligned.out", PathBuf::from(ld)),
@@ -6285,13 +5709,9 @@ fn loaded_note_orphans_form_alignment_groups() {
                                     } else {
                                         String::new()
                                     };
-                                    let script = write_file(
-                                        &t,
-                                        "note-orphan-groups.ld",
-                                        format!(
+                                    let script = t.write("note-orphan-groups.ld", format!(
                                             "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {interpreter} .rodata : {{ *(.rodata.first) }} .keepa : {{ *(.note.kept.a) }} {separator} .keepb : {{ *(.note.kept.b) }} {generated_host} .tail : {{ BYTE(0x5a); }} /DISCARD/ : {{ *(.data .bss) }} }}"
-                                        ),
-                                    );
+                                        ));
                                     let mut expected = None;
                                     for (name, linker) in [
                                         ("gnu-note-groups.out", PathBuf::from(ld)),
@@ -6382,13 +5802,9 @@ fn reserved_section_names_do_not_create_phantom_backend_storage() {
             for partial in [false, true] {
                 for name in names {
                     for prefix in ["", "BYTE(0x5d);"] {
-                        let script = write_file(
-                            &t,
-                            "reserved-storage.ld",
-                            format!(
+                        let script = t.write("reserved-storage.ld", format!(
                                 "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {name} 0x9000 : {{ {prefix} begin = .; *(.payload) end = .; BYTE(0x7b); }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
-                            ),
-                        );
+                            ));
                         let mut expected = None;
                         for (output_name, linker) in [
                             ("gnu-reserved.out", PathBuf::from(ld)),
@@ -6444,13 +5860,9 @@ fn rebuilt_input_sorts_preserve_merged_blocks_and_scope_boundaries() {
                         "SORT_BY_NAME(SORT_BY_ALIGNMENT(.note.*))",
                     ] {
                         for subalign in [1, 4, 16] {
-                            let script = write_file(
-                                &t,
-                                "sorted-merged.ld",
-                                format!(
+                            let script = t.write("sorted-merged.ld", format!(
                                     "SECTIONS {{ .text 0x8000 : {{ *(.text) }} /DISCARD/ : {{ *(.data .bss) }} {host} 0x9000 : SUBALIGN({subalign}) {{ BYTE(0x5d); begin = .; *({sort}) end = .; BYTE(0x7b); after = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
-                                ),
-                            );
+                                ));
                             let mut expected = None;
                             for (name, linker) in [
                                 ("gnu-merged-sort.out", PathBuf::from(ld)),
@@ -6557,13 +5969,9 @@ fn file_sort_uses_archive_provenance_instead_of_parentheses(elf32: bool, case: u
                     for subalign in [1, 128] {
                         for sort in sorts {
                             let host = if own { ".note.gnu.build-id" } else { ".host" };
-                            let script = write_file(
-                                &t,
-                                "file-origin.ld",
-                                format!(
+                            let script = t.write("file-origin.ld", format!(
                                     "SECTIONS {{ {host} 0x9001 : SUBALIGN({subalign}) {{ begin = .; {sort} end = .; BYTE(0x7b); }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.text .data .bss) }} }}"
-                                ),
-                            );
+                                ));
                             let mut expected = None;
                             for gnu in [true, false] {
                                 let output = t.path(if gnu { "file-origin-gnu" } else { "file-origin-bald" });
@@ -6631,15 +6039,15 @@ fn virtual_common_blocks_keep_the_merged_property_note() {
     const PROPERTY: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.long 4, 16, 5\n\
         .asciz \"GNU\"\n.long 0xc0000002, 4, 3\n.p2align 3\n";
     let mut t = TestDir::new();
-    t.compile("a.s", &format!(".text\n.globl _start\n_start: ret\n.bss\n.zero 8\n.comm ca,8,8\n{PROPERTY}"), &[]);
-    t.compile("b.s", &format!(".text\nret\n.bss\n.zero 4\n.comm cb,16,8\n{PROPERTY}"), &[]);
+    t.add_source("a.s", &format!(".text\n.globl _start\n_start: ret\n.bss\n.zero 8\n.comm ca,8,8\n{PROPERTY}"));
+    t.add_source("b.s", &format!(".text\nret\n.bss\n.zero 4\n.comm cb,16,8\n{PROPERTY}"));
     let script = "SECTIONS { .text 0x400000 : { *(.text) } .bss : { *(.bss COMMON) } }";
     let out = link_ok(&t, "property", script, &[]);
     let secs = section_table(&out);
     assert!(secs.iter().any(|(name, ..)| name == ".note.gnu.property"), "{secs:?}");
     if let Some(ld) = system_ld() {
         let gnu = t.path("property-gnu");
-        let script = write_file(&t, "property-gnu.ld", script);
+        let script = t.write("property-gnu.ld", script);
         std::process::Command::new(ld)
             .arg("-T")
             .arg(&script)
@@ -6653,6 +6061,11 @@ fn virtual_common_blocks_keep_the_merged_property_note() {
             assert_eq!(symbol_value(&out, symbol), symbol_value(&gnu, symbol), "{symbol}");
         }
     }
+}
+
+/// Capture the reference result before bald rewrites the same output path.
+fn linker_snapshots<T>(ld: &str, snapshot: impl FnMut(PathBuf) -> T) -> [T; 2] {
+    [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()].map(snapshot)
 }
 
 fn run_script<P: AsRef<std::ffi::OsStr>>(
@@ -6692,13 +6105,11 @@ fn script_command(linker: PathBuf, elf32: bool, partial: bool) -> std::process::
 }
 
 fn assemble_attributes(t: &TestDir, name: &str, source: &str, elf32: bool) -> PathBuf {
-    let source = write_file(t, &format!("{name}.s"), source);
+    let source = t.write(&format!("{name}.s"), source);
     let object = t.path(&format!("{name}.o"));
     std::process::Command::new("riscv64-linux-gnu-as")
         .args(if elf32 { &["-march=rv32i", "-mabi=ilp32"][..] } else { &["-march=rv64i", "-mabi=lp64"][..] })
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&source, &object)
         .checked_output();
     object
 }
@@ -6769,11 +6180,10 @@ fn section_flags(exe: &Path, section: &str) -> String {
 #[test]
 fn data_only_bodies_take_their_flags_from_their_names() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: incq counter(%rip)\n mov counter(%rip), %rdi\n\
          add $41, %rdi\n mov $60, %eax\n syscall\n",
-        &[],
     );
     let exe = link_ok(
         &t,
@@ -6797,7 +6207,7 @@ fn data_only_bodies_take_their_flags_from_their_names() {
 #[test]
 fn align_of_dot_in_a_section_aligns_the_offset() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    t.add_source("a.s", ".text\n.globl _start\n_start: ret\n");
     let exe = link_ok(
         &t,
         "align",
@@ -6819,7 +6229,7 @@ fn align_of_dot_in_a_section_aligns_the_offset() {
 #[test]
 fn linker_made_sections_stay_in_their_own_description() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _start\n", &[]);
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _start\n");
     let exe = link_ok(
         &t,
         "rela",
@@ -6845,11 +6255,10 @@ fn linker_made_sections_stay_in_their_own_description() {
 #[test]
 fn relro_end_leaves_its_offset_and_norelro_ignores_it() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 1\n\
          .data\n.quad 2\n",
-        &[],
     );
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
          . = DATA_SEGMENT_ALIGN(0x1000, 0x1000); .data.rel.ro : { *(.data.rel.ro) }\n\
@@ -6875,14 +6284,13 @@ fn relro_end_leaves_its_offset_and_norelro_ignores_it() {
 #[test]
 fn wrap_renames_defsym_and_script_reads() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "w.s",
         ".text\n.globl _start\n_start: ret\n.globl foo\nfoo: ret\n\
          .globl __wrap_foo\n__wrap_foo: nop\nret\n",
-        &[],
     );
     let assigns = "s1 = foo; s2 = __real_foo; s3 = DEFINED(__real_foo) ? __real_foo : 1;";
-    let input = write_file(&t, "input.ld", assigns);
+    let input = t.write("input.ld", assigns);
     let defsyms = ["--wrap=foo", "--defsym=a1=foo", "--defsym=a2=__real_foo"];
     for (name, implicit) in [("as-t", false), ("as-input", true)] {
         let mut args = defsyms.to_vec();
@@ -6905,11 +6313,11 @@ fn wrap_renames_defsym_and_script_reads() {
 #[test]
 fn later_of_script_and_defsym_assignment_wins() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("m.s", OBJECT, &[]);
+    t.add_source("m.s", OBJECT);
     let assigns = "marker = 0x1000; PROVIDE(kept = 0x10);";
     let sections = format!("SECTIONS {{ .text : {{ *(.text) }} }}\n{assigns}");
     for (kind, script) in [("plain", assigns.to_string()), ("sections", sections)] {
-        let script = write_file(&t, &format!("{kind}.ld"), &script);
+        let script = t.write(&format!("{kind}.ld"), &script);
         let script = script.to_str().unwrap();
         // Each value, and whether it counts from `_start`.
         for (defsym, relative, value) in
@@ -6953,17 +6361,12 @@ fn dynamic_is_undefined_without_a_dynamic_section() {
 #[test]
 fn insert_groups_can_own_their_anchor() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.obj("own-anchor.s", ".text\n.globl _start\n_start: ret\n.section .first,\"aw\"\n.byte 1\n.section .last,\"aw\"\n.byte 2\n.data\n.byte 3\n", &[]);
+    let object = t.object("own-anchor.s", ".text\n.globl _start\n_start: ret\n.section .first,\"aw\"\n.byte 1\n.section .last,\"aw\"\n.byte 2\n.data\n.byte 3\n");
     for direction in ["BEFORE", "AFTER"] {
-        let script = write_file(
-            &t,
-            "own-anchor.ld",
-            format!(
+        let script = t.write("own-anchor.ld", format!(
                 "SECTIONS {{ .first : {{ *(.first) }} .text : {{ *(.text) }} .last : {{ *(.last) }} }} INSERT {direction} .text;"
-            ),
-        );
-        let mut expected = None;
-        for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            ));
+        let [expected, observed] = linker_snapshots(ld, |linker| {
             let output = t.path("own-anchor.out");
             run_script(&mut std::process::Command::new(linker), &script, &[&object], &output);
             let names: Vec<_> = section_table(&output)
@@ -6971,8 +6374,9 @@ fn insert_groups_can_own_their_anchor() {
                 .filter(|section| [".first", ".text", ".last", ".data"].contains(&section.0.as_str()))
                 .map(|section| section.0)
                 .collect();
-            assert_reference_snapshot(&mut expected, names, format_args!("{direction}"));
-        }
+            names
+        });
+        assert_eq!(observed, expected, "{direction}");
     }
 }
 
@@ -6982,20 +6386,18 @@ fn insert_groups_can_own_their_anchor() {
 #[test]
 fn unspaced_output_section_assignment_is_a_filename() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let script = "SECTIONS { .text : { empty_start=.; *(.text) } }";
     let err = link_err(&t, "unspaced", script, &[]);
     assert!(err.contains("empty_start=."), "{err}");
     let spaced = link_ok(&t, "spaced", &script.replace('=', " = "), &[]);
     let text = section_table(&spaced).into_iter().find(|section| section.0 == ".text").unwrap();
     assert_eq!(sym(&spaced, "empty_start"), text.1);
-    let path = write_file(&t, "lld.ld", script);
+    let path = t.write("lld.ld", script);
     let exe = t.path("lld-out");
     std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-flavor", "gnu", "-T"])
-        .arg(&path)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&path, &exe)
         .arg(t.path("a.o"))
         .checked_output();
     assert_eq!(symbol_value(&exe, "empty_start"), None);
@@ -7004,7 +6406,7 @@ fn unspaced_output_section_assignment_is_a_filename() {
 #[test]
 fn adjacent_notes_share_a_header_before_address_replay() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("adjacent-notes.s", ".globl _start\n_start: ret\n.section .note.a,\"a\",@note\n.balign 4\n.long 4,4,1\n.asciz \"GNU\"\n.long 0\n.section .note.b,\"a\",@note\n.balign 4\n.long 4,4,2\n.asciz \"GNU\"\n.long 0\n", &[]);
+    t.add_source("adjacent-notes.s", ".globl _start\n_start: ret\n.section .note.a,\"a\",@note\n.balign 4\n.long 4,4,1\n.asciz \"GNU\"\n.long 0\n.section .note.b,\"a\",@note\n.balign 4\n.long 4,4,2\n.asciz \"GNU\"\n.long 0\n");
     for descriptions in ["", ".note.a : { *(.note.a) } .note.b : { *(.note.b) }"] {
         let script = format!("SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; {descriptions} .text : {{ *(.text) }} }}");
         let exe = link_ok(&t, "adjacent-notes", &script, &[]);
@@ -7014,7 +6416,7 @@ fn adjacent_notes_share_a_header_before_address_replay() {
         if !lld.exists() {
             bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
         }
-        let path = write_file(&t, "lld-notes.ld", &script);
+        let path = t.write("lld-notes.ld", &script);
         std::process::Command::new(&lld).arg("-T").arg(path).args(&t.objects).arg("-o").arg(&exe).checked_output();
         assert_eq!(readelf_ok(&["-lW"], &exe).lines().filter(|line| line.trim_start().starts_with("NOTE ")).count(), 1);
     }
@@ -7023,7 +6425,7 @@ fn adjacent_notes_share_a_header_before_address_replay() {
 #[test]
 fn synthetic_bss_hosts_keep_program_header_accounting() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("synthetic-bss.s", ".text\n.globl f\nf: .cfi_startproc\nret\n.cfi_endproc\n.bss\n.zero 8\n.section .tm_clone_table,\"aw\"\n.quad 0\n", &[]);
+    t.add_source("synthetic-bss.s", ".text\n.globl f\nf: .cfi_startproc\nret\n.cfi_endproc\n.bss\n.zero 8\n.section .tm_clone_table,\"aw\"\n.quad 0\n");
     for name in [".dynamic", ".eh_frame_hdr", ".got.plt"] {
         let script = format!("SECTIONS {{ {name} : {{ *({name}) *(.bss .bss.*) }} }} INSERT AFTER .data;");
         link_ok(&t, "synthetic-bss", &script, &["-shared", "--eh-frame-hdr"]);
@@ -7033,7 +6435,7 @@ fn synthetic_bss_hosts_keep_program_header_accounting() {
 #[test]
 fn empty_dynamic_relocation_claim_does_not_capture_plt() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("plt-only.s", ".text\n.globl f\nf: call g@PLT\nret\n", &[]);
+    t.add_source("plt-only.s", ".text\n.globl f\nf: call g@PLT\nret\n");
     for name in [".rela.dyn", ".claimed"] {
         let script = format!("SECTIONS {{ {name} : {{ *(.rela.dyn) }} }} INSERT AFTER .data;");
         let exe = link_ok(&t, "plt-only", &script, &["-shared"]);
@@ -7044,7 +6446,7 @@ fn empty_dynamic_relocation_claim_does_not_capture_plt() {
 #[test]
 fn low_text_addresses_leave_headers_unmapped() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("low-text.s", OBJECT, &[]);
+    t.add_source("low-text.s", OBJECT);
     for address in ["0", "0x10", "0x100", "0x800"] {
         let (exe, result) = t.link(&[&format!("-Ttext={address}")]);
         assert_success(&result);
@@ -7058,15 +6460,14 @@ fn low_text_addresses_leave_headers_unmapped() {
 #[test]
 fn lld_header_page_offsets_and_unmapped_header_size() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.compile("header-page.s", OBJECT, &[]);
+    let obj = t.add_source("header-page.s", OBJECT);
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
     for arg in ["-Ttext=0x200200", "--section-start=.data=0x200300"] {
         let exe = t.path("header-page");
         std::process::Command::new(&lld).arg(arg).arg(&obj).arg("-o").arg(&exe).checked_output();
     }
-    let script = write_file(
-        &t,
+    let script = t.write(
         "unmapped.ld",
         "SECTIONS { . = 0x400000; .text : { *(.text) } h = SIZEOF_HEADERS; .data : { *(.data) } }",
     );
@@ -7078,7 +6479,7 @@ fn lld_header_page_offsets_and_unmapped_header_size() {
 #[test]
 fn congruent_user_loads_cannot_remove_execute_permission() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("page-permissions.s", ".globl _start\n_start: ret\n.data\n.quad 7\n", &[]);
+    t.add_source("page-permissions.s", ".globl _start\n_start: ret\n.data\n.quad 7\n");
     for (text, data) in [("0x400000", "0x400100"), ("0x10000", "0x10800")] {
         let (_, result) = t.link(&[&format!("-Ttext={text}"), &format!("-Tdata={data}")]);
         assert!(!result.status.success());
@@ -7089,17 +6490,14 @@ fn congruent_user_loads_cannot_remove_execute_permission() {
 #[test]
 fn arm_xosegment_preserves_purecode_layout() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = write_file(
-        &t,
+    let source = t.write(
         "pure.s",
         ".globl _start\n.section .text.p,\"axy\"\n_start: bx lr\n.section .rodata,\"a\"\n.long 1\n.data\n.long 2\n",
     );
     let object = t.path("pure.o");
     let result = std::process::Command::new("llvm-mc")
         .args(["-triple=armv7a-none-eabi", "-filetype=obj"])
-        .arg(source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(source, &object)
         .output();
     let Ok(result) = result else {
         return;
@@ -7150,7 +6548,7 @@ fn low_data_does_not_rewind_readonly_layout() {
 #[test]
 fn raw_images_allow_sections_on_the_same_page() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("boot.s", ".globl _start\n_start: nop\n.data\n.byte 42\n", &[]);
+    t.add_source("boot.s", ".globl _start\n_start: nop\n.data\n.byte 42\n");
     for format in ["binary", "ihex", "srec"] {
         let (exe, result) = t.link(&[&format!("--oformat={format}"), "-Ttext=0x7c00", "-Tdata=0x7d00"]);
         assert_success(&result);
@@ -7166,7 +6564,7 @@ fn raw_images_allow_sections_on_the_same_page() {
 #[test]
 fn large_code_end_is_after_empty_bss() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("large.s", ".globl _start\n_start: ret\n.section .ltext,\"axl\",@progbits\nret\n", &[]);
+    t.add_source("large.s", ".globl _start\n_start: ret\n.section .ltext,\"axl\",@progbits\nret\n");
     for args in [vec![], vec!["-z", "noseparate-code"], vec!["-Ttext=0x500000"]] {
         let (exe, result) = t.link(&args);
         assert_success(&result);
@@ -7177,7 +6575,7 @@ fn large_code_end_is_after_empty_bss() {
 #[test]
 fn empty_x86_backend_anchors_follow_statement_order() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("anchors.s", ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 3\n.section my_hooks,\"aw\"\n.quad 9\n.bss\n.zero 8\n", &[]);
+    t.add_source("anchors.s", ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 3\n.section my_hooks,\"aw\"\n.quad 9\n.bss\n.zero 8\n");
     for name in [".iplt", ".got.plt", ".igot.plt"] {
         let leading = link_ok(
             &t,
@@ -7206,7 +6604,7 @@ fn empty_x86_backend_anchors_follow_statement_order() {
 #[test]
 fn inserted_nobits_before_data_keeps_relro() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("relro.s", ".globl _start\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad _start\n.data\n.quad 1\n.section .mybs,\"aw\",@nobits\n.zero 8\n", &[]);
+    t.add_source("relro.s", ".globl _start\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad _start\n.data\n.quad 1\n.section .mybs,\"aw\",@nobits\n.zero 8\n");
     for anchor in [".eh_frame", ".gcc_except_table"] {
         let exe =
             link_ok(&t, "relro", &format!("SECTIONS {{ .ins : {{ *(.mybs) }} }} INSERT AFTER {anchor};"), &["-pie"]);
@@ -7217,7 +6615,7 @@ fn inserted_nobits_before_data_keeps_relro() {
 #[test]
 fn evaluated_header_size_arms_control_header_mapping() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("headers.s", OBJECT, &[]);
+    t.add_source("headers.s", OBJECT);
     for (expr, loaded) in [
         ("1 ? 1 : SIZEOF_HEADERS", false),
         ("0 ? SIZEOF_HEADERS : 1", false),
@@ -7239,10 +6637,9 @@ fn evaluated_header_size_arms_control_header_mapping() {
 #[test]
 fn unpaged_explicit_sections_keep_kernel_mappings_and_sparse_gaps() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "unpaged.s",
         ".globl _start\n_start: mov value(%rip),%edi\nmov $60,%eax\nsyscall\n.data\nvalue: .long 7\n.bss\n.zero 8\n",
-        &[],
     );
     for magic in ["-n", "-N"] {
         for placement in ["-Tdata=0x401100", "-Tbss=0x401100", "-Tdata=0x800000", "-Tdata=0x400088"] {
@@ -7259,7 +6656,7 @@ fn unpaged_explicit_sections_keep_kernel_mappings_and_sparse_gaps() {
 #[test]
 fn gc_empty_x86_data_uses_the_default_script_cursor() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
-    let object = t.compile("empty.s", ".globl _start\n_start: lea k(%rip),%rax\nret\n.section .rodata.z,\"a\"\nk: .quad 2\n.section .data.x,\"aw\"\n.quad 1\n.section .bss.y,\"aw\",@nobits\n.zero 64\n", &[]);
+    let object = t.add_source("empty.s", ".globl _start\n_start: lea k(%rip),%rax\nret\n.section .rodata.z,\"a\"\nk: .quad 2\n.section .data.x,\"aw\"\n.quad 1\n.section .bss.y,\"aw\",@nobits\n.zero 64\n");
     for mode in [
         vec![],
         vec!["-n"],
@@ -7290,19 +6687,13 @@ fn gc_empty_cross_target_data_uses_its_emulation_cursor() {
     ] {
         let mut t = TestDir::new();
         let option = if target.starts_with("riscv") { ".option norvc\n" } else { "" };
-        let source = write_file(
-            &t,
-            "cross.s",
-            format!(
+        let source = t.write("cross.s", format!(
                 "{option}.globl _start\n_start: {instruction}\nret\n.section .rodata.z,\"a\"\nk: .quad 2\n.section .data.x,\"aw\"\n.quad 1\n.section .bss.y,\"aw\",@nobits\n.zero 64\n"
-            ),
-        );
+            ));
         let object = t.path("cross.o");
         std::process::Command::new(&clang)
             .args(["-target", target, "-c"])
-            .arg(source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(source, &object)
             .checked_output();
         t.objects.push(object);
         for (mode, expected) in [(vec!["-n"], nmagic), (vec!["-z", "separate-code"], separate)] {
@@ -7325,7 +6716,7 @@ fn gc_empty_cross_target_data_uses_its_emulation_cursor() {
 #[test]
 fn byte_commands_only_load_headers_for_evaluated_size_operands() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("header-data.s", OBJECT, &[]);
+    t.add_source("header-data.s", OBJECT);
     for (expr, loaded) in [("0 ? SIZEOF_HEADERS : 1", false), ("1 ? SIZEOF_HEADERS : 0", true)] {
         let exe = link_ok(
             &t,
@@ -7343,7 +6734,7 @@ fn byte_commands_only_load_headers_for_evaluated_size_operands() {
 fn real_plt_slots_remain_writable_for_lazy_binding() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let obj =
-        t.compile("lazy.c", "#include <stdio.h>\nint main(void) { puts(\"lazy\"); puts(\"lazy\"); return 0; }\n", &[]);
+        t.add_source("lazy.c", "#include <stdio.h>\nint main(void) { puts(\"lazy\"); puts(\"lazy\"); return 0; }\n");
     let exe = t.path("lazy");
     driver(&t, "cc").arg(obj).arg("-Wl,-z,lazy").arg("-o").arg(&exe).checked_output();
     let result = std::process::Command::new(exe).checked_output();
@@ -7353,7 +6744,7 @@ fn real_plt_slots_remain_writable_for_lazy_binding() {
 #[test]
 fn large_code_empty_bss_bounds_run_in_both_personalities() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile("large-clear.s", ".globl _start\n_start: lea __bss_start(%rip),%rdi\nlea _end(%rip),%rcx\nsub %rdi,%rcx\nxor %eax,%eax\nrep stosb\nmov $60,%eax\nxor %edi,%edi\nsyscall\n.section .ltext,\"axl\",@progbits\nret\n", &[]);
+    let object = t.add_source("large-clear.s", ".globl _start\n_start: lea __bss_start(%rip),%rdi\nlea _end(%rip),%rcx\nsub %rdi,%rcx\nxor %eax,%eax\nrep stosb\nmov $60,%eax\nxor %edi,%edi\nsyscall\n.section .ltext,\"axl\",@progbits\nret\n");
     let (gnu, result) = t.link(&[]);
     assert_success(&result);
     assert!(std::process::Command::new(gnu).status().unwrap().success());
@@ -7367,7 +6758,7 @@ fn large_code_empty_bss_bounds_run_in_both_personalities() {
 #[test]
 fn gnu_provide_ordered_retries_follow_expression_activation() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad p\n", &[]);
+    t.add_source("a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad p\n");
     for (index, body, expected) in [
         (0, "PROVIDE(p = 16); observed = DEFINED(p); PROVIDE(p = 32); x = p;", 16),
         (1, "PROVIDE(q = 5); PROVIDE(p = q + 1); x = p; PROVIDE(q = 7);", 8),
@@ -7401,7 +6792,7 @@ fn gnu_provide_ordered_retries_follow_expression_activation() {
     assert_eq!(sym(&exe, "p"), sym(&exe, "tab_start") + 16);
     assert_eq!(contents(&exe, ".tab"), sym(&exe, "p").to_le_bytes());
     let mut t = TestDir::new();
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "nested_retry",
@@ -7417,7 +6808,7 @@ fn gnu_provide_ordered_retries_follow_expression_activation() {
     );
     assert_eq!(sym(&exe, "p"), 16);
     let mut t = TestDir::new();
-    t.compile("a.s", ".text\n.globl _start,__wrap_foo\n_start: call foo\nret\n__wrap_foo: ret\n", &[]);
+    t.add_source("a.s", ".text\n.globl _start,__wrap_foo\n_start: call foo\nret\n__wrap_foo: ret\n");
     let exe = link_ok(
         &t,
         "wrapped_retry",
@@ -7430,7 +6821,7 @@ fn gnu_provide_ordered_retries_follow_expression_activation() {
     let (dso, output) = library.link(&["-shared"]);
     assert_success(&output);
     let mut t = TestDir::new();
-    t.compile("a.s", OBJECT, &[]);
+    t.add_source("a.s", OBJECT);
     let exe = link_ok(
         &t,
         "library_retry",
@@ -7447,7 +6838,7 @@ fn gnu_dead_conditional_arms_do_not_activate_provides() {
     skip_unless!(x86_64_host());
     let Some(reference) = system_ld() else { return };
     let mut t = TestDir::new();
-    t.compile("entry.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("entry.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let nested = "DEFINED(s2) ? ABSOLUTE(.) : MAX(DEFINED(s1) ? s1 : s2, 1)";
     for (name, before, expression, after, provided, value) in [
         ("nested", "s1 = 1;", nested, "", None, 0x101),
@@ -7489,7 +6880,7 @@ fn gnu_dead_conditional_arms_do_not_activate_provides() {
     );
     let eager = link_ok(&t, "lld-eager", &script, &["-flavor", "ld.lld", "--no-fork"]);
     assert_eq!((sym(&eager, "s2"), sym(&eager, "s3")), (3, 0x100));
-    t.compile("demand.s", ".data\n.quad s2\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.add_source("demand.s", ".data\n.quad s2\n.section .note.GNU-stack,\"\",@progbits\n");
     let demanded = link_ok(&t, "object-demand", &script, &["-flavor", "ld.bfd", "--no-fork"]);
     assert_eq!((sym(&demanded, "s2"), sym(&demanded, "s3")), (3, 0x100));
 }
@@ -7519,13 +6910,13 @@ fn gnu_absent_defined_guard_does_not_activate_a_provide() {
                    provided: Option<u64>,
                    result: u64| {
         let mut t = TestDir::new();
-        t.compile("entry.s", entry, &[]);
+        t.add_source("entry.s", entry);
         if !source.is_empty() {
-            t.compile("control.s", source, &[]);
+            t.add_source("control.s", source);
         }
-        let path = write_file(&t, &format!("{name}.ld"), script).canonicalize().unwrap();
-        let positional = write_file(&t, "positional.ld", "nosuch = 1;\n").canonicalize().unwrap();
-        let outer = write_file(&t, "outer.ld", "nosuch = 1; ASSERT(1, \"ok\");\n").canonicalize().unwrap();
+        let path = t.write(&format!("{name}.ld"), script).canonicalize().unwrap();
+        let positional = t.write("positional.ld", "nosuch = 1;\n").canonicalize().unwrap();
+        let outer = t.write("outer.ld", "nosuch = 1; ASSERT(1, \"ok\");\n").canonicalize().unwrap();
         let expand = |definitions: &[Definition]| {
             definitions
                 .iter()
@@ -7566,7 +6957,7 @@ fn gnu_absent_defined_guard_does_not_activate_a_provide() {
         compare(name, source, before, after, provided, result);
     }
     let mut t = TestDir::new();
-    t.compile("entry.s", entry, &[]);
+    t.add_source("entry.s", entry);
     let eager = link_ok(&t, "lld-absent-guard", script, &["-flavor", "ld.lld", "--no-fork"]);
     assert_eq!((sym(&eager, "unused"), sym(&eager, "result")), (3, 0));
 }

@@ -1,6 +1,6 @@
 use bald_test_support_pe::pe::{
-    P, bald, bald_as_lld_link, export_rva, lld_link, pe_data_directory, pe_has_section, pe_section, readobj, run,
-    run_err, stderr,
+    P, PeCommand, bald, export_rva, lld_link, pe_data_directory, pe_has_section, pe_section, readobj, run, run_err,
+    stderr,
 };
 use std::path::Path;
 
@@ -47,12 +47,8 @@ fn input_edata_is_the_export_table_in_both_personalities() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("e", TRIPLE, EDATA);
     let dll = t.path("lld.dll");
-    let output = bald_as_lld_link(t.dir.path())
-        .args(["/dll", "/noentry", "/export:g"])
-        .arg(format!("/out:{}", dll.display()))
-        .arg(&object)
-        .output()
-        .unwrap();
+    let output =
+        t.as_lld_link().args(["/dll", "/noentry", "/export:g"]).path_arg("/out", &dll).arg(&object).output().unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
     // lld-link warns when an input `.edata` overrides exports.
     assert!(stderr(&output).contains("literal .edata sections override exports"));
@@ -79,13 +75,11 @@ fn lnk_info_sections_are_discarded_in_lld_personalities() {
     let source = INFO.replace("\"dr\"", "\"dri\"");
     let object = t.assemble("i", TRIPLE, &source);
     let exe = t.path("i.exe");
-    let error = run_err(
-        bald_as_lld_link(t.dir.path()).arg("/subsystem:console").arg(format!("/out:{}", exe.display())).arg(&object),
-    );
+    let error = run_err(t.as_lld_link().arg("/subsystem:console").path_arg("/out", &exe).arg(&object));
     assert!(error.contains("discarded"), "{error}");
     let source = source.replace("movl info(%rip), %eax", "movl $42, %eax");
     let object = t.assemble("unused", TRIPLE, &source);
-    run(bald_as_lld_link(t.dir.path()).arg("/subsystem:console").arg(format!("/out:{}", exe.display())).arg(&object));
+    run(t.as_lld_link().arg("/subsystem:console").path_arg("/out", &exe).arg(&object));
     assert!(!pe_has_section(&exe, b".inf"));
 }
 
@@ -107,10 +101,7 @@ counter: .long 0
 ",
     );
     let dll = t.path("d.dll");
-    run(bald_as_lld_link(t.dir.path())
-        .args(["/dll", "/noentry", "/section:.data,RWS"])
-        .arg(format!("/out:{}", dll.display()))
-        .arg(&object));
+    run(t.as_lld_link().args(["/dll", "/noentry", "/section:.data,RWS"]).path_arg("/out", &dll).arg(&object));
     let reference = t.path("reference.dll");
     run(lld_link("_DllMainCRTStartup", &reference).args(["/dll", "/noentry", "/section:.data,RWS"]).arg(&object));
     for image in [&dll, &reference] {
@@ -130,7 +121,8 @@ fn executable_with_exports_gets_an_import_library() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let link = |name: &str, extra: &[&str]| {
-        run(bald_as_lld_link(t.dir.path())
+        run(t
+            .as_lld_link()
             .arg("/subsystem:console")
             .args(extra)
             .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
@@ -151,7 +143,7 @@ fn bare_input_names_are_searched_and_get_obj() {
     std::fs::copy(&object, sub.join("main.obj")).unwrap();
     std::fs::copy(&object, sub.join("other.o")).unwrap();
     for (name, input, env) in [("a", "main", None), ("b", "other.o", None), ("c", "main.obj", Some("sub"))] {
-        let mut command = bald_as_lld_link(t.dir.path());
+        let mut command = t.as_lld_link();
         command.current_dir(t.dir.path()).env_remove("LIB");
         match env {
             Some(lib) => command.env("LIB", lib),
@@ -160,7 +152,7 @@ fn bare_input_names_are_searched_and_get_obj() {
         run(command.args(["/subsystem:console", input]).arg(format!("/out:{name}.exe")));
         assert!(t.path(&format!("{name}.exe")).exists());
     }
-    let error = run_err(bald_as_lld_link(t.dir.path()).current_dir(t.dir.path()).args([
+    let error = run_err(t.as_lld_link().current_dir(t.dir.path()).args([
         "/subsystem:console",
         "/libpath:sub",
         "nothere",
@@ -182,12 +174,7 @@ fn bare_drectve_tokens_are_refused() {
 bar: ret
 ",
     );
-    let error = run_err(
-        bald_as_lld_link(t.dir.path())
-            .args(["/dll", "/noentry"])
-            .arg(format!("/out:{}", t.path("bare.dll").display()))
-            .arg(&object),
-    );
+    let error = run_err(t.as_lld_link().args(["/dll", "/noentry"]).path_arg("/out", &t.path("bare.dll")).arg(&object));
     assert!(error.contains("foo.lib is not allowed in .drectve"), "{error}");
 }
 
@@ -197,12 +184,12 @@ fn link_precedes_and_underscore_link_follows_the_command_line() {
     let object = t.assemble("i", TRIPLE, INFO);
     let exe = t.path("i.exe");
     let command = || {
-        let mut command = bald_as_lld_link(t.dir.path());
+        let mut command = t.as_lld_link();
         command
             .env_remove("LINK")
             .env_remove("_LINK_")
             .arg("/entry:mainCRTStartup")
-            .arg(format!("/out:{}", exe.display()))
+            .path_arg("/out", &exe)
             .arg(&object);
         command
     };
@@ -218,11 +205,9 @@ fn librarian_mode_is_refused_clearly() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     // `/lib` must come first, before the helper's `--no-fork`.
-    bald_as_lld_link(t.dir.path());
+    t.as_lld_link();
     let link = t.path(&format!("lld-link{}", std::env::consts::EXE_SUFFIX));
-    let error = run_err(
-        std::process::Command::new(link).arg("/LIB").arg(&object).arg(format!("/out:{}", t.path("i.lib").display())),
-    );
+    let error = run_err(std::process::Command::new(link).arg("/LIB").arg(&object).path_arg("/out", &t.path("i.lib")));
     assert!(error.contains("librarian mode) is not supported"), "{error}");
 }
 
@@ -256,9 +241,9 @@ fn infer_asan_libs_adds_the_runtime_for_the_crt() {
         t.cc(&format!("main-{crt}.c"), &src)
     };
     let link = |object: &Path, extra: &[&str]| {
-        let mut command = bald_as_lld_link(t.dir.path());
-        command.args(["/entry:entry", "/subsystem:console"]).arg(format!("/libpath:{}", t.dir.path().display()));
-        command.args(extra).arg(format!("/out:{}", t.path("asan.exe").display())).arg(object);
+        let mut command = t.as_lld_link();
+        command.args(["/entry:entry", "/subsystem:console"]).path_arg("/libpath", t.dir.path());
+        command.args(extra).path_arg("/out", &t.path("asan.exe")).arg(object);
         command
     };
     for (crt, thunk, other) in [("msvcrt", ".dynamic", ".static"), ("libcmt", ".static", ".dynamic")] {
@@ -289,7 +274,7 @@ fn link_exe_spellings_and_non_descriptor_idata() {
     let link = |extra: &[&str]| {
         let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
         command.args(["--no-fork", "/entry:entry", "/subsystem:console"]).args(extra);
-        command.arg(format!("/out:{}", t.path("a.exe").display())).arg(&main).arg(&library);
+        command.path_arg("/out", &t.path("a.exe")).arg(&main).arg(&library);
         command
     };
     // Without /NOD, the directive's missing library stops the link.
@@ -322,13 +307,13 @@ fn named_and_disabled_entry_requests_reach_the_pe_header() {
                     command.arg("--no-fork");
                     command
                 }
-                "bald-lld" => bald_as_lld_link(t.dir.path()),
+                "bald-lld" => t.as_lld_link(),
                 _ => lld_link("first", &image),
             };
             run(command
                 .args(["/dll", "/nodefaultlib", "/subsystem:console", "/export:first", "/export:second"])
                 .args(flags)
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/out", &image)
                 .arg(&object));
             let headers = readobj(&["--file-headers"], &image);
             let entry = headers.lines().find_map(|s| s.trim().strip_prefix("AddressOfEntryPoint: 0x")).unwrap();

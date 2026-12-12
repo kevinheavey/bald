@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -14,26 +14,20 @@ fn compile(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
     output_ok(
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-c", "-O1", "-fPIC", "-fcommon"])
-            .arg(&file)
-            .arg("-o")
-            .arg(format!("{stem}.o")),
+        command_in("clang", dir).args(["-c", "-O1", "-fPIC", "-fcommon"]).input_output(&file, format!("{stem}.o")),
         &file,
     );
 }
 
 fn archive(dir: &Path, name: &str, members: &[&str]) {
-    Command::new("llvm-ar").current_dir(dir).arg("rcs").arg(name).args(members).checked_output();
+    command_in("llvm-ar", dir).arg("rcs").arg(name).args(members).checked_output();
 }
 
 /// `lib<stem>.so` built from `source` by the reference LLD.
 fn shared(dir: &Path, stem: &str, source: &str) {
     compile(dir, stem, source);
     let reference = reference_lld_path(Flavor::LdLld);
-    Command::new("clang")
-        .current_dir(dir)
+    command_in("clang", dir)
         .arg("-shared")
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", reference.display()))
@@ -48,9 +42,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 /// error text when the link fails.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(dir.join(out));
-    let link = Command::new("clang")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let link = uncached_in("clang", dir)
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
         .arg("-pie")

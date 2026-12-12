@@ -85,9 +85,9 @@ fn pr_22915_x86_64_ibt_plt() {
 #[test]
 fn pr_22915_i386_ibt_plt() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas("as", "lib", "\t.text\n\t.globl foo\n\t.type foo,@function\nfoo:\tendbr32\n\tret\n", &["--32"]);
+    f.asm32("lib", "\t.text\n\t.globl foo\n\t.type foo,@function\nfoo:\tendbr32\n\tret\n");
     f.gold_ok(&["-m", "elf_i386", "-shared", "lib.o", "-o", "libibt.so"]);
-    f.gas("as", "main", &ibt_main("endbr32", 2, 12, "foo"), &["--32"]);
+    f.asm32("main", &ibt_main("endbr32", 2, 12, "foo"));
     f.gold_ok(&["-m", "elf_i386", "main.o", "libibt.so", "-o", "ibt"]);
     check_ibt_plt(&f, "ibt", [0xf3, 0x0f, 0x1e, 0xfb]);
 }
@@ -139,8 +139,7 @@ fn pr_22969_aarch64_tlsle_ldst_relocations() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else {
         return;
     };
-    f.gas(
-        "aarch64-linux-gnu-as",
+    f.aarch64_asm(
         "tls",
         "\t.section .tdata,\"awT\",@progbits\n\t.p2align 3\n\t.zero 0x28\nv8:\t.byte 0x12\n\t.p2align 1\n\
          v16:\t.hword 0x3456\n\t.p2align 2\nv32:\t.word 0x789abcde\n\t.p2align 3\nv64:\t.xword 0x1122334455667788\n\
@@ -150,7 +149,6 @@ fn pr_22969_aarch64_tlsle_ldst_relocations() {
          get32:\tmrs x1, tpidr_el0\n\tadd x1, x1, :tprel_hi12:v32\n\tldr w0, [x1, :tprel_lo12:v32]\n\tret\n\
          get64:\tmrs x1, tpidr_el0\n\tadd x1, x1, :tprel_hi12:v64\n\tldr x0, [x1, :tprel_lo12_nc:v64]\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let relocs = f.readelf(&["-r"], "tls.o");
     for kind in ["LDST8_TPREL_LO12_NC", "LDST16_TPREL_LO12_NC", "LDST32_TPREL_LO12", "LDST64_TPREL_LO12_NC"] {
@@ -179,14 +177,9 @@ fn pr_23557_aarch64_ld_prel_lo19() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as", "aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else {
         return;
     };
-    f.gas(
-        "aarch64-linux-gnu-as",
-        "lo19",
-        "\t.text\n\t.globl f1, f2, f3, f4\n\t.p2align 2\nf1:\tldr x0, val1\n\tret\nf2:\tldrsw x0, val2\n\tret\n\
+    f.aarch64_asm("lo19", "\t.text\n\t.globl f1, f2, f3, f4\n\t.p2align 2\nf1:\tldr x0, val1\n\tret\nf2:\tldrsw x0, val2\n\tret\n\
          f3:\tldr w0, val3\n\tret\nf4:\tldr x0, :got:val1\n\tret\n\t.comm val1,8,8\n\t.comm val2,4,4\n\t.comm val3,4,4\n\
-         \t.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+         \t.section .note.GNU-stack,\"\",@progbits\n");
     let relocs = f.readelf(&["-r"], "lo19.o");
     assert!(relocs.contains("R_AARCH64_LD_PREL_LO19") && relocs.contains("R_AARCH64_GOT_LD_PREL19"), "{relocs}");
     f.cc(

@@ -1,19 +1,7 @@
-use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, header_field, run};
-use std::path::{Path, PathBuf};
+use crate::support::{link_both, linked_images};
+use bald_test_support_pe::pe::{P, header_field, run};
+use std::path::Path;
 use std::process::Command;
-
-fn link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
-    let mut bald = bald_as_lld_link(t.dir.path());
-    bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("{stem}.{who}.exe"));
-        let output = command.current_dir(t.dir.path()).arg(format!("/out:{}", out.display())).args(args).output();
-        let output = output.unwrap();
-        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
-        out
-    })
-}
 
 fn code_fields(image: &Path) -> (String, String) {
     (header_field(image, "SizeOfCode"), header_field(image, "BaseOfCode"))
@@ -39,7 +27,7 @@ fn lld_link_size_of_code_follows_text_renamed_by_merge() {
     {
         let mut args = vec!["/entry:entry", "/subsystem:console", "/nodefaultlib", object];
         args.extend_from_slice(merges);
-        let [reference, bald] = link_both(&t, &format!("merge{index}"), &args);
+        let [reference, bald] = linked_images(link_both(&t, &format!("merge{index}"), "exe", &args));
         assert_eq!(code_fields(&bald), code_fields(&reference), "{merges:?}");
     }
 }
@@ -103,7 +91,7 @@ fn lld_link_function_padding_reaches_import_thunks() {
         object.to_str().unwrap(),
         "kernel32.lib",
     ];
-    let [reference, bald] = link_both(&t, "hot", &args);
+    let [reference, bald] = linked_images(link_both(&t, "hot", "exe", &args));
     let reference = padding_before_import_thunk(&reference);
     assert!(reference >= 5, "reference lld-link pads its import thunk with only {reference} bytes");
     let bald = padding_before_import_thunk(&bald);

@@ -1,11 +1,10 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn undefined_references_in_discarded_sections_are_not_errors() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("dead.s", ".section .text.start,\"ax\"\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n.section .text.dead,\"ax\"\ndead: call missing\n.hidden hidden_missing\ncall hidden_missing\n", &[]);
+    t.add_source("dead.s", ".section .text.start,\"ax\"\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n.section .text.dead,\"ax\"\ndead: call missing\n.hidden hidden_missing\ncall hidden_missing\n");
     let exe = t.link_ok(&["--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(0));
     let (_, result) = t.link(&[]);
@@ -22,18 +21,17 @@ fn undefined_references_in_discarded_sections_are_not_errors() {
 #[test]
 fn default_version_definition_binds_plain_and_explicit_references() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("use.s", ".text\n.globl _start\n_start: call api\nmov %eax,%ebx\ncall explicit\nadd %ebx,%eax\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.symver explicit,api@V1\n", &[]);
-    let provider = t.obj(
+    t.add_source("use.s", ".text\n.globl _start\n_start: call api\nmov %eax,%ebx\ncall explicit\nadd %ebx,%eax\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.symver explicit,api@V1\n");
+    let provider = t.object(
         "provider.s",
         ".text\n.globl implementation\nimplementation: mov $7,%eax; ret\n.symver implementation,api@@V1\n",
-        &[],
     );
     // Force extraction independently of the version alias, as in libnuma.
     t.archive("libprovider.a", &[&provider], "rcs");
     let exe = t.link_ok(&["-u", "implementation", "--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(14));
     // A shared library must declare the version it defines (GNU ld, lld).
-    let script = write_fixture(t.path("v.map"), "V1 {};\n");
+    let script = t.write("v.map", "V1 {};\n");
     let script = format!("--version-script={}", script.display());
     let so = t.link_ok(&["-shared", "-u", "implementation", &script]);
     let symbols = readelf_ok(&["--dyn-syms"], &so);
@@ -86,7 +84,7 @@ fn nocopyreloc_rejects_copy_but_accepts_got_imports() {
         ("direct.s", "mov external_data(%rip),%edi", true),
         ("got.s", "mov external_data@GOTPCREL(%rip),%rax; mov (%rax),%edi", false),
     ] {
-        let object = t.obj(name, &format!(".text\n.globl _start\n_start: {instruction}; mov $60,%eax; syscall\n"), &[]);
+        let object = t.object(name, &format!(".text\n.globl _start\n_start: {instruction}; mov $60,%eax; syscall\n"));
         let output = t.path("copy-test");
         for prohibit in [false, true] {
             let mut link = Command::new(bald_bfd_executable());
@@ -121,14 +119,14 @@ fn shared_start_stop_exports_are_rebased_and_bind_locally() {
             "{symbols}"
         );
     }
-    let main = t.obj("load-bounds.c", "#include <dlfcn.h>\nint main(int argc, char **argv) { (void)argc; void *h = dlopen(argv[1], RTLD_NOW); if (!h) return 1; int *start = dlsym(h, \"__start_items\"), *stop = dlsym(h, \"__stop_items\"); long (*count)(void) = dlsym(h, \"count\"); return !start || !stop || !count || stop-start != 1 || *start != 7 || count() != 1; }", &[]);
+    let main = t.object("load-bounds.c", "#include <dlfcn.h>\nint main(int argc, char **argv) { (void)argc; void *h = dlopen(argv[1], RTLD_NOW); if (!h) return 1; int *start = dlsym(h, \"__start_items\"), *stop = dlsym(h, \"__stop_items\"); long (*count)(void) = dlsym(h, \"count\"); return !start || !stop || !count || stop-start != 1 || *start != 7 || count() != 1; }");
     let exe = t.path("load-bounds");
     Command::new("gcc").arg(main).args(["-ldl", "-o"]).arg(&exe).checked_output();
     let result = Command::new(exe).arg(so).output().unwrap();
     assert_eq!(result.status.code(), Some(0), "{}", String::from_utf8_lossy(&result.stderr));
     // TensorFlow localizes its registry boundaries with this same pattern.
     // GNU ld and Mold honor it; LLD 22 exports late-synthesized boundaries.
-    let version = write_fixture(t.path("bounds.map"), "V { global: count; local: *; };");
+    let version = t.write("bounds.map", "V { global: count; local: *; };");
     let so = t.link_ok(&["-shared", "--gc-sections", "--version-script", version.to_str().unwrap()]);
     let symbols = readelf_ok(&["--dyn-syms"], &so);
     assert!(symbols.contains("count@@V"), "{symbols}");
@@ -146,11 +144,11 @@ fn many_orphan_sections_copy_sparsely_and_deterministically() {
             source.push_str(&format!(".section orphan_{file}_{section},\"a\"\n.long {file}\n"));
         }
         source.push_str(&format!(".globl marker_{file}\nmarker_{file}: .long {file}\n"));
-        t.compile(&format!("orphan-{file}.s"), &source, &[]);
+        t.add_source(&format!("orphan-{file}.s"), &source);
         start.push_str(&format!("add marker_{file}(%rip),%edi\n"));
     }
     start.push_str("mov $60,%eax; syscall\n");
-    t.compile("start.s", &start, &[]);
+    t.add_source("start.s", &start);
     let first = t.link_ok(&["--no-fork", "--threads=1"]);
     assert_eq!(run(&first).status.code(), Some((0..96).sum::<i32>() & 255));
     let bytes = std::fs::read(first).unwrap();

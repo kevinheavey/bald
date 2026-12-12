@@ -5,7 +5,7 @@
 //! BLX, to 0x2000 for 0x2001: the ARM address, not that plus three.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use std::process::Command;
 
 fn call(dir: &std::path::Path, triple: &str, source: &str, defsym: &str) -> String {
@@ -13,9 +13,7 @@ fn call(dir: &std::path::Path, triple: &str, source: &str, defsym: &str) -> Stri
     let mut mc = Command::new("llvm-mc");
     mc.current_dir(dir).args([&format!("-triple={triple}"), "-filetype=obj", "t.s", "-o", "t.o"]);
     assert!(mc.status().unwrap().success());
-    Command::new(bald_bfd_executable())
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_bfd_executable(), dir)
         .args(["-flavor", "ld.bfd", "--defsym", defsym, "-e", "f", "t.o", "-o", "out"])
         .checked_output();
     let text =

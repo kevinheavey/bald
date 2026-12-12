@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::command_in;
 use std::path::Path;
 use std::process::Command;
 
@@ -46,12 +47,9 @@ fn gnu_skipped_provide_operand_does_not_extract_an_archive_member() {
          .section .init_array,\"aw\"\n.quad board_init\n.text\nboard_init: ret\n",
     );
     for name in ["rt", "board"] {
-        run_ok(
-            Command::new("as").current_dir(t.path("")).args([&format!("{name}.s"), "-o", &format!("{name}.o")]),
-            "as",
-        );
+        run_ok(command_in("as", t.path("")).args([&format!("{name}.s"), "-o", &format!("{name}.o")]), "as");
     }
-    run_ok(Command::new("ar").current_dir(t.path("")).args(["rcs", "libbsp.a", "board.o"]), "ar");
+    run_ok(command_in("ar", t.path("")).args(["rcs", "libbsp.a", "board.o"]), "ar");
     write(
         &t,
         "memory.x",
@@ -96,10 +94,7 @@ fn aarch64_empty_bss_end_alias_is_not_rounded_past_the_data_end() {
         return;
     };
     write(&t, "c.c", "int v0 = 1;\nint v1 = 2;\nint get(void) { return v0 + v1; }\n");
-    run_ok(
-        Command::new("aarch64-linux-gnu-gcc").current_dir(t.path("")).args(["-O1", "-c", "c.c", "-o", "c.o"]),
-        "gcc",
-    );
+    run_ok(command_in("aarch64-linux-gnu-gcc", t.path("")).args(["-O1", "-c", "c.c", "-o", "c.o"]), "gcc");
     write(
         &t,
         "s.s",
@@ -107,7 +102,7 @@ fn aarch64_empty_bss_end_alias_is_not_rounded_past_the_data_end() {
          \x20adrp x1, __bss_end__\n add x1, x1, :lo12:__bss_end__\n\
          1: cmp x0, x1\n b.hs 2f\n str wzr, [x0], #4\n b 1b\n2: bl get\n mov x8, #93\n svc #0\n",
     );
-    run_ok(Command::new("aarch64-linux-gnu-as").current_dir(t.path("")).args(["s.s", "-o", "s.o"]), "as");
+    run_ok(command_in("aarch64-linux-gnu-as", t.path("")).args(["s.s", "-o", "s.o"]), "as");
     let ld = bald_link(&t, "aarch64-linux-gnu-ld.bfd");
     link_ok(&t, &ld, &["s.o", "c.o", "-o", "image"]);
     let symbols = nm(&t.path("image"));
@@ -147,8 +142,7 @@ fn private_popular_prototype_keeps_the_minority_binding_out_of_the_parent() {
     ];
     for (name, source) in sources {
         write(&t, &format!("{name}.c"), source);
-        let out = Command::new("gcc")
-            .current_dir(t.path(""))
+        let out = command_in("gcc", t.path(""))
             .args(["-gctf", "-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
             .output()
             .expect("run gcc");
@@ -159,7 +153,7 @@ fn private_popular_prototype_keeps_the_minority_binding_out_of_the_parent() {
     }
     let ld = bald_link(&t, "ld");
     link_ok(&t, &ld, &["-r", "a.o", "b.o", "c.o", "-o", "all.o"]);
-    let dump = Command::new("objdump").current_dir(t.path("")).args(["--ctf=.ctf", "all.o"]).output().unwrap();
+    let dump = command_in("objdump", t.path("")).args(["--ctf=.ctf", "all.o"]).output().unwrap();
     let text = String::from_utf8_lossy(&dump.stdout).into_owned();
     bald_test_support_host_tools::skip_unless!(text.contains("Function objects"), "skipping: objdump cannot read CTF");
     let parent = text.split("CTF archive member:").next().unwrap_or("");
@@ -194,7 +188,7 @@ fn s390x_insert_with_empty_bss_keeps_bss_start_after_edata() {
         "\t.text\n\t.globl _start\n_start:\n\tlarl %r1,banner\n\tllgc %r2,0(%r1)\n\tlghi %r1,1\n\tsvc 0\n\
          \t.data\n\t.quad 1\n\t.section .banner,\"aw\"\n\t.globl banner\nbanner:\t.asciz \"boot\"\n",
     );
-    run_ok(Command::new("s390x-linux-gnu-as").current_dir(t.path("")).args(["v.s", "-o", "v.o"]), "as");
+    run_ok(command_in("s390x-linux-gnu-as", t.path("")).args(["v.s", "-o", "v.o"]), "as");
     write(&t, "v.ld", "SECTIONS { .banner : { KEEP(*(.banner)) } } INSERT BEFORE .bss;\n");
     let ld = bald_link(&t, "s390x-linux-gnu-ld.bfd");
     link_ok(&t, &ld, &["v.o", "-T", "v.ld", "-o", "image"]);

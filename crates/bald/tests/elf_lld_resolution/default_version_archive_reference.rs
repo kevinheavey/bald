@@ -3,16 +3,13 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
 fn assemble(t: &TestDir, name: &str, source: &str) {
-    std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
-    Command::new("clang")
-        .current_dir(t.path(""))
-        .args(["-c", &format!("{name}.s"), "-o", &format!("{name}.o")])
-        .checked_output();
+    t.write(&format!("{name}.s"), source);
+    command_in("clang", t.path("")).args(["-c", &format!("{name}.s"), "-o", &format!("{name}.o")]).checked_output();
 }
 
 /// The address the first word of `.data` holds, and `foo`'s address.
@@ -47,17 +44,12 @@ fn lld_archive_member_default_version_reference_binds_the_plain_name() {
     let t = TestDir::new();
     assemble(&t, "main", ".globl _start, foo\n.text\n_start: call bar\nfoo: ret\n");
     assemble(&t, "member", ".globl bar\n.text\nbar: ret\n.data\n.quad \"foo@@V1\"\n");
-    Command::new("llvm-ar").current_dir(t.path("")).args(["rcs", "lib.a", "member.o"]).checked_output();
+    command_in("llvm-ar", t.path("")).args(["rcs", "lib.a", "member.o"]).checked_output();
     let ld_lld = bald_as(t.dir.path(), "ld.lld");
     for (inputs, out) in [(["main.o", "member.o"], "direct.out"), (["main.o", "lib.a"], "archive.out")] {
         let mut reference = reference_lld(Flavor::LdLld);
         output_ok(reference.current_dir(t.path("")).args(inputs).args(["-o", &format!("lld.{out}")]), "ld.lld");
-        Command::new(&ld_lld)
-            .current_dir(t.path(""))
-            .env("BALD_CACHE", "0")
-            .args(inputs)
-            .args(["-o", out])
-            .checked_as("bald ld.lld");
+        uncached_in(&ld_lld, t.path("")).args(inputs).args(["-o", out]).checked_as("bald ld.lld");
         for linked in [format!("lld.{out}"), out.to_owned()] {
             let (word, address) = data_word_and_foo(&t.path(&linked));
             assert_eq!(word, address, "{linked}: the reference binds to foo");

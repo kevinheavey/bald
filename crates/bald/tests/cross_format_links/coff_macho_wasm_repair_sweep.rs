@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, run};
@@ -27,7 +28,7 @@ fn bald_as(t: &P, name: &str) -> Command {
 fn compile(t: &P, compiler: &[&str], name: &str, source: &str) -> PathBuf {
     let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
-    run(Command::new(compiler[0]).args(&compiler[1..]).args(["-O1", "-c"]).arg(&path).arg("-o").arg(&object));
+    run(Command::new(compiler[0]).args(&compiler[1..]).args(["-O1", "-c"]).input_output(&path, &object));
     object
 }
 

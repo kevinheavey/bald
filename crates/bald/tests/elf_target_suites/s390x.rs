@@ -1,5 +1,5 @@
 use bald_test_support_base::cross::{Cross, Ld};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 fn setup() -> Option<Cross> {
     Cross::glibc::<true>(
@@ -311,9 +311,7 @@ fn relaxed_tls_calls_need_no_tls_get_offset() {
     std::fs::write(path("free.c"), FREESTANDING_TLS).unwrap();
     let compiled = std::process::Command::new("clang")
         .args(["--target=s390x-linux-gnu", "-O2", "-fPIC", "-ffreestanding", "-c"])
-        .arg(path("free.c"))
-        .arg("-o")
-        .arg(path("free.o"))
+        .input_output(path("free.c"), path("free.o"))
         .output();
     let Some(qemu) = ["qemu-s390x-static", "qemu-s390x"]
         .into_iter()
@@ -326,8 +324,7 @@ fn relaxed_tls_calls_need_no_tls_get_offset() {
         compiled.is_ok_and(|out| out.status.success()),
         "skipping: clang's s390x target unavailable"
     );
-    std::process::Command::new(bald_test_support_base::bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-static", "-o"])
         .arg(path("free"))
         .arg(path("free.o"))

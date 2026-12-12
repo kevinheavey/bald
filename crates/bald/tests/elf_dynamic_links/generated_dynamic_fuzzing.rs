@@ -3,7 +3,6 @@
 use crate::support::{bald_dir, ok, output};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld_path;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -24,8 +23,8 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
     let Some(t) = TestDir::requiring(&["g++"], "g++ missing") else {
         return;
     };
-    let src = write_fixture(
-        t.path("d.cc"),
+    let src = t.write(
+        "d.cc",
         "#include <cstdio>\n#include <cstdlib>\n\
          int main(int c, char **v) {\n\
            unsigned __int128 a = (unsigned __int128)std::strtoull(v[0], 0, 0) + ((unsigned __int128)c << 70);\n\
@@ -102,7 +101,7 @@ fn gnu_aarch64_lto_exported_ifunc_without_gnu_osabi() {
     let gcc = "aarch64-linux-gnu-gcc";
     skip_unless!(available(gcc), "skipping: {gcc} missing");
     let t = TestDir::new();
-    let lib = write_fixture(t.path("l.c"), "extern int fn(int);\nint lib_call(int x) { return fn(x); }\n");
+    let lib = t.write("l.c", "extern int fn(int);\nint lib_call(int x) { return fn(x); }\n");
     let main = t.path("m.c");
     std::fs::write(
         &main,

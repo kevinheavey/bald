@@ -7,13 +7,10 @@ use std::process::Command;
 fn gnu_positional_sections_preserve_defaults_with_defsyms() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let obj =
-        t.compile("a.s", ".globl _start\n_start: ret\n.data\n.quad __ehdr_start\n.section .tag,\"aw\"\n.quad 7\n", &[]);
+        t.add_source("a.s", ".globl _start\n_start: ret\n.data\n.quad __ehdr_start\n.section .tag,\"aw\"\n.quad 7\n");
     for section in [".mine", ".data", ".rodata", ".init_array"] {
-        let script = write_file(
-            &t,
-            "p.ld",
-            format!("SECTIONS {{ {section} : {{ *(.tag) }} }} chosen = DEFINED(option) ? 3 : 1;"),
-        );
+        let script =
+            t.write("p.ld", format!("SECTIONS {{ {section} : {{ *(.tag) }} }} chosen = DEFINED(option) ? 3 : 1;"));
         for before in [false, true] {
             let image = t.path("image");
             let mut cmd = Command::new(bald_as_ld(&t).join("ld"));
@@ -39,12 +36,8 @@ fn gnu_positional_sections_preserve_defaults_with_defsyms() {
 #[test]
 fn gnu_provide_observes_statement_and_input_order() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.compile("a.s", ".globl _start\n_start: ret\n.data\n.quad q\n", &[]);
-    let script = write_file(
-        &t,
-        "s.ld",
-        "SECTIONS { . = 0x400000; .text : { *(.text) } PROVIDE(q = 16); observed = DEFINED(q); x = q; q = 5; PROVIDE(p = 16); y = p; PROVIDE(p = 32); .data : { *(.data) QUAD(p) } .tab : { tab_start = .; PROVIDE(r = 1); QUAD(r) PROVIDE(r = 2); } }",
-    );
+    let obj = t.add_source("a.s", ".globl _start\n_start: ret\n.data\n.quad q\n");
+    let script = t.write("s.ld", "SECTIONS { . = 0x400000; .text : { *(.text) } PROVIDE(q = 16); observed = DEFINED(q); x = q; q = 5; PROVIDE(p = 16); y = p; PROVIDE(p = 32); .data : { *(.data) QUAD(p) } .tab : { tab_start = .; PROVIDE(r = 1); QUAD(r) PROVIDE(r = 2); } }");
     for before in [false, true] {
         let image = t.path("image");
         let mut cmd = Command::new(bald_as_ld(&t).join("ld"));
@@ -66,9 +59,9 @@ fn gnu_provide_observes_statement_and_input_order() {
 #[test]
 fn gnu_appended_default_names_preserve_runtime_data_and_constructors() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.compile("runtime.c", "extern char _end[], _edata[]; long data = 11; __attribute__((section(\".tag\"),used)) long tag = 7; int constructed; __attribute__((constructor)) static void init(void) { constructed = 1; } int main(void) { return data != 11 || tag != 7 || !constructed || _edata > _end; }", &[]);
+    let obj = t.add_source("runtime.c", "extern char _end[], _edata[]; long data = 11; __attribute__((section(\".tag\"),used)) long tag = 7; int constructed; __attribute__((constructor)) static void init(void) { constructed = 1; } int main(void) { return data != 11 || tag != 7 || !constructed || _edata > _end; }");
     for section in [".data", ".rodata", ".init_array"] {
-        let script = write_file(&t, "runtime.ld", format!("SECTIONS {{ {section} : {{ *(.tag) }} }}"));
+        let script = t.write("runtime.ld", format!("SECTIONS {{ {section} : {{ *(.tag) }} }}"));
         for mode in ["-no-pie", "-pie"] {
             let image = t.path("runtime");
             driver(&t, "gcc").arg(mode).arg(&obj).arg(&script).arg("-o").arg(&image).checked_output();

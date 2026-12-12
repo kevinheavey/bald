@@ -268,9 +268,7 @@ fn new_strong_import_requires_previously_optional_library() {
                         command.arg("-weak_library");
                     }
                     let result = command
-                        .arg(&library)
-                        .arg("-o")
-                        .arg(&out)
+                        .input_output(&library, &out)
                         .env(
                             "BALD_CACHE",
                             if cached { t.path(&format!("optional-cache-{key}")) } else { PathBuf::from("0") },
@@ -342,9 +340,7 @@ fn new_import_strength_merges_all_declarations() {
                 let out = dir.join("client.dylib");
                 let result = bald_test_support_macho::macho::incremental_import_command(chained, "/x/strength.dylib")
                     .args(&sources)
-                    .arg(&library)
-                    .arg("-o")
-                    .arg(&out)
+                    .input_output(&library, &out)
                     .env(
                         "BALD_CACHE",
                         if cached { t.path(&format!("strength-cache-{key}")) } else { PathBuf::from("0") },

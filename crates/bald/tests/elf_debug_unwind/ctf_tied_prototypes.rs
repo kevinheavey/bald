@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::process::Command;
 
 use crate::support::child_part;
@@ -45,8 +45,7 @@ fn tied_function_prototypes_prefer_the_type_seen_first_in_any_input() {
     ];
     for (name, text) in sources {
         std::fs::write(d.join(format!("{name}.c")), text).unwrap();
-        let out = Command::new("gcc")
-            .current_dir(d)
+        let out = command_in("gcc", d)
             .args(["-gctf", "-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
             .output()
             .unwrap();
@@ -58,12 +57,8 @@ fn tied_function_prototypes_prefer_the_type_seen_first_in_any_input() {
     let bin = d.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     bald_test_support_base::stage_bfd_linker(bald_test_support_base::bald_bfd_executable(), bin.join("ld")).unwrap();
-    Command::new(bin.join("ld"))
-        .current_dir(d)
-        .env("BALD_CACHE", "0")
-        .args(["-r", "a.o", "b.o", "-o", "all.o"])
-        .checked_output();
-    let dump = Command::new("objdump").current_dir(d).args(["--ctf=.ctf", "all.o"]).output().unwrap();
+    uncached_in(bin.join("ld"), d).args(["-r", "a.o", "b.o", "-o", "all.o"]).checked_output();
+    let dump = command_in("objdump", d).args(["--ctf=.ctf", "all.o"]).output().unwrap();
     let text = String::from_utf8_lossy(&dump.stdout).into_owned();
     bald_test_support_host_tools::skip_unless!(text.contains("Function objects"), "skipping: objdump cannot read CTF");
     let parent = text.split("CTF archive member:").next().unwrap_or("");

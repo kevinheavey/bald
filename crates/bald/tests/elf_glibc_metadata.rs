@@ -82,7 +82,7 @@ fn check_execstack() {
     let body = ".text\n.globl exported\n.type exported,@function\nexported: ret\n";
     for (name, note, expected) in [("nonexec", "", false), ("exec", "x", true)] {
         let source = format!("{body}.section .note.GNU-stack,\"{note}\",@progbits\n");
-        let obj = t.obj(&format!("{name}.s"), &source, &[]);
+        let obj = t.object(&format!("{name}.s"), &source);
         let so = link(&t, &format!("{name}.so"), &[&obj], &["-shared"]);
         let headers = readelf_stdout(&["-Wl"], &so);
         let stack = headers.lines().find(|line| line.trim_start().starts_with("GNU_STACK ")).unwrap();
@@ -111,7 +111,7 @@ fn relr_module(dependency: Option<bool>) {
         let ext = t.obj("provider.c", "int extra(void) { return 100; }", &["-fPIC"]);
         let mut options = vec!["-shared", "-nostdlib", "-Wl,-soname,provider.so,-z,pack-relative-relocs"];
         if versioned {
-            std::fs::write(t.path("versions.map"), "PROVIDER_1 { global: extra; local: *; };").unwrap();
+            t.write("versions.map", "PROVIDER_1 { global: extra; local: *; };");
             options.push("-Wl,--version-script=versions.map");
         }
         providers.push(link(&t, "provider.so", &[&ext], &options));
@@ -181,11 +181,9 @@ fn nolink_libc(explicit_loader_dependency: bool) {
         .lines()
         .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
         .expect("hosted PIE should contain a dynamic interpreter");
-    let object = t.obj(
+    let object = t.object(
         "start.s",
-        ".text\n.globl _start\n_start:\nmov $231, %eax\nxor %edi, %edi\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
+        ".text\n.globl _start\n_start:\nmov $231, %eax\nxor %edi, %edi\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n");
     let interp = format!("-Wl,--dynamic-linker={loader}");
     let mut flags = vec!["-nostdlib", "-pie", &interp, "-Wl,--no-as-needed"];
     if explicit_loader_dependency {
@@ -216,7 +214,7 @@ fn tst_main1() {
     let source = "#include <stdio.h>\nint main(void) { puts(\"DSO main\"); return 0; }";
     let dso_main = t.obj("dso.c", source, &["-fPIC"]);
     let library = link(&t, "main.so", &[&dso_main], &["-shared", "-Wl,-soname,main.so"]);
-    let empty = t.obj("empty.c", "", &[]);
+    let empty = t.object("empty.c", "");
     let exe = link(&t, "dso-entry", &[&empty, &library], &["-no-pie", "-Wl,-rpath,$ORIGIN"]);
     assert_eq!(output_ok(&mut Command::new(exe), "run main defined in a shared object").stdout, b"DSO main\n");
 }

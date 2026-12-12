@@ -2,7 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -61,9 +61,7 @@ fn lld_script_section_after_addressed_successor_of_removed_section_resumes_after
     let obj = dir.path().join("startup.o");
     let cc = run(Command::new("clang")
         .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O2", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj));
+        .input_output(&src, &obj));
     assert!(cc.status.success(), "clang: {}", String::from_utf8_lossy(&cc.stderr));
     let reference = reference_lld(Flavor::LdLld).arg("--version").output().is_ok_and(|o| o.status.success());
 
@@ -141,10 +139,9 @@ fn s390x_gnu_writable_pc_relative_word_to_copy_relocated_object_binds_to_the_cop
             ),
         );
         cross.cc(&["-O1", "-fno-pie", "-no-pie", "m.c", "-L.", "-lobj", "-o", "m"]);
-        let out = Command::new(cross.qemu)
+        let out = command_in(cross.qemu, cross.dir.path())
             .args(["-L", cross.sysroot, "-E", "LD_LIBRARY_PATH=."])
             .arg(cross.path("m"))
-            .current_dir(cross.dir.path())
             .output()
             .expect("run qemu");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "5 5\n", "{section}: program output");

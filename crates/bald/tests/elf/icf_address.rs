@@ -2,7 +2,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
-use bald_test_support_elf::elf_harness::{write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,7 +28,7 @@ fn have(tool: &str) -> bool {
 }
 
 fn clang(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = write_file(t, &format!("{name}.c"), source);
+    let src = t.write(&format!("{name}.c"), source);
     let obj = t.path(&format!("{name}.o"));
     Command::new("clang").args(["-c", "-O1", "-fno-pic"]).args(flags).arg("-o").arg(&obj).arg(&src).checked_output();
     obj
@@ -171,7 +171,7 @@ cie: .long 16, 0; .byte 1; .asciz \"zR\"; .byte 1, 0x78, 16, 1, 0x1b, 0, 0, 0
 .long 20, . - cie, f2 - ., 6, 0, 0
 ";
     let t = TestDir::new();
-    let src = write_file(&t, "pad.s", asm);
+    let src = t.write("pad.s", asm);
     let user = clang(&t, "user", VOID_PAIR_USER, &[]);
     let mut assemblers = vec![("clang", vec!["-c"])];
     if have("as") {
@@ -189,7 +189,7 @@ cie: .long 16, 0; .byte 1; .asciz \"zR\"; .byte 1, 0x78, 16, 1, 0x1b, 0, 0, 0
 /// comparing the addresses of `f1` and `f2`; the exit code is 1 if they
 /// share one.
 fn fold_pair(t: &TestDir, name: &str, asm: &str) -> Option<i32> {
-    let src = write_file(t, &format!("{name}.s"), asm);
+    let src = t.write(&format!("{name}.s"), asm);
     let obj = t.path(&format!("{name}.o"));
     Command::new("clang").arg("-c").arg("-o").arg(&obj).arg(&src).checked_output();
     let user = clang(t, &format!("{name}-user"), VOID_PAIR_USER, &[]);

@@ -33,7 +33,7 @@ fn check_values(count: usize) {
         writeln!(source, ".quad local{index}").unwrap();
     }
     source.push_str(".quad absolute_zero,absolute_answer,missing\n.section .note.GNU-stack,\"\",@progbits\n");
-    let object = t.obj("locals.s", &source, &[]);
+    let object = t.object("locals.s", &source);
     let lld = bald_as(t.dir.path(), "ld.lld");
     for driver in [bald_bfd_executable(), lld] {
         for discard in [false, true] {

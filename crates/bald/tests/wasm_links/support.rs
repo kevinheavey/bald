@@ -3,13 +3,13 @@
 // helpers here go unused.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
-use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
-use bald_test_support_wasm_reader::{leb, name, section};
+use bald_test_support_wasm_objects::{wasm_link_output, wasm_linker};
+use bald_test_support_wasm_reader::indexed_names;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::path::PathBuf;
@@ -25,26 +25,20 @@ pub(crate) fn archive(dir: &Path, name: &str, members: &[PathBuf]) -> PathBuf {
 
 /// Compiles C `source` for wasm32 with `flags` into `dir/name.o`.
 pub(crate) fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
+    compile_c(dir, name, source, &[], flags)
+}
+
+fn compile_c(dir: &Path, name: &str, source: &str, optim: &[&str], flags: &[&str]) -> PathBuf {
     let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
     Command::new("clang")
-        .args(["--target=wasm32-unknown-unknown", "-c"])
+        .arg("--target=wasm32-unknown-unknown")
+        .args(optim)
+        .arg("-c")
         .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
-}
-
-pub(crate) fn wasm_linker(reference: bool) -> Command {
-    if reference {
-        Command::new(reference_lld_path(Flavor::WasmLd))
-    } else {
-        let mut command = Command::new(bald_executable());
-        command.env("BALD_CACHE", "0").args(["-flavor", "wasm"]);
-        command
-    }
 }
 
 pub(crate) fn link(reference: bool, args: &[&str], inputs: &[PathBuf], out: &Path) -> Output {
@@ -98,109 +92,20 @@ pub(crate) fn setup_with_ar() -> Option<tempfile::TempDir> {
 /// The names in one `name` subsection (1: functions, 7: globals), in index
 /// order.
 pub(crate) fn names(module: &[u8], kind: u8) -> Vec<String> {
-    let payload = section(module, 0, "name");
-    let mut at = 0;
-    while at < payload.len() {
-        let id = payload[at];
-        at += 1;
-        let size = leb(&payload, &mut at) as usize;
-        let end = at + size;
-        if id == kind {
-            let count = leb(&payload, &mut at);
-            return (0..count)
-                .map(|_| {
-                    leb(&payload, &mut at);
-                    name(&payload, &mut at)
-                })
-                .collect();
-        }
-        at = end;
-    }
-    Vec::new()
-}
-
-/// Skips a table type or memory type's limits.
-pub(crate) fn limits(bytes: &[u8], at: &mut usize) {
-    let flags = bytes[*at];
-    *at += 1;
-    leb(bytes, at);
-    if flags & 1 != 0 {
-        leb(bytes, at);
-    }
+    indexed_names(module, kind).map(|(_, name)| name).collect()
 }
 
 /// Compiles C `source` at -O2 for wasm32 with `flags` into `dir/name.o`.
 pub(crate) fn wasm_compile_o2(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = write_fixture(dir.join(format!("{name}.c")), source);
-    let object = dir.join(format!("{name}.o"));
-    Command::new("clang")
-        .args(["--target=wasm32-unknown-unknown", "-O2", "-c"])
-        .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
-        .checked_output();
-    object
+    compile_c(dir, name, source, &["-O2"], flags)
 }
 
 /// Compiles C `source` at -O1 for wasm32 with `flags` into `dir/name.o`.
 pub(crate) fn wasm_compile_o1(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = write_fixture(dir.join(format!("{name}.c")), source);
-    let object = dir.join(format!("{name}.o"));
-    Command::new("clang")
-        .args(["--target=wasm32-unknown-unknown", "-O1", "-c"])
-        .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
-        .checked_output();
-    object
-}
-
-pub(crate) fn wasm_link_output(reference: bool, args: &[&OsStr], out: &Path) -> Output {
-    let output = wasm_linker(reference).args(args).arg("-o").arg(out).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{} failed: {}",
-        if reference { "wasm-ld" } else { "bald" },
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output
+    compile_c(dir, name, source, &["-O1"], flags)
 }
 
 /// The import section as `module.field` strings, in order.
 pub(crate) fn imports(module: &[u8]) -> Vec<String> {
-    let payload = section(module, 2, "");
-    if payload.is_empty() {
-        return Vec::new();
-    }
-    let mut at = 0;
-    let count = leb(&payload, &mut at);
-    let mut imports = Vec::new();
-    for _ in 0..count {
-        let module_name = name(&payload, &mut at);
-        let field = name(&payload, &mut at);
-        let kind = payload[at];
-        at += 1;
-        match kind {
-            0 => {
-                leb(&payload, &mut at);
-            }
-            1 | 2 => {
-                if kind == 1 {
-                    at += 1;
-                }
-                let flags = payload[at];
-                at += 1;
-                leb(&payload, &mut at);
-                if flags & 1 != 0 {
-                    leb(&payload, &mut at);
-                }
-            }
-            3 => at += 2,
-            _ => panic!("unexpected import kind {kind}"),
-        }
-        imports.push(format!("{module_name}.{field}"));
-    }
-    imports
+    bald_test_support_wasm_reader::import_names(module, false)
 }

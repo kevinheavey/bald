@@ -2,6 +2,7 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
@@ -29,13 +30,10 @@ fn bald_dir(dir: &Path) -> PathBuf {
 fn compile(dir: &Path, sources: &[(&str, &str)], extra: &[&str]) {
     for (name, text) in sources {
         std::fs::write(dir.join(format!("{name}.c")), text).unwrap();
-        run(Command::new("gcc")
-            .current_dir(dir)
+        run(command_in("gcc", dir)
             .args(["-O2", "-c"])
             .args(extra)
-            .arg(format!("{name}.c"))
-            .arg("-o")
-            .arg(format!("{name}.o")));
+            .input_output(format!("{name}.c"), format!("{name}.o")));
     }
 }
 
@@ -64,8 +62,7 @@ fn lld_member_extracted_by_undefined_ranks_after_the_whole_parent_file() {
         cfg!(target_arch = "x86_64") && available("gcc") && available("ar"),
         "skipping: needs an x86-64 host with gcc and ar"
     );
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     compile(
         dir,
         &[
@@ -88,7 +85,7 @@ fn lld_member_extracted_by_undefined_ranks_after_the_whole_parent_file() {
         ],
         &[],
     );
-    run(Command::new("ar").current_dir(dir).args(["rcs", "libm.a", "m2.o", "m1.o", "m3.o"]));
+    run(command_in("ar", dir).args(["rcs", "libm.a", "m2.o", "m1.o", "m3.o"]));
     for mode in ["-no-pie", "-pie"] {
         let expected = link_and_run(dir, false, mode, &["main.o", "libm.a"]);
         assert_eq!(expected, ("11\n".to_string(), Some(0)), "reference LLD {mode}");
@@ -104,8 +101,7 @@ fn lld_member_extracted_by_undefined_ranks_after_the_whole_parent_file() {
 #[test]
 fn lld_shared_library_undefined_references_rank_at_the_library() {
     skip_unless!(cfg!(target_arch = "x86_64") && available("gcc"), "skipping: needs an x86-64 host with gcc");
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     compile(
         dir,
         &[

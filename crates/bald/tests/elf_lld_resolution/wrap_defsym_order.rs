@@ -9,12 +9,11 @@ use bald_test_support_base::elf_core::{TestDir, run};
 #[test]
 fn a_defsym_to_a_wrapped_name_defines_the_wrapper_beside_an_absolute_defsym() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "start.s",
         ".text\n.globl _start\n_start:\n  call fd\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n\
          .globl fe\nfe:\n  mov $7, %eax\n  ret\n\
          .globl __wrap_fd\n__wrap_fd:\n  mov $9, %eax\n  ret\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for extra in [&[][..], &["--defsym=zz=0x10"], &["--defsym=zz=0x10", "--defsym=yy=0x20"]] {
         let mut args = vec!["-flavor", "ld.lld", "-static", "--wrap=fd", "--defsym=fd=fe"];

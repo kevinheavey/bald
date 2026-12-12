@@ -4,7 +4,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PIC, PLAIN};
-use bald_test_support_elf::elf_harness::{plain_with, readelf_ok, write_file};
+use bald_test_support_elf::elf_harness::{plain_with, readelf_ok};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -28,12 +28,11 @@ fn ar_rcs(archive: &Path, member: &Path) {
 #[test]
 fn discard_all_omits_local_symbols_but_keeps_the_symbol_table() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "locals.s",
         ".text\n.globl _start\n_start:\n mov $60,%eax\n xor %edi,%edi\n syscall\n\
          .type named_local,@function\nnamed_local:\n ret\n\
          .data\n.quad named_local\n",
-        &[],
     );
 
     let ordinary = t.link_ok(&[]);
@@ -66,12 +65,11 @@ fn discard_all_omits_local_symbols_but_keeps_the_symbol_table() {
 #[test]
 fn emitted_relocations_into_an_empty_section_name_it() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "empty.s",
         ".section .tm_clone_table,\"aw\",@progbits\n.Ltable:\n\
          .text\n.globl _start\n_start:\n lea .Ltable(%rip), %rdi\n\
          mov $60, %eax\n xor %edi, %edi\n syscall\n",
-        &[],
     );
     let exe = t.link_ok(&["-q"]);
     let relocs = readelf_ok(&["-rW"], &exe);
@@ -233,7 +231,7 @@ fn legacy_gotpcrel_data_bytes_keep_slot() {
     // Plain GOTPCREL is also valid data. Even bytes that happen to look like
     // an indirect call must not be rewritten outside an executable section.
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "legacy-data.s",
         r"
     .data
@@ -252,7 +250,6 @@ _start:
     xor %edi, %edi
     syscall
 ",
-        &[],
     );
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -272,14 +269,9 @@ fn gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address() {
         ("use.s", ".text\n.globl _start\n_start:\nmovq abs_sym@GOTPCREL(%rip), %rax\nret\n"),
         ("def.s", ".globl abs_sym\nabs_sym = 0x1234\n"),
     ] {
-        let src = write_file(&t, name, source);
+        let src = t.write(name, source);
         let obj = src.with_extension("o");
-        Command::new("clang")
-            .args(["-target", "x86_64-linux-gnu", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
-            .checked_output();
+        Command::new("clang").args(["-target", "x86_64-linux-gnu", "-c"]).input_output(&src, &obj).checked_output();
         objects.push(obj);
     }
     // 48 8b 05 is the GOT load; 48 c7 c0 the relaxed `mov $imm32`.
@@ -303,7 +295,7 @@ fn gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address() {
 #[test]
 fn gotpcrel_relaxation_keeps_the_slot_out_of_reach() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "far.s",
         r#"
     .text
@@ -332,7 +324,6 @@ far: .quad 7
     .section .bridge,"a",@progbits
     .byte 0
 "#,
-        &[],
     );
     // The opcode byte of each GOT load in order (`call *` reads ff, its
     // relaxed form 67 e8).
@@ -406,7 +397,7 @@ fn real_got_slot_non_relaxable() {
     // rules, so it exercises the real GOT path: the slot must contain the
     // absolute address of the symbol.
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "got.s",
         r"
     .globl _start
@@ -423,7 +414,6 @@ _start:
 target:
     .long 33
 ",
-        &[],
     );
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(33));
@@ -484,7 +474,7 @@ void _start(void) { set(); exit(shared[2]); }
 #[test]
 fn custom_entry_point() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "entry.s",
         r"
     .globl begin_here
@@ -494,7 +484,6 @@ begin_here:
     mov $5, %rdi
     syscall
 ",
-        &[],
     );
     let exe = t.link_ok(&["-e", "begin_here"]);
     assert_eq!(run(&exe).status.code(), Some(5));
@@ -841,10 +830,10 @@ fn archives_ignore_members_that_are_not_objects() {
         PLAIN,
     );
     let member = t.obj("wanted.c", "int wanted(void) { return 12; }", PLAIN);
-    let readme = write_file(&t, "README", b"hello\n");
-    let empty = write_file(&t, "empty.o", Vec::new());
-    let junk = write_file(&t, "junk.o", b"garbage\x7fELF");
-    let symdef = write_file(&t, "__.SYMDEF", b"x");
+    let readme = t.write("README", b"hello\n");
+    let empty = t.write("empty.o", Vec::new());
+    let junk = t.write("junk.o", b"garbage\x7fELF");
+    let symdef = t.write("__.SYMDEF", b"x");
     t.archive("libjunk.a", &[&readme, &empty, &member, &junk, &symdef], "rcs");
     assert_eq!(run(&t.link_ok(&[])).status.code(), Some(12));
 }
@@ -907,11 +896,10 @@ fn huge_section_alignment_leaves_the_padding_sparse() {
     // A section aligned to 2 GiB puts 2 GiB of padding in the file. lld
     // leaves it as a hole; allocating it wrote 2 GiB of zeros.
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "big.s",
         ".globl _start\n_start: mov $60, %eax\n syscall\n\
          .section .data.big,\"aw\",@progbits\n.p2align 31\n.quad 1\n",
-        &[],
     );
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -936,14 +924,9 @@ fn narrow_absolute_fields_take_signed_or_unsigned_values() {
     skip_unless!(available("clang") && available(readelf()), "skipping: tools unavailable");
     let t = TestDir::new();
     let assemble = |name: &str, source: &str| {
-        let src = write_file(&t, name, source);
+        let src = t.write(name, source);
         let obj = src.with_extension("o");
-        Command::new("clang")
-            .args(["-target", "x86_64-linux-gnu", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
-            .checked_output();
+        Command::new("clang").args(["-target", "x86_64-linux-gnu", "-c"]).input_output(&src, &obj).checked_output();
         obj
     };
     let user = assemble(

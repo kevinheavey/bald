@@ -1,7 +1,6 @@
 //! Batch b36: GNU ld PRs 29843-30493.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// The bytes of `section` in `file`, from `objdump -s -j <section>`.
 fn b36_section_bytes(file: &Path, section: &str) -> Vec<u8> {
@@ -24,16 +23,6 @@ fn b36_section_bytes(file: &Path, section: &str) -> Vec<u8> {
     bytes
 }
 
-/// The value `nm` gives `symbol` in `file`.
-fn b36_symbol(file: &Path, symbol: &str) -> u64 {
-    let listing = nm(&[], file);
-    let line = listing
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("no {symbol} in:\n{listing}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
 /// A hex field of `objdump -p` output (`AddressOfEntryPoint`, `ImageBase`).
 fn b36_pe_field(headers: &str, field: &str) -> u64 {
     let line = headers.lines().find(|line| line.starts_with(field)).unwrap_or_else(|| panic!("{field}:\n{headers}"));
@@ -51,8 +40,7 @@ fn pr_29851_ibt_plt_has_no_bnd_prefix() {
         "a.c",
         "#include <string.h>\nint f(char **argv) { return strcmp(argv[0], \"pes\") == 0; }\n",
     );
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&object], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-shared", "-z", "ibtplt"], &[&object]);
     let plt = objdump(&["-d", "-j", ".plt", "-j", ".plt.sec"], &lib);
     assert!(plt.contains("endbr64"), "{plt}");
     assert!(plt.contains("jmp    *"), "{plt}");
@@ -74,8 +62,7 @@ fn pr_29852_arm_just_symbols_of_executable_with_tls() {
         "__thread int tls_a = 5;\n__thread int tls_b;\nint flash_start = 1;\n\
          int app_entry(void) { return flash_start; }\n",
     );
-    let exe = t.path("app.exe");
-    assert_success(&ld(&["-e", "app_entry"], &[&app], &exe));
+    let exe = linked(t.path("app.exe"), &["-e", "app_entry"], &[&app]);
     let header = cc(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -89,8 +76,8 @@ fn pr_29852_arm_just_symbols_of_executable_with_tls() {
     assert_success(&ld(&["-e", "bin_img_image_header", &just_symbols], &[&header], &image));
     let data = b36_section_bytes(&image, ".data");
     let word = |i: usize| u64::from(u32::from_le_bytes(data[i..i + 4].try_into().unwrap()));
-    assert_eq!(word(0), b36_symbol(&exe, "flash_start"), "{data:02x?}");
-    assert_eq!(word(4), b36_symbol(&exe, "app_entry"), "{data:02x?}");
+    assert_eq!(word(0), nm_address(&exe, "flash_start"), "{data:02x?}");
+    assert_eq!(word(4), nm_address(&exe, "app_entry"), "{data:02x?}");
 }
 
 /// PR ld/29861: an output section `TYPE` could not override the NOBITS type
@@ -105,13 +92,8 @@ fn pr_29861_output_section_type_with_leading_data_overrides_nobits() {
         "fb.s",
         ".text\n.globl _start\n_start: ret\n.section .foobar, \"aw\", @nobits\nzb: .fill 1024, 1, 0\n",
     );
-    write(
-        &t,
-        "fb.ld",
-        "SECTIONS { .text : { *(.text) } .foobar . (TYPE = SHT_PROGBITS) : { BYTE(1); *(.foobar); } }\n",
-    );
-    let out = t.path("fb");
-    assert_success(&ld(&["-T", t.path("fb.ld").to_str().unwrap()], &[&object], &out));
+    t.write("fb.ld", "SECTIONS { .text : { *(.text) } .foobar . (TYPE = SHT_PROGBITS) : { BYTE(1); *(.foobar); } }\n");
+    let out = linked(t.path("fb"), &["-T", t.path("fb.ld").to_str().unwrap()], &[&object]);
     let sections = readelf_stdout(&["-SW"], &out);
     let line = sections.lines().find(|line| line.contains(" .foobar ")).expect(".foobar");
     assert!(line.contains("PROGBITS"), "{line}");
@@ -136,17 +118,16 @@ fn pr_30079_sort_by_file_name_with_several_sections_per_file() {
         );
         objects.push(native_asm(&t, &format!("sf{n}.s"), &source));
     }
-    write(
-        &t,
+    t.write(
         "sf.t",
         "SECTIONS\n{\n  .text : { SORT_BY_NAME(*)(.text*) }\n  .data : { *(.data*) }\n  /DISCARD/ : { *(*) }\n}\n",
     );
     let out = t.path("sf");
     let inputs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
     assert_success(&ld(&["-T", t.path("sf.t").to_str().unwrap()], &inputs, &out));
-    let order = ["b1", "a1", "b2", "a2"].map(|name| b36_symbol(&out, name));
+    let order = ["b1", "a1", "b2", "a2"].map(|name| nm_address(&out, name));
     assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:x?}");
-    assert!(b36_symbol(&out, "data2") < b36_symbol(&out, "data1"));
+    assert!(nm_address(&out, "data2") < nm_address(&out, "data1"));
 }
 
 /// PR ld/30155: an `INSERT BEFORE` script naming the first output section of
@@ -156,8 +137,8 @@ fn pr_30079_sort_by_file_name_with_several_sections_per_file() {
 fn pr_30155_insert_before_first_section_of_later_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "t.s", ".text\nnop\n.data\n.long 0x12345678\n");
-    write(&t, "t1.ld", "SECTIONS {\n a : {\n b = .;\n *(.data)\n }\n}\nINSERT BEFORE .text.start\n");
-    write(&t, "t2.ld", "SECTIONS {\n a = .;\n .text.start 0 : { c = .; }\n}\n");
+    t.write("t1.ld", "SECTIONS {\n a : {\n b = .;\n *(.data)\n }\n}\nINSERT BEFORE .text.start\n");
+    t.write("t2.ld", "SECTIONS {\n a = .;\n .text.start 0 : { c = .; }\n}\n");
     let out = t.path("t.out");
     let (t1, t2) = (t.path("t1.ld"), t.path("t2.ld"));
     assert_success(&ld(&["-T", t1.to_str().unwrap(), "-T", t2.to_str().unwrap()], &[&object], &out));
@@ -166,8 +147,8 @@ fn pr_30155_insert_before_first_section_of_later_script() {
     let line = sections.lines().find(|line| line.contains("] a ")).expect("section a");
     let fields: Vec<&str> = line[line.find("] a ").unwrap() + 2..].split_whitespace().collect();
     let address = u64::from_str_radix(fields[2], 16).unwrap();
-    assert_eq!(b36_symbol(&out, "b"), address, "{line}");
-    assert_eq!(b36_symbol(&out, "c"), 0);
+    assert_eq!(nm_address(&out, "b"), address, "{line}");
+    assert_eq!(nm_address(&out, "c"), 0);
 }
 
 /// PR ld/30198: an x86-64 COFF object in an ELF link hit a BFD assertion and
@@ -206,19 +187,16 @@ fn pr_30259_riscv_got_reference_in_non_alloc_section() {
 #[test]
 fn pr_30281_lto_symver_alias_with_version_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "pr30281.c",
         "extern __inline __attribute__((__gnu_inline__)) void foo(void) {}\n\
          __attribute__((__symver__(\"foo@GLIBC_2.2.5\")))\nint __collector_foo_2_2(void) {}\nvoid foo(void) {}\n",
     );
-    write(&t, "pr30281.t", "GLIBC_2.2.5 {\n  global:\n    foo;\n};\n");
+    t.write("pr30281.t", "GLIBC_2.2.5 {\n  global:\n    foo;\n};\n");
     let lib = t.path("pr30281.so");
     driver(&t, "gcc")
         .args(["-shared", "-Wl,--version-script,pr30281.t", "-O2", "-fPIC", "-flto-partition=max", "-flto=2"])
-        .arg("pr30281.c")
-        .arg("-o")
-        .arg(&lib)
+        .input_output("pr30281.c", &lib)
         .checked_output();
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(dynsym.contains(" foo@GLIBC_2.2.5"), "{dynsym}");
@@ -240,8 +218,7 @@ fn pr_29998_pe_lto_pulls_chkstk_from_libgcc_late() {
     checked(Command::new("llvm-ar").arg("csrDT").arg(&archive).arg(&test1));
     let libgcc = checked(Command::new("x86_64-w64-mingw32-gcc").arg("-print-libgcc-file-name"));
     let libgcc = PathBuf::from(String::from_utf8_lossy(&libgcc.stdout).trim());
-    let exe = t.path("test.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "test2"], &[&test2, &archive, &libgcc], &exe));
+    let exe = linked(t.path("test.exe"), &["-m", "i386pep", "-e", "test2"], &[&test2, &archive, &libgcc]);
     let disassembly = objdump(&["-d"], &exe);
     assert!(disassembly.contains("<___chkstk_ms>:"), "{disassembly}");
     assert!(disassembly.contains("call") && disassembly.contains("<___chkstk_ms>\n"), "{disassembly}");
@@ -281,7 +258,7 @@ fn pr_30300_pe_lto_keeps_default_entry_point() {
         let headers = objdump(&["-p"], &image);
         let rva = b36_pe_field(&headers, "AddressOfEntryPoint");
         assert_ne!(rva, 0, "{output}");
-        assert_eq!(b36_pe_field(&headers, "ImageBase") + rva, b36_symbol(&image, entry), "{output}");
+        assert_eq!(b36_pe_field(&headers, "ImageBase") + rva, nm_address(&image, entry), "{output}");
     }
 }
 
@@ -311,7 +288,7 @@ fn pr_30354_cmse_entry_callee_keeps_debug_info_under_gc() {
     assert_success(&ld(&args, &[&bar, &main, &foo], &exe));
     let sections = readelf_stdout(&["-SW"], &exe);
     assert!(sections.contains(" .gnu.sgstubs "), "{sections}");
-    b36_symbol(&exe, "bar");
+    nm_address(&exe, "bar");
     let info = readelf_stdout(&["--debug-dump=info"], &exe);
     assert!(info.contains("bar.c"), "{info}");
     assert!(info.contains("foo.c"), "{info}");
@@ -342,7 +319,7 @@ fn pr_30004_pe_exclude_all_symbols_writes_no_export_table() {
 #[test]
 fn pr_30063_archive_of_foreign_objects_names_the_member() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as", "ar"]) else { return };
-    write(&t, "acos.s", ".text\n.globl _acos\n_acos: call __errno\nret\n");
+    t.write("acos.s", ".text\n.globl _acos\n_acos: call __errno\nret\n");
     let member = t.path("acos.O");
     checked(Command::new("x86_64-w64-mingw32-as").arg("--32").arg(t.path("acos.s")).arg("-o").arg(&member));
     let archive = t.path("libm.a");
@@ -378,8 +355,7 @@ fn pr_30343_pe_lto_keeps_pseudo_reloc_runtime_relocator() {
     );
     let relocator = cc(&t, "clang", &lto, "pseudo-reloc.c", "void _pei386_runtime_relocator(void) { }\n");
     let main = cc(&t, "clang", &lto, "main.c", "extern int arr[];\nint main() {\n  return arr[1];\n}\n");
-    let exe = t.path("test.exe");
-    assert_success(&ld(&["-m", "i386pep"], &[&startup, &relocator, &main, &dll], &exe));
-    b36_symbol(&exe, "_pei386_runtime_relocator");
-    assert!(b36_symbol(&exe, "__RUNTIME_PSEUDO_RELOC_LIST__") < b36_symbol(&exe, "__RUNTIME_PSEUDO_RELOC_LIST_END__"));
+    let exe = linked(t.path("test.exe"), &["-m", "i386pep"], &[&startup, &relocator, &main, &dll]);
+    nm_address(&exe, "_pei386_runtime_relocator");
+    assert!(nm_address(&exe, "__RUNTIME_PSEUDO_RELOC_LIST__") < nm_address(&exe, "__RUNTIME_PSEUDO_RELOC_LIST_END__"));
 }

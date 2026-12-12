@@ -74,8 +74,7 @@ SECTIONS
 #[test]
 fn pr_25253_vma_zero_sections_placed_by_loadaddr() {
     let Some(f) = Fixture::new(&["as"]) else { return };
-    f.gas(
-        "as",
+    f.asm32(
         "kernel",
         ".section PSP,\"a\"\n.fill 256,1,1\n\
          .section _LOWTEXT,\"ax\"\n.byte 2,2,2\n\
@@ -85,7 +84,6 @@ fn pr_25253_vma_zero_sections_placed_by_loadaddr() {
          .section INIT_TEXT,\"ax\"\n.byte 6\n\
          .section ID_B,\"a\"\n.byte 7\n\
          .section IB_E,\"a\",@nobits\n.zero 16\n",
-        &["--32"],
     );
     f.write("kernel.ld", FDPP_SCRIPT);
     f.gold_ok(&["-Tkernel.ld", "kernel.o", "-o", "kernel.bin"]);

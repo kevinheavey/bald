@@ -7,8 +7,8 @@
 //! GNU ld and lld.
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::{command_in, uncached_in};
 use std::path::PathBuf;
-use std::process::Command;
 
 struct Dir(PathBuf);
 
@@ -22,18 +22,13 @@ impl Dir {
 
     fn assemble(&self, name: &str, source: &str) {
         std::fs::write(self.0.join(format!("{name}.s")), source).unwrap();
-        let status = Command::new("as")
-            .current_dir(&self.0)
-            .args([&format!("{name}.s"), "-o", &format!("{name}.o")])
-            .status()
-            .unwrap();
+        let status =
+            command_in("as", &self.0).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status().unwrap();
         assert!(status.success());
     }
 
     fn link(&self, personality: &str, args: &[&str]) {
-        let out = Command::new(bald_bfd_executable())
-            .current_dir(&self.0)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_bfd_executable(), &self.0)
             .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
             .args(args)
             .output()
@@ -42,7 +37,7 @@ impl Dir {
     }
 
     fn readelf(&self, args: &[&str]) -> String {
-        let out = Command::new("readelf").current_dir(&self.0).args(args).output().unwrap();
+        let out = command_in("readelf", &self.0).args(args).output().unwrap();
         String::from_utf8(out.stdout).unwrap()
     }
 }

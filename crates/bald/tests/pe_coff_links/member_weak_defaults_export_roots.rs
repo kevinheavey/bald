@@ -1,17 +1,14 @@
+use crate::support::linkers;
 use crate::support::{cc, constructor_order, disassembly_has, gnu_ld, gnu_link_both, have, mingw_cc};
-use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run, stderr};
+use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run, stderr};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn link_both(t: &P, stem: &str, args: &[&Path]) -> [(PathBuf, Output); 2] {
-    let mut bald = bald_as_lld_link(t.dir.path());
-    bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+    linkers(t).map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.exe"));
-        let output =
-            command.current_dir(t.dir.path()).arg("/map").arg(format!("/out:{}", out.display())).args(args).output();
+        let output = command.current_dir(t.dir.path()).arg("/map").path_arg("/out", &out).args(args).output();
         (out, output.unwrap())
     })
 }

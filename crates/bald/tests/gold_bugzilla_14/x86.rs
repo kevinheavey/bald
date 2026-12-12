@@ -20,7 +20,7 @@ fn pr_23856_undefined_weak_is_zero_in_non_pic_executable() {
           puts(\"ok\");\n\
           return 0;\n\
         }\n";
-    f.cc("gcc", "w.c", source, &["-fno-pic", "-O0"]);
+    f.gcc("w.c", source, &["-fno-pic", "-O0"]);
     f.driver_link_ok("gcc", &["-no-pie", "w.o", "-o", "w"]);
     let out = f.exec("w");
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
@@ -67,16 +67,14 @@ fn pr_23880_build_attribute_notes_survive_gc_of_their_code() {
 #[test]
 fn pr_24286_protected_reference_to_defsym_definition() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "foo.c", "int foo(void)\n{\n        return 42;\n}\n", &["-fPIC"]);
-    f.cc(
-        "gcc",
+    f.gcc_pic("foo.c", "int foo(void)\n{\n        return 42;\n}\n");
+    f.gcc_pic(
         "uses-blah.c",
         "extern int blah(void) __attribute__((visibility(\"protected\")));\n\
          int bar(void)\n{\n        return blah();\n}\n",
-        &["-fPIC"],
     );
     f.driver_link_ok("gcc", &["-shared", "-o", "libblah.so", "uses-blah.o", "foo.o", "-Wl,--defsym,blah=foo"]);
-    f.cc("gcc", "m.c", "int bar(void);\nint main(void) { return bar(); }\n", &[]);
+    f.gcc("m.c", "int bar(void);\nint main(void) { return bar(); }\n", &[]);
     f.run_ok("gcc", &["-o", "m", "m.o", "-L.", "-lblah"]);
     assert_eq!(f.exec("m").status.code(), Some(42));
 }
@@ -96,7 +94,7 @@ fn pr_25034_gotpcrelx_not_relaxed_out_of_range() {
           x = 20;\n\
           return x == 20 && bigarrays.c[511][511][511] == 2.0 ? 0 : 1;\n\
         }\n";
-    f.cc("gcc", "big.c", source, &["-O0", "-fPIC"]);
+    f.gcc("big.c", source, &["-O0", "-fPIC"]);
     for mode in ["-no-pie", "-pie"] {
         f.driver_link_ok("gcc", &[mode, "big.o", "-o", "big"]);
         let x = f.symbol("big", "x").expect("x");
@@ -146,8 +144,7 @@ fn pr_25476_gdesc_and_ie_accesses_agree() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.asm("gdie", GDESC_AND_IE);
     f.gold_ok(&["-shared", "gdie.o", "-o", "libgdie.so"]);
-    f.cc(
-        "gcc",
+    f.gcc(
         "m.c",
         "int *via_desc(void); int *via_ie(void);\n\
          int main(void) { int *a = via_desc(), *b = via_ie(); return (a == b && *a == 30) ? 0 : 1; }\n",
@@ -196,7 +193,7 @@ fn pr_25754_gotpcrelx_against_absolute_symbol_in_pie() {
         "  .text\n  .globl get\n  .type get,@function\nget:\n  movq bar@GOTPCREL(%rip), %rax\n  ret\n\
          \x20 .globl bar\n  bar = 0x10000\n  .section .note.GNU-stack,\"\",@progbits\n",
     );
-    f.cc("gcc", "m.c", "long get(void);\nint main(void) { return get() == 0x10000 ? 0 : 1; }\n", &["-fPIE"]);
+    f.gcc("m.c", "long get(void);\nint main(void) { return get() == 0x10000 ? 0 : 1; }\n", &["-fPIE"]);
     f.driver_link_ok("gcc", &["-pie", "m.o", "abs.o", "-o", "m"]);
     assert_eq!(f.exec("m").status.code(), Some(0));
 }
@@ -228,7 +225,7 @@ fn pr_25872_local_ifunc_with_ibt_plt() {
           return 0;\n\
         }\n";
     for (mode, pic) in [("-no-pie", "-fno-pic"), ("-pie", "-fPIE")] {
-        f.cc("gcc", "ifuncmain7.c", source, &["-O2", "-fcf-protection", pic]);
+        f.gcc("ifuncmain7.c", source, &["-O2", "-fcf-protection", pic]);
         f.driver_link_ok("gcc", &[mode, "ifuncmain7.o", "-o", "ifuncmain7"]);
         let out = f.exec("ifuncmain7");
         assert_eq!(out.status.code(), Some(0), "{mode}: {:?} {}", out.status, stderr(&out));
@@ -266,7 +263,7 @@ fn pr_24250_section_offsets_increase_with_gdb_index() {
     let source = "static int helper(int x) { return x * 3; }\n\
         __attribute__((noinline)) int twice(int x) { return helper(x) + x; }\n\
         int main(void) { return twice(0); }\n";
-    f.cc("gcc", "hello.c", source, &["-g", "-O2", "-ffunction-sections"]);
+    f.gcc("hello.c", source, &["-g", "-O2", "-ffunction-sections"]);
     f.driver_link_ok("gcc", &["-g", "hello.o", "-Wl,--gdb-index", "-o", "hello"]);
     assert!(f.section("hello", ".gdb_index").is_some(), "no .gdb_index");
     let sections = f.readelf(&["-S"], "hello");
@@ -315,8 +312,8 @@ fn pr_24526_link_order_sections_follow_their_target_under_gc() {
 #[test]
 fn pr_23769_split_stack_mix_in_relocatable_link() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "nosplit.c", "int nosplit(void) { return 1; }\n", &["-fno-split-stack"]);
-    f.cc("gcc", "split.c", "int split(void) { return 2; }\n", &["-fsplit-stack"]);
+    f.gcc("nosplit.c", "int nosplit(void) { return 1; }\n", &["-fno-split-stack"]);
+    f.gcc("split.c", "int split(void) { return 2; }\n", &["-fsplit-stack"]);
     for (first, second) in [("nosplit.o", "split.o"), ("split.o", "nosplit.o")] {
         let out = f.gold(&["-r", first, second, "-o", "r.o"]);
         let text = no_crash(&out, "split-stack mix");

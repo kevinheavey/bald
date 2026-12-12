@@ -1,23 +1,7 @@
 //! Batch b12: GNU ld PRs 12455-12760.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
-
-/// `<driver> <args...> -o <out>` run inside the test directory.
-fn b12_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
-    driver(t, compiler).args(args).arg("-o").arg(out).output().unwrap()
-}
-
-/// Does `gcc -m32` link a program (32-bit C library present)?
-fn b12_have_m32(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    if !link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success() {
-        eprintln!("skipping: no i386 C library");
-        return false;
-    }
-    true
-}
 
 /// `ar rcs <archive> <members>` in the test directory.
 fn b12_archive(t: &TestDir, name: &str, members: &[&Path]) -> PathBuf {
@@ -51,7 +35,7 @@ fn b12_symbol(image: &Path, name: &str) -> Option<u64> {
 #[test]
 fn pr_12496_lto_libcall_with_lto_archive_in_group() {
     let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
-    skip_unless!(b12_have_m32(&t));
+    skip_unless!(gcc_m32_available(&t));
     let main = gcc_with(
         &t,
         &["-m32", "-flto"],
@@ -67,7 +51,7 @@ fn pr_12496_lto_libcall_with_lto_archive_in_group() {
     let lib = b12_archive(&t, "libdiv.a", &[&div]);
     let exe = t.path("prog");
     let args = ["-m32", "-flto", "-Wl,--start-group", main.to_str().unwrap(), lib.to_str().unwrap(), "-Wl,--end-group"];
-    assert_success(&b12_drive(&t, "gcc", &args, &exe));
+    assert_success(&drive(&t, "gcc", &args, &exe));
     // argv[0] is an absolute path starting with '/' (47): 1 / 47 is 0 with a
     // real division, 1 + 47 with the archive's stand-in; both are linked code.
     let code = Command::new(&exe).output().unwrap().status.code();
@@ -88,7 +72,7 @@ fn pr_12507_lto_keeps_entry_symbol_with_nostdlib() {
         let exe = t.path(symbol);
         let mut args = vec!["-O2", "-flto", "-nostdlib", "-static", object.to_str().unwrap()];
         args.extend(extra);
-        let stderr = assert_success(&b12_drive(&t, "gcc", &args, &exe));
+        let stderr = assert_success(&drive(&t, "gcc", &args, &exe));
         assert!(!stderr.contains("cannot find entry symbol"), "{stderr}");
         let value = b12_symbol(&exe, symbol).unwrap_or_else(|| panic!("{symbol} dropped:\n{}", nm(&[], &exe)));
         assert_eq!(b12_entry(&exe), value, "{symbol}");
@@ -115,13 +99,11 @@ fn pr_12524_binary_output_common_symbol() {
              /DISCARD/ : {{ *(*) }}\n}}\n"
         )
     };
-    write(&t, "test.ld", &script("*(.bss)"));
-    let bad_script = t.path("test.ld");
+    let bad_script = t.write("test.ld", script("*(.bss)"));
     let stderr = rejected(&ld(&["-N", "-S", "-T", bad_script.to_str().unwrap()], &[&object], &t.path("bad.bin")));
     assert!(stderr.contains("global") && stderr.contains("discarded"), "{stderr}");
-    write(&t, "common.ld", &script("*(.bss) *(COMMON)"));
+    let common_script = t.write("common.ld", script("*(.bss) *(COMMON)"));
     let image = t.path("good.bin");
-    let common_script = t.path("common.ld");
     assert_success(&ld(&["-N", "-S", "-T", common_script.to_str().unwrap()], &[&object], &image));
     let bytes = std::fs::read(&image).unwrap();
     // 21 bytes of code, `global` at 0x18: rip-relative displacements 0x18 - 10
@@ -151,7 +133,7 @@ fn pr_12557_lto_as_needed_keeps_library_needed_by_shared_library() {
     let twice = ["-O2", "-flto", "-Wl,--as-needed", main, "-L.", "-lfoo", "-lx", "-lm", "-lfoo", "-lx"];
     for args in [&once[..], &twice[..]] {
         let exe = t.path("m");
-        assert_success(&b12_drive(&t, "gcc", args, &exe));
+        assert_success(&drive(&t, "gcc", args, &exe));
         let dynamic = readelf_ok(&["-dW"], &exe);
         assert!(dynamic.contains("[libfoo.so]") && dynamic.contains("[libx.so]"), "{args:?}: {dynamic}");
         let result = run_with_library_path(&exe, t.dir.path());
@@ -171,7 +153,7 @@ fn pr_12562_lto_archive_member_extracted_by_entry_in_group() {
     let exe = t.path("prog");
     let group = "-Wl,--entry=toupper,--start-group";
     let args = ["-flto", "-O2", "-nostdlib", group, lib.to_str().unwrap(), "-Wl,--end-group"];
-    let stderr = assert_success(&b12_drive(&t, "gcc", &args, &exe));
+    let stderr = assert_success(&drive(&t, "gcc", &args, &exe));
     assert!(!stderr.contains("cannot find entry symbol"), "{stderr}");
     let value = b12_symbol(&exe, "toupper").unwrap_or_else(|| panic!("{}", nm(&[], &exe)));
     assert_eq!(b12_entry(&exe), value);
@@ -202,7 +184,7 @@ fn pr_12564_lto_commons_give_no_ironly_alignment_warning() {
     );
     let exe = t.path("t");
     let args = ["-O2", "-flto", "-fcommon", data.to_str().unwrap(), main.to_str().unwrap()];
-    let stderr = assert_success(&b12_drive(&t, "gcc", &args, &exe));
+    let stderr = assert_success(&drive(&t, "gcc", &args, &exe));
     assert!(!stderr.contains("alignment") && !stderr.contains("ironly"), "{stderr}");
     assert_eq!(run(&exe).status.code(), Some(0));
 }
@@ -269,7 +251,7 @@ fn pr_12614_mingw_import_stub_for_reference_inside_group() {
     let main_source = "void test (void);\nvoid bar (void);\nvoid mainCRTStartup (void) { test (); bar (); }\n";
     let main = cc(&t, gcc, &["-O2"], "main.c", main_source);
     let test = cc(&t, gcc, &["-O2"], "test.c", "void foo (void);\nvoid test (void) { foo (); }\n");
-    write(&t, "foo.def", "LIBRARY foo.dll\nEXPORTS\nfoo\nbar\n");
+    t.write("foo.def", "LIBRARY foo.dll\nEXPORTS\nfoo\nbar\n");
     let lib = t.path("libfoo.dll.a");
     checked(
         Command::new("x86_64-w64-mingw32-dlltool")
@@ -302,7 +284,7 @@ fn pr_12614_mingw_import_stub_for_reference_inside_group() {
 #[test]
 fn pr_12654_i386_local_dynamic_tls_in_pie() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    skip_unless!(b12_have_m32(&t));
+    skip_unless!(gcc_m32_available(&t));
     let object = gcc_with(
         &t,
         &["-m32", "-O0", "-fPIC", "-ftls-model=local-dynamic"],
@@ -347,7 +329,7 @@ fn pr_12672_lto_late_libcall_resolved_from_static_archive() {
     let exe = t.path("t");
     let mut args = lto_flags.to_vec();
     args.extend([main.to_str().unwrap(), a.to_str().unwrap(), "-L.", "-lvm", "-lm"]);
-    assert_success(&b12_drive(&t, "gcc", &args, &exe));
+    assert_success(&drive(&t, "gcc", &args, &exe));
     assert!(b12_symbol(&exe, "vmldSin2").is_some(), "{}", nm(&[], &exe));
     assert_eq!(run(&exe).status.code(), Some(0));
 }
@@ -363,7 +345,7 @@ fn pr_12696_lto_relocatable_cxx_link() {
     let object = cc(&t, "g++", &["-O2", "-flto"], "pr12696-1.cc", source);
     let partial = t.path("pr12696-1r.o");
     let args = ["-O2", "-flto", "-fuse-linker-plugin", "-r", "-nostdlib", object.to_str().unwrap()];
-    assert_success(&b12_drive(&t, "g++", &args, &partial));
+    assert_success(&drive(&t, "g++", &args, &partial));
     assert!(readelf_ok(&["-h"], &partial).contains("REL (Relocatable file)"));
     let main = cc(
         &t,
@@ -374,7 +356,7 @@ fn pr_12696_lto_relocatable_cxx_link() {
     );
     let exe = t.path("prog");
     let args = ["-O2", "-flto", partial.to_str().unwrap(), main.to_str().unwrap()];
-    assert_success(&b12_drive(&t, "g++", &args, &exe));
+    assert_success(&drive(&t, "g++", &args, &exe));
     assert_eq!(run(&exe).status.code(), Some(7));
 }
 
@@ -395,15 +377,13 @@ fn pr_12726_section_relative_dot_assignments_between_aligned_inputs() {
         ));
     }
     let object = asm32(&t, "code32seg.s", &source);
-    write(
-        &t,
+    let script = t.write(
         "layout.lds",
         "SECTIONS\n{\n  seg_start = 0x61f8 ;\n  .seg seg_start : {\n    . = ( 0x61f8 - seg_start ) ;\n\
          *(.text)\n    . = ( 0x6770 - seg_start ) ;\n    *(.rodata.a)\n    . = ( 0x6780 - seg_start ) ;\n\
          *(.rodata.b)\n    . = ( 0x6790 - seg_start ) ;\n    *(.rodata.c)\n  }\n  /DISCARD/ : { *(*) }\n}\n",
     );
     let exe = t.path("rom32seg.o");
-    let script = t.path("layout.lds");
     assert_success(&ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &exe));
     for (name, address) in [("_start", 0x61f8), ("la", 0x6770), ("lb", 0x6780), ("lc", 0x6790)] {
         assert_eq!(b12_symbol(&exe, name), Some(address), "{name}");
@@ -441,7 +421,7 @@ fn pr_12758_lto_archive_in_group_referenced_by_regular_object() {
         lib.to_str().unwrap(),
         "-Wl,--end-group",
     ];
-    assert_success(&b12_drive(&t, "gcc", &args, &exe));
+    assert_success(&drive(&t, "gcc", &args, &exe));
     let symbols = nm(&[], &exe);
     assert!(symbols.lines().any(|line| line.ends_with(" T memcmp")), "{symbols}");
 }
@@ -474,7 +454,7 @@ fn pr_12760_lto_archive_with_gnu_warning_section() {
         lib.to_str().unwrap(),
         "-Wl,--end-group",
     ];
-    let stderr = assert_success(&b12_drive(&t, "gcc", &args, &exe));
+    let stderr = assert_success(&drive(&t, "gcc", &args, &exe));
     assert!(stderr.contains("warning") && stderr.contains("Bad bar"), "{stderr}");
     assert!(b12_symbol(&exe, "bar").is_some(), "{}", nm(&[], &exe));
 }

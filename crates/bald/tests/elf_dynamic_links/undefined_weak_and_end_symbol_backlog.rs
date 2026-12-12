@@ -2,8 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -27,9 +26,7 @@ impl Dir {
         let obj = self.path(name);
         Command::new("llvm-mc")
             .args(["-filetype=obj", &format!("-triple={triple}")])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(&src, &obj)
             .checked_output();
         obj
     }
@@ -37,14 +34,7 @@ impl Dir {
     /// Run bald (GNU personality) with `args` and `-o <out>`.
     fn bald(&self, out: &str, args: &[&str], inputs: &[&Path]) -> (PathBuf, Output) {
         let path = self.path(out);
-        let output = Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .args(inputs)
-            .arg("-o")
-            .arg(&path)
-            .output()
-            .unwrap();
+        let output = uncached(bald_bfd_executable()).args(args).args(inputs).arg("-o").arg(&path).output().unwrap();
         (path, output)
     }
 

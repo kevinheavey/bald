@@ -1,5 +1,6 @@
 //! Short unwind pointers and their search index must name the actual function.
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 
@@ -95,11 +96,7 @@ int main(int argc, char **argv) {
 fn native_unwinder_finds_a_representable_short_pointer_frame() {
     let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
     t.write("find.c", FIND_FDE);
-    let built = std::process::Command::new("clang")
-        .current_dir(t.path(""))
-        .args(["find.c", "-o", "find", "-ldl", "-lgcc_s"])
-        .output()
-        .unwrap();
+    let built = command_in("clang", t.path("")).args(["find.c", "-o", "find", "-ldl", "-lgcc_s"]).output().unwrap();
     bald_test_support_host_tools::skip_unless!(
         built.status.success(),
         "skipping: libgcc unwinder unavailable: {}",

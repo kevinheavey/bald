@@ -4,9 +4,8 @@ use std::path::Path;
 use std::process::Command;
 
 fn assemble(dir: &Path, name: &str, value: u8, extra: &str) -> Vec<u8> {
-    bald_test_support_incremental::compile_asm(
+    bald_test_support_incremental::x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         name,
         &format!(
             ".text\n.globl entry\nentry: ret\n.data\n.globl payload\npayload:\n.quad entry\n.fill 32,1,0\n.fill 4096,1,{value}\n.section .rodata.cst8,\"aM\",@progbits,8\n.quad 0x12345678\n{extra}\n.section .note.GNU-stack,\"\",@progbits\n"

@@ -145,7 +145,7 @@ const HELPER_IMPORTS: [&str; 2] = ["env.__wasm_set_tls_base:function", "env.__wa
 fn cooperative_threading() {
     let Some(t) = W::new() else { return };
     let tls = cooperative_object(&t, "coop_tls", TLS, false);
-    let plain = t.obj("coop_plain", "int plain(int x){return x*3;}", &[]);
+    let plain = t.cc("coop_plain", "int plain(int x){return x*3;}");
     let expression = "[tlsBase(), e.get(), (e.bump(), e.get()), (e.__wasm_init_tls(0x18000), tlsBase()), \
                       e.get(), e.__init_tls_base.value, e.__tls_size.value, e.__tls_align.value, \
                       typeof e.__indirect_function_table]";
@@ -199,8 +199,7 @@ fn cooperative_threading() {
     }
     // Code using the __stack_pointer global cannot take part, and the mode
     // excludes shared memory.
-    let stack =
-        t.obj("coop_stack", "int big(int n){volatile char b[200]; for(int i=0;i<n;i++)b[i]=i; return b[n-1];}", &[]);
+    let stack = t.cc("coop_stack", "int big(int n){volatile char b[200]; for(int i=0;i<n;i++)b[i]=i; return b[n-1];}");
     let out = t.path("coop.wasm");
     for linker in LINKERS {
         let result =

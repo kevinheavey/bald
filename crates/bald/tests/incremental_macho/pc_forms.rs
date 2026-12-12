@@ -47,23 +47,9 @@ fn exercise_sequence(arch: &str, capture: &str, introduce: bool) {
     );
     let link = |fresh| {
         let out = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--incremental",
-                "-dylib",
-                "-arch",
-                arch,
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/pc-forms",
-                "-no_fixup_chains",
-                "-o",
-            ])
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+            .args(bald_test_support_incremental::dylib_args(arch, "11", "/pc-forms"))
+            .args(["-no_fixup_chains", "-o"])
             .arg(t.path(if fresh { "fresh" } else { "out" }))
             .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
@@ -134,18 +120,8 @@ fn x86_64_patched_tlv_loads_of_defined_variables_become_leaq() {
     compile("main.s", ".text\n.globl _main\n_main: jmp _tpick\n.subsections_via_symbols\n");
     let link = || {
         let out = Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--stats",
-                "--incremental",
-                "-arch",
-                "x86_64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-o",
-            ])
+            .args(bald_test_support_incremental::INCREMENTAL_STATS)
+            .args(["-arch", "x86_64", "-platform_version", "macos", "11", "11", "-o"])
             .arg(t.path("out"))
             .args([t.path("main.o"), t.path("pick.o")])
             .args(sdk.libs())

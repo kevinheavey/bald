@@ -4,7 +4,7 @@
 //! bald took the import's value, 0, as that target and wrote `call 0`.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 #[test]
@@ -17,22 +17,18 @@ fn a_tail_jump_to_an_import_is_followed_through_its_plt() {
         .arg(&library)
         .arg(&lib)
         .checked_output();
-    let main = t.obj(
+    let main = t.object(
         "m.s",
         ".text\n.globl _start\n_start:\n  mov $1, %edi\n  call wrap\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n\
          .globl wrap\n.type wrap,@function\nwrap:\n  jmp g@PLT\n",
-        &[],
     );
     for (pie, args) in [("pie", &["-pie", "-O2"][..]), ("nopie", &["-no-pie", "--branch-to-branch"])] {
         let exe = t.path(pie);
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-flavor", "ld.lld", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"])
             .args(args)
             .arg(&main)
-            .arg(&library)
-            .arg("-o")
-            .arg(&exe)
+            .input_output(&library, &exe)
             .checked_output();
         let status = Command::new(&exe).env("LD_LIBRARY_PATH", t.dir.path()).status().unwrap();
         assert_eq!(status.code(), Some(42), "{pie}");

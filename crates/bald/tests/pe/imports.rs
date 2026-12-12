@@ -3,8 +3,8 @@ use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_as_lld_link, bald_msvc, hex, pe_data_directory,
-    readobj, run, run_err, stderr, tools,
+    P, PeCommand, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_msvc, hex, pe_data_directory, readobj,
+    run, run_err, stderr, tools,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -154,7 +154,7 @@ void mainCRTStartup(void){ ExitProcess(42); }
 /// GNU-style links follow, leaves `__imp_foo` undefined.
 #[test]
 fn locally_defined_imports_become_pointers_like_lld() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let importer = "__declspec(dllimport) int foo(void);\n\
@@ -174,7 +174,7 @@ fn locally_defined_imports_become_pointers_like_lld() {
         .arg(&kernel32_arm64));
     // The warnings, without the linker's name, and the base relocations.
     let link = |mut command: Command, out: &Path, inputs: &[&Path], options: &[&str]| {
-        let output = command.arg(format!("/out:{}", out.display())).args(options).args(inputs).output().unwrap();
+        let output = command.path_arg("/out", out).args(options).args(inputs).output().unwrap();
         assert!(output.status.success(), "{}", stderr(&output));
         let warnings: Vec<String> = stderr(&output)
             .lines()
@@ -201,7 +201,7 @@ fn locally_defined_imports_become_pointers_like_lld() {
             let inputs = [a.as_path(), b.as_path(), kernel32.as_path()];
             let extension = if case == "dll" { "dll" } else { "exe" };
             let out = t.path(&format!("local_{case}_{stem}.{extension}"));
-            let bald = link(bald_as_lld_link(t.dir.path()), &out, &inputs, &options);
+            let bald = link(t.as_lld_link(), &out, &inputs, &options);
             let lld_out = t.path(&format!("local_{case}_{stem}_lld.{extension}"));
             let lld = link(reference_lld(Flavor::LldLink), &lld_out, &inputs, &options);
             assert_eq!(bald, lld, "{target} {case}");
@@ -223,9 +223,10 @@ fn locally_defined_imports_become_pointers_like_lld() {
         t.cc_flags("x86_64-pc-windows-msvc", "gc_importer.c", importer, &["-ffunction-sections", "-fdata-sections"]);
     let b = t.cc_flags("x86_64-pc-windows-msvc", "gc_definer.c", definer, &["-ffunction-sections", "-fdata-sections"]);
     let exe = t.path("local_gc.exe");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/nodefaultlib", "/entry:mainCRTStartup", "/subsystem:console", "/opt:ref"])
-        .arg(format!("/out:{}", exe.display()))
+        .path_arg("/out", &exe)
         .args([&a, &b, &kernel32]));
     assert_runs_42(&exe);
 
@@ -252,11 +253,11 @@ fn local_imports_through_aliases_and_commons_match_lld() {
         );
         let object = t.path(&format!("local_{name}.obj"));
         run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
-        for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+        for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
             let out = t.path(&format!("local_{name}_{tag}.dll"));
             let linked = linker
                 .args(["/dll", "/noentry", "/nodefaultlib", "/include:f"])
-                .arg(format!("/out:{}", out.display()))
+                .path_arg("/out", &out)
                 .arg(&object)
                 .output()
                 .unwrap();
@@ -361,12 +362,9 @@ fn ignore_4217_silences_local_import_warnings() {
         (true, Some("/IGNORE:4075,4217")),
         (false, Some("/ignore:4286,4075")),
     ] {
-        for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+        for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
             let out = t.path(&format!("ignored_{tag}.dll"));
-            linker
-                .args(["/dll", "/noentry", "/nodefaultlib", "/include:f"])
-                .arg(format!("/out:{}", out.display()))
-                .arg(&object);
+            linker.args(["/dll", "/noentry", "/nodefaultlib", "/include:f"]).path_arg("/out", &out).arg(&object);
             linker.args(option);
             let linked = linker.output().unwrap();
             let error = stderr(&linked);
@@ -402,13 +400,12 @@ fn collected_imp_definitions_are_not_local_imports() {
     );
     for root in ["keep", "user"] {
         for option in ["/OPT:REF", "/OPT:NOREF"] {
-            for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))]
-            {
+            for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
                 let out = t.path(&format!("collected_{tag}.dll"));
                 linker
                     .args(["/dll", "/noentry", "/nodefaultlib", "/WX", option])
                     .arg(format!("/include:{root}"))
-                    .arg(format!("/out:{}", out.display()))
+                    .path_arg("/out", &out)
                     .args([&definer, &user]);
                 let linked = linker.output().unwrap();
                 assert!(linked.status.success(), "{tag} {root} {option}: {}", stderr(&linked));

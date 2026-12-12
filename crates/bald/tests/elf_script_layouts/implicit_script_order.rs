@@ -5,8 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::{bald_as, bald_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::collections::HashMap;
 use std::path::Path;
@@ -26,9 +25,7 @@ fn assemble(dir: &Path, name: &str, source: &str) {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join(name))
+        .input_output(&src, dir.join(name))
         .checked_output();
 }
 
@@ -44,13 +41,7 @@ fn link(dir: &Path, flavor: &str, args: &[&str]) {
     } else {
         bald_as(dir, flavor)
     };
-    let out = Command::new(program)
-        .current_dir(dir)
-        .env("BALD_INCREMENTAL", "0")
-        .args(args)
-        .args(["-o", "out"])
-        .output()
-        .unwrap();
+    let out = command_in(program, dir).env("BALD_INCREMENTAL", "0").args(args).args(["-o", "out"]).output().unwrap();
     assert!(out.status.success(), "{flavor} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 

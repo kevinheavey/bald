@@ -3,24 +3,21 @@
 //! assigns, except for an assignment that reads the name it assigns (`fc =
 //! fc + 0`, `--defsym=fc=fc`): that read is of the definition it replaces.
 use bald_test_support_base::elf_core::{TestDir, run};
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn an_assignment_reading_its_own_name_extracts_the_member_that_defines_it() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "start.s",
         ".text\n.globl _start\n_start:\n  call g\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    let member = t.obj(
+    let member = t.object(
         "fc.s",
         ".text\n.globl fc\n.type fc,@function\nfc:\n  mov $7, %eax\n  ret\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     t.archive("libfc.a", &[&member], "rcs");
-    let script = write_fixture(t.path("self.ld"), "fc = fc + 0;\ng = fc;\n");
+    let script = t.write("self.ld", "fc = fc + 0;\ng = fc;\n");
     let script = script.to_str().unwrap();
     for args in [
         &["--defsym=fc=fc", "--defsym=g=fc"][..],

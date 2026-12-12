@@ -7,11 +7,10 @@ use bald_test_support_base::elf_core::TestDir;
 #[test]
 fn a_raw_zdebug_section_links() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "e.s",
         ".text\n.globl _start\n_start: ret\n.section .zdebug_empty,\"\",@progbits\n\
          .section .zdebug_raw,\"\",@progbits\n.byte 1, 2, 3, 4\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for personality in ["ld.bfd", "ld.lld"] {
         t.link_ok(&["-flavor", personality]);

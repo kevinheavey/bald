@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::uncached_in;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -75,9 +76,7 @@ fn link_both(
     let bald_dir = linker_dir(dir, "bald", &bald_bfd_executable());
     [("ref", &ref_dir), ("bald", &bald_dir)].map(|(side, ld_dir)| {
         let exe = dir.join(format!("{side}.out"));
-        let link = Command::new(target.gcc)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let link = uncached_in(target.gcc, dir)
             .arg(format!("-B{}/", ld_dir.display()))
             .arg("-no-pie")
             .args(args)
@@ -205,9 +204,7 @@ fn gnu_clang_lto_hidden_common_does_not_keep_an_as_needed_library() {
         let ld_dir = linker_dir(dir, side, &target);
         bald_test_support_lld::stage_elf_linker(&target, ld_dir.join("ld.bfd")).expect("symlink ld.bfd");
         let exe = dir.join(format!("{side}.out"));
-        let link = Command::new("clang")
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let link = uncached_in("clang", dir)
             .arg("-fuse-ld=bfd")
             .arg(format!("-B{}/", ld_dir.display()))
             .args(["-O2", "-flto", "h_ir.o", "-Wl,--as-needed", "libd.so", "m.o"])
@@ -265,9 +262,7 @@ fn gnu_lto_hidden_weak_definition_after_a_common_and_a_library_definition_wins()
         for (side, ld) in [("ref", reference.clone()), ("bald", bald_bfd_executable())] {
             let ld_dir = linker_dir(dir, side, &ld);
             let exe = dir.join(format!("{side}.out"));
-            let link = Command::new(target.gcc)
-                .current_dir(dir)
-                .env("BALD_CACHE", "0")
+            let link = uncached_in(target.gcc, dir)
                 .arg(format!("-B{}/", ld_dir.display()))
                 .args(["-O1", "-pie", "-flto", "m.o", "libd.so", "c.o", "w_ir.o"])
                 .arg(format!("-Wl,-rpath,{}", dir.display()))

@@ -20,7 +20,7 @@ fn link(linker: &Path, objects: &[PathBuf], image: &Path, threads: &str, relax: 
 #[test]
 fn lsda_section_addends_follow_merge_fragments() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "lsda.s",
         r#"
 .text
@@ -69,7 +69,6 @@ lsda_pointer:
 fde_end:
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     for linker in [PathBuf::from("ld"), bald_bfd_executable()] {
         for threads in ["--threads=1", "--threads=4"] {

@@ -9,7 +9,7 @@ use super::*;
 #[test]
 fn pr_21585_phdr_segment_is_covered_by_a_load_segment() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "s.c", "extern int a;\nint* pa = &a;\n", &["-O0", "-fPIC"]);
+    f.gcc("s.c", "extern int a;\nint* pa = &a;\n", &["-O0", "-fPIC"]);
     f.write(
         "s.t",
         "SECTIONS\n{\n\t.text 0 : { *(.text) }\n\n\t.rela.dyn 0x10000 : { *(.rela.init) }\n\
@@ -53,9 +53,8 @@ fn pr_21682_orphan_handling_error_ignores_symbol_and_string_tables() {
 #[test]
 fn pr_21751_keep_eh_frame_does_not_keep_unused_functions() {
     let Some(f) = Fixture::native(&["gcc", "g++"]) else { return };
-    f.cc("gcc", "call.c", "void call(void)\n{\n}\n", &["-ffunction-sections"]);
-    f.cc(
-        "gcc",
+    f.gcc("call.c", "void call(void)\n{\n}\n", &["-ffunction-sections"]);
+    f.gcc(
         "main.c",
         "extern void call(void);\nint main(void)\n{\n    call();\n    return 0;\n}\n",
         &["-ffunction-sections"],

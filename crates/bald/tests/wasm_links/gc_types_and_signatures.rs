@@ -5,28 +5,17 @@
 
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::gc_links::{GcLinks, archive_bytes, each_width, instance_export, padding_types};
-use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, STRUCT, func, reference};
+use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, STRUCT, func, reference, result_type};
 use bald_test_support_wasm_objects::{cat, traps};
 
 fn padding(g: &GcLinks) -> std::path::PathBuf {
     g.object("padding", GcObject { types: padding_types(), ..GcObject::default() })
 }
 
-fn result_type() -> Vec<u8> {
-    func(&[], &[I32])
-}
-
 /// `make`, returning a new `STRUCT` (type 0) holding 42.
 fn make_struct(g: &GcLinks, label: &str) -> std::path::PathBuf {
     let make = Body::new().op(b"\x41\x2a\xfb\x00").ty(0).end();
-    g.object(
-        label,
-        GcObject {
-            types: vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)])],
-            functions: vec![("make", 1, make)],
-            ..GcObject::default()
-        },
-    )
+    g.object(label, GcObject::new(vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)])], vec![("make", 1, make)]))
 }
 
 #[test]
@@ -35,11 +24,11 @@ fn struct_and_array_type_indices_follow_shifted_type_sections() {
         let pad = padding(g);
         let body = Body::new().op(b"\x41\x2a\xfb\x00").ty(0).op(b"\xfb\x02").ty(0).op(b"\x00").end();
         let types = vec![STRUCT.to_vec(), result_type()];
-        let obj = g.object("struct", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
+        let obj = g.object("struct", GcObject::new(types, vec![("result", 1, body)]));
         g.check_roundtrips(&[pad.clone(), obj], &[], "e.result()", "{}");
         let body = Body::new().op(b"\x41\x2a\x41\x03\xfb\x06").ty(0).op(b"\x41\x01\xfb\x0b").ty(0).end();
         let types = vec![ARRAY.to_vec(), result_type()];
-        let obj = g.object("array", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
+        let obj = g.object("array", GcObject::new(types, vec![("result", 1, body)]));
         g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
@@ -52,21 +41,16 @@ fn recursive_type_groups_unify_across_objects() {
         let make = Body::new().op(b"\xd0").ty(1).op(b"\xfb\x00").ty(0).end();
         let a = g.object(
             "provider",
-            GcObject {
-                types: vec![group_a, func(&[], &[&reference(0, false)])],
-                functions: vec![("make", 2, make)],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![group_a, func(&[], &[&reference(0, false)])], vec![("make", 2, make)]),
         );
         let read = Body::new().op(b"\x10").sym(0, "make").op(b"\xfb\x02").ty(1).op(b"\x00\xd1\x41\x29\x6a").end();
         let b = g.object(
             "consumer",
-            GcObject {
-                types: vec![func(&[I32], &[]), group_b, func(&[], &[&reference(1, false)]), result_type()],
-                functions: vec![("result", 4, read)],
-                imports: vec![("make", 3)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![func(&[I32], &[]), group_b, func(&[], &[&reference(1, false)]), result_type()],
+                vec![("result", 4, read)],
+            )
+            .imports(vec![("make", 3)]),
         );
         for objects in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
             g.check_roundtrips(&objects, &[], "e.result()", "{}");
@@ -83,11 +67,7 @@ fn unordered_type_relocations_keep_lookup_and_missing_checks() {
         }
         let mut body = body.op(b"\x41\x2a").end();
         let types = || vec![STRUCT.to_vec(), result_type()];
-        let spec = |body: Body<'static>| GcObject {
-            types: types(),
-            functions: vec![("result", 1, body)],
-            ..GcObject::default()
-        };
+        let spec = |body: Body<'static>| GcObject::new(types(), vec![("result", 1, body)]);
         let ordered = g.object("ordered-types", spec(body.clone()));
         body.relocs.reverse();
         let unordered = g.object("unordered-types", spec(body.clone()));
@@ -120,14 +100,8 @@ fn typed_locals_and_call_ref_follow_shifted_types() {
             .op(b"\x21\x00\x20\x00\x14")
             .ty(0)
             .end();
-        let obj = g.object(
-            "typed-call",
-            GcObject {
-                types: vec![result_type()],
-                functions: vec![("callee", 0, callee), ("result", 0, body)],
-                ..GcObject::default()
-            },
-        );
+        let obj = g
+            .object("typed-call", GcObject::new(vec![result_type()], vec![("callee", 0, callee), ("result", 0, body)]));
         g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
@@ -180,12 +154,11 @@ fn incompatible_struct_signatures_mismatch_despite_equal_raw_indices() {
         let body = Body::new().op(b"\x10").sym(0, "make").op(b"\x1a\x41\x2a").end();
         let b = g.object(
             "b",
-            GcObject {
-                types: vec![ARRAY.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
-                functions: vec![("result", 2, body)],
-                imports: vec![("make", 1)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![ARRAY.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
+                vec![("result", 2, body)],
+            )
+            .imports(vec![("make", 1)]),
         );
         for mode in ["-r", "--export=result"] {
             let error = g.link_error(&[a.clone(), b.clone()], &["--fatal-warnings", mode]);
@@ -199,11 +172,10 @@ fn unrelocated_type_index_is_rejected_and_output_preserved() {
     each_width(&[], |g| {
         let obj = g.object(
             "bad",
-            GcObject {
-                types: vec![STRUCT.to_vec(), result_type()],
-                functions: vec![("result", 1, Body::new().op(b"\xfb\x01\x00\x1a\x41\x2a").end())],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![STRUCT.to_vec(), result_type()],
+                vec![("result", 1, Body::new().op(b"\xfb\x01\x00\x1a\x41\x2a").end())],
+            ),
         );
         for flags in [&[][..], &["-r"]] {
             let error = g.preserved_error(std::slice::from_ref(&obj), flags, "out.wasm");
@@ -220,14 +192,7 @@ fn reference_outside_recursion_group_and_nonfunction_signature_are_rejected() {
             (STRUCT.to_vec(), "non-function type"),
         ];
         for (ty, message) in cases {
-            let obj = g.object(
-                "bad",
-                GcObject {
-                    types: vec![ty],
-                    functions: vec![("result", 0, Body::new().op(b"\x41\x2a").end())],
-                    ..GcObject::default()
-                },
-            );
+            let obj = g.object("bad", GcObject::new(vec![ty], vec![("result", 0, Body::new().op(b"\x41\x2a").end())]));
             let error = g.link_error(&[obj], &["--export=result"]);
             assert!(error.contains(message), "{error}");
         }
@@ -300,12 +265,11 @@ fn missing_wrap_import_copies_recursive_type_dependencies() {
         let body = Body::new().op(b"\x10").sym(0, "make").op(b"\xfb\x02").ty(0).op(b"\x00").end();
         let b = g.object(
             "use",
-            GcObject {
-                types: vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
-                functions: vec![("result", 2, body)],
-                imports: vec![("make", 1)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
+                vec![("result", 2, body)],
+            )
+            .imports(vec![("make", 1)]),
         );
         let provider = g.link(std::slice::from_ref(&a), &["--export=make"], "provider.wasm");
         let imports = format!("{{env:{{__wrap_make:{}}}}}", instance_export(&provider, "make"));
@@ -328,12 +292,11 @@ fn typed_shared_library_interfaces_link_and_run() {
         let body = Body::new().op(b"\x10").sym(0, "make").op(b"\xfb\x02").ty(1).op(b"\x00").end();
         let b = g.object(
             "consumer",
-            GcObject {
-                types: vec![func(&[I32], &[]), STRUCT.to_vec(), func(&[], &[&reference(1, false)]), result_type()],
-                functions: vec![("result", 3, body)],
-                imports: vec![("make", 2)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![func(&[I32], &[]), STRUCT.to_vec(), func(&[], &[&reference(1, false)]), result_type()],
+                vec![("result", 3, body)],
+            )
+            .imports(vec![("make", 2)]),
         );
         for partial in [false, true] {
             let provider_inputs =
@@ -362,12 +325,11 @@ fn archive_members_with_gc_types_are_extracted() {
         let body = Body::new().op(b"\x10").sym(0, "make").op(b"\xfb\x02").ty(0).op(b"\x00").end();
         let b = g.object(
             "consumer",
-            GcObject {
-                types: vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
-                functions: vec![("result", 2, body)],
-                imports: vec![("make", 1)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
+                vec![("result", 2, body)],
+            )
+            .imports(vec![("make", 1)]),
         );
         let archive = write_fixture(g.path("libgc.a"), archive_bytes(&std::fs::read(&a).unwrap()));
         g.check_roundtrips(&[b, archive], &[], "e.result()", "{}");
@@ -390,8 +352,7 @@ fn typed_block_select_and_ref_null_types_survive_compression() {
             .op(b"\x0b\xd1\x41\x29\x6a")
             .end();
         let types = vec![STRUCT.to_vec(), result_type()];
-        let obj =
-            g.object("typed-block", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
+        let obj = g.object("typed-block", GcObject::new(types, vec![("result", 1, body)]));
         g.check_roundtrips(&[pad, obj], &["--emit-relocs"], "e.result()", "{}");
     });
 }
@@ -402,31 +363,25 @@ fn address_only_import_normalization_copies_type_dependencies() {
         let address = Body::new().op(b"\x41").sym(1, "host").end();
         let a = g.object(
             "address",
-            GcObject {
-                types: vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
-                functions: vec![("address", 2, address)],
-                imports: vec![("host", 1)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![STRUCT.to_vec(), func(&[], &[&reference(0, false)]), result_type()],
+                vec![("address", 2, address)],
+            )
+            .imports(vec![("host", 1)]),
         );
         let read = Body::new().op(b"\x10").sym(0, "host").op(b"\x41\x00\xfb\x0b").ty(1).end();
         let b = g.object(
             "caller",
-            GcObject {
-                types: vec![func(&[I32], &[]), ARRAY.to_vec(), func(&[], &[&reference(1, false)]), result_type()],
-                functions: vec![("result", 3, read)],
-                imports: vec![("host", 2)],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![func(&[I32], &[]), ARRAY.to_vec(), func(&[], &[&reference(1, false)]), result_type()],
+                vec![("result", 3, read)],
+            )
+            .imports(vec![("host", 2)]),
         );
         let make = Body::new().op(b"\x41\x2a\x41\x01\xfb\x06").ty(0).end();
         let provider = g.object(
             "provider",
-            GcObject {
-                types: vec![ARRAY.to_vec(), func(&[], &[&reference(0, false)])],
-                functions: vec![("host", 1, make)],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![ARRAY.to_vec(), func(&[], &[&reference(0, false)])], vec![("host", 1, make)]),
         );
         let provider = g.link(&[provider], &["--export=host"], "provider.wasm");
         let imports = format!("{{env:{{host:{}}}}}", instance_export(&provider, "host"));
@@ -448,8 +403,7 @@ fn branch_casts_remap_both_heap_types() {
             .op(b"\x00\x0b\xd1\x41\x29\x6a")
             .end();
         let types = vec![STRUCT.to_vec(), result_type()];
-        let obj =
-            g.object("branch-cast", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
+        let obj = g.object("branch-cast", GcObject::new(types, vec![("result", 1, body)]));
         g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
@@ -473,8 +427,7 @@ fn array_copy_remaps_both_type_operands() {
             .ty(0)
             .end();
         let types = vec![ARRAY.to_vec(), result_type()];
-        let obj =
-            g.object("array-copy", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
+        let obj = g.object("array-copy", GcObject::new(types, vec![("result", 1, body)]));
         g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
@@ -496,35 +449,29 @@ fn passive_element_imports_follow_wrapping_archives_and_mismatches() {
             .end();
         let obj = g.object(
             "element-import",
-            GcObject {
-                types: vec![result_type(), cat(&[b"\x5e", &reference(0, true), b"\x01"])],
-                functions: vec![("result", 0, body)],
-                imports: vec![("hidden", 0)],
-                elements: vec![cat(&[b"\x05", &reference(0, true), b"\x01\xd2\x00\x0b"])],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![result_type(), cat(&[b"\x5e", &reference(0, true), b"\x01"])],
+                vec![("result", 0, body)],
+            )
+            .imports(vec![("hidden", 0)])
+            .elements(vec![cat(&[b"\x05", &reference(0, true), b"\x01\xd2\x00\x0b"])]),
         );
         let provider = g.object(
             "provider",
-            GcObject {
-                types: vec![result_type()],
-                functions: vec![
+            GcObject::new(
+                vec![result_type()],
+                vec![
                     ("hidden", 0, Body::new().op(b"\x41\x01").end()),
                     ("__wrap_hidden", 0, Body::new().op(b"\x41\x2a").end()),
                 ],
-                ..GcObject::default()
-            },
+            ),
         );
         g.check_roundtrips(&[obj.clone(), provider.clone()], &["--wrap=hidden"], "e.result()", "{}");
         let archive = write_fixture(g.path("libelements.a"), archive_bytes(&std::fs::read(&provider).unwrap()));
         g.check_roundtrips(&[obj.clone(), archive], &["--wrap=hidden"], "e.result()", "{}");
         let mismatch = g.object(
             "mismatch",
-            GcObject {
-                types: vec![func(&[I32], &[I32])],
-                functions: vec![("hidden", 0, Body::new().op(b"\x20\x00").end())],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![func(&[I32], &[I32])], vec![("hidden", 0, Body::new().op(b"\x20\x00").end())]),
         );
         let error = g.link_error(&[obj.clone(), mismatch.clone()], &["--export=result", "--fatal-warnings"]);
         assert!(error.contains("function signature mismatch"), "{error}");

@@ -1,5 +1,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use std::ffi::OsStr;
 use std::io::{Read, Seek};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
@@ -9,6 +10,9 @@ use std::time::{Duration, Instant};
 
 /// Run test tools that must succeed, preserving their diagnostics at the call site.
 pub trait CheckedCommand {
+    /// Append a single input and its output path in compiler argument order.
+    fn input_output(&mut self, input: impl AsRef<OsStr>, output: impl AsRef<OsStr>) -> &mut Command;
+
     #[track_caller]
     fn checked_as(&mut self, what: &str) -> Output;
 
@@ -24,8 +28,66 @@ pub trait CheckedCommand {
 }
 
 impl CheckedCommand for Command {
+    fn input_output(&mut self, input: impl AsRef<OsStr>, output: impl AsRef<OsStr>) -> &mut Command {
+        self.arg(input).arg("-o").arg(output)
+    }
+
     fn checked_as(&mut self, what: &str) -> Output {
         bald_test_support_base::elf_core::output_ok(self, what)
+    }
+}
+
+/// Run a tool in a fixture directory so its relative arguments resolve there.
+pub fn command_in(program: impl AsRef<OsStr>, dir: impl AsRef<Path>) -> Command {
+    let mut command = Command::new(program);
+    command.current_dir(dir);
+    command
+}
+
+/// Run the linker or a compiler driver without consulting the Bald cache.
+pub fn uncached(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    command.env("BALD_CACHE", "0");
+    command
+}
+
+pub fn uncached_in(program: impl AsRef<OsStr>, dir: impl AsRef<Path>) -> Command {
+    let mut command = uncached(program);
+    command.current_dir(dir);
+    command
+}
+
+/// Temporary directory for suites that only need a path. Keeping its owner
+/// with the path avoids cloning a PathBuf or passing both through fixtures.
+pub struct ScratchDir(tempfile::TempDir);
+
+pub fn scratch_dir() -> ScratchDir {
+    ScratchDir(tempfile::tempdir().expect("create test directory"))
+}
+
+impl std::ops::Deref for ScratchDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl AsRef<Path> for ScratchDir {
+    fn as_ref(&self) -> &Path {
+        self
+    }
+}
+
+impl AsRef<OsStr> for ScratchDir {
+    fn as_ref(&self) -> &OsStr {
+        self.as_os_str()
+    }
+}
+
+impl ScratchDir {
+    pub fn write(&self, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
+        write_fixture(self.join(name), contents)
     }
 }
 

@@ -5,7 +5,7 @@ use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assembler, assert_exit_in_prefix, assert_ok, bald, bald_as_lld_link, file_has_u64, header_field, lld_link,
+    P, PeCommand, assembler, assert_exit_in_prefix, assert_ok, bald, file_has_u64, header_field, lld_link,
     output_with_timeout, pe_section_bytes, readobj, run, run_err, stderr, tools,
 };
 use std::{
@@ -16,11 +16,11 @@ use std::{
 
 /// Tests of MSVC directives must use the MSVC personality explicitly.
 fn msvc(t: &P, entry: &str, output: &Path) -> Command {
-    let mut command = bald_as_lld_link(t.dir.path());
+    let mut command = t.as_lld_link();
     command
         .args(["--no-fork", "/nodefaultlib", "/subsystem:console"])
         .arg(format!("/entry:{entry}"))
-        .arg(format!("/out:{}", output.display()));
+        .path_arg("/out", output);
     command
 }
 
@@ -75,7 +75,7 @@ fn duplicate_external_definitions_are_rejected_unless_allowed() {
 
     run(bald("mainCRTStartup", &t.path("multiple.exe"))
         .args(["--allow-multiple-definition", "/debug:full"])
-        .arg(format!("/pdb:{}", t.path("multiple.pdb").display()))
+        .path_arg("/pdb", &t.path("multiple.pdb"))
         .args([&entry, &first, &second]));
     assert!(t.path("multiple.pdb").is_file());
 }
@@ -250,11 +250,8 @@ fn image_base_aliases_and_forced_roots_resolve_to_the_header() {
 }
 
 fn bald_lld_link(t: &P, entry: &str, out: &Path) -> Command {
-    let mut command = bald_as_lld_link(t.dir.path());
-    command
-        .arg(format!("/entry:{entry}"))
-        .args(["/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", out.display()));
+    let mut command = t.as_lld_link();
+    command.arg(format!("/entry:{entry}")).args(["/subsystem:console", "/nodefaultlib"]).path_arg("/out", out);
     command
 }
 
@@ -263,7 +260,7 @@ fn bald_lld_link(t: &P, entry: &str, out: &Path) -> Command {
 /// COFF weak alias both take precedence.
 #[test]
 fn alternatename_fallbacks_are_lazy_and_respect_precedence() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     const FALLBACK_MARKER: u64 = 0x1357_9bdf_2468_ace0;
@@ -383,9 +380,9 @@ fn assemble(t: &P, name: &str, source: &str) -> PathBuf {
 /// `.text`.
 fn same_as_lld_link(t: &P, name: &str, args: &[std::ffi::OsString], error: Option<&str>) {
     let mut texts = Vec::new();
-    for (tag, mut linker) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+    for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
         let out = t.path(&format!("{name}_{tag}.dll"));
-        let linked = linker.args(args).arg(format!("/out:{}", out.display())).output().unwrap();
+        let linked = linker.args(args).path_arg("/out", &out).output().unwrap();
         match error {
             Some(error) => assert!(
                 !linked.status.success() && stderr(&linked).contains(error),
@@ -405,9 +402,9 @@ fn same_as_lld_link(t: &P, name: &str, args: &[std::ffi::OsString], error: Optio
 /// `y`, where lld-link 23 leaves `x` undefined (LLD #159669).
 fn chain_links_where_lld_link_stops(t: &P, name: &str, args: &[std::ffi::OsString]) {
     let out = t.path(&format!("{name}_bald.dll"));
-    bald_as_lld_link(t.dir.path()).args(args).arg(format!("/out:{}", out.display())).checked_output();
+    t.as_lld_link().args(args).path_arg("/out", &out).checked_output();
     let out = t.path(&format!("{name}_lld.dll"));
-    let linked = reference_lld(Flavor::LldLink).args(args).arg(format!("/out:{}", out.display())).output().unwrap();
+    let linked = reference_lld(Flavor::LldLink).args(args).path_arg("/out", &out).output().unwrap();
     assert!(!linked.status.success() && stderr(&linked).contains("undefined symbol"), "{name} lld");
 }
 
@@ -417,7 +414,7 @@ fn chain_links_where_lld_link_stops(t: &P, name: &str, args: &[std::ffi::OsStrin
 /// applies). Bald follows the chain either way.
 #[test]
 fn alternatename_chains_through_exports_entries_and_import_libraries() {
-    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
     let body = "  .text\n  .globl d\nd: ret\n  .globl f\nf: call z\n  ret\n";
@@ -457,7 +454,7 @@ fn alternatename_chains_through_exports_entries_and_import_libraries() {
 /// loaded for another name (`d`). Bald follows the chain either way.
 #[test]
 fn alternatename_targets_in_loaded_members_load_nothing_more() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let member = |name: &str, target: &str| {
@@ -543,7 +540,7 @@ fn conflicting_alternatenames_are_rejected() {
 /// objects fail, and an archive member counts only once it is pulled.
 #[test]
 fn fail_if_mismatch_checks_only_live_objects() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let root = t.cc(
@@ -571,7 +568,7 @@ int pulled_mode(void){ return 2; }
     let link = |name: &str, inputs: &[&Path]| -> [Output; 2] {
         [
             {
-                let mut command = bald_as_lld_link(t.dir.path());
+                let mut command = t.as_lld_link();
                 command
                     .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
                     .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()));
@@ -639,9 +636,9 @@ int mainCRTStartup(void){ return 0; }
 "#,
     );
     let link = |option: &str| {
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:mainCRTStartup", "/subsystem:console", option])
-            .arg(format!("/out:{}", t.path("cmd_mismatch.exe").display()))
+            .path_arg("/out", &t.path("cmd_mismatch.exe"))
             .arg(&root)
             .output()
             .unwrap()
@@ -662,21 +659,21 @@ int mainCRTStartup(void){ return 0; }
 /// extracted member's own request, and obeys `/NODEFAULTLIB:` stream order.
 #[test]
 fn default_library_directives_are_live_transitive_and_ordered() {
-    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-lib") else {
         return;
     };
     let link = |name: &str, inputs: &[&Path], nostdlib: bool| -> [Output; 2] {
-        let mut bald = bald_as_lld_link(t.dir.path());
+        let mut bald = t.as_lld_link();
         bald.args(["/entry:mainCRTStartup", "/subsystem:console"])
             .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
-            .arg(format!("/libpath:{}", t.dir.path().display()));
+            .path_arg("/libpath", t.dir.path());
         if nostdlib {
             bald.arg("/nodefaultlib");
         }
         // Unlike `lld_link`, default libraries stay enabled unless requested.
         let mut lld = reference_lld(Flavor::LldLink);
         lld.args(["/entry:mainCRTStartup", "/subsystem:console"])
-            .arg(format!("/libpath:{}", t.dir.path().display()))
+            .path_arg("/libpath", t.dir.path())
             .arg(format!("/out:{}", t.path(&format!("{name}_lld.exe")).display()));
         if nostdlib {
             lld.arg("/nodefaultlib");
@@ -870,11 +867,11 @@ fn a_default_library_round_resumes_as_a_fresh_walk() {
     );
     let link = |name: &str, resume: bool| {
         let out = t.path(name);
-        let mut command = bald_as_lld_link(t.dir.path());
+        let mut command = t.as_lld_link();
         command
             .args(["--no-fork", "/subsystem:console", "/entry:mainCRTStartup", "/brepro"])
-            .arg(format!("/libpath:{}", t.dir.path().display()))
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/libpath", t.dir.path())
+            .path_arg("/out", &out)
             .arg(&root);
         if !resume {
             command.env("BALD_INTERNAL_TEST_PE_RESUME", "0");

@@ -6,10 +6,10 @@
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::uncached_in;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gcc_links::GccLinks;
 use bald_test_support_host_tools::have;
-use std::process::Command;
 
 const LIBRARY: &str = "int zero[0]; int *lib_zero(void){return zero;}";
 
@@ -29,9 +29,7 @@ fn non_pic_references_to_zero_sized_shared_data_need_no_copy() {
     assert!(!String::from_utf8(t.run("readelf", &["-rW", "out"])).unwrap().contains("COPY"));
     assert!(String::from_utf8(t.run("nm", &["-D", "out"])).unwrap().contains(" zero"));
     let lld = t.linker_dir("lld", "ld.lld", None);
-    let refused = Command::new("gcc")
-        .current_dir(t.path(""))
-        .env("BALD_CACHE", "0")
+    let refused = uncached_in("gcc", t.path(""))
         .arg(format!("-B{}/", lld.display()))
         .args(["-fuse-ld=lld", "-fno-pic", "-no-pie", "main.c", "-L.", "-ll", "-o", "bad"])
         .output()

@@ -288,7 +288,7 @@ fn a_relocatable_output_keeps_tables_a_final_link_merges() {
 fn v3_partial_and_final_links_keep_rows_and_field_relative_starts() {
     let mut t = TestDir::new();
     for name in ["_start", "second"] {
-        t.compile(
+        t.add_source(
             &format!("{name}.s"),
             &format!(
                 r#"
@@ -306,7 +306,6 @@ fn v3_partial_and_final_links_keep_rows_and_field_relative_starts() {
 .byte 0,0,0, 0,3,8
 "#
             ),
-            &[],
         );
     }
     let partial = t.link_ok(&["-r"]);
@@ -330,7 +329,7 @@ fn unmergeable_tables_are_rejected_instead_of_emitting_wrong_pcs() {
     let mut t = TestDir::new();
     bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
     let main = compile(&mut t, "main.c", "int main(void) { return 0; }\n", &[]);
-    let junk = t.obj("junk.s", ".section .sframe,\"a\"\n.quad 0x1234, 0x5678, 0x9abc, 0xdef0\n", &[]);
+    let junk = t.object("junk.s", ".section .sframe,\"a\"\n.quad 0x1234, 0x5678, 0x9abc, 0xdef0\n");
     let out = with_bald("cc", &t).args(["-o"]).arg(t.path("junk")).args([&main, &junk]).output().unwrap();
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -370,7 +369,7 @@ start:
 /// edit only while every table stays the same.
 #[test]
 fn relinks_patch_only_edits_that_keep_the_tables() {
-    use bald_test_support_elf::elf_cache::assert_verdict;
+    use bald_test_support_elf::elf_cache::expect_link;
     use bald_test_support_elf::elf_harness::link_image;
     use bald_test_support_verdict::Verdict;
     let mut t = TestDir::new();
@@ -379,14 +378,12 @@ fn relinks_patch_only_edits_that_keep_the_tables() {
     t.compile("start.s", START_ASM, &flags);
     t.compile("other.s", OTHER_ASM, &flags);
     let args = ["--no-fork", "--stats", "-static", "-e", "start"];
-    let (_, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Full);
+    expect_link(t.link(&args), Verdict::Full);
     let scratch = |t: &TestDir| link_image(t, "scratch", &args, &[("BALD_CACHE", "0")]);
 
     // A new immediate leaves the table alone: it patches.
     t.obj("other.s", &OTHER_ASM.replace("0x11111111", "0x22222222"), &flags);
-    let (exe, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Patch);
+    let exe = expect_link(t.link(&args), Verdict::Patch);
     assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t));
 
     // The same code with different CFI changes only `other`'s FREs: the
@@ -394,7 +391,6 @@ fn relinks_patch_only_edits_that_keep_the_tables() {
     let reframed = OTHER_ASM.replace("0x11111111", "0x22222222");
     let reframed = reframed.replace("cfa_offset 8\n", "cfa_offset 16\n");
     t.obj("other.s", &reframed, &flags);
-    let (exe, out) = t.link(&args);
-    assert_verdict(&out, Verdict::Full);
+    let exe = expect_link(t.link(&args), Verdict::Full);
     assert_eq!(std::fs::read(&exe).unwrap(), scratch(&t));
 }

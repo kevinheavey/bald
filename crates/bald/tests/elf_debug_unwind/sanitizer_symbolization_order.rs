@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -52,9 +52,7 @@ fn command_line_alias_symbolization_names_a_defining_alias_deterministically() {
     let names = ["impl", "alias_m", "alias_z", "alias_a"];
     let mut previous: Option<Vec<u8>> = None;
     for threads in ["--threads=1", "--threads=4", "--threads=8"] {
-        Command::new("clang")
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        uncached_in("clang", dir)
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", bald.display()))
             .arg(format!("-Wl,{threads}"))
@@ -91,11 +89,7 @@ fn lld_emitted_relocations_follow_global_insertion_order() {
     Command::new("clang").current_dir(dir.path()).args(["-c", "refs.s", "-o", "refs.o"]).checked_as("assemble");
     let mut results = Vec::new();
     for (linker, out) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald_as(dir.path(), "ld.lld"), "bald")] {
-        Command::new(linker)
-            .current_dir(dir.path())
-            .env("BALD_CACHE", "0")
-            .args(["--emit-relocs", "refs.o", "-o", out])
-            .checked_as("link");
+        uncached_in(linker, dir.path()).args(["--emit-relocs", "refs.o", "-o", out]).checked_as("link");
         let dump = Command::new("readelf").current_dir(dir.path()).args(["-rW", out]).checked_as("read relocations");
         let names: Vec<_> = String::from_utf8_lossy(&dump.stdout)
             .lines()

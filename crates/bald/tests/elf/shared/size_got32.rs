@@ -112,7 +112,7 @@ fn linkers(t: &TestDir) -> Vec<(&'static str, Vec<String>)> {
 #[test]
 fn size_and_got32_relocations_run_against_a_library() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let lib_object = t.obj("lib.s", LIB, &[]);
+    let lib_object = t.object("lib.s", LIB);
     let lib = t.path("libsz.so");
     Command::new(bald_bfd_executable())
         .args(["-shared", "-soname", "libsz.so", "-o"])
@@ -120,8 +120,8 @@ fn size_and_got32_relocations_run_against_a_library() {
         .arg(&lib_object)
         .checked_output();
     let main = t.obj("main.s", MAIN, &["-Wa,--defsym,DSO=1"]);
-    let other = t.obj("other.s", OTHER, &[]);
-    std::fs::write(t.path("check.c"), CHECK).unwrap();
+    let other = t.object("other.s", OTHER);
+    t.write("check.c", CHECK);
     let dir = t.dir.path().to_str().unwrap().to_string();
     for (name, flags) in linkers(&t) {
         for mode in ["-no-pie", "-pie"] {
@@ -152,9 +152,9 @@ fn size_and_got32_relocations_run_in_a_static_executable() {
         "skipping: no x86-64 host or static glibc"
     );
     let mut t = TestDir::new();
-    let main = t.obj("main.s", MAIN, &[]);
-    let other = t.obj("other.s", OTHER, &[]);
-    std::fs::write(t.path("check.c"), CHECK).unwrap();
+    let main = t.object("main.s", MAIN);
+    let other = t.object("other.s", OTHER);
+    t.write("check.c", CHECK);
     for (name, flags) in linkers(&t) {
         let exe = t.path("check");
         output_ok(
@@ -179,7 +179,7 @@ fn size_and_got32_relocations_run_in_a_static_executable() {
 #[test]
 fn unknown_sizes_become_dynamic_size_relocations() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let lib_object = t.obj("lib.s", LIB, &[]);
+    let lib_object = t.object("lib.s", LIB);
     let lib = t.path("libsz.so");
     Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&lib).arg(&lib_object).checked_output();
     // The library's own references to its preemptible export.
@@ -198,7 +198,7 @@ fn unknown_sizes_become_dynamic_size_relocations() {
         "{records}"
     );
     let main = t.obj("main.s", MAIN, &["-Wa,--defsym,DSO=1"]);
-    let other = t.obj("other.s", OTHER, &[]);
+    let other = t.object("other.s", OTHER);
     for mode in ["-no-pie", "-pie", "-shared"] {
         let out = t.path("out");
         output_ok(
@@ -238,17 +238,15 @@ fn unknown_sizes_become_dynamic_size_relocations() {
 #[test]
 fn size32_bounds_follow_the_driver_personality() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let fits = t.obj(
+    let fits = t.object(
         "fits.s",
         ".data\n.globl zero\n.type zero,@object\n.size zero, 0\nzero: .byte 0\n\
          .long zero@SIZE-1\n.long zero@SIZE-0x80000000\n.globl _start\n_start:\n",
-        &[],
     );
-    let big = t.obj(
+    let big = t.object(
         "big.s",
         ".data\n.globl big\n.type big,@object\n.size big, 0x80000000\nbig: .byte 0\n\
          .long big@SIZE\n.globl _start\n_start:\n",
-        &[],
     );
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (linker, signed) in [(bald_bfd_executable(), false), (lld, true)] {

@@ -1,7 +1,7 @@
 use bald_input_cache_format::CacheHeader;
 use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_fingerprint::probe_hash;
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -20,16 +20,14 @@ fn exercise_data_digests(bytes: usize) {
             let temp = tempfile::tempdir().unwrap();
             let dir = temp.path();
             let reference = if archive && !discarded { ".data\n.quad payload\n" } else { "" };
-            compile_asm(
+            x86_64_asm(
                 dir,
-                "x86_64-linux-gnu",
                 "entry",
                 &format!(".text\n.globl entry\nentry: ret\n{reference}.section .note.GNU-stack,\"\",@progbits\n"),
             );
             for (name, size, value) in [("base", bytes, 1), ("grown", bytes + 16, 2)] {
-                compile_asm(
+                x86_64_asm(
                     dir,
-                    "x86_64-linux-gnu",
                     name,
                     &format!(
                         ".data\n.globl payload\npayload:\n.quad entry\n.fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -94,7 +92,7 @@ fn exercise_data_digests(bytes: usize) {
 fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, symbol, size, value, symbol_size) in [
         ("base", 0, 4096, 1, 4096),
         ("grown", 0, 8192, 1, 8192),
@@ -103,9 +101,8 @@ fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
         ("third", 2, 4096, 3, 4096),
         ("size", 2, 4096, 3, 2048),
     ] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.globl payload{symbol}\n.type payload{symbol},@object\npayload{symbol}:\n.quad entry\n.fill {size},1,{value}\n.size payload{symbol},{symbol_size}\n"

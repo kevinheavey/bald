@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{have_all, run};
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::scratch_dir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 
@@ -42,8 +42,7 @@ fn gnu_arm_partial_unique_keeps_one_exception_index_per_text_section() {
         println!("skipping: clang, llvm-readelf or llvm-nm missing");
         return;
     }
-    let tmp = TestDir::new();
-    let dir = tmp.dir.path().to_path_buf();
+    let dir = scratch_dir();
     std::fs::write(
         dir.join("a.s"),
         ".syntax unified\n.text\n.globl fa\n.type fa,%function\nfa:\n.fnstart\n.cantunwind\nbx lr\n.fnend\n\
@@ -93,8 +92,7 @@ fn gnu_partial_unique_keeps_each_objects_constructor_sections_separate() {
         println!("skipping: gcc missing");
         return;
     }
-    let tmp = TestDir::new();
-    let dir = tmp.dir.path().to_path_buf();
+    let dir = scratch_dir();
     for name in ["a", "b"] {
         std::fs::write(
             dir.join(format!("{name}.c")),

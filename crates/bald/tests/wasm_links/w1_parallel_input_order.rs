@@ -56,10 +56,10 @@ fn archive_provider_ids_preserve_order_and_errors() {
     root_source.push_str("int choose(void); int result(void){return ");
     root_source.push_str(&(0..8).map(|i| format!("part_{i}()")).collect::<Vec<_>>().join("+"));
     root_source.push_str("+choose()-94;}");
-    let root = t.obj("metadata-root", &root_source, &[]);
+    let root = t.cc("metadata-root", &root_source);
     let members: Vec<PathBuf> = (0..8)
         .map(|i| {
-            t.obj(
+            t.cc(
                 &format!("metadata-member-{i}"),
                 &format!(
                     "__attribute__((used)) static unsigned char pad[65536]={{1}}; int part_{i}(void){{return {};}} \
@@ -67,7 +67,6 @@ fn archive_provider_ids_preserve_order_and_errors() {
                     i + 1,
                     100 + i
                 ),
-                &[],
             )
         })
         .collect();
@@ -147,11 +146,10 @@ fn trace_lines(t: &W, threads: &str, inputs: &[PathBuf], out: &Path, extra: &[&s
 #[test]
 fn eager_parse_batch_order_and_errors() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("batch_a", "__attribute__((used)) static const char pad[131072]={1}; int a(void){return 21;}", &[]);
-    let b = t.obj(
+    let a = t.cc("batch_a", "__attribute__((used)) static const char pad[131072]={1}; int a(void){return 21;}");
+    let b = t.cc(
         "batch_b",
         "__attribute__((used)) static const char pad[131072]={2}; extern int a(void); int result(void){return a()+21;}",
-        &[],
     );
     let mut expected = None;
     for threads in THREADS {
@@ -172,7 +170,7 @@ fn eager_parse_batch_order_and_errors() {
     let native_archive = t.ar("rcS", "batch_native.a", std::slice::from_ref(&a));
     // Exercise both transitions: eager -> archive metadata and archive
     // metadata -> eager. Scheduling must preserve bytes and trace order.
-    let empty = t.obj("batch_empty", "__attribute__((used)) static const char pad[131072]={3};", &[]);
+    let empty = t.cc("batch_empty", "__attribute__((used)) static const char pad[131072]={3};");
     for inputs in [
         vec![b.clone(), native_archive.clone()],
         vec![native_archive.clone(), b.clone()],
@@ -226,10 +224,10 @@ fn eager_parse_batch_order_and_errors() {
 fn parallel_lazy_archive_scan_order_and_errors() {
     let Some(t) = W::new() else { return };
     let padding = "__attribute__((used)) static const char pad[131072]={1}; ";
-    let a = t.obj("scan_a", &format!("{padding}int a(void){{return 20;}}"), &[]);
-    let b = t.obj("scan_b", &format!("{padding}int b(void){{return 22;}}"), &[]);
-    let other = t.obj("scan_other", "int a(void){return 999;}", &[]);
-    let main = t.obj("scan_main", "extern int a(void),b(void); int result(void){return a()+b();}", &[]);
+    let a = t.cc("scan_a", &format!("{padding}int a(void){{return 20;}}"));
+    let b = t.cc("scan_b", &format!("{padding}int b(void){{return 22;}}"));
+    let other = t.cc("scan_other", "int a(void){return 999;}");
+    let main = t.cc("scan_main", "extern int a(void),b(void); int result(void){return a()+b();}");
     let rmeta = write_fixture(t.path("ignored.rmeta"), b"not a WebAssembly object");
     for thin in [false, true] {
         let archive = t.ar(
@@ -281,12 +279,11 @@ fn parallel_lazy_archive_scan_order_and_errors() {
 fn archive_parse_frontier_preserves_new_dependency_order() {
     let Some(t) = W::new() else { return };
     let padding = "__attribute__((used)) static const char pad[131072]={1}; ";
-    let main = t.obj("frontier_main", "extern int a(void),b(void); int result(void){return a()+b();}", &[]);
-    let a = t.obj("frontier_a", &format!("{padding}extern int c(void); int a(void){{return c();}}"), &[]);
-    let b =
-        t.obj("frontier_b", &format!("{padding}extern int missing_b(void); int b(void){{return missing_b();}}"), &[]);
-    let c = t.obj("frontier_c", "extern int missing_c(void); int c(void){return missing_c();}", &[]);
-    let helpers = t.obj("frontier_helpers", "int missing_b(void){return 20;} int missing_c(void){return 22;}", &[]);
+    let main = t.cc("frontier_main", "extern int a(void),b(void); int result(void){return a()+b();}");
+    let a = t.cc("frontier_a", &format!("{padding}extern int c(void); int a(void){{return c();}}"));
+    let b = t.cc("frontier_b", &format!("{padding}extern int missing_b(void); int b(void){{return missing_b();}}"));
+    let c = t.cc("frontier_c", "extern int missing_c(void); int c(void){return missing_c();}");
+    let helpers = t.cc("frontier_helpers", "int missing_b(void){return 20;} int missing_c(void){return 22;}");
     let originals: Vec<(PathBuf, Vec<u8>)> = [&b, &c].map(|p| (p.clone(), std::fs::read(p).unwrap())).into();
     let corrupted: Vec<Vec<u8>> = originals
         .iter()

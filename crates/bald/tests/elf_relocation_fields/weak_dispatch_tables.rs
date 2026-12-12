@@ -14,7 +14,7 @@ fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations()
     use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
-        let object = t.obj(
+        let object = t.object(
             "chain-table.s",
             &format!(
                 ".text\n.globl _start,call_site\n_start:\ncall_site: call chain\n\
@@ -33,7 +33,6 @@ fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations()
                  .reloc slot+4,R_X86_64_PLT32,chain-4\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
         for linker in [Path::new("ld").to_path_buf(), bald_bfd_executable()] {
             for threads in ["--threads=1", "--threads=4"] {
@@ -91,16 +90,15 @@ fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations()
 #[test]
 fn weak_plt_relative_dispatch_tables_reach_the_loader_bound_function() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let provider = t.obj(
+    let provider = t.object(
         "provider.s",
         ".text\n.globl hook\n.type hook,@function\nhook: mov $42,%eax\n ret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let library = t.path("provider.so");
-    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library).checked_as("link provider");
+    Command::new("ld").arg("-shared").input_output(&provider, &library).checked_as("link provider");
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
-        let object = t.obj(
+        let object = t.object(
             "dispatch.s",
             &format!(
                 ".text\n.globl _start\n_start:\n\
@@ -118,7 +116,6 @@ fn weak_plt_relative_dispatch_tables_reach_the_loader_bound_function() {
                  .data\npointer: .quad hook\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
         for linked in [true, false] {
             for pie in ["-pie", "-no-pie"] {
@@ -172,9 +169,7 @@ fn i386_weak_dispatch_table_entries_name_the_plt_and_keep_rel_addends() {
     let library = t.path("provider32.so");
     Command::new("ld")
         .args(["-m", "elf_i386", "-shared"])
-        .arg(&provider)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&provider, &library)
         .checked_as("link i386 provider");
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
         let object = t.obj(

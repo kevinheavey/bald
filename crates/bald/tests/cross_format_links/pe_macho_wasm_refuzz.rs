@@ -1,11 +1,12 @@
 use crate::support::{bald_as, exports};
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use bald_test_support_macho::tbd::{TARGETS, Tbd, stub_sdk};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run};
 use bald_test_support_wasm_reader::export_names;
@@ -93,9 +94,7 @@ fn lld_lto_two_weak_defaults_next_to_a_native_inline_copy_link() {
         run(Command::new("clang++")
             .args(["--target=x86_64-pc-windows-msvc", "-O1", "-std=c++17", "-c"])
             .args(flags)
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
+            .input_output(&path, &object));
         object
     };
     let runtime = cc(
@@ -209,17 +208,14 @@ fn lld_macho_lazily_loaded_member_precedes_later_inputs_with_bitcode() {
         let images =
             [("ref", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())].map(|(who, linker)| {
                 let image = t.path(&format!("{tag}.{who}"));
-                let out = Command::new(linker)
-                    .env("BALD_CACHE", "0")
+                uncached(linker)
                     .args(["-arch", "arm64", "-platform_version", "macos", "11.0", "13.0", "-syslibroot"])
                     .arg(&root)
                     .arg("-lSystem")
                     .arg("-o")
                     .arg(&image)
                     .args([&main, &liba, &b])
-                    .output()
-                    .unwrap();
-                assert_success(&out, who);
+                    .checked_as(who);
                 image
             });
         let want = macho_pick(&images[0]);
@@ -252,7 +248,7 @@ fn lld_wasm_bitcode_lazy_member_keeps_its_symbol_rank_for_export_order() {
     let cc = |name: &str, source: &str, flags: &[&str]| {
         let path = write_fixture(t.path(name), source);
         let object = path.with_extension("o");
-        run(Command::new("clang").args(["--target=wasm32", "-O1", "-c"]).args(flags).arg(&path).arg("-o").arg(&object));
+        run(Command::new("clang").args(["--target=wasm32", "-O1", "-c"]).args(flags).input_output(&path, &object));
         object
     };
     let main = cc(
@@ -280,7 +276,7 @@ fn lld_wasm_bitcode_lazy_member_keeps_its_symbol_rank_for_export_order() {
                 } else {
                     command.arg("--start-lib").arg(&lazy).arg("--end-lib");
                 }
-                run(command.arg(&main).arg("-o").arg(&out));
+                run(command.input_output(&main, &out));
                 let names = wasm_exports(&out);
                 assert!(
                     !names.iter().any(|name| name == "unused_member"),

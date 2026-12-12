@@ -1,6 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, sym_addr};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, segments};
 use bald_test_support_macho::macho::{Md, sym_addr as macho_symbol};
@@ -175,9 +175,7 @@ fn sparc_size_relocations_compare_sizes_instead_of_alias_addresses() {
     let compile = || {
         Command::new("clang")
             .args(["--target=sparc64-linux-gnu", "-c"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&source, &object)
             .output()
             .unwrap()
     };
@@ -203,13 +201,10 @@ fn sparc_size_relocations_compare_sizes_instead_of_alias_addresses() {
                 sparc_size_relocations(&object, kind);
                 for folded in [false, true] {
                     let image = t.path().join("sizes");
-                    Command::new(bald_bfd_executable())
+                    uncached(bald_bfd_executable())
                         .args(["--no-fork", "--threads=2"])
                         .arg(if folded { "--icf=all" } else { "--icf=none" })
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image)
-                        .env("BALD_CACHE", "0")
+                        .input_output(&object, &image)
                         .checked_as("link SPARC sizes");
                     let pointers = read_at_va(&image, sym_addr(&image, "probes"), 24);
                     let pointers: Vec<_> = pointers.as_chunks::<8>().0.iter().map(|b| u64::from_be_bytes(*b)).collect();

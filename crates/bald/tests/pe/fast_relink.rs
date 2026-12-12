@@ -4,7 +4,7 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_output_edits::coarse_times_prove_the_output;
 use bald_test_support_output_edits::flip_byte_keeping_mtime;
 use bald_test_support_pe::pe::{
-    P, assert_exit_in_prefix, assert_ok, file_has_u64, has, header_field, pdb_streams_without_invocation,
+    P, PeCommand, assert_exit_in_prefix, assert_ok, file_has_u64, has, header_field, pdb_streams_without_invocation,
     pe_data_directory, pe_section_bytes, read_at_rva, readobj, run_arm64_pe_payload, stderr, tools, wait_for_teardown,
 };
 #[cfg(unix)]
@@ -212,8 +212,8 @@ fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
         command
             .arg("--no-fork")
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", "/opt:ref,noicf", "--stats"])
-            .arg(format!("/out:{}", t.path("app.exe").display()))
-            .arg(format!("/pdb:{}", t.path("app.pdb").display()))
+            .path_arg("/out", &t.path("app.exe"))
+            .path_arg("/pdb", &t.path("app.pdb"))
             .arg(object)
             .env_remove("BALD_CACHE")
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
@@ -1069,8 +1069,8 @@ fn export_and_visibility_edits_relink_to_a_full_links_outputs() {
         let mut command = Command::new(bald_executable());
         command
             .args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
-            .arg(format!("/out:{}", t.path("scratch/app.exe").display()))
-            .arg(format!("/pdb:{}", t.path("scratch/app.pdb").display()))
+            .path_arg("/out", &t.path("scratch/app.exe"))
+            .path_arg("/pdb", &t.path("scratch/app.pdb"))
             .arg(object)
             .args(extra)
             .env("BALD_CACHE", "0");
@@ -1384,7 +1384,7 @@ fn nopdb_command(t: &P, objects: &[&Path]) -> Command {
     let mut command = Command::new(bald_executable());
     command
         .args(["--no-fork", "--stats", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("app.exe").display()))
+        .path_arg("/out", &t.path("app.exe"))
         .args(objects)
         .env_remove("BALD_CACHE");
     command
@@ -2614,7 +2614,7 @@ fn new_static_initializers_take_spare_entries() {
                 "/nodefaultlib",
                 "/include:use_peer",
             ])
-            .arg(format!("/out:{}", t.path("app.exe").display()))
+            .path_arg("/out", &t.path("app.exe"))
             .arg(&entry)
             .arg(&user)
             .arg(t.path("peer.obj"))
@@ -2681,7 +2681,7 @@ _load_config_used:
                 "/nodefaultlib",
                 "/guard:cf",
             ])
-            .arg(format!("/out:{}", t.path("app.exe").display()))
+            .path_arg("/out", &t.path("app.exe"))
             .arg(object)
             .arg(&config)
             .env_remove("BALD_CACHE")
@@ -2834,7 +2834,7 @@ fn reserves_that_run_out_grow() {
     // The same inputs linked afresh have the default reserve.
     let scratch = Command::new(bald_executable())
         .args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("scratch.exe").display()))
+        .path_arg("/out", &t.path("scratch.exe"))
         .arg(&entry)
         .arg(t.path("helper.obj"))
         .env("BALD_CACHE", t.path("scratch-cache"))
@@ -2929,7 +2929,7 @@ fn comdats_no_other_object_provides_link_in_full() {
     let out = Command::new(bald_executable())
         .args(["--no-fork", "--stats", "/incremental", "/entry:entry"])
         .args(["/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("app.exe").display()))
+        .path_arg("/out", &t.path("app.exe"))
         .args(inputs)
         .env_remove("BALD_CACHE")
         .output()
@@ -3088,7 +3088,7 @@ fn stats_and_no_fork_leave_the_link_patchable() {
     let object = entry("int entry(void){return 1;}");
     let plain = Command::new(bald_executable())
         .args(["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("app.exe").display()))
+        .path_arg("/out", &t.path("app.exe"))
         .arg(&object)
         .env_remove("BALD_CACHE")
         .output()
@@ -3361,8 +3361,8 @@ fn codegen_units_coming_and_going_patch() {
                 "/nodefaultlib",
                 "/debug:full",
             ])
-            .arg(format!("/out:{}", t.path("app.exe").display()))
-            .arg(format!("/pdb:{}", t.path("app.pdb").display()))
+            .path_arg("/out", &t.path("app.exe"))
+            .path_arg("/pdb", &t.path("app.pdb"))
             .arg(&entry)
             .args(units)
             .env_remove("BALD_CACHE")
@@ -3776,7 +3776,7 @@ fn shared_file_inspection_limit_still_tries_the_pe_backend() {
         assert_exit(&t, value);
         let scratch = Command::new(bald_executable())
             .args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("scratch.exe").display()))
+            .path_arg("/out", &t.path("scratch.exe"))
             .args(&inputs)
             .env("BALD_CACHE", "0")
             .output()

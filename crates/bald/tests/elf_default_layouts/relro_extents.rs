@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::{bald_bin, command_in, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,8 +17,7 @@ fn a34_relroall_01_gnu_x86_norelro_now_noseparate_code_insert_at_got_plt_links()
         println!("skipping: gcc not found");
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let bin = bald_bin(&dir, &["ld", "ld.lld"]);
     std::fs::write(dir.join("ins.ld"), "SECTIONS { .w : { KEEP(*(.wtab)) } } INSERT AFTER .got.plt;\n").unwrap();
     std::fs::write(
@@ -31,9 +29,7 @@ fn a34_relroall_01_gnu_x86_norelro_now_noseparate_code_insert_at_got_plt_links()
     .unwrap();
     for mode in ["-pie", "-no-pie"] {
         let out = dir.join(format!("w{mode}"));
-        let link = Command::new("gcc")
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let link = uncached_in("gcc", &dir)
             .arg(format!("-B{}", bin.display()))
             .args([mode, "w.c", "-Wl,-z,norelro,-z,now,-z,noseparate-code,-T,ins.ld", "-o"])
             .arg(&out)
@@ -84,8 +80,7 @@ fn a34_relroall_02_gnu_arm_script_got_plt_statement_keeps_lazy_slots_writable() 
         println!("skipping: clang or readelf not found");
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     std::fs::write(
         dir.join("lib.s"),
         ".eabi_attribute 28, 1\n.text\n.globl f\n.type f,%function\nf: mov r0, #13\n bx lr\n",
@@ -109,16 +104,13 @@ fn a34_relroall_02_gnu_arm_script_got_plt_statement_keeps_lazy_slots_writable() 
     )
     .unwrap();
     for (src, obj) in [("lib.s", "lib.o"), ("m.s", "m.o")] {
-        let st = Command::new("clang")
-            .current_dir(&dir)
-            .args(["--target=armv7a-linux-gnueabihf", "-c", src, "-o", obj])
-            .status()
-            .unwrap();
+        let st =
+            command_in("clang", &dir).args(["--target=armv7a-linux-gnueabihf", "-c", src, "-o", obj]).status().unwrap();
         assert!(st.success());
     }
     let bald_ld = bald_bin(&dir, &["ld", "ld.lld"]).join("ld");
     let ld = |args: &[&str]| {
-        let out = Command::new(&bald_ld).current_dir(&dir).env("BALD_CACHE", "0").args(args).output().unwrap();
+        let out = uncached_in(&bald_ld, &dir).args(args).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
     ld(&["-shared", "lib.o", "-o", "libf.so", "-soname", "libf.so"]);

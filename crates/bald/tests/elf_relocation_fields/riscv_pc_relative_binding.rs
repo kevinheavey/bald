@@ -18,9 +18,7 @@ fn compile(dir: &Path, arch: &str, name: &str, source: &str) -> bool {
     let source_path = write_fixture(dir.join(format!("{name}.s")), source);
     let output = Command::new("clang")
         .args(["-target", &format!("{arch}-linux-gnu"), "-c"])
-        .arg(source_path)
-        .arg("-o")
-        .arg(dir.join(format!("{name}.o")))
+        .input_output(source_path, dir.join(format!("{name}.o")))
         .output();
     output.is_ok_and(|output| output.status.success())
 }

@@ -1,5 +1,6 @@
-use crate::support::{setup_with, wasm_linker};
+use crate::support::setup_with;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_wasm_objects::wasm_linker;
 
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::ffi::OsStr;
@@ -116,9 +117,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     Command::new("clang")
         .args(["--target=wasm32", "-O1", "-fno-builtin", "-fvisibility=default", "-c"])
         .args(flags)
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }
@@ -220,9 +219,7 @@ fn wasm_lto_weak_definition_does_not_replace_an_earlier_shared_library_definitio
     let lib = dir.join("liblib.so");
     Command::new(reference_lld_path(Flavor::WasmLd))
         .args(["-shared", "--experimental-pic"])
-        .arg(&lib_object)
-        .arg("-o")
-        .arg(&lib)
+        .input_output(&lib_object, &lib)
         .checked_output();
     let main = compile(
         dir,

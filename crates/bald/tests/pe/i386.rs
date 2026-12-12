@@ -1,7 +1,7 @@
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_lto::helper::native_helper;
-use bald_test_support_pe::pe::{P, assembler, has, pe_command, readobj, run};
+use bald_test_support_pe::pe::{P, PeCommand, assembler, has, pe_command, readobj, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,7 +22,7 @@ fn bald_link(t: &P, out: &str, flags: &[&str], inputs: &[&Path]) -> PathBuf {
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/subsystem:console", "/nodefaultlib"])
         .args(flags)
-        .arg(format!("/out:{}", image.display()))
+        .path_arg("/out", &image)
         .args(inputs));
     image
 }
@@ -62,7 +62,7 @@ fn a_freestanding_program_runs_and_its_pdb_names_real_addresses() {
     // (lld-link's x86 default) refuses them, as lld-link does.
     let refused = Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/subsystem:console", "/nodefaultlib", "/entry:entry"])
-        .arg(format!("/out:{}", t.path("refused.exe").display()))
+        .path_arg("/out", &t.path("refused.exe"))
         .arg(&object)
         .arg(kernel32)
         .output()
@@ -87,7 +87,7 @@ fn safeseh_tables_list_each_objects_handlers() {
     let theirs = t.path("lld.exe");
     run(reference_lld(Flavor::LldLink)
         .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", theirs.display()))
+        .path_arg("/out", &theirs)
         .arg(t.path("seh.obj")));
     let table = |image: &Path| -> (Vec<String>, bool) {
         let dump = readobj(&["--file-headers", "--coff-load-config"], image);
@@ -195,7 +195,7 @@ fn seh_handlers_run_and_safeseh_settings_match_lld_link() {
         let theirs = t.path("theirs.exe");
         run(reference_lld(Flavor::LldLink)
             .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", mode])
-            .arg(format!("/out:{}", theirs.display()))
+            .path_arg("/out", &theirs)
             .arg(t.path("fault.obj"))
             .arg(t.path("k.lib")));
         assert_eq!(shape(&ours), shape(&theirs), "{mode}");
@@ -236,7 +236,7 @@ fn an_i386_load_configuration_finds_the_decorated_guard_symbols() {
         run(reference_lld(Flavor::LldLink)
             .args(["/subsystem:console", "/nodefaultlib"])
             .args(flags)
-            .arg(format!("/out:{}", theirs.display()))
+            .path_arg("/out", &theirs)
             .arg(&object));
         assert_eq!(fields(&ours), fields(&theirs), "{flags:?}");
     }
@@ -267,8 +267,8 @@ fn msvc_export_directives_export_lld_link_names() {
     run(reference_lld(Flavor::LldLink)
         .args(["/nodefaultlib"])
         .args(flags)
-        .arg(format!("/out:{}", theirs.display()))
-        .arg(format!("/implib:{}", t.path("theirs.lib").display()))
+        .path_arg("/out", &theirs)
+        .path_arg("/implib", &t.path("theirs.lib"))
         .arg(&library));
     let exports = |image: &Path| {
         readobj(&["--coff-exports"], image)
@@ -344,7 +344,7 @@ fn safeseh_accepts_command_line_directives() {
     run(reference_lld(Flavor::LldLink)
         .args(["/subsystem:console", "/nodefaultlib"])
         .args(flags)
-        .arg(format!("/out:{}", t.path("theirs.exe").display()))
+        .path_arg("/out", &t.path("theirs.exe"))
         .arg(&object));
 }
 
@@ -357,7 +357,7 @@ fn an_entry_name_finds_its_stdcall_definition() {
     let object = t.cc_flags(TARGET, "st.c", "int __stdcall begin(void *peb) { (void)peb; return 42; }\n", &[]);
     let other = t.cc_flags(TARGET, "x.c", "int x;\n", &[]);
     let library = t.path("st.lib");
-    run(Command::new("llvm-lib").arg(format!("/out:{}", library.display())).arg(&object));
+    run(Command::new("llvm-lib").path_arg("/out", &library).arg(&object));
     for (out, inputs) in [("o.exe", [&object, &other]), ("l.exe", [&other, &library])] {
         let ours = bald_link(&t, out, &["/entry:begin"], &[inputs[0], inputs[1]]);
         if let Some(code) = exit_code(&t, &ours) {
@@ -403,8 +403,8 @@ fn command_line_exports_and_entries_find_decorated_definitions() {
     run(reference_lld(Flavor::LldLink)
         .args(["/nodefaultlib"])
         .args(flags)
-        .arg(format!("/out:{}", theirs.display()))
-        .arg(format!("/implib:{}", t.path("theirs.lib").display()))
+        .path_arg("/out", &theirs)
+        .path_arg("/implib", &t.path("theirs.lib"))
         .args([&c, &cpp]));
     let exports = |image: &Path| {
         readobj(&["--coff-exports"], image)

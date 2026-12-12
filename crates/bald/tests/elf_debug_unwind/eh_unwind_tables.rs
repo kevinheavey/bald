@@ -1,11 +1,10 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, m32_links};
 use bald_test_support_host_tools::gnu_ld;
 
@@ -46,8 +45,7 @@ fn run_program(exe: &Path) -> (i32, String) {
 fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
     skip_unless!(available("g++") && gnu_ld().exists(), "skipping: g++ or GNU ld 2.44 missing");
     skip_unless!(m32_links("g++"), "skipping: g++ -m32 cannot link (no i386 C++ multilib)");
-    let tmp = TestDir::new();
-    let dir = tmp.dir.path().to_path_buf();
+    let dir = scratch_dir();
     std::fs::write(
         dir.join("a.cc"),
         "extern \"C\" int printf(const char*, ...);\n\
@@ -66,11 +64,7 @@ fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
     )
     .expect("write b.cc");
     for src in ["a.cc", "b.cc"] {
-        let out = Command::new("g++")
-            .current_dir(&dir)
-            .args(["-m32", "-O1", "-fno-pic", "-c", src])
-            .output()
-            .expect("run g++ -m32");
+        let out = command_in("g++", &dir).args(["-m32", "-O1", "-fno-pic", "-c", src]).output().expect("run g++ -m32");
         if !out.status.success() {
             eprintln!("skipping: no i386 multilib: {}", String::from_utf8_lossy(&out.stderr));
             return;
@@ -82,9 +76,7 @@ fn gnu_i386_non_pic_eh_frame_relocations_in_a_pie_do_not_overrun_rel_plt() {
     for (name, bin) in [("ref", &reference_dir), ("bald", &bald_dir)] {
         let exe = dir.join(format!("{name}.exe"));
         output_ok(
-            Command::new("g++")
-                .env("BALD_CACHE", "0")
-                .current_dir(&dir)
+            uncached_in("g++", &dir)
                 .arg("-m32")
                 .arg(format!("-B{}", bin.display()))
                 .args(["-pie", "a.o", "b.o", "-o"])

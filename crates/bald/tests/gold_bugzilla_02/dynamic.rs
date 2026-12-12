@@ -60,7 +60,7 @@ fn pr_10842_lto_plugin_whole_program_gc_sections_links() {
             if !mode.is_empty() {
                 cflags.push(mode);
             }
-            objects.push(f.cc("gcc", &name, text, &cflags));
+            objects.push(f.gcc(&name, text, &cflags));
         }
         let archive = f.archive(&format!("libfoobar{suffix}.a"), &[&objects[0], &objects[1]]);
         let exe = format!("prog{suffix}");
@@ -83,9 +83,9 @@ fn pr_10842_lto_plugin_whole_program_gc_sections_links() {
 #[test]
 fn pr_10880_as_needed_drops_unreferenced_library() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "u.c", "int unused_fn(void) { return 1; }\n", &["-fPIC"]);
-    f.cc("gcc", "v.c", "int used_fn(void) { return 2; }\n", &["-fPIC"]);
-    f.cc("gcc", "m.c", "extern int used_fn(void);\nint main(void) { return used_fn(); }\n", &[]);
+    f.gcc_pic("u.c", "int unused_fn(void) { return 1; }\n");
+    f.gcc_pic("v.c", "int used_fn(void) { return 2; }\n");
+    f.gcc("m.c", "extern int used_fn(void);\nint main(void) { return used_fn(); }\n", &[]);
     f.driver_link_ok("gcc", &["-shared", "u.o", "-o", "libu.so"]);
     f.driver_link_ok("gcc", &["-shared", "v.o", "-o", "libv.so"]);
     f.driver_link_ok("gcc", &["m.o", "-Wl,--as-needed", "-L.", "-lu", "-lv", "-o", "m"]);
@@ -102,8 +102,8 @@ fn pr_10880_as_needed_drops_unreferenced_library() {
 #[test]
 fn pr_11042_as_needed_keeps_library_used_through_copy_reloc() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "v.c", "int gtk_minor_version = 18;\n", &["-fPIC"]);
-    f.cc("gcc", "m.c", "extern int gtk_minor_version;\nint main(void) { return gtk_minor_version; }\n", &["-fno-pic"]);
+    f.gcc_pic("v.c", "int gtk_minor_version = 18;\n");
+    f.gcc("m.c", "extern int gtk_minor_version;\nint main(void) { return gtk_minor_version; }\n", &["-fno-pic"]);
     f.driver_link_ok("gcc", &["-shared", "v.o", "-o", "libgtk.so"]);
     f.driver_link_ok("gcc", &["-no-pie", "-Wl,--as-needed", "m.o", "-L.", "-lgtk", "-o", "m"]);
     assert!(f.readelf(&["-r"], "m").contains("R_X86_64_COPY"), "the test needs a copy relocation");

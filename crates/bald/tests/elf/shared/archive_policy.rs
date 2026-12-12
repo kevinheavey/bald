@@ -29,7 +29,7 @@ fn audit_archive_policy(dso_provider: bool, visibility: &str) {
     };
     let bald_lld = bald_as(t.dir.path(), "ld.lld");
     let output = t.path("libpolicy.so");
-    let main = t.obj("main.c", "int entry(void); int main(void) { return entry(); }", &[]);
+    let main = t.object("main.c", "int entry(void); int main(void) { return entry(); }");
     let runner = t.path("runner");
     for lld in [false, true] {
         let reference = if lld { reference_lld_path(Flavor::LdLld) } else { PathBuf::from("ld.bfd") };
@@ -119,10 +119,10 @@ fn ld_lld_nested_members_preserve_depth_first_causes() {
         ("c.s", ".globl c\nc: call d\njmp a\n"),
     ];
     for (name, text) in sources {
-        t.obj(name, &format!(".text\n{text}.section .note.GNU-stack,\"\",@progbits\n"), &[]);
+        t.object(name, &format!(".text\n{text}.section .note.GNU-stack,\"\",@progbits\n"));
     }
     t.archive("nested.a", &[&t.path("a.o"), &t.path("b.o"), &t.path("x.o"), &t.path("d.o"), &t.path("c.o")], "rcs");
-    t.obj("main.s", ".text\n.globl _start\n_start: call c\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    t.object("main.s", ".text\n.globl _start\n_start: call c\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n");
     let bald_lld = bald_as(t.dir.path(), "ld.lld");
     let main_name = t.path("main.o").display().to_string();
     let archive_name = t.path("nested.a").display().to_string();

@@ -19,23 +19,9 @@ fn link(dir: &Path, objects: &[&Path], flags: &[String], fresh: bool) -> String 
     let mut command = bald_test_support_macho::macho::link_command();
     command
         .current_dir(dir)
-        .args([
-            "--no-fork",
-            "--threads=1",
-            "--stats",
-            "--incremental",
-            "-dylib",
-            "-arch",
-            "arm64",
-            "-platform_version",
-            "macos",
-            "11",
-            "11",
-            "-install_name",
-            "/test/generations.dylib",
-            "-o",
-            if fresh { "fresh/out" } else { "out" },
-        ])
+        .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+        .args(bald_test_support_incremental::dylib_args("arm64", "11", "/test/generations.dylib"))
+        .args(["-o", if fresh { "fresh/out" } else { "out" }])
         .args(flags)
         .args(objects)
         .env("BALD_CACHE", if fresh { "0".into() } else { dir.join("cache").into_os_string() });

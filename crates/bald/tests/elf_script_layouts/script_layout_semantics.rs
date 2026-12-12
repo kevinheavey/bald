@@ -1,37 +1,34 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
-use std::path::PathBuf;
+use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new(source: &str, script: &str) -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::write(dir.join("a.s"), source).unwrap();
         std::fs::write(dir.join("t.ld"), script).unwrap();
         Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
         for name in ["ld", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     /// Link `a.o` with `-T t.ld` and `args`, run as `linker`.
     fn link(&self, linker: &str, args: &[&str]) {
-        let out = Command::new(self.dir.join(linker))
+        let out = uncached_in(self.dir.join(linker), &self.dir)
             .arg("--no-fork")
             .args(["a.o", "-T", "t.ld"])
             .args(args)
             .args(["-o", "out"])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         assert!(out.status.success(), "{linker} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -168,11 +165,7 @@ fn lld_overwrite_descriptions_keep_input_order_among_equal_rank_orphans() {
          .data\n.quad 0\n.section .b,\"aw\"\n.quad 0xbb\n",
         "OVERWRITE_SECTIONS { .a : { *(.a) } .b : ALIGN(32) { *(.b) } }\n",
     );
-    Command::new(case.dir.join("ld.lld"))
-        .args(["--no-fork", "a.o", "t.ld", "-o", "out"])
-        .current_dir(&case.dir)
-        .env("BALD_CACHE", "0")
-        .checked_output();
+    uncached_in(case.dir.join("ld.lld"), &case.dir).args(["--no-fork", "a.o", "t.ld", "-o", "out"]).checked_output();
     assert!(case.section_address(".text") < case.section_address(".a"), "{}", case.readelf("-SW"));
     assert!(case.section_address(".data") < case.section_address(".b"), "{}", case.readelf("-SW"));
 }
@@ -302,10 +295,8 @@ fn gnu_dropped_only_if_sections_are_undefined_in_expressions() {
                 "SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} .o1 : ONLY_IF_RW {{ *(.c) }} v = {function}(.o1); }}\n"
             ),
         );
-        let out = Command::new(case.dir.join("ld"))
+        let out = uncached_in(case.dir.join("ld"), &case.dir)
             .args(["--no-fork", "a.o", "-T", "t.ld", "-o", "out"])
-            .current_dir(&case.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         assert!(!out.status.success(), "{function}(.o1) of a dropped description must be refused");

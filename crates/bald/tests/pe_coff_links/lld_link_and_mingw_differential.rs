@@ -4,16 +4,16 @@ use crate::support::x64;
 use bald_test_support_base::bald_as;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{P, bald, bald_as_lld_link, readobj};
+use bald_test_support_pe::pe::{P, PeCommand, bald, readobj};
 use std::path::{Path, PathBuf};
 
 fn link(t: &P, out: &str, inputs: &[&Path], extra: &[&str]) -> PathBuf {
     let image = t.path(out);
-    bald_as_lld_link(t.dir.path())
+    t.as_lld_link()
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", image.display()))
+        .path_arg("/out", &image)
         .args(inputs)
         .args(extra)
         .checked_output();
@@ -122,11 +122,11 @@ fn lld_personalities_stamp_source_date_epoch() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = x64(&t, "a", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n");
     let image = t.path("a.exe");
-    bald_as_lld_link(t.dir.path())
+    t.as_lld_link()
         .env("BALD_CACHE", "0")
         .env("SOURCE_DATE_EPOCH", "1700000000")
         .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-        .arg(format!("/out:{}", image.display()))
+        .path_arg("/out", &image)
         .arg(&object)
         .checked_output();
     assert_eq!(time_date_stamp(&image), 0x6553_f100, "lld-link: SOURCE_DATE_EPOCH");
@@ -174,8 +174,8 @@ fn lld_link_delay_import_hints_are_zero() {
     let lib = t.path("d.lib");
     let status = std::process::Command::new("llvm-lib")
         .arg("/machine:x64")
-        .arg(format!("/def:{}", def.display()))
-        .arg(format!("/out:{}", lib.display()))
+        .path_arg("/def", &def)
+        .path_arg("/out", &lib)
         .status();
     bald_test_support_host_tools::skip_unless!(
         status.is_ok_and(|status| status.success()),

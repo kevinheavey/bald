@@ -5,8 +5,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,8 +17,7 @@ fn linkers(t: &TestDir) -> [PathBuf; 2] {
 
 fn link(t: &TestDir, linker: &Path, options: &[&str]) -> PathBuf {
     let library = t.path("library.so");
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["--no-fork", "-shared"])
         .args(options)
         .arg("-o")
@@ -31,8 +29,8 @@ fn link(t: &TestDir, linker: &Path, options: &[&str]) -> PathBuf {
 }
 
 fn loader(t: &TestDir, tls: bool) -> PathBuf {
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         format!(
             "#include <dlfcn.h>\n#include <stdlib.h>\n\
              {} int alias = 99;\n\
@@ -57,12 +55,11 @@ fn loader(t: &TestDir, tls: bool) -> PathBuf {
 }
 
 fn tls_object(t: &mut TestDir) {
-    t.compile(
+    t.add_source(
         "tls.s",
         ".section .tdata,\"awT\",@progbits\n\
          .globl value\n.type value,@tls_object\n.size value,4\nvalue: .long 7\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
 }
 
@@ -83,7 +80,7 @@ fn forward_script_aliases_preserve_tls_type_and_runtime_address() {
         if length == 64 {
             assignments.reverse();
         }
-        write_fixture(t.path("symbols.ld"), assignments.join("\n"));
+        t.write("symbols.ld", assignments.join("\n"));
         for linker in &linkers {
             for threads in ["--threads=1", "--threads=8"] {
                 let library = link(&t, linker, &[threads, "--gc-sections"]);
@@ -106,7 +103,7 @@ fn self_assignments_preserve_the_previous_tls_type() {
     let Some(mut t) = TestDir::x86_64() else { return };
     tls_object(&mut t);
     let loader = loader(&t, true);
-    write_fixture(t.path("symbols.ld"), "alias = value; alias = alias;\n");
+    t.write("symbols.ld", "alias = value; alias = alias;\n");
     for linker in linkers(&t) {
         let library = link(&t, &linker, &[]);
         Command::new(&loader).arg(library).checked_as("load reassigned TLS alias");
@@ -129,17 +126,16 @@ fn symbolic_functions_keep_scripted_data_and_tls_interposable() {
         } else {
             (".data", "object", "mov alias@GOTPCREL(%rip),%rax\nmov (%rax),%eax")
         };
-        t.compile(
+        t.add_source(
             "binding.s",
             &format!(
                 "{section}\n.globl value\n.type value,@{sym_type}\n.size value,4\n\
                  value: .long 7\n.text\n.globl get\n.type get,@function\n\
                  get: {body}\nret\n.section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
-        write_fixture(t.path("symbols.ld"), "alias = value;\n");
-        let list = write_fixture(t.path("dynamic.list"), "{ alias; };\n");
+        t.write("symbols.ld", "alias = value;\n");
+        let list = t.write("dynamic.list", "{ alias; };\n");
         let list_option = format!("--dynamic-list={}", list.display());
         let loader = loader(&t, tls);
         for (lld, linker) in [false, true].into_iter().zip(linkers(&t)) {
@@ -169,17 +165,16 @@ fn symbolic_functions_keep_scripted_data_and_tls_interposable() {
 #[test]
 fn locally_bound_script_ifunc_aliases_call_the_implementation() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "ifunc.s",
         ".text\nimplementation: mov $37,%eax\nret\n\
          .globl value\n.type value,@gnu_indirect_function\n\
          value: lea implementation(%rip),%rax\nret\n\
          .globl get\n.type get,@function\nget: jmp alias@PLT\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    write_fixture(
-        t.path("loader.c"),
+    t.write(
+        "loader.c",
         "#include <dlfcn.h>\n\
          int main(int argc, char **argv) {\n\
            void *h = dlopen(argv[1], RTLD_NOW);\n\
@@ -193,7 +188,7 @@ fn locally_bound_script_ifunc_aliases_call_the_implementation() {
     Command::new("cc").arg(t.path("loader.c")).args(["-ldl", "-o"]).arg(&loader).checked_as("compile IFUNC loader");
     let linkers = linkers(&t);
     for script in ["alias = value;\n", "alias = middle; middle = value;\n", "alias = 1 ? value : get;\n"] {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in &linkers {
             // LLD intentionally copies a type only for a bare symbol.
             if linker == &linkers[1] && script.contains('?') {
@@ -218,11 +213,10 @@ fn locally_bound_script_ifunc_aliases_call_the_implementation() {
 fn conditional_script_aliases_use_only_the_evaluated_type_sources() {
     let Some(mut t) = TestDir::x86_64() else { return };
     tls_object(&mut t);
-    t.compile(
+    t.add_source(
         "other.s",
         ".data\n.globl other\n.type other,@object\nother: .long 9\n\
         .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let loader = loader(&t, true);
     // GNU copies the type of symbols actually evaluated, including the
@@ -234,7 +228,7 @@ fn conditional_script_aliases_use_only_the_evaluated_type_sources() {
         "!DEFINED(missing) ? value : other",
         "1 ? (0 ? other : value) : other",
     ] {
-        write_fixture(t.path("symbols.ld"), format!("alias = {expr};\n"));
+        t.write("symbols.ld", format!("alias = {expr};\n"));
         for threads in ["--threads=1", "--threads=8"] {
             let library = link(&t, &bald_bfd_executable(), &[threads, "--gc-sections"]);
             Command::new(&loader).arg(&library).checked_as("load conditional TLS alias");

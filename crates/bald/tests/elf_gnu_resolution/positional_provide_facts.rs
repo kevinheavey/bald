@@ -2,7 +2,7 @@
 
 use crate::support::ProvideCase;
 use crate::support::full_script;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -40,10 +40,7 @@ fn gnu_full_t_script_provide_is_folded_at_its_command_line_position() {
         "#include <stdio.h>\nvoid p2(void) {}\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor s0\"); }\n",
     );
-    Command::new("gcc")
-        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("gcc", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();
     case.write("full2.ld", &full_script("PROVIDE(p2 = t1);"));
     let needed = |linker: &str| {
         let args = ["main2.o", "o0.o", "-Wl,-T,full2.ld", "-Wl,--as-needed", "libs0.so", "-Wl,--no-as-needed"];
@@ -148,10 +145,7 @@ fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneede
         "#include <stdio.h>\nvoid t3(void) { puts(\"t3@a\"); }\nvoid t4(void) { puts(\"t4@a\"); }\n",
     );
     case.compile("gcc", &["-fPIC"], "s1.c", "s1.o", "#include <stdio.h>\nvoid p2(void) { puts(\"p2@s1\"); }\n");
-    Command::new("gcc")
-        .args(["-shared", "s1.o", "-o", "libs1.so", "-Wl,-soname,libs1.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("gcc", &case.dir).args(["-shared", "s1.o", "-o", "libs1.so", "-Wl,-soname,libs1.so"]).checked_output();
     case.write("defaults.ld", "PROVIDE(p2 = DEFINED(t3) ? t3 : t4);\n");
     let link = |linker: &str| {
         let args = ["main.o", "a.o", "defaults.ld", "-Wl,--as-needed", "-L.", "-ls1", "-Wl,--no-as-needed"];
@@ -223,10 +217,7 @@ fn gnu_self_defined_provide_before_a_defining_library_takes_its_default() {
     );
     case.compile("gcc", &[], "b_t3.c", "b_t3.o", "#include <stdio.h>\nvoid t3(void) { puts(\"t3@b_t3\"); }\n");
     case.compile("gcc", &["-fPIC"], "s1.c", "s1.o", "#include <stdio.h>\nvoid p0(void) { puts(\"p0@s1\"); }\n");
-    Command::new("gcc")
-        .args(["-shared", "s1.o", "-o", "libs1.so", "-Wl,-soname,libs1.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("gcc", &case.dir).args(["-shared", "s1.o", "-o", "libs1.so", "-Wl,-soname,libs1.so"]).checked_output();
     case.write("defaults.ld", "PROVIDE(p0 = DEFINED(p0) ? p0 : t3);\n");
     let args = ["main.o", "b_t3.o", "defaults.ld", "-Wl,--no-as-needed", "libs1.so"];
     assert_eq!(case.link_and_run("gcc", "ref", false, &args).as_deref(), Ok("main\nt3@b_t3\n"), "GNU ld 2.44");

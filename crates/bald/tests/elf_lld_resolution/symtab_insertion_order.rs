@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,9 +37,7 @@ fn link_and_symbolize(dir: &Path, extra: &[&str], names: &[&str]) -> Vec<(Vec<St
     let mut results = Vec::new();
     for (linker, output) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald, "bald")] {
         output_ok(
-            Command::new("clang")
-                .current_dir(dir)
-                .env("BALD_CACHE", "0")
+            uncached_in("clang", dir)
                 .arg("-fuse-ld=lld")
                 .arg(format!("--ld-path={}", linker.display()))
                 .args(extra)
@@ -76,12 +74,9 @@ fn archive_alias_symbolization_names_a_defining_alias_deterministically() {
     std::fs::write(dir.join("main.c"), "int use(int);\nint main(int c, char **v) { return use(c); }\n")
         .expect("write main.c");
     for name in ["m1", "m2", "main"] {
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
-            .checked_output();
+        command_in("clang", dir).args(["-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")]).checked_output();
     }
-    Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "m1.o", "m2.o"]).checked_output();
+    command_in("llvm-ar", dir).args(["rcs", "lib.a", "m1.o", "m2.o"]).checked_output();
     let names = ["impl", "pub", "_IO_pub"];
     for extra in [
         vec!["main.o", "lib.a"],
@@ -122,10 +117,9 @@ fn lld_thin_lto_alias_symbolization_preserves_identity_and_determinism() {
          int main(void) { return api(4) != 28 || impl(5) != 35 || alias_a(6) != 42 || alias_z(7) != 49; }\n",
     )
     .expect("write caller.c");
-    Command::new("clang").current_dir(dir).args(["-c", "caller.c", "-o", "caller.o"]).checked_as("compile caller");
+    command_in("clang", dir).args(["-c", "caller.c", "-o", "caller.o"]).checked_as("compile caller");
     for name in ["la", "lb"] {
-        Command::new("clang")
-            .current_dir(dir)
+        command_in("clang", dir)
             .args(["-fPIC", "-O1", "-flto=thin", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
             .checked_output();
     }
@@ -142,11 +136,10 @@ fn lld_thin_lto_alias_symbolization_preserves_identity_and_determinism() {
             for alias in ["alias_a", "alias_z"] {
                 assert_eq!(symbol_address(&path, alias), symbol_address(&path, "impl"), "{image}: {alias}");
             }
-            Command::new("clang")
-                .current_dir(dir)
+            command_in("clang", dir)
                 .args(["caller.o", &format!("./{image}"), "-Wl,-rpath,$ORIGIN", "-o", "caller"])
                 .checked_as("link alias caller");
-            Command::new(dir.join("caller")).current_dir(dir).checked_as("alias calls and pointer identity");
+            command_in(dir.join("caller"), dir).checked_as("alias calls and pointer identity");
         }
     };
     let results = link_and_symbolize(dir, &["-shared", "la.o", "lb.o"], &names);
@@ -212,13 +205,10 @@ fn gnu_got_referenced_eh_frame_hdr_marker_stays_out_of_the_riscv_and_s390x_dynam
         )
         .expect("write main.c");
         let exe = tmp.path().join("main");
-        Command::new(&gcc)
-            .env("BALD_CACHE", "0")
+        uncached(&gcc)
             .arg(format!("-B{}/", bin.display()))
             .args(["-O1", "-pie", "-fPIE"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&exe)
+            .input_output(&source, &exe)
             .checked_as("link");
         let names = dynamic_symbol_names(&exe);
         assert!(
@@ -233,14 +223,13 @@ fn gnu_got_referenced_eh_frame_hdr_marker_stays_out_of_the_riscv_and_s390x_dynam
 }
 
 fn pic_eh_frame_hdr(triple: &str) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     std::fs::write(
         dir.join("probe.c"),
         "extern const unsigned char __GNU_EH_FRAME_HDR[]; const void *_start(void){return __GNU_EH_FRAME_HDR;}\n",
     )
     .unwrap();
-    Command::new("clang")
+    command_in("clang", dir)
         .args([
             &format!("--target={triple}"),
             "-fPIC",
@@ -251,7 +240,6 @@ fn pic_eh_frame_hdr(triple: &str) {
             "-o",
             "probe.o",
         ])
-        .current_dir(dir)
         .checked_as("cross clang");
     let variable = if triple.starts_with("riscv64") { "BALD_REFERENCE_RISCV64_LD" } else { "BALD_REFERENCE_S390X_LD" };
     let reference =

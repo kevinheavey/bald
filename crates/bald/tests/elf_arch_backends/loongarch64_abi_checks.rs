@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald;
+use bald_test_support_drivers::{CheckedCommand, bald, command_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,9 +10,7 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let obj = src.with_extension("o");
     Command::new("llvm-mc")
         .args(["-triple=loongarch64", "-mattr=+d", "-filetype=obj"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -66,8 +63,7 @@ fn lld_object_abi_check_skips_dsos_and_objects_without_code() {
     let library_user = assemble(dir, "library_user.s", LIBRARY_USER);
     let lib = assemble(dir, "lib.s", OLD_LIBRARY);
     std::fs::write(dir.join("blob.bin"), b"hello blob\n").expect("write blob");
-    Command::new("llvm-objcopy")
-        .current_dir(dir)
+    command_in("llvm-objcopy", dir)
         .args(["-I", "binary", "-O", "elf64-loongarch", "blob.bin", "blob.o"])
         .checked_output();
     let built = bald(dir, "ld.lld", &["-shared", "-soname", "libold.so", lib.to_str().unwrap(), "-o", "libold.so"]);

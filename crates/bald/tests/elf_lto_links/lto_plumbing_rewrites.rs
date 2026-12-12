@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 
 /// GNU ld extracts an archive member only for a symbol that is still undefined.
 /// In `gcc -flto -Wl,-u,f1 main.o libir.a libnat.a over.o`, `-u f1` extracts
@@ -51,9 +50,8 @@ fn gnu_shared_post_plugin_rescan_extracts_a_member_for_a_shared_library_referenc
     case.compile(&["-fPIC"], "help.c", "int helper(void) { return 42; }\n");
     case.ar("libhelp.a", &["help.o"]);
     case.compile(&["-fPIC"], "needs.c", "int helper(void);\nint needs(void) { return helper(); }\n");
-    Command::new("gcc")
+    command_in("gcc", &case.dir)
         .args(["-shared", "needs.o", "-o", "libneeds.so", "-Wl,-soname,libneeds.so"])
-        .current_dir(&case.dir)
         .checked_output();
     case.compile(
         &[],
@@ -69,10 +67,9 @@ fn gnu_shared_post_plugin_rescan_extracts_a_member_for_a_shared_library_referenc
         );
         // The consumer is linked by the system linker against either library.
         let exe = format!("{linker}.out");
-        Command::new("gcc")
+        command_in("gcc", &case.dir)
             .args(["-o", &exe, "main.o", "-L.", "-Wl,--allow-shlib-undefined", "-Wl,--no-as-needed"])
             .args([format!("-l{linker}"), "-lneeds".to_owned()])
-            .current_dir(&case.dir)
             .checked_as("consumer link");
         case.run(&exe)
     };
@@ -104,9 +101,8 @@ fn gnu_weak_reference_left_after_lto_stays_a_weak_dynamic_import() {
     case.compile(&["-flto"], "u.c", "int opt(void);\nint unused_caller(void) { return opt(); }\n");
     let shared = |source: &str| {
         std::fs::write(case.dir.join("s.c"), source).unwrap();
-        Command::new("gcc")
+        command_in("gcc", &case.dir)
             .args(["-fPIC", "-shared", "s.c", "-o", "libs.so", "-Wl,-soname,libs.so"])
-            .current_dir(&case.dir)
             .checked_output();
     };
     shared("int opt(void) { return 7; }\n");
@@ -143,10 +139,7 @@ fn gnu_native_weak_reference_after_ir_demand_leaves_an_as_needed_library_unneede
     );
     case.compile(&[], "wref.c", "extern int v1 __attribute__((weak));\nint *pv(void) { return &v1; }\n");
     case.compile(&["-fPIC"], "s.c", "int v1 = 1;\n");
-    Command::new("gcc")
-        .args(["-shared", "s.o", "-o", "libs.so", "-Wl,-soname,libs.so"])
-        .current_dir(&case.dir)
-        .checked_output();
+    command_in("gcc", &case.dir).args(["-shared", "s.o", "-o", "libs.so", "-Wl,-soname,libs.so"]).checked_output();
     case.compile(&[], "l.c", "int v1 = 2;\n");
     case.ar("libL.a", &["l.o"]);
     let args = ["-flto", "main.o", "wref.o", "-L.", "-Wl,--as-needed", "-ls", "libL.a", "-Wl,-rpath,."];

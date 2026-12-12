@@ -1,7 +1,8 @@
 use super::link_log;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, bald, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, readobj, run, run_err,
+    P, PeCommand, assert_runs_42, bald, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, readobj, run,
+    run_err,
 };
 use std::{path::Path, process::Command};
 
@@ -17,7 +18,7 @@ fn link(t: &P, inputs: &[&Path], extra: &[&str]) -> Command {
             "/nodefaultlib",
             "--enable-auto-import",
         ])
-        .arg(format!("/out:{}", t.path("auto.exe").display()))
+        .path_arg("/out", &t.path("auto.exe"))
         .args(extra)
         .args(inputs)
         .env_remove("BALD_CACHE");
@@ -287,7 +288,7 @@ fn auto_imported_data_runs_after_v2_runtime_fixup() {
     let dll = t.cc("provider.c", "__declspec(dllexport) int values[2] = {7, 42};");
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/machine:x64", "/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/out:{}", t.path("provider.dll").display()))
+        .path_arg("/out", &t.path("provider.dll"))
         .arg(&dll));
     // A minimal ABI-compatible runtime for writable ADDR64 fields. Production
     // MinGW CRTs call their own implementation, which also handles protection.

@@ -213,9 +213,12 @@ case!(nm_mixed_object, 1150, "nm mixed object", [lto_10r::STEP], |case, _| {
     case.pattern(r"(?m) [DT] main$", &dump);
 });
 case!(build_pr28138_a, 982, "Build pr28138.a", [], |case, _| {
-    let objects =
-        case.compile("gcc", "", "pr28138-1.c pr28138-2.c pr28138-3.c pr28138-4.c pr28138-5.c pr28138-6.c pr28138-7.c");
-    case.archive("-T", "tmpdir/pr28138.a", &objects);
+    case.gcc_archive(
+        "",
+        "pr28138-1.c pr28138-2.c pr28138-3.c pr28138-4.c pr28138-5.c pr28138-6.c pr28138-7.c",
+        "-T",
+        "tmpdir/pr28138.a",
+    );
 });
 
 case!(build_pr28138_o, 988, "Build pr28138.o", [], |case, _| {
@@ -223,13 +226,11 @@ case!(build_pr28138_o, 988, "Build pr28138.o", [], |case, _| {
 });
 
 case!(build_pr22721a_so, 1066, "Build pr22721a.so", [], |case, _| {
-    case.link_ok(
-        "gcc",
+    case.gcc_link(
         "",
         "pr22721a.s",
         "-shared -nostdlib -nostartfiles -Wl,-version-script,pr22721.t",
         "tmpdir/pr22721a.so",
-        "",
     );
 });
 
@@ -265,8 +266,12 @@ case!(pr_19317_2, 1166, "PR ld/19317 (2)", [crate::basic::pr_19317_1::STEP], |ca
 });
 
 case!(build_pr22983, 1189, "Build pr22983", [], |case, check| {
-    case.link_ok("gcc", "-flto", "pr22983a.c pr22983b.c", "-Wl,--dynamic-list,pr22983.t", "tmpdir/pr22983", "")
-        .compare_if(check, "readelf", "--dyn-syms --wide", "pr22983.1.d");
+    case.gcc_link("-flto", "pr22983a.c pr22983b.c", "-Wl,--dynamic-list,pr22983.t", "tmpdir/pr22983").compare_if(
+        check,
+        "readelf",
+        "--dyn-syms --wide",
+        "pr22983.1.d",
+    );
     if check {
         case.compare("pr22983.2.d", &case.dump("readelf", "--dyn-syms --wide", "tmpdir/pr22983"));
     }
@@ -279,33 +284,27 @@ case!(build_pr22983, 1189, "Build pr22983", [], |case, check| {
 });
 
 case!(build_fatpr20103a_a, 1237, "Build fatpr20103a.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -ffat-lto-objects", "pr20103a.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/fatpr20103a.a", &objects);
+    case.gcc_archive("-flto -ffat-lto-objects", "pr20103a.c", "--plugin=PLUGIN", "tmpdir/fatpr20103a.a");
 });
 
 case!(build_fatpr20103b_a, 1242, "Build fatpr20103b.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -ffat-lto-objects", "pr20103b.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/fatpr20103b.a", &objects);
+    case.gcc_archive("-flto -ffat-lto-objects", "pr20103b.c", "--plugin=PLUGIN", "tmpdir/fatpr20103b.a");
 });
 
 case!(build_fatpr20103c_a, 1247, "Build fatpr20103c.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -ffat-lto-objects", "pr20103c.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/fatpr20103c.a", &objects);
+    case.gcc_archive("-flto -ffat-lto-objects", "pr20103c.c", "--plugin=PLUGIN", "tmpdir/fatpr20103c.a");
 });
 
 case!(build_thinpr20103a_a, 1252, "Build thinpr20103a.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-fat-lto-objects", "pr20103a.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/thinpr20103a.a", &objects);
+    case.gcc_archive("-flto -fno-fat-lto-objects", "pr20103a.c", "--plugin=PLUGIN", "tmpdir/thinpr20103a.a");
 });
 
 case!(build_thinpr20103b_a, 1257, "Build thinpr20103b.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-fat-lto-objects", "pr20103b.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/thinpr20103b.a", &objects);
+    case.gcc_archive("-flto -fno-fat-lto-objects", "pr20103b.c", "--plugin=PLUGIN", "tmpdir/thinpr20103b.a");
 });
 
 case!(build_thinpr20103c_a, 1262, "Build thinpr20103c.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-fat-lto-objects", "pr20103c.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/thinpr20103c.a", &objects);
+    case.gcc_archive("-flto -fno-fat-lto-objects", "pr20103c.c", "--plugin=PLUGIN", "tmpdir/thinpr20103c.a");
 });
 
 case!(
@@ -314,7 +313,7 @@ case!(
     "Build pr20103a",
     [build_thinpr20103a_a::STEP, build_thinpr20103b_a::STEP, build_thinpr20103c_a::STEP],
     |case, _| {
-        case.link_ok("gcc", "-O2 -flto", "dummy.c", "-O2 -flto -Wl,--start-group tmpdir/thinpr20103a.a tmpdir/thinpr20103b.a tmpdir/thinpr20103c.a -Wl,--end-group", "tmpdir/pr20103a", "");
+        case.gcc_link("-O2 -flto", "dummy.c", "-O2 -flto -Wl,--start-group tmpdir/thinpr20103a.a tmpdir/thinpr20103b.a tmpdir/thinpr20103c.a -Wl,--end-group", "tmpdir/pr20103a");
     }
 );
 
@@ -324,7 +323,7 @@ case!(
     "Build pr20103b",
     [build_fatpr20103a_a::STEP, build_fatpr20103b_a::STEP, build_fatpr20103c_a::STEP],
     |case, _| {
-        case.link_ok("gcc", "-O2 -flto", "dummy.c", "-O2 -flto -Wl,--start-group tmpdir/fatpr20103a.a tmpdir/fatpr20103b.a tmpdir/fatpr20103c.a -Wl,--end-group", "tmpdir/pr20103b", "");
+        case.gcc_link("-O2 -flto", "dummy.c", "-O2 -flto -Wl,--start-group tmpdir/fatpr20103a.a tmpdir/fatpr20103b.a tmpdir/fatpr20103c.a -Wl,--end-group", "tmpdir/pr20103b");
     }
 );
 
@@ -334,20 +333,17 @@ case!(
     "Build pr20103c",
     [build_fatpr20103a_a::STEP, build_fatpr20103b_a::STEP, build_fatpr20103c_a::STEP],
     |case, _| {
-        case.link_ok(
-            "gcc",
+        case.gcc_link(
             "-O2",
             "dummy.c",
             "-O2 -Wl,--start-group tmpdir/fatpr20103a.a tmpdir/fatpr20103b.a tmpdir/fatpr20103c.a -Wl,--end-group",
             "tmpdir/pr20103c",
-            "",
         );
     }
 );
 
 case!(build_fatpr23935_a, 1285, "Build fatpr23935.a", [], |case, _| {
-    let objects = case.compile("gcc", "-flto -fno-builtin -ffat-lto-objects", "pr23935a.c");
-    case.archive("--plugin=PLUGIN", "tmpdir/fatpr23935.a", &objects);
+    case.gcc_archive("-flto -fno-builtin -ffat-lto-objects", "pr23935a.c", "--plugin=PLUGIN", "tmpdir/fatpr23935.a");
 });
 
 case!(build_pr23935b_o, 1292, "Build pr23935b.o", [], |case, _| {
@@ -355,13 +351,11 @@ case!(build_pr23935b_o, 1292, "Build pr23935b.o", [], |case, _| {
 });
 
 case!(build_pr23935, 1297, "Build pr23935", [build_pr23935b_o::STEP, build_fatpr23935_a::STEP], |case, _| {
-    case.link_ok(
-        "gcc",
+    case.gcc_link(
         "-flto -fno-fat-lto-objects",
         "dummy.c",
         "-static -flto -Wl,-emain -nostdlib tmpdir/pr23935b.o tmpdir/fatpr23935.a",
         "tmpdir/pr23935",
-        "",
     );
 });
 
@@ -371,13 +365,11 @@ case!(
     "Build pr20103d",
     [build_thinpr20103a_a::STEP, build_thinpr20103b_a::STEP, build_thinpr20103c_a::STEP],
     |case, _| {
-        case.link_ok(
-            "gcc",
+        case.gcc_link(
             "-O2",
             "dummy.c",
             "-O2 -Wl,--start-group tmpdir/thinpr20103a.a tmpdir/thinpr20103b.a tmpdir/thinpr20103c.a -Wl,--end-group",
             "tmpdir/pr20103d",
-            "",
         );
     }
 );

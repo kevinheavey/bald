@@ -22,9 +22,7 @@ impl Fixture {
         let source = write_fixture(fixture.dir.path().join("probe.s"), ".text\nret\n");
         let ok = Command::new("clang")
             .args(["-target", &format!("{arch}-linux-gnu"), "-c"])
-            .arg(source)
-            .arg("-o")
-            .arg(fixture.dir.path().join("probe.o"))
+            .input_output(source, fixture.dir.path().join("probe.o"))
             .output()
             .is_ok_and(|output| output.status.success());
         if ok {

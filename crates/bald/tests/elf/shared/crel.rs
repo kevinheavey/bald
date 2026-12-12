@@ -106,11 +106,10 @@ fn compact_relocations_match_rela_bytes_and_runtime() {
 #[test]
 fn deferred_debug_crel_is_not_an_empty_relocation_table() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let input = t.compile(
+    let input = t.add_source(
         "deferred.s",
         ".text\n.globl _start\n_start: mov $42,%edi\nmov $60,%eax\nsyscall\n\
          .section .debug_refs,\"\",@progbits\n.quad _start\n",
-        &[],
     );
     compact_relocations(&input);
     let valid = t.link_ok(&["--no-fork"]);

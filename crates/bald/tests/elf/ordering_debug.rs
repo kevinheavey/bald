@@ -3,10 +3,10 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{readelf, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_elf::elf_fixtures::PLAIN;
-use bald_test_support_elf::elf_harness::{link_lld, link_lld_ok, write_file};
+use bald_test_support_elf::elf_harness::{link_lld, link_lld_ok};
 use bald_test_support_elf::elf_metadata::crc32;
 use bald_test_support_elf::elf_script::symbol_value;
 use bald_test_support_host_tools::skip_unless;
@@ -48,7 +48,7 @@ fn text_symbol_order(exe: &Path) -> Vec<String> {
 #[test]
 fn section_ordering_file_orders_named_sections_last() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("so.s", ".globl _start\n.section .text.a,\"ax\"\n_start: .byte 0xa\n.section .text.b,\"ax\"\n.byte 0xb\n.section .text.c,\"ax\"\n.byte 0xc\n.section .text.d,\"ax\"\n.byte 0xd\n.section .data.x,\"aw\"\n.byte 1\n.section .data.y,\"aw\"\n.byte 2\n", &[]);
+    t.add_source("so.s", ".globl _start\n.section .text.a,\"ax\"\n_start: .byte 0xa\n.section .text.b,\"ax\"\n.byte 0xb\n.section .text.c,\"ax\"\n.byte 0xc\n.section .text.d,\"ax\"\n.byte 0xd\n.section .data.x,\"aw\"\n.byte 1\n.section .data.y,\"aw\"\n.byte 2\n");
     let bytes = |exe: &Path, section: &str| {
         let dump = readelf_stdout(&["-x", section], exe);
         let line = dump.lines().find(|l| l.trim_start().starts_with("0x")).unwrap();
@@ -57,7 +57,7 @@ fn section_ordering_file_orders_named_sections_last() {
     for (lines, text, data) in
         [(".text.c\n.data.y\n.text.b*\n", "0a0d0c0b", "0102"), (".text.*\n.text.a\n", "0b0c0d0a", "0102")]
     {
-        let file = write_fixture(t.path("order.txt"), lines);
+        let file = t.write("order.txt", lines);
         let exe = t.link_ok(&[&format!("--section-ordering-file={}", file.display())]);
         assert_eq!(bytes(&exe, ".text"), text, "{lines}");
         assert_eq!(bytes(&exe, ".data"), data, "{lines}");
@@ -218,7 +218,7 @@ fn sized_functions(sizes: &[u32]) -> TestDir {
         source.push_str(&format!(".section .text.f{i},\"ax\",@progbits\n.globl f{i}\nf{i}: .skip {size},0x90\n"));
     }
     source.push_str(".section .text._start,\"ax\",@progbits\n.globl _start\n_start: ret\n");
-    t.compile("f.s", &source, &[]);
+    t.add_source("f.s", &source);
     t
 }
 
@@ -296,7 +296,7 @@ fn call_graph_ordering_file_orders_and_can_be_replayed() {
     source.push_str(
         "    .section .text._start,\"ax\",@progbits\n    .globl _start\n         _start: mov $60,%eax\n    xor %edi,%edi\n    syscall\n",
     );
-    t.compile("cgt.s", &source, &[]);
+    t.add_source("cgt.s", &source);
     let graph = t.path("cg.txt");
     std::fs::write(&graph, "f3 f1 1000\nf1 f4 900\nf2 f3 10\n").expect("write");
     let printed = t.path("order.txt");
@@ -353,9 +353,7 @@ fn no_define_common_makes_commons_imports_of_a_shared_library() {
     let exe = t.path("ndcexe");
     let out = Command::new("cc")
         .arg(&main)
-        .arg(&lib)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&lib, &exe)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .output()
         .expect("cc");
@@ -658,7 +656,7 @@ fn debug_rewriters_handle_extended_section_numbering() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("xn.c", HELPER_START, DEBUG_FLAGS);
     let sections: String = (0..0xff10).map(|i| format!(".section sec{i},\"a\",@progbits\n.byte 1\n")).collect();
-    t.compile("xn_sections.s", &sections, &[]);
+    t.add_source("xn_sections.s", &sections);
     let count = |file: &Path| {
         let header = readelf_stdout(&["-h", "-W"], file);
         let count = (header.lines())
@@ -695,7 +693,7 @@ fn macro_imports_name_the_kept_copy_of_their_group() {
         return;
     }
     let mut t = TestDir::new();
-    write_fixture(t.path("m.h"), "#define MACRO_COMMON 7\n#define MACRO_TWICE(x) ((x) * 2)\n");
+    t.write("m.h", "#define MACRO_COMMON 7\n#define MACRO_TWICE(x) ((x) * 2)\n");
     let flags = ["-g3", "-gdwarf-5", "-O0", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables"];
     t.compile("ma.c", &format!("#define MACRO_A 42\n#include \"m.h\"\n{HELPER_START}"), &flags);
     t.compile("mb.c", "#include \"m.h\"\nint other(int x) { return MACRO_TWICE(x) + MACRO_COMMON; }\n", &flags);
@@ -792,7 +790,7 @@ fn separate_debug_file_renumbers_the_symbols_it_keeps() {
     // in a `wm4.*` group of .debug_macro alone, which goes with it; a
     // code group keeps its member under its new index.
     let mut t = TestDir::new();
-    write_fixture(t.path("m.h"), "#define MACRO_COMMON 7\n");
+    t.write("m.h", "#define MACRO_COMMON 7\n");
     t.compile(
         "grp.cc",
         "#include \"m.h\"\ninline int inl(int x) { return x + MACRO_COMMON; }\n\
@@ -835,10 +833,10 @@ fn separate_debug_file_takes_the_debug_relocations_with_it() {
 #[test]
 fn why_extract_names_the_reference_that_pulled_each_member() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let deep = t.obj("wdeep.c", "int deep(void){return 4;}\n", &[]);
-    let mid = t.obj("wmid.c", "extern int deep(void);\nint mid(void){return deep();}\n", &[]);
-    let unused = t.obj("wunused.c", "int unused(void){return 5;}\n", &[]);
-    t.compile("wmain.c", "extern int mid(void);\nint main(void){return mid()-4;}\n", &[]);
+    let deep = t.object("wdeep.c", "int deep(void){return 4;}\n");
+    let mid = t.object("wmid.c", "extern int deep(void);\nint mid(void){return deep();}\n");
+    let unused = t.object("wunused.c", "int unused(void){return 5;}\n");
+    t.add_source("wmain.c", "extern int mid(void);\nint main(void){return mid()-4;}\n");
     let archive = t.archive("libwhy.a", &[&mid, &deep, &unused], "crs");
     let report = t.path("why.txt");
     t.link_ok(&["-e", "main", &format!("--why-extract={}", report.display())]);
@@ -861,8 +859,8 @@ fn why_extract_names_the_reference_that_pulled_each_member() {
 #[test]
 fn why_extract_reports_a_command_line_undefined_as_internal() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.obj("uforce.c", "int forced(void){return 1;}\n", &[]);
-    t.compile("umain.c", "int main(void){return 0;}\n", &[]);
+    let member = t.object("uforce.c", "int forced(void){return 1;}\n");
+    t.add_source("umain.c", "int main(void){return 0;}\n");
     let archive = t.archive("libforce.a", &[&member], "crs");
     let report = t.path("why.txt");
     t.link_ok(&["-e", "main", "-u", "forced", &format!("--why-extract={}", report.display())]);
@@ -875,10 +873,10 @@ fn why_extract_reports_a_command_line_undefined_as_internal() {
 #[test]
 fn print_archive_stats_counts_members_against_extractions() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let used = t.obj("saused.c", "int used(void){return 1;}\n", &[]);
-    let spare = t.obj("saspare.c", "int spare(void){return 2;}\n", &[]);
-    let untouched = t.obj("saoff.c", "int off(void){return 3;}\n", &[]);
-    t.compile("samain.c", "extern int used(void);\nint main(void){return used()-1;}\n", &[]);
+    let used = t.object("saused.c", "int used(void){return 1;}\n");
+    let spare = t.object("saspare.c", "int spare(void){return 2;}\n");
+    let untouched = t.object("saoff.c", "int off(void){return 3;}\n");
+    t.add_source("samain.c", "extern int used(void);\nint main(void){return used()-1;}\n");
     let a = t.archive("libtaken.a", &[&used, &spare], "crs");
     let b = t.archive("libnothing.a", &[&untouched], "crs");
     let report = t.path("stats.txt");
@@ -893,8 +891,8 @@ fn print_archive_stats_counts_members_against_extractions() {
 #[test]
 fn print_symbol_counts_reports_definitions_offered_and_taken() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.obj("scmem.c", "int taken(void){return 1;}\nint spare(void){return 2;}\n", &[]);
-    t.compile("scmain.c", "extern int taken(void);\nint main(void){return taken()-1;}\n", &[]);
+    let member = t.object("scmem.c", "int taken(void){return 1;}\nint spare(void){return 2;}\n");
+    t.add_source("scmain.c", "extern int taken(void);\nint main(void){return taken()-1;}\n");
     let archive = t.archive("libcounts.a", &[&member], "crs");
     let report = t.path("counts.txt");
     t.link_ok(&["-e", "main", &format!("--print-symbol-counts={}", report.display())]);
@@ -908,7 +906,7 @@ fn print_symbol_counts_reports_definitions_offered_and_taken() {
 #[test]
 fn time_trace_writes_phase_spans_inside_the_link() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("tt.c", "int main(void){return 0;}\n", &[]);
+    t.add_source("tt.c", "int main(void){return 0;}\n");
     let trace = t.path("trace.json");
     t.link_ok(&["-e", "main", &format!("--time-trace={}", trace.display()), "--time-trace-granularity=0"]);
     let text = std::fs::read_to_string(&trace).expect("no --time-trace file");
@@ -979,8 +977,8 @@ fn side_artifacts_roll_back_together() {
 #[test]
 fn reproduce_tar_relinks_byte_identically() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let member = t.obj("rpmem.c", "int helper(void){return 3;}\n", &[]);
-    t.compile("rpmain.c", "extern int helper(void);\nint main(void){return helper()-3;}\n", &[]);
+    let member = t.object("rpmem.c", "int helper(void){return 3;}\n");
+    t.add_source("rpmain.c", "extern int helper(void);\nint main(void){return helper()-3;}\n");
     t.archive("librp.a", &[&member], "crs");
     let script = t.path("rp.ld");
     std::fs::write(&script, "PROVIDE(from_the_script = 0x1234);\n").expect("write script");
@@ -1000,11 +998,8 @@ fn reproduce_tar_relinks_byte_identically() {
     assert!(response.contains("rp.ld"), "{response}");
 
     // Relink to a new file rather than over the original's absolute path.
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .current_dir(&root)
-        .arg("@response.txt")
-        .arg("-o")
-        .arg("again")
+    command_in(bald_test_support_base::bald_bfd_executable(), &root)
+        .input_output("@response.txt", "again")
         .checked_output();
     let again = std::fs::read(root.join("again")).expect("reproduced output");
     assert_eq!(original, again, "the reproduction is a different binary");
@@ -1017,8 +1012,8 @@ fn binary_input_embeds_a_data_file() {
     let Some(t) = TestDir::x86_64() else { return };
     let blob = t.path("blob.txt");
     std::fs::write(&blob, "hello blob\n").unwrap();
-    let src = write_fixture(
-        t.path("bm.c"),
+    let src = t.write(
+        "bm.c",
         "#include <stdio.h>\n\
          extern char _binary_blob_txt_start[], _binary_blob_txt_end[];\n\
          int main(void){\n\
@@ -1042,8 +1037,7 @@ fn binary_input_embeds_a_data_file() {
     assert_eq!(symbol_value(&exe, "_binary_blob_txt_size"), Some(11));
 
     let obj = t.path("blob.o");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .current_dir(t.dir.path())
+    command_in(bald_test_support_base::bald_bfd_executable(), t.dir.path())
         .args(["--no-fork", "-r", "-b", "binary", "-o"])
         .arg(&obj)
         .arg("blob.txt")
@@ -1122,8 +1116,7 @@ hot_b: ret
 
 fn cross_debug_bytes(t: &bald_test_support_base::cross::Cross, image: &str, section: &str) -> Vec<u8> {
     let dump = t.path("section.bytes");
-    Command::new(format!("{}objcopy", t.prefix))
-        .current_dir(t.dir.path())
+    command_in(format!("{}objcopy", t.prefix), t.dir.path())
         .arg("--dump-section")
         .arg(format!("{section}={}", dump.display()))
         .arg(image)
@@ -1241,7 +1234,7 @@ fn clang_dwarf5_indexes_follow_big_endian_indexed_addresses_and_range_lists() {
             ),
             ("main", "int one(int), spare(int);\nint main(void) { return one(2) + spare(3); }\n"),
         ] {
-            let src = write_file(&t, &format!("{name}.c"), source);
+            let src = t.write(&format!("{name}.c"), source);
             let obj = t.path(&format!("{name}.o"));
             let mut compiler = Command::new("clang");
             compiler.args([
@@ -1320,13 +1313,11 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
             "namespace N { struct Thing { int x; int value() const; }; }\nusing Alias = N::Thing; int other() { Alias t{2}; return t.x; }\nnamespace Ω { int café() { return 7; } }\n",
         ),
     ] {
-        let source = write_file(&t, &format!("{name}.cc"), source);
+        let source = t.write(&format!("{name}.cc"), source);
         let object = t.path(&format!("{name}.o"));
         Command::new("clang++")
             .args(["-g", "-gdwarf-5", "-gpubnames", "-O1", "-ffunction-sections", "-fno-exceptions", "-fno-rtti", "-c"])
-            .arg(source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(source, &object)
             .checked_as("compiler name index");
         objects.push(object);
     }
@@ -1400,17 +1391,11 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
     skip_unless!(bald_test_support_base::elf_tools::available("clang++"));
     for (target, copies) in [("x86_64-linux-gnu", 260), ("aarch64_be-linux-gnu", 2), ("powerpc-linux-gnu", 2)] {
         let t = TestDir::new();
-        let source = write_file(
-            &t,
-            "local.cc",
-            "namespace Types { struct Thing { int value; }; __attribute__((used,noinline)) static int value(Thing x) { return x.value; } }\n",
-        );
+        let source = t.write("local.cc", "namespace Types { struct Thing { int value; }; __attribute__((used,noinline)) static int value(Thing x) { return x.value; } }\n");
         let object = t.path("original.o");
         Command::new("clang++")
             .args(["-target", target, "-g", "-gdwarf-5", "-gpubnames", "-O0", "-c"])
-            .arg(source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(source, &object)
             .checked_as("name-index units");
         let mut objects = Vec::new();
         for i in 0..copies {
@@ -1457,9 +1442,7 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
         }
         let partial = Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["-r", "--debug-names"])
-            .arg(&object)
-            .arg("-o")
-            .arg(t.path("partial.o"))
+            .input_output(&object, t.path("partial.o"))
             .output()
             .unwrap();
         assert!(!partial.status.success());
@@ -1479,9 +1462,7 @@ fn debug_names_keep_dwarf_lookup_when_gdb_index_would_be_partial() {
         std::fs::write(&src, format!("int foreign(int); int {name}(int x) {{ return foreign(x); }}\nvoid _start(void) {{ __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"({name}(6) - 7)); __builtin_unreachable(); }}\n")).unwrap();
         Command::new("clang")
             .args(["-g", "-gdwarf-5", "-gpubnames", "-O0", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&src, &object)
             .checked_as("edited compiler name index");
         for split in [false, true] {
             let output = t.path(if split { "combined-split" } else { "combined" });

@@ -1,9 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{gcc_ok, hex, x86_64_tools};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::driver_dir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, driver_dir, uncached, write_fixture};
 use std::path::Path;
 use std::process::Command;
 
@@ -34,12 +32,8 @@ fn section_addr(image: &Path, name: &str) -> u64 {
 /// The script between the `=====` rules of `ld --verbose` output, extracted
 /// as build systems do (`sed -e '/^=========/,/^=========/!d;/^=========/d'`).
 fn verbose_script(t: &TestDir, args: &[&str]) -> String {
-    let out = Command::new(driver_dir(t, &["ld"]).join("ld"))
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .arg("--verbose")
-        .output()
-        .expect("run bald --verbose");
+    let out =
+        uncached(driver_dir(t, &["ld"]).join("ld")).args(args).arg("--verbose").output().expect("run bald --verbose");
     let text = String::from_utf8_lossy(&out.stdout);
     let mut inside = false;
     let mut script = String::new();
@@ -202,8 +196,7 @@ fn gnu_script_places_read_only_copies_with_regular_inputs_and_renamed_hosts() {
         }
         write_fixture(t.path("relro.lds"), script);
         gcc_ok(&t, &["-O2", "-no-pie", "-fno-pic", "main.c", "-L.", "-lt", &rpath, "-Wl,-T,relro.lds", "-o", "main"]);
-        Command::new("gcc")
-            .current_dir(t.path(""))
+        command_in("gcc", t.path(""))
             .args(["-O2", "-no-pie", "-fno-pic", "main.c", "-L.", "-lt", &rpath, "-Wl,-T,relro.lds", "-o", "reference"])
             .checked_output();
         let reference_run = Command::new(t.path("reference")).output().expect("run reference program");

@@ -1,5 +1,5 @@
 use crate::{asm, asm_for, console, ready, stderr_of};
-use bald_test_support_pe::pe::{bald_as_lld_link, header_field, readobj};
+use bald_test_support_pe::pe::{PeCommand, header_field, readobj};
 
 /// Output section names of `image`, in header order.
 fn section_names(image: &std::path::Path) -> Vec<String> {
@@ -65,10 +65,11 @@ fn lld_44456_no_00cfg_or_voltbl_sections() {
          .section .voltbl,\"dr\"\n.long 0x10\n",
     );
     let image = t.path("cfg.exe");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/machine:x86", "/safeseh:no", "/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
         .arg("/merge:.rdata=.text")
-        .arg(format!("/out:{}", image.display()))
+        .path_arg("/out", &image)
         .arg(&object)
         .output()
         .unwrap();

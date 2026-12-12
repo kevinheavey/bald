@@ -39,9 +39,7 @@ fn link(dir: &Path, personality: &str, extra: &[&str]) -> Vec<String> {
     let status = Command::new(&linker)
         .args(["--gc-sections", "-pie"])
         .args(extra)
-        .arg(dir.join("input.o"))
-        .arg("-o")
-        .arg(&output)
+        .input_output(dir.join("input.o"), &output)
         .status()
         .expect("run bald");
     assert!(status.success(), "{personality} link failed");
@@ -55,8 +53,7 @@ fn gc_sections_drops_names_only_unallocated_sections_reference() {
     };
     let dir = tmp.dir.path().to_path_buf();
     std::fs::write(dir.join("input.s"), SOURCE).expect("write source");
-    let status =
-        Command::new("as").arg(dir.join("input.s")).arg("-o").arg(dir.join("input.o")).status().expect("run as");
+    let status = Command::new("as").input_output(dir.join("input.s"), dir.join("input.o")).status().expect("run as");
     assert!(status.success(), "as failed");
     for personality in ["ld.lld", "bald"] {
         let names = link(&dir, personality, &[]);

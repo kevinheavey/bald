@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::command_in;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -116,9 +117,15 @@ fn gnu_i386_partial_link_ctf_archive_links_again() {
     let d = dir.path();
     for (name, source) in [("a", "struct s { long a; } x;\n"), ("b", "struct s { int b; } y;\n"), ("c", "int z;\n")] {
         std::fs::write(d.join(format!("{name}.c")), source).unwrap();
-        let out = run(Command::new("gcc")
-            .args(["-m32", "-gctf", "-O1", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")])
-            .current_dir(d));
+        let out = run(command_in("gcc", d).args([
+            "-m32",
+            "-gctf",
+            "-O1",
+            "-c",
+            &format!("{name}.c"),
+            "-o",
+            &format!("{name}.o"),
+        ]));
         if !out.status.success() {
             eprintln!("skipping: gcc -m32 -gctf unsupported:\n{}", show(&out));
             return;

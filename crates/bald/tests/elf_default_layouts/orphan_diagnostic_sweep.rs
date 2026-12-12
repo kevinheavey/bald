@@ -1,10 +1,8 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::path::Path;
-use std::process::Command;
 
 /// Linux `arch/powerpc/kernel/vmlinux.lds.S` for a 32-bit kernel, trimmed
 /// to the statements a small object reaches.
@@ -66,15 +64,14 @@ fn ppc32_kernel_orphan_error_ignores_got_sections_gnu_never_makes() {
     let Some(t) = TestDir::requiring(&["clang"], "clang not installed") else {
         return;
     };
-    write_fixture(
-        t.path("kernel.c"),
+    t.write(
+        "kernel.c",
         "unsigned long jiffies = 1; int kbss[64]; const char linux_banner[] = \"Linux version 6.12\";\n\
          int start_kernel(void) { return jiffies + linux_banner[0] + kbss[3]; }\n\
          void _stext(void) { start_kernel(); for (;;); }\n",
     );
-    write_fixture(t.path("vmlinux.lds"), PPC32_LDS);
-    let compiled = Command::new("clang")
-        .current_dir(t.dir.path())
+    t.write("vmlinux.lds", PPC32_LDS);
+    let compiled = command_in("clang", t.dir.path())
         .args(["--target=powerpc-linux-gnu", "-O2", "-ffreestanding", "-fno-pic"])
         .args(["-fno-asynchronous-unwind-tables", "-c", "kernel.c", "-o", "kernel.o"])
         .output()
@@ -86,8 +83,7 @@ fn ppc32_kernel_orphan_error_ignores_got_sections_gnu_never_makes() {
     let args = ["-m", "elf32ppc", "--orphan-handling=error", "-T", "vmlinux.lds", "kernel.o"];
     let reference = "/usr/bin/powerpc64-linux-gnu-ld";
     if Path::new(reference).exists() {
-        Command::new(reference)
-            .current_dir(t.dir.path())
+        command_in(reference, t.dir.path())
             .args(args)
             .args(["-o", "vmlinux.ref"])
             .checked_as("GNU ld accepts the 32-bit kernel link");

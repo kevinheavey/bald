@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,21 +35,14 @@ impl Target {
     }
 
     fn gcc(&self, dir: &Path, bin: &Path, args: &[&str]) {
-        let out = Command::new(self.gcc)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
-            .arg(format!("-B{}/", bin.display()))
-            .args(args)
-            .output()
-            .expect("run gcc");
+        let out = uncached_in(self.gcc, dir).arg(format!("-B{}/", bin.display())).args(args).output().expect("run gcc");
         assert!(out.status.success(), "{} {args:?} failed: {}", self.gcc, String::from_utf8_lossy(&out.stderr));
     }
 
     /// Runs `exe` under qemu with `dir` as the library path; returns stdout
     /// and whether it exited with status 0.
     fn run(&self, dir: &Path, exe: &str) -> (String, bool) {
-        let out = Command::new(self.qemu)
-            .current_dir(dir)
+        let out = command_in(self.qemu, dir)
             .arg("-L")
             .arg(sysroot_path(self.sysroot))
             .args(["-E", &format!("LD_LIBRARY_PATH={}", dir.display()), exe])
@@ -145,9 +138,7 @@ fn lld_static_i386_lto_does_not_reextract_defined_libc_chk_members() {
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).expect("symlink bald");
     std::fs::write(dir.path().join("h.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n")
         .expect("write h.c");
-    let out = Command::new("clang")
-        .current_dir(dir.path())
-        .env("BALD_CACHE", "0")
+    let out = uncached_in("clang", dir.path())
         .args(["-m32", "-static", "-flto", "-O1", "-fuse-ld=lld"])
         .arg(format!("--ld-path={}", lld.display()))
         .args(["h.c", "-o", "h"])
@@ -185,12 +176,8 @@ fn lld_shared_library_extracts_earlier_archive_member_for_later_reference() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path();
     let sh = |program: &str, args: &[&str]| {
-        let out = Command::new(program)
-            .current_dir(path)
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .output()
-            .unwrap_or_else(|error| panic!("run {program}: {error}"));
+        let out =
+            uncached_in(program, path).args(args).output().unwrap_or_else(|error| panic!("run {program}: {error}"));
         assert!(out.status.success(), "{program} {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
@@ -223,7 +210,7 @@ fn lld_shared_library_extracts_earlier_archive_member_for_later_reference() {
     let lld = bin.join("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).expect("symlink bald");
     sh(lld.to_str().expect("utf-8 path"), &["-shared", "main.o", "liba.a", "libb.a", "-o", "libt.so"]);
-    let run = Command::new(path.join("dl")).current_dir(path).output().expect("run dl");
+    let run = command_in(path.join("dl"), path).output().expect("run dl");
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
         "42\n",
@@ -266,9 +253,7 @@ const PARTIAL_CONSTRUCTOR_SCRIPT: &str = r#"SECTIONS {
 "#;
 
 fn gc_command(dir: &Path, program: &Path, args: &[&str]) -> String {
-    let out = Command::new(program)
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(program, dir)
         .args(args)
         .output()
         .unwrap_or_else(|error| panic!("run {}: {error}", program.display()));

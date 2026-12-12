@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,10 +35,9 @@ fn undefined_type_precedence_matches_each_native_frontend() {
         .enumerate()
         .map(|(index, (binding, kind))| {
             let kind = kind.map_or_else(String::new, |kind| format!(".type external,@{kind}\n"));
-            t.obj(
+            t.object(
                 &format!("declaration{index}.s"),
                 &format!(".{binding} external\n{kind}.data\n.quad external\n.section .note.GNU-stack,\"\",@progbits\n"),
-                &[],
             )
         })
         .collect();
@@ -65,8 +64,7 @@ fn undefined_type_precedence_matches_each_native_frontend() {
             let expected = metadata(&expected);
             for workers in [1, 4] {
                 let image = t.path("candidate.so");
-                Command::new(&candidate)
-                    .env("BALD_CACHE", "0")
+                uncached(&candidate)
                     .arg("--no-fork")
                     .arg(format!("--threads={workers}"))
                     .arg("-shared")
@@ -90,10 +88,10 @@ fn undefined_type_precedence_matches_each_native_frontend() {
 #[test]
 fn repeated_untyped_references_still_merge_hidden_and_protected_visibility() {
     let Some(mut t) = TestDir::with_tools_quiet(&["cc", "ld"]) else { return };
-    let first = t.obj("first.s", ".data\n.globl external\n.quad external\n", &[]);
+    let first = t.object("first.s", ".data\n.globl external\n.quad external\n");
     let driver = bald_as(t.dir.path(), "ld.lld");
     for visibility in ["hidden", "internal", "protected"] {
-        let later = t.obj("later.s", &format!(".data\n.globl external\n.{visibility} external\n.quad external\n"), &[]);
+        let later = t.object("later.s", &format!(".data\n.globl external\n.{visibility} external\n.quad external\n"));
         for lld in [false, true] {
             let reference = if lld { reference_lld_path(Flavor::LdLld) } else { PathBuf::from("ld") };
             let candidate = if lld { driver.clone() } else { bald_bfd_executable() };

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{command_in, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::fmt::Write as _;
@@ -65,7 +65,7 @@ fn scratch(name: &str) -> Scratch {
 }
 
 fn run(dir: &Path, program: &str, args: &[&str]) -> Output {
-    Command::new(program).current_dir(dir).args(args).output().unwrap()
+    command_in(program, dir).args(args).output().unwrap()
 }
 
 fn ok(out: &Output, what: &str) {
@@ -107,8 +107,7 @@ fn fastest(dir: &Path, personality: &str, envs: &[(&str, &str)], args: &[&str], 
     for round in 0..3 {
         let out_name = format!("{tag}-{round}.out");
         let start = Instant::now();
-        let out = Command::new(bald_as(dir, personality))
-            .current_dir(dir)
+        let out = command_in(bald_as(dir, personality), dir)
             .envs(envs.iter().copied())
             .args(args)
             .args(["-o", &out_name])
@@ -231,9 +230,7 @@ fn a34_scale_03_macho_section_order_keeps_symbols_below_256() {
         // only use it as the oracle for the representable symbol.
         let linkers = if overflow { vec![("bald", &bald)] } else { vec![("bald", &bald), ("reference", &reference)] };
         for (name, linker) in linkers {
-            let out = Command::new(linker)
-                .current_dir(&dir)
-                .env("BALD_CACHE", "0")
+            let out = uncached_in(linker, &dir)
                 .args(["-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
                 .arg(&root)
                 .args(["-lSystem", "part0.o", "part1.o", "-o", name])
@@ -275,12 +272,7 @@ fn a34_scale_04_riscv32_jal_across_the_address_space_top_is_out_of_range() {
         ("ld", &["-m", "elf32lriscv", "--no-relax", "-T", "wrap.t", "wrap.o", "-o", "gnu.out"][..]),
         ("ld.lld", &["--no-relax", "-T", "wrap.t", "wrap.o", "-o", "lld.out"][..]),
     ] {
-        let out = Command::new(bald_as(&dir, personality))
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .output()
-            .unwrap();
+        let out = uncached_in(bald_as(&dir, personality), &dir).args(args).output().unwrap();
         assert!(
             !out.status.success(),
             "bald as {personality} accepted a riscv32 jal whose displacement only fits modulo 2^32"
@@ -307,9 +299,7 @@ fn a34_scale_05_elf_object_larger_than_4_gib_links() {
     let object = std::fs::read(dir.join("small.o")).unwrap();
     move_past_4_gib(&object, &dir.join("huge.o"));
     for personality in ["ld", "ld.lld"] {
-        let out = Command::new(bald_as(&dir, personality))
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let out = uncached_in(bald_as(&dir, personality), &dir)
             .args(["huge.o", "-o", &format!("{personality}.out")])
             .output()
             .unwrap();
@@ -360,9 +350,7 @@ fn a34_scale_06_gnu_shared_output_with_xindex_dynamic_symbols() {
     let dir = scratch("dynxindex");
     std::fs::write(dir.join("many.s"), many_sections_source(33_000)).unwrap();
     ok(&run(&dir, "as", &["many.s", "-o", "many.o"]), "as");
-    let out = Command::new(bald_as(&dir, "ld.bfd"))
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
+    let out = uncached_in(bald_as(&dir, "ld.bfd"), &dir)
         .args(["-shared", "--unique=*", "many.o", "-o", "many.so"])
         .output()
         .unwrap();

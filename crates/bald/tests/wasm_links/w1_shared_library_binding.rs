@@ -61,7 +61,7 @@ fn shared_library_symbol_preemption() {
 #[test]
 fn shared_weak_direct_calls_use_the_loader_definition() {
     let Some(t) = W::new() else { return };
-    let host_obj = t.obj("weak_host", "int hook(int x){return x+100;}", &[]);
+    let host_obj = t.cc("weak_host", "int hook(int x){return x+100;}");
     let host = t.path("weak_host.wasm");
     std::fs::copy(t.link(&[host_obj], &["--export=hook"], Linker::Lld), &host).unwrap();
     let js = r"const fs=require('fs');
@@ -76,7 +76,7 @@ const e=new WebAssembly.Instance(m,imports).exports;e.__wasm_apply_data_relocs?.
 console.log(JSON.stringify([e.direct(2),e.indirect(2),e.hook?.(2)??null,
     WebAssembly.Module.imports(m).some(i=>i.module==='env'&&i.name==='hook'),e.alias(2),e.const_indirect(2)]));";
     for visibility in ["default", "hidden"] {
-        let obj = t.obj(
+        let obj = t.pic(
             "weak_side",
             &format!(
                 "__attribute__((weak,noinline,visibility(\"{visibility}\"))) int hook(int x){{return x+20;}} \
@@ -85,7 +85,6 @@ console.log(JSON.stringify([e.direct(2),e.indirect(2),e.hook?.(2)??null,
                  int alias(int) __attribute__((alias(\"direct\"))); \
                  int (*const frozen)(int)=hook; int const_indirect(int x){{return frozen(x);}}"
             ),
-            &["-fPIC"],
         );
         for mode in [&[][..], &["-Bsymbolic"], &["--pie"]] {
             let expected = if visibility == "default" && mode != ["--pie"] {
@@ -177,7 +176,7 @@ fn many_named_exports_survive_partial_links() {
         let source: String = (0..count)
             .map(|i| format!("__attribute__((export_name(\"export{i}\"))) int func{i}(void){{return {i};}}"))
             .collect();
-        let obj = t.obj(&format!("named-exports-{count}"), &source, &[]);
+        let obj = t.cc(&format!("named-exports-{count}"), &source);
         let partial = t.path("named-exports.o");
         t.run_ok(BALD, &argv(&[&"-r", &obj, &"-o", &partial]));
         let mut expected: Vec<(String, i64)> = (0..count).map(|i| (format!("export{i}"), i)).collect();
@@ -213,20 +212,18 @@ fn selected_visibility_survives_partial_links() {
                 } else {
                     format!("int value(void){{return {};}}", 11 + i)
                 };
-                t.obj(&format!("visibility-{data}-{i}"), &format!("__attribute__(({attr})) {body}"), &[])
+                t.cc(&format!("visibility-{data}-{i}"), &format!("__attribute__(({attr})) {body}"))
             })
             .collect();
         let declaration = if data { "extern int value;" } else { "int value(void);" };
         let read = if data { "value" } else { "value()" };
-        let caller = t.obj(
+        let caller = t.cc(
             &format!("caller-{data}"),
             &format!("{declaration} __attribute__((visibility(\"default\"))) int caller(void){{return {read};}}"),
-            &[],
         );
-        let hidden_decl = t.obj(
+        let hidden_decl = t.cc(
             &format!("hidden-declaration-{data}"),
             &format!("__attribute__((visibility(\"hidden\"))) {declaration} int reference(void){{return {read};}}"),
-            &[],
         );
         for (a, b) in [(0, 1), (2, 1), (3, 0)] {
             for (a, b) in [(a, b), (b, a)] {

@@ -29,10 +29,10 @@ fn pr_16100_version_script_local_despite_shlib_reference() {
 #[test]
 fn pr_16979_shlib_definition_not_overridden_by_later_versioned_one() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "libmalloc.c", "#include <stdlib.h>\nvoid* malloc(size_t length) { return NULL; }\n", &["-fPIC"]);
+    f.gcc_pic("libmalloc.c", "#include <stdlib.h>\nvoid* malloc(size_t length) { return NULL; }\n");
     f.driver_link_ok("gcc", &["-shared", "libmalloc.o", "-o", "libmalloc.so"]);
     let main = "#include <stdlib.h>\nint main() { void *x = malloc(5); return x == NULL ? 0 : 1; }\n";
-    f.cc("gcc", "main.c", main, &["-fPIC"]);
+    f.gcc_pic("main.c", main);
     f.driver_link_ok("gcc", &["-Wl,--as-needed", "-o", "main", "main.o", "libmalloc.so"]);
     let dynamic = f.readelf(&["-d"], "main");
     assert!(dynamic.contains("Shared library: [libmalloc.so]"), "{dynamic}");
@@ -48,9 +48,9 @@ fn pr_16979_shlib_definition_not_overridden_by_later_versioned_one() {
 #[ignore = "Deliberate choice (gold PR 17406): --as-needed keeps a library needed only by a later object"]
 fn pr_17406_as_needed_ignores_later_references() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "p.c", "int p_fn(void) { return 3; }\n", &["-fPIC"]);
+    f.gcc_pic("p.c", "int p_fn(void) { return 3; }\n");
     f.driver_link_ok("gcc", &["-shared", "p.o", "-o", "libp.so"]);
-    f.cc("gcc", "x.c", "int p_fn(void);\nint main(void) { return p_fn(); }\n", &[]);
+    f.gcc("x.c", "int p_fn(void);\nint main(void) { return p_fn(); }\n", &[]);
     let text = rejected(&f.gold(&["--as-needed", "-L.", "-lp", "x.o", "-e", "main", "-o", "x"]), "--as-needed");
     assert!(text.contains("p_fn"), "{text}");
 }
@@ -61,7 +61,7 @@ fn pr_17406_as_needed_ignores_later_references() {
 #[test]
 fn pr_17448_dynamic_list_from_pipe() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
+    f.gcc("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
     let mut child = f
         .driver("gcc")
         .args(["-Wl,--dynamic-list=/dev/stdin", "main.o", "-o", "main"])

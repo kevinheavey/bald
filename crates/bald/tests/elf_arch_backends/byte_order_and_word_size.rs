@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -71,30 +70,21 @@ SECTIONS
 ";
 
 fn llvm_mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.s")), source);
+    let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
     Command::new("llvm-mc")
         .arg(format!("-triple={triple}"))
         .arg("-filetype=obj")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
 
 fn gnu_link(t: &TestDir, script: &str, objects: &[&Path], out: &str) -> PathBuf {
     let linker = bald_as(t.dir.path(), "ld");
-    let script_path = write_fixture(t.path(&format!("{out}.ld")), script);
+    let script_path = t.write(&format!("{out}.ld"), script);
     let image = t.path(out);
-    Command::new(&linker)
-        .env("BALD_CACHE", "0")
-        .arg("-T")
-        .arg(&script_path)
-        .args(objects)
-        .arg("-o")
-        .arg(&image)
-        .checked_output();
+    uncached(&linker).arg("-T").arg(&script_path).args(objects).arg("-o").arg(&image).checked_output();
     image
 }
 

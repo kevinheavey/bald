@@ -3,14 +3,12 @@
 //! takes SHF_TLS from its name alone and gets no PT_TLS.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn a_data_only_tdata_description_makes_no_tls_header() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n", &[]);
-    let script = write_fixture(
-        t.path("t.ld"),
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = t.write("t.ld",
         "SECTIONS {\n . = 0x400000 + SIZEOF_HEADERS;\n .text : { *(.text) }\n .tdata : { QUAD(7) }\n .data : { *(.data) }\n}\n",
     );
     let exe = t.link_ok(&["-flavor", "ld.bfd", "-static", "-T", script.to_str().unwrap()]);

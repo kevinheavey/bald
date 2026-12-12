@@ -7,7 +7,7 @@ use std::process::Command;
 #[test]
 fn cached_candidates_keep_folding_when_the_prefilter_switches_on_and_off() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let small = t.obj("small.s", ".text\n.globl _start\n_start: call f\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .text.f,\"ax\",@progbits\n.globl f\nf:.cfi_startproc\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    let small = t.object("small.s", ".text\n.globl _start\n_start: call f\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .text.f,\"ax\",@progbits\n.globl f\nf:.cfi_startproc\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n");
     let mut source = String::from(
         ".section .text.h,\"ax\",@progbits\n.globl h\nh:.cfi_startproc\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n.section .text.d,\"ax\",@progbits\n.globl d\nd:.cfi_startproc\n.cfi_def_cfa_offset 16\nmov $42,%eax\nret\n.fill 58,1,0x90\n.cfi_endproc\n",
     );
@@ -16,7 +16,7 @@ fn cached_candidates_keep_folding_when_the_prefilter_switches_on_and_off() {
             .push_str(&format!(".section .text.unique{i},\"ax\",@progbits\n.byte 0xc3\n.long {i}\n.fill 59,1,0x90\n"));
     }
     source.push_str(".data\n.globl probes\nprobes:.quad f,h,d\n.section .note.GNU-stack,\"\",@progbits\n");
-    let large = t.obj("large.s", &source, &[]);
+    let large = t.object("large.s", &source);
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (flavor, linker) in [bald_bfd_executable(), lld].into_iter().enumerate() {
         for threads in ["--threads=1", "--threads=4"] {

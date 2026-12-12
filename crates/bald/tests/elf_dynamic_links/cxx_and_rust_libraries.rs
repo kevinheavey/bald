@@ -3,20 +3,13 @@
 use crate::support::mc;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::uncached;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn bald(t: &TestDir, out: &str, args: &[&str], inputs: &[&Path]) -> PathBuf {
     let image = t.path(out);
-    let o = Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .args(inputs)
-        .arg("-o")
-        .arg(&image)
-        .output()
-        .expect("run bald");
+    let o = uncached(bald_bfd_executable()).args(args).args(inputs).arg("-o").arg(&image).output().expect("run bald");
     assert!(o.status.success(), "bald {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     image
 }
@@ -44,10 +37,8 @@ fn gnu_gc_sections_keeps_nonalloc_section_defining_exported_symbol() {
         ".text\n.globl __rustc_proc_macro_decls\n__rustc_proc_macro_decls:\nret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let list = write_fixture(
-        t.path("list"),
-        "{\n  global:\n    __rustc_proc_macro_decls;\n    rust_metadata_pm;\n  local:\n    *;\n};\n",
-    );
+    let list =
+        t.write("list", "{\n  global:\n    __rustc_proc_macro_decls;\n    rust_metadata_pm;\n  local:\n    *;\n};\n");
     let vs = format!("--version-script={}", list.display());
     let so = bald(&t, "libpm.so", &["-m", "elf_x86_64", "-shared", "--gc-sections", &vs], &[&code, &rmeta]);
     assert!(

@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::command_in;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_elf::elf_metadata::{link_order_table, static_symbol_names};
@@ -51,7 +52,7 @@ fn cli_errors_expose_stable_categories() {
     let missing_version = t.path("missing.version");
     category(&run(&[OsStr::new("--version-script"), missing_version.as_os_str()]), "environment");
 
-    let script = write_fixture(t.path("script.ld"), "INCLUDE missing.inc\n");
+    let script = t.write("script.ld", "INCLUDE missing.inc\n");
     category(&run(&[OsStr::new("-T"), script.as_os_str()]), "environment");
 
     category(
@@ -60,15 +61,13 @@ fn cli_errors_expose_stable_categories() {
     );
 
     // TARGET(binary) is supported; with no INPUT it is an empty link.
-    let target = write_fixture(t.path("target.ld"), "TARGET(binary)\n");
+    let target = t.write("target.ld", "TARGET(binary)\n");
     category(&run(&[OsStr::new("-T"), target.as_os_str()]), "invalid-invocation");
 
-    let malformed = write_fixture(t.path("malformed.o"), b"not an object");
+    let malformed = t.write("malformed.o", b"not an object");
     let invalid_workers = Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("--no-fork")
-        .arg(&malformed)
-        .arg("-o")
-        .arg(&output)
+        .input_output(&malformed, &output)
         .env("BALD_THREADS", "not-a-number")
         .output()
         .unwrap();
@@ -77,7 +76,7 @@ fn cli_errors_expose_stable_categories() {
 
     category(&run(&[malformed.as_os_str(), OsStr::new("-o"), output.as_os_str()]), "invalid-input");
 
-    let malformed_script = write_fixture(t.path("malformed-script.ld"), "GROUP(a.o AS_NEEDED(libx.so)");
+    let malformed_script = t.write("malformed-script.ld", "GROUP(a.o AS_NEEDED(libx.so)");
     let malformed_script_error = run(&[malformed_script.as_os_str(), OsStr::new("-o"), output.as_os_str()]);
     category(&malformed_script_error, "invalid-input");
     let stderr = String::from_utf8_lossy(&malformed_script_error.stderr);
@@ -88,11 +87,11 @@ fn cli_errors_expose_stable_categories() {
 
     // An input script's INCLUDE is read as a -T script's is, so a missing
     // file is an environment error there too.
-    let including_script = write_fixture(t.path("including-script.ld"), "INCLUDE child.ld");
+    let including_script = t.write("including-script.ld", "INCLUDE child.ld");
     let including_script_error = run(&[including_script.as_os_str(), OsStr::new("-o"), output.as_os_str()]);
     category(&including_script_error, "environment");
 
-    let malformed_version = write_fixture(t.path("malformed.version"), "VERSION { global:");
+    let malformed_version = t.write("malformed.version", "VERSION { global:");
     category(&run(&[OsStr::new("--version-script"), malformed_version.as_os_str()]), "invalid-input");
 }
 
@@ -101,7 +100,7 @@ fn cli_errors_expose_stable_categories() {
 #[test]
 fn audit_and_filter_names_reach_the_dynamic_section() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_fixture(t.path("a.c"), "int afn(void){return 1;}\n");
+    let src = t.write("a.c", "int afn(void){return 1;}\n");
     let so = t.path("a.so");
     with_bald("gcc", &t)
         .args(["-shared", "-fPIC", "-o"])
@@ -127,7 +126,7 @@ fn audit_and_filter_names_reach_the_dynamic_section() {
 #[test]
 fn executable_stack_and_rwx_segments_are_reported() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("es.s", ".globl _start\n.section .note.GNU-stack,\"x\",@progbits\n.text\n_start:\n ret\n", &[]);
+    t.add_source("es.s", ".globl _start\n.section .note.GNU-stack,\"x\",@progbits\n.text\n_start:\n ret\n");
     let (_, out) = t.link(&[]);
     let stderr = assert_success(&out);
     assert!(stderr.contains("requires executable stack"), "{stderr}");
@@ -180,7 +179,7 @@ fn executable_stack_and_rwx_segments_are_reported() {
 #[test]
 fn ignore_unresolved_symbol_and_verbose_opens() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("iu.s", ".globl _start\n_start:\n call missing\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    t.add_source("iu.s", ".globl _start\n_start:\n call missing\n mov $60, %eax\n xor %edi, %edi\n syscall\n");
     let (_, out) = t.link(&[]);
     assert!(!out.status.success());
     let (exe, out) = t.link(&["--ignore-unresolved-symbol=missing"]);
@@ -205,7 +204,7 @@ fn ignore_unresolved_symbol_and_verbose_opens() {
 #[test]
 fn undefined_option_does_not_excuse_a_real_reference() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("u.s", ".globl _start\n_start: ret\n.data\n.quad s1\n", &[]);
+    t.add_source("u.s", ".globl _start\n_start: ret\n.data\n.quad s1\n");
     let (_, out) = t.link(&["-u", "s1"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
@@ -223,7 +222,7 @@ fn undefined_option_does_not_excuse_a_real_reference() {
 #[test]
 fn omagic_and_nmagic_produce_one_compact_segment() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("nm.s", ".globl _start\n.text\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n.data\nd: .quad 7\n", &[]);
+    t.add_source("nm.s", ".globl _start\n.text\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n.data\nd: .quad 7\n");
     let plain = load_segments(&t.link_ok(&[]));
     assert!(plain.len() >= 2, "the ordinary layout separates permissions");
 
@@ -250,13 +249,12 @@ fn omagic_and_nmagic_produce_one_compact_segment() {
 #[test]
 fn end_of_options_and_group_flag() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.compile("eo.s", ".globl _start\n_start:\n ret\n", &[]);
+    let obj = t.add_source("eo.s", ".globl _start\n_start:\n ret\n");
     // A file whose name begins with a dash: only `--` can name it.
     let dashed = t.dir.path().join("-weird.o");
     std::fs::copy(&obj, &dashed).unwrap();
     let exe = t.path("eo.out");
-    Command::new(bald_test_support_base::bald_executable())
-        .current_dir(t.dir.path())
+    command_in(bald_test_support_base::bald_executable(), t.dir.path())
         .args(["--no-fork", "-e", "_start", "-o"])
         .arg(&exe)
         .args(["--", "-weird.o"])
@@ -297,7 +295,7 @@ fn icf_reporting_keep_unique_and_segment_shaping() {
 
     // LLD segment shaping needs read-only data to form a separate R segment.
     // GNU's --no-rosegment is already its default and has different semantics.
-    t.compile("shaping.s", ".section .rodata\n.long 1\n", &[]);
+    t.add_source("shaping.s", ".section .rodata\n.long 1\n");
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
     let shape = |flags: &[&str]| {
@@ -321,7 +319,7 @@ fn icf_reporting_keep_unique_and_segment_shaping() {
 #[test]
 fn excessive_spare_program_headers_are_rejected() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    t.add_source("start.s", ".globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n");
     for count in [u16::MAX as u64, u64::MAX] {
         let (_, out) = t.link(&["--no-fork", &format!("--spare-program-headers={count}")]);
         assert!(!out.status.success(), "count {count} unexpectedly linked");
@@ -355,8 +353,8 @@ fn link_order_sections_follow_what_they_describe() {
 
     // A script that sorts the functions by name — the case where the natural
     // input order and the output order of the text disagree.
-    let script = write_fixture(
-        t.path("sort.ld"),
+    let script = t.write(
+        "sort.ld",
         "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text) *(SORT_BY_NAME(.text.*)) }\n\
          \x20 __patchable_function_entries : { KEEP(*(__patchable_function_entries)) }\n\
          \x20 .data : { *(.data*) }\n}\n",
@@ -384,16 +382,15 @@ fn link_order_sections_follow_what_they_describe() {
 #[test]
 fn excluded_sections_are_dropped_and_warnings_delivered() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let lib = t.obj(
+    let lib = t.object(
         "lib.s",
         ".section .excluded,\"e\",@progbits\n\
          .quad 0xdeadbeef\n\
          .section .gnu.warning.oldfunc,\"\",@progbits\n\
          .ascii \"oldfunc is deprecated\"\n\
          .text\n.globl oldfunc\noldfunc: ret\n",
-        &[],
     );
-    t.compile("use.s", ".globl _start\n_start:\n call oldfunc\n mov $60, %eax\n xor %edi, %edi\n syscall\n", &[]);
+    t.add_source("use.s", ".globl _start\n_start:\n call oldfunc\n mov $60, %eax\n xor %edi, %edi\n syscall\n");
 
     let (exe, out) = t.link(&[lib.to_str().unwrap()]);
     let stderr = assert_success(&out);
@@ -425,16 +422,15 @@ fn gnu_linkonce_sections_deduplicate_by_name() {
     let Some(mut t) = TestDir::x86_64() else { return };
     // Each copy returns a different value, so the survivor is visible.
     let [one, two] = [("one.s", 11), ("two.s", 22)].map(|(name, value)| {
-        t.obj(
+        t.object(
             name,
             &format!(
                 ".section .gnu.linkonce.t.dup,\"ax\",@progbits\n\
                  .globl dup_fn\ndup_fn: mov ${value}, %eax\n ret\n"
             ),
-            &[],
         )
     });
-    t.compile("main.s", ".globl _start\n_start:\n call dup_fn\n mov %eax, %edi\n mov $60, %eax\n syscall\n", &[]);
+    t.add_source("main.s", ".globl _start\n_start:\n call dup_fn\n mov %eax, %edi\n mov $60, %eax\n syscall\n");
     let exe = t.link_ok(&[one.to_str().unwrap(), two.to_str().unwrap()]);
     assert_eq!(run(&exe).status.code(), Some(11));
     // As in ld's default script, `.gnu.linkonce.t.*` joins .text.
@@ -447,8 +443,8 @@ fn gnu_linkonce_sections_deduplicate_by_name() {
 #[test]
 fn legacy_ctors_entries_run() {
     let Some(t) = TestDir::x86_64() else { return };
-    let src = write_fixture(
-        t.path("c.c"),
+    let src = t.write(
+        "c.c",
         "#include <stdio.h>\n\
          static void legacy_ctor(void){ printf(\"legacy ran\\n\"); }\n\
          static void (*const p)(void) __attribute__((section(\".ctors\"), used, aligned(8)))\n\
@@ -544,11 +540,10 @@ fn legacy_constructor_and_destructor_contributions_reverse_their_entries() {
 #[test]
 fn legacy_arrays_in_shared_libraries_reverse_symbolic_relocation_sites() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let client = t.compile(
+    let client = t.add_source(
         "loader.c",
         "#include <dlfcn.h>\n#include <stdio.h>\n\
         int main(int argc, char **argv){ if(!dlopen(argv[1], RTLD_NOW)) return 1; puts(\"main\"); return 0; }\n",
-        &[],
     );
     let loader = t.path("loader");
     Command::new("gcc").arg(&client).arg("-ldl").arg("-o").arg(&loader).checked_as("loader link");
@@ -597,7 +592,7 @@ fn symbol_ordering_file_places_the_named_sections_first() {
     let addr = |exe: &Path, name: &str| symbol_value(exe, name).unwrap();
     assert!(addr(&plain, "fn_a") < addr(&plain, "fn_b"), "expected input order");
 
-    let list = write_fixture(t.path("order.txt"), "# hot first\nfn_c\nfn_a\nfn_b\n");
+    let list = t.write("order.txt", "# hot first\nfn_c\nfn_a\nfn_b\n");
     let ordered = t.link_ok(&[&format!("--symbol-ordering-file={}", list.display())]);
     assert_eq!(run(&ordered).status.code(), Some(0));
     let (a, b, c) = (addr(&ordered, "fn_a"), addr(&ordered, "fn_b"), addr(&ordered, "fn_c"));
@@ -659,14 +654,14 @@ fn start_lib_objects_are_taken_only_when_needed() {
 
     // A linker script's objects there stay lazy too, as in lld: bald
     // linked them all.
-    let script = write_fixture(t.path("lazy.ld"), format!("INPUT({} {})\n", used.display(), unused.display()));
+    let script = t.write("lazy.ld", format!("INPUT({} {})\n", used.display(), unused.display()));
     let exe = t.link_ok(&["--start-lib", script.to_str().unwrap(), "--end-lib"]);
     assert_eq!(run(&exe).status.code(), Some(5));
     let names = static_symbol_names(&exe);
     assert!(!names.iter().any(|n| n == "never_called"), "{names:?}");
     // So do a `-T` script's, with or without a SECTIONS command, as in lld.
-    let sections = write_fixture(
-        t.path("lazy-sections.ld"),
+    let sections = t.write(
+        "lazy-sections.ld",
         format!(
             "ENTRY(_start)\nINPUT({} {})\nSECTIONS {{ . = 0x400000; .text : {{ *(.text*) }} }}\n",
             used.display(),
@@ -721,8 +716,8 @@ fn start_lib_objects_are_taken_only_when_needed() {
 #[test]
 fn ld_lld_refuses_misplaced_start_lib_brackets() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let lib = t.obj("lib.s", ".globl f\nf: ret\n", &[]);
-    t.compile("m.s", ".globl _start\n_start: call f\n ret\n", &[]);
+    let lib = t.object("lib.s", ".globl f\nf: ret\n");
+    t.add_source("m.s", ".globl _start\n_start: call f\n ret\n");
     let bald_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &bald_lld).unwrap();
     let lib = lib.to_str().unwrap();
@@ -759,9 +754,9 @@ fn ld_lld_refuses_misplaced_start_lib_brackets() {
 #[test]
 fn unique_pattern_keeps_matching_sections_apart() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("m.s", ".globl _start\n.text\n_start: ret\n", &[]);
-    t.compile("a.s", ".section .mine,\"a\",@progbits\n.quad 1\n", &[]);
-    t.compile("b.s", ".section .mine,\"a\",@progbits\n.quad 2\n", &[]);
+    t.add_source("m.s", ".globl _start\n.text\n_start: ret\n");
+    t.add_source("a.s", ".section .mine,\"a\",@progbits\n.quad 1\n");
+    t.add_source("b.s", ".section .mine,\"a\",@progbits\n.quad 2\n");
 
     let merged = section_table(&t.link_ok(&["-e", "_start"]));
     assert_eq!(merged.iter().filter(|(n, _, _)| n == ".mine").count(), 1, "by default the two .mine sections are one");
@@ -793,10 +788,7 @@ fn orphan_handling_discard_drops_what_the_script_did_not_name() {
          void _start(void){ __asm__ volatile(\"mov $60,%eax; xor %edi,%edi; syscall\"); }\n",
         &["-g", "-fno-pic", "-fno-asynchronous-unwind-tables"],
     );
-    let script = write_fixture(
-        t.path("d.ld"),
-        "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text*) }\n  .data : { *(.data*) }\n}\n",
-    );
+    let script = t.write("d.ld", "SECTIONS {\n  . = 0x400000;\n  .text : { *(.text*) }\n  .data : { *(.data*) }\n}\n");
     let sc = script.to_str().unwrap().to_string();
 
     let kept = section_names(&t.link_ok(&["-T", &sc]));
@@ -914,7 +906,7 @@ fn compress_sections_compresses_what_the_glob_names() {
     );
     // A non-alloc section big enough that compressing it pays.
     let big = format!(".section .mynote,\"\",@progbits\n.ascii \"{}\"\n", "A".repeat(4000));
-    t.compile("big.s", &big, &[]);
+    t.add_source("big.s", &big);
 
     let raw = section_table(&t.link_ok(&[]));
     let size_of = |secs: &[(String, u64, u64)], name: &str| secs.iter().find(|(n, _, _)| n == name).map(|(_, _, s)| *s);
@@ -955,8 +947,8 @@ fn script_body_can_move_the_location_counter() {
     }
     let mut t = TestDir::new();
     t.compile("m.c", "int d = 5;\nvoid _start(void){}\n", &["-fno-pic", "-fno-asynchronous-unwind-tables"]);
-    let script = write_fixture(
-        t.path("dot.ld"),
+    let script = t.write(
+        "dot.ld",
         "SECTIONS {\n\
          \x20 . = 0x400000;\n\
          \x20 .text : { _stext = .; *(.text*) _etext = .; }\n\
@@ -1001,8 +993,8 @@ fn linker_defined_symbols_belong_to_their_section() {
         "int d = 5;\nvoid _start(void){}\n",
         &["-fno-pic", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"],
     );
-    let script = write_fixture(
-        t.path("sym.ld"),
+    let script = t.write(
+        "sym.ld",
         "SECTIONS {\n\
          \x20 . = 0x400000;\n\
          \x20 before_text = .;\n\
@@ -1079,7 +1071,7 @@ fn code_padding_is_nops() {
 #[test]
 fn mllvm_options_do_not_change_non_lto_elf_links() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile("start.s", ".text\n.globl _start\n_start:\n xor %edi,%edi\n mov $60,%eax\n syscall\n", &[]);
+    let object = t.add_source("start.s", ".text\n.globl _start\n_start:\n xor %edi,%edi\n mov $60,%eax\n syscall\n");
     let output = t.path("out");
     let link = |options: &[&str]| {
         Command::new(bald_test_support_base::bald_bfd_executable())
@@ -1146,7 +1138,7 @@ fn joined_values_work_for_every_value_option() {
 #[test]
 fn diagnostics_demangle_unless_asked_not_to() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("main.cc", "namespace ns { int f(int); } int main() { return ns::f(1); }", &[]);
+    t.add_source("main.cc", "namespace ns { int f(int); } int main() { return ns::f(1); }");
     let (_, output) = t.link(&[]);
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("ns::f(int)"), "{error}");
@@ -1167,7 +1159,7 @@ fn warn_common_and_sort_common_follow_ld() {
         &["-fcommon", "-ffreestanding", "-fno-pic"],
     );
     t.compile("b.c", "char c1; int ov;", &["-fcommon"]);
-    t.compile("c.c", "int ov = 3;", &[]);
+    t.add_source("c.c", "int ov = 3;");
     let (_, output) = t.link(&["--warn-common"]);
     assert!(output.status.success());
     let warnings = String::from_utf8_lossy(&output.stderr);
@@ -1189,8 +1181,8 @@ fn map_files_open_with_archive_members_like_gnu_ld() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = t.path("main.o");
     let member = t.path("fn.o");
-    write_fixture(t.path("main.c"), "int f(void);\nint g(void) { return f(); }\n");
-    write_fixture(t.path("fn.c"), "int f(void) { return 0; }\n");
+    t.write("main.c", "int f(void);\nint g(void) { return f(); }\n");
+    t.write("fn.c", "int f(void) { return 0; }\n");
     for (source, object) in [("main.c", &main), ("fn.c", &member)] {
         Command::new("cc").arg("-c").arg(t.path(source)).arg("-o").arg(object).checked_output();
     }
@@ -1225,14 +1217,14 @@ fn omagic_links_no_relro_and_searches_only_archives() {
     let interp = Path::new("/lib64/ld-linux-x86-64.so.2");
     skip_unless!(interp.exists(), "skipping: no x86-64 glibc loader");
     let mut t = TestDir::new();
-    let lib = t.obj("v.s", ".text\n.globl val\nval: mov $7, %eax\nret\n", &[]);
+    let lib = t.object("v.s", ".text\n.globl val\nval: mov $7, %eax\nret\n");
     let so = t.path("libv.so");
     Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-shared", "-o"])
         .arg(&so)
         .arg(&lib)
         .checked_output();
-    t.compile("m.s", ".globl _start\n.text\n_start: call val@PLT\nmov %eax, %edi\nmov $60, %eax\nsyscall\n", &[]);
+    t.add_source("m.s", ".globl _start\n.text\n_start: call val@PLT\nmov %eax, %edi\nmov $60, %eax\nsyscall\n");
     let dir = t.path("");
     let lib_dir = format!("-L{}", dir.display());
     let (_, searched) = t.link(&["-N", &lib_dir, "-lv"]);
@@ -1267,13 +1259,12 @@ fn function_order(exe: &Path, names: &[&str]) -> Vec<String> {
 #[test]
 fn relro_range_stops_at_a_relro_section_placed_apart() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "r.s",
         ".text\n.globl _start\n_start: ret\n\
          .section .init_array,\"aw\",@init_array\n.quad _start\n\
          .section .fini_array,\"aw\",@fini_array\n.quad _start\n\
          .data\n.quad 1\n",
-        &[],
     );
     let exe = t.link_ok(&["-z", "relro", "-z", "now", "--section-start=.fini_array=0x600000"]);
     let headers = readelf_stdout(&["-lW"], &exe);
@@ -1299,13 +1290,12 @@ fn relro_range_stops_at_a_relro_section_placed_apart() {
 #[test]
 fn tls_sections_placed_apart_are_refused() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "t.s",
         ".text\n.globl _start\n_start: ret\n\
          .section .tdata,\"awT\",@progbits\n.quad 1\n\
          .section .tbss,\"awT\",@nobits\n.p2align 6\n.zero 16\n\
          .data\n.quad 1\n",
-        &[],
     );
     // An aligned `.tbss` alone is fine.
     t.link_ok(&[]);
@@ -1320,13 +1310,12 @@ fn tls_sections_placed_apart_are_refused() {
 #[test]
 fn end_symbols_follow_section_order() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "e.s",
         ".text\n.globl _start\n_start: ret\n\
          .data\n.quad etext, _edata, _end\n\
          .section .wx,\"awx\",@progbits\n.quad 2\n\
          .bss\n.zero 16\n",
-        &[],
     );
     for args in [&[][..], &["-Ttext=0x100000"], &["-Tdata=0x300000"]] {
         let exe = t.link_ok(args);
@@ -1349,13 +1338,13 @@ fn replacing_script_leaves_standard_bounds_undefined() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let names = ["__bss_start", "_edata", "edata", "etext", "_etext", "__etext", "_end", "end"];
     let refs: String = names.iter().map(|n| format!(".weak {n}\n.quad {n}\n")).collect();
-    t.compile("n.s", &format!(".text\n.globl _start\n_start: ret\n.data\n{refs}.bss\n.zero 8\n"), &[]);
-    let replacing = write_fixture(
-        t.path("nl.ld"),
+    t.add_source("n.s", &format!(".text\n.globl _start\n_start: ret\n.data\n{refs}.bss\n.zero 8\n"));
+    let replacing = t.write(
+        "nl.ld",
         "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x20000; \
          .data : { *(.data) } .bss : { *(.bss) } }\n",
     );
-    let insert = write_fixture(t.path("ins.ld"), "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .data;\n");
+    let insert = t.write("ins.ld", "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .data;\n");
     let exe = t.link_ok(&["-T", replacing.to_str().unwrap()]);
     for name in names {
         assert_eq!(symbol_value(&exe, name), None, "{name} defined under a replacing script");
@@ -1381,8 +1370,8 @@ fn replacing_script_without_entry_starts_at_start() {
         ("nop\n.globl _start\n_start: ret\n", 0x10000),
     ] {
         let mut t = TestDir::new();
-        t.compile("s.s", &format!(".text\n{source}"), &[]);
-        let script = write_fixture(t.path("e.ld"), "SECTIONS { . = 0x10000; .text : { *(.text) } }\n");
+        t.add_source("s.s", &format!(".text\n{source}"));
+        let script = t.write("e.ld", "SECTIONS { . = 0x10000; .text : { *(.text) } }\n");
         let exe = t.link_ok(&["-T", script.to_str().unwrap()]);
         assert_eq!(entry(&exe), want, "{source}");
     }
@@ -1391,7 +1380,7 @@ fn replacing_script_without_entry_starts_at_start() {
 #[test]
 fn backlog_entry_and_debug_output_personalities() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    t.add_source("s.s", ".text\n.globl _start\n_start: ret\n");
     for (entry, want) in [("0b101", 5), ("0B101", 5), ("+5", 5), ("-5", u64::MAX - 4), (" 5", 5)] {
         let exe = t.link_ok(&["-e", entry]);
         let bytes = std::fs::read(exe).unwrap();
@@ -1424,9 +1413,9 @@ fn mixed_large_and_ordinary_common_use_bss_in_both_orders() {
         } else {
             [".largecomm mixed,64,32\n", ".comm mixed,32,16\n"]
         };
-        t.compile("a.s", sources[0], &[]);
-        t.compile("b.s", sources[1], &[]);
-        t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
+        t.add_source("a.s", sources[0]);
+        t.add_source("b.s", sources[1]);
+        t.add_source("s.s", ".text\n.globl _start\n_start: ret\n");
         let exe = t.link_ok(&[]);
         assert!(!section_names(&exe).iter().any(|name| name == ".lbss"));
         let partial = t.link_ok(&["-r"]);
@@ -1439,8 +1428,8 @@ fn mixed_large_and_ordinary_common_use_bss_in_both_orders() {
 #[test]
 fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("s.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
-    t.compile("second.s", ".text\nnop\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
+    t.add_source("s.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n");
+    t.add_source("second.s", ".text\nnop\n.section .note.GNU-stack,\"x\",@progbits\n");
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
     for (flags, success, limited) in [
@@ -1471,13 +1460,12 @@ fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
 #[test]
 fn lld_input_errors_keep_their_order_and_limit_under_quiet() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    t.add_source("s.s", ".text\n.globl _start\n_start: ret\n");
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
-    let out = write_fixture(t.path("prior"), b"prior output");
+    let out = t.write("prior", b"prior output");
     for (limit, truncated) in [("1", true), ("2", false), ("0", false)] {
-        let result = Command::new(&driver)
-            .current_dir(out.parent().unwrap())
+        let result = command_in(&driver, out.parent().unwrap())
             .args(["-w", "--error-limit", limit, "missing-a.o", "s.o", "-lmissing-b", "-o"])
             .arg(&out)
             .output()
@@ -1500,13 +1488,12 @@ fn lld_reads_inputs_between_format_and_mode_diagnostics() {
     let t = TestDir::new();
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
-    let out = write_fixture(t.path("prior"), b"prior output");
+    let out = t.write("prior", b"prior output");
     for (format, expected) in [
         ("binary", ["cannot open donor.o", "cannot open missing.o"]),
         ("absent", ["unknown --oformat value: absent", "cannot open donor.o"]),
     ] {
-        let result = Command::new(&driver)
-            .current_dir(t.path(""))
+        let result = command_in(&driver, t.path(""))
             .args(["-r", "-pie", "--error-limit=2", "--oformat", format, "--just-symbols=donor.o", "missing.o", "-o"])
             .arg(&out)
             .output()

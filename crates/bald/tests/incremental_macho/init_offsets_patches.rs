@@ -26,20 +26,11 @@ fn object(t: &Md, arch: &str, value: u32) -> PathBuf {
 fn link(t: &Md, arch: &str, input: &Path, incremental: bool, fresh: bool) -> (PathBuf, String) {
     let output = t.path(if fresh { "fresh.dylib" } else { "cached.dylib" });
     let mut command = Command::new(bald_executable());
-    command.args([
-        "--no-fork",
-        "--threads=1",
-        "--stats",
-        "-dylib",
-        "-arch",
+    command.args(bald_test_support_incremental::SERIAL_STATS).args(bald_test_support_incremental::dylib_args(
         arch,
-        "-platform_version",
-        "macos",
         "14",
-        "14",
-        "-install_name",
         "/init.dylib",
-    ]);
+    ));
     if incremental {
         command.arg("--incremental");
     }

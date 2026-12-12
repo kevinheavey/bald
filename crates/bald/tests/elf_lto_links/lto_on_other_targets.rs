@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -19,32 +19,20 @@ fn llvm_gold() -> Option<PathBuf> {
 }
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.bfd", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     fn clang(&self, args: &[&str]) -> std::process::Output {
-        Command::new(compiler())
-            .arg(format!("-B{}/", self.dir.display()))
-            .args(args)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap()
+        uncached_in(compiler(), &self.dir).arg(format!("-B{}/", self.dir.display())).args(args).output().unwrap()
     }
 }
 
@@ -67,19 +55,19 @@ fn gnu_llvmgold_claims_clang_fat_lto_objects_from_their_bitcode() {
         return;
     }
     let case = Case::new();
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nint fa(void); int fb(void);\n\
          __attribute__((constructor)) static void cm(void) { printf(\"ctor main\\n\"); }\n\
          int main(void) { printf(\"%d\\n\", fa() + fb()); return 0; }\n",
     );
-    case.write(
+    case.dir.write(
         "a.c",
         "#include <stdio.h>\n\
          __attribute__((constructor)) static void ca(void) { printf(\"ctor fa\\n\"); }\n\
          int fa(void) { return 1; }\n",
     );
-    case.write(
+    case.dir.write(
         "b.c",
         "#include <stdio.h>\n\
          __attribute__((constructor)) static void cb(void) { printf(\"ctor fb\\n\"); }\n\
@@ -155,21 +143,16 @@ fn gnu_gcc_lto_common_overridden_by_an_initialized_library_definition_links_on_a
         }
     };
     let case = Case::new();
-    case.write("lib.c", "int cm[64] = { 5 };\nvoid lib_bump(void) { cm[1] += 7; }\n");
-    case.write("c.c", "int cm[16];\nvoid bump(void) { cm[1] += 40; }\nint sum(void) { return cm[0] * 100 + cm[1]; }\n");
-    case.write(
+    case.dir.write("lib.c", "int cm[64] = { 5 };\nvoid lib_bump(void) { cm[1] += 7; }\n");
+    case.dir
+        .write("c.c", "int cm[16];\nvoid bump(void) { cm[1] += 40; }\nint sum(void) { return cm[0] * 100 + cm[1]; }\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nvoid bump(void); int sum(void); void lib_bump(void);\n\
          int main(void) { lib_bump(); bump(); printf(\"%d\\n\", sum()); return 0; }\n",
     );
     let gcc_run = |args: &[&str]| {
-        let out = Command::new(&gcc)
-            .arg(format!("-B{}/", case.dir.display()))
-            .args(args)
-            .current_dir(&case.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
+        let out = uncached_in(&gcc, &case.dir).arg(format!("-B{}/", case.dir.display())).args(args).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
     gcc_run(&["-O2", "-fPIC", "-shared", "lib.c", "-o", "libl.so"]);

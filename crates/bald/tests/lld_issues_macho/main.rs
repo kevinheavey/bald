@@ -61,16 +61,12 @@ impl Lab {
         let source_path = self.write(name, source);
         let object = source_path.with_extension("o");
         let compiler = if name.ends_with(".cpp") { "clang++" } else { "clang" };
-        let out = Command::new(compiler)
+        Command::new(compiler)
             .args(["-target", target])
             .args(flags)
             .arg("-c")
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&object)
-            .output()
-            .unwrap();
-        assert_success(&out, compiler);
+            .input_output(&source_path, &object)
+            .checked_as(compiler);
         object
     }
 
@@ -78,7 +74,7 @@ impl Lab {
     pub(crate) fn yaml(&self, name: &str, text: &str) -> PathBuf {
         let yaml = self.write(&format!("{name}.yaml"), text);
         let object = self.path(name);
-        llvm_tool("yaml2obj").arg(&yaml).arg("-o").arg(&object).checked_output();
+        llvm_tool("yaml2obj").input_output(&yaml, &object).checked_output();
         object
     }
 

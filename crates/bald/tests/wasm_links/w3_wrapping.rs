@@ -25,7 +25,7 @@ fn wrap_reaches_native_lto_archive_and_partial_callers() {
             "extern int __real_value(int); int __wrap_value(int x){return __real_value(x)*2;}",
             &flags,
         );
-        let late = t.obj("wrap_later", "extern int value(int); int later(void){return value(1);}", &[]);
+        let late = t.cc("wrap_later", "extern int value(int); int later(void){return value(1);}");
         let archive = t.archive("wrap.a", &[&original, &wrapper]);
         for linker in LINKERS {
             for inputs in [vec![&original, &caller, &wrapper], vec![&caller, &archive]] {
@@ -50,8 +50,8 @@ fn wrap_reaches_native_lto_archive_and_partial_callers() {
 #[test]
 fn undefined_option_extracts_no_member_for_an_already_defined_symbol() {
     let Some(t) = W::new() else { return };
-    let main = t.obj("unreached_main", "int f(void); int result(void){return f();}", &[]);
-    let first = t.obj("unreached_first", "int h(void); __attribute__((weak)) int g(void){return 5+h();}", &[]);
+    let main = t.cc("unreached_main", "int f(void); int result(void){return f();}");
+    let first = t.cc("unreached_first", "int h(void); __attribute__((weak)) int g(void){return 5+h();}");
     for flags in [&[][..], &["-flto"]] {
         let needed = t.obj("unreached_needed", "int h(void){return 1;} int x(void){return 2;}", flags);
         let later = t.obj(
@@ -111,8 +111,8 @@ fn real_reference_extracts_no_wrapped_member() {
 #[test]
 fn wrapped_entry_is_the_definition_before_wrapping() {
     let Some(t) = W::new() else { return };
-    let target = t.obj("entry_target", "int f(void){return 1;}", &[]);
-    let wrapper = t.obj("entry_wrapper", "int __wrap_f(void){return 2;}", &[]);
+    let target = t.cc("entry_target", "int f(void){return 1;}");
+    let wrapper = t.cc("entry_wrapper", "int __wrap_f(void){return 2;}");
     let listing = "Object.keys(e).filter(n=>n!==\"memory\").sort().map(n=>[n,e[n]()])";
     let out = t.path("entry.wasm");
     for (inputs, flags, expected) in [
@@ -138,14 +138,13 @@ fn wrapped_entry_is_the_definition_before_wrapping() {
 #[test]
 fn wrapped_definition_may_differ_from_the_wrapper_signature() {
     let Some(t) = W::new() else { return };
-    let main = t.obj("wrap_sig_main", "int value(void); int result(void){return value();}", &[]);
+    let main = t.cc("wrap_sig_main", "int value(void); int result(void){return value();}");
     let wrapper =
-        t.obj("wrap_sig_wrapper", "int __real_value(void); int __wrap_value(void){return __real_value()+1000;}", &[]);
-    let original = t.obj(
+        t.cc("wrap_sig_wrapper", "int __real_value(void); int __wrap_value(void){return __real_value()+1000;}");
+    let original = t.cc(
         "wrap_sig_original",
         "long long v(long long a) __asm__(\"value\"); long long v(long long a){return a+90;} \
          long long call_v(void){return v(5);}",
-        &[],
     );
     let flags = ["--export=result", "--export=call_v", "--wrap=value"];
     for inputs in [[&main, &wrapper, &original], [&original, &wrapper, &main]] {
@@ -165,7 +164,7 @@ fn wrapped_definition_may_differ_from_the_wrapper_signature() {
 fn wrapper_defined_in_selected_bitcode_extracts_no_other_member() {
     let Some(t) = W::new() else { return };
     let original = t.obj("wrap_twice_original", "int value(void){return 1;}", &["-flto"]);
-    let caller = t.obj("wrap_twice_caller", "int value(void); int result(void){return value();}", &[]);
+    let caller = t.cc("wrap_twice_caller", "int value(void); int result(void){return value();}");
     let wrappers: Vec<_> = [10, 20]
         .map(|n| {
             t.obj(
@@ -265,9 +264,9 @@ fn lto_escaped_symbol_names_wrap() {
 #[test]
 fn wrap_exports_and_missing_wrapper() {
     let Some(t) = W::new() else { return };
-    let original = t.obj("wrap_original", "int value(int x){return x+1;}", &[]);
+    let original = t.cc("wrap_original", "int value(int x){return x+1;}");
     let wrapper =
-        t.obj("wrap_wrapper", "extern int __real_value(int); int __wrap_value(int x){return __real_value(x)*2;}", &[]);
+        t.cc("wrap_wrapper", "extern int __real_value(int); int __wrap_value(int x){return __real_value(x)*2;}");
     for linker in LINKERS {
         for (requested, export, expected) in
             [("value", "__wrap_value", 42), ("__real_value", "value", 21), ("__wrap_value", "__wrap_value", 42)]
@@ -324,10 +323,10 @@ fn undefined_lines(result: &Out) -> Vec<String> {
 #[test]
 fn missing_wrapper_blames_its_callers() {
     let Some(t) = W::new() else { return };
-    let original = t.obj("blame_original", "void value(void){}", &[]);
-    let first = t.obj("blame_first", "void value(void); void first(void){value();}", &[]);
-    let pointer = t.obj("blame_pointer", "void value(void); void (*pointer)(void)=value;", &[]);
-    let late = t.obj("blame_late", "void value(void); void late(void){value();}", &[]);
+    let original = t.cc("blame_original", "void value(void){}");
+    let first = t.cc("blame_first", "void value(void); void first(void){value();}");
+    let pointer = t.cc("blame_pointer", "void value(void); void (*pointer)(void)=value;");
+    let late = t.cc("blame_late", "void value(void); void late(void){value();}");
     let archive = t.archive("blame.a", &[&late]);
     let out = t.path("blame.wasm");
     let report = |linker: Linker, flags: &[&str]| {
@@ -362,10 +361,10 @@ fn missing_wrapper_blames_its_callers() {
 #[test]
 fn wraps_map_the_symbols_before_any_wrapping() {
     let Some(t) = W::new() else { return };
-    let original = t.obj("chain_original", "int foo(void){return 7;}", &[]);
-    let wrapper = t.obj("chain_wrapper", "int __real_foo(void); int __wrap_foo(void){return __real_foo()+10;}", &[]);
-    let caller = t.obj("chain_caller", "int foo(void); int call_foo(void){return foo();}", &[]);
-    let direct = t.obj("chain_direct", "int __wrap_foo(void); int call_wrap(void){return __wrap_foo();}", &[]);
+    let original = t.cc("chain_original", "int foo(void){return 7;}");
+    let wrapper = t.cc("chain_wrapper", "int __real_foo(void); int __wrap_foo(void){return __real_foo()+10;}");
+    let caller = t.cc("chain_caller", "int foo(void); int call_foo(void){return foo();}");
+    let direct = t.cc("chain_direct", "int __wrap_foo(void); int call_wrap(void){return __wrap_foo();}");
     for order in [["--wrap=foo", "--wrap=__wrap_foo"], ["--wrap=__wrap_foo", "--wrap=foo"]] {
         t.compare(
             &[&original, &wrapper, &caller],
@@ -389,10 +388,10 @@ fn wraps_map_the_symbols_before_any_wrapping() {
 #[test]
 fn wrap_applies_only_to_names_present_when_reached() {
     let Some(t) = W::new() else { return };
-    let used = t.obj("wrap_late_use", "int a(void); int call_a(void){return a();}", &[]);
-    let real = t.obj("wrap_late_real", "int a(void){return 9;}", &[]);
-    let user = t.obj("wrap_late_user", "int d(void); int __wrap_a(void){return d();}", &[]);
-    let wrapper = t.obj("wrap_late_wrapper", "int __wrap_d(void){return 3;}", &[]);
+    let used = t.cc("wrap_late_use", "int a(void); int call_a(void){return a();}");
+    let real = t.cc("wrap_late_real", "int a(void){return 9;}");
+    let user = t.cc("wrap_late_user", "int d(void); int __wrap_a(void){return d();}");
+    let wrapper = t.cc("wrap_late_wrapper", "int __wrap_d(void){return 3;}");
     let archive = t.archive("wrap_late.a", &[&user, &wrapper]);
     for (order, expected) in [(["--wrap=d", "--wrap=a"], 100), (["--wrap=a", "--wrap=d"], 3)] {
         t.compare_with(
@@ -428,28 +427,23 @@ fn wrap_applies_only_to_names_present_when_reached() {
 #[test]
 fn wrap_extracts_wrappers_in_command_line_order() {
     let Some(t) = W::new() else { return };
-    let main = t.obj(
+    let main = t.cc(
         "wrap_order_main",
         "long a(void), b(void), c(void); long run(int k) { return k == 0 ? a() : k == 1 ? b() : c(); }",
-        &[],
     );
-    let defs = t.obj(
-        "wrap_order_defs",
-        "long a(void) { return 1; } long b(void) { return 2; } long c(void) { return 3; }",
-        &[],
-    );
+    let defs =
+        t.cc("wrap_order_defs", "long a(void) { return 1; } long b(void) { return 2; } long c(void) { return 3; }");
     let members: Vec<_> = ["a", "b", "c"]
         .iter()
         .enumerate()
         .map(|(i, n)| {
-            t.obj(
+            t.cc(
                 &format!("wrap_order_{n}"),
                 &format!(
                     "long __real_{n}(void); int {n}data[4] = {{{}}}; \
                      long __wrap_{n}(void) {{ return (long){n}data * 8 + __real_{n}(); }}",
                     i + 1
                 ),
-                &[],
             )
         })
         .collect();

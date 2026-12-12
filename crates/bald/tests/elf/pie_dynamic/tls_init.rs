@@ -4,7 +4,6 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
@@ -14,8 +13,8 @@ use std::{path::PathBuf, process::Command};
 fn retained_numbered_preinit_array_runs_before_main() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    write_fixture(
-        t.path("preinit.c"),
+    t.write(
+        "preinit.c",
         "static int flag;\nstatic void before(void) { flag = 42; }\n\
          __attribute__((used,retain,section(\".preinit_array.01000\")))\n\
          static void (*const slot)(void) = before;\n\
@@ -23,17 +22,15 @@ fn retained_numbered_preinit_array_runs_before_main() {
     );
     // Numbered preinit sections are orphans in both GNU ld and LLD unless
     // a script explicitly collects them into the startup array.
-    write_fixture(
-        t.path("preinit.ld"),
+    t.write(
+        "preinit.ld",
         "SECTIONS { .preinit_array : { KEEP(*(SORT_BY_INIT_PRIORITY(.preinit_array.*))) } } INSERT BEFORE .init_array;",
     );
     let exe = t.path("preinit");
     with_bald("gcc", &t)
         .args(["-pie", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"])
         .arg(format!("-Wl,-T,{}", t.path("preinit.ld").display()))
-        .arg(t.path("preinit.c"))
-        .arg("-o")
-        .arg(&exe)
+        .input_output(t.path("preinit.c"), &exe)
         .checked_as("gcc/bald");
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(dynamic.contains("(PREINIT_ARRAY)"));
@@ -48,16 +45,16 @@ fn init_array_ordered_by_priority_across_objects() {
     skip_unless!(glibc_host());
     let t = TestDir::new();
     // Input order (a.c then b.c) differs from priority order.
-    write_fixture(
-        t.path("a.c"),
+    t.write(
+        "a.c",
         r#"
 #include <stdio.h>
 __attribute__((constructor(101))) static void a1(void){ puts("101"); }
 __attribute__((constructor(200))) static void a2(void){ puts("200"); }
 "#,
     );
-    write_fixture(
-        t.path("b.c"),
+    t.write(
+        "b.c",
         r#"
 #include <stdio.h>
 __attribute__((constructor(150))) static void b1(void){ puts("150"); }
@@ -87,8 +84,8 @@ fn symver_defines_and_binds_multiple_versions() {
     // unversioned client binds v2 and an explicit foo@LIBX_1.0 binds v1.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    write_fixture(
-        t.path("lib.c"),
+    t.write(
+        "lib.c",
         r#"
 int foo_v1(void){ return 1; }
 int foo_v2(void){ return 2; }
@@ -97,10 +94,7 @@ __asm__(".symver foo_v2,foo@@LIBX_2.0");
 int bar(void){ return 42; }
 "#,
     );
-    write_fixture(
-        t.path("lib.map"),
-        "LIBX_1.0 { global: foo; bar; local: *; };\nLIBX_2.0 { global: foo; } LIBX_1.0;\n",
-    );
+    t.write("lib.map", "LIBX_1.0 { global: foo; bar; local: *; };\nLIBX_2.0 { global: foo; } LIBX_1.0;\n");
     let so = t.path("libx.so.1");
     with_bald("gcc", &t)
         .args(["-O2", "-fpic", "-shared", "-o"])
@@ -120,7 +114,7 @@ int bar(void){ return 42; }
 
     let ld = t.path("").display().to_string();
     let link_run = |cname: &str, csrc: &str, expect: i32| {
-        write_fixture(t.path(cname), csrc);
+        t.write(cname, csrc);
         let exe = t.path(&format!("{cname}.out"));
         output_ok(
             with_bald("gcc", &t)
@@ -149,8 +143,8 @@ fn imported_tls_from_shared_library() {
     // TPOFF64-filled GOT slot, sharing its writes and its address.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = write_fixture(
-        t.path("tlslib.c"),
+    let libsrc = t.write(
+        "tlslib.c",
         r"
 __thread int lib_tls = 100;
 int bump_lib_tls(int d) { lib_tls += d; return lib_tls; }
@@ -160,8 +154,8 @@ int *lib_tls_addr(void) { return &lib_tls; }
     let so = t.path("libtls.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = write_fixture(
-        t.path("main.c"),
+    let mainsrc = t.write(
+        "main.c",
         r#"
 #include <stdio.h>
 extern __thread int lib_tls;

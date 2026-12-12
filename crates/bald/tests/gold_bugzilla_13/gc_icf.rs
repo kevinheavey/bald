@@ -76,8 +76,7 @@ fn pr_22820_icf_keeps_functions_using_different_merge_strings() {
          \t.section .text.f2,\"ax\",@progbits\n\t.globl f2\n\t.type f2,@function\nf2:\tleaq .LC1+6(%rip), %rax\n\tret\n\
          \t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "#include <stdio.h>\nconst char *f1(void);\nconst char *f2(void);\n\
          int main(void) { printf(\"%c%c\\n\", f1()[-6], f2()[-6]); return 0; }\n",

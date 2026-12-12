@@ -13,7 +13,6 @@
 //! bug is fixed.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::compile_with as cc;
 
 /// Bald under its GNU ld personality, `--no-fork`.
@@ -49,7 +48,7 @@ fn gcc_with(t: &TestDir, flags: &[&str], name: &str, source: &str) -> PathBuf {
 /// Write `source` to `name` and assemble it with a GNU `as` (`as`,
 /// `aarch64-linux-gnu-as`, ...).
 fn gas(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(name), source);
+    let src = t.write(name, source);
     let object = src.with_extension("o");
     checked(Command::new(tool).args(flags).arg(&src).arg("-o").arg(&object));
     object
@@ -111,6 +110,13 @@ fn link_with(mut command: Command, args: &[&str], inputs: &[&Path], out: &Path) 
 /// [`link_with`] through [`gnu`].
 fn ld(args: &[&str], inputs: &[&Path], out: &Path) -> Output {
     link_with(gnu(), args, inputs, out)
+}
+
+/// Link successfully with the GNU driver and return the path for inspection.
+#[track_caller]
+fn linked(path: PathBuf, args: &[&str], inputs: &[&Path]) -> PathBuf {
+    assert_success(&ld(args, inputs, &path));
+    path
 }
 
 /// The link failed with an ordinary diagnostic (exit 1, no panic); returns
@@ -200,6 +206,175 @@ fn nm(args: &[&str], file: &Path) -> String {
 /// Run `exe` under `qemu` (`qemu-aarch64-static`, ...) with `-L sysroot`.
 fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
     Command::new(qemu).args(["-L", sysroot]).arg(exe).output().unwrap()
+}
+
+/// `compiler <args> -o <out>` linking through Bald inside the temp dir; the
+/// link must succeed.
+#[track_caller]
+fn driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
+    let out = t.path(name);
+    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
+    out
+}
+
+/// Link `inputs` with `compiler` (through Bald) and `args`, asserting success.
+#[track_caller]
+fn driver_link_inputs(t: &TestDir, compiler: &str, args: &[&str], inputs: &[&Path], name: &str) -> PathBuf {
+    let out = t.path(name);
+    assert_success(&link_with(driver(t, compiler), args, inputs, &out));
+    out
+}
+
+/// `<driver> <args...> -o <out>` run inside the test directory.
+fn drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
+    link_with(driver(t, compiler), args, &[], out)
+}
+
+/// Can `gcc -m32` link a C program through Bald?
+fn gcc_m32_available(t: &TestDir) -> bool {
+    let probe = t.write("probe32.c", "int main (void) { return 0; }\n");
+    let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
+    if !ok {
+        eprintln!("skipping: no i386 C library");
+    }
+    ok
+}
+
+/// Does the host `as` accept `--gsframe`?
+fn as_has_sframe(t: &TestDir) -> bool {
+    let src = t.write("probe.s", ".text\n");
+    let ok = Command::new("as")
+        .args(["--gsframe", "-o"])
+        .arg(t.path("probe.o"))
+        .arg(&src)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !ok {
+        eprintln!("skipping: as does not accept --gsframe");
+    }
+    ok
+}
+
+/// Run `command`, failing the test if it has not finished within two minutes.
+#[track_caller]
+fn output_within_timeout(command: &mut Command) -> Output {
+    let timeout = std::time::Duration::from_secs(120);
+    let (out, timed_out) = bald_test_support_drivers::output_with_timeout(command, timeout);
+    assert!(!timed_out, "link did not finish (hang)");
+    out
+}
+
+/// Run `exe` under `qemu` with `-L sysroot`, asserting it exits 0 and
+/// returning its standard output.
+#[track_caller]
+fn qemu_stdout(qemu: &str, sysroot: &str, exe: &Path) -> String {
+    let ran = qemu_run(qemu, sysroot, exe);
+    assert!(ran.status.success(), "{ran:?}");
+    String::from_utf8_lossy(&ran.stdout).into_owned()
+}
+
+/// A hex field (`ImageBase`, `SizeOfImage`, ...) of `objdump -p` output.
+#[track_caller]
+fn pe_field(headers: &str, field: &str) -> u64 {
+    let line = headers.lines().find(|line| line.split_whitespace().next() == Some(field)).expect(field);
+    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+}
+
+/// Value of the `.symtab` symbol `name` in `readelf -sW` output.
+#[track_caller]
+fn readelf_symbol(symbols: &str, name: &str) -> u64 {
+    let fields: Vec<_> = symbols
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .find(|f| f.len() >= 8 && f[7] == name)
+        .unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
+    u64::from_str_radix(fields[1], 16).unwrap()
+}
+
+/// `(address, file offset, size)` of section `name` in `readelf -SW` output.
+#[track_caller]
+fn readelf_section(sections: &str, name: &str) -> (u64, u64, u64) {
+    let line = sections
+        .lines()
+        .filter_map(|l| l.split_once(']').map(|(_, rest)| rest))
+        .find(|rest| rest.split_whitespace().next() == Some(name))
+        .unwrap_or_else(|| panic!("no {name} in:\n{sections}"));
+    let fields: Vec<_> = line.split_whitespace().collect();
+    let hex = |s: &str| u64::from_str_radix(s, 16).unwrap();
+    (hex(fields[2]), hex(fields[3]), hex(fields[4]))
+}
+
+/// The `len` bytes of `image` at virtual address `addr`, read with
+/// `objdump -s`.
+#[track_caller]
+fn bytes_at(image: &Path, addr: u64, len: u64) -> Vec<u8> {
+    let start = format!("--start-address={addr:#x}");
+    let stop = format!("--stop-address={:#x}", addr + len);
+    let dump = objdump(&["-s", &start, &stop], image);
+    let mut hex = String::new();
+    for line in dump.lines().filter(|line| line.starts_with(' ')) {
+        let columns = line.split("  ").next().unwrap_or("");
+        for group in columns.split_whitespace().skip(1) {
+            hex.push_str(group);
+        }
+    }
+    (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
+}
+
+#[track_caller]
+fn parse_hex(text: &str) -> u64 {
+    u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap_or_else(|_| panic!("not hex: {text}"))
+}
+
+/// Parse a hex number with or without a `0x` prefix.
+#[track_caller]
+fn parse_hex_field(text: &str) -> u64 {
+    parse_hex(text.trim())
+}
+
+/// The value of symbol `name` in `nm` output.
+#[track_caller]
+fn nm_value(listing: &str, name: &str) -> u64 {
+    let line = listing.lines().find(|l| l.split_whitespace().nth(2) == Some(name));
+    let line = line.unwrap_or_else(|| panic!("no {name} in:\n{listing}"));
+    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
+}
+
+/// The value of symbol `name` as `nm` prints it.
+#[track_caller]
+fn nm_address(file: &Path, name: &str) -> u64 {
+    nm_value(&nm(&[], file), name)
+}
+
+/// The value `nm` reports for `name` in `image`.
+#[track_caller]
+fn nm_symbol(image: &Path, name: &str) -> u64 {
+    nm(&[], image)
+        .lines()
+        .find_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            (fields.len() == 3 && fields[2] == name).then(|| parse_hex_field(fields[0]))
+        })
+        .unwrap_or_else(|| panic!("no symbol {name} in {}", image.display()))
+}
+
+/// The address of `name` in `nm` output, if listed.
+fn find_nm_symbol(symbols: &str, name: &str) -> Option<u64> {
+    symbols.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        (fields.len() == 3 && fields[2] == name).then(|| u64::from_str_radix(fields[0], 16).unwrap())
+    })
+}
+
+/// The value `nm` gives `symbol` in `image`.
+#[track_caller]
+fn nm_hex_address(image: &Path, symbol: &str) -> u64 {
+    let symbols = nm(&[], image);
+    let line = symbols
+        .lines()
+        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
+        .unwrap_or_else(|| panic!("no {symbol} in:\n{symbols}"));
+    parse_hex(line.split_whitespace().next().unwrap())
 }
 
 mod b01;

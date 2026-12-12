@@ -2,7 +2,6 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 
 const START: &str = ".globl _start\n_start: nop\n.section .note.GNU-stack,\"\",@progbits\n";
 
@@ -18,7 +17,7 @@ fn section<'a>(headers: &'a str, name: &str) -> Vec<&'a str> {
 #[test]
 fn gnu_readonly_reservation_preserves_text_permissions() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("start.s", START, &[]);
+    t.add_source("start.s", START);
     let script = t.path("reserve.ld");
     for (attr, flags, load) in [("(READONLY)", "A", " R E "), ("", "WA", " RWE ")] {
         std::fs::write(
@@ -43,8 +42,8 @@ fn gnu_readonly_reservation_preserves_text_permissions() {
 #[test]
 fn lld_nonallocated_sections_keep_input_types() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile("start.s", START, &[]);
-    t.compile(
+    t.add_source("start.s", START);
+    t.add_source(
         "typed.s",
         r#"
 .bss
@@ -61,7 +60,6 @@ fn lld_nonallocated_sections_keep_input_types() {
 .quad 0
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     let script = t.path("types.ld");
     for attr in ["INFO", "COPY", "OVERLAY"] {
@@ -103,10 +101,8 @@ fn ppc32_got2_orphan_shares_the_data_load() {
         &["--target=powerpc-linux-gnu"],
     );
     t.objects.push(obj);
-    let script = write_fixture(
-        t.path("layout.ld"),
-        "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x48000; .data : { *(.data) } }",
-    );
+    let script =
+        t.write("layout.ld", "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x48000; .data : { *(.data) } }");
     let file = t.link_ok(&["-flavor", "ld.lld", "-static", "-T", script.to_str().unwrap()]);
     let headers = readelf_stdout(&["-lW"], &file);
     assert!(headers.contains(".data .got2"), "{headers}");

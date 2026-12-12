@@ -1,6 +1,6 @@
 use crate::{asm, asm_for, console, ready, stderr_of};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{bald_as_lld_link, has, header_field, hex, readobj, run};
+use bald_test_support_pe::pe::{PeCommand, has, header_field, hex, readobj, run};
 use std::process::Command;
 
 const MAIN: &str = ".text\n.globl mainCRTStartup\nmainCRTStartup: movl $42, %eax\n ret\n";
@@ -39,7 +39,7 @@ fn lld_35851_quoted_lib_environment_directories() {
     let Some(t) = ready() else { return };
     let foo = asm(&t, "foo", ".text\n.globl foo\nfoo: movl $42, %eax\n ret\n");
     std::fs::create_dir_all(t.path("libdir")).unwrap();
-    run(Command::new("llvm-lib").arg(format!("/out:{}", t.path("libdir/foolib.lib").display())).arg(&foo));
+    run(Command::new("llvm-lib").path_arg("/out", &t.path("libdir/foolib.lib")).arg(&foo));
     let main = asm(&t, "m", ".text\n.globl mainCRTStartup\nmainCRTStartup: jmp foo\n");
     let libdir = t.path("libdir");
     let missing = t.path("missing");
@@ -75,7 +75,7 @@ fn lld_48151_reserved_def_keywords_are_not_fatal() {
         t.path("handyftp.def"),
         "NAME HANDYFTP WINDOWAPI\n\nDESCRIPTION 'Handy FTP'\n\nSTACKSIZE 128000\n",
     );
-    let output = console(&t, &t.path("h.exe")).arg(format!("/def:{}", def.display())).arg(&main).output().unwrap();
+    let output = console(&t, &t.path("h.exe")).path_arg("/def", &def).arg(&main).output().unwrap();
     assert!(output.status.success(), "{}", stderr_of(&output));
 }
 
@@ -89,11 +89,12 @@ fn lld_43865_def_forwarder_keeps_ordinal_noname_private() {
     let def = write_fixture(t.path("fw.def"), "EXPORTS\n  Sleep=kernel32.Sleep @123 NONAME PRIVATE\n  other\n");
     let dll = t.path("fw.dll");
     let implib = t.path("fw.lib");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/dll", "/noentry", "/nodefaultlib"])
-        .arg(format!("/out:{}", dll.display()))
-        .arg(format!("/implib:{}", implib.display()))
-        .arg(format!("/def:{}", def.display()))
+        .path_arg("/out", &dll)
+        .path_arg("/implib", &implib)
+        .path_arg("/def", &def)
         .arg(&object));
     let exports = readobj(&["--coff-exports"], &dll);
     let forwarder = exports
@@ -116,10 +117,11 @@ fn lld_32631_def_export_finds_fastcall_definition() {
     let object = asm_for(&t, "i686-windows-msvc", "fc", ".text\n.globl @foo@8\n@foo@8: movl $42, %eax\n ret $8\n");
     let def = write_fixture(t.path("fc.def"), "EXPORTS\n  foo\n");
     let dll = t.path("fc.dll");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/dll", "/machine:x86", "/noentry", "/nodefaultlib", "/safeseh:no"])
-        .arg(format!("/def:{}", def.display()))
-        .arg(format!("/out:{}", dll.display()))
+        .path_arg("/def", &def)
+        .path_arg("/out", &dll)
         .arg(&object));
     let exports = readobj(&["--coff-exports"], &dll);
     assert!(exports.contains("Name: foo"), "{exports}");

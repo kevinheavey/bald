@@ -46,7 +46,7 @@ fn s390x_insert_before_bss_keeps_inserted_data_below_edata() {
          \t.data\n\t.quad 1\n\t.section hooks,\"aw\"\n\t.globl hook_tab\nhook_tab:\t.quad 7\n\t.globl hook_end\nhook_end:\n\
          \t.bss\n\t.zero 8\n",
     );
-    std::fs::write(t.path("i.ld"), "SECTIONS { hooks : { KEEP(*(hooks)) } } INSERT BEFORE .bss;\n").unwrap();
+    t.write("i.ld", "SECTIONS { hooks : { KEEP(*(hooks)) } } INSERT BEFORE .bss;\n");
     let ld = bald_link(&t, "s390x-linux-gnu-ld");
     let out = link(&t, &ld, &["z.o", "-T", "i.ld", "-o", "image"]);
     assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
@@ -82,13 +82,12 @@ fn gnu_arm_exidx_followed_by_other_inputs_in_one_output_section_links() {
          __aeabi_unwind_cpp_pr1:\tbx lr\n\
          \t.section .rodata,\"a\"\n\t.align 2\n\t.globl k\nk:\t.word 1, 2, 3, 4\n",
     );
-    std::fs::write(
-        t.path("s.ld"),
+    t.write(
+        "s.ld",
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0x8000;\n  .text : { *(.text*) }\n  .rodata :\n  {\n    \
          PROVIDE_HIDDEN (__exidx_start = .);\n    *(.ARM.exidx* .gnu.linkonce.armexidx.*)\n    \
          PROVIDE_HIDDEN (__exidx_end = .);\n    *(.rodata .rodata.* .gnu.linkonce.r.*)\n  }\n}\n",
-    )
-    .unwrap();
+    );
     let ld = bald_link(&t, "arm-linux-gnueabihf-ld");
     let out = link(&t, &ld, &["f.o", "-T", "s.ld", "-o", "image"]);
     assert!(

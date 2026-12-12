@@ -183,9 +183,7 @@ fn wasm_compile_cxx(dir: &Path, name: &str, source: &str, flags: &[&str]) -> Pat
     Command::new("clang++")
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
-        .arg(&cpp)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&cpp, &object)
         .checked_output();
     object
 }

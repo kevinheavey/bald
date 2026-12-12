@@ -3,6 +3,7 @@
 use crate::support::cc;
 use crate::support::{gcc_link_and_run, have_gcc_lto, run_ok};
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -111,9 +112,7 @@ fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &["main.o", "ref.o"]).as_deref(), Ok("41\n"));
     }
     run_ok(
-        Command::new(bald_bfd_executable())
-            .args(["-r", "-u", "f1", "-u", "f2", "libpart.a", "-o", "bald.o"])
-            .current_dir(&dir),
+        command_in(bald_bfd_executable(), &dir).args(["-r", "-u", "f1", "-u", "f2", "libpart.a", "-o", "bald.o"]),
         "bald -r",
     );
     let bound = binding("bald.o");

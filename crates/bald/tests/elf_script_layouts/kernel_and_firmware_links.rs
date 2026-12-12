@@ -82,7 +82,7 @@ const EDK2_GCC_BASE_LDS: &str = "SECTIONS {\n\
 #[test]
 fn text_collecting_linker_got_stays_read_only() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let entry = t.compile(
+    let entry = t.add_source(
         "Entry.s",
         ".section .text._ModuleEntryPoint,\"ax\",@progbits\n.globl _ModuleEntryPoint\n_ModuleEntryPoint:\n\
          \tleaq gEfiCallerIdGuid(%rip), %rax\n\tmovl Revision(%rip), %eax\n\tret\n\
@@ -90,9 +90,8 @@ fn text_collecting_linker_got_stays_read_only() {
          gEfiCallerIdGuid: .long 1, 2, 3, 4\n\
          .section .data.Revision,\"aw\",@progbits\n.globl Revision\nRevision: .long 7\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
-    std::fs::write(t.path("GccBase.lds"), EDK2_GCC_BASE_LDS).unwrap();
+    t.write("GccBase.lds", EDK2_GCC_BASE_LDS);
     let args = [
         "-m",
         "elf_x86_64",

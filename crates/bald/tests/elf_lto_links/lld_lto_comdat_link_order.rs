@@ -1,12 +1,11 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, bald, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::bald;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// `clang++ --target=<triple> -c` of `source`, written as `name` in `dir`.
@@ -18,9 +17,7 @@ fn clangxx_object(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&
         .arg(format!("--target={triple}"))
         .args(flags)
         .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
@@ -104,9 +101,7 @@ fn lld_lto_comdat_link_order_metadata_follows_winners_and_archive_extraction() {
                 for native_first in [false, true] {
                     let inputs = if native_first { [native, &main] } else { [&main, native] };
                     for linker in [&reference, &bald_as(dir.path(), "ld.lld")] {
-                        let out = Command::new(linker)
-                            .env("BALD_CACHE", "0")
-                            .current_dir(dir.path())
+                        let out = uncached_in(linker, dir.path())
                             .args(inputs)
                             .arg("-o")
                             .arg("output")

@@ -18,14 +18,12 @@ fn pr_6992_relocatable_script_keeps_strings() {
          .data : { *(.data .data.* .got* .gnu.linkonce.d.*) }\n\
          .bss : { *(.bss .bss.* .gnu.linkonce.b.*) }\n}\n",
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "greet.c",
         "const char *greet(void) { static const char *s = \"second string\"; return s; }\n",
         &["-O0", "-g"],
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "#include <stdio.h>\nconst char *greet(void);\n\
          int main(void) { printf(\"hello world\\n\"); puts(greet()); return 0; }\n",
@@ -52,7 +50,7 @@ fn pr_6992_relocatable_script_keeps_strings() {
 #[test]
 fn pr_7088_input_command_script_as_input_file() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "hello.c", "#include <stdio.h>\nint main(void) { printf(\"Hello, world!\\n\"); return 0; }\n", &[]);
+    f.gcc("hello.c", "#include <stdio.h>\nint main(void) { printf(\"Hello, world!\\n\"); return 0; }\n", &[]);
     f.gold_ok(&["-r", "-o", "hello.a", "hello.o"]);
     f.write("final.a", "INPUT(\nhello.a\n)\n");
     f.driver_link_ok("gcc", &["-o", "final", "final.a"]);
@@ -66,7 +64,7 @@ fn pr_7088_input_command_script_as_input_file() {
 #[test]
 fn pr_10029_omagic_nmagic_with_at_lma() {
     let Some(f) = Fixture::new(&["as"]) else { return };
-    f.gas("as", "k", ".text\n.globl _start\n_start:\n  xor %eax, %eax\n  ret\n", &["--32"]);
+    f.asm32("k", ".text\n.globl _start\n_start:\n  xor %eax, %eax\n  ret\n");
     f.write(
         "ldscript2",
         "ENTRY(_start)\nSECTIONS\n{\n  . = 0xC0000000 + 0x100000;\n  _text = .;\n\

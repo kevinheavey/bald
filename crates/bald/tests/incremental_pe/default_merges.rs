@@ -16,14 +16,9 @@ fn default_aliases_and_generated_exports_keep_native_patch_proofs() {
             for fresh in [false, true] {
                 let image = t.path(if fresh { "fresh.exe" } else { "app.exe" });
                 let output = Command::new(bald_executable())
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(crate::support::CONSOLE)
                     .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "/incremental",
-                        "/entry:entry",
-                        "/subsystem:console",
-                        "/nodefaultlib",
                         "/safeseh:no",
                         "/opt:noref,noicf",
                         "/timestamp:0",

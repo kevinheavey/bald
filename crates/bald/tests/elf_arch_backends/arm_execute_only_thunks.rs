@@ -66,7 +66,7 @@ fn aarch64_execute_only_thunk_beyond_4gib_reads_no_literal() {
     let dir = dir.path();
     let src = write(dir, "xo.s", XO_CALLER);
     let obj = dir.join("xo.o");
-    Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("aarch64-linux-gnu-as").input_output(&src, &obj).checked_output();
     let script = write(
         dir,
         "xo.lds",
@@ -132,9 +132,7 @@ fn lld_armv6m_execute_only_thunks_are_named_xo() {
     let obj = dir.join("m0.o");
     Command::new("clang")
         .args(["--target=thumbv6m-none-eabi", "-mexecute-only", "-O2", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     let script = write(
         dir,
@@ -200,9 +198,7 @@ fn aarch64_bti_pad_and_its_veneer_are_named_like_the_references() {
             "-fno-asynchronous-unwind-tables",
             "-c",
         ])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     let script = write(
         dir,

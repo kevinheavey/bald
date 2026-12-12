@@ -11,21 +11,14 @@ use crate::support::tool_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::uncached;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
 
 fn link(tools: &str, fuse: &str, args: &[&str], out: &Path) {
-    let output = Command::new("g++")
-        .env("BALD_CACHE", "0")
-        .args([tools, fuse, "-O1"])
-        .args(args)
-        .arg("-o")
-        .arg(out)
-        .output()
-        .unwrap();
+    let output = uncached("g++").args([tools, fuse, "-O1"]).args(args).arg("-o").arg(out).output().unwrap();
     assert!(output.status.success(), "{tools} {fuse} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -74,8 +67,8 @@ fn unwind_tables_follow_the_reference_order_and_still_unwind() {
         return;
     };
     let t = TestDir::new();
-    let program = write_fixture(
-        t.path("t.cc"),
+    let program = t.write(
+        "t.cc",
         "#include <cstdio>\n#include <stdexcept>\n\
          void thrower(int x) { if (x) throw std::runtime_error(\"boom\"); }\n\
          int main(int argc, char **) {\n\
@@ -83,14 +76,14 @@ fn unwind_tables_follow_the_reference_order_and_still_unwind() {
              std::printf(\"caught %s\\n\", e.what()); return 0; }\n\
            return 1; }\n",
     );
-    let library = write_fixture(
-        t.path("lib.cc"),
+    let library = t.write(
+        "lib.cc",
         "#include <stdexcept>\n\
          int f(int x) { try { if (x) throw std::logic_error(\"x\"); }\n\
            catch (const std::exception &) { return 42; } return 0; }\n",
     );
-    let user = write_fixture(
-        t.path("main.cc"),
+    let user = t.write(
+        "main.cc",
         "#include <cstdio>\nint f(int);\n\
          int main(int argc, char **) { std::printf(\"%d\\n\", f(argc)); }\n",
     );

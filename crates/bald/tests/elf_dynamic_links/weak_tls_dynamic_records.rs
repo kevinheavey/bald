@@ -3,8 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -12,14 +11,9 @@ use std::process::Command;
 const GETTER: &str = "extern __thread int hook __attribute__((weak)); int *get(void) { return &hook; }";
 
 fn provider(t: &TestDir) -> std::path::PathBuf {
-    let source = write_fixture(t.path("provider.c"), "__thread int hook = 42;");
+    let source = t.write("provider.c", "__thread int hook = 42;");
     let library = t.path("provider.so");
-    Command::new("cc")
-        .args(["-shared", "-fPIC"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&library)
-        .checked_as("compile TLS provider");
+    Command::new("cc").args(["-shared", "-fPIC"]).input_output(&source, &library).checked_as("compile TLS provider");
     library
 }
 
@@ -82,8 +76,7 @@ int main(void) {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("executable");
                 output_ok(
-                    Command::new("cc")
-                        .env("BALD_CACHE", "0")
+                    uncached("cc")
                         .arg(format!("-B{}", driver.display()))
                         .args([pie, "-Wl,--no-fork", "-Wl,-z,dynamic-undefined-weak", &format!("-Wl,{threads}")])
                         .arg(&main)
@@ -106,8 +99,8 @@ int main(void) {
 fn shared_weak_tls_under_report_all_stays_dynamic() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let library = provider(&t);
-    let loader_source = write_fixture(
-        t.path("loader.c"),
+    let loader_source = t.write(
+        "loader.c",
         r#"
 #include <dlfcn.h>
 int main(int argc, char **argv) {
@@ -162,7 +155,7 @@ fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
     let Some(t) = TestDir::requiring(&["clang"], "clang required for cross TLS objects") else {
         return;
     };
-    let source = write_fixture(t.path("weak.c"), GETTER);
+    let source = t.write("weak.c", GETTER);
     for (target, model, record) in [
         ("aarch64-linux-gnu", "global-dynamic", "TLSDESC"),
         ("aarch64-linux-gnu", "initial-exec", "TLS_TPREL"),
@@ -186,8 +179,7 @@ fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
         output_ok(&mut compile, &format!("compile {target}/{model}"));
         let image = t.path("image");
         output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
+            uncached(bald_bfd_executable())
                 .args([
                     "--no-fork",
                     "-pie",
@@ -197,9 +189,7 @@ fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
                     "-e",
                     "get",
                 ])
-                .arg(&object)
-                .arg("-o")
-                .arg(&image),
+                .input_output(&object, &image),
             &format!("link {target}/{model}"),
         );
         check_hook_record(&image, record);
@@ -239,24 +229,17 @@ fn imported_tls_index_without_interpreter_keeps_both_records_and_the_plt() {
         ("provider", "__thread int hook = 42; void *__tls_get_addr(void *p) { return p; }"),
         ("consumer", "extern __thread int hook; int *get(void) { return &hook; }"),
     ] {
-        let path = write_fixture(t.path(&format!("{name}.c")), source);
+        let path = t.write(&format!("{name}.c"), source);
         let object = t.path(&format!("{name}.o"));
         Command::new("clang")
             .args(["--target=riscv64-linux-gnu", "-fPIC", "-O1", "-c"])
-            .arg(&path)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&path, &object)
             .checked_as("compile RISC-V TLS fixture");
         objects.push(object);
     }
     let provider = t.path("provider.so");
     let reference = reference_lld_path(Flavor::LdLld);
-    Command::new(&reference)
-        .arg("-shared")
-        .arg(&objects[0])
-        .arg("-o")
-        .arg(&provider)
-        .checked_as("link RISC-V provider");
+    Command::new(&reference).arg("-shared").input_output(&objects[0], &provider).checked_as("link RISC-V provider");
     for linker in [reference, bald_bfd_executable()] {
         for interpreter in [false, true] {
             let image = t.path("consumer");

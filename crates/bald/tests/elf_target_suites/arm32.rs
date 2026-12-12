@@ -1,8 +1,7 @@
 use bald_test_support_base::cross::{Cross, Ld};
 use bald_test_support_base::elf_tools;
 use bald_test_support_base::elf_tools::sym_addr;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use bald_test_support_dynamic::elf_cross_dynamic::EXC_CPP as EXCEPTIONS;
 use bald_test_support_dynamic::elf_cross_dynamic::{
     cross_cxx_exceptions, cross_dso_polymorphism, interpose_intra_dso_call, nopie_dynamic_lazy_binding,
@@ -850,12 +849,8 @@ fn vfp11_and_stm32l4xx_fixes_move_their_sites_to_veneers() {
         // over a garbage-filled one gives the same bytes: an LDM's veneer is
         // shorter than its slot, which UDF fills.
         let link = || {
-            let out = Command::new(bald_test_support_base::bald_bfd_executable())
-                .current_dir(t.path(""))
-                .env("BALD_CACHE", "0")
-                .args(&args)
-                .output()
-                .unwrap();
+            let out =
+                uncached_in(bald_test_support_base::bald_bfd_executable(), t.path("")).args(&args).output().unwrap();
             assert!(out.status.success(), "{flags:?}: link failed");
             std::fs::read(t.path("fix")).unwrap()
         };
@@ -1995,7 +1990,7 @@ fn a_thunk_after_undescribed_code_takes_no_unwind_room() {
     let image = dir.path().join("plain.elf");
     elf_tools::bald_ok(&image, &["-T", script.to_str().unwrap()], &[&object]);
     let gnu = dir.path().join("plain-gnu.elf");
-    Command::new(ld).arg("-T").arg(&script).arg(&object).arg("-o").arg(&gnu).checked_output();
+    Command::new(ld).arg("-T").arg(&script).input_output(&object, &gnu).checked_output();
     // `plain` reaches `far` only through a thunk.
     let site = sym_addr(&image, "plain") + 4;
     let word = u32::from_le_bytes(elf_tools::read_at_va(&image, site, 4).try_into().unwrap());

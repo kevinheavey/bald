@@ -7,8 +7,8 @@
 
 use crate::support::{have_gcc_lto, linker_dir, run_ok};
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use bald_test_support_host_tools::{gnu_ld, have};
-use std::path::PathBuf;
 use std::process::Command;
 
 const LINKERS: [&str; 2] = ["ref", "bald"];
@@ -26,8 +26,7 @@ fn helper(value: u32) -> String {
 /// A scratch directory with `ref/ld` (GNU ld 2.44) and `bald/ld` for
 /// `gcc -B`; links write `out`.
 struct Links {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Links {
@@ -39,11 +38,10 @@ impl Links {
             eprintln!("skipping: GNU ld 2.44 is not available");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         linker_dir(&dir, "ref", &gnu_ld());
         linker_dir(&dir, "bald", &bald_bfd_executable());
-        Some(Self { _tmp: tmp, dir })
+        Some(Self { dir })
     }
 
     fn source(&self, name: &str, text: &str) {

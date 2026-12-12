@@ -4,8 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -22,9 +21,7 @@ fn assemble(dir: &Path, triple: &str, name: &str, source: &str) {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     Command::new("llvm-mc")
         .args(["-filetype=obj", &format!("-triple={triple}")])
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.join(name))
+        .input_output(&src, dir.join(name))
         .checked_output();
 }
 

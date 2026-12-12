@@ -11,7 +11,7 @@ use bald_test_support_dynamic::elf_cross_dynamic::{
     EXC_CPP, cross_cxx_exceptions, cross_dso_polymorphism, gc_keeps_definitions_dsos_reference,
     interpose_intra_dso_call, nopie_dynamic_lazy_binding, protected_function_pointer_in_writable_data,
 };
-use bald_test_support_elf::elf_harness::{driver, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{driver, x86_64_host};
 
 /// A scenario's (toolchain prefix, qemu, sysroot); empty for the host.
 type Target = [&'static str; 3];
@@ -39,7 +39,7 @@ fn cxx_exceptions_unwind_and_catch_native() {
     let Some(t) = TestDir::requiring(&["g++"], "g++ not available") else {
         return;
     };
-    let src = write_file(&t, "exc.cpp", EXC_CPP);
+    let src = t.write("exc.cpp", EXC_CPP);
     let exe = t.path("exc.out");
     driver(&t, "g++").args(["-O2", "-o"]).arg(&exe).arg(&src).checked_as("g++ -> bald link");
     let res = run(&exe);
@@ -77,8 +77,7 @@ fn preinit_array_does_not_drag_got_plt_into_relro() {
     skip_unless!(available("cc") && available(readelf()), "skipping: cc or readelf not available");
     let t = TestDir::new();
     // A libc call so a .got.plt exists; -no-pie for lazy binding.
-    let src = write_file(
-        &t,
+    let src = t.write(
         "pre.c",
         "#include <stdio.h>\n\
          static void pre(void){}\n\
@@ -177,7 +176,7 @@ fn data_pointers_in_writable_data_are_bound_by_name() {
         }
         let t = TestDir::new();
         if cc == ["gcc", "-m32"] {
-            write_file(&t, "multilib.c", "int main(void) { return 0; }\n");
+            t.write("multilib.c", "int main(void) { return 0; }\n");
             let probe = Command::new("gcc")
                 .args(["-m32", "multilib.c", "-o", "multilib"])
                 .current_dir(t.dir.path())
@@ -206,15 +205,13 @@ fn data_pointers_in_writable_data_are_bound_by_name() {
             command.current_dir(t.dir.path()).args(&cc[1..]).args(args);
             output_ok(&mut command, &format!("{cc:?} {args:?}"));
         };
-        write_file(
-            &t,
+        t.write(
             "lib.c",
             "__attribute__((visibility(\"protected\"))) int pd = 42;\n\
              int *dso_pd(void) { return &pd; }\nint dv = 7;\n\
              __asm__(\".pushsection .data\\n.globl nosz\\n.type nosz, %object\\nnosz: .long 5\\n.popsection\");\n",
         );
-        write_file(
-            &t,
+        t.write(
             "m.c",
             "#include <stdio.h>\nextern int pd, dv, nosz; int *dso_pd(void);\n\
              int *volatile p = &pd, *volatile q = &nosz, *volatile r = &dv;\n\
@@ -267,8 +264,8 @@ fn local_exec_tls_against_a_library_thread_local_is_refused() {
             continue;
         }
         let t = TestDir::new();
-        write_file(&t, "lib.c", "__thread int lib_tls = 11;\n");
-        write_file(&t, "le.c", "extern __thread int lib_tls;\nint main(void) { return lib_tls; }\n");
+        t.write("lib.c", "__thread int lib_tls = 11;\n");
+        t.write("le.c", "extern __thread int lib_tls;\nint main(void) { return lib_tls; }\n");
         let mut command = driver(&t, cc[0]);
         command.current_dir(t.dir.path()).args(&cc[1..]).args(["-fPIC", "-shared", "lib.c", "-o", "libtl.so"]);
         output_ok(&mut command, &format!("{cc:?} libtl.so"));
@@ -306,9 +303,8 @@ fn weak_undefined_words_follow_target_runtime_binding_defaults() {
         }
         let t = TestDir::new();
         let build = |args: &[&str]| build_cross(&t, cc, args);
-        write_file(&t, "hook.c", "int hook = 42;\nint hookf(void) { return 5; }\n");
-        write_file(
-            &t,
+        t.write("hook.c", "int hook = 42;\nint hookf(void) { return 5; }\n");
+        t.write(
             "m.c",
             "#include <stdio.h>\nextern int hook __attribute__((weak));\n\
              extern int hookf(void) __attribute__((weak));\n\
@@ -369,9 +365,8 @@ fn called_and_got_addressed_imports_stay_the_librarys_in_a_pie() {
         }
         let t = TestDir::new();
         let build = |args: &[&str]| build_cross(&t, cc, args);
-        write_file(&t, "l.c", "int f(void) { return 1; }\nvoid *lf(void) { return (void *)f; }\n");
-        write_file(
-            &t,
+        t.write("l.c", "int f(void) { return 1; }\nvoid *lf(void) { return (void *)f; }\n");
+        t.write(
             "m.c",
             "#include <stdio.h>\nextern int f(void); extern void *lf(void);\n\
              int main(void) { printf(\"%d %d\\n\", f(), (void *)f == lf()); return 0; }\n",
@@ -409,8 +404,8 @@ fn build_cross(t: &TestDir, cc: &str, args: &[&str]) {
 fn default_interpreter_follows_the_target() {
     skip_unless!(x86_64_host() && available("clang") && available(readelf()));
     let t = TestDir::new();
-    let lib_src = write_file(&t, "lib.c", "int f(void) { return 1; }\n");
-    let main_src = write_file(&t, "main.c", "int f(void);\nint _start(void) { return f(); }\n");
+    let lib_src = t.write("lib.c", "int f(void) { return 1; }\n");
+    let main_src = t.write("main.c", "int f(void);\nint _start(void) { return f(); }\n");
     for (target, flags, interpreter) in [
         ("x86_64-linux-gnu", &[][..], "/lib64/ld-linux-x86-64.so.2"),
         ("i386-linux-gnu", &[], "/lib/ld-linux.so.2"),

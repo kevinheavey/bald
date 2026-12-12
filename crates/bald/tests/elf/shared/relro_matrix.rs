@@ -112,7 +112,7 @@ fn fixture(t: &TestDir, page: usize, size: usize, tail: &str) {
     } else if tail == "tls" {
         source.push_str(&format!("__thread char tls_bytes[{size}] __attribute__((aligned({page})));\n"));
     }
-    std::fs::write(t.path("lib.c"), source).unwrap();
+    t.write("lib.c", source);
     checked(Command::new("gcc").current_dir(t.dir.path()).args([
         "-c",
         "-fPIC",
@@ -172,7 +172,7 @@ fn check_mapping(t: &TestDir, relro: bool, page: usize) {
 }
 
 fn prepare_probe(t: &TestDir) {
-    std::fs::write(t.path("probe.c"), PROBE).unwrap();
+    t.write("probe.c", PROBE);
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["probe.c", "-rdynamic", "-ldl", "-o", "probe"]));
 }
 
@@ -180,7 +180,7 @@ fn default_script(t: &TestDir, binding: &str) {
     let output = checked(Command::new("ld").args(["-shared", "-z", binding, "--verbose"]));
     let text = String::from_utf8(output.stdout).unwrap();
     let script = text.split("==================================================").nth(1).unwrap();
-    std::fs::write(t.path("layout.ld"), script).unwrap();
+    t.write("layout.ld", script);
 }
 
 struct Case<'a> {
@@ -301,7 +301,7 @@ fn script_relro_uses_data_segment_maximum_like_gnu_ld() {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        std::fs::write(t.path("layout.ld"), script).unwrap();
+        t.write("layout.ld", script);
         let mut ends = Vec::new();
         for linker in [PathBuf::from("ld"), bald_bfd_executable()] {
             checked(Command::new(linker).current_dir(t.dir.path()).args([

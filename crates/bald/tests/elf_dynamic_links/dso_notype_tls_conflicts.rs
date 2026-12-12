@@ -6,11 +6,11 @@ use std::process::Command;
 #[test]
 fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let plain = t.obj("plain.s", ".data\n.globl value\nvalue: .long 9\n", &[]);
+    let plain = t.object("plain.s", ".data\n.globl value\nvalue: .long 9\n");
     let dso = t.path("plain.so");
     output_ok(Command::new("ld").arg("-shared").arg(&plain).arg("-o").arg(&dso), "DSO");
     for binding in ["globl", "weak"] {
-        let tls = t.obj("tls.s", &format!(".text\n.globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.{binding} value\n.type value,@tls_object\nvalue: .long 5\n"), &[]);
+        let tls = t.object("tls.s", &format!(".text\n.globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.{binding} value\n.type value,@tls_object\nvalue: .long 5\n"));
         for first in [false, true] {
             let inputs = if first { [&tls, &dso] } else { [&dso, &tls] };
             let result = Command::new(bald_bfd_executable())
@@ -29,7 +29,7 @@ fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
 #[test]
 fn lld_whole_archive_refuses_dynamic_members_but_lazy_search_warns() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj("lib.s", ".text\n.globl fun\nfun: ret\n", &[]);
+    let object = t.object("lib.s", ".text\n.globl fun\nfun: ret\n");
     let dso = t.path("lib.so");
     output_ok(Command::new("ld").arg("-shared").arg(&object).arg("-o").arg(&dso), "DSO");
     let archive = t.path("lib.a");

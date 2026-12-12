@@ -3,7 +3,6 @@
 //! issue it comes from and skips when its cross tools are missing.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
@@ -11,7 +10,7 @@ fn tool_available(tool: &str) -> bool {
 }
 
 fn cross_assemble(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(name), source);
+    let src = t.write(name, source);
     let object = src.with_extension("o");
     checked(Command::new(tool).args(flags).arg(&src).arg("-o").arg(&object));
     object
@@ -137,11 +136,7 @@ fn wild_2916_riscv_relocatable_link_keeps_alignment_padding_consistent() {
         "start.s",
         ".option norvc\n.section .text.start,\"ax\",@progbits\n.globl _start\n_start:\ncall gate\naddi a0, zero, 0\naddi a7, zero, 93\necall\n",
     );
-    write(
-        &t,
-        "layout.ld",
-        "ENTRY(_start)\nSECTIONS {\n  . = 0x10000;\n  .text : ALIGN(8) { *(.text) *(.text.start) *(.text.*) }\n  /DISCARD/ : { *(.riscv.attributes) }\n}\n",
-    );
+    t.write("layout.ld", "ENTRY(_start)\nSECTIONS {\n  . = 0x10000;\n  .text : ALIGN(8) { *(.text) *(.text.start) *(.text.*) }\n  /DISCARD/ : { *(.riscv.attributes) }\n}\n");
     let partial = t.path("gate-r.o");
     assert_success(&bald("elf64lriscv", &["-r"], &[&gate], &partial));
     let script = t.path("layout.ld");
@@ -200,7 +195,7 @@ fn wild_1177_non_alloc_reference_to_tls_symbol_in_shared_object() {
 fn wild_401_aarch64_call_to_untyped_weak_shared_symbol_uses_plt() {
     skip_unless!(tool_available("aarch64-linux-gnu-gcc") && tool_available("aarch64-linux-gnu-objdump"));
     let t = TestDir::new();
-    write(&t, "a.c", "int foo(void) { return 42; }\n");
+    t.write("a.c", "int foo(void) { return 42; }\n");
     let linker = bald_as(t.dir.path(), "ld");
     checked(
         Command::new("aarch64-linux-gnu-gcc")

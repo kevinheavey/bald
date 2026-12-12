@@ -31,7 +31,7 @@ fn tls_export_is_tls_offset() {
 #[test]
 fn tls_relocation_against_non_tls_data() {
     let Some(t) = W::new() else { return };
-    let obj = t.assembled(
+    let obj = t.asm(
         "tls_non_tls",
         r#"
 .functype result () -> (i32)
@@ -65,7 +65,6 @@ x:
 .int8 11
 .ascii "bulk-memory"
 "#,
-        &[],
     );
     for linker in LINKERS {
         let flags = ["--export=result", "--shared-memory", "--max-memory=131072"];
@@ -248,7 +247,7 @@ value:
 #[test]
 fn tls_features() {
     let Some(t) = W::new() else { return };
-    let featureless = t.assembled("tls_featureless", TLS_FEATURE_SOURCE, &[]);
+    let featureless = t.asm("tls_featureless", TLS_FEATURE_SOURCE);
     for mode in [&[][..], &["--pie"], &["--shared"]] {
         for linker in LINKERS {
             let flags = [mode, &["--export-all"]].concat();
@@ -264,13 +263,12 @@ fn tls_features() {
             }
         }
     }
-    let obj = t.assembled(
+    let obj = t.asm(
         "tls_minimal_features",
         &format!(
             "{TLS_FEATURE_SOURCE}\n.section .custom_section.target_features,\"\",@\n.int8 2\n.int8 43\n.int8 7\n\
              .ascii \"atomics\"\n.int8 43\n.int8 11\n.ascii \"bulk-memory\"\n"
         ),
-        &[],
     );
     for mode in ["--pie", "--shared"] {
         let out = t.link(std::slice::from_ref(&obj), &[mode, "--export-all", "--import-memory"], Linker::Bald);

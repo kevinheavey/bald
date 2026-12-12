@@ -1,12 +1,13 @@
 use crate::support::cc;
-use crate::support::exit_code;
 use crate::support::gnu_ld;
+use crate::support::gnu_link_both;
 use crate::support::have_mingw;
 use crate::support::kernel32_import;
 use crate::support::mingw_cc;
+use crate::support::{assert_exit_codes, exit_code, linked_images};
 use bald_test_support_base::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, run, stderr, tools};
+use bald_test_support_pe::pe::{P, PeCommand, has, run, stderr, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -33,28 +34,17 @@ fn mingw_kernel32(t: &P, dir: &Path) {
 }
 
 fn lld_link_both(t: &P, stem: &str, args: &[&Path]) -> [(PathBuf, Output); 2] {
-    [(reference_lld(Flavor::LldLink), "ref"), (bald_as_lld_link(t.dir.path()), "bald")].map(|(mut command, who)| {
+    [(reference_lld(Flavor::LldLink), "ref"), (t.as_lld_link(), "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.exe"));
         let output = command
             .env("BALD_CACHE", "0")
             .current_dir(t.dir.path())
             .args(["/nodefaultlib", "/entry:mainCRTStartup", "/subsystem:console"])
             .args(args)
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", &out)
             .output()
             .unwrap();
         (out, output)
-    })
-}
-
-fn gnu_link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
-    let link = bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
-    [(Command::new(gnu_ld()), "ref"), (Command::new(&link), "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("{stem}.{who}.exe"));
-        let output =
-            command.env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).arg("-o").arg(&out).output().unwrap();
-        assert!(output.status.success(), "{who}: {}", stderr(&output));
-        out
     })
 }
 
@@ -132,10 +122,7 @@ fn native_weak_reference_and_bitcode_weak_default_link() {
         let [(reference, ref_out), (bald, bald_out)] = lld_link_both(&t, "weak", &[&main, &o, &k32]);
         assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
         assert!(bald_out.status.success(), "{lto}: bald rejects what lld-link links: {}", stderr(&bald_out));
-        if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-            assert_eq!(expected, 45);
-            assert_eq!(actual, expected, "{lto}: the weak defaults main sees");
-        }
+        assert_exit_codes(&reference, &bald, 45, format_args!("{lto}: the weak defaults main sees"));
     }
 }
 
@@ -192,13 +179,10 @@ fn gnu_members_extracted_on_a_rescan_follow_load_order() {
         let mut args = vec!["-e", "start", "-L.", "m2.o"];
         args.extend(libraries);
         args.push("-lk32");
-        let [reference, bald] = gnu_link_both(&t, "group", &args);
+        let [reference, bald] = linked_images(gnu_link_both(&t, "group", &args));
         assert_eq!(data_order(&reference), ["data_b", "data_a"], "GNU ld 2.44 lays members out in load order");
         assert_eq!(data_order(&bald), data_order(&reference), "{libraries:?}: .data input order");
-        if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-            assert_eq!(expected, 211);
-            assert_eq!(actual, expected, "{libraries:?}: initializer order");
-        }
+        assert_exit_codes(&reference, &bald, 211, format_args!("{libraries:?}: initializer order"));
     }
 }
 
@@ -228,15 +212,12 @@ fn gnu_direct_dll_export_replaces_a_weak_default() {
         let mut args = vec!["-e", "mainCRTStartup", "-Ldlls"];
         args.extend(objects);
         args.push("-lk32");
-        let [reference, bald] = gnu_link_both(&t, "direct", &args);
+        let [reference, bald] = linked_images(gnu_link_both(&t, "direct", &args));
         let imports_dl =
             |image: &Path| run(Command::new("llvm-readobj").arg("--coff-imports").arg(image)).contains("dl.dll");
         assert!(imports_dl(&reference), "GNU ld imports f2 from dl.dll");
         assert!(imports_dl(&bald), "{objects:?}: bald keeps w.o's weak f2 instead of dl.dll's export");
-        if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-            assert_eq!(expected, 91);
-            assert_eq!(actual, expected, "{objects:?}: which f2 runs");
-        }
+        assert_exit_codes(&reference, &bald, 91, format_args!("{objects:?}: which f2 runs"));
     }
 }
 
@@ -318,9 +299,11 @@ fn earlier_weak_archive_member_loads_before_a_later_bitcode_definition() {
         let [(reference, ref_out), (bald, bald_out)] = lld_link_both(&t, "order", &[&main, &l0, &l1, &k32]);
         assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
         assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
-        if let (Some(expected), Some(actual)) = (exit_code(&reference), exit_code(&bald)) {
-            assert_eq!(expected, 130);
-            assert_eq!(actual, expected, "{lto}: l0.lib(o3.obj) and its initializer must be loaded");
-        }
+        assert_exit_codes(
+            &reference,
+            &bald,
+            130,
+            format_args!("{lto}: l0.lib(o3.obj) and its initializer must be loaded"),
+        );
     }
 }

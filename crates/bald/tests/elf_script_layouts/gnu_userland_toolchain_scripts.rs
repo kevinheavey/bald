@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{gcc_ok, hex, x86_64_tools};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::driver_dir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{driver_dir, uncached, write_fixture};
 use std::path::Path;
 use std::process::Command;
 
@@ -170,8 +169,7 @@ fn glibc_shlib_lds(verbose: &str) -> String {
 #[test]
 fn glibc_shlib_lds_from_verbose_keeps_libio_vtables_in_relro() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
-    let verbose = Command::new(driver_dir(&t, &["ld"]).join("ld"))
-        .env("BALD_CACHE", "0")
+    let verbose = uncached(driver_dir(&t, &["ld"]).join("ld"))
         .args(["-shared", "-O1", "-z", "relro", "--verbose"])
         .output()
         .expect("run bald --verbose");

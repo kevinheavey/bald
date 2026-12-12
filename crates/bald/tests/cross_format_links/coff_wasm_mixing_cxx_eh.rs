@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -14,9 +15,7 @@ fn cxx(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf
         .arg(format!("--target={target}"))
         .args(["-std=c++17", "-O1", "-c"])
         .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 
@@ -196,9 +195,7 @@ fn lld_mingw_lto_locally_imported_definition_is_not_auto_exported_from_an_archiv
         run(Command::new("clang")
             .arg(format!("--target={target}"))
             .args(["-O1", "-flto", "-c"])
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
+            .input_output(&path, &object));
         object
     };
     let definition = compile("d1.c", "const char *e0(void) { return \"e0\"; }\n");
@@ -255,9 +252,7 @@ fn lld_thin_lto_weak_data_definition_keeps_an_earlier_archive_strong_member_lazy
                 .arg(format!("--target={target}"))
                 .args(["-O1", "-c"])
                 .args(flags)
-                .arg(&path)
-                .arg("-o")
-                .arg(&object));
+                .input_output(&path, &object));
             object
         };
         let strong = compile("s.c", "int e4 = 1;\n", &[]);
@@ -325,9 +320,7 @@ fn lld_mingw_debug_reference_to_a_collected_weak_variable_links() {
             .arg(format!("--target={target}"))
             .args(["-O1", "-c"])
             .args(flags)
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
+            .input_output(&path, &object));
         object
     };
     let weak = compile("a.c", "__attribute__((weak)) const char *e5 = \"w\";\n", &["-g", "-fdata-sections"]);

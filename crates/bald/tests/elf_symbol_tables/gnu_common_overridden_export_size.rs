@@ -4,18 +4,16 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn an_overridden_common_keeps_its_size_and_type_in_dynsym() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let common = t.obj("c.s", ".comm a,4,4\n", &[]);
-    let definition = t.obj("d.s", ".globl a\n.data\n.p2align 3\na: .long 42\n", &[]);
+    let common = t.object("c.s", ".comm a,4,4\n");
+    let definition = t.object("d.s", ".globl a\n.data\n.p2align 3\na: .long 42\n");
     for (name, inputs) in [("one", [&common, &definition]), ("two", [&definition, &common])] {
         let library = t.path(&format!("lib{name}.so"));
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-flavor", "ld.bfd", "-shared", "-o"])
             .arg(&library)
             .args(inputs)

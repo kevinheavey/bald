@@ -1,35 +1,6 @@
 //! Batch b41: GNU ld PRs 32787-33238.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-
-/// Does the host `as` accept `--gsframe`?
-fn b41_as_has_sframe(t: &TestDir) -> bool {
-    let src = write_fixture(t.path("probe.s"), ".text\n");
-    let ok = Command::new("as")
-        .args(["--gsframe", "-o"])
-        .arg(t.path("probe.o"))
-        .arg(&src)
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !ok {
-        eprintln!("skipping: as does not accept --gsframe");
-    }
-    ok
-}
-
-/// The value of `symbol` in `nm` output, if listed.
-fn b41_nm_value(nm_out: &str, symbol: &str) -> Option<u64> {
-    nm_out.lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() == 3 && fields[2] == symbol).then(|| u64::from_str_radix(fields[0], 16).unwrap())
-    })
-}
-
-fn b41_hex(field: &str) -> u64 {
-    u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap()
-}
 
 /// PR ld/32787: with `--build-id` and a linker script placing
 /// `.note.gnu.build-id` in a NOLOAD output section, ld wrote the note over
@@ -43,14 +14,12 @@ fn pr_32787_noload_build_id_note_keeps_symtab_intact() {
         "start.s",
         "\t.text\n\t.global start\nstart:\n\t.global _start\n_start:\n\t.global main\nmain:\n\t.dc.a 0\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "pr32787.t",
         "SECTIONS {\n  . = SIZEOF_HEADERS;\n  .text : { *(.text) }\n  .data : { _data_start = .; *(.data) }\n  \
          .note.gnu.build-id (NOLOAD) : { *(.note.gnu.build-id) }\n  /DISCARD/ : { *(*) }\n}\n",
     );
     let exe = t.path("tst.elf");
-    let script = t.path("pr32787.t");
     let script_arg = format!("-T{}", script.display());
     assert_success(&ld(&["--build-id", &script_arg], &[&object], &exe));
     let out = Command::new("objdump").arg("-t").arg(&exe).output().unwrap();
@@ -76,8 +45,7 @@ fn pr_32818_aarch64_memory_seal_keeps_bti_plt() {
         "a.c",
         "extern int g(void);\nint f(void) { return g() + 1; }\n",
     );
-    let lib = t.path("a.so");
-    assert_success(&ld(&["-shared", "-z", "memory-seal"], &[&object], &lib));
+    let lib = linked(t.path("a.so"), &["-shared", "-z", "memory-seal"], &[&object]);
     let notes = readelf_stdout(&["-n"], &lib);
     assert!(notes.contains("BTI"), "{notes}");
     let plt = tool_stdout("aarch64-linux-gnu-objdump", &["-d", "-j", ".plt"], &lib);
@@ -113,7 +81,7 @@ fn pr_32846_lto_archive_members_resolve_in_shared_link() {
         .checked_output();
     let dynsyms = nm(&["-D", "--defined-only"], &t.path("pr32846.so"));
     for name in ["do_lsmod", "do_static_nodes", "kmod_new", "hash_new", "mkdir_parents", "mkdir_p"] {
-        assert!(b41_nm_value(&dynsyms, name).is_some(), "{name} not exported:\n{dynsyms}");
+        assert!(find_nm_symbol(&dynsyms, name).is_some(), "{name} not exported:\n{dynsyms}");
     }
 }
 
@@ -127,7 +95,7 @@ fn pr_32870_arm_thin_lto_with_save_temps() {
         clang_llvmgold_available() && have(&["clang", "arm-linux-gnueabihf-gcc", "qemu-arm-static"])
     );
     let t = TestDir::new();
-    write(&t, "main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
+    t.write("main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
     driver(&t, "clang")
         .args(["-target", "arm-linux-gnueabihf", "-flto=thin", "-O2", "main.c", "-o", "m"])
         .arg("-Wl,-plugin-opt=save-temps")
@@ -150,12 +118,11 @@ fn pr_32896_tls_segment_offset_congruent_with_vaddr() {
          \t.section .tbss,\"awT\",@nobits\n\t.align 4\n\t.type xyz, @object\n\t.size xyz, 4\nxyz:\n\t.zero 4\n\
          \t.data\ndataval:\n\t.align 4\n\t.ascii \"x\"\n\t.text\n\t.global _start\n_start:\n\tret\n",
     );
-    let exe = t.path("t");
-    assert_success(&ld(&[], &[&object], &exe));
+    let exe = linked(t.path("t"), &[], &[&object]);
     let segments = readelf_stdout(&["-lW"], &exe);
     let tls = segments.lines().find(|l| l.trim_start().starts_with("TLS ")).expect(&segments);
     let fields: Vec<&str> = tls.split_whitespace().collect();
-    let (offset, vaddr, align) = (b41_hex(fields[1]), b41_hex(fields[2]), b41_hex(fields[fields.len() - 1]));
+    let (offset, vaddr, align) = (parse_hex(fields[1]), parse_hex(fields[2]), parse_hex(fields[fields.len() - 1]));
     assert!(align > 0 && offset % align == vaddr % align, "{tls}");
 }
 
@@ -211,17 +178,16 @@ fn pr_32969_s390x_no_larl_to_misaligned_comdat_symbol() {
     let b = gas(&t, "s390x-linux-gnu-as", &["-m64"], "b.s", &comdat(1, 11));
     let c = gas(&t, "s390x-linux-gnu-as", &["-m64"], "c.s", &comdat(2, 12));
     for (name, inputs) in [("abc", [&a, &b, &c]), ("acb", [&a, &c, &b])] {
-        let exe = t.path(name);
-        assert_success(&ld(&["-m", "elf64_s390"], &inputs.map(|p| p.as_path()), &exe));
+        let exe = linked(t.path(name), &["-m", "elf64_s390"], &inputs.map(|p| p.as_path()));
         let text = tool_stdout("s390x-linux-gnu-objdump", &["-d", "-j", ".text"], &exe);
         for line in text.lines().filter(|l| l.contains("\tlarl\t")) {
             let target = line.rsplit(',').next().unwrap().split_whitespace().next().unwrap();
-            assert_eq!(b41_hex(target) % 2, 0, "{name}: {line}\n{text}");
+            assert_eq!(parse_hex(target) % 2, 0, "{name}: {line}\n{text}");
         }
         let syms = nm(&[], &exe);
         if name == "abc" {
             // The kept `bar` is the byte-aligned copy at an odd address.
-            assert_eq!(b41_nm_value(&syms, "bar").unwrap() % 2, 1, "{syms}");
+            assert_eq!(find_nm_symbol(&syms, "bar").unwrap() % 2, 1, "{syms}");
             assert!(!text.contains("<bar>"), "{text}");
         }
     }
@@ -242,8 +208,7 @@ fn pr_32991_i386_push_got32x_not_turned_into_jmp() {
          leal main@GOTOFF(%ebx), %edx\n xorl %ebx, %ebx\n cmpl %edx, %ecx\n setne %bl\n movl $1, %eax\n\
          int $0x80\n.globl main\n.type main,@function\nmain: ret\n",
     );
-    let exe = t.path("c");
-    assert_success(&ld(&["-m", "elf_i386"], &[&object], &exe));
+    let exe = linked(t.path("c"), &["-m", "elf_i386"], &[&object]);
     let ran = run_i386(&exe);
     assert_eq!(ran.status.code(), Some(0), "{ran:?}");
     let pie = t.path("c-pie");
@@ -259,7 +224,7 @@ fn pr_32991_i386_push_got32x_not_turned_into_jmp() {
 #[test]
 fn pr_33131_sframe_fre_at_function_end() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b41_as_has_sframe(&t) {
+    if !as_has_sframe(&t) {
         return;
     }
     let object = gas(
@@ -271,8 +236,7 @@ fn pr_33131_sframe_fre_at_function_end() {
          .cfi_offset %rbp, -16\n movq %rsp, %rbp\n .cfi_def_cfa_register %rbp\n leave\n .cfi_remember_state\n\
          .cfi_def_cfa %rsp, 8\n .cfi_restore %rbp\n ret\n .cfi_restore_state\n .cfi_endproc\n .size f, .-f\n",
     );
-    let lib = t.path("w.so");
-    assert_success(&ld(&["-shared"], &[&object], &lib));
+    let lib = linked(t.path("w.so"), &["-shared"], &[&object]);
     let sections = readelf_stdout(&["-SW"], &lib);
     assert!(sections.contains(" .sframe "), "{sections}");
 }
@@ -293,8 +257,7 @@ fn pr_33141_s390x_pie_local_definition_is_relative() {
          \t.section .note.GNU-stack\n",
     );
     let b = gas(&t, "s390x-linux-gnu-as", &["-m64"], "b.s", "\t.data\n\t.dc.a foo\n\t.section .note.GNU-stack\n");
-    let lib = t.path("b.so");
-    assert_success(&ld(&["-m", "elf64_s390", "-shared"], &[&b], &lib));
+    let lib = linked(t.path("b.so"), &["-m", "elf64_s390", "-shared"], &[&b]);
     let cases: [(&str, Vec<&str>, Vec<&Path>); 3] = [
         ("pie", vec!["-pie", "-z", "notext"], vec![a.as_path(), lib.as_path()]),
         ("static-pie", vec!["-pie", "--no-dynamic-linker", "-z", "notext"], vec![a.as_path()]),
@@ -319,7 +282,7 @@ fn pr_33141_s390x_pie_local_definition_is_relative() {
 #[test]
 fn pr_33146_lto_relocatable_object_only_sframe() {
     let Some(t) = x86_64_fixture(&["objcopy"]) else { return };
-    if !b41_as_has_sframe(&t) {
+    if !as_has_sframe(&t) {
         return;
     }
     let main = "extern void foo(void);\nint main(void) { foo(); return 0; }\n";
@@ -332,8 +295,7 @@ fn pr_33146_lto_relocatable_object_only_sframe() {
     );
     let bar = "#include <stdio.h>\nvoid bar(void) { printf(\"hello bar\\n\"); }\n";
     let c = gcc_with(&t, &["-O2", "-Wa,--gsframe"], "c.c", bar);
-    let partial = t.path("r.o");
-    assert_success(&ld(&["-r"], &[&a, &b, &c], &partial));
+    let partial = linked(t.path("r.o"), &["-r"], &[&a, &b, &c]);
     if readelf_stdout(&["-SW"], &partial).contains(".gnu_object_only") {
         let only = t.path("only.o");
         let dump = format!(".gnu_object_only={}", only.display());
@@ -390,7 +352,7 @@ fn pr_33223_ppc64_unknown_relocation_diagnosed() {
 #[test]
 fn pr_32789_relocatable_sframe_not_marked_sorted() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b41_as_has_sframe(&t) {
+    if !as_has_sframe(&t) {
         return;
     }
     let a = gcc_with(
@@ -408,8 +370,7 @@ fn pr_32789_relocatable_sframe_not_marked_sorted() {
         "pr32789b.c",
         "static int bar_var = 2;\nint bar(void) { return 20; }\nvoid bar2(void) { bar_var++; bar(); }\n",
     );
-    let out = t.path("r.o");
-    assert_success(&ld(&["-r"], &[&a, &b], &out));
+    let out = linked(t.path("r.o"), &["-r"], &[&a, &b]);
     let sframe = readelf_stdout(&["--sframe"], &out);
     let flags = sframe.lines().find(|l| l.trim_start().starts_with("Flags:")).expect(&sframe);
     assert!(!flags.contains("SFRAME_F_FDE_SORTED"), "{sframe}");
@@ -423,14 +384,13 @@ fn pr_32789_relocatable_sframe_not_marked_sorted() {
 #[test]
 fn pr_32816_undefined_option_marks_as_needed_library_needed() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(
-        &t,
+    t.write(
         "profiler.c",
         "#include <stdio.h>\nvoid ProfilerStart(const char *);\n\
          static __attribute__((constructor)) void startup(void) { ProfilerStart(\"p\"); }\n\
          void ProfilerStart(const char *f) { printf(\"start %s\\n\", f); }\n",
     );
-    write(&t, "prog.c", "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
+    t.write("prog.c", "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
     driver(&t, "gcc").args(["-shared", "-fPIC", "profiler.c", "-o", "libprofiler.so"]).checked_output();
     bald_as(bald_as_ld(&t).as_path(), "ld.lld");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
@@ -460,8 +420,8 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
     let object = native_asm(&t, "twodcl.s", source);
     for end in ["END_INSIDE", "END_OUTSIDE"] {
-        let script = write_fixture(
-            t.path(&format!("{end}.t")),
+        let script = t.write(
+            &format!("{end}.t"),
             format!(
                 "MIN_BLOCK_SIZE = 1024;\nSECTIONS\n{{\n  .text 0 : {{ *(.text.*) END_INSIDE = .; }}\n  \
                  END_OUTSIDE = .;\n  .padding : {{ . = MAX(., {end} + MIN_BLOCK_SIZE - 1); BYTE(0) }} = 0\n  \
@@ -472,9 +432,9 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
         let script_arg = format!("-T{}", script.display());
         assert_success(&ld(&[&script_arg], &[&object], &exe));
         let syms = nm(&[], &exe);
-        assert_eq!(b41_nm_value(&syms, "END_OUTSIDE"), Some(8), "{syms}");
-        assert_eq!(b41_nm_value(&syms, "END_INSIDE"), Some(8), "{syms}");
-        assert_eq!(b41_nm_value(&syms, "THE_END"), Some(0x408), "{end}:\n{syms}");
+        assert_eq!(find_nm_symbol(&syms, "END_OUTSIDE"), Some(8), "{syms}");
+        assert_eq!(find_nm_symbol(&syms, "END_INSIDE"), Some(8), "{syms}");
+        assert_eq!(find_nm_symbol(&syms, "THE_END"), Some(0x408), "{end}:\n{syms}");
     }
 }
 
@@ -488,8 +448,8 @@ fn pr_32867_location_symbol_is_an_address_in_a_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
     let object = native_asm(&t, "twodcl.s", source);
-    let script = write_fixture(
-        t.path("locations.t"),
+    let script = t.write(
+        "locations.t",
         "SIZE_A = 0x10;\nSIZE_B = 0x20;\nSECTIONS\n{\n  .text 0x1000 : { *(.text.*) }\n  LOC = .;\n  \
          .b : { . = LOC + 0x10; R = LOC + 4; BYTE(0) }\n  B_END = .;\n  \
          .c : { . = SIZE_A + SIZE_B; BYTE(0) }\n  C_END = .;\n  .d : { . = SIZE_A * 2; BYTE(0) }\n  D_END = .;\n}\n",
@@ -508,7 +468,7 @@ fn pr_32867_location_symbol_is_an_address_in_a_section() {
         let syms = nm(&[], &exe);
         for (symbol, value) in [("LOC", 0x1008), ("R", 0x100c), ("B_END", 0x1019), ("C_END", 0x104a), ("D_END", 0x106b)]
         {
-            assert_eq!(b41_nm_value(&syms, symbol), Some(value), "{driver} {symbol}:\n{syms}");
+            assert_eq!(find_nm_symbol(&syms, symbol), Some(value), "{driver} {symbol}:\n{syms}");
         }
     }
 }
@@ -524,7 +484,7 @@ fn pr_32854_lto_prefers_default_versioned_shared_definition() {
                 return 0;\n#else\n  printf(\"FAIL\\n\");\n  return 1;\n#endif\n}\n";
     let shared = gcc_with(&t, &["-DSHARED", "-fPIC", "-O2"], "bs.c", body);
     let fixed = gcc_with(&t, &["-fPIC", "-O2"], "bst.c", body);
-    write(&t, "lto-20.ver", "FOO { global: foo; };\n");
+    t.write("lto-20.ver", "FOO { global: foo; };\n");
     let ver = format!("--version-script={}", t.path("lto-20.ver").display());
     assert_success(&ld(&["-shared", &ver], &[&shared], &t.path("liblto-20.so")));
     checked(Command::new("ar").arg("rc").arg(t.path("liblto-20_static.a")).arg(&fixed));
@@ -548,16 +508,15 @@ fn pr_32854_lto_prefers_default_versioned_shared_definition() {
 fn pr_32983_riscv_weak_undefined_function_consistent() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) else { return };
     let gcc = "riscv64-linux-gnu-gcc";
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\nextern int foo(void);\nextern int bar(void);\n\
          int main(void) { if (foo() == bar()) printf(\"PASS\\n\"); return 0; }\n",
     );
-    write(&t, "bar.c", "extern int __attribute__((weak)) fun(void);\nint bar(void) { return &fun ? fun() : 0; }\n");
-    write(&t, "foo.c", "extern int __attribute__((weak)) fun(void);\nint foo(void) { return &fun ? fun() : 0; }\n");
-    write(&t, "fun.c", "int fun(void) { return 20; }\n");
-    write(&t, "dummy.c", "int dummy;\n");
+    t.write("bar.c", "extern int __attribute__((weak)) fun(void);\nint bar(void) { return &fun ? fun() : 0; }\n");
+    t.write("foo.c", "extern int __attribute__((weak)) fun(void);\nint foo(void) { return &fun ? fun() : 0; }\n");
+    t.write("fun.c", "int fun(void) { return 20; }\n");
+    t.write("dummy.c", "int dummy;\n");
     let so = ["-shared", "-fPIC", "-Wl,-soname,libpr19719.so"];
     driver(&t, gcc).args(so).args(["fun.c", "-o", "libdef.so"]).checked_output();
     driver(&t, gcc).args(so).args(["dummy.c", "-o", "libpr19719.so"]).checked_output();
@@ -582,8 +541,7 @@ fn pr_33180_pe_runtime_relocator_from_archive() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) else { return };
     let gcc = "x86_64-w64-mingw32-gcc";
     let lib_obj = cc(&t, gcc, &[], "lib.c", "int var = 47;\n");
-    let dll = t.path("lib.dll");
-    assert_success(&ld(&["-m", "i386pep", "-shared", "-e", "0"], &[&lib_obj], &dll));
+    let dll = linked(t.path("lib.dll"), &["-m", "i386pep", "-shared", "-e", "0"], &[&lib_obj]);
     let relocator = cc(
         &t,
         gcc,
@@ -603,8 +561,7 @@ fn pr_33180_pe_runtime_relocator_from_archive() {
          __attribute__((used)) int mainCRTStartup(void) {\n  if (_pei386_runtime_relocator_ptr)\n    \
          _pei386_runtime_relocator_ptr();\n  return var;\n}\n",
     );
-    let exe = t.path("test.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "mainCRTStartup"], &[&test, &dll, &archive], &exe));
+    linked(t.path("test.exe"), &["-m", "i386pep", "-e", "mainCRTStartup"], &[&test, &dll, &archive]);
 }
 
 /// PR ld/33187: on MinGW, `--gc-sections` discarded the `.edata` section of
@@ -623,8 +580,8 @@ fn pr_33187_pe_gc_sections_keeps_export_table() {
     let start = cc(&t, gcc, &flags, "start.c", start_src);
     let func1 = cc(&t, gcc, &flags, "func1.c", "int func1(void) { return 0; }\n");
     let func2 = cc(&t, gcc, &flags, "func2.c", "extern int func3(void);\nint func2(void) { return func3(); }\n");
-    write(&t, "lib.def", "LIBRARY lib.dll\nEXPORTS\nfunc3\n");
-    write(&t, "test.def", "NAME test.exe\nEXPORTS\nfunc1\nfunc2\n");
+    t.write("lib.def", "LIBRARY lib.dll\nEXPORTS\nfunc3\n");
+    t.write("test.def", "NAME test.exe\nEXPORTS\nfunc1\nfunc2\n");
     let lib = t.path("lib.a");
     let exp = t.path("test.exp");
     let dlltool = "x86_64-w64-mingw32-dlltool";
@@ -658,15 +615,12 @@ fn pr_33236_riscv_two_stage_link_keeps_norelax_alignment() {
         "b.s",
         ".option push\n.option norelax\n.balign 8\n.globl b0\nb0:\n  .word 0x3a393837\n.option pop\n",
     );
-    let single = t.path("ab");
-    assert_success(&ld(&[], &[&a, &b], &single));
-    let partial = t.path("ab.o");
-    assert_success(&ld(&["-r"], &[&a, &b], &partial));
-    let two_stage = t.path("ab.r");
-    assert_success(&ld(&[], &[&partial], &two_stage));
+    let single = linked(t.path("ab"), &[], &[&a, &b]);
+    let partial = linked(t.path("ab.o"), &["-r"], &[&a, &b]);
+    let two_stage = linked(t.path("ab.r"), &[], &[&partial]);
     for exe in [&single, &two_stage] {
         let syms = nm(&[], exe);
-        let b0 = b41_nm_value(&syms, "b0").expect(&syms);
+        let b0 = find_nm_symbol(&syms, "b0").expect(&syms);
         assert_eq!(b0 % 8, 0, "{}:\n{syms}", exe.display());
     }
 }

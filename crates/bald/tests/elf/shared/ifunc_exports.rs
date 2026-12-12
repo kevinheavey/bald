@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 /// A library that calls its own exported IFUNC leaves it preemptible, as GNU
 /// ld does: it calls through its PLT and exports the IFUNC, whose resolver
@@ -19,8 +18,8 @@ fn bsymbolic_functions_leaves_an_ifunc_preemptible() {
 
 fn check_preemptible_ifunc(flags: &[&str]) {
     let Some(t) = TestDir::x86_64() else { return };
-    let lib_src = write_fixture(
-        t.path("l.c"),
+    let lib_src = t.write(
+        "l.c",
         "static int triple(int x) { return x * 3; }\n\
          static void *pick(void) { void *p = (void *)(triple); __asm__(\"\" : \"+r\"(p)); return p; }\n\
          int f(int) __attribute__((ifunc(\"pick\")));\n\
@@ -35,8 +34,8 @@ fn check_preemptible_ifunc(flags: &[&str]) {
         .arg(&library)
         .arg(&lib_src)
         .checked_output();
-    let main_src = write_fixture(
-        t.path("main.c"),
+    let main_src = t.write(
+        "main.c",
         "#include <stdio.h>\n\
          int f(int); int g(int); int (*address_of_f(void))(int);\n\
          int main(void) { int (*p)(int) = f;\n\
@@ -59,16 +58,11 @@ fn check_preemptible_ifunc(flags: &[&str]) {
 #[test]
 fn symbolic_functions_keeps_ifunc_data_words_symbolic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let src = write_fixture(
-        t.path("word.c"),
-        "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn;\n",
-    );
+    let src = t.write("word.c", "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn;\n");
     let library = t.path("libword.so");
     with_bald("gcc", &t)
         .args(["-O2", "-fPIC", "-shared", "-Wl,-Bsymbolic-functions"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&src, &library)
         .checked_as("link IFUNC word");
     let relocs = readelf_stdout(&["-rW"], &library);
     assert!(relocs.lines().any(|line| line.contains("R_X86_64_64") && line.contains("ifn")), "{relocs}");
@@ -78,16 +72,11 @@ fn symbolic_functions_keeps_ifunc_data_words_symbolic() {
 #[test]
 fn symbolic_functions_splits_ifunc_got_and_data_binding() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let src = write_fixture(
-        t.path("mixed.c"),
-        "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn; int (*get(void))(int){return ifn;}\n",
-    );
+    let src = t.write("mixed.c", "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn; int (*get(void))(int){return ifn;}\n");
     let library = t.path("libmixed.so");
     with_bald("gcc", &t)
         .args(["-O2", "-fPIC", "-shared", "-Wl,-Bsymbolic-functions"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&src, &library)
         .checked_as("link mixed IFUNC references");
     let relocs = readelf_stdout(&["-rW"], &library);
     assert!(relocs.lines().any(|line| line.contains("R_X86_64_64") && line.contains("ifn")), "{relocs}");

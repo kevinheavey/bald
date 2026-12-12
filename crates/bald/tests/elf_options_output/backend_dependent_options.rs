@@ -3,21 +3,20 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{ScratchDir, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -27,9 +26,8 @@ impl Case {
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
         std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
         let obj = format!("{name}.o");
-        let out = Command::new("llvm-mc")
+        let out = command_in("llvm-mc", &self.dir)
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .current_dir(&self.dir)
             .output()
             .unwrap();
         assert!(out.status.success(), "llvm-mc {triple}: {}", String::from_utf8_lossy(&out.stderr));
@@ -63,13 +61,12 @@ impl Case {
     /// Run `image` under `qemu` with `sysroot`'s loader, the case directory
     /// on `LD_LIBRARY_PATH` and `preload` preloaded; the exit status.
     fn run(&self, qemu: &str, sysroot: &Path, image: &str, preload: &str) -> i32 {
-        Command::new(qemu)
+        command_in(qemu, &self.dir)
             .arg("-L")
             .arg(sysroot)
             .arg(self.path(image))
             .env("LD_LIBRARY_PATH", &self.dir)
             .env("LD_PRELOAD", self.path(preload))
-            .current_dir(&self.dir)
             .output()
             .unwrap()
             .status

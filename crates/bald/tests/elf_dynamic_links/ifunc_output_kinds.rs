@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -56,11 +57,10 @@ impl Target {
     }
 
     fn run(&self, dir: &Path, exe: &str) -> (String, bool) {
-        let out = Command::new(self.qemu)
+        let out = command_in(self.qemu, dir)
             .arg("-L")
             .arg(self.sysroot())
             .arg(format!("./{exe}"))
-            .current_dir(dir)
             .env("QEMU_SET_ENV", "LD_LIBRARY_PATH=.")
             .output()
             .expect("run program");
@@ -136,7 +136,7 @@ fn assert_exported_word_ifunc_is_canonical(target: &Target, dir: &Path, bin: &Pa
     skip_unless!(available(&gcc), "skipping the gcc check: {gcc} is not available");
     std::fs::write(dir.join("word.c"), WORD_PROGRAM).expect("write word.c");
     link_ok(
-        Command::new(&gcc).current_dir(dir).env("BALD_CACHE", "0").arg(format!("-B{}/", bin.display())).args([
+        uncached_in(&gcc, dir).arg(format!("-B{}/", bin.display())).args([
             "-fuse-ld=lld",
             "-O2",
             "-fPIE",

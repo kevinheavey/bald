@@ -68,7 +68,7 @@ impl Format for Macho {
                 flag => command.arg(flag),
             };
         }
-        checked(command.arg(source).arg("-o").arg(object), 120).map(drop)
+        checked(command.input_output(source, object), 120).map(drop)
     }
 
     fn archive(&self, archive: &Path, members: &[PathBuf]) -> Result<(), String> {

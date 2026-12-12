@@ -1,7 +1,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, header_field, pe_section, readobj, run, run_err};
+use bald_test_support_pe::pe::{P, PeCommand, header_field, pe_section, readobj, run, run_err};
 use std::process::Command;
 
 #[test]
@@ -13,7 +13,7 @@ fn mingw_dll_only_writes_an_explicit_import_library() {
             let name = format!("dll-{reference}-{explicit}");
             let dll = t.path(&format!("{name}.dll"));
             let lib = write_fixture(t.path(&format!("{name}.lib")), b"unrelated file");
-            let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+            let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
             command
                 .args(["-lldmingw", "-dll", "-noentry", "-export:f"])
                 .arg(format!("-out:{}", dll.display()))
@@ -48,11 +48,10 @@ fn i386_cdecl_gui_mains_infer_the_subsystem_in_objects_and_archives() {
         for lazy in [false, true] {
             for reference in [true, false] {
                 let exe = t.path(&format!("{main}-{lazy}-{reference}.exe"));
-                let mut command =
-                    if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+                let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
                 run(command
                     .args(["/machine:x86", "/nodefaultlib", "/safeseh:no"])
-                    .arg(format!("/out:{}", exe.display()))
+                    .path_arg("/out", &exe)
                     .arg(if lazy { &archive } else { &object }));
                 assert!(header_field(&exe, "Subsystem").contains("IMAGE_SUBSYSTEM_WINDOWS_GUI"));
             }

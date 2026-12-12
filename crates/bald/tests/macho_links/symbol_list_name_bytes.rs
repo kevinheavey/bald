@@ -6,7 +6,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{LC_SYMTAB, load_commands};
-use bald_test_support_macho::macho::{Md, assert_success, ld64};
+use bald_test_support_macho::macho::{Md, ld64};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -105,8 +105,7 @@ fn run(tool: &Path, args: &[OsString], cache: &OsStr) {
     if tool == bald_executable() {
         command.args(["-flavor", "darwin"]);
     }
-    let output = command.env("BALD_CACHE", cache).args(args).output().unwrap();
-    assert_success(&output, &format!("{} {args:?}", tool.display()));
+    command.env("BALD_CACHE", cache).args(args).checked_as(&format!("{} {args:?}", tool.display()));
 }
 
 /// Whether `names` lie at increasing addresses.
@@ -148,9 +147,7 @@ fn symbol_lists_and_order_files_match_names_by_bytes() {
         let object = t.path("x.o");
         Command::new("clang")
             .args(["-target", &format!("{arch}-apple-macos11"), "-c"])
-            .arg(t.path("x.s"))
-            .arg("-o")
-            .arg(&object)
+            .input_output(t.path("x.s"), &object)
             .checked_output();
         let prefix = os(&[&"-arch", &arch, &"-platform_version", &"macos", &"11", &"11", &"-dylib", &object]);
         for kind in ["exported", "unexported"] {

@@ -13,7 +13,7 @@ const BALD: Linker = Linker::Bald;
 #[test]
 fn pie_entry_and_local_binding() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.pic(
         "pie",
         "int value=20; int *p=&value; static int result;
          __attribute__((constructor)) static void init(void){value++;}
@@ -21,7 +21,6 @@ fn pie_entry_and_local_binding() {
          int read_result(void){return result;}
          int *address(void){return &value;}
          int unused(void){return -1;}",
-        &["-fPIC"],
     );
     for linker in LINKERS {
         for input in [obj.clone(), t.partial(&[&obj], &[], BALD)] {
@@ -49,7 +48,7 @@ fn pie_entry_and_local_binding() {
     let out = t.path("entry.wasm");
     t.run_ok(BALD, &argv(&[&"--pie", &obj, &"-o", &out]));
     assert!(node(&[], MODULE_EXPORTS, &[&out]).contains("_start"));
-    let missing = t.obj("missing", "int result(void){return 42;}", &["-fPIC"]);
+    let missing = t.pic("missing", "int result(void){return 42;}");
     let p = t.run(BALD, &argv(&[&"--pie", &missing, &"-o", &out]));
     assert!(!p.ok());
     assert!(p.stderr.contains("_start"), "{}", p.stderr);
@@ -62,7 +61,7 @@ fn pie_entry_and_local_binding() {
 #[test]
 fn pic_address_only_functions_use_got_imports() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.pic(
         "address_only",
         "__attribute__((weak)) extern void weakf(void);
          extern int called(void);
@@ -70,7 +69,6 @@ fn pic_address_only_functions_use_got_imports() {
          int has_weak(void){ return weakf ? 1 : 0; }
          int call(void){ return called(); }
          void *apply(void){ return (void*)__wasm_apply_data_relocs; }",
-        &["-fPIC"],
     );
     let listing = "console.log(JSON.stringify(WebAssembly.Module.imports(new WebAssembly.Module(\
         require('fs').readFileSync(process.argv[1]))).map(i=>i.module+'.'+i.name)))";
@@ -97,10 +95,9 @@ fn pic_address_only_functions_use_got_imports() {
 #[test]
 fn pic_emit_relocs_keep_got_func_references() {
     let Some(t) = W::with(&["llvm-readobj", "obj2yaml"]) else { return };
-    let obj = t.obj(
+    let obj = t.pic(
         "address_only_relocs",
         "__attribute__((weak)) extern int weakf(int); int has_weak(void){ return weakf ? 1 : 0; }",
-        &["-fPIC"],
     );
     let out = t.link(&[&obj], &["--shared", "--emit-relocs", "--export=has_weak"], BALD);
     let dump = tool("llvm-readobj", &argv(&[&"--relocations", &"--symbols", &out])).stdout;
@@ -120,20 +117,20 @@ fn pic_emit_relocs_keep_got_func_references() {
 #[test]
 fn synthetic_imports_and_exports_match_wasm_ld() {
     let Some(t) = W::new() else { return };
-    let flat = t.obj("flat", "int value = 42; int get(void) { return value; }", &["-fPIC"]);
-    let pointer = t.obj("pointer", "int value = 42; int *p = &value; int get(void) { return *p; }", &["-fPIC"]);
+    let flat = t.pic("flat", "int value = 42; int get(void) { return value; }");
+    let pointer = t.pic("pointer", "int value = 42; int *p = &value; int get(void) { return *p; }");
     let tls = t.obj(
         "tls_pointer",
         "int v; _Thread_local int *t = &v; int **get(void) { return &t; }",
         &["-fPIC", "-matomics", "-mbulk-memory"],
     );
-    let imported = t.obj("imported", "extern int ext; int *p = &ext; int get(void) { return *p; }", &[]);
+    let imported = t.cc("imported", "extern int ext; int *p = &ext; int get(void) { return *p; }");
     let framed = t.obj(
         "framed",
         "int use(int *p) { return *p; } int get(void) { volatile int x = 42; return use((int *)&x); }",
         &["-fPIC", "-O0"],
     );
-    let plain = t.obj("plain", "int value = 42; int get(void) { return value; }", &[]);
+    let plain = t.cc("plain", "int value = 42; int get(void) { return value; }");
     let listing = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
         const names = l => l.map(i => (i.module ? i.module + '.' : '') + i.name).sort();\
         console.log(JSON.stringify([names(WebAssembly.Module.imports(m)),names(WebAssembly.Module.exports(m))]))";
@@ -158,14 +155,13 @@ fn synthetic_imports_and_exports_match_wasm_ld() {
 #[test]
 fn pie_local_got_initialized_before_loader_callbacks() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.pic(
         "got",
         "extern char __dso_handle;
          unsigned long handle(void){return (unsigned long)&__dso_handle;}
          int value=42;
          int read_value(void){return value;}
          int *address(void){return &value;}",
-        &["-fPIC"],
     );
     let imports = "{env:{__memory_base:4096,__table_base:1,__stack_pointer:new WebAssembly.Global({value:'i32',mutable:true},65536)}}";
     for linker in LINKERS {
@@ -258,7 +254,7 @@ fn pie_imports_loader_owned_bounds_also_with_lto() {
 #[test]
 fn pie_rejects_incompatible_output_modes() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("pie_bad", "int result(void){return 42;}", &["-fPIC"]);
+    let obj = t.pic("pie_bad", "int result(void){return 42;}");
     for flag in ["--shared", "-r", "--shared-memory", "--global-base=1024", "--table-base=5"] {
         let p = t.run(BALD, &argv(&[&"--pie", &"--no-entry", &flag, &obj, &"-o", &t.path("bad.wasm")]));
         assert!(!p.ok(), "{flag}");

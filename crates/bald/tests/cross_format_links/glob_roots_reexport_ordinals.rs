@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::constructors::constructor_order;
@@ -14,9 +15,7 @@ fn cc(dir: &Path, name: &str, source: &str, flags: &[&str]) {
     let out = Command::new("clang")
         .args(["-c", "-O1", "-ffreestanding", "-fno-pic", "-fno-stack-protector"])
         .args(flags)
-        .arg(format!("{name}.c"))
-        .arg("-o")
-        .arg(format!("{name}.o"))
+        .input_output(format!("{name}.c"), format!("{name}.o"))
         .current_dir(dir)
         .output()
         .unwrap();
@@ -29,13 +28,7 @@ fn ar(dir: &Path, name: &str, members: &[&str]) {
 }
 
 fn link_and_run(dir: &Path, linker: &Path, out: &str, args: &[&str]) -> String {
-    let link = Command::new(linker)
-        .env("BALD_CACHE", "0")
-        .args(["-static", "-o", out])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let link = uncached(linker).args(["-static", "-o", out]).args(args).current_dir(dir).output().unwrap();
     if !link.status.success() {
         return format!("link failed: {}", String::from_utf8_lossy(&link.stderr));
     }
@@ -125,9 +118,7 @@ fn msvc_cc(t: &P, name: &str, source: &str) -> PathBuf {
     let object = path.with_extension("obj");
     run(Command::new("clang")
         .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c", "-fno-stack-protector"])
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 
@@ -246,9 +237,7 @@ fn hosted_cc(dir: &Path, name: &str, source: &str) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
     let out = Command::new("clang")
         .args(["-c", "-O1", "-fPIC"])
-        .arg(format!("{name}.c"))
-        .arg("-o")
-        .arg(format!("{name}.o"))
+        .input_output(format!("{name}.c"), format!("{name}.o"))
         .current_dir(dir)
         .output()
         .unwrap();
@@ -257,8 +246,7 @@ fn hosted_cc(dir: &Path, name: &str, source: &str) {
 
 /// Links `args` through the clang driver with `linker` as ld.lld and runs the result.
 fn clang_link_and_run(dir: &Path, linker: &Path, out: &str, args: &[&str]) -> String {
-    let link = Command::new("clang")
-        .env("BALD_CACHE", "0")
+    let link = uncached("clang")
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
         .arg("-o")

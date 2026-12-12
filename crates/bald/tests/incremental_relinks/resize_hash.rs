@@ -1,7 +1,7 @@
 use bald_input_cache_format::CacheHeader;
 use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_fingerprint::probe_hash;
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
@@ -34,16 +34,10 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
         for incremental in [false, true] {
             let temp = tempfile::tempdir().unwrap();
             let dir = temp.path();
-            compile_asm(
-                dir,
-                "x86_64-linux-gnu",
-                "entry",
-                ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n",
-            );
+            x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
             for (name, len, value) in [("base", size, 1), ("grown", size + 16, 2), ("body", size + 16, 3)] {
-                compile_asm(
+                x86_64_asm(
                     dir,
-                    "x86_64-linux-gnu",
                     name,
                     &format!(
                         ".section .text.edit,\"ax\",@progbits\n.quad entry\n.fill 32,1,0x90\nmov ${value},%eax\nret\n.fill {len},1,0x90\n.section .note.GNU-stack,\"\",@progbits\n"

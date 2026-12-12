@@ -5,8 +5,7 @@
 //! than refuse the link.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 
 const SOURCE: &str = "\t.arch armv8-m.main\n\t.eabi_attribute 6, 17\n\t.syntax unified\n\t.thumb\n\t.text\n\t.align 2\n\t.global __acle_se_entry_fct\n\t.global entry_fct\n\t.thumb_func\n\t.type __acle_se_entry_fct, %function\n\t.thumb_func\n\t.type entry_fct, %function\n__acle_se_entry_fct:\n\tnop\nentry_fct:\n\tnop\n\tbx lr\n\t.size entry_fct, .-entry_fct\n\t.size __acle_se_entry_fct, .-__acle_se_entry_fct\n\t.global _start\n\t.thumb_func\n_start:\tb _start\n";
 
@@ -16,15 +15,12 @@ fn gnu_cmse_entry_at_a_different_address_is_skipped() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("c.s"), SOURCE).unwrap();
-    let mc = Command::new("llvm-mc")
-        .current_dir(&dir)
+    let mc = command_in("llvm-mc", &dir)
         .args(["-triple=thumbv8m.main-none-eabi", "-filetype=obj", "c.s", "-o", "c.o"])
         .status()
         .unwrap();
     assert!(mc.success());
-    Command::new(bald_bfd_executable())
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_bfd_executable(), &dir)
         .args(["-flavor", "ld.bfd", "-Ttext=0x8000", "--section-start", ".gnu.sgstubs=0x20000", "c.o", "-o", "out"])
         .checked_output();
 }

@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_elf::elf_harness::write_file;
 use std::path::Path;
 use std::process::Command;
@@ -46,19 +46,16 @@ fn check_instrumented_links(instrumentation: &str) {
     for (source, object) in [&main, &branch].into_iter().zip(&objects) {
         Command::new("clang")
             .args([instrumentation, "-O0", "-ffunction-sections", "-fdata-sections", "-c"])
-            .arg(source)
-            .arg("-o")
-            .arg(object)
+            .input_output(source, object)
             .checked_as("compile instrumented object");
     }
 
     let bald = bald_executable();
     let partial = dir.path("partial.o");
-    Command::new(&bald)
+    uncached(&bald)
         .args(["-r", "-o"])
         .arg(&partial)
         .args(&objects)
-        .env("BALD_CACHE", "0")
         .checked_as("partially link instrumented objects with Bald");
     for policy in ["nostart-stop-gc", "start-stop-gc"] {
         let gc_flags = format!("-Wl,--gc-sections,-z,{policy}");
@@ -81,13 +78,12 @@ fn check_instrumented_links(instrumentation: &str) {
 
         for (name, inputs) in [("direct", objects.as_slice()), ("partial", std::slice::from_ref(&partial))] {
             let executable = dir.path(&format!("{name}-{policy}"));
-            Command::new("clang")
+            uncached("clang")
                 .arg(format!("--ld-path={}", bald.display()))
                 .args([instrumentation, &gc_flags])
                 .args(inputs)
                 .arg("-o")
                 .arg(&executable)
-                .env("BALD_CACHE", "0")
                 .checked_as("link instrumented executable with Bald");
             assert_eq!(profile(&executable), expected, "profile from {name} link with {policy}");
         }

@@ -4,15 +4,13 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
 fn cold_link(t: &TestDir, output: &Path, options: &[&str]) {
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .arg("--no-fork")
         .arg("-o")
         .arg(output)
@@ -24,15 +22,14 @@ fn cold_link(t: &TestDir, output: &Path, options: &[&str]) {
 #[test]
 fn common_dynamic_list_exports_survive_gc() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "common.s",
         ".text\n.globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n\
          .comm exported,4,4\n",
-        &[],
     );
     // A different input's COMMON block must still be collected.
-    t.compile("unused.s", ".comm unused,8,8\n", &[]);
-    let list = write_fixture(t.path("exports.list"), "{ exported; };\n");
+    t.add_source("unused.s", ".comm unused,8,8\n");
+    let list = t.write("exports.list", "{ exported; };\n");
     for option in [
         "--export-dynamic-symbol=exported".to_owned(),
         "--export-dynamic-symbol=exp*".to_owned(),
@@ -75,8 +72,8 @@ fn gc_dynamic_hook(hook: &str, name: &str) {
         ),
         &["-fPIC", "-ffunction-sections"],
     );
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "#include <dlfcn.h>\nint observed = 1;\n\
          int main(int argc, char **argv) {\n\
            void *h = dlopen(argv[1], RTLD_NOW);\n\
@@ -119,11 +116,10 @@ fn hidden_dt_fini_function_survives_gc() {
 #[test]
 fn default_hook_tags_use_symbol_addresses_inside_sections() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "hooks.s",
         ".section .init,\"ax\"\n ud2\n.globl _init\n.hidden _init\n_init: ret\n\
          .section .fini,\"ax\"\n ud2\n.globl _fini\n.hidden _fini\n_fini: ret\n",
-        &[],
     );
     let library = t.path("hooks.so");
     cold_link(&t, &library, &["-shared", "--gc-sections"]);
@@ -145,7 +141,7 @@ fn default_hook_tags_use_symbol_addresses_inside_sections() {
 #[test]
 fn conventional_sections_without_hook_symbols_do_not_emit_tags() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("sections.s", ".section .init,\"ax\"\n ret\n.section .fini,\"ax\"\n ret\n", &[]);
+    t.add_source("sections.s", ".section .init,\"ax\"\n ret\n.section .fini,\"ax\"\n ret\n");
     let library = t.path("sections.so");
     cold_link(&t, &library, &["-shared", "--gc-sections"]);
     let dynamic = readelf_stdout(&["-dW"], &library);
@@ -158,17 +154,16 @@ fn conventional_sections_without_hook_symbols_do_not_emit_tags() {
 #[test]
 fn script_defined_hooks_receive_their_layout_addresses() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "script-hooks.s",
         ".section .init,\"ax\"\n ud2\n\
          .global init_body\n.hidden init_body\n.type init_body,@function\ninit_body: endbr64\n ret\n\
          .global unused_body\n.hidden unused_body\n.type unused_body,@function\nunused_body: endbr64\n ret\n\
          .section .fini,\"ax\"\n ud2\n\
          .global fini_body\n.hidden fini_body\n.type fini_body,@function\nfini_body: endbr64\n ret\n",
-        &[],
     );
-    let script = write_fixture(
-        t.path("hooks.ld"),
+    let script = t.write(
+        "hooks.ld",
         "SECTIONS { . = 0x1000; .init : { KEEP(*(.init)) } .fini : { KEEP(*(.fini)) }\n\
          _init = ADDR(.init) + 2; _fini = ADDR(.fini) + 2; }\n",
     );
@@ -219,12 +214,12 @@ fn symbolic_functions_and_dynamic_data_keep_tls_interposable() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 ELF compiler and glibc required");
     let mut t = TestDir::new();
     t.compile("tls.c", "__thread int value = 1; int read_value(void) { return value; }\n", &["-fPIC"]);
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "__thread int padding = 17; __thread int value = 42; int read_value(void);\n\
          int main(void) { return read_value(); }\n",
     );
-    let list = write_fixture(t.path("none.list"), "{ absent; };\n");
+    let list = t.write("none.list", "{ absent; };\n");
     let list_option = format!("--dynamic-list={}", list.display());
     for options in [
         &["-Bsymbolic-functions"][..],
@@ -241,7 +236,7 @@ fn symbolic_functions_and_dynamic_data_keep_tls_interposable() {
         flags.extend_from_slice(options);
         cold_link(&t, &library, &flags);
         let exe = t.path("tls-main");
-        Command::new("cc").arg(t.path("main.c")).arg(&library).arg("-o").arg(&exe).checked_as("compile TLS consumer");
+        Command::new("cc").arg(t.path("main.c")).input_output(&library, &exe).checked_as("compile TLS consumer");
         assert_eq!(
             run(&exe).status.code(),
             Some(if options == ["-Bsymbolic"] { 1 } else { 42 }),

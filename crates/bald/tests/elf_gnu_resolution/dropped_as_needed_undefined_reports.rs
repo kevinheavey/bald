@@ -3,7 +3,7 @@
 //! listed before its referrers could satisfy, not just the first.
 
 use bald_test_support_base::bald_bfd_executable;
-use std::process::Command;
+use bald_test_support_drivers::{command_in, uncached_in};
 
 #[test]
 fn gnu_dropped_as_needed_undefined_lists_every_symbol() {
@@ -12,11 +12,7 @@ fn gnu_dropped_as_needed_undefined_lists_every_symbol() {
     std::fs::create_dir_all(&dir).unwrap();
     let assemble = |name: &str, source: &str| {
         std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
-        let status = Command::new("as")
-            .current_dir(&dir)
-            .args([&format!("{name}.s"), "-o", &format!("{name}.o")])
-            .status()
-            .unwrap();
+        let status = command_in("as", &dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status().unwrap();
         assert!(status.success());
     };
     assemble(
@@ -25,13 +21,7 @@ fn gnu_dropped_as_needed_undefined_lists_every_symbol() {
     );
     assemble("m", ".globl _start\n_start: call lx@PLT\ncall z@PLT\n.section .note.GNU-stack,\"\",@progbits\n");
     let link = |args: &[&str]| {
-        Command::new(bald_bfd_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
-            .args(["-flavor", "ld.bfd"])
-            .args(args)
-            .output()
-            .unwrap()
+        uncached_in(bald_bfd_executable(), &dir).args(["-flavor", "ld.bfd"]).args(args).output().unwrap()
     };
     assert!(link(&["-shared", "lib.o", "-o", "lib.so"]).status.success());
     let out = link(&["--as-needed", "./lib.so", "m.o", "-o", "out"]);

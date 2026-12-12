@@ -142,8 +142,7 @@ fn pr_17641_x86_64_local_gotpcrel_load_becomes_lea() {
 #[test]
 fn pr_17735_ifunc_and_unique_set_osabi_gnu() {
     let Some(f) = Fixture::native(&["as", "gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "libb.c",
         "void new_sd_get_seats(void);\n\
          static void (*resolve_sd_get_seats(void)) (void) { return new_sd_get_seats; }\n\
@@ -169,7 +168,7 @@ fn pr_17735_ifunc_and_unique_set_osabi_gnu() {
 #[test]
 fn pr_17942_z_text_error_names_the_input() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas("as", "foo", "\t.text\n\t.globl foo\nfoo:\n\t.byte 0\n\t.globl bar\nbar:\n\t.dc.a foo\n", &["--32"]);
+    f.asm32("foo", "\t.text\n\t.globl foo\nfoo:\n\t.byte 0\n\t.globl bar\nbar:\n\t.dc.a foo\n");
     let out = f.gold(&["-m", "elf_i386", "-z", "text", "-shared", "-o", "libfoo.so", "foo.o"]);
     let text = rejected(&out, "-z text with a text relocation");
     for needle in ["foo.o", ".text", "foo"] {
@@ -210,8 +209,8 @@ fn pr_18010_merged_strings_keep_section_alignment() {
 fn pr_18182_rela_plt_info_is_got_plt() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let source = "extern void bar(void);\nvoid foo(void) { bar(); }\n";
-    f.cc("gcc", "x.c", source, &["-O2", "-fPIC"]);
-    f.cc("gcc", "x32.c", source, &["-m32", "-O2", "-fPIC"]);
+    f.gcc("x.c", source, &["-O2", "-fPIC"]);
+    f.gcc("x32.c", source, &["-m32", "-O2", "-fPIC"]);
     for (emulation, obj, rel) in [("elf_x86_64", "x.o", ".rela.plt"), ("elf_i386", "x32.o", ".rel.plt")] {
         f.gold_ok(&["-m", emulation, "--emit-relocs", "-shared", "-o", "x.so", obj]);
         let got_plt = section_index(&f, "x.so", ".got.plt").expect(".got.plt");
@@ -226,8 +225,7 @@ fn pr_18182_rela_plt_info_is_got_plt() {
 #[test]
 fn pr_18321_shf_compressed_debug_input() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "x.c",
         "#include <stdio.h>\nint main(void) { printf(\"hello world\\n\"); return 0; }\n",
         &["-g", "-Wa,--compress-debug-sections=zlib-gabi"],

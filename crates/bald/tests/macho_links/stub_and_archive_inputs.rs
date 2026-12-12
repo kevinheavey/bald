@@ -28,9 +28,7 @@ fn stub_dylib_filetype_links_like_a_dylib() {
     let library = t.path("stub.dylib");
     Command::new(ld64())
         .args(["-arch", "arm64", "-platform_version", "macos", "13", "13", "-dylib"])
-        .arg(&obj)
-        .arg("-o")
-        .arg(&library)
+        .input_output(&obj, &library)
         .checked_output();
     let mut data = std::fs::read(&library).unwrap();
     data[12..16].copy_from_slice(&9u32.to_le_bytes());

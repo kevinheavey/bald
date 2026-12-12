@@ -6,7 +6,6 @@ use crate::support::link;
 use crate::support::x86_64;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
-use bald_test_support_drivers::write_fixture;
 use std::process::{Command, Output};
 
 fn success(out: &Output) {
@@ -96,7 +95,7 @@ fn lld_searches_every_library_path_for_scripts() {
     std::fs::create_dir(&inc).unwrap();
     std::fs::write(inc.join("lld-top.ld"), "lld_top = 0x99;\n").unwrap();
     std::fs::write(inc.join("lld-only-script.ld"), "SECTIONS { .text : { *(.text) } }\n").unwrap();
-    let main = write_fixture(t.path("main.ld"), "INCLUDE lld-top.ld\nSECTIONS { .text : { *(.text) } }\n");
+    let main = t.write("main.ld", "INCLUDE lld-top.ld\nSECTIONS { .text : { *(.text) } }\n");
     let main = main.to_str().unwrap();
     let inc = inc.to_str().unwrap();
     // ld.lld reads every -L before the first -T: one given after the script
@@ -116,7 +115,7 @@ fn unused_lld_wrap_preserves_assignment_and_provide_names() {
     let t = TestDir::new();
     let input = x86_64(&t, "entry.s", ".globl _start\n_start: ret\n");
     for source in ["s0 = 42;", "PROVIDE(s0 = missing);", "SECTIONS { .text : { *(.text) s0 = .; } }"] {
-        write_fixture(t.path("script.ld"), source);
+        t.write("script.ld", source);
         let script = t.path("script.ld");
         success(&link(&t, true, &[&input], &["--wrap=s0", "-T", script.to_str().unwrap()]));
         let table = readelf_stdout(&["-sW"], &t.path("image"));
@@ -135,7 +134,7 @@ fn unused_lld_wrap_preserves_assignment_and_provide_names() {
 fn unused_wrap_keeps_literal_wrapper_assignments() {
     let t = TestDir::new();
     let input = x86_64(&t, "entry.s", ".globl _start\n_start: ret\n");
-    let script = write_fixture(t.path("script.ld"), "__wrap_s0 = 7; s0 = 42;");
+    let script = t.write("script.ld", "__wrap_s0 = 7; s0 = 42;");
     success(&link(&t, true, &[&input], &["--wrap=s0", "-T", script.to_str().unwrap()]));
     let table = readelf_stdout(&["-sW"], &t.path("image"));
     for name in ["s0", "__wrap_s0"] {
@@ -150,7 +149,7 @@ fn unused_wrap_provide_does_not_extract_wrapper_archive_member() {
     let wrapper = x86_64(&t, "wrapper.s", ".globl __wrap_s0\n__wrap_s0: ret\n");
     let archive = t.path("wrapper.a");
     success(&Command::new("ar").arg("crs").arg(&archive).arg(wrapper).output().unwrap());
-    let script = write_fixture(t.path("script.ld"), "PROVIDE(s0 = missing);");
+    let script = t.write("script.ld", "PROVIDE(s0 = missing);");
     success(&link(&t, true, &[&input, &archive], &["--wrap=s0", "-T", script.to_str().unwrap()]));
     let table = readelf_stdout(&["-sW"], &t.path("image"));
     assert!(!table.contains("__wrap_s0"), "{table}");
@@ -196,7 +195,7 @@ fn active_wrap_preserves_command_definition_order() {
 fn unused_wrap_exports_original_names_from_shared_outputs() {
     let t = TestDir::new();
     let input = x86_64(&t, "entry.s", ".globl other\nother: ret\n");
-    let script = write_fixture(t.path("script.ld"), "s0 = 42;");
+    let script = t.write("script.ld", "s0 = 42;");
     for definitions in [vec!["--defsym=s0=42"], vec!["--defsym=s0=other"], vec!["-T", script.to_str().unwrap()]] {
         let mut flags = vec!["-shared", "--wrap=s0"];
         flags.extend(definitions);

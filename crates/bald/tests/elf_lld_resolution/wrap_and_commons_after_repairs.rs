@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached_in;
 use std::path::Path;
 use std::process::Command;
 
@@ -11,9 +12,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 /// Link a PIE with clang through `linker` and run it: `Ok(stdout)` or
 /// `Err(link diagnostics)`.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
-    let linked = Command::new("clang")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let linked = uncached_in("clang", dir)
         .arg("-fuse-ld=lld")
         .arg(format!("--ld-path={}", linker.display()))
         .args(["-pie", "-L."])

@@ -1,15 +1,14 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::gnu_ld;
 use std::path::PathBuf;
 use std::process::Command;
 
 /// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
@@ -22,17 +21,12 @@ impl Case {
             eprintln!("skipping: GNU ld 2.44 missing");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             bald_test_support_lld::stage_elf_linker(&target, dir.join(sub).join("ld")).unwrap();
         }
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Some(Self { dir })
     }
 
     fn gcc(&self, args: &[&str]) {
@@ -41,13 +35,11 @@ impl Case {
 
     fn link(&self, linker: &str, args: &[&str]) -> Result<PathBuf, String> {
         let out = self.dir.join(format!("{linker}.out"));
-        let result = Command::new("gcc")
+        let result = uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(args)
             .arg("-o")
             .arg(&out)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         if result.status.success() { Ok(out) } else { Err(String::from_utf8_lossy(&result.stderr).into_owned()) }
@@ -74,18 +66,18 @@ fn gnu_defsym_over_an_object_definition_keeps_the_script_provide_inactive() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern char heap_base[], big_heap[], small_heap[];\n\
          int main(void) { puts(heap_base == big_heap ? \"big\" : heap_base == small_heap ? \"small\" : \"own\"); return 0; }\n",
     );
-    case.write("pool.c", "char heap_base[16];\nchar big_heap[16], small_heap[16];\n");
+    case.dir.write("pool.c", "char heap_base[16];\nchar big_heap[16], small_heap[16];\n");
     case.gcc(&["-O1", "-c", "main.c", "pool.c"]);
-    case.write(
+    case.dir.write(
         "heap.ld",
         "SECTIONS\n{\n  .text.extra : { *(.text.extra) }\n  PROVIDE(heap_base = small_heap);\n}\nINSERT AFTER .text;\n",
     );
-    case.write("board.ld", "PROVIDE(heap_base = board_heap);\n");
+    case.dir.write("board.ld", "PROVIDE(heap_base = board_heap);\n");
     let forms: [&[&str]; 2] = [
         &["main.o", "pool.o", "-Wl,-T,heap.ld", "-Wl,--defsym=heap_base=big_heap"],
         &["main.o", "pool.o", "board.ld", "-Wl,--defsym=heap_base=big_heap"],
@@ -113,12 +105,12 @@ fn gnu_provide_is_not_activated_by_a_version_pinned_reference() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "cfg.c",
         "const char *read_cfg_old(void) { return \"old\"; }\n__asm__(\".symver read_cfg_old,read_cfg@LIBCFG_1.0\");\n\
          const char *read_cfg(void) { return \"new\"; }\n",
     );
-    case.write("cfg.map", "LIBCFG_1.0 { };\nLIBCFG_2.0 { global: read_cfg; } LIBCFG_1.0;\n");
+    case.dir.write("cfg.map", "LIBCFG_1.0 { };\nLIBCFG_2.0 { global: read_cfg; } LIBCFG_1.0;\n");
     case.gcc(&[
         "-O1",
         "-fPIC",
@@ -129,13 +121,13 @@ fn gnu_provide_is_not_activated_by_a_version_pinned_reference() {
         "-Wl,-soname,libcfg.so",
         "-Wl,--version-script=cfg.map",
     ]);
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern const char *read_cfg(void);\n__asm__(\".symver read_cfg,read_cfg@LIBCFG_1.0\");\n\
          const char *builtin_cfg(void) { return \"builtin\"; }\nint main(void) { puts(read_cfg()); return 0; }\n",
     );
     case.gcc(&["-O1", "-c", "main.c"]);
-    case.write("fallback.ld", "PROVIDE(read_cfg = builtin_cfg);\n");
+    case.dir.write("fallback.ld", "PROVIDE(read_cfg = builtin_cfg);\n");
     let args = ["main.o", "fallback.ld", "-L.", "-lcfg", "-Wl,-rpath,$ORIGIN"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("old\n"), "GNU ld 2.44");
     assert_eq!(
@@ -155,15 +147,15 @@ fn gnu_command_line_undefined_activates_an_earlier_script_provide() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern int pool_size;\nint default_pool_size = 421;\n\
          int main(void) { printf(\"%d\\n\", pool_size); return 0; }\n",
     );
-    case.write("pool.c", "int pool_size = 146;\n");
+    case.dir.write("pool.c", "int pool_size = 146;\n");
     case.gcc(&["-O1", "-c", "main.c", "pool.c"]);
     Command::new("ar").args(["rcs", "libpool.a", "pool.o"]).current_dir(&case.dir).checked_output();
-    case.write("defaults.ld", "PROVIDE(pool_size = default_pool_size);\n");
+    case.dir.write("defaults.ld", "PROVIDE(pool_size = default_pool_size);\n");
     let forms: [&[&str]; 2] = [
         &["-Wl,-u,pool_size", "defaults.ld", "main.o", "libpool.a"],
         &["-Wl,--require-defined=pool_size", "defaults.ld", "main.o", "libpool.a"],
@@ -188,18 +180,18 @@ fn gnu_provide_satisfying_a_later_reference_blocks_backward_extraction() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern void host_run(void);\nvoid default_on_event(void) { puts(\"default\"); }\n\
          int main(void) { host_run(); return 0; }\n",
     );
-    case.write(
+    case.dir.write(
         "extra.c",
         "#include <stdio.h>\n__attribute__((weak)) void on_event(void) { puts(\"extra\"); }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor extra\"); }\n",
     );
-    case.write("host.c", "extern void on_event(void);\nvoid host_run(void) { on_event(); }\n");
-    case.write(
+    case.dir.write("host.c", "extern void on_event(void);\nvoid host_run(void) { on_event(); }\n");
+    case.dir.write(
         "direct.c",
         "#include <stdio.h>\nextern void on_event(void);\nvoid default_on_event(void) { puts(\"default\"); }\n\
          int main(void) { on_event(); return 0; }\n",
@@ -207,7 +199,7 @@ fn gnu_provide_satisfying_a_later_reference_blocks_backward_extraction() {
     case.gcc(&["-O1", "-c", "main.c", "extra.c", "direct.c"]);
     case.gcc(&["-O1", "-fPIC", "-shared", "host.c", "-o", "libhost.so", "-Wl,-soname,libhost.so"]);
     Command::new("ar").args(["rcs", "libextra.a", "extra.o"]).current_dir(&case.dir).checked_output();
-    case.write("defaults.ld", "PROVIDE(on_event = default_on_event);\n");
+    case.dir.write("defaults.ld", "PROVIDE(on_event = default_on_event);\n");
     let forms: [&[&str]; 2] = [
         &["defaults.ld", "main.o", "libextra.a", "libhost.so", "-Wl,-rpath,$ORIGIN"],
         &["defaults.ld", "libextra.a", "direct.o"],
@@ -232,8 +224,8 @@ fn gnu_pinned_reference_beside_an_own_definition_binds_the_library_version() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write("db.c", "const char *open_db(void) { return \"lib\"; }\n");
-    case.write("db.map", "LIBDB_2 { global: *; };\n");
+    case.dir.write("db.c", "const char *open_db(void) { return \"lib\"; }\n");
+    case.dir.write("db.map", "LIBDB_2 { global: *; };\n");
     case.gcc(&[
         "-O1",
         "-fPIC",
@@ -244,18 +236,18 @@ fn gnu_pinned_reference_beside_an_own_definition_binds_the_library_version() {
         "-Wl,-soname,libdb.so",
         "-Wl,--version-script=db.map",
     ]);
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nconst char *open_db(void) { return \"main\"; }\nconst char *compat_open(void);\n\
          int main(void) { puts(open_db()); puts(compat_open()); return 0; }\n",
     );
-    case.write(
+    case.dir.write(
         "compat.c",
         "extern const char *open_db(void);\n__asm__(\".symver open_db,open_db@LIBDB_2\");\n\
          const char *compat_open(void) { return open_db(); }\n",
     );
     case.gcc(&["-O1", "-c", "main.c", "compat.c"]);
-    case.write("app.map", "{ global: open_db; main; local: *; };\n");
+    case.dir.write("app.map", "{ global: open_db; main; local: *; };\n");
     let args = ["main.o", "compat.o", "-Wl,--version-script=app.map", "-L.", "-ldb", "-Wl,-rpath,$ORIGIN"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("main\nlib\n"), "GNU ld 2.44");
     assert_eq!(

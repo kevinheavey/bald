@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
 use std::process::Command;
@@ -31,8 +32,7 @@ fn link_and_run(dir: &Path, bald: bool) -> Option<i32> {
     linker(&["-shared", "--hash-style=sysv", "-o", libb.to_str().unwrap(), "b.o"]);
     linker(&["-shared", "--hash-style=sysv", "-o", liba.to_str().unwrap(), "libs.a", "a1.o", libb.to_str().unwrap()]);
     let exe = sub.join("run");
-    ok(Command::new("clang")
-        .current_dir(dir)
+    ok(command_in("clang", dir)
         .arg("m.o")
         .args([&liba, &libb])
         .arg(format!("-Wl,-rpath,{}", sub.display()))
@@ -55,8 +55,7 @@ fn lld_sysv_imported_ifunc_binds_after_archive_inserted_definitions() {
         cfg!(target_arch = "x86_64") && available("clang") && available("ar"),
         "skipping: needs an x86-64 host with clang and ar"
     );
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("ld.lld")).unwrap();
     for (name, source) in [
         (
@@ -69,9 +68,9 @@ fn lld_sysv_imported_ifunc_binds_after_archive_inserted_definitions() {
         ("m", "int api(void); int main(void){return api()!=11;}\n"),
     ] {
         std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-        ok(Command::new("clang").current_dir(dir).args(["-O2", "-fPIC", "-c", &format!("{name}.c")]));
+        ok(command_in("clang", dir).args(["-O2", "-fPIC", "-c", &format!("{name}.c")]));
     }
-    ok(Command::new("ar").current_dir(dir).args(["rcs", "libs.a", "a2.o"]));
+    ok(command_in("ar", dir).args(["rcs", "libs.a", "a2.o"]));
     assert_eq!(link_and_run(dir, false), Some(0), "LLD 23 behaviour changed");
     assert_eq!(link_and_run(dir, true), Some(0), "bald ld.lld: imported ifunc bound before an archive-inserted export");
 }

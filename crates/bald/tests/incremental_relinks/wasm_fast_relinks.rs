@@ -40,6 +40,10 @@ impl Relink {
         }
     }
 
+    fn with_clang(flags: &[&str]) -> Option<Self> {
+        (!skip()).then(|| Self::new(flags))
+    }
+
     fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
@@ -135,19 +139,16 @@ const VALUE_C: &str = "int helper(int x);\nint value(int x) { return helper(x) +
 const MAIN_C: &str = "int helper(int x) { return x * 2; }\nint value(int);\n\
     __attribute__((export_name(\"run\"))) int run(void) { return value(5); }\n";
 
-fn two_objects(flags: &[&str]) -> Relink {
-    let mut t = Relink::new(flags);
+fn two_objects(flags: &[&str]) -> Option<Relink> {
+    let mut t = Relink::with_clang(flags)?;
     t.add("value.c", VALUE_C, &["-O1", "-DVALUE=42"]);
     t.add("main.c", MAIN_C, &["-O1"]);
-    t
+    Some(t)
 }
 
 #[test]
 fn unchanged_relinks_leave_the_output_alone() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     relink(&t, &[], Verdict::Full);
     relink(&t, &[], Verdict::Null);
     // A rebuild to the same bytes is still unchanged.
@@ -164,10 +165,7 @@ fn unchanged_relinks_leave_the_output_alone() {
 
 #[test]
 fn edited_outputs_relink_and_deleted_maps_are_restored() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     relink(&t, &[], Verdict::Full);
     // Someone else wrote the output.
     std::fs::write(t.path("out.wasm"), b"\0asm\x01\0\0\0").unwrap();
@@ -192,10 +190,7 @@ fn edited_outputs_relink_and_deleted_maps_are_restored() {
 
 #[test]
 fn output_edits_that_restore_the_mtime_relink_in_full() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     relink(&t, &[], Verdict::Full);
     relink(&t, &[], Verdict::Null);
     // One byte changed in place, the mtime put back (`touch -r`): only the
@@ -219,10 +214,7 @@ fn output_edits_that_restore_the_mtime_relink_in_full() {
 
 #[test]
 fn a_library_found_earlier_on_the_search_path_relinks() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&[]);
+    let Some(mut t) = Relink::with_clang(&[]) else { return };
     t.add("value.c", VALUE_C, &["-O1", "-DVALUE=1"]);
     let main = t.compile("main.c", MAIN_C, &["-O1"]);
     for dir in ["first", "second"] {
@@ -290,10 +282,7 @@ fn same_size_code_and_data_edits_patch() {
 /// may change as long as it defines the same names.
 #[test]
 fn archive_members_patch() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&[]);
+    let Some(mut t) = Relink::with_clang(&[]) else { return };
     t.add("main.c", MAIN_C, &["-O1"]);
     let unused = "int unused(int x) { return x + UNUSED; }\n";
     let value = t.compile("value.c", TABLE_C, &["-O1", "-DVALUE=1", "-DTABLE=1,2,3,4"]);
@@ -327,10 +316,7 @@ fn archive_members_patch() {
 /// that changes size moves the ones after it without renaming them.
 #[test]
 fn archive_members_moved_by_an_earlier_member_patch() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&[]);
+    let Some(mut t) = Relink::with_clang(&[]) else { return };
     t.add("main.c", MAIN_C, &["-O1"]);
     let unused = |body: &str| format!("int unused(int x) {{ {body} }}\n");
     let other = t.compile("unused.c", &unused("return x;"), &["-O1"]);
@@ -359,11 +345,8 @@ fn archive_members_moved_by_an_earlier_member_patch() {
 /// and reversions. Every patch must match the normal writer byte for byte.
 #[test]
 fn content_build_ids_follow_patches() {
-    if skip() {
-        return;
-    }
     for id in ["--build-id=fast", "--build-id=sha1", "--build-id=0x1234"] {
-        let t = two_objects(&[id]);
+        let Some(t) = two_objects(&[id]) else { return };
         relink(&t, &[], Verdict::Full);
         relink(&t, &[], Verdict::Null);
         for value in [43, 44, 42, 43] {
@@ -414,10 +397,7 @@ fn grow(t: &Relink, steps: &str) {
 /// in-slot edits and CODE reflow into a larger canonical slot.
 #[test]
 fn incremental_bodies_grow_and_shrink_in_place() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     t.add("main.c", MAIN_C, &["-O1"]);
     grow(&t, "");
     t.inputs.push(t.path("value.o").to_string_lossy().into_owned());
@@ -497,10 +477,7 @@ fn only_incremental_links_keep_a_cache() {
 #[cfg(unix)]
 #[test]
 fn shared_outputs_relink_in_full() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     relink(&t, &[], Verdict::Full);
     std::fs::hard_link(t.path("out.wasm"), t.path("deployed.wasm")).unwrap();
     let deployed = std::fs::read(t.path("deployed.wasm")).unwrap();
@@ -516,10 +493,7 @@ fn shared_outputs_relink_in_full() {
 /// cannot say which copy it belongs to, so a change relinks in full.
 #[test]
 fn inputs_given_twice_relink_in_full() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--allow-multiple-definition"]);
+    let Some(mut t) = Relink::with_clang(&["--allow-multiple-definition"]) else { return };
     t.add("main.c", MAIN_C, &["-O1"]);
     t.add("value.c", VALUE_C, &["-O1", "-DVALUE=42"]);
     let value = t.inputs[1].clone();
@@ -533,10 +507,7 @@ fn inputs_given_twice_relink_in_full() {
 /// change only where its relocations stay put.
 #[test]
 fn emitted_relocations_follow_their_moved_fields() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental", "--emit-relocs"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--emit-relocs"]) else { return };
     t.add("main.c", MAIN_C, &["-O1"]);
     grow(&t, "");
     t.inputs.push(t.path("value.o").to_string_lossy().into_owned());
@@ -555,10 +526,7 @@ fn emitted_relocations_follow_their_moved_fields() {
 #[cfg(unix)]
 #[test]
 fn cached_links_to_a_fifo_finish() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     let fifo = t.path("out.pipe");
     bald_test_support_host_tools::skip_unless!(
         Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success()),
@@ -598,10 +566,7 @@ fn cached_links_to_a_fifo_finish() {
 #[test]
 fn outputs_take_executable_mode_less_umask() {
     use std::os::unix::fs::PermissionsExt;
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     std::fs::write(t.path("old.wasm"), b"").unwrap();
     std::fs::set_permissions(t.path("old.wasm"), std::fs::Permissions::from_mode(0o644)).unwrap();
     for (umask, want) in [("002", 0o775), ("022", 0o755), ("077", 0o700)] {
@@ -694,10 +659,7 @@ fn resized_bodies_refresh_build_ids_and_following_data_offsets() {
 
 #[test]
 fn relocatable_wasm_relinks_keep_relocation_records_valid() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&["-r"]);
+    let Some(t) = two_objects(&["-r"]) else { return };
     relink(&t, &[], Verdict::Full);
     for value in [43, 44, 42] {
         t.compile("value.c", VALUE_C, &["-O1", &format!("-DVALUE={value}")]);
@@ -714,10 +676,7 @@ fn inline_nops(count: usize) -> String {
 
 #[test]
 fn maps_follow_code_reframing_and_are_retained_after_resizing() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental", "--build-id=sha1", "--export=table"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--build-id=sha1", "--export=table"]) else { return };
     // Volatile asm prevents LLVM from folding an arithmetic growth fixture
     // back into a few operations. This crosses body and CODE LEB boundaries.
     t.add("value.c", &GROW_C.replace("GROW", &inline_nops(0)), &["-O1"]);
@@ -809,10 +768,7 @@ fn emitted_and_partial_relocations_follow_reframed_code_and_moved_fields() {
 
 #[test]
 fn structural_replans_reuse_bindings_and_rebuild_current_metadata() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental", "--emit-relocs", "--build-id=sha1"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--emit-relocs", "--build-id=sha1"]) else { return };
     t.add("anchor.c", "__attribute__((noinline)) int fixed(int x){return x+1;} __attribute__((export_name(\"anchor\"))) int anchor(int x){return fixed(x)+2;}", &["-O1", "-g"]);
     let source = |added: bool, size: usize, call: bool| {
         format!(
@@ -1114,10 +1070,7 @@ fn reference_types_code_edits_refresh_function_declarations() {
 /// once enough archive bytes activate multiple hash workers.
 #[test]
 fn large_archive_hashes_keep_member_order_through_edits() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&[]);
+    let Some(mut t) = Relink::with_clang(&[]) else { return };
     t.add("main.c", MAIN_C, &["-O1"]);
     let value = t.compile("value.c", VALUE_C, &["-O1", "-DVALUE=42"]);
     let source = |index: usize, byte: u8| {
@@ -1160,10 +1113,7 @@ fn large_archive_hashes_keep_member_order_through_edits() {
 #[cfg(unix)]
 #[test]
 fn a_crash_before_the_commit_marker_forces_a_full_link() {
-    if skip() {
-        return;
-    }
-    let t = two_objects(&[]);
+    let Some(t) = two_objects(&[]) else { return };
     relink(&t, &[], Verdict::Full);
     t.compile("value.c", VALUE_C, &["-O1", "-DVALUE=7"]);
     relink(&t, &[], Verdict::Patch);
@@ -1185,10 +1135,7 @@ fn a_crash_before_the_commit_marker_forces_a_full_link() {
 /// of their objects writes it.
 #[test]
 fn incremental_images_reserve_room_after_code_data_and_debug_sections() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     t.add("value.c", &VALUE_C.replace("VALUE", "8"), &["-O1", "-g"]);
     t.add("main.c", MAIN_C, &["-O1", "-g"]);
     relink(&t, &[], Verdict::Full);
@@ -1249,10 +1196,7 @@ fn incremental_images_reserve_room_after_code_data_and_debug_sections() {
 /// full link of the same units does, with debug information.
 #[test]
 fn moved_codegen_units_re_place() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     let run_c = "int value(int);\n__attribute__((export_name(\"run\"))) int run(void) { return value(5); }\n";
     let helper =
         |k: i32| format!("static const char tag[] = \"tag {k}\";\nint helper(int x) {{ return x * 2 + tag[4]; }}\n");
@@ -1304,10 +1248,7 @@ fn moved_codegen_units_re_place() {
 /// elsewhere or the patch is declined, never over its neighbours.
 #[test]
 fn re_placed_data_keeps_its_address_and_takes_its_new_bytes() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     let unit = |g: &str, h: &str, tag: &str, extra: &str| {
         format!(
             "{g} G = 60;\nint H = 1;\nstatic int S = 4;\nconst char *P = \"{tag}\";\nint after = 7;\n\
@@ -1339,10 +1280,7 @@ fn re_placed_data_keeps_its_address_and_takes_its_new_bytes() {
 /// slot.
 #[test]
 fn re_places_pull_in_what_the_link_left_out() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     let run_c = "int value(int);\n__attribute__((export_name(\"run\"))) int run(void) { return value(5); }\n";
     let lib = "int bump = 3;\nint helper(int x) { return x * 2; }\n\
                int spare(int y) { bump += y; return bump * 5; }\nint other(int z) { return z - 1; }\n";
@@ -1404,10 +1342,7 @@ fn re_places_pull_in_what_the_link_left_out() {
 /// each name then resolves as before; otherwise the link runs in full.
 #[test]
 fn reordered_rlibs_re_place_unless_they_define_a_name_alike() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     let flags = ["-O1"];
     let rlib = |t: &Relink, name: &str, source: &str| -> Option<String> {
         let object = t.compile(&format!("{name}.c"), source, &flags);
@@ -1680,10 +1615,7 @@ fn runs_as_scratch(t: &Relink, want: Verdict) {
 /// for a name an unchanged unit left undefined (here weak) links in full.
 #[test]
 fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     let strong = "int w(void) { return 100; }\nint cfg = 1000;\nint bw(void);\n\
                   __attribute__((weak)) int hook(void);\n\
                   __attribute__((export_name(\"run\"))) int run(void) { return bw() + (hook ? hook() : 7); }\n";
@@ -1710,10 +1642,7 @@ fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
 /// changes the exports, which a re-place leaves alone: it links in full.
 #[test]
 fn export_dynamic_re_places_only_edits_that_keep_the_exports() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental", "--export-dynamic"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--export-dynamic"]) else { return };
     let a = "int b(void);\n__attribute__((export_name(\"run\"))) int run(void) { return b(); }\n";
     let units = |t: &mut Relink, b: &str| {
         t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
@@ -1741,10 +1670,7 @@ fn export_dynamic_re_places_only_edits_that_keep_the_exports() {
 /// bounds, links in full.
 #[test]
 fn re_places_keep_data_inside_its_section_bounds() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
     let a = "extern int __start_mysec[], __stop_mysec[];\n\
              __attribute__((used, section(\"mysec\"))) static int ea = 1;\nint b(void);\n\
              __attribute__((export_name(\"run\"))) int run(void) {\n\
@@ -2312,10 +2238,7 @@ fn export_names(path: &Path) -> Option<String> {
 /// `run` clears the bytes after `__data_end` before it reads the data.
 #[test]
 fn re_places_keep_new_data_below_data_end() {
-    if skip() {
-        return;
-    }
-    let mut t = Relink::new(&["--incremental", "--stack-first"]);
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--stack-first"]) else { return };
     let a = "extern char __data_end;\nint g(int);\n\
              __attribute__((export_name(\"run\"))) int run(void) {\n\
              char *p = &__data_end; for (int i = 0; i < 64; i++) p[i] = 0x77; return g(1); }\n";

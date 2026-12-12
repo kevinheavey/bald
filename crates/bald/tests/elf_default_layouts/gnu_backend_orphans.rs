@@ -1,15 +1,13 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::{bald_bfd_executable, elf_core::TestDir};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 #[test]
 fn gnu_backend_orphans_follow_target_and_output_kind() {
     let t = TestDir::new();
-    let source = write_fixture(t.path("empty.s"), ".text\n.globl _start\n_start: nop\n");
-    let script = write_fixture(
-        t.path("script.ld"),
+    let source = t.write("empty.s", ".text\n.globl _start\n_start: nop\n");
+    let script = t.write("script.ld",
         "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.note*) *(.comment) } }",
     );
     for (triple, reference) in [
@@ -21,7 +19,7 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
             continue;
         }
         let object = t.path("empty.o");
-        Command::new("clang").args(["-target", triple, "-c"]).arg(&source).arg("-o").arg(&object).checked_output();
+        Command::new("clang").args(["-target", triple, "-c"]).input_output(&source, &object).checked_output();
         for mode in ["", "-pie", "-shared"] {
             let mut reports = Vec::new();
             for linker in [std::path::PathBuf::from(reference), bald_bfd_executable()] {
@@ -57,22 +55,18 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
 #[test]
 fn kernel_pie_script_places_backend_tables_without_iplt_patterns() {
     let t = TestDir::new();
-    let source = write_fixture(t.path("start.s"), ".text\n.globl _start\n_start: ret\n");
+    let source = t.write("start.s", ".text\n.globl _start\n_start: ret\n");
     let object = t.path("start.o");
     assert!(Command::new("as").arg(&source).arg("-o").arg(&object).status().unwrap().success());
-    let script = write_fixture(
-        t.path("kernel.ld"),
+    let script = t.write("kernel.ld",
         "SECTIONS { .text : { *(.text) } .got.plt : { *(.got.plt) } .got : { *(.got) } .plt : { *(.plt) *(.plt.*) } .rela.dyn : { *(.rela.*) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.dynamic) *(.dynsym) *(.dynstr) *(.dynbss) *(.hash) *(.gnu.hash) *(.gnu.version*) *(.note.*) *(.eh_frame) *(.sframe) *(.data.rel.ro) *(.interp) *(.comment) } }",
     );
     for linker in [std::path::PathBuf::from("ld"), bald_bfd_executable()] {
         for mode in ["-pie", "-shared"] {
-            let out = Command::new(&linker)
-                .env("BALD_CACHE", "0")
+            let out = uncached(&linker)
                 .args([mode, "--no-dynamic-linker", "--orphan-handling=error", "-T"])
                 .arg(&script)
-                .arg(&object)
-                .arg("-o")
-                .arg(t.path("out"))
+                .input_output(&object, t.path("out"))
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{linker:?} {mode}: {out:?}");

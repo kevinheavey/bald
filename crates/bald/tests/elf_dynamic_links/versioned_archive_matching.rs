@@ -6,7 +6,7 @@ use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::{Command, Output};
 
 fn object(t: &TestDir, name: &str, text: &str) {
-    std::fs::write(t.path(name), text).unwrap();
+    t.write(name, text);
     let compiler = if name.ends_with(".cc") { "g++" } else { "gcc" };
     output_ok(
         Command::new(compiler).current_dir(t.dir.path()).args(["-fPIC", "-c", name, "-o", &format!("{name}.o")]),
@@ -45,7 +45,7 @@ fn compare(t: &TestDir, inputs: &[&str], success: bool, diagnostic: &str) {
 fn fixture(map: &str) -> TestDir {
     let t = TestDir::new();
     object(&t, "main.c", "int used(void) {return 1;}");
-    std::fs::write(t.path("v.map"), map).unwrap();
+    t.write("v.map", map);
     t
 }
 const C_MAP: &str = "V1 {global: used; foo; local:*;}; V2 {global:foo;} V1;";
@@ -93,7 +93,7 @@ fn cxx_plain_duplicates_and_undefined_names_keep_their_errors() {
     object(&t, "plain.cc", "namespace ns {int foo(int x) {return x;}}");
     archive(&t, "plain.a", &["plain.cc.o"]);
     compare(&t, &["plain.a"], false, "attempt to reassign symbol 'ns::foo(int)'");
-    std::fs::write(t.path("v.map"), "V1 {global:used; extern \"C++\" {\"ns::missing(int)\";}; local:*;};").unwrap();
+    t.write("v.map", "V1 {global:used; extern \"C++\" {\"ns::missing(int)\";}; local:*;};");
     compare(&t, &["plain.a"], false, "ns::missing(int)");
 }
 

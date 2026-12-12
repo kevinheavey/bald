@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -8,29 +8,29 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
     for (incremental, threads) in [(false, 1), (true, 1), (false, 4), (true, 4)] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: call answer\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
         let compile = |name: &str, source: &str| {
-            std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-            checked(Command::new("clang").current_dir(dir).args([
-                "-g",
-                "-gdwarf-5",
-                "-gpubnames",
-                "-O0",
-                "-fno-pic",
-                "-fno-stack-protector",
-                "-ffunction-sections",
-                "-fno-asynchronous-unwind-tables",
-                "-fno-unwind-tables",
-                "-c",
-                &format!("{name}.c"),
-                "-o",
-                &format!("{name}.o"),
-            ]));
+            bald_test_support_incremental::clang_object(
+                dir,
+                name,
+                "c",
+                source,
+                &[
+                    "-g",
+                    "-gdwarf-5",
+                    "-gpubnames",
+                    "-O0",
+                    "-fno-pic",
+                    "-fno-stack-protector",
+                    "-ffunction-sections",
+                    "-fno-asynchronous-unwind-tables",
+                    "-fno-unwind-tables",
+                ],
+            );
         };
         compile(
             "other",

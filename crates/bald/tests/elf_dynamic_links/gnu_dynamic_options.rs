@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -28,13 +28,7 @@ fn driver_dir(t: &TestDir, name: &str, linker: &Path) -> PathBuf {
 }
 
 fn gcc_with(t: &TestDir, dir: &Path, args: &[&str]) -> Output {
-    Command::new("gcc")
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
-        .arg(format!("-B{}/", dir.display()))
-        .args(args)
-        .output()
-        .expect("run gcc")
+    uncached_in("gcc", t.path("")).arg(format!("-B{}/", dir.display())).args(args).output().expect("run gcc")
 }
 
 fn readelf(args: &[&str], image: &Path) -> String {

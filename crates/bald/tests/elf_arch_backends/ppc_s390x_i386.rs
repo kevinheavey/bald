@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -109,15 +109,12 @@ fn i386_gnu_shared_go_tls_gotie_with_stacked_gotpc_links() {
     );
     let asm = write_fixture(dir.join("tls.s"), GO_386_TLS);
     let obj = dir.join("tls.o");
-    let assembled = Command::new("gcc").args(["-m32", "-c"]).arg(&asm).arg("-o").arg(&obj).output();
+    let assembled = Command::new("gcc").args(["-m32", "-c"]).input_output(&asm, &obj).output();
     skip_unless!(assembled.is_ok_and(|o| o.status.success()), "skipping: gcc -m32 cannot assemble");
     let lib = dir.join("libgotls.so");
-    let link = Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    let link = uncached(bald_bfd_executable())
         .args(["-m", "elf_i386", "-shared"])
-        .arg(&obj)
-        .arg("-o")
-        .arg(&lib)
+        .input_output(&obj, &lib)
         .output()
         .expect("run bald");
     assert!(

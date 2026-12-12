@@ -1,13 +1,12 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 fn run_ok(dir: &Path, program: &str, args: &[&str]) -> String {
-    let out = Command::new(program).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap();
+    let out = uncached_in(program, dir).args(args).output().unwrap();
     assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).unwrap()
 }
@@ -59,11 +58,7 @@ fn gnu_end_after_removed_large_data_sections_of_the_default_script() {
     )
     .unwrap();
     run_ok(&dir, "ld", &["-e", "0", "-T", "t.ld", "t.o", "-o", "t.gnu"]);
-    Command::new(bald_bfd_executable())
-        .current_dir(&dir)
-        .env("BALD_CACHE", "0")
-        .args(["-e", "0", "-T", "t.ld", "t.o", "-o", "t.bald"])
-        .checked_output();
+    uncached_in(bald_bfd_executable(), &dir).args(["-e", "0", "-T", "t.ld", "t.o", "-o", "t.bald"]).checked_output();
     let gnu_end = symbol(&dir, "t.gnu", "_end");
     let bald_end = symbol(&dir, "t.bald", "_end");
 
@@ -121,9 +116,7 @@ fn gnu_consecutive_removed_outputs_keep_live_and_sizing_counters_distinct() {
             );
             std::fs::write(dir.join("script.ld"), script).unwrap();
             run_ok(&dir, "ld", &["-e", "0", "-T", "script.ld", "input.o", "-o", "reference"]);
-            Command::new(bald_bfd_executable())
-                .current_dir(&dir)
-                .env("BALD_CACHE", "0")
+            uncached_in(bald_bfd_executable(), &dir)
                 .args(["-e", "0", "-T", "script.ld", "input.o", "-o", "candidate"])
                 .checked_output();
             for name in ["seen", "tail"] {

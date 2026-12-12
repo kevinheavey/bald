@@ -11,7 +11,7 @@ use super::*;
 #[test]
 fn pr_13288_section_past_end_of_file_is_rejected() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    let obj = f.cc("gcc", "foo.c", "int foo(void) { return 42; }\n", &[]);
+    let obj = f.gcc("foo.c", "int foo(void) { return 42; }\n", &[]);
     let bytes = std::fs::read(&obj).unwrap();
     let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     let shoff = u64_at(0x28) as usize;
@@ -62,7 +62,7 @@ fn pr_13597_sysv_hash_valid_with_hash_style_both() {
     for i in 0..40 {
         src.push_str(&format!("int f{i}(void) {{ return {i}; }}\nint v{i} = {i};\n"));
     }
-    f.cc("gcc", "test.c", &src, &["-fPIC"]);
+    f.gcc_pic("test.c", &src);
     f.gold_ok(&["-shared", "--hash-style=both", "test.o", "-o", "libtest.so"]);
     let words: Vec<u32> =
         f.section_bytes("libtest.so", ".hash").chunks(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
@@ -102,7 +102,7 @@ fn pr_13597_sysv_hash_valid_with_hash_style_both() {
 #[ignore = "Deliberate choice (gold PR 13764): ld.lld ignores LD_RUN_PATH; the `ld.bfd` name honours it (gold PR 13764)"]
 fn pr_13764_ld_honours_ld_run_path() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "int main(void) { return 0; }\n", &["-fPIC"]);
+    f.gcc_pic("m.c", "int main(void) { return 0; }\n");
     for linker in ["ld", "ld.bfd"] {
         let out = f
             .command(f.bald_plain(linker))

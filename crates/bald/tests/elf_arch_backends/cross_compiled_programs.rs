@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald;
+use bald_test_support_drivers::{CheckedCommand, bald};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,9 +14,7 @@ fn clang_object(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&st
         .arg(format!("--target={triple}"))
         .args(flags)
         .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }

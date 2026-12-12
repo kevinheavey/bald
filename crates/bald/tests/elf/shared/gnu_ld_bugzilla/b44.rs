@@ -1,8 +1,6 @@
 //! Batch b44: GNU ld PRs 34003-34227.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// The value of the symbol `name` in `readelf -sW` output.
@@ -44,9 +42,9 @@ fn pr_34088_lto_rescan_member_from_script_group_keeps_input_order() {
     let member = gcc_with(&t, &["-O1"], "fe.c", "int feclearexcept(int e) { return e & 0; }\n");
     let real = t.path("libfereal.a");
     checked(Command::new("ar").arg("rcs").arg(&real).arg(&member));
-    std::fs::write(t.path("libfe.a"), format!("GROUP ( {} )\n", real.display())).unwrap();
-    write_fixture(
-        t.path("main.c"),
+    t.write("libfe.a", format!("GROUP ( {} )\n", real.display()));
+    t.write(
+        "main.c",
         "#include <stdio.h>\n#include <fenv.h>\nint main(void) {\n  feclearexcept(FE_ALL_EXCEPT);\n  \
          printf(\"PASS\\n\");\n  return 0;\n}\n",
     );
@@ -101,8 +99,8 @@ fn pr_34135_gp_relaxation_keeps_the_hi20_anchor_of_unrelaxed_siblings() {
          \t.section .sdata.g0,\"aw\"\n\t.globl g0\n\t.p2align 2\ng0:\t.word 1, 2\n",
     );
     for gp in [0x1000_17fc_u64, 0x1000_1800, 0x1000_1804, 0x1000_1808] {
-        let script = write_fixture(
-            t.path("l.ld"),
+        let script = t.write(
+            "l.ld",
             format!(
                 "SECTIONS {{\n  . = 0x10000000;\n  .text : {{ *(.text*) }}\n  . = 0x10001ffc;\n  \
                  .sdata : {{ *(.sdata*) }}\n  __global_pointer$ = {gp:#x};\n}}\n"
@@ -159,7 +157,7 @@ fn pr_34165_hidden_weak_undefined_tls_links() {
             continue;
         }
         let t = TestDir::new();
-        write_fixture(t.path("pr34165.c"), SOURCE);
+        t.write("pr34165.c", SOURCE);
         for flags in [&[][..], &["-no-pie"]] {
             let out = driver(&t, compiler).args(["-O2", "pr34165.c", "-o", "pr34165"]).args(flags).output().unwrap();
             assert!(out.status.success(), "{compiler} {flags:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -183,10 +181,7 @@ fn pr_34180_emit_relocs_does_not_leak_internal_relax_relocations() {
         "\t.option nopic\n\t.text\n\t.align 1\n\t.globl _start\n\t.type _start, @function\n_start:\n\
          \tlui a0, %hi(foo)\n\taddi a0, a0, %lo(foo)\n\t.skip 0x7f8\nfoo:\n\tret\n\t.size _start, .-_start\n",
     );
-    let script = write_fixture(
-        t.path("layout.ld"),
-        "ENTRY(_start)\nSECTIONS {\n  .text 0x00000000 : {\n    *(.text*)\n  }\n}\n",
-    );
+    let script = t.write("layout.ld", "ENTRY(_start)\nSECTIONS {\n  .text 0x00000000 : {\n    *(.text*)\n  }\n}\n");
     let rv64 = gas(
         &t,
         "riscv64-linux-gnu-as",
@@ -235,7 +230,7 @@ fn pr_34181_call_at_positive_jal_limit_after_relaxation() {
         ),
         ("dot", "SECTIONS {\n .text 0x10000 : { *(.text.a) *(.text.b) . = 0x110400; *(.text.c) }\n}\n"),
     ] {
-        let script_path = write_fixture(t.path(&format!("{name}.ld")), script);
+        let script_path = t.write(&format!("{name}.ld"), script);
         let exe = t.path(name);
         let out = ld(&["-m", "elf64lriscv", "--relax", "-T", script_path.to_str().unwrap()], &[&object], &exe);
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -296,8 +291,8 @@ fn pr_34226_discarded_got_and_data_references_link() {
          .section .discard.weak_undef,\"a\"\n.p2align 1\n.quad sym_weak_undef\n\
          .section .discard._DYNAMIC,\"a\"\n.p2align 1\n.quad _DYNAMIC\n",
     );
-    let script = write_fixture(
-        t.path("discard.ld"),
+    let script = t.write(
+        "discard.ld",
         "OUTPUT_ARCH(riscv)\nENTRY(_start)\nSECTIONS\n{\n  /DISCARD/ : { *(.discard.*) }\n  . = 0x10000;\n  \
          .text : { *(.text) }\n  . = 0x20000;\n  .got  : { *(.got) *(.got.plt)}\n  . = 0x30000;\n  \
          .data : { *(.data) *(.data.*) }\n}\n",
@@ -342,16 +337,15 @@ fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
 fn pr_34024_script_filled_rodata_is_not_writable() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gcc(&t, "hello.c", "int mymod_init(void) { return 0; }\n");
-    let partial =
-        write_fixture(t.path("partial.ld"), "SECTIONS { .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n");
+    let partial = t.write("partial.ld", "SECTIONS { .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n");
     let relocatable = t.path("r.o");
     let out = ld(&["-r", "-T", partial.to_str().unwrap()], &[&object], &relocatable);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let flags = b44_section_flags(&relocatable, ".rodata");
     assert!(flags.contains('A') && !flags.contains('W'), "-r .rodata flags {flags:?}");
 
-    let full = write_fixture(
-        t.path("full.ld"),
+    let full = t.write(
+        "full.ld",
         "SECTIONS { .text : { *(.text) } .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n",
     );
     let exe = t.path("exe");
@@ -435,7 +429,7 @@ fn pr_34184_max_page_size_above_image_base_still_runs() {
     const SOURCE: &str = "#include <stdio.h>\nint main() {\n  printf(\"PASS\\n\");\n  return 0;\n}\n";
     if elf_x86_64_host() && have(&["gcc"]) {
         let t = TestDir::new();
-        write_fixture(t.path("pr34184.c"), SOURCE);
+        t.write("pr34184.c", SOURCE);
         let mut variants = vec![vec!["-no-pie"]];
         if glibc_static_available() {
             variants.push(vec!["-static", "-no-pie"]);
@@ -455,7 +449,7 @@ fn pr_34184_max_page_size_above_image_base_still_runs() {
     }
     if have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
         let t = TestDir::new();
-        write_fixture(t.path("pr34184.c"), SOURCE);
+        t.write("pr34184.c", SOURCE);
         let exe = t.path("pr34184-rv");
         driver(&t, "riscv64-linux-gnu-gcc")
             .args(["-static", "-no-pie", "-Wl,-z,max-page-size=0x200000", "pr34184.c", "-o"])
@@ -491,8 +485,8 @@ fn pr_34151_got_only_address_of_library_function_needs_no_canonical_plt() {
             continue;
         }
         let t = TestDir::new();
-        write_fixture(t.path("a.c"), LIB);
-        write_fixture(t.path("b.c"), MAIN);
+        t.write("a.c", LIB);
+        t.write("b.c", MAIN);
         let lib = t.path("libp.so");
         let out = driver(&t, compiler).args(["-fPIC", "-shared", "a.c", "-o"]).arg(&lib).output().unwrap();
         assert!(out.status.success(), "{compiler}: {}", String::from_utf8_lossy(&out.stderr));

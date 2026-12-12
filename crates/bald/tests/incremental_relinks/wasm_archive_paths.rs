@@ -8,8 +8,13 @@ fn moved_thin_archives_use_the_current_directory() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     std::fs::create_dir(dir.join("fresh")).unwrap();
-    std::fs::write(dir.join("entry.c"), "extern int answer(void); int entry(void){return answer();}").unwrap();
-    checked(Command::new("clang").current_dir(dir).args(["-target", "wasm32", "-c", "entry.c", "-o", "entry.o"]));
+    bald_test_support_incremental::clang_object(
+        dir,
+        "entry",
+        "c",
+        "extern int answer(void); int entry(void){return answer();}",
+        &["-target", "wasm32"],
+    );
     for (name, value) in [("old", 42), ("new", 43)] {
         let path = dir.join(name);
         std::fs::create_dir(&path).unwrap();

@@ -1,6 +1,6 @@
 #![cfg(not(windows))]
 use bald_elf_types::{SHN_XINDEX, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, link, null_link};
+use bald_test_support_incremental::{checked, fixture, fresh_equal, link, null_link, x86_64_object};
 use std::process::Command;
 
 fn extended_symbol(base: &[u8], second: bool) -> Vec<u8> {
@@ -48,14 +48,12 @@ fn extended_symbol(base: &[u8], second: bool) -> Vec<u8> {
 fn extended_index_edits_rebind_references_in_unchanged_code() {
     let temp = fixture();
     let dir = temp.path();
-    compile(
+    x86_64_object(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl _start\n_start: call foo; mov %eax,%edi; mov $60,%eax; syscall\n\
          .section .text.first,\"ax\",@progbits\n.globl foo\n.type foo,@function\n\
          foo: mov $7,%eax; ret\n.section .text.second,\"ax\",@progbits\nmov $9,%eax; ret\n",
-        false,
     );
     let base = std::fs::read(dir.join("entry.o")).unwrap();
     let view = bald_elf64_view::Elf64View::parse(&base).unwrap();

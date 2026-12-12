@@ -4,8 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::bald_as_ld;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 fn riscv64() -> Option<Cross> {
@@ -75,12 +74,11 @@ fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
          void lib(void); int main(void) { lib(); return 0; }\n",
         &["-fPIC", "-O0"],
     );
-    std::fs::write(t.path("list"), "{ data; };\n").unwrap();
+    t.write("list", "{ data; };\n");
     let list = format!("--dynamic-list={}", t.path("list").display());
     for policy in ["-Bsymbolic-non-weak-functions", "-Bsymbolic-non-weak"] {
         let so = t.path("libl.so");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["-shared", "-soname", "libl.so", "-o"])
             .arg(&so)
             .arg(&list)
@@ -105,7 +103,7 @@ fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
 fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir_all(t.path("hid")).unwrap();
-    std::fs::write(t.path("sv"), "V1 { global: foo; };\nV2 { global: foo; } V1;\n").unwrap();
+    t.write("sv", "V1 { global: foo; };\nV2 { global: foo; } V1;\n");
     let b = t.obj(
         "b.c",
         "int b1(void) { return 10; } __asm__(\".symver b1, foo@V1\");\n\
@@ -169,24 +167,16 @@ fn riscv64_nonpie_canonical_ifunc_has_a_distinct_address_got_word() {
         "skipping: llvm-mc not available"
     );
     let t = TestDir::new();
-    let source = write_fixture(
-        t.path("canonical.s"),
+    let source = t.write("canonical.s",
         ".text\n.globl _start, f\n.type f,@gnu_indirect_function\nf: ret\n_start:\n lui a0,%hi(f)\n addi a0,a0,%lo(f)\n .Lgot:\n auipc a1,%got_pcrel_hi(f)\n ld a1,%pcrel_lo(.Lgot)(a1)\n ret\n",
     );
     let object = t.path("canonical.o");
     Command::new("llvm-mc")
         .args(["-triple=riscv64-linux-gnu", "-filetype=obj"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&source, &object)
         .checked_as("assemble canonical IFUNC");
     let image = t.path("canonical");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .args(["-static", "-o"])
-        .arg(&image)
-        .arg(&object)
-        .checked_as("link canonical IFUNC");
+    uncached(bald_bfd_executable()).args(["-static", "-o"]).arg(&image).arg(&object).checked_as("link canonical IFUNC");
     let headers = bald_test_support_base::elf_tools::readelf_stdout(&["-SW"], &image);
     let iplt = headers
         .lines()

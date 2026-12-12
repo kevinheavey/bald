@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -14,21 +15,15 @@ fn have_llvm_lto() -> bool {
 }
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld.lld")).unwrap();
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     fn run(&self, command: &mut Command, what: &str) -> Output {
@@ -39,7 +34,7 @@ impl Case {
 
     /// `clang -O2 -fPIC <flags> -c name.c`.
     fn cc(&self, name: &str, source: &str, flags: &[&str]) {
-        self.write(&format!("{name}.c"), source);
+        self.dir.write(&format!("{name}.c"), source);
         self.run(
             Command::new("clang").args(["-O2", "-fPIC", "-c"]).args(flags).arg(format!("{name}.c")),
             &format!("clang {name}"),
@@ -80,7 +75,7 @@ impl Case {
 fn lld_exclude_libs_hides_versioned_definitions_from_bitcode_members() {
     skip_unless!(have_llvm_lto(), "skipping: needs clang, llvm-ar, llvm-readelf and LLVMgold");
     let t = Case::new();
-    t.write("v.map", "V1 { global: callall; fd; };\n");
+    t.dir.write("v.map", "V1 { global: callall; fd; };\n");
     let member = "int api(void) { return 1; }\n\
                   __asm__(\".symver dat_o, dat@V1\");\nint dat_o = 114;\n\
                   __asm__(\".symver fn_o, fn@V1\");\nint fn_o(void) { return 3; }\n\
@@ -116,35 +111,23 @@ fn have_gcc_lto() -> bool {
 
 /// A directory per linker holding `ld` for `gcc -B`.
 struct Gnu {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Gnu {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (side, ld) in [("ref", PathBuf::from(GNU_LD)), ("bald", bald_bfd_executable())] {
             std::fs::create_dir_all(dir.join(side)).unwrap();
             bald_test_support_lld::stage_elf_linker(ld, dir.join(side).join("ld")).unwrap();
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     /// `gcc -B<side>/ args` from the case directory.
     fn gcc(&self, bald: bool, args: &[&str]) -> Output {
         let side = if bald { "bald" } else { "ref" };
-        Command::new("gcc")
-            .env("BALD_CACHE", "0")
-            .arg(format!("-B{}/", self.dir.join(side).display()))
-            .args(args)
-            .current_dir(&self.dir)
-            .output()
-            .unwrap()
+        uncached_in("gcc", &self.dir).arg(format!("-B{}/", self.dir.join(side).display())).args(args).output().unwrap()
     }
 
     fn exports(&self, image: &str) -> Vec<String> {
@@ -172,13 +155,13 @@ impl Gnu {
 fn gnu_no_undefined_version_counts_internalized_ir_definitions() {
     skip_unless!(have_gcc_lto(), "skipping: needs gcc with the LTO plugin, llvm-readelf and GNU ld 2.44");
     let t = Gnu::new();
-    t.write(
+    t.dir.write(
         "h.c",
         "__attribute__((visibility(\"hidden\"))) int hid(void) { return 1; }\nint other(void) { return hid() + 3; }\n",
     );
-    t.write("h.map", "V1 { global: other; hid; local: *; };\n");
-    t.write("e.c", "int a1(void) { return 1; }\nint main(void) { return 0; }\n");
-    t.write("e.map", "V1 { global: a1; local: *; };\n");
+    t.dir.write("h.map", "V1 { global: other; hid; local: *; };\n");
+    t.dir.write("e.c", "int a1(void) { return 1; }\nint main(void) { return 0; }\n");
+    t.dir.write("e.map", "V1 { global: a1; local: *; };\n");
     for flto in ["-fno-lto", "-flto"] {
         for bald in [false, true] {
             let who = if bald { "bald" } else { "GNU ld 2.44" };
@@ -216,9 +199,9 @@ fn gnu_exclude_libs_hides_triple_at_versions_from_gcc_bitcode_members() {
     );
     let t = Gnu::new();
     let member = "__asm__(\".symver f, f@@@V2\");\nint f(void) { return 153; }\nint p(void) { return 2; }\n";
-    t.write("m.c", member);
-    t.write("u.c", "int f(void);\nint p(void);\nint callall(void) { return f() + p(); }\n");
-    t.write("v.map", "V1 { global: callall; p; local: *; };\nV2 { global: f; };\n");
+    t.dir.write("m.c", member);
+    t.dir.write("u.c", "int f(void);\nint p(void);\nint callall(void) { return f() + p(); }\n");
+    t.dir.write("v.map", "V1 { global: callall; p; local: *; };\nV2 { global: f; };\n");
     let ok =
         |out: Output, what: &str| assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
     ok(Command::new("gcc").args(["-O2", "-fPIC", "-c", "u.c"]).current_dir(&t.dir).output().unwrap(), "gcc u.c");

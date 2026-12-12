@@ -4,7 +4,6 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::PathBuf;
@@ -12,7 +11,7 @@ use std::process::{Command, Output};
 
 /// Compile `source` (C, or C++ when `name` ends in `.cc`) as PIC into `t`.
 fn object(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(name), source);
+    let src = t.write(name, source);
     let obj = src.with_extension("o");
     let compiler = if name.ends_with(".cc") { "g++" } else { "gcc" };
     output_ok(Command::new(compiler).args(["-fPIC", "-c", "-o"]).arg(&obj).arg(&src), compiler);
@@ -79,7 +78,7 @@ fn lld_lazy_default_versioned_definition_listed_in_two_nodes_is_not_reassigned()
          __asm__(\".symver vfoo_v1, vfoo@V1\");\n__asm__(\".symver vfoo_v2, vfoo@@V2\");\n",
     );
     archive(&t, "libvfoo.a", &member);
-    write_fixture(t.path("vfoo.map"), "V1 { global: used; vfoo; local: *; };\nV2 { global: vfoo; } V1;\n");
+    t.write("vfoo.map", "V1 { global: used; vfoo; local: *; };\nV2 { global: vfoo; } V1;\n");
     assert_both_link(&t, &["-shared", "--fatal-warnings", "--version-script", "vfoo.map", "main.o", "libvfoo.a"]);
 }
 
@@ -96,7 +95,7 @@ fn lld_cxx_symver_definitions_listed_in_two_nodes_are_not_reassigned() {
     let t = TestDir::new();
     object(&t, "main.c", "int used(void) { return 1; }\n");
     object(&t, "vers.cc", CXX_VERSIONED);
-    write_fixture(t.path("vers.map"), CXX_TWO_NODES);
+    t.write("vers.map", CXX_TWO_NODES);
     assert_both_link(&t, &["-shared", "--fatal-warnings", "--version-script", "vers.map", "main.o", "vers.o"]);
 }
 
@@ -121,9 +120,6 @@ fn lld_cxx_symver_lazy_definition_satisfies_no_undefined_version() {
     object(&t, "main.c", "int used(void) { return 1; }\n");
     let member = object(&t, "vers.cc", CXX_VERSIONED);
     archive(&t, "libvers.a", &member);
-    write_fixture(
-        t.path("vers.map"),
-        "V1 { global: used; local: *; };\nV2 { global: extern \"C++\" { \"ns::vers(int)\"; }; } V1;\n",
-    );
+    t.write("vers.map", "V1 { global: used; local: *; };\nV2 { global: extern \"C++\" { \"ns::vers(int)\"; }; } V1;\n");
     assert_both_link(&t, &["-shared", "--version-script", "vers.map", "main.o", "libvers.a"]);
 }

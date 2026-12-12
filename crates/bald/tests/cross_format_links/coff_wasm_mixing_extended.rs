@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -14,9 +15,7 @@ fn cxx(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf
         .arg(format!("--target={target}"))
         .args(["-std=c++17", "-c"])
         .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 
@@ -140,9 +139,7 @@ fn lld_lto_bitcode_weak_definition_between_native_weak_defaults_is_no_duplicate(
         run(Command::new("clang")
             .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])
             .args(flags)
-            .arg(&path)
-            .arg("-o")
-            .arg(&object));
+            .input_output(&path, &object));
         object
     };
     let main = cc(

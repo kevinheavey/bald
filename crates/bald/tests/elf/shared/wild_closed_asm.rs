@@ -4,7 +4,6 @@
 
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
@@ -55,9 +54,8 @@ fn objdump(args: &[&str], image: &Path) -> String {
 fn wild_2102_linker_script_short_section_name() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "short.s", ".section foo,\"a\"\n.long 0\n");
-    write(&t, "short.ld", "SECTIONS {\n    foo 0x1000 : { *(foo) }\n}\n");
+    let script = t.write("short.ld", "SECTIONS {\n    foo 0x1000 : { *(foo) }\n}\n");
     let out = t.path("out");
-    let script = t.path("short.ld");
     assert_success(&link(gnu(), &["-nostdlib", "-T", script.to_str().unwrap()], &[&object], &out));
     let headers = readelf_ok(&["-SW"], &out);
     let line = headers.lines().find(|line| line.contains(" foo ")).unwrap_or_else(|| panic!("{headers}"));
@@ -296,8 +294,8 @@ fn wild_3125_relocatable_link_keeps_strongest_undefined_binding() {
 fn wild_3090_1775_relocatable_link_with_linker_version() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "comment.s", ".section .comment\n");
-    write(&t, "plain.ld", "SECTIONS { .text : { *(.text) } }\n");
-    write(&t, "version.ld", "SECTIONS { .text : { *(.text) } .comment : { LINKER_VERSION } }\n");
+    t.write("plain.ld", "SECTIONS { .text : { *(.text) } }\n");
+    t.write("version.ld", "SECTIONS { .text : { *(.text) } .comment : { LINKER_VERSION } }\n");
     for script in ["plain.ld", "version.ld"] {
         let out = t.path(&format!("{script}.o"));
         let script = t.path(script);
@@ -374,7 +372,7 @@ fn wild_2998_failed_link_leaves_no_new_output() {
         "extern char far_away[];\nunsigned int f(void) { return (unsigned int)(unsigned long)far_away; }\nvoid _start(void) { for (;;) ; }\n",
     );
     let far = gas(&t, "far.s", ".globl far_away\nfar_away = 0x200000000\n");
-    let out = write_fixture(t.path("out"), "old output\n");
+    let out = t.write("out", "old output\n");
     rejected(&link(gnu(), &["-static", "-e", "_start"], &[&user, &far], &out));
     if let Ok(bytes) = std::fs::read(&out) {
         assert!(!bytes.starts_with(b"\x7fELF"), "a failed link wrote an ELF output");
@@ -424,7 +422,7 @@ fn wild_2985_compressed_section_size_mismatch_is_rejected() {
     let offset = usize::from_str_radix(line.split(']').nth(1).unwrap().split_whitespace().nth(3).unwrap(), 16).unwrap();
     let mut bytes = std::fs::read(&control).unwrap();
     bytes[offset + 8..offset + 16].copy_from_slice(&(1u64 << 20).to_le_bytes());
-    let trigger = write_fixture(t.path("trigger.o"), bytes);
+    let trigger = t.write("trigger.o", bytes);
     rejected(&link(gnu(), &["-r"], &[&trigger], &t.path("trigger.out")));
 }
 

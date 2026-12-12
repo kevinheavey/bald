@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, link, null_link};
+use bald_test_support_incremental::{checked, fixture, fresh_equal, link, null_link, x86_64_object};
 use std::process::Command;
 
 fn leb(bytes: &mut Vec<u8>, mut value: u64, signed: bool) {
@@ -56,16 +56,14 @@ fn compressed_inputs_preserve_cross_object_size_dependencies() {
             for size_reloc in [false, true] {
                 let temp = fixture();
                 let dir = temp.path();
-                compile(
+                x86_64_object(
                     dir,
-                    "x86_64-linux-gnu",
                     "ref",
                     &format!(
                         ".data\n.globl reference\nreference: .long {}\n\
                          .section .debug_info,\"\",@progbits\n.space 1024\n.quad foo\n",
                         if size_reloc { "foo@SIZE" } else { "7" },
                     ),
-                    false,
                 );
                 if compression != "none" {
                     checked(
@@ -93,15 +91,13 @@ fn compressed_inputs_preserve_cross_object_size_dependencies() {
                     if archive { "libref.a" } else { "ref.o" },
                 ];
                 for (step, size) in [32, 36, 40, 32].into_iter().enumerate() {
-                    compile(
+                    x86_64_object(
                         dir,
-                        "x86_64-linux-gnu",
                         "entry",
                         &format!(
                             ".text\n.globl foo\n.type foo,@function\n\
                              foo: mov ${size},%eax; ret\n.space 64-(.-foo)\n.size foo,{size}\n",
                         ),
-                        false,
                     );
                     let log = link(dir, &args, false);
                     fresh_equal(dir, &args);
@@ -134,12 +130,10 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
     for scheme in ["none", "zlib", "zstd"] {
         let temp = fixture();
         let dir = temp.path();
-        compile(
+        x86_64_object(
             dir,
-            "x86_64-linux-gnu",
             "ref",
             ".data\n.globl reference\nreference: .quad foo@SIZE+7\n.long foo@SIZE-3\n.section .debug_blob,\"\",@progbits\n.space 4096\n",
-            false,
         );
         if scheme != "none" {
             checked(
@@ -163,12 +157,10 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
             )
         };
         for size in [8u64, 0, 32, 1, 8] {
-            compile(
+            x86_64_object(
                 dir,
-                "x86_64-linux-gnu",
                 "provider",
                 &format!(".text\n.globl foo\n.type foo,@function\nfoo: ret\n.space 63\n.size foo,{size}\n"),
-                false,
             );
             let gnu = Command::new(bald_test_support_base::bald_bfd_executable())
                 .current_dir(dir)
@@ -183,10 +175,7 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
             }
             lld_link(false);
             lld_link(true);
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-            );
+            bald_test_support_incremental::assert_scratch(dir);
             let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
             let section = (0..view.section_count())

@@ -1,22 +1,19 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, have, ok};
-use std::path::PathBuf;
 use std::process::Command;
 
 /// A scratch directory with `bald/ld` and, when installed, `ref/ld` (GNU ld
 /// 2.44), for `gcc -B<dir>/`.
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for sub in ["bald", "ref"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
@@ -24,30 +21,24 @@ impl Case {
         if gnu_ld().is_file() {
             bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref").join("ld")).unwrap();
         }
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn reference_gnu(&self) -> bool {
         gnu_ld().is_file()
     }
 
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
-    }
-
     fn gcc(&self, flags: &[&str], file: &str, out: &str, text: &str) {
-        self.write(file, text);
+        self.dir.write(file, text);
         Command::new("gcc").args(flags).args([file, "-o", out]).current_dir(&self.dir).checked_output();
     }
 
     fn link(&self, linker: &str, out: &str, args: &[&str]) {
         ok(
-            Command::new("gcc")
+            uncached_in("gcc", &self.dir)
                 .arg(format!("-B{}/", self.dir.join(linker).display()))
                 .args(args)
-                .args(["-o", out])
-                .env("BALD_CACHE", "0")
-                .current_dir(&self.dir),
+                .args(["-o", out]),
             &format!("{linker} link of {out}"),
         );
     }
@@ -88,7 +79,7 @@ fn gnu_provide_read_right_after_an_as_needed_library_keeps_it_needed() {
         "#include <stdio.h>\nvoid p2(void) { puts(\"p2@s0\"); }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor s0\"); }\n",
     );
-    case.write("defaults.ld", "PROVIDE(p2 = t3);\n");
+    case.dir.write("defaults.ld", "PROVIDE(p2 = t3);\n");
     let args = ["main.o", "a00.o", "-L.", "-Wl,--as-needed", "-ls0", "defaults.ld", "-Wl,--no-as-needed"];
     let observe = |linker: &str| {
         let exe = format!("{linker}.out");

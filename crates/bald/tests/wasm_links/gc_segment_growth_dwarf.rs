@@ -3,14 +3,10 @@
 
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_wasm_objects::gc_links::{GcLinks, each_width};
-use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, func};
+use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, func, result_type};
 use bald_test_support_wasm_objects::{blob, cat, custom, is_custom, name, parts, u, write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn result_type() -> Vec<u8> {
-    func(&[], &[I32])
-}
 
 fn code(path: &Path) -> Vec<u8> {
     parts(path).into_iter().find(|(kind, _)| *kind == 10).unwrap().1
@@ -42,7 +38,7 @@ fn compile(g: &GcLinks, label: &str, source: &str, flags: &[&str]) -> PathBuf {
     let c = write_fixture(g.path(&format!("{label}.c")), source);
     let object = g.path(&format!("{label}.o"));
     let target = if g.wide { "--target=wasm64-unknown-unknown" } else { "--target=wasm32-unknown-unknown" };
-    Command::new("clang").args([target, "-O1", "-c"]).args(flags).arg(&c).arg("-o").arg(&object).checked_output();
+    Command::new("clang").args([target, "-O1", "-c"]).args(flags).input_output(&c, &object).checked_output();
     object
 }
 
@@ -149,12 +145,8 @@ fn segment_operand_growth_moves_unrelated_dwarf_addresses_exactly() {
         let pad = g.object("padding", GcObject { data: vec![b"x".to_vec(); 130], ..GcObject::default() });
         let growing = g.object(
             "growing",
-            GcObject {
-                types: vec![func(&[], &[])],
-                functions: vec![("growing", 0, Body::new().op(b"\xfc\x09").data_index(0).end())],
-                data: vec![b"x".to_vec()],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![func(&[], &[])], vec![("growing", 0, Body::new().op(b"\xfc\x09").data_index(0).end())])
+                .data(vec![b"x".to_vec()]),
         );
         // LLVM's object reader cannot read declarative elements. Omit that
         // unrelated section only in the inspection copy; DWARF and code
@@ -210,12 +202,7 @@ fn segment_order_protects_external_dwarf_references() {
         let body_bytes = body.data.clone();
         let obj = g.object(
             "growing",
-            GcObject {
-                types: vec![result_type()],
-                functions: vec![("result", 0, body)],
-                elements: vec![b"\x05\x70\x00".to_vec()],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![result_type()], vec![("result", 0, body)]).elements(vec![b"\x05\x70\x00".to_vec()]),
         );
         let debug = g.object(
             "external_debug",
@@ -276,13 +263,9 @@ fn segment_order_keeps_dwarf_covered_code_and_data_identity() {
         let expected = cat(&[b"\x01", &blob(&body.data)]);
         let obj = g.object(
             "debug",
-            GcObject {
-                types: vec![ARRAY.to_vec(), result_type()],
-                functions: vec![("result", 1, body)],
-                elements: vec![b"\x05\x70\x00".to_vec()],
-                data: vec![b"\x2a\0\0\0".to_vec()],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![ARRAY.to_vec(), result_type()], vec![("result", 1, body)])
+                .elements(vec![b"\x05\x70\x00".to_vec()])
+                .data(vec![b"\x2a\0\0\0".to_vec()]),
         );
         add_debug_section(&obj);
         for partial in [false, true] {
@@ -318,13 +301,9 @@ fn segment_order_rejects_infeasible_dwarf_operand_widths() {
                     let body = Body::new().op(op).data_index(0).op(b"\x41\x2a").end();
                     let obj = g.object(
                         &format!("debug{i}"),
-                        GcObject {
-                            types: vec![result_type()],
-                            functions: vec![(label.as_str(), 0, body)],
-                            elements: if element { vec![b"\x05\x70\x00".to_vec()] } else { vec![] },
-                            data: if element { vec![] } else { vec![b"x".to_vec()] },
-                            ..GcObject::default()
-                        },
+                        GcObject::new(vec![result_type()], vec![(label.as_str(), 0, body)])
+                            .elements(if element { vec![b"\x05\x70\x00".to_vec()] } else { vec![] })
+                            .data(if element { vec![] } else { vec![b"x".to_vec()] }),
                     );
                     add_debug_section(&obj);
                     obj

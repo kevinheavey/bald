@@ -74,13 +74,11 @@ fn pr_26972_ibt_tlsdesc_plt_entry_starts_with_endbr64() {
 #[test]
 fn pr_28006_i386_keeps_gnu_property_note() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas(
-        "as",
+    f.asm32(
         "s",
         "\t.text\n\t.globl _start\n_start:\n\tendbr32\n\thlt\n\
          \t.section .note.gnu.property,\"a\"\n\t.p2align 2\n\t.long 4\n\t.long 12\n\t.long 5\n\
          \t.string \"GNU\"\n\t.long 0xc0000002\n\t.long 4\n\t.long 3\n",
-        &["--32"],
     );
     f.gold_ok(&["-m", "elf_i386", "s.o", "-o", "s"]);
     let notes = f.readelf(&["-n"], "s");

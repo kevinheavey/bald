@@ -3,20 +3,18 @@
 //! places orphans; empty, it has no flags then, so no orphan follows it.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn an_orphan_does_not_follow_an_empty_section_that_assigns() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "a.s",
         ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.byte 1\n.data\n.byte 2\n\
          .section .bss.a,\"aw\",@nobits\n.zero 4\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for body in ["r = .;", "FILL(0x90)", "PROVIDE_HIDDEN(r = .);"] {
-        let script = write_fixture(
-            t.path("link.t"),
+        let script = t.write(
+            "link.t",
             format!(
                 "SECTIONS {{\n  . = 0x400000;\n  .text : {{ *(.text) }}\n  .rodata : {{ {body} }}\n\
                  \x20 .custom : {{ *(foo) }}\n  .data : {{ *(.data) }}\n}}\n"

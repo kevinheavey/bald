@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -180,10 +180,9 @@ fn a34_ifuncrun_02_i386_lld_shared_defsym_alias_keeps_exported_ifunc_callable() 
     let case = Case::new();
     for (name, src, pic) in [("l", I386_LIB, "-fPIC"), ("m", I386_MAIN, "-fno-pie")] {
         std::fs::write(case.path(&format!("{name}.c")), src).unwrap();
-        Command::new("clang")
+        command_in("clang", &case.dir)
             .args(["--target=i686-linux-gnu", "-O1", pic, "-ffreestanding", "-fno-stack-protector", "-c"])
             .arg(format!("{name}.c"))
-            .current_dir(&case.dir)
             .checked_output();
     }
     std::fs::write(case.path("dl"), "{ g; };\n").unwrap();
@@ -276,7 +275,7 @@ fn a34_ifuncrun_03_s390x_lld_static_pie_defsym_alias_shares_the_canonical_ifunc_
     let case = Case::new();
     for (name, src) in [("m", S390X_ALIAS_MAIN), ("d", S390X_IFUNC)] {
         std::fs::write(case.path(&format!("{name}.c")), src).unwrap();
-        Command::new("clang")
+        command_in("clang", &case.dir)
             .args([
                 "--target=s390x-linux-gnu",
                 "-O1",
@@ -287,7 +286,6 @@ fn a34_ifuncrun_03_s390x_lld_static_pie_defsym_alias_shares_the_canonical_ifunc_
                 "-c",
             ])
             .arg(format!("{name}.c"))
-            .current_dir(&case.dir)
             .checked_output();
     }
     let mut failures = Vec::new();

@@ -1,19 +1,6 @@
-use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, run};
-use std::path::PathBuf;
+use crate::support::{link_both, linked_images};
+use bald_test_support_pe::pe::{P, run};
 use std::process::Command;
-
-fn link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
-    let mut bald = bald_as_lld_link(t.dir.path());
-    bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("{stem}.{who}.dll"));
-        let output = command.current_dir(t.dir.path()).arg(format!("/out:{}", out.display())).args(args).output();
-        let output = output.unwrap();
-        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
-        out
-    })
-}
 
 /// The names of the PDB's `S_PUB32` records.
 fn pdb_publics(pdb: &std::path::Path) -> Vec<String> {
@@ -49,7 +36,7 @@ __declspec(dllexport) int call_hook(void) { return hook() + 1; }
         &["-O1"],
     );
     let object = object.to_str().unwrap().to_owned();
-    let images = link_both(&t, "weak", &["/dll", "/noentry", "/debug", &object]);
+    let images = linked_images(link_both(&t, "weak", "dll", &["/dll", "/noentry", "/debug", &object]));
     let [reference, bald] = images.map(|image| pdb_publics(&image.with_extension("pdb")));
     assert!(reference.iter().any(|name| name == "hook"), "reference publics: {reference:?}");
     assert!(

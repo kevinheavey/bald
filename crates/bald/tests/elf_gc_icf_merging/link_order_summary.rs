@@ -10,9 +10,9 @@ fn metadata_outside_a_comdat_follows_its_winning_section() {
     bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
     for flags in ["o", "ao"] {
         let mut t = TestDir::new();
-        t.compile("start.s", ".text\n.globl _start\n_start: call item\n ret\n", &[]);
+        t.add_source("start.s", ".text\n.globl _start\n_start: call item\n ret\n");
         for name in ["a.s", "b.s"] {
-            t.compile(
+            t.add_source(
                 name,
                 &format!(
                     ".section .text.item,\"axG\",@progbits,item,comdat\n\
@@ -20,7 +20,6 @@ fn metadata_outside_a_comdat_follows_its_winning_section() {
                  .section meta,\"{flags}\",@progbits,.text.item\n.byte 17\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
                 ),
-                &[],
             );
         }
         let lld = bald_as(t.dir.path(), "ld.lld");

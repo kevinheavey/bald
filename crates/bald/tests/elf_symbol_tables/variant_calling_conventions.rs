@@ -2,20 +2,12 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::Command;
 
 fn link(image: &Path, objects: &[&Path], flags: &[&str]) {
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork"])
-        .args(flags)
-        .args(objects)
-        .arg("-o")
-        .arg(image)
-        .checked_output();
+    uncached(bald_bfd_executable()).args(["--no-fork"]).args(flags).args(objects).arg("-o").arg(image).checked_output();
 }
 
 #[test]
@@ -107,8 +99,8 @@ fn big_endian_riscv_variant_plt_reserves_dynamic_tag_and_marks_import() {
     let assembler = "riscv64-linux-gnu-as";
     bald_test_support_host_tools::skip_unless!(available(assembler), "skipping: {assembler} required");
     let t = TestDir::new();
-    let source = write_fixture(
-        t.path("caller.s"),
+    let source = t.write(
+        "caller.s",
         ".text\n.globl _start\n_start: call foo@plt\nret\n.globl foo\n.type foo,@function\n.variant_cc foo\n",
     );
     for (march, abi) in [("rv32gc", "ilp32d"), ("rv64gc", "lp64d")] {
@@ -117,9 +109,7 @@ fn big_endian_riscv_variant_plt_reserves_dynamic_tag_and_marks_import() {
             .arg("-mbig-endian")
             .arg(format!("-march={march}"))
             .arg(format!("-mabi={abi}"))
-            .arg(&source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&source, &object)
             .checked_output();
         let image = t.path("variant.so");
         link(&image, &[&object], &["-shared"]);

@@ -2,29 +2,20 @@ use bald_test_support_incremental::{cache, checked};
 use std::path::Path;
 use std::process::Command;
 fn compile(dir: &Path, triple: &str, dwarf: &str, name: &str, source: &str) {
-    std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    checked(Command::new("clang").current_dir(dir).args([
-        "-target",
-        triple,
-        "-O1",
-        "-g",
-        dwarf,
-        "-ggnu-pubnames",
-        "-c",
-        &format!("{name}.c"),
-        "-o",
-        &format!("{name}.o"),
-    ]));
+    bald_test_support_incremental::clang_object(
+        dir,
+        name,
+        "c",
+        source,
+        &["-target", triple, "-O1", "-g", dwarf, "-ggnu-pubnames"],
+    );
 }
 fn link(dir: &Path, fresh: bool, edited_first: bool) -> String {
     checked(
         Command::new(env!("CARGO_BIN_EXE_bald"))
             .current_dir(dir)
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
             .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "--incremental",
                 "--gdb-index",
                 "--build-id=none",
                 "-e",
@@ -39,9 +30,8 @@ fn link(dir: &Path, fresh: bool, edited_first: bool) -> String {
     )
 }
 fn run(triple: &str, dwarf: &str, edited_first: bool) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         triple,
@@ -105,9 +95,8 @@ fn pubnames_rebind_after_an_earlier_unit_grows() {
 
 #[test]
 fn cached_public_names_follow_current_cu_indices_after_insertion_and_removal() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         "x86_64-linux-gnu",

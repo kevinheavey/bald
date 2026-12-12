@@ -5,14 +5,10 @@ use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::gc_links::{GcLinks, RESULT_THEN_TRAP, each_width, padding_types};
-use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, STRUCT, func, reference};
+use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, STRUCT, func, reference, result_type};
 use bald_test_support_wasm_objects::{cat, is_custom, parts, u, validates, write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn result_type() -> Vec<u8> {
-    func(&[], &[I32])
-}
 
 /// An array type of nullable references to type `index`.
 fn ref_array(index: i64) -> Vec<u8> {
@@ -48,14 +44,7 @@ fn readobj(path: &Path) -> String {
 fn invalid_array_element_segment_index_is_rejected() {
     each_width(&[], |g| {
         let body = Body::new().op(b"\x41\x00\x41\x00\xfb\x0a").ty(0).op(b"\x00\x1a\x41\x2a").end();
-        let obj = g.object(
-            "segment",
-            GcObject {
-                types: vec![ARRAY.to_vec(), result_type()],
-                functions: vec![("result", 1, body)],
-                ..GcObject::default()
-            },
-        );
+        let obj = g.object("segment", GcObject::new(vec![ARRAY.to_vec(), result_type()], vec![("result", 1, body)]));
         let error = g.link_error(&[obj], &["--export=result"]);
         assert!(error.contains("invalid runtime element segment index"), "{error}");
     });
@@ -71,12 +60,11 @@ fn array_new_elem_keeps_its_function_alive_through_partial_shared_and_pic_links(
         let body = new_elem(1).op(b"\xd4\x14").ty(0).end();
         let obj = g.object(
             "element-array",
-            GcObject {
-                types: vec![result_type(), ref_array(0)],
-                functions: vec![("hidden", 0, Body::new().op(b"\x41\x2a").end()), ("result", 0, body)],
-                elements: vec![element(&reference(0, true), b"\xd2\x00\x0b")],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![result_type(), ref_array(0)],
+                vec![("hidden", 0, Body::new().op(b"\x41\x2a").end()), ("result", 0, body)],
+            )
+            .elements(vec![element(&reference(0, true), b"\xd2\x00\x0b")]),
         );
         for inputs in [[pad.clone(), obj.clone()], [obj.clone(), pad.clone()]] {
             g.check_roundtrips(&inputs, &["--emit-relocs"], "e.result()", "{}");
@@ -153,15 +141,7 @@ fn element_constant_expressions_remap_and_evaluate() {
         ];
         for (label, types, segment, body, padded, flags) in cases {
             let result = types.len() as u32 - 1;
-            let obj = g.object(
-                label,
-                GcObject {
-                    types,
-                    functions: vec![("result", result, body)],
-                    elements: vec![segment],
-                    ..GcObject::default()
-                },
-            );
+            let obj = g.object(label, GcObject::new(types, vec![("result", result, body)]).elements(vec![segment]));
             let inputs = if padded { vec![pad.clone(), obj] } else { vec![obj] };
             g.check_roundtrips(&inputs, flags, "e.result()", "{}");
         }
@@ -202,12 +182,11 @@ fn nested_element_function_references_stay_callable() {
         let body = new_elem(2).op(b"\xfb\x02").ty(1).op(b"\x00\xd4\x14").ty(0).end();
         let obj = g.object(
             "nested-function",
-            GcObject {
-                types: vec![result_type(), cat(&[b"\x5f\x01", &reference(0, true), b"\x00"]), ref_array(1)],
-                functions: vec![("hidden", 0, Body::new().op(b"\x41\x2a").end()), ("result", 0, body)],
-                elements: vec![element(&reference(1, true), b"\xd2\x00\xfb\x00\x01\x0b")],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![result_type(), cat(&[b"\x5f\x01", &reference(0, true), b"\x00"]), ref_array(1)],
+                vec![("hidden", 0, Body::new().op(b"\x41\x2a").end()), ("result", 0, body)],
+            )
+            .elements(vec![element(&reference(1, true), b"\xd2\x00\xfb\x00\x01\x0b")]),
         );
         g.check_roundtrips(&[obj], &[], "e.result()", "{}");
     });
@@ -296,12 +275,11 @@ fn array_init_elem_and_elem_drop_act_on_their_own_segments() {
         let segment = element(&reference(0, true), b"\xd2\x00\x0b");
         let obj = g.object(
             "init-elements",
-            GcObject {
-                types: vec![result_type(), ref_array(0)],
-                functions: vec![("hidden", 0, Body::new().op(b"\x41\x2a").end()), ("result", 0, body)],
-                elements: vec![segment.clone(), segment],
-                ..GcObject::default()
-            },
+            GcObject::new(
+                vec![result_type(), ref_array(0)],
+                vec![("hidden", 0, Body::new().op(b"\x41\x2a").end()), ("result", 0, body)],
+            )
+            .elements(vec![segment.clone(), segment]),
         );
         g.check_roundtrips(&[obj], &[], RESULT_THEN_TRAP, "{}");
     });
@@ -313,12 +291,7 @@ fn runtime_element_indices_are_valid_nonoverlapping_and_passive() {
         let object = |label: &str, body: Body<'static>, segment: &[u8]| {
             g.object(
                 label,
-                GcObject {
-                    types: vec![result_type()],
-                    functions: vec![("result", 0, body)],
-                    elements: vec![segment.to_vec()],
-                    ..GcObject::default()
-                },
+                GcObject::new(vec![result_type()], vec![("result", 0, body)]).elements(vec![segment.to_vec()]),
             )
         };
         let cases = [
@@ -393,12 +366,8 @@ fn passive_data_feeds_memory_init() {
     each_width(&[], |g| {
         let obj = g.object(
             "memory-init",
-            GcObject {
-                types: vec![result_type()],
-                functions: vec![("result", 0, memory_init(g, false))],
-                data: vec![b"\x2a\0\0\0".to_vec()],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![result_type()], vec![("result", 0, memory_init(g, false))])
+                .data(vec![b"\x2a\0\0\0".to_vec()]),
         );
         g.check_roundtrips(&[obj], &[], "e.result()", "{}");
     });
@@ -414,13 +383,9 @@ fn core_passive_data_links_with_or_without_feature_metadata() {
         let pad = g.object("padding", GcObject { data: vec![vec![0; 4]; 130], modern: false, ..GcObject::default() });
         let obj = g.object(
             "core-data",
-            GcObject {
-                types: vec![result_type()],
-                functions: vec![("result", 0, memory_init(g, true))],
-                data: vec![b"\x2a\0\0\0".to_vec()],
-                modern: false,
-                ..GcObject::default()
-            },
+            GcObject::new(vec![result_type()], vec![("result", 0, memory_init(g, true))])
+                .data(vec![b"\x2a\0\0\0".to_vec()])
+                .without_gc(),
         );
         for features in [true, false] {
             if !features {
@@ -431,13 +396,9 @@ fn core_passive_data_links_with_or_without_feature_metadata() {
         }
         let bad = g.object(
             "bad-core-data",
-            GcObject {
-                types: vec![func(&[], &[])],
-                functions: vec![("bad", 0, Body::new().op(b"\xfc\x09\x01").end())],
-                data: vec![b"x".to_vec()],
-                modern: false,
-                ..GcObject::default()
-            },
+            GcObject::new(vec![func(&[], &[])], vec![("bad", 0, Body::new().op(b"\xfc\x09\x01").end())])
+                .data(vec![b"x".to_vec()])
+                .without_gc(),
         );
         for flags in [&[][..], &["-r"]] {
             let error = g.link_error(std::slice::from_ref(&bad), flags);
@@ -475,23 +436,14 @@ fn retained_runtime_data_metadata_stays_readable_by_llvm() {
             write_fixture(g.path("addressable.c"), "int value=21; int *ptr=&value; int result(void){return *ptr*2;}\n");
         let addressable = g.path("addressable.o");
         let target = if g.wide { "--target=wasm64-unknown-unknown" } else { "--target=wasm32-unknown-unknown" };
-        Command::new("clang")
-            .args([target, "-O1", "-fPIC", "-c"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&addressable)
-            .checked_output();
+        Command::new("clang").args([target, "-O1", "-fPIC", "-c"]).input_output(&source, &addressable).checked_output();
         let pad =
             g.object("padding", GcObject { data: vec![b"zero".to_vec(); 130], modern: false, ..GcObject::default() });
         let literal = g.object(
             "literal",
-            GcObject {
-                types: vec![result_type()],
-                functions: vec![("literal", 0, memory_init(g, false))],
-                data: vec![b"\x2a\0\0\0".to_vec()],
-                modern: false,
-                ..GcObject::default()
-            },
+            GcObject::new(vec![result_type()], vec![("literal", 0, memory_init(g, false))])
+                .data(vec![b"\x2a\0\0\0".to_vec()])
+                .without_gc(),
         );
         let env = format!("{{env:{{{}}}}}", g.shared_env());
         for partial in [false, true] {
@@ -538,13 +490,9 @@ fn core_passive_elements_compact_and_relocate_with_or_without_feature_metadata()
         let pad_body = Body::new().op(b"\xfc\x0d").data_index(0).end();
         let pad = g.object(
             "padding",
-            GcObject {
-                types: vec![func(&[], &[])],
-                functions: vec![("padding", 0, pad_body)],
-                elements: vec![b"\x01\x00\x00".to_vec(); 130],
-                modern: false,
-                ..GcObject::default()
-            },
+            GcObject::new(vec![func(&[], &[])], vec![("padding", 0, pad_body)])
+                .elements(vec![b"\x01\x00\x00".to_vec(); 130])
+                .without_gc(),
         );
         // Leave room after the last operand for LLVM's conservative five-byte
         // relocation bounds check, even when the operand itself is compressed.
@@ -594,13 +542,9 @@ fn core_passive_elements_compact_and_relocate_with_or_without_feature_metadata()
         }
         let bad = g.object(
             "bad-core-element",
-            GcObject {
-                types: vec![func(&[], &[])],
-                functions: vec![("bad", 0, Body::new().op(b"\xfc\x0d\x01").end())],
-                elements: vec![b"\x01\x00\x00".to_vec()],
-                modern: false,
-                ..GcObject::default()
-            },
+            GcObject::new(vec![func(&[], &[])], vec![("bad", 0, Body::new().op(b"\xfc\x0d\x01").end())])
+                .elements(vec![b"\x01\x00\x00".to_vec()])
+                .without_gc(),
         );
         for flags in [&[][..], &["-r"]] {
             let error = g.link_error(std::slice::from_ref(&bad), flags);
@@ -630,12 +574,11 @@ fn array_init_data_then_data_drop_traps_the_next_call() {
             .end();
         let obj = g.object(
             "init-data",
-            GcObject {
-                types: vec![ARRAY.to_vec(), result_type()],
-                functions: vec![("result", 1, body)],
-                data: vec![b"\x2a\0\0\0".to_vec(); 2],
-                ..GcObject::default()
-            },
+            GcObject::new(vec![ARRAY.to_vec(), result_type()], vec![("result", 1, body)]).data(vec![
+                b"\x2a\0\0\0"
+                    .to_vec();
+                2
+            ]),
         );
         g.check_roundtrips(&[obj], &[], RESULT_THEN_TRAP, "{}");
     });

@@ -8,13 +8,12 @@ use std::process::Command;
 #[test]
 fn empty_symbol_strings_keep_local_relocation_targets() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "empty.s",
         ".text\nmov .Lpointer(%rip),%rax\nxor %edi,%edi\n\
          cmpq $7,(%rax)\nsetne %dil\nmov $60,%eax\nsyscall\n\
          .data\n.Lpointer: .quad .Lvalue\n.Lvalue: .quad 7\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let mut bytes = std::fs::read(&object).unwrap();
     let view = Elf64View::parse(&bytes).unwrap();

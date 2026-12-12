@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::{run, runs, show};
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -37,14 +37,12 @@ fn lld_reproduce_environment_variable_writes_the_tarball() {
     let dir = tempfile::tempdir().unwrap();
     let src = write_fixture(dir.path().join("m.c"), "int main(void) { return 0; }\n");
     let obj = dir.path().join("m.o");
-    let cc = Command::new("cc").arg("-c").arg(&src).arg("-o").arg(&obj).output().unwrap();
+    let cc = Command::new("cc").arg("-c").input_output(&src, &obj).output().unwrap();
     assert!(cc.status.success(), "cc: {}", show(&cc));
     let ld_lld = bald_as(dir.path(), "ld.lld");
     let tar = dir.path().join("env-repro.tar");
-    let out = run(Command::new(&ld_lld)
-        .env("LLD_REPRODUCE", &tar)
-        .args(["m.o", "-e", "main", "-o", "m.out"])
-        .current_dir(dir.path()));
+    let out =
+        run(command_in(&ld_lld, dir.path()).env("LLD_REPRODUCE", &tar).args(["m.o", "-e", "main", "-o", "m.out"]));
     assert!(out.status.success(), "link: {}", show(&out));
     assert!(
         tar.is_file(),
@@ -137,10 +135,8 @@ fn lld_empty_reproducer_paths_follow_each_personality() {
     }
     let gnu = bald_as(root, "ld");
     for ambient in ["", "gnu-ignored.tar"] {
-        let output = run(Command::new(&gnu)
-            .args(["m.o", "-e", "main", "-o", "gnu.out"])
-            .current_dir(root)
-            .env("LLD_REPRODUCE", ambient));
+        let output =
+            run(command_in(&gnu, root).args(["m.o", "-e", "main", "-o", "gnu.out"]).env("LLD_REPRODUCE", ambient));
         assert!(output.status.success(), "GNU env isolation: {}", show(&output));
     }
     assert!(!root.join("gnu-ignored.tar").exists());
@@ -160,13 +156,12 @@ fn ld64_lld_verbose_probe_names_ld64_lld_on_stderr() {
     std::fs::create_dir_all(sdk.join("usr/lib")).unwrap();
     std::fs::write(sdk.join("usr/lib/libSystem.tbd"), SYSTEM_TBD).unwrap();
     let ld64 = bald_as(dir.path(), "ld64.lld");
-    let out = run(Command::new("clang")
+    let out = run(command_in("clang", dir.path())
         .args(["--target=arm64-apple-macos13", "-fuse-ld=lld"])
         .arg(format!("--ld-path={}", ld64.display()))
         .arg("-isysroot")
         .arg(&sdk)
-        .args(["-Wl,-v", "-o", "probe"])
-        .current_dir(dir.path()));
+        .args(["-Wl,-v", "-o", "probe"]));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("ld64.lld"),
@@ -184,13 +179,11 @@ fn lld_time_trace_default_file_has_the_json_suffix() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let src = write_fixture(root.join("m.c"), "int main(void) { return 0; }\n");
-    let cc = Command::new("cc").arg("-c").arg(&src).arg("-o").arg(root.join("m.o")).output().unwrap();
+    let cc = Command::new("cc").arg("-c").input_output(&src, root.join("m.o")).output().unwrap();
     assert!(cc.status.success(), "cc: {}", show(&cc));
     let clang = Command::new("clang")
         .args(["--target=arm64-apple-macos13", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(root.join("mm.o"))
+        .input_output(&src, root.join("mm.o"))
         .output()
         .unwrap();
     assert!(clang.status.success(), "clang: {}", show(&clang));
@@ -201,10 +194,9 @@ fn lld_time_trace_default_file_has_the_json_suffix() {
     let out = run(Command::new(&ld_lld).args(["m.o", "-e", "main", "-o", "elf.out", "--time-trace"]).current_dir(root));
     assert!(out.status.success(), "ld.lld link: {}", show(&out));
     let ld64 = bald_as(root, "ld64.lld");
-    let out = run(Command::new(&ld64)
+    let out = run(command_in(&ld64, root)
         .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", "sdk", "-lSystem"])
-        .args(["mm.o", "-o", "macho.out", "--time-trace"])
-        .current_dir(root));
+        .args(["mm.o", "-o", "macho.out", "--time-trace"]));
     assert!(out.status.success(), "ld64.lld link: {}", show(&out));
 
     let missing: Vec<&str> = ["elf.out.time-trace.json", "macho.out.time-trace.json"]
@@ -248,20 +240,17 @@ fn macho_reproduce_rewrites_syslibroot_and_framework_paths() {
     );
     let cc = Command::new("clang")
         .args(["--target=arm64-apple-macos13", "-O1", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(root.join("main.o"))
+        .input_output(&src, root.join("main.o"))
         .output()
         .unwrap();
     assert!(cc.status.success(), "clang: {}", show(&cc));
 
     let ld64 = bald_as(root, "ld64.lld");
-    let out = run(Command::new(&ld64)
+    let out = run(command_in(&ld64, root)
         .args(["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot"])
         .arg(&sdk)
         .arg(format!("-F{}", fw.display()))
-        .args(["-framework", "Foo", "-lSystem", "main.o", "-o", "main", "--reproduce=repro.tar"])
-        .current_dir(root));
+        .args(["-framework", "Foo", "-lSystem", "main.o", "-o", "main", "--reproduce=repro.tar"]));
     assert!(out.status.success(), "link: {}", show(&out));
 
     // The reproducer must not depend on the original SDK and framework trees.

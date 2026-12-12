@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -7,18 +7,16 @@ fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
     for (incremental, threads) in [(false, 1), (true, 1), (false, 4), (true, 4)] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: movzbl value(%rip),%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
         );
         for (name, bytes, value) in [("base", 81920, 1), ("body", 81920, 2), ("resize", 81936, 3)] {
             for first in [false, true] {
                 let symbol = if first { ".globl value\nvalue:\n" } else { "" };
-                compile_asm(
+                x86_64_asm(
                     dir,
-                    "x86_64-linux-gnu",
                     &format!("{name}-{first}"),
                     &format!(
                         ".data\n.quad entry\n.fill 32,1,0\n{symbol}.fill {bytes},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"

@@ -2,9 +2,7 @@
 
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -65,8 +63,7 @@ fn symbol_value(image: &Path, name: &str) -> u64 {
 
 #[test]
 fn a34_tlslayout_01_gnu_empty_tls_sections_do_not_shape_pt_tls() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",
@@ -86,8 +83,7 @@ fn a34_tlslayout_01_gnu_empty_tls_sections_do_not_shape_pt_tls() {
 
 #[test]
 fn a34_tlslayout_02_gnu_shared_tlsdesc_records_are_lazy_plt_relocations() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(t, "a", ".text\n.globl f\nf: leaq ext@tlsdesc(%rip), %rax\n call *ext@tlscall(%rax)\n ret");
     linked(t, "ld", &["-shared", "a.o", "-o", "a.so"]);
     let image = t.join("a.so");
@@ -103,8 +99,7 @@ fn a34_tlslayout_02_gnu_shared_tlsdesc_records_are_lazy_plt_relocations() {
 
 #[test]
 fn a34_tlslayout_03_lld_first_tls_section_keeps_its_own_alignment() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",
@@ -125,8 +120,7 @@ fn a34_tlslayout_03_lld_first_tls_section_keeps_its_own_alignment() {
 
 #[test]
 fn a34_tlslayout_04_gnu_tls_module_base_is_the_static_block_end_in_executables() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",
@@ -145,8 +139,7 @@ fn a34_tlslayout_04_gnu_tls_module_base_is_the_static_block_end_in_executables()
 
 #[test]
 fn a34_tlslayout_05_relaxed_initial_exec_keeps_no_got_slot() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     assemble(
         t,
         "aarch64-linux-gnu",
@@ -173,8 +166,7 @@ fn a34_tlslayout_05_relaxed_initial_exec_keeps_no_got_slot() {
 
 #[test]
 fn a34_tlslayout_06_gnu_sort_common_orders_tls_commons() {
-    let scratch = TestDir::new();
-    let t = scratch.dir.path();
+    let t = &scratch_dir();
     gas(
         t,
         "a",

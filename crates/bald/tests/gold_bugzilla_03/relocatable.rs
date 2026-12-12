@@ -53,9 +53,9 @@ fn pr_11466_relocatable_link_of_empty_archive() {
 #[test]
 fn pr_12256_relocatable_gc_sections_from_entry() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "foo.c", "void foo(void) { }\n", &["-ffunction-sections"]);
-    f.cc("gcc", "bar.c", "void foo(void);\nvoid bar(void) { foo(); }\n", &["-ffunction-sections"]);
-    f.cc("gcc", "unused.c", "void unused(void) { }\n", &["-ffunction-sections"]);
+    f.gcc("foo.c", "void foo(void) { }\n", &["-ffunction-sections"]);
+    f.gcc("bar.c", "void foo(void);\nvoid bar(void) { foo(); }\n", &["-ffunction-sections"]);
+    f.gcc("unused.c", "void unused(void) { }\n", &["-ffunction-sections"]);
     let out = f.gold(&["-r", "--gc-sections", "--entry=bar", "foo.o", "bar.o", "unused.o", "-o", "r.o"]);
     assert!(out.status.success(), "-r --gc-sections failed:\n{}", stderr(&out));
     let syms = f.nm(&[], "r.o");

@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
 const SCRIPT: &str = "SECTIONS { .mydata : { PROVIDE_HIDDEN(ph_start = .); vis_sym = .;\n\
@@ -23,9 +22,9 @@ fn run_here(t: &TestDir, program: &[&str]) -> String {
 #[test]
 fn section_relative_script_symbols_are_relocated() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    std::fs::write(t.path("s.lds"), SCRIPT).unwrap();
-    write_fixture(
-        t.path("l.c"),
+    t.write("s.lds", SCRIPT);
+    t.write(
+        "l.c",
         "extern char vis_sym[], pv_sym[], ph_start[], fixed[];\n\
          __attribute__((section(\".mydata\"), used)) int md = 3;\n\
          char *get(void) { return vis_sym; }\n\
@@ -33,8 +32,8 @@ fn section_relative_script_symbols_are_relocated() {
          char *get_ph(void) { return ph_start; }\n\
          char *get_fixed(void) { return fixed; }\n",
     );
-    write_fixture(
-        t.path("dl.c"),
+    t.write(
+        "dl.c",
         "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\n\
          int main(int c, char **v) { void *h = dlopen(v[1], RTLD_NOW);\n\
          char *(*g)(void) = dlsym(h, \"get\"), *(*p)(void) = dlsym(h, \"get_pv\");\n\
@@ -65,8 +64,8 @@ fn section_relative_script_symbols_are_relocated() {
     }
     // An executable exporting one with -E gives the loader its run-time
     // address too.
-    write_fixture(
-        t.path("pe.c"),
+    t.write(
+        "pe.c",
         "#include <stdio.h>\n#include <dlfcn.h>\nextern char vis_sym[];\n\
          __attribute__((section(\".mydata\"), used)) int md = 3;\n\
          int main(void) { printf(\"%d\\n\", dlsym(RTLD_DEFAULT, \"vis_sym\") == (void *)vis_sym); return 0; }\n",
@@ -81,9 +80,9 @@ fn section_relative_script_symbols_are_relocated() {
 #[test]
 fn defsym_absolute_is_exported_from_shared_library() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write_fixture(t.path("l.c"), "extern char absy[];\nchar *lib_abs(void) { return absy; }\n");
-    write_fixture(
-        t.path("m.c"),
+    t.write("l.c", "extern char absy[];\nchar *lib_abs(void) { return absy; }\n");
+    t.write(
+        "m.c",
         "#include <stdio.h>\nextern char absy[];\nchar *lib_abs(void);\n\
          int main(void) { printf(\"%d %d\\n\", absy == (char *)0x1234, lib_abs() == absy);\n\
          return 0; }\n",

@@ -4,7 +4,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
@@ -15,7 +14,7 @@ fn labels_inside_surviving_unwind_records_keep_their_byte_offsets() {
     for (offset, expected) in [(8, 0x00527a01), (36, 18)] {
         for binding in ["global", "local"] {
             let mut t = TestDir::new();
-            let object = t.compile(
+            let object = t.add_source(
                 "unwind.s",
                 &format!(
                     ".text\n.globl _start\n_start:\n.cfi_startproc\n\
@@ -24,7 +23,6 @@ fn labels_inside_surviving_unwind_records_keep_their_byte_offsets() {
                  .section .eh_frame,\"a\",@progbits\n\
                  .{binding} record\n.set record, .eh_frame+{offset}\n"
                 ),
-                &[],
             );
             for (reference, threads) in [(true, 1), (false, 1), (false, 4)] {
                 let image = t.path("out");
@@ -48,18 +46,17 @@ fn labels_inside_surviving_unwind_records_keep_their_byte_offsets() {
 #[test]
 fn shared_unwind_exports_are_rebased_by_the_loader() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.compile(
+    let object = t.add_source(
         "library.s",
         ".text\n.globl f\nf:\n.cfi_startproc\nret\n.cfi_endproc\n\
          .section .eh_frame,\"a\",@progbits\n\
          .globl eh_start,eh_version\n\
          .set eh_start, .eh_frame\n.set eh_version, .eh_frame+8\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let consumer = t.path("consumer");
-    let source = write_fixture(
-        t.path("consumer.c"),
+    let source = t.write(
+        "consumer.c",
         r#"#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdint.h>

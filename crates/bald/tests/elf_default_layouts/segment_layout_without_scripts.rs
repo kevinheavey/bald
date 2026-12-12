@@ -44,9 +44,7 @@ fn gnu_tdata_without_data_input_still_places_following_bss() {
     .expect("write source");
     Command::new("gcc")
         .args(["-O1", "-ffreestanding", "-nostdlib", "-fno-pic", "-fno-stack-protector", "-c"])
-        .arg(&source)
-        .arg("-o")
-        .arg(dir.path().join("fw.o"))
+        .input_output(&source, dir.path().join("fw.o"))
         .checked_output();
     bald_ok(dir.path(), "ld", &["-Ttext=0x8000000", "-Tdata=0x20000000", "fw.o", "-o", "fw"]);
     let out = dir.path().join("fw");

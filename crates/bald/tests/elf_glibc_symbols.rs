@@ -214,7 +214,7 @@ fn tst_unique4() {
 fn soname_move(at_link_time: bool) {
     let mut t = TestDir::new();
     let moved = t.obj("moved.c", "int moved_function(void) { return 17; }", &["-fPIC"]);
-    std::fs::write(t.path("moved.map"), "SONAME_MOVE { global: moved_function; local: *; };").unwrap();
+    t.write("moved.map", "SONAME_MOVE { global: moved_function; local: *; };");
     let second =
         link(&t, "second.so", "cc", &[&moved], &["-shared", "-Wl,-soname,second.so,--version-script=moved.map"]);
     let mut stub = None;
@@ -228,7 +228,7 @@ fn soname_move(at_link_time: bool) {
         ));
     }
     let retained = t.obj("first.c", "int retained(void) { return 42; }", &["-fPIC"]);
-    std::fs::write(t.path("retained.map"), "SONAME_MOVE { global: retained; local: *; };").unwrap();
+    t.write("retained.map", "SONAME_MOVE { global: retained; local: *; };");
     link(
         &t,
         "first.so",

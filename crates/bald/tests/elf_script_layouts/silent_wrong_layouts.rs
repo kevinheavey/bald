@@ -2,9 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-use std::process::Command;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 
 /// GNU ld checks every section's load address against its `AT>` region,
 /// including a section whose LMA starts exactly at (or past) the region's end
@@ -12,21 +10,13 @@ use std::process::Command;
 #[test]
 fn lma_starting_at_full_region_end_reports_overflow() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj("full.s", ".text\n.globl _start\n_start: .fill 0x100,1,0x90\n.data\n.fill 0x80,1,1\n", &[]);
-    let script = write_fixture(
-        t.path("full.ld"),
+    let object = t.object("full.s", ".text\n.globl _start\n_start: .fill 0x100,1,0x90\n.data\n.fill 0x80,1,1\n");
+    let script = t.write("full.ld",
         "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 0x100\n         RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 0x1000 }\n\
          SECTIONS { .text : { *(.text) } > FLASH\n           .data : { *(.data) } > RAM AT> FLASH }\n",
     );
-    let output = Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .arg("-T")
-        .arg(&script)
-        .arg(&object)
-        .arg("-o")
-        .arg(t.path("image"))
-        .output()
-        .unwrap();
+    let output =
+        uncached(bald_bfd_executable()).arg("-T").arg(&script).input_output(&object, t.path("image")).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         !output.status.success(),
@@ -42,27 +32,23 @@ fn lma_starting_at_full_region_end_reports_overflow() {
 #[test]
 fn orphan_init_array_merges_into_data_only_script_section() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let object = t.obj(
+    let object = t.object(
         "ia.s",
         ".text\n.globl _start\n_start: ret\n\
          .section .init_array,\"aw\",@init_array\n.quad 0x1111\n\
          .section .fini_array,\"aw\",@fini_array\n.quad 0x2222\n\
          .data\n.quad 4\n",
-        &[],
     );
-    let script = write_fixture(
-        t.path("ia.ld"),
+    let script = t.write(
+        "ia.ld",
         "SECTIONS { . = 0x1000; .text : { *(.text*) } .data : { *(.data*) }\n\
          .init_array : { QUAD(0x99) } .fini_array : { QUAD(0x98) } .bss : { *(.bss) } }\n",
     );
     let image = t.path("image");
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
+    uncached(bald_bfd_executable())
         .arg("-T")
         .arg(&script)
-        .arg(&object)
-        .arg("-o")
-        .arg(&image)
+        .input_output(&object, &image)
         .checked_as("link data-only .init_array");
     let sections = readelf_stdout(&["-SW"], &image);
     for (name, size) in [(".init_array", "000010"), (".fini_array", "000010")] {

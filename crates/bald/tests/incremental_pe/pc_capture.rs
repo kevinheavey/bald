@@ -63,17 +63,9 @@ fn exercise(target: &str, code: &str, introduce: bool) {
     );
     let link = |fresh| {
         Command::new(bald_executable())
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
-                "/incremental",
-                "/entry:entry",
-                "/subsystem:console",
-                "/nodefaultlib",
-                "/safeseh:no",
-                "/export:helper",
-            ])
+            .args(bald_test_support_incremental::SERIAL_STATS)
+            .args(crate::support::CONSOLE)
+            .args(["/safeseh:no", "/export:helper"])
             .arg(format!("/out:{}", t.path(if fresh { "fresh.exe" } else { "app.exe" }).display()))
             .args([caller.clone(), t.path("helper.obj")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })

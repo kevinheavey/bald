@@ -9,7 +9,6 @@ use crate::support::link;
 use crate::support::x86_64;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
-use bald_test_support_drivers::write_fixture;
 use std::process::{Command, Output};
 
 fn success(out: &Output) -> String {
@@ -46,7 +45,7 @@ fn warned_undefined_symbols_stay_imports_of_a_shared_library() {
 fn lld_retain_symbols_file_preserves_dynamic_exports() {
     let t = TestDir::new();
     let object = x86_64(&t, "r.s", ".globl keep1, drop1\nkeep1: ret\ndrop1: ret\n");
-    let list = write_fixture(t.path("list"), "keep1\n");
+    let list = t.write("list", "keep1\n");
     let list = list.to_str().unwrap();
     let flags = ["-shared", "--retain-symbols-file", list];
     let symbol =
@@ -148,7 +147,7 @@ fn lld_option_defaults() {
     success(&link(&t, true, &[&object], &["--push-state", "--as-needed"]));
     success(&link(&t, false, &[&object], &["--push-state", "--as-needed"]));
 
-    let order = write_fixture(t.path("order"), "_start\nnowhere\n");
+    let order = t.write("order", "_start\nnowhere\n");
     let order = format!("--symbol-ordering-file={}", order.display());
     let stderr = success(&link(&t, true, &[&object], &[&order]));
     assert!(stderr.contains("nowhere"), "{stderr}");

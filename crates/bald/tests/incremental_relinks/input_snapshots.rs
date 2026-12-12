@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 #[test]
 fn small_raw_inputs_survive_resize_patch_revert_and_pool_corruption() {
@@ -11,11 +11,10 @@ fn small_raw_inputs_survive_resize_patch_revert_and_pool_corruption() {
 fn exercise(thin: bool, relocations: usize) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     for (name, size, value) in [("base", 4096, 1), ("grown", 4112, 2), ("body", 4096, 9)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.local payload\npayload:\n.rept {relocations}\n.quad entry\n.endr\n.fill 32,1,0\n.fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"

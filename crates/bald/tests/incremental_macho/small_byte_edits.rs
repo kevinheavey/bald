@@ -21,20 +21,8 @@ fn small_same_size_edits_take_the_plain_patch_and_keep_taking_it() {
     };
     let link = |cold: bool, input: &std::path::Path| {
         let result = bald_test_support_macho::macho::link_command()
-            .args([
-                "--no-fork",
-                "--stats",
-                "--incremental",
-                "-dylib",
-                "-arch",
-                "arm64",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/small",
-            ])
+            .args(bald_test_support_incremental::INCREMENTAL_STATS)
+            .args(bald_test_support_incremental::dylib_args("arm64", "11", "/small"))
             .arg(input)
             .arg("-o")
             .arg(t.path(if cold { "fresh/out" } else { "out" }))

@@ -21,15 +21,13 @@ fn pr_11329_relocatable_lto_link_of_empty_file() {
 #[test]
 fn pr_11604_gc_sections_removes_sections_unreferenced_after_lto() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "ir.c",
         "int fun2(void);\nstatic int x;\nvoid set_x(int y) { x = y; }\n\
          int fun1(void) { if (x) return fun2(); return 0; }\n",
         &["-O2", "-flto", "-ffunction-sections"],
     );
-    f.cc(
-        "gcc",
+    f.gcc(
         "main.c",
         "int fun1(void);\nint fun2(void) { return 42; }\nint main(void) { return fun1(); }\n",
         &["-O0", "-ffunction-sections"],
@@ -48,8 +46,7 @@ fn pr_11604_gc_sections_removes_sections_unreferenced_after_lto() {
 #[test]
 fn pr_11683_ir_definitions_referenced_from_archive_member() {
     let Some(f) = Fixture::native(&["gcc", "ar"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "a.c",
         "#include <string.h>\n#include <stdio.h>\nextern int foo(int);\n\
          void bar(void) { printf(\"bar\\n\"); }\nextern int src[], dst[];\nint vvvvvv;\n\
@@ -57,8 +54,7 @@ fn pr_11683_ir_definitions_referenced_from_archive_member() {
          memcpy(dst, src, 100);\n  return ret + 3;\n}\n",
         &["-flto", "-O2"],
     );
-    let b = f.cc(
-        "gcc",
+    let b = f.gcc(
         "b.c",
         "#include <stdio.h>\nint src[100];\nint dst[100];\nextern int vvvvvv;\nextern void bar(void);\n\
          int foo(int c)\n{\n  printf(\"Hello world: %d\\n\", c);\n  bar();\n  return 1000 + vvvvvv;\n}\n",
@@ -79,8 +75,7 @@ fn pr_11683_ir_definitions_referenced_from_archive_member() {
 fn pr_12305_lto_generated_libgcc_calls_are_resolved() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     // x86-64: 128-bit division becomes a call to __udivti3.
-    f.cc(
-        "gcc",
+    f.gcc(
         "t.c",
         "#include <stdio.h>\n#include <stdlib.h>\n\
          __attribute__((noinline)) unsigned __int128 divide(unsigned __int128 a, unsigned long long b) \
@@ -96,8 +91,7 @@ fn pr_12305_lto_generated_libgcc_calls_are_resolved() {
     assert_eq!(stdout(&f.exec("t")), "123 8419437671809498120\n");
     bald_test_support_host_tools::skip_unless!(f.have_m32());
     // i386, as reported: 64-bit division becomes a call to __udivdi3.
-    f.cc(
-        "gcc",
+    f.gcc(
         "t32.c",
         "#include <stdio.h>\n#include <stdlib.h>\n\
          __attribute__((noinline)) unsigned long long divide(unsigned long long tval, long hz) \

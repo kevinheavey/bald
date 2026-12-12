@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald_lld;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,7 +9,7 @@ use std::process::Command;
 fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -18,9 +17,7 @@ fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
 fn link(dir: &Path, script: &str, objs: &[PathBuf], args: &[&str], out: &str) -> Result<PathBuf, String> {
     let script_path = write_fixture(dir.join(format!("{out}.ld")), script);
     let exe = dir.join(out);
-    let result = Command::new(bald_lld(dir))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let result = uncached_in(bald_lld(dir), dir)
         .arg("-T")
         .arg(&script_path)
         .args(objs)

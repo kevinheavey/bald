@@ -11,9 +11,8 @@ fn pe_patch_removing_a_linker_set_entry_leaves_no_null_slot() {
         available("clang") && available("wine"),
         "skipping: clang or wine not available"
     );
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     std::fs::write(dir.join("crt.c"), "int main(void);\nint mainCRTStartup(void) { return main(); }\n").unwrap();
     std::fs::write(
         dir.join("tab.c"),

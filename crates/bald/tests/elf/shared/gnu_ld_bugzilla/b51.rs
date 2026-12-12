@@ -35,8 +35,10 @@ fn b51_section(out: &Path, name: &str) -> (String, u64) {
 fn phdrs_load_without_flags_takes_its_sections_permissions() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n.section .rodata\n.long 1\n");
-    write(&t, "s.ld", "PHDRS { text PT_LOAD; note PT_NOTE; }\nSECTIONS { . = 0x400000; .text : { *(.text) } :text }\n");
-    let script = t.path("s.ld");
+    let script = t.write(
+        "s.ld",
+        "PHDRS { text PT_LOAD; note PT_NOTE; }\nSECTIONS { . = 0x400000; .text : { *(.text) } :text }\n",
+    );
     for (name, linker) in b51_linkers(&t) {
         let out = t.path(name);
         assert_success(&link_with(linker, &["-T", script.to_str().unwrap()], &[&object], &out));
@@ -59,8 +61,8 @@ fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
         "a.s",
         ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.ascii \"DWARF\"\n.quad _start\n",
     );
-    write(&t, "s.ld", "SECTIONS { . = 0x400000; .text : { *(.text) } .debug_info 0 (NOLOAD) : { *(.debug_info) } }\n");
-    let script = t.path("s.ld");
+    let script = t
+        .write("s.ld", "SECTIONS { . = 0x400000; .text : { *(.text) } .debug_info 0 (NOLOAD) : { *(.debug_info) } }\n");
     for (name, linker) in b51_linkers(&t) {
         let out = t.path(name);
         assert_success(&link_with(linker, &["-T", script.to_str().unwrap()], &[&object], &out));
@@ -85,12 +87,7 @@ fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
 fn pr_11219_section_that_cannot_fit_its_segment_is_diagnosed() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".section secA,\"aw\"\n.byte 1\n.section secB,\"aw\"\n.byte 2\n");
-    write(
-        &t,
-        "s.ld",
-        "PHDRS { all PT_LOAD; }\nSECTIONS { secA 0 : AT(3) { *(secA) } :all\n secB ALIGN(2) : AT(4) { *(secB) } :all }\n",
-    );
-    let script = t.path("s.ld");
+    let script = t.write("s.ld", "PHDRS { all PT_LOAD; }\nSECTIONS { secA 0 : AT(3) { *(secA) } :all\n secB ALIGN(2) : AT(4) { *(secB) } :all }\n");
     for (name, linker) in b51_linkers(&t) {
         let out = t.path(name);
         let result = link_with(linker, &["-T", script.to_str().unwrap(), "-e", "0"], &[&object], &out);

@@ -1,7 +1,6 @@
 //! Batch b20: GNU ld PRs 18379-19254.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// The value of `field` (a hexadecimal number) in `objdump -p` output.
 fn b20_pe_field(private: &str, field: &str) -> u64 {
@@ -22,7 +21,7 @@ fn pr_18452_bss_overlapping_text_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object =
         gcc(&t, "t.s", "\t.text\n\t.globl main\nmain:\n\t.fill 16,1,0x90\n\t.bss\n\t.globl var2\nvar2:\n\t.space 32\n");
-    write(&t, "t.ld", "SECTIONS {\n  .text 0x8000 : { *(.text) }\n  .bss 0x8008 : { *(.bss) }\n}\n");
+    t.write("t.ld", "SECTIONS {\n  .text 0x8000 : { *(.text) }\n  .bss 0x8008 : { *(.bss) }\n}\n");
     let out = ld(&["-m", "elf_x86_64", "-T", t.path("t.ld").to_str().unwrap()], &[&object], &t.path("t.out"));
     let stderr = rejected(&out);
     assert!(stderr.contains("overlaps section"), "{stderr}");
@@ -36,8 +35,7 @@ fn pr_18452_bss_overlapping_text_is_rejected() {
 fn pr_18466_def_file_export_with_very_long_name() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let name = "A".repeat(10000);
-    write(&t, "test.def", &format!("EXPORTS\n{name}\n"));
-    let def = t.path("test.def");
+    let def = t.write("test.def", format!("EXPORTS\n{name}\n"));
     let out = ld(&["-m", "i386pep"], &[&def], &t.path("x.exe"));
     no_crash(&out);
     assert!(!out.status.success(), "a .def export without a definition linked");
@@ -61,15 +59,13 @@ fn pr_18466_def_file_export_with_very_long_name() {
 #[test]
 fn pr_18646_arm_bsymbolic_functions_binds_function_pointer_values() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
-    write(
-        &t,
+    t.write(
         "dep.c",
         "#include <stdio.h>\ntypedef int (*intfunc)(void);\nint interpos(void) { return 0; }\n\
          intfunc intfuncs[] = { interpos };\nintfunc getintfunc(void) { return intfuncs[0]; }\n\
          void callinterpos(void) { printf(\"direct %d\\n\", interpos()); }\n",
     );
-    write(
-        &t,
+    t.write(
         "main.c",
         "#include <stdio.h>\ntypedef int (*intfunc)(void);\nintfunc getintfunc(void);\nvoid callinterpos(void);\n\
          int interpos(void) { return 1; }\n\
@@ -82,8 +78,7 @@ fn pr_18646_arm_bsymbolic_functions_binds_function_pointer_values() {
         .checked_output();
     let exe = t.path("m");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, "arm-linux-gnueabihf-gcc").args(["main.c", "-L.", "-ldep", &rpath, "-o"]).arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "arm-linux-gnueabihf-gcc").args(["main.c", "-L.", "-ldep", &rpath, "-o"]).arg(&exe).checked_output();
     let ran = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "direct 0\npointer 0\n", "{ran:?}");
 }
@@ -164,8 +159,7 @@ fn pr_18735_relocatable_link_keeps_versioned_symbols() {
 #[test]
 fn pr_18801_x86_64_pie_ifunc_with_text_relocation_runs() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "x.S",
         "\t.text\n\t.type selector, %function\nfoo:\n\tmovl $42, %eax\n\tret\nselector:\n\tmovabs $foo, %rax\n\
          \tret\n\t.type selector, %gnu_indirect_function\n\t.globl main\nmain:\n\tmovabs $selector, %rax\n\
@@ -197,7 +191,7 @@ fn pr_18878_ppc64le_far_call_to_savegpr_keeps_r12() {
          \taddi 12,1,112\n\tbl _savegpr1_31\n\tld 3,104(1)\n\tld 31,112(1)\n\taddi 1,1,128\n\tld 0,16(1)\n\
          \tmtlr 0\n\tblr\n\t.size t,.-t\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    write(&t, "m.c", "#include <stdio.h>\nlong t(long);\nint main(void) { printf(\"%ld\\n\", t(42)); return 0; }\n");
+    t.write("m.c", "#include <stdio.h>\nlong t(long);\nint main(void) { printf(\"%ld\\n\", t(42)); return 0; }\n");
     let exe = t.path("f");
     let args = ["-static", "m.c", "-Wl,--section-start=.farcode=0x30000000"];
     assert_success(&link_with(driver(&t, "powerpc64le-linux-gnu-gcc"), &args, &[&far], &exe));
@@ -213,8 +207,7 @@ fn pr_18878_ppc64le_far_call_to_savegpr_keeps_r12() {
 fn pr_18963_script_symbol_arithmetic_is_commutative() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gcc(&t, "data.s", "\n");
-    write(
-        &t,
+    let script = t.write(
         "pr18963.t",
         "SECTIONS\n{\n  . = 0x800;\n  A = .;\n  .text :\n  {\n    _start = .;\n    *(.text)\n    . = 0x100;\n  }\n\
          \x20 B = .;\n  .data :\n  {\n    *(.data)\n    . = 0x100;\n  }\n  C = .;\n  .bss :\n  {\n    *(.bss)\n\
@@ -222,7 +215,6 @@ fn pr_18963_script_symbol_arithmetic_is_commutative() {
          ASSERT(D == E, \"Addition is not commutative\");\n",
     );
     let exe = t.path("pr18963");
-    let script = t.path("pr18963.t");
     let args = ["-m", "elf_x86_64", "-T", script.to_str().unwrap(), "--no-error-rwx-segments"];
     let stderr = assert_success(&ld(&args, &[&object], &exe));
     assert!(!stderr.contains("not commutative"), "{stderr}");
@@ -279,8 +271,7 @@ fn pr_19011_mingw_executables_default_to_aslr_and_nx() {
         ".text\n.globl mainCRTStartup\nmainCRTStartup:\n lea foo(%rip),%rax\n movabs $foo,%rax\n ret\n\
          .data\nfoo: .quad 0\n",
     );
-    let exe = t.path("s.exe");
-    assert_success(&ld(&["-m", "i386pep"], &[&object], &exe));
+    let exe = linked(t.path("s.exe"), &["-m", "i386pep"], &[&object]);
     let private = objdump(&["-p"], &exe);
     let dll_characteristics = b20_pe_field(&private, "DllCharacteristics");
     // HIGH_ENTROPY_VA, DYNAMIC_BASE, NX_COMPAT.
@@ -311,7 +302,7 @@ fn pr_19083_s390x_gc_of_gotoff_users_keeps_got_slot() {
          \tlgrl %r2, var@GOTENT\n\tlgf %r2, 0(%r2)\n\tbr %r14\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
     let main = "#include <stdio.h>\nint var = 7;\nint get(void);\nint main(void) { printf(\"%d\\n\", get()); }\n";
-    write(&t, "m.c", main);
+    t.write("m.c", main);
     for flag in ["-pie", "-no-pie", "-static-pie"] {
         let exe = t.path(&format!("m{flag}"));
         let args = [flag, "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "m.c"];
@@ -378,8 +369,7 @@ fn pr_19171_weak_hidden_start_symbol_in_shared_library() {
         let lib = t.path("libdump.so");
         let stderr = assert_success(&ld(&["-m", emulation, "-shared"], &inputs, &lib));
         assert!(!stderr.contains("assertion"), "{stderr}");
-        write(
-            &t,
+        t.write(
             "m.c",
             "#include <stdio.h>\nint dump1(void), dump2(void), dump3(void);\n\
              int main(void) { printf(\"%x %x %x\\n\", dump1(), dump2(), dump3()); return 0; }\n",
@@ -407,8 +397,7 @@ fn pr_19175_got_load_of_script_symbol_relaxes_under_bsymbolic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let script = "EXTERN(_start)\nENTRY(_start)\n\nSECTIONS\n{\n  .text :\n  {\n    _text = .;\n    *(.text*)\n  }\n\
                   }\n";
-    write(&t, "pr19175.t", script);
-    let script = t.path("pr19175.t");
+    let script = t.write("pr19175.t", script);
     let head = "\t.globl\t_start\n\t.type\t_start, @function\n_start:\n";
     let x86_64 = asm64(&t, "x.s", &format!("{head}\tmovq\t_text@GOTPCREL(%rip), %rax\n"));
     let i386_flags = ["--32", "-mrelax-relocations=yes"];
@@ -442,12 +431,11 @@ fn pr_19175_got_load_of_script_symbol_relaxes_under_bsymbolic() {
 #[test]
 fn pr_19188_aarch64_tls_relaxation_without_tls_segment() {
     let Some(t) = fixture(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
-    write(&t, "l.c", "__thread int x = 5;\n");
+    t.write("l.c", "__thread int x = 5;\n");
     let main = "#include <stdio.h>\nextern __thread int x;\nint main(void) { printf(\"%d\\n\", x); return 0; }\n";
-    write(&t, "m.c", main);
+    t.write("m.c", main);
     let lib = t.path("libtlsx.so");
-    let out = driver(&t, "aarch64-linux-gnu-gcc").args(["-fPIC", "-shared", "l.c", "-o"]).arg(&lib).output();
-    assert_success(&out.unwrap());
+    driver(&t, "aarch64-linux-gnu-gcc").args(["-fPIC", "-shared", "l.c", "-o"]).arg(&lib).checked_output();
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     for dialect in ["-mtls-dialect=desc", "-mtls-dialect=trad"] {
         for pie in ["-no-pie", "-pie"] {
@@ -532,8 +520,7 @@ fn pr_19106_arm_region_check_uses_merged_exidx_size() {
     }
     let object = arm_asm(&t, "a.s", &source);
     // 0x18 bytes of code and one merged 8-byte EXIDX entry.
-    write(
-        &t,
+    t.write(
         "t.ld",
         "MEMORY { FLASH (rx) : ORIGIN = 0x8000000, LENGTH = 0x20 }\nENTRY(f1)\nSECTIONS {\n\
          \x20 .text : { *(.text*) } > FLASH\n  .ARM.exidx : { *(.ARM.exidx*) } > FLASH\n\

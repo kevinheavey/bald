@@ -7,8 +7,7 @@ use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_libc::link_via_gcc;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-use bald_test_support_elf::elf_harness::{driver, plain_with, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{driver, plain_with, x86_64_host};
 use bald_test_support_pe::pe::stderr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -85,7 +84,7 @@ fn section(exe: &Path, name: &str) -> Section {
 /// Link a C program through the gcc driver with bald as `ld`, returning the
 /// driver's result rather than insisting on success.
 fn gcc_link(t: &TestDir, src_name: &str, source: &str, flags: &[&str]) -> (PathBuf, Output) {
-    let src = write_file(t, src_name, source);
+    let src = t.write(src_name, source);
     let exe = t.path("out");
     let out = driver(t, "gcc").args(flags).arg("-o").arg(&exe).arg(&src).output().unwrap();
     (exe, out)
@@ -338,7 +337,7 @@ fn physical_image_base_numbers_the_load_image() {
 #[test]
 fn pie_at_a_fixed_text_segment_is_an_executable() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("exit.s", ".globl _start\n_start: mov $60, %eax\n mov $34, %edi\n syscall\n", &[]);
+    t.add_source("exit.s", ".globl _start\n_start: mov $60, %eax\n mov $34, %edi\n syscall\n");
     let e_type = |exe: &Path| {
         let bytes = std::fs::read(exe).unwrap();
         u16::from_le_bytes([bytes[16], bytes[17]])
@@ -703,7 +702,7 @@ fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
     // With a GOT, and without one, which leaves only the text to place.
     for load in ["movq d@GOTPCREL(%rip), %rax\nmovl (%rax), %edi", "movl $40, %edi"] {
         let mut t = TestDir::new();
-        t.compile(
+        t.add_source(
             "start.s",
             &format!(
                 ".text\n.globl _start\n_start:\n{load}\n\
@@ -715,7 +714,6 @@ fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
                  syscall\n\
                  .data\n.globl d\nd: .long 40\n"
             ),
-            &[],
         );
         let exe = t.link_ok(&["-static", "-Ttext=0x2000000", "--no-relax"]);
         assert_eq!(run(&exe).status.code(), Some(42), "{load}");
@@ -738,11 +736,10 @@ fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
 #[test]
 fn headers_below_a_placed_text_follow_the_separation_mode() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "start.s",
         ".text\n.globl _start\n_start:\nmovl $42, %edi\nmovl $60, %eax\nsyscall\n\
          .data\n.long 1\n",
-        &[],
     );
     let exe = t.link_ok(&["-static", "-Ttext=0x500000"]);
     assert_eq!(run(&exe).status.code(), Some(42));
@@ -810,10 +807,9 @@ fn pie_text_rejects_overlapping_runtime_prefix_sections() {
 #[test]
 fn a_nobits_only_load_names_an_offset_inside_the_file() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 16\n", &[]);
+    t.add_source("a.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 16\n");
     for (bss, offset) in [(0xa_0000, 0), (0xa_0010, 0x10)] {
-        let script = write_file(
-            &t,
+        let script = t.write(
             "l.ld",
             format!(
                 "SECTIONS {{ .text 0x10000 : {{ *(.text) }} \
@@ -842,7 +838,7 @@ const LARGE_RODATA: &str = ".globl _start\n.text\n_start:\n\
 #[test]
 fn large_rodata_follows_a_moved_text() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("large.s", LARGE_RODATA, &[]);
+    t.add_source("large.s", LARGE_RODATA);
     for (flavor, args) in [
         (&[][..], &["-Ttext=0x100000"][..]),
         (&[], &["-Ttext=0x20000", "-z", "noseparate-code"]),
@@ -932,7 +928,7 @@ const NOTED: &str = ".globl _start\n.text\n_start:\n\
 #[test]
 fn read_only_loads_without_code_stay_non_executable() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("noted.s", NOTED, &[]);
+    t.add_source("noted.s", NOTED);
     for (flavor, args) in [
         (&[][..], &["-z", "noseparate-code", "-Ttext=0x100000"][..]),
         (&[], &["-z", "noseparate-code", "-Ttext=0x800000"]),
@@ -976,7 +972,7 @@ fn read_only_loads_without_code_stay_non_executable() {
 #[test]
 fn lld_no_rosegment_maps_the_headers_with_the_code() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("noted-rw.s", &format!("{NOTED}.data\n.quad 0\n"), &[]);
+    t.add_source("noted-rw.s", &format!("{NOTED}.data\n.quad 0\n"));
     for args in [
         &["--no-rosegment"][..],
         &["--no-rosegment", "-z", "separate-code"],
@@ -1024,14 +1020,13 @@ fn lld_no_rosegment_maps_the_headers_with_the_code() {
 #[test]
 fn lld_script_segments_follow_permissions_not_page_gaps() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "gaps.s",
         ".globl _start\n.text\n_start:\n mov ro(%rip), %rdi\n add rw(%rip), %rdi\n\
          mov $60, %eax\n syscall\n.section .rodata,\"a\"\nro: .quad 30\n.data\nrw: .quad 4\n",
-        &[],
     );
-    let script = write_fixture(
-        t.path("gaps.ld"),
+    let script = t.write(
+        "gaps.ld",
         "SECTIONS {\n . = SIZEOF_HEADERS + 0x400000;\n .text : { *(.text) }\n\
          . = ALIGN(0x1000);\n .rodata : { *(.rodata) }\n . = ALIGN(0x1000);\n\
          .data : { *(.data) }\n .bss : { *(.bss) }\n}\n",
@@ -1065,11 +1060,10 @@ fn lld_script_segments_follow_permissions_not_page_gaps() {
 #[test]
 fn lld_magic_layouts_leave_the_headers_unloaded() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "magic.s",
         ".globl _start\n.text\n_start:\n mov ro(%rip), %rdi\n add rw(%rip), %rdi\n\
          mov $60, %eax\n syscall\n.section .rodata,\"a\"\nro: .quad 30\n.data\nrw: .quad 4\n",
-        &[],
     );
     let link = |program: &mut Command, flavor: &[&str], magic: &str, out: &str| {
         let exe = t.path(out);

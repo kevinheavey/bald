@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 #[test]
 fn opt_in_phase_timing_preserves_output() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("timed", "int value=42; int result(void){return value;}", &[]);
+    let obj = t.cc("timed", "int value=42; int result(void){return value;}");
     let inputs = [obj];
     let plain = std::fs::read(t.link(&inputs, &["--export=result"], Linker::Bald)).unwrap();
     let trace = t.path("phases.json");
@@ -39,7 +39,7 @@ fn opt_in_phase_timing_preserves_output() {
 #[test]
 fn lld_option_spellings() {
     let Some(t) = W::with(&["llvm-ar"]) else { return };
-    let obj = t.obj("spellings", "int result(void){return 42;}", &[]);
+    let obj = t.cc("spellings", "int result(void){return 42;}");
     let cases: [&[&str]; 13] = [
         &["-O", "2"],
         &["-O9"],
@@ -69,7 +69,7 @@ fn lld_option_spellings() {
     for linker in LINKERS {
         assert!(t.run(linker, &argv(&[&"-V"])).ok(), "{linker:?}");
     }
-    let lib = t.obj("library", "int answer(void){return 42;}", &[]);
+    let lib = t.cc("library", "int answer(void){return 42;}");
     t.archive("libanswer.a", &[lib]);
     let dir = t.path("");
     let dir = dir.to_str().unwrap().trim_end_matches('/');
@@ -85,7 +85,7 @@ fn lld_option_spellings() {
 #[test]
 fn memory_option_precedence() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("memory_options", "int result(void){return 42;}", &[]);
+    let obj = t.cc("memory_options", "int result(void){return 42;}");
     let cases: [(&[&str], Value, Value); 6] = [
         (&["--export-memory", "--import-memory"], json!(["env", "memory"]), json!("memory")),
         (&["--import-memory=host,heap", "--import-memory"], json!(["host", "heap"]), Value::Null),
@@ -135,7 +135,7 @@ fn shared_export_and_partial_gc_option_precedence() {
 #[test]
 fn response_quoting_spellings() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("apostrophe'input", "int result(void){return 42;}", &[]);
+    let obj = t.cc("apostrophe'input", "int result(void){return 42;}");
     let response = write_fixture(t.path("input.rsp"), obj.to_str().unwrap());
     let input = PathBuf::from(format!("@{}", response.display()));
     let cases: [&[&str]; 4] = [
@@ -155,7 +155,7 @@ fn response_quoting_spellings() {
 #[test]
 fn explicit_entry_with_shared_and_partial() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("entry_options", "int result(void){return 42;}", &["-fPIC"]);
+    let obj = t.pic("entry_options", "int result(void){return 42;}");
     let bad = t.path("bad.o");
     for flags in [["--entry=result", "-r"], ["-r", "--entry=result"]] {
         for linker in LINKERS {
@@ -174,7 +174,7 @@ fn explicit_entry_with_shared_and_partial() {
 #[test]
 fn unknown_z_option_warning_policy() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("z_options", "int result(void){return 42;}", &[]);
+    let obj = t.cc("z_options", "int result(void){return 42;}");
     for linker in LINKERS {
         for flags in [&[][..], &["--fatal-warnings"], &["--fatal-warnings", "--no-warnings"]] {
             if linker != Linker::Bald && flags.contains(&"--no-warnings") {
@@ -212,7 +212,7 @@ fn unknown_z_option_warning_policy() {
 #[test]
 fn invalid_options_and_memory() {
     let Some(t) = W::new() else { return };
-    let a = t.obj("a", "int result(void) { return 42; }", &[]);
+    let a = t.cc("a", "int result(void) { return 42; }");
     let cases: [&[&str]; 5] = [
         &["--as-needed"],
         &["--initial-memory=1"],

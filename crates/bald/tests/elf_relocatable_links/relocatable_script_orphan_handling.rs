@@ -5,6 +5,7 @@
 //! tables (gold PR 21682).
 
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::uncached_in;
 use std::process::Command;
 
 #[test]
@@ -16,9 +17,7 @@ fn relocatable_script_reports_orphans() {
     std::fs::write(dir.join("a.lds"), "SECTIONS { .text : { *(.text) } }\n").unwrap();
     assert!(Command::new("as").current_dir(&dir).args(["x.s", "-o", "x.o"]).status().unwrap().success());
     let link = |personality: &str, handling: &str| {
-        let output = Command::new(bald_bfd_executable())
-            .current_dir(&dir)
-            .env("BALD_CACHE", "0")
+        let output = uncached_in(bald_bfd_executable(), &dir)
             .args(["-flavor", bald_test_support_drivers::elf_flavor(personality), "-r", "-T", "a.lds"])
             .arg(format!("--orphan-handling={handling}"))
             .args(["x.o", "-o", "out.o"])

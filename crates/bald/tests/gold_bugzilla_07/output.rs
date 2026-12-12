@@ -9,7 +9,7 @@ use super::*;
 #[test]
 fn pr_16108_gdb_index_version_7() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "int main(void) { return 0; }\n", &["-g", "-ggnu-pubnames"]);
+    f.gcc("m.c", "int main(void) { return 0; }\n", &["-g", "-ggnu-pubnames"]);
     f.driver_link_ok("gcc", &["-Wl,--gdb-index", "m.o", "-o", "m"]);
     let index = f.section_bytes("m", ".gdb_index");
     assert_eq!(u32::from_le_bytes(index[..4].try_into().unwrap()), 7);

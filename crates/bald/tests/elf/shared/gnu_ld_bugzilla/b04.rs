@@ -1,35 +1,6 @@
 //! Batch b04: GNU ld PRs 2218-3103.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
-
-/// Link `inputs` with `compiler` (through Bald) and `args`, asserting success.
-fn b04_driver_link(t: &TestDir, compiler: &str, args: &[&str], inputs: &[&Path], name: &str) -> PathBuf {
-    let out = t.path(name);
-    assert_success(&link_with(driver(t, compiler), args, inputs, &out));
-    out
-}
-
-/// Can `gcc -m32` link a C program through Bald?
-fn b04_i386_ok(t: &TestDir) -> bool {
-    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
-    let ok = link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success();
-    if !ok {
-        eprintln!("skipping: no i386 C library");
-    }
-    ok
-}
-
-/// The value of symbol `name` as `nm` prints it.
-#[track_caller]
-fn b04_sym(file: &Path, name: &str) -> u64 {
-    let symbols = nm(&[], file);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in\n{symbols}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
 
 /// The `readelf -sW` row of `name` split into fields (Num: Value Size Type
 /// Bind Vis Ndx Name).
@@ -67,7 +38,7 @@ fn pr_2262_sparc64_initial_exec_tls_in_shared_library() {
     );
     let relocs = readelf_stdout(&["-rW"], &ie);
     assert!(relocs.contains("R_SPARC_TLS_IE_HI22"), "{relocs}");
-    let lib = b04_driver_link(&t, "sparc64-linux-gnu-gcc", &["-shared"], &[&ie, &gd], "libt.so");
+    let lib = driver_link_inputs(&t, "sparc64-linux-gnu-gcc", &["-shared"], &[&ie, &gd], "libt.so");
     let main = t.path("m.c");
     std::fs::write(
         &main,
@@ -75,7 +46,7 @@ fn pr_2262_sparc64_initial_exec_tls_in_shared_library() {
          int main(void) { var += 100; printf(\"%d %d %d\\n\", get_ie(), get_lvar(), get_gd()); return 0; }\n",
     )
     .unwrap();
-    let exe = b04_driver_link(&t, "sparc64-linux-gnu-gcc", &[], &[&main, &lib], "m");
+    let exe = driver_link_inputs(&t, "sparc64-linux-gnu-gcc", &[], &[&main, &lib], "m");
     let out = qemu_run("qemu-sparc64-static", "/usr/sparc64-linux-gnu", &exe);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "142 5 143\n");
@@ -105,8 +76,7 @@ fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
         shared(&old, &t.path(&format!("sys/{dir}/libdep.so")));
     }
     let user = gcc_pic(&t, "use.c", "extern int dep_new(void);\nint use(void) { return dep_new(); }\n");
-    let libuse = t.path("libuse.so");
-    assert_success(&ld(&["-m", "elf_x86_64", "-shared"], &[&user, &conf_lib], &libuse));
+    let libuse = linked(t.path("libuse.so"), &["-m", "elf_x86_64", "-shared"], &[&user, &conf_lib]);
     let start = asm64(&t, "start.s", ".globl _start\n_start:\n\tcall use\n");
     let sysroot = format!("--sysroot={}", t.path("sys").display());
     let link = || {
@@ -117,7 +87,7 @@ fn pr_2290_needed_library_found_via_ld_so_conf_before_default_dirs() {
     // Without ld.so.conf only the stale copies are found.
     let stderr = rejected(&link());
     assert!(stderr.contains("dep_new"), "{stderr}");
-    write_fixture(t.path("sys/etc/ld.so.conf"), "/opt/conf\n");
+    t.write("sys/etc/ld.so.conf", "/opt/conf\n");
     assert_success(&link());
 }
 
@@ -143,9 +113,9 @@ fn pr_2362_sh4_hidden_symbol_stays_local_despite_version_script() {
         "bar2.c",
         "int func(void) __attribute((visibility(\"hidden\")));\nint func(void) { return 41; }\n",
     );
-    write_fixture(t.path("bar.ver"), "{global:\nbar;\nfunc;\nlocal:*;};\n");
+    t.write("bar.ver", "{global:\nbar;\nfunc;\nlocal:*;};\n");
     let args = ["-shared", "-Wl,--version-script,bar.ver"];
-    let lib = b04_driver_link(&t, "sh4-linux-gnu-gcc", &args, &[&bar, &bar2], "libbar.so");
+    let lib = driver_link_inputs(&t, "sh4-linux-gnu-gcc", &args, &[&bar, &bar2], "libbar.so");
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(dynsym_defines(&dynsyms, "bar"), "{dynsyms}");
     assert!(!dynsyms.lines().any(|line| line.split_whitespace().nth(7) == Some("func")), "{dynsyms}");
@@ -156,7 +126,7 @@ fn pr_2362_sh4_hidden_symbol_stays_local_despite_version_script() {
         "#include <stdio.h>\nextern int bar(void);\nint main(void) { printf(\"bar=%d\\n\", bar()); return 0; }\n",
     )
     .unwrap();
-    let exe = b04_driver_link(&t, "sh4-linux-gnu-gcc", &[], &[&main, &lib], "foo");
+    let exe = driver_link_inputs(&t, "sh4-linux-gnu-gcc", &[], &[&main, &lib], "foo");
     let out = qemu_run("qemu-sh4-static", "/usr/sh4-linux-gnu", &exe);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "bar=42\n");
@@ -204,7 +174,7 @@ gfoo_\n:
 fn pr_2434_as_needed_whole_archive_libsupcxx_shared_library() {
     let Some(t) = x86_64_fixture(&["g++"]) else { return };
     let mut modes = vec!["-m64"];
-    if b04_i386_ok(&t) {
+    if gcc_m32_available(&t) {
         modes.push("-m32");
     }
     for mode in modes {
@@ -229,7 +199,7 @@ fn pr_2434_as_needed_whole_archive_libsupcxx_shared_library() {
             &format!("m{mode}.cc"),
             "#include <cstdio>\nint main() { try { throw 7; } catch (int v) { std::printf(\"%d\\n\", v); } }\n",
         );
-        let exe = b04_driver_link(&t, "g++", &[mode], &[&main, &lib], &format!("m{mode}"));
+        let exe = driver_link_inputs(&t, "g++", &[mode], &[&main, &lib], &format!("m{mode}"));
         let out = run(&exe);
         assert!(out.status.success(), "{mode}: {out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "7\n", "{mode}");
@@ -244,8 +214,8 @@ fn pr_2434_as_needed_whole_archive_libsupcxx_shared_library() {
 #[test]
 fn pr_2443_dwarf_call_file_zero_in_undefined_reference_diagnostic() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write_fixture(
-        t.path("d.c"),
+    t.write(
+        "d.c",
         "extern int missing_fn(int);\nstatic inline int helper(int x) { return missing_fn(x) + 1; }\n\
          int entry(int x) { return helper(x) * 2; }\nint main(void) { return entry(3); }\n",
     );
@@ -281,11 +251,11 @@ fn pr_2443_dwarf_call_file_zero_in_undefined_reference_diagnostic() {
 #[test]
 fn pr_2513_i386_gd_and_ie_access_to_one_tls_variable() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b04_i386_ok(&t) {
+    if !gcc_m32_available(&t) {
         return;
     }
     let tls = gcc_with(&t, &["-m32", "-fPIC"], "tls.c", "__thread int var = 42;\n__thread int var2 = 7;\n");
-    let libtls = b04_driver_link(&t, "gcc", &["-m32", "-shared"], &[&tls], "libtls.so");
+    let libtls = driver_link_inputs(&t, "gcc", &["-m32", "-shared"], &[&tls], "libtls.so");
     let gd = gcc_with(
         &t,
         &["-m32", "-fPIC"],
@@ -302,7 +272,7 @@ fn pr_2513_i386_gd_and_ie_access_to_one_tls_variable() {
     for relocs in [readelf_stdout(&["-rW"], &gd), readelf_stdout(&["-rW"], &exe_main)] {
         assert!(relocs.contains("R_386_TLS_GD") || relocs.contains("R_386_TLS_IE"), "{relocs}");
     }
-    let exe = b04_driver_link(&t, "gcc", &["-m32", "-no-pie"], &[&gd, &exe_main, &libtls], "exe");
+    let exe = driver_link_inputs(&t, "gcc", &["-m32", "-no-pie"], &[&gd, &exe_main, &libtls], "exe");
     let out = run(&exe);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "142 42\n");
@@ -318,8 +288,8 @@ fn pr_2513_i386_gd_and_ie_access_to_one_tls_variable() {
     )
     .unwrap();
     for (name, ie, extra) in [("libabs.so", &ie_abs, "-Wl,-z,notext"), ("libgot.so", &ie_got, "-Wl,-z,text")] {
-        let lib = b04_driver_link(&t, "gcc", &["-m32", "-shared", extra], &[&gd, ie, &libtls], name);
-        let exe = b04_driver_link(&t, "gcc", &["-m32"], &[&main, &lib, &libtls], &format!("m-{name}"));
+        let lib = driver_link_inputs(&t, "gcc", &["-m32", "-shared", extra], &[&gd, ie, &libtls], name);
+        let exe = driver_link_inputs(&t, "gcc", &["-m32"], &[&main, &lib, &libtls], &format!("m-{name}"));
         let out = run(&exe);
         assert!(out.status.success(), "{name}: {out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "49 42\n", "{name}");
@@ -361,8 +331,7 @@ fn pr_2655_eh_frame_padding_with_mixed_input_alignment() {
         let main = asm64(&t, &format!("{name}.s"), &b04_eh_source(align));
         let tail = format!("\t.section .eh_frame,\"a\",%progbits\n{tail}");
         let end = asm64(&t, &format!("{name}a.s"), &tail);
-        let exe = t.path(name);
-        assert_success(&ld(&["-m", "elf_x86_64", "-Ttext", "0x400078"], &[&main, &end], &exe));
+        let exe = linked(t.path(name), &["-m", "elf_x86_64", "-Ttext", "0x400078"], &[&main, &end]);
         let out = Command::new("readelf").arg("-wf").arg(&exe).output().unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -411,7 +380,7 @@ fn pr_2657_unaligned_cie_and_fde_still_unwind() {
          return 3;\n}\n",
     );
     for (name, first, second) in [("before", &trampoline, &main), ("after", &main, &trampoline)] {
-        let exe = b04_driver_link(&t, "g++", &[], &[first, second], name);
+        let exe = driver_link_inputs(&t, "g++", &[], &[first, second], name);
         let out = run(&exe);
         assert!(out.status.success(), "{name}: {out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "caught 42\n", "{name}");
@@ -438,7 +407,7 @@ fn pr_2658_ppc32_relax_shared_library() {
         &t.path("libnopic.so"),
     );
     no_crash(&out);
-    let lib = b04_driver_link(&t, "powerpc-linux-gnu-gcc", &["-shared", "-Wl,--relax"], &[&pic, &helper], "libv.so");
+    let lib = driver_link_inputs(&t, "powerpc-linux-gnu-gcc", &["-shared", "-Wl,--relax"], &[&pic, &helper], "libv.so");
     let main = t.path("m.c");
     std::fs::write(
         &main,
@@ -446,7 +415,7 @@ fn pr_2658_ppc32_relax_shared_library() {
          int main(void) { printf(\"%d\\n\", vnc_encrypt(\"AB\")); return 0; }\n",
     )
     .unwrap();
-    let exe = b04_driver_link(&t, "powerpc-linux-gnu-gcc", &["-Wl,--relax"], &[&main, &lib], "m");
+    let exe = driver_link_inputs(&t, "powerpc-linux-gnu-gcc", &["-Wl,--relax"], &[&main, &lib], "m");
     let out = qemu_run("qemu-ppc-static", "/usr/powerpc-linux-gnu", &exe);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "196\n");
@@ -507,8 +476,8 @@ fn pr_2754_warn_unresolved_with_dev_null_binary_input() {
     let result = ld(&["-m", "elf_x86_64", "--warn-unresolved-symbols", "-b", "binary", "/dev/null"], &[], &out);
     let stderr = no_crash(&result);
     assert!(result.status.success(), "{stderr}");
-    assert_eq!(b04_sym(&out, "_binary__dev_null_size"), 0);
-    assert_eq!(b04_sym(&out, "_binary__dev_null_start"), b04_sym(&out, "_binary__dev_null_end"));
+    assert_eq!(nm_address(&out, "_binary__dev_null_size"), 0);
+    assert_eq!(nm_address(&out, "_binary__dev_null_start"), nm_address(&out, "_binary__dev_null_end"));
 }
 
 /// PR ld/2864: data placed by a script (`LONG(...)`) into an output section
@@ -525,14 +494,13 @@ fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
         "\t.text\n\t.globl _start\n_start:\n\tret\n\t.section .mybss,\"aw\",@nobits\n\t.p2align 3\n\
          \t.globl buf\nbuf:\n\t.zero 16\n\t.bss\n\t.globl other\nother:\n\t.zero 8\n",
     );
-    write_fixture(
-        t.path("nb.t"),
+    let script = t.write(
+        "nb.t",
         "SECTIONS {\n  . = 0x400000 + SIZEOF_HEADERS;\n  .text : { *(.text) }\n  . = ALIGN(0x1000);\n\
          .data : { *(.data) }\n  .mybss : { LONG(0x12345678) *(.mybss) }\n  __bss_start = .;\n\
          .bss : { *(.bss) }\n  _end = .;\n}\n",
     );
     let exe = t.path("nb");
-    let script = t.path("nb.t");
     assert_success(&ld(&["-m", "elf_x86_64", "-T", script.to_str().unwrap()], &[&object], &exe));
     let headers = readelf_stdout(&["-SW"], &exe);
     let row = headers.lines().find(|line| line.contains(" .mybss ")).unwrap_or_else(|| panic!("{headers}"));
@@ -542,9 +510,9 @@ fn pr_2864_script_data_in_nobits_section_makes_it_progbits() {
     let address = u64::from_str_radix(fields[at + 2], 16).unwrap();
     let size = u64::from_str_radix(fields[at + 4], 16).unwrap();
     assert_eq!(size, 0x18, "{headers}");
-    assert_eq!(b04_sym(&exe, "buf"), address + 8);
-    assert_eq!(b04_sym(&exe, "__bss_start"), address + size);
-    assert!(b04_sym(&exe, "other") >= address + size);
+    assert_eq!(nm_address(&exe, "buf"), address + 8);
+    assert_eq!(nm_address(&exe, "__bss_start"), address + size);
+    assert!(nm_address(&exe, "other") >= address + size);
     let dump = objdump(&["-s", "-j", ".mybss"], &exe);
     assert!(dump.contains("78563412"), "{dump}");
 }
@@ -602,7 +570,7 @@ fn pr_2984_sh4_local_exec_tls_with_page_alignment() {
     let relocs = readelf_stdout(&["-rW"], &object);
     assert!(relocs.contains("R_SH_TLS_LE_32"), "{relocs}");
     for (name, args) in [("dynamic", &[][..]), ("static", &["-static"][..])] {
-        let exe = b04_driver_link(&t, "sh4-linux-gnu-gcc", args, &[&object], name);
+        let exe = driver_link_inputs(&t, "sh4-linux-gnu-gcc", args, &[&object], name);
         let out = qemu_run("qemu-sh4-static", "/usr/sh4-linux-gnu", &exe);
         assert!(out.status.success(), "{name}: {out:?}");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "OK 5 7\n", "{name}");
@@ -627,18 +595,16 @@ const B04_SORT_SOURCE: &str = "\t.section .text.2,\"ax\",@progbits\n\t.p2align 3
 #[test]
 fn pr_3006_sort_section_name_with_discard_wildcard() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write_fixture(t.path("sort.t"), B04_SORT_SCRIPT);
-    let script = t.path("sort.t");
+    let script = t.write("sort.t", B04_SORT_SCRIPT);
     let foo = gcc(&t, "x.c", "void foo (void) { }\n");
     let out = t.path("x");
     let args = ["-m", "elf_x86_64", "--sort-section", "name", "-T", script.to_str().unwrap()];
     assert_success(&ld(&args, &[&foo], &out));
     assert!(readelf_stdout(&["-SW"], &out).contains(" .text "));
-    b04_sym(&out, "foo");
+    nm_address(&out, "foo");
     let object = asm64(&t, "sort.s", B04_SORT_SOURCE);
-    let sorted = t.path("sorted");
-    assert_success(&ld(&args, &[&object], &sorted));
-    let order: Vec<u64> = ["text", "text1", "text2", "text3"].iter().map(|name| b04_sym(&sorted, name)).collect();
+    let sorted = linked(t.path("sorted"), &args, &[&object]);
+    let order: Vec<u64> = ["text", "text1", "text2", "text3"].iter().map(|name| nm_address(&sorted, name)).collect();
     assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{}", nm(&["-n"], &sorted));
 }
 
@@ -649,16 +615,14 @@ fn pr_3006_sort_section_name_with_discard_wildcard() {
 #[test]
 fn pr_3009_sort_section_alignment_with_wildcard_list() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write_fixture(t.path("sort.t"), B04_SORT_SCRIPT);
-    let script = t.path("sort.t");
+    let script = t.write("sort.t", B04_SORT_SCRIPT);
     let object = asm64(&t, "sort.s", B04_SORT_SOURCE);
-    let out = t.path("sorted");
-    assert_success(&ld(
+    let out = linked(
+        t.path("sorted"),
         &["-m", "elf_x86_64", "--sort-section", "alignment", "-T", script.to_str().unwrap()],
         &[&object],
-        &out,
-    ));
-    let order: Vec<u64> = ["text3", "text1", "text", "text2"].iter().map(|name| b04_sym(&out, name)).collect();
+    );
+    let order: Vec<u64> = ["text3", "text1", "text", "text2"].iter().map(|name| nm_address(&out, name)).collect();
     assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{}", nm(&["-n"], &out));
 }
 
@@ -676,12 +640,11 @@ fn pr_3103_overlay_load_symbols_are_absolute() {
         "\t.section .text1,\"ax\",%progbits\n\t.space 0x10\n\t.section .text2,\"ax\",%progbits\n\t.space 0x20\n\
          \t.text\n\t.space 0x30\n",
     );
-    write_fixture(
-        t.path("ov.t"),
+    let script = t.write(
+        "ov.t",
         "SECTIONS\n{\n  OVERLAY 0x1000 : AT (0x4000)\n  {\n    .text1 {*(.text1)}\n    .text2 {*(.text2)}\n  }\n\
          /DISCARD/ : { *(.*) }\n}\n",
     );
-    let script = t.path("ov.t");
     let out = t.path("ov");
     let names = ["__load_start_text1", "__load_stop_text1", "__load_start_text2", "__load_stop_text2"];
     let mut args = vec!["-m", "elf_x86_64", "-T", script.to_str().unwrap()];

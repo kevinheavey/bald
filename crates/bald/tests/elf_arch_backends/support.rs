@@ -5,8 +5,7 @@
 
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -15,7 +14,7 @@ use std::process::Output;
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -49,12 +48,7 @@ pub(crate) fn function_bytes(image: &Path, function: &str) -> Vec<String> {
 }
 
 pub(crate) fn link(dir: &Path, flavor: &str, args: &[&str]) -> Output {
-    Command::new(bald_test_support_base::bald_as(dir, flavor))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .output()
-        .unwrap()
+    uncached_in(bald_test_support_base::bald_as(dir, flavor), dir).args(args).output().unwrap()
 }
 
 pub(crate) fn linked(dir: &Path, flavor: &str, args: &[&str]) {
@@ -189,9 +183,8 @@ impl Case {
     pub(crate) fn asm(&self, triple: &str, name: &str, source: &str) -> String {
         write_fixture(self.path(&format!("{name}.s")), source);
         let obj = format!("{name}.o");
-        Command::new("llvm-mc")
+        command_in("llvm-mc", &self.dir)
             .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .current_dir(&self.dir)
             .checked_output();
         obj
     }
@@ -218,10 +211,7 @@ impl Case {
 
 pub(crate) fn bald_ok(dir: &Path, personality: &str, args: &[&str]) -> Output {
     output_ok(
-        Command::new(bald_test_support_base::bald_as(dir, personality))
-            .env("BALD_CACHE", "0")
-            .current_dir(dir)
-            .args(args),
+        uncached_in(bald_test_support_base::bald_as(dir, personality), dir).args(args),
         &format!("bald ({personality}) {args:?}"),
     )
 }
@@ -247,6 +237,6 @@ pub(crate) fn clang_assemble(dir: &Path, triple: &str, name: &str, source: &str)
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    Command::new("clang").arg(format!("--target={triple}")).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("clang").arg(format!("--target={triple}")).arg("-c").input_output(&src, &obj).checked_output();
     obj
 }

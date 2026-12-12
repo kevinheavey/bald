@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -6,19 +6,13 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
     for size in [16384, 16400] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             "entry",
             ".text\n.globl entry\nentry: ret\n.section .debug_blob,\"\",@progbits\n.fill 8192,1,7\n",
         );
         for (name, size, value) in [("base", 16384, 1), ("body", size, 2), ("next", size, 3)] {
-            compile_asm(
-                dir,
-                "x86_64-linux-gnu",
-                name,
-                &format!(".data\n.quad entry\n.fill 32,1,0\n.fill {size},1,{value}\n"),
-            );
+            x86_64_asm(dir, name, &format!(".data\n.quad entry\n.fill 32,1,0\n.fill {size},1,{value}\n"));
         }
         let limit = bald_performance_policy::fast_relink::PRODUCTION.patch_count_limit();
         let inputs: Vec<_> = (0..limit + 1).map(|i| format!("input-{i}.o")).collect();
@@ -33,11 +27,8 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
                 Command::new(env!("CARGO_BIN_EXE_bald"))
                     .current_dir(dir)
                     .env("BALD_CACHE", if cold { "0" } else { "cache" })
+                    .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
                     .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "--incremental",
                         "--compress-debug-sections=zlib",
                         "--build-id=none",
                         "-e",
@@ -88,8 +79,8 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
 fn direct_word_rebuilds_still_report_relocation_overflow() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(dir, "x86_64-linux-gnu", "entry", ".text\n.globl entry\nentry: ret\n");
-    compile_asm(dir, "x86_64-linux-gnu", "input", ".data\n.long entry+4294967295\n.fill 8192,1,0\n");
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
+    x86_64_asm(dir, "input", ".data\n.long entry+4294967295\n.fill 8192,1,0\n");
     for cache in ["cache", "0"] {
         let result = Command::new(env!("CARGO_BIN_EXE_bald"))
             .current_dir(dir)

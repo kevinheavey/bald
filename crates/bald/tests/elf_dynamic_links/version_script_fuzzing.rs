@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -10,11 +9,8 @@ use std::process::{Command, Output};
 const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 
 fn object(t: &TestDir, name: &str, text: &str) {
-    std::fs::write(t.path(name), text).unwrap();
-    Command::new("gcc")
-        .current_dir(t.dir.path())
-        .args(["-fPIC", "-c", name, "-o", &format!("{name}.o")])
-        .checked_output();
+    t.write(name, text);
+    command_in("gcc", t.dir.path()).args(["-fPIC", "-c", name, "-o", &format!("{name}.o")]).checked_output();
 }
 
 /// Runs bald under `personality` (a symlink name), or the reference when
@@ -31,7 +27,7 @@ fn link(t: &TestDir, personality: &str, reference: bool, args: &[&str]) -> Outpu
 
 /// `readelf -V` lines of the version definition section.
 fn verdef_lines(t: &TestDir, output: &str) -> Vec<String> {
-    let out = Command::new("readelf").current_dir(t.dir.path()).args(["-V", "-W", output]).checked_output();
+    let out = command_in("readelf", t.dir.path()).args(["-V", "-W", output]).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.lines().filter(|l| l.contains("Flags:") && l.contains("Name:")).map(str::to_owned).collect()
 }
@@ -45,8 +41,8 @@ fn gnu_empty_version_node_is_marked_ver_flg_weak() {
         "int foo_open(void) { return 1; }\nint foo_close(void) { return 2; }\n\
          int foo_next_impl(void) { return 3; }\n__asm__(\".symver foo_next_impl, foo_next@@LIBFOO_1.3\");\n",
     );
-    write_fixture(
-        t.path("foo.map"),
+    t.write(
+        "foo.map",
         "LIBFOO_1.0 {\n  global:\n    foo_open;\n    foo_close;\n  local:\n    *;\n};\n\
          LIBFOO_1.1 {\n} LIBFOO_1.0;\n\
          LIBFOO_1.2 {\n  local:\n    *;\n} LIBFOO_1.1;\n\
@@ -81,8 +77,8 @@ fn gnu_no_undefined_version_ignores_local_star_in_the_symver_node() {
         "api.c",
         "int api_v2(void) { return 2; }\n__asm__(\".symver api_v2, api@@LIB_2\");\nint other(void) { return 3; }\n",
     );
-    write_fixture(
-        t.path("lib.map"),
+    t.write(
+        "lib.map",
         "LIB_1 {\n  global:\n    api;\n};\nLIB_2 {\n  global:\n    other;\n  local:\n    *;\n} LIB_1;\n",
     );
     let args = ["-shared", "--no-undefined-version", "--version-script", "lib.map", "api.c.o", "-o"];
@@ -100,7 +96,7 @@ fn gnu_no_undefined_version_ignores_local_star_in_the_symver_node() {
 #[test]
 fn hidden_symver_validation_and_weak_flags_do_not_depend_on_export_visibility() {
     let t = TestDir::new();
-    write_fixture(t.path("hidden.map"), "EMPTY {}; USED {} EMPTY;\n");
+    t.write("hidden.map", "EMPTY {}; USED {} EMPTY;\n");
     for (case, version, mapped, default, valid) in [
         ("declared", Some("USED"), true, false, true),
         ("missing-script", Some("MISSING"), true, false, false),
@@ -162,8 +158,7 @@ fn hidden_symver_validation_and_weak_flags_do_not_depend_on_export_visibility() 
                     assert_eq!(lines.iter().filter(|line| line.ends_with("Name: libhidden.so")).count(), 2);
                     assert!(!weak("libhidden.so"), "{lines:?}");
                 }
-                let symbols = Command::new("readelf")
-                    .current_dir(t.dir.path())
+                let symbols = command_in("readelf", t.dir.path())
                     .args(["--dyn-syms", "-W", &output])
                     .checked_as("readelf dynsym");
                 let symbols = String::from_utf8_lossy(&symbols.stdout);

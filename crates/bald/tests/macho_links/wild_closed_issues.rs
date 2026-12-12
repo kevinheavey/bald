@@ -4,15 +4,14 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_macho::macho::{Md, ld64, llvm_tool};
 use bald_test_support_macho::tbd::Tbd;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn link(linker: &Path, md: &Md, arch: &str, version: &str, out: &str, inputs: &[&Path], libs: &[&str]) -> PathBuf {
     let path = md.path(out);
-    let output = Command::new(linker)
-        .env("BALD_CACHE", "0")
+    let output = uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", version, version, "-o"])
         .arg(&path)
         .args(inputs)

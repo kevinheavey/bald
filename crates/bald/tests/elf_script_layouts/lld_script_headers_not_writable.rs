@@ -4,20 +4,13 @@
 //! a LOAD of its own.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn headers_stay_read_only_before_a_writable_first_section() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
-        "t.s",
-        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
-    );
-    let script = write_fixture(
-        t.path("t.lds"),
-        "SECTIONS { . = 0x200000 + SIZEOF_HEADERS; .data : { *(.data) } .text : { *(.text) } }",
-    );
+    t.add_source("t.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n");
+    let script =
+        t.write("t.lds", "SECTIONS { . = 0x200000 + SIZEOF_HEADERS; .data : { *(.data) } .text : { *(.text) } }");
     for extra in [None, Some("--no-rosegment")] {
         let mut args = vec!["-flavor", "ld.lld", "-T", script.to_str().unwrap()];
         args.extend(extra);

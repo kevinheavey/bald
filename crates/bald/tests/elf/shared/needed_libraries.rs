@@ -7,7 +7,6 @@
 
 use super::*;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::fuse_ld_lld;
 use bald_test_support_pe::pe::stderr;
 
@@ -73,7 +72,7 @@ fn link(t: &TestDir, linker: Linker, args: &[&str], env: &[(&str, String)]) -> O
 /// Build `dir/lib<name>.so` from C `source`, with gcc and GNU ld.
 fn library(t: &TestDir, dir: &str, name: &str, source: &str, extra: &[&str]) -> PathBuf {
     std::fs::create_dir_all(t.path(dir)).unwrap();
-    let src = write_fixture(t.path(&format!("{dir}/{name}.c")), source);
+    let src = t.write(&format!("{dir}/{name}.c"), source);
     let out = t.path(&format!("{dir}/lib{name}.so"));
     checked(
         Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "-fPIC", "-o"]).arg(&out).arg(&src).args(extra),
@@ -109,7 +108,7 @@ const MAIN: &str = "extern int afun(void);\nint cb(void) { return 42; }\n\
 fn callback_chain(t: &TestDir) {
     library(t, "dep", "l", LIBL, &[]);
     library(t, "dep", "a", LIBA, &["-Ldep", "-ll"]);
-    write_fixture(t.path("main.c"), MAIN);
+    t.write("main.c", MAIN);
 }
 
 fn setup() -> Option<TestDir> {
@@ -160,8 +159,8 @@ fn a_needed_librarys_reference_is_exported_and_binds_at_run_time() {
 fn copy_dt_needed_entries_binds_to_needed_libraries() {
     let Some(t) = setup() else { return };
     callback_chain(&t);
-    write_fixture(
-        t.path("direct.c"),
+    t.write(
+        "direct.c",
         "extern int afun(void), lfun(void);\nint cb(void) { return 21; }\n\
          int main(void) { return afun() + lfun(); }\n",
     );
@@ -253,8 +252,8 @@ fn lto_callbacks_follow_explicit_shared_inputs_and_the_gnu_plugin_policy() {
         library(&t, "dep", "a", LIBA, &["-Ldep", "-ll"]);
         let attribute = if attribute.is_empty() { String::new() } else { format!("__attribute__(({attribute}))") };
         let body = if missing { "missing_callback_helper()" } else { "42" };
-        write_fixture(
-            t.path("main.c"),
+        t.write(
+            "main.c",
             format!(
                 "int afun(void), missing_callback_helper(void); {attribute} int cb(void){{return {body};}}\n\
              int main(void){{return {};}}\n",
@@ -377,8 +376,8 @@ fn the_dt_needed_search_order_is_gnu_lds() {
     // DT_RUNPATH (Ubuntu's GNU ld writes new dtags) relative to liba.so.
     let runpath = ["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../../var_c"];
     library(&t, "rp/sub", "a", LIBA, &runpath);
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "extern int afun(void);\n\
          int cb_a(void) { return 1; } int cb_b(void) { return 2; }\n\
          int cb_c(void) { return 3; } int cb_d(void) { return 4; }\n\
@@ -425,13 +424,10 @@ fn the_dt_needed_search_order_is_gnu_lds() {
 fn a_needed_librarys_reference_to_an_excluded_definition_is_refused() {
     let Some(t) = setup() else { return };
     callback_chain(&t);
-    write_fixture(t.path("cb.c"), "int cb(void) { return 42; }\n");
+    t.write("cb.c", "int cb(void) { return 42; }\n");
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "-fPIC", "cb.c"]));
     checked(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libcb.a", "cb.o"]));
-    write_fixture(
-        t.path("main3.c"),
-        "extern int afun(void), cb(void);\nint main(void) { return afun() + cb() - 42; }\n",
-    );
+    t.write("main3.c", "extern int afun(void), cb(void);\nint main(void) { return afun() + cb() - 42; }\n");
     let base = ["main3.c", "-o", "out", "-Ldep", "-la", "-L.", "-lcb", "-Wl,-rpath-link,dep", "-Wl,--exclude-libs,ALL"];
     for linker in gnu_linkers() {
         let out = link(&t, linker, &base, &[]);
@@ -457,7 +453,7 @@ fn a_needed_librarys_undefined_reference_is_reported() {
     let Some(t) = setup() else { return };
     library(&t, "dep", "l", "extern int nowhere(void);\nint lfun(void) { return nowhere(); }\n", &[]);
     library(&t, "dep", "a", LIBA, &["-Ldep", "-ll"]);
-    write_fixture(t.path("main.c"), MAIN);
+    t.write("main.c", MAIN);
     let args = ["main.c", "-o", "out", "-Ldep", "-la", "-Wl,-rpath-link,dep"];
     for linker in gnu_linkers() {
         let out = link(&t, linker, &args, &[]);
@@ -499,7 +495,7 @@ fn a_needed_library_nowhere_to_be_found_is_warned_of() {
             "{linker:?}"
         );
         // gcc passes --as-needed: nothing uses liba.so, so the link drops it.
-        write_fixture(t.path("lone.c"), "int main(void) { return 0; }\n");
+        t.write("lone.c", "int main(void) { return 0; }\n");
         let out = link(&t, linker, &["lone.c", "-o", "out", "-Ldep", "-la"], &[]);
         assert!(out.status.success(), "{linker:?}: {}", stderr(&out));
         assert!(!stderr(&out).contains("needed by"), "{linker:?}: {}", stderr(&out));
@@ -530,10 +526,10 @@ fn a_referrer_with_unseen_dependencies_keeps_an_as_needed_library() {
     library(&t, "dep", "a", liba, &["-Wl,--no-as-needed", "-Lstub", "-lbx"]);
     library(&t, "alt-dep", "a", liba, &["-Wl,--no-as-needed", "-Lalt", "-lb", "-Wl,-rpath,$ORIGIN/../alt"]);
     std::fs::create_dir_all(t.path("z")).unwrap();
-    write_fixture(t.path("z/z.c"), "int z(void) { return 41; }\n");
+    t.write("z/z.c", "int z(void) { return 41; }\n");
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "-fPIC", "z/z.c", "-o", "z/z.o"]));
     checked(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "z/libz.a", "z/z.o"]));
-    write_fixture(t.path("main.c"), "extern int afun(void);\nint main(void) { return afun(); }\n");
+    t.write("main.c", "extern int afun(void);\nint main(void) { return afun(); }\n");
     library(&t, "plain-dep", "a", liba, &[]);
     // (where liba.so is, the warning GNU ld gives)
     let cases = [("dep", Some("libbx.so, needed by dep/liba.so, not found")), ("alt-dep", None), ("plain-dep", None)];
@@ -584,7 +580,7 @@ fn a_missing_needed_library_is_warned_of_first_and_on_every_link() {
              int cb(void) {{ return {value}; }}\nint main(void) {{ return nfun(); }}\n"
         )
     };
-    write_fixture(t.path("hidden.c"), main("hidden", 1));
+    t.write("hidden.c", main("hidden", 1));
     let warning = "libgone.so, needed by dep/libn.so, not found (try using -rpath or -rpath-link)";
     for linker in gnu_linkers() {
         let out = link(&t, linker, &["hidden.c", "-o", "out", "-Ldep", "-ln"], &[]);
@@ -594,7 +590,7 @@ fn a_missing_needed_library_is_warned_of_first_and_on_every_link() {
         assert!(warned.zip(refused).is_some_and(|(warned, refused)| warned < refused), "{linker:?}: {text}");
         // Linked, linked again unchanged, and with main.o rebuilt.
         for (value, relink) in [(1, "full"), (1, "null"), (2, "patch")] {
-            write_fixture(t.path("main.c"), main("default", value));
+            t.write("main.c", main("default", value));
             checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]));
             let mut args = vec!["main.o", "-o", "out", "-Ldep", "-ln"];
             if linker == Linker::Bald {
@@ -633,8 +629,8 @@ fn a_collected_hidden_definition_is_not_referenced_by_a_library() {
         "extern int cb;\nint nfun(void) { return cb; }\n",
         &["-Wl,--no-as-needed", "-Lstub", "-lgone"],
     );
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "extern int nfun(void);\n__attribute__((visibility(\"hidden\"))) int cb = 7;\n\
          int main(void) { return nfun(); }\n",
     );
@@ -671,12 +667,12 @@ fn a_failed_link_with_ld_lld_options_suggests_ld_lld() {
         "extern int cb;\nint nfun(void) { return cb; }\n",
         &["-Wl,--no-as-needed", "-Lstub", "-lgone"],
     );
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "extern int nfun(void);\n__attribute__((visibility(\"hidden\"))) int cb = 7;\n\
          int main(void) { return nfun() + cb; }\n",
     );
-    write_fixture(t.path("ok.c"), "extern int nfun(void);\nint main(void) { return nfun(); }\n");
+    t.write("ok.c", "extern int nfun(void);\nint main(void) { return nfun(); }\n");
     for source in ["main", "ok"] {
         checked(Command::new("gcc").current_dir(t.dir.path()).args([
             "-c",
@@ -707,7 +703,7 @@ fn no_warnings_keeps_a_relink_from_repeating_the_missing_library_warning() {
     let Some(t) = setup() else { return };
     library(&t, "stub", "gone", "int g(void) { return 0; }\n", &[]);
     library(&t, "dep", "n", "int nfun(void) { return 0; }\n", &["-Wl,--no-as-needed", "-Lstub", "-lgone"]);
-    write_fixture(t.path("main.c"), "extern int nfun(void);\nint main(void) { return nfun(); }\n");
+    t.write("main.c", "extern int nfun(void);\nint main(void) { return nfun(); }\n");
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]));
     for linker in gnu_linkers() {
         for relink in ["full", "null"] {
@@ -745,10 +741,7 @@ fn dynamic_names(image: &Path, keep: impl Fn(&str) -> bool) -> Vec<String> {
 #[test]
 fn a_relaxed_tls_call_keeps_its_import_under_gc_sections() {
     let Some(t) = setup() else { return };
-    write_fixture(
-        t.path("tls.c"),
-        "__thread int tv;\nint get(void) { return tv; }\nint main(void) { return get(); }\n",
-    );
+    t.write("tls.c", "__thread int tv;\nint get(void) { return tv; }\nint main(void) { return get(); }\n");
     let mut targets = vec![("-m64", "__tls_get_addr")];
     let m32 = Command::new("gcc")
         .current_dir(t.dir.path())
@@ -785,20 +778,20 @@ fn a_relaxed_tls_call_keeps_its_import_under_gc_sections() {
 fn standard_bounds_a_library_names_are_defined_and_exported() {
     let Some(t) = setup() else { return };
     std::fs::create_dir_all(t.path("dep")).unwrap();
-    write_fixture(
-        t.path("old.s"),
+    t.write(
+        "old.s",
         ".data\n.globl _edata, _end, __bss_start, end, edata, etext\n\
          _edata: _end: __bss_start: end: edata: etext: .long 0\n\
          .text\n.globl libfn\nlibfn: ret\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "old.s", "-o", "dep/libold.so"]));
-    write_fixture(t.path("main.c"), "extern void libfn(void);\nint main(void) { libfn(); return 0; }\n");
-    write_fixture(
-        t.path("refs.c"),
+    t.write("main.c", "extern void libfn(void);\nint main(void) { libfn(); return 0; }\n");
+    t.write(
+        "refs.c",
         "extern char _edata[], end[], etext[], __bss_start[];\n\
          void *f(int i) { return i == 0 ? _edata : i == 1 ? end : i == 2 ? etext : __bss_start; }\n",
     );
-    write_fixture(t.path("v.map"), "{ global: main; _edata; _end; __bss_start; local: *; };\n");
+    t.write("v.map", "{ global: main; _edata; _end; __bss_start; local: *; };\n");
     let bounds = |name: &str| ["_edata", "_end", "__bss_start", "end", "edata", "etext"].contains(&name);
     let cases: [&[&str]; 4] = [
         &["main.c", "-pie", "-Ldep", "-lold"],
@@ -832,15 +825,15 @@ fn standard_bounds_a_library_names_are_defined_and_exported() {
 fn an_unresolved_weak_imports_type_follows_the_linker() {
     let Some(t) = setup() else { return };
     std::fs::create_dir_all(t.path("dep")).unwrap();
-    write_fixture(
-        t.path("ur.s"),
+    t.write(
+        "ur.s",
         ".text\n.globl useit\n.type useit,@function\nuseit:\n movl $1, %eax\n ret\n\
          .weak nosuch\n.type nosuch,@function\n.data\n.quad nosuch\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "ur.s", "-o", "dep/libur.so"]));
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "extern int nosuch(void) __attribute__((weak));\nextern int useit(void);\n\
          int main(void) { return (nosuch ? nosuch() : 0) + useit() - 1; }\n",
     );
@@ -891,7 +884,7 @@ fn a_cross_link_loads_needed_libraries_like_a_cross_gnu_ld() {
                 .unwrap()
         };
         for (name, source) in [("l", LIBL), ("a", LIBA), ("main", MAIN)] {
-            write_fixture(t.path(&format!("{name}.c")), source);
+            t.write(&format!("{name}.c"), source);
         }
         checked(Command::new(&gcc).current_dir(t.dir.path()).args(["-shared", "-fPIC", "l.c", "-o", "dep/libl.so"]));
         checked(Command::new(&gcc).current_dir(t.dir.path()).args([
@@ -950,15 +943,12 @@ fn a_cross_link_loads_needed_libraries_like_a_cross_gnu_ld() {
 fn an_explicit_no_allow_shlib_undefined_checks_a_shared_output() {
     let Some(t) = setup() else { return };
     callback_chain(&t);
-    write_fixture(
-        t.path("x.c"),
+    t.write(
+        "x.c",
         "extern int afun(void), elsewhere(void);\n\
          int g(void) { return afun() + elsewhere(); }\n",
     );
-    write_fixture(
-        t.path("y.c"),
-        "extern int afun(void);\nint cb(void) { return 1; }\nint g(void) { return afun(); }\n",
-    );
+    t.write("y.c", "extern int afun(void);\nint cb(void) { return 1; }\nint g(void) { return afun(); }\n");
     let no_allow = "-Wl,--no-allow-shlib-undefined";
     let report_all = "-Wl,--unresolved-symbols=report-all";
     let cb = ["dep/libl.so: undefined reference to `cb'"];
@@ -1010,7 +1000,7 @@ fn a_needed_entry_naming_a_path_is_kept() {
     let absolute = t.path("sub/libl.so").display().to_string();
     library(&t, "abs", "a", LIBA, &[absolute.as_str()]);
     library(&t, "rel", "a", LIBA, &["sub/libl.so"]);
-    write_fixture(t.path("main.c"), MAIN);
+    t.write("main.c", MAIN);
     for linker in gnu_linkers() {
         let out = link(&t, linker, &["main.c", "-o", "out", "-Labs", "-la"], &[]);
         assert!(out.status.success(), "{linker:?}: {}", stderr(&out));
@@ -1040,8 +1030,8 @@ fn a_dropped_librarys_entries_do_not_decide_a_kept_ones() {
     library(&t, "x", "x", xfun, &["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../var_a"]);
     library(&t, "y", "x", xfun, &["-Lvar_a", "-ll"]);
     library(&t, "a", "a", LIBA, &["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../var_d"]);
-    write_fixture(
-        t.path("main.c"),
+    t.write(
+        "main.c",
         "extern int afun(void);\n\
          int cb_a(void) { return 1; } int cb_d(void) { return 4; }\n\
          int main(void) { return afun(); }\n",
@@ -1072,19 +1062,16 @@ fn a_versioned_reference_needs_a_definition_of_its_version() {
     let Some(t) = setup() else { return };
     let lfun = "int lfun(void) { return 7; }\n";
     for (version, dir) in [("V2", "v2"), ("V1", "v1")] {
-        let map = write_fixture(t.path(&format!("{dir}.map")), format!("{version} {{ global: lfun; local: *; }};\n"));
+        let map = t.write(&format!("{dir}.map"), format!("{version} {{ global: lfun; local: *; }};\n"));
         let script = format!("-Wl,--version-script,{}", map.display());
         library(&t, dir, "l", lfun, &[script.as_str(), "-Wl,-soname,libl.so"]);
     }
     library(&t, "plain", "l", lfun, &["-Wl,-soname,libl.so"]);
     library(&t, "dep", "a", LIBA, &["-Lv2", "-ll"]);
-    write_fixture(t.path("main.c"), "extern int afun(void);\nint main(void) { return afun(); }\n");
-    write_fixture(
-        t.path("own.c"),
-        "extern int afun(void);\nint lfun(void) { return 9; }\nint main(void) { return afun(); }\n",
-    );
-    write_fixture(
-        t.path("symver.c"),
+    t.write("main.c", "extern int afun(void);\nint main(void) { return afun(); }\n");
+    t.write("own.c", "extern int afun(void);\nint lfun(void) { return 9; }\nint main(void) { return afun(); }\n");
+    t.write(
+        "symver.c",
         "extern int afun(void);\nint lfun_v2(void) { return 9; }\n\
          __asm__(\".symver lfun_v2,lfun@V2\");\nint main(void) { return afun(); }\n",
     );
@@ -1138,18 +1125,18 @@ fn a_versioned_reference_needs_a_definition_of_its_version() {
 fn a_hidden_definition_a_library_references_is_refused() {
     let Some(t) = setup() else { return };
     callback_chain(&t);
-    write_fixture(
-        t.path("hidden.c"),
+    t.write(
+        "hidden.c",
         "extern int lfun(void);\n__attribute__((visibility(\"hidden\"))) int cb(void) { return 41; }\n\
          int main(void) { return lfun(); }\n",
     );
-    write_fixture(
-        t.path("chain.c"),
+    t.write(
+        "chain.c",
         "extern int afun(void);\n__attribute__((visibility(\"hidden\"))) int cb(void) { return 41; }\n\
          int main(void) { return afun(); }\n",
     );
-    write_fixture(
-        t.path("unused.c"),
+    t.write(
+        "unused.c",
         "__attribute__((visibility(\"hidden\"))) int cb(void) { return 41; }\n\
          int main(void) { return cb(); }\n",
     );
@@ -1214,15 +1201,12 @@ fn lld_checks_a_library_only_when_its_needed_entries_are_on_the_line() {
     library(&t, "dep", "b", libb, &["-Wl,--no-as-needed", "-Ldep", "-ll"]);
     let dynamic = readelf_stdout(&["-d", "-W"], &t.path("dep/libb.so"));
     assert!(dynamic.contains("[libl.so]"), "{dynamic}");
-    write_fixture(
-        t.path("hidden.c"),
+    t.write(
+        "hidden.c",
         "extern int bfun(void);\n__attribute__((visibility(\"hidden\"))) int cb(void) { return 41; }\n\
          int zz(void) { return 1; }\nint main(void) { return bfun(); }\n",
     );
-    write_fixture(
-        t.path("nozz.c"),
-        "extern int bfun(void);\nint cb(void) { return 41; }\nint main(void) { return bfun(); }\n",
-    );
+    t.write("nozz.c", "extern int bfun(void);\nint cb(void) { return 41; }\nint main(void) { return bfun(); }\n");
     // (link flags, the diagnostic LLD refuses the link with, if any)
     let cases: [(&[&str], Option<&str>); 6] = [
         (&["hidden.c", "-Ldep", "-lb"], None),
@@ -1254,7 +1238,7 @@ fn a_scripts_search_dir_is_searched_for_needed_libraries() {
     let Some(t) = setup() else { return };
     callback_chain(&t);
     let script = format!("SEARCH_DIR({})\n", t.path("dep").display());
-    write_fixture(t.path("dirs.ld"), script);
+    t.write("dirs.ld", script);
     for linker in gnu_linkers() {
         let args = ["main.c", "-o", "out", "-Ldep", "-la", "dirs.ld"];
         let out = link(&t, linker, &args, &[]);

@@ -2,7 +2,7 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::collections::HashMap;
 use std::process::Command;
 
@@ -23,8 +23,8 @@ fn large_discarded_groups_preserve_debug_twins_without_blocking_the_writer_pool(
     }
     root.push_str(".section .note.GNU-stack,\"\",@progbits\n");
     groups.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    let root = t.obj("root.s", &root, &[]);
-    let template = t.obj("groups.s", &groups, &[]);
+    let root = t.object("root.s", &root);
+    let template = t.object("groups.s", &groups);
     let copies: Vec<_> = (0..32)
         .map(|index| {
             let path = t.path(&format!("copy{index}.o"));
@@ -40,8 +40,7 @@ fn large_discarded_groups_preserve_debug_twins_without_blocking_the_writer_pool(
             if image.exists() {
                 std::fs::remove_file(&image).unwrap();
             }
-            Command::new(&driver)
-                .env("BALD_CACHE", "0")
+            uncached(&driver)
                 .args(["--no-fork", threads, "--build-id=none"])
                 .arg(&root)
                 .args(&copies)

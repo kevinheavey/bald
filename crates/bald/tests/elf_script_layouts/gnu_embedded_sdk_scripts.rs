@@ -15,9 +15,7 @@ fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) ->
         .arg(format!("--target={target}"))
         .args(["-ffreestanding", "-nostdlib", "-O1", "-c"])
         .args(flags)
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .output()
         .expect("run clang");
     assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -211,7 +209,7 @@ fn gnu_skipped_provide_does_not_need_its_provided_operand() {
         return;
     };
     let src = write(&t, "rt.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _stack_start\n");
-    Command::new("as").arg(&src).arg("-o").arg(t.path("rt.o")).checked_output();
+    Command::new("as").input_output(&src, t.path("rt.o")).checked_output();
     write(
         &t,
         "memory.x",

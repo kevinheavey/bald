@@ -66,10 +66,9 @@ fn lto_internalizes_unused_definitions_and_links_empty_modules() {
             "int needed(int x){return x*2;} int ir_result(void){return needed(20)+2;} int unused_unique(void){return 99;}",
             &[mode],
         );
-        let native = t.obj(
+        let native = t.cc(
             "internalize_native",
             "extern int needed(int),ir_result(void); int result(void){return needed(20)+ir_result()-40;}",
-            &[],
         );
         let out = t.link(&[&ir, &native], &["--export=result", "--save-temps", &adapter], BALD);
         assert_eq!(execute(&out, "e.result()"), 42);
@@ -227,7 +226,7 @@ fn lto_mixed_native_and_bitcode_definition_order() {
     for mode in LTO_MODES {
         for (native_weak, ir_weak) in [(false, false), (true, true), (true, false), (false, true)] {
             let weak = |on: bool| if on { "__attribute__((weak)) " } else { "" };
-            let native = t.obj("order_native", &format!("{}int value(void){{return 21;}}", weak(native_weak)), &[]);
+            let native = t.cc("order_native", &format!("{}int value(void){{return 21;}}", weak(native_weak)));
             let ir = t.obj("order_ir", &format!("{}int value(void){{return 42;}}", weak(ir_weak)), &[mode]);
             let caller = t.obj("order_caller", "extern int value(void); int result(void){return value();}", &[mode]);
             for inputs in [[&native, &ir, &caller], [&ir, &native, &caller]] {

@@ -33,7 +33,7 @@ fn relocatable_memory_limits_match_wasm_ld_for_defined_and_imported_memory() {
             }
         }
     }
-    let obj = w.obj("bad_limits", "int data = 7;", &[]);
+    let obj = w.cc("bad_limits", "int data = 7;");
     let out = w.path("existing.o");
     for (flags, diagnostic) in [
         (&["--initial-memory=123"][..], "initial memory must be aligned"),
@@ -168,7 +168,7 @@ fn first_diagnostic(stderr: &str) -> String {
 fn memory_layout_diagnostics_match_wasm_ld() {
     let Some(w) = W::new() else { return };
     let source = "int value = 5; int result(void) { return value; }";
-    let obj = w.obj("memory_layout", source, &[]);
+    let obj = w.cc("memory_layout", source);
     let out = w.path("layout.wasm");
     let compare = |prefix: &[&str], obj: &str, flags: &[&str]| {
         let first = [BALD, LLD].map(|linker| {
@@ -201,7 +201,7 @@ fn memory_layout_diagnostics_match_wasm_ld() {
     for flags in [&["--initial-memory=17179934720"], &["--max-memory=17179934720"], &["--initial-heap=17179869184"]] {
         compare(&["-mwasm64"], p(&wide), flags);
     }
-    let pic = w.obj("memory_layout_pic", source, &["-fPIC"]);
+    let pic = w.pic("memory_layout_pic", source);
     for mode in ["--pie", "--shared"] {
         for linker in [BALD, LLD] {
             let result = w.run(linker, &[mode, "--no-entry", "--initial-heap=1000", p(&pic), "-o", p(&out)]);
@@ -219,7 +219,7 @@ fn memory_layout_diagnostics_match_wasm_ld() {
 #[test]
 fn zero_global_base_is_the_default() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj("zero_global_base", "int x = 5; int *address(void) { return &x; }", &[]);
+    let obj = w.cc("zero_global_base", "int x = 5; int *address(void) { return &x; }");
     for (flags, expected) in [
         (&[][..], 65536),
         (&["--global-base=0"], 65536),
@@ -234,7 +234,7 @@ fn zero_global_base_is_the_default() {
 #[test]
 fn zero_memory_sizes_are_unset() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj("zero_memory", "int value = 5; int result(void) { return value; }", &[]);
+    let obj = w.cc("zero_memory", "int value = 5; int result(void) { return value; }");
     for linker in [BALD, LLD] {
         let out = w.link(&[&obj], &["--export=result", "--initial-memory=0", "--max-memory=0"], linker);
         assert_eq!(memory_limits(&out, false), (0, 2, None, 16), "{linker:?}");
@@ -246,8 +246,8 @@ fn zero_memory_sizes_are_unset() {
 #[test]
 fn fixed_memory_rejects_a_maximum() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj("fixed_memory", "int result(void) { return 42; }", &[]);
-    let pic = w.obj("fixed_memory_pic", "int result(void) { return 42; }", &["-fPIC"]);
+    let obj = w.cc("fixed_memory", "int result(void) { return 42; }");
+    let pic = w.pic("fixed_memory_pic", "int result(void) { return 42; }");
     for linker in [BALD, LLD] {
         let result = w.run(
             linker,
@@ -276,7 +276,7 @@ fn sha1(data: &[u8]) -> Vec<u8> {
 #[test]
 fn build_ids() {
     let Some(w) = W::with(&["sha1sum"]) else { return };
-    let obj = w.obj("build_id", "int result(void){return 42;}", &[]);
+    let obj = w.cc("build_id", "int result(void){return 42;}");
     let ids = "WebAssembly.Module.customSections(m,\"build_id\").map(b=>Array.from(new Uint8Array(b)))";
     for linker in [BALD, LLD] {
         for (style, size) in [("fast", 16), ("sha1", 20), ("uuid", 16), ("0x0102abcd", 4), ("none", 0)] {
@@ -396,7 +396,7 @@ fn multimemory_feature_marking() {
 #[test]
 fn keep_custom_section_when_stripping() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj("custom", "int result(void){return 42;}", &[]);
+    let obj = w.cc("custom", "int result(void){return 42;}");
     let payload = [&[8][..], b"buildtag", b"hello"].concat();
     let mut data = read(&obj);
     data.extend([0, payload.len() as u8]);
@@ -418,7 +418,7 @@ fn keep_custom_section_when_stripping() {
 #[test]
 fn keep_synthesized_metadata_when_stripping() {
     let Some(w) = W::new() else { return };
-    let obj = w.obj("metadata", "int result(void){return 42;}", &[]);
+    let obj = w.cc("metadata", "int result(void){return 42;}");
     for linker in [BALD, LLD] {
         for kept in ["name", "producers", "target_features"] {
             for partial in [false, true] {

@@ -2,6 +2,7 @@
 //! a shared library's own dependency through `-rpath-link`, `-rpath`, `-L`
 //! and the environment, against GNU ld 2.44 and LLD.
 
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use std::path::Path;
@@ -150,8 +151,7 @@ fn transitive_providers_are_found_from_the_same_search_sources_as_gnu() {
                 .unwrap();
             outcomes.push(linked.status.success());
             if linked.status.success() {
-                let ran = Command::new(t.path("transitive"))
-                    .current_dir(t.path(""))
+                let ran = command_in(t.path("transitive"), t.path(""))
                     .envs(env.iter().copied())
                     .env("LD_LIBRARY_PATH", &runtime)
                     .output()

@@ -1,8 +1,7 @@
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assert_windows_exit, bald, bald_as_lld_link, bald_msvc, lld_link, readobj, reference_mingw_ld, run, run_err,
-    stderr,
+    P, PeCommand, assert_windows_exit, bald, bald_msvc, lld_link, readobj, reference_mingw_ld, run, run_err, stderr,
 };
 use std::{fs, path::Path, process::Command};
 
@@ -59,7 +58,7 @@ int mainCRTStartup(void) { return live_function(41); }
     let lld_pdb = t.path("lld-gc.pdb");
     run(bald_msvc("mainCRTStartup", &t.path("bald-lld.exe"))
         .args(["/opt:ref,noicf", "/debug:full"])
-        .arg(format!("/pdb:{}", lld_pdb.display()))
+        .path_arg("/pdb", &lld_pdb)
         .arg(&obj));
     assert_only_live_function(&pdb_symbols(&lld_pdb));
     assert!(
@@ -107,7 +106,7 @@ int mainCRTStartup(void) { return live_function(41); }
         let pdb = t.path("msvc.pdb");
         run(bald_msvc("mainCRTStartup", &t.path("msvc.exe"))
             .args(["/opt:ref,noicf", "/debug:full"])
-            .arg(format!("/pdb:{}", pdb.display()))
+            .path_arg("/pdb", &pdb)
             .arg(&msvc));
         assert_only_live_function(&pdb_symbols(&pdb));
         assert_windows_exit(&t.path("msvc.exe"), 42);
@@ -136,7 +135,7 @@ int mainCRTStartup(void) { return missing(); }
     let pdb = t.path("roots.pdb");
     run(bald_test_support_pe::pe::bald_msvc("mainCRTStartup", &t.path("roots.exe"))
         .args(["/opt:ref", "/export:renamed=aliased_export", "/debug:full"])
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/pdb", &pdb)
         .arg(&obj));
     let dump = run(Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(pdb));
     for name in ["forced", "exported", "aliased_export", "fallback"] {
@@ -266,9 +265,9 @@ fn collected_comdat_references_must_resolve() {
          int mainCRTStartup(void) { return 0; }\n",
     );
     let link = |object: &Path, flags: &[&str]| {
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:mainCRTStartup", "/subsystem:console"])
-            .arg(format!("/out:{}", t.path("c.exe").display()))
+            .path_arg("/out", &t.path("c.exe"))
             .args(flags)
             .arg(object)
             .output()
@@ -312,13 +311,13 @@ fn collected_comdat_references_resolve_through_imports_and_linker_symbols() {
          int mainCRTStartup(void) { return 0; }\n",
     );
     for inputs in [vec![&imported, &library], vec![&synthesized]] {
-        let mut commands = vec![bald_as_lld_link(t.dir.path())];
+        let mut commands = vec![t.as_lld_link()];
         commands.push(reference_lld(Flavor::LldLink));
         for mut command in commands {
             let output = command
                 .args(["/entry:mainCRTStartup", "/subsystem:console"])
                 .args(["/nodefaultlib", "/opt:ref"])
-                .arg(format!("/out:{}", t.path("c.exe").display()))
+                .path_arg("/out", &t.path("c.exe"))
                 .args(&inputs)
                 .output()
                 .unwrap();
@@ -363,9 +362,10 @@ fn collected_comdat_references_resolve_to_collected_definitions() {
         &(dead("call *__imp_foo(%rip)") + ".section .text,\"xr\",one_only,foo\n.globl foo\nfoo: ret\n"),
     );
     for inputs in [vec![&weak_user, &weak], vec![&alternate], vec![&local_import]] {
-        let output = bald_as_lld_link(t.dir.path())
+        let output = t
+            .as_lld_link()
             .args(["/entry:start", "/subsystem:console", "/opt:ref"])
-            .arg(format!("/out:{}", t.path("c.exe").display()))
+            .path_arg("/out", &t.path("c.exe"))
             .args(&inputs)
             .output()
             .unwrap();

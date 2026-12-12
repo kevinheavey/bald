@@ -2,7 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,7 +16,7 @@ fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
 }
 
 fn bald_ok(dir: &Path, personality: &str, args: &[&str]) {
-    output_ok(Command::new(bald_as(dir, personality)).env("BALD_CACHE", "0").current_dir(dir).args(args), personality);
+    output_ok(uncached_in(bald_as(dir, personality), dir).args(args), personality);
 }
 
 fn lld_ok(dir: &Path, args: &[&str]) {
@@ -31,9 +31,7 @@ fn clang(dir: &Path, target: &str, name: &str, source: &str, flags: &[&str]) -> 
         .arg(format!("--target={target}"))
         .args(flags)
         .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&src, &object)
         .output()
         .expect("run clang");
     if !out.status.success() {
@@ -217,12 +215,7 @@ fn text_at_the_image_base_links_as_lld_does() {
         eprintln!("skipping: LLD's image does not run under qemu-aarch64");
         return;
     }
-    Command::new(bald_as(dir, "ld.lld"))
-        .env("BALD_CACHE", "0")
-        .current_dir(dir)
-        .args(args)
-        .args(["-o", "bald.elf"])
-        .checked_output();
+    uncached_in(bald_as(dir, "ld.lld"), dir).args(args).args(["-o", "bald.elf"]).checked_output();
     assert_eq!(run("bald.elf"), Some(42), "the program linked at the image base must run");
 }
 

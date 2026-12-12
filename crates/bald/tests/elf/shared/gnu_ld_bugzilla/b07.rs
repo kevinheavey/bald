@@ -1,23 +1,11 @@
 //! Batch b07: GNU ld PRs 5670-6931.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
 
 /// `gcc <args> <inputs> -o <out>` (or another compiler driver) linking
 /// through Bald.
 fn b07_driver(t: &TestDir, compiler: &str, args: &[&str], inputs: &[&Path], out: &Path) -> Output {
     link_with(driver(t, compiler), args, inputs, out)
-}
-
-/// The value of symbol `name` as `nm` prints it.
-#[track_caller]
-fn b07_sym(file: &Path, name: &str) -> u64 {
-    let symbols = nm(&[], file);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in\n{symbols}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
 }
 
 /// The (VMA, LMA) of output section `name`, from `objdump -h`.
@@ -40,7 +28,7 @@ fn b07_vma_lma(file: &Path, name: &str) -> (u64, u64) {
 #[test]
 fn pr_5692_empty_binary_input_with_warn_unresolved() {
     let t = TestDir::new();
-    std::fs::write(t.path("empty.bin"), b"").unwrap();
+    t.write("empty.bin", b"");
     for emulation in ["elf_x86_64", "armelf_linux_eabi"] {
         let out = t.path(&format!("empty-{emulation}"));
         let mut command = gnu();
@@ -49,8 +37,12 @@ fn pr_5692_empty_binary_input_with_warn_unresolved() {
         let result = link_with(command, &args, &[], &out);
         let stderr = no_crash(&result);
         assert!(result.status.success(), "{emulation}: {stderr}");
-        assert_eq!(b07_sym(&out, "_binary_empty_bin_size"), 0, "{emulation}");
-        assert_eq!(b07_sym(&out, "_binary_empty_bin_start"), b07_sym(&out, "_binary_empty_bin_end"), "{emulation}");
+        assert_eq!(nm_address(&out, "_binary_empty_bin_size"), 0, "{emulation}");
+        assert_eq!(
+            nm_address(&out, "_binary_empty_bin_start"),
+            nm_address(&out, "_binary_empty_bin_end"),
+            "{emulation}"
+        );
     }
 }
 
@@ -62,8 +54,7 @@ fn pr_5692_empty_binary_input_with_warn_unresolved() {
 fn pr_5785_at_region_same_as_vma_region_is_honoured() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm64(&t, "empty.s", "");
-    write(
-        &t,
+    t.write(
         "test.lnk",
         "MEMORY\n{\n  ROM : ORIGIN = 0, LENGTH = 0x1000\n  RAM : ORIGIN = 0x4000, LENGTH = 0x1000\n}\n\
          SECTIONS\n{\n\
@@ -91,15 +82,8 @@ fn pr_5785_at_region_same_as_vma_region_is_honoured() {
 #[test]
 fn pr_6022_local_wildcard_node_keeps_rdynamic_exports() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let source = write_fixture(
-        t.path("test.c"),
-        "void sym_ver1 (void) {}\nvoid sym_ver2 (void) {}\nint main (void) { return 0; }\n",
-    );
-    write(
-        &t,
-        "local.ver",
-        "PRIVATE { local: *; };\nVER_1 { global: sym_ver1; };\nVER_2 { global: sym_ver2; } VER_1;\n",
-    );
+    let source = t.write("test.c", "void sym_ver1 (void) {}\nvoid sym_ver2 (void) {}\nint main (void) { return 0; }\n");
+    t.write("local.ver", "PRIVATE { local: *; };\nVER_1 { global: sym_ver1; };\nVER_2 { global: sym_ver2; } VER_1;\n");
     let exe = t.path("exe");
     let version_script = format!("-Wl,--version-script={}", t.path("local.ver").display());
     assert_success(&b07_driver(&t, "gcc", &["-rdynamic", &version_script], &[&source], &exe));
@@ -139,7 +123,7 @@ fn pr_6443_pie_with_all_tls_models_on_powerpc() {
             continue;
         }
         let t = TestDir::new();
-        let src = write_fixture(t.path("tls.c"), source);
+        let src = t.write("tls.c", source);
         let exe = t.path("tls");
         assert_success(&b07_driver(&t, &compiler, &["-O2", "-fpie", "-pie"], &[&src], &exe));
         let dynamic = readelf_stdout(&["-d"], &exe);
@@ -174,7 +158,7 @@ fn pr_6502_pe_image_base_above_4gib() {
         let line = headers.lines().find(|line| line.starts_with("ImageBase")).unwrap();
         let header_base = u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap();
         assert_eq!(header_base, expected, "{headers}");
-        let entry = b07_sym(&out, "mainCRTStartup");
+        let entry = nm_address(&out, "mainCRTStartup");
         assert!(entry > expected && entry - expected < 0x10000, "{base}: {entry:#x}");
         let data = objdump(&["-s", "-j", ".data"], &out);
         let row = data.lines().find(|line| line.starts_with(' ')).unwrap();
@@ -192,7 +176,7 @@ fn pr_6502_pe_image_base_above_4gib() {
 #[test]
 fn pr_6590_ppc64_emit_relocs_toc16_offsets_name_the_field() {
     let Some(t) = fixture(&["powerpc64-linux-gnu-gcc", "qemu-ppc64-static"]) else { return };
-    let src = write_fixture(t.path("hello.c"), "#include <stdio.h>\nint main (void) { puts (\"hi\"); return 0; }\n");
+    let src = t.write("hello.c", "#include <stdio.h>\nint main (void) { puts (\"hi\"); return 0; }\n");
     let exe = t.path("hello");
     assert_success(&b07_driver(&t, "powerpc64-linux-gnu-gcc", &["-Wl,--emit-relocs"], &[&src], &exe));
     let relocs = readelf_stdout(&["-rW"], &exe);
@@ -214,9 +198,8 @@ fn pr_6590_ppc64_emit_relocs_toc16_offsets_name_the_field() {
 fn pr_6643_def_imports_keep_non_dll_extension() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-as"]) else { return };
     let object = mingw64_asm(&t, "main.s", ".text\n.globl mainCRTStartup\nmainCRTStartup:\n call ClosePrinter\n ret\n");
-    write(&t, "winspool.def", "IMPORTS\n\tClosePrinter = WINSPOOL.DRV.ClosePrinter\n");
-    let exe = t.path("main.exe");
-    assert_success(&ld(&["-m", "i386pep"], &[&object, &t.path("winspool.def")], &exe));
+    t.write("winspool.def", "IMPORTS\n\tClosePrinter = WINSPOOL.DRV.ClosePrinter\n");
+    let exe = linked(t.path("main.exe"), &["-m", "i386pep"], &[&object, &t.path("winspool.def")]);
     let headers = objdump(&["-p"], &exe);
     let names: Vec<_> = headers.lines().filter_map(|line| line.trim().strip_prefix("DLL Name: ")).collect();
     assert_eq!(names, ["WINSPOOL.DRV"], "{headers}");
@@ -246,8 +229,7 @@ fn pr_6726_gc_sections_with_thumb_interworking() {
         "second.s",
         "\t.text\n\t.thumb\n\t.global f\n\t.type f, %function\n\t.thumb_func\nf:\n\tmov r0, #10\n\tbx lr\n",
     );
-    let exe = t.path("prog");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "--gc-sections"], &[&arm, &thumb], &exe));
+    let exe = linked(t.path("prog"), &["-m", "armelf_linux_eabi", "--gc-sections"], &[&arm, &thumb]);
     let sections = readelf_stdout(&["-SW"], &exe);
     assert!(!sections.contains(" .data "), "{sections}");
     let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
@@ -302,13 +284,13 @@ fn pr_6748_arm_relocatable_link_with_assignment_script() {
         "int system_state;\nint reset_devices (void) { return system_state; }\n\
          void caller (void) { reset_devices (); }\n",
     );
-    write(&t, "main.ver", "__crc_system_state = 0x2288378f ;\n__crc_reset_devices = 0xc2e587d1 ;\n");
+    t.write("main.ver", "__crc_system_state = 0x2288378f ;\n__crc_reset_devices = 0xc2e587d1 ;\n");
     let out = t.path("main-r.o");
     let result = ld(&["-EL", "-m", "armelf_linux_eabi", "-r", "-T"], &[&t.path("main.ver"), &object], &out);
     assert_success(&result);
     assert!(readelf_stdout(&["-h"], &out).contains("REL (Relocatable file)"));
-    assert_eq!(b07_sym(&out, "__crc_system_state"), 0x2288378f);
-    assert_eq!(b07_sym(&out, "__crc_reset_devices"), 0xc2e587d1);
+    assert_eq!(nm_address(&out, "__crc_system_state"), 0x2288378f);
+    assert_eq!(nm_address(&out, "__crc_reset_devices"), 0xc2e587d1);
     assert!(nm(&[], &out).contains(" T reset_devices"));
 }
 
@@ -405,8 +387,8 @@ fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
 #[test]
 fn pie_with_huge_pages_has_no_max_page_file_padding() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let src = write_fixture(
-        t.path("prog.c"),
+    let src = t.write(
+        "prog.c",
         "#include <stdio.h>\nint counter = 41;\nint main (void) { printf (\"%d\\n\", ++counter); return 0; }\n",
     );
     for relro in ["-Wl,-z,relro", "-Wl,-z,norelro"] {

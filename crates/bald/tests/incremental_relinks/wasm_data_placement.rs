@@ -4,18 +4,13 @@ use std::path::Path;
 use std::process::Command;
 
 fn compile(dir: &Path, wide: bool, stem: &str, source: &str) {
-    std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    checked(Command::new("clang").current_dir(dir).args([
-        "-target",
-        if wide { "wasm64" } else { "wasm32" },
-        "-O1",
-        "-matomics",
-        "-mbulk-memory",
-        "-c",
-        &format!("{stem}.c"),
-        "-o",
-        &format!("{stem}.o"),
-    ]));
+    bald_test_support_incremental::clang_object(
+        dir,
+        stem,
+        "c",
+        source,
+        &["-target", if wide { "wasm64" } else { "wasm32" }, "-O1", "-matomics", "-mbulk-memory"],
+    );
 }
 fn link(dir: &Path, wide: bool, shared: bool, fresh: bool, extra: &[&str]) -> String {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
@@ -43,9 +38,8 @@ fn link(dir: &Path, wide: bool, shared: bool, fresh: bool, extra: &[&str]) -> St
     checked(&mut command)
 }
 fn strings(wide: bool, shared: bool) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(dir, wide, "fixed", "const char *b(void){return \"ple\";}");
     for text in ["apple", "apric", "apple", "ample"] {
         compile(dir, wide, "edit", &format!("const char *a(void){{return \"{text}\";}}"));
@@ -57,20 +51,14 @@ fn strings(wide: bool, shared: bool) {
             assert_eq!(output.stdout, b"ple");
         }
         link(dir, wide, shared, true, &[]);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
         assert!(link(dir, wide, shared, false, &[]).contains("null-link"));
     }
     // A body edit with unchanged pooled bytes still uses the localized patch.
     compile(dir, wide, "edit", "const char *a(void){__asm__(\"nop\");return \"ample\";}");
     assert!(link(dir, wide, shared, false, &[]).contains("patch-link"));
     link(dir, wide, shared, true, &[]);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-    );
+    bald_test_support_incremental::assert_scratch(dir);
 }
 #[test]
 fn wasm32_shared_string_edits_preserve_unchanged_suffix_consumers() {
@@ -86,18 +74,14 @@ fn wasm32_active_string_edits_preserve_unchanged_suffix_consumers() {
 }
 #[test]
 fn module_name_cache_distinguishes_default_and_explicit_empty_names() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(dir, false, "edit", "int a(void){return 1;}");
     compile(dir, false, "fixed", "int b(void){return 2;}");
     for flags in [&[][..], &["--soname="][..], &["--soname=out"][..], &[], &["--soname="]] {
         link(dir, false, false, false, flags);
         link(dir, false, false, true, flags);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 
@@ -111,20 +95,16 @@ fn bss(wide: bool, shared: bool, extra: &[&str], relocated: bool) {
     let temp = bss_fixture(wide);
     let dir = temp.path();
     for (step, value) in [7, 9, 0, 11, 0].into_iter().enumerate() {
-        std::fs::write(dir.join("edit.s"), format!(
-            ".section .data.target,\"\",@\n.type target,@object\ntarget: .int32 42\n.size target,4\n.section .bss.value,\"\",@\n.p2align 2\n.globl value\n.type value,@object\nvalue: {}.int32 {value}\n.size value,4\n",
-            if relocated { ".int32 target\n" } else { "" }
-        )).unwrap();
-        checked(Command::new("clang").current_dir(dir).args([
-            "-target",
-            if wide { "wasm64" } else { "wasm32" },
-            "-matomics",
-            "-mbulk-memory",
-            "-c",
-            "edit.s",
-            "-o",
-            "edit.o",
-        ]));
+        bald_test_support_incremental::clang_object(
+            dir,
+            "edit",
+            "s",
+            format!(
+                ".section .data.target,\"\",@\n.type target,@object\ntarget: .int32 42\n.size target,4\n.section .bss.value,\"\",@\n.p2align 2\n.globl value\n.type value,@object\nvalue: {}.int32 {value}\n.size value,4\n",
+                if relocated { ".int32 target\n" } else { "" }
+            ),
+            &["-target", if wide { "wasm64" } else { "wasm32" }, "-matomics", "-mbulk-memory"],
+        );
         let log = link(dir, wide, shared, false, extra);
         if step == 1 || (step > 0 && (!extra.is_empty() || relocated)) {
             assert!(log.contains("patch-link"), "{log}");
@@ -163,19 +143,15 @@ fn imported_bss_initializers_follow_raw_zero_transitions() {
         for (step, value) in [7, 9, 0, 11, 0].into_iter().enumerate() {
             // The relocation's applied address is nonzero even when every raw
             // byte becomes zero. Imported-memory initializer planning reads raw bytes.
-            std::fs::write(dir.join("edit.s"), format!(
-                ".section .data.target,\"\",@\n.type target,@object\ntarget: .int32 42\n.size target,4\n.section .bss.value,\"\",@\n.p2align 2\n.globl value\n.type value,@object\nvalue: .int32 target\n.int32 {value}\n.size value,8\n"
-            )).unwrap();
-            checked(Command::new("clang").current_dir(dir).args([
-                "-target",
-                if wide { "wasm64" } else { "wasm32" },
-                "-matomics",
-                "-mbulk-memory",
-                "-c",
-                "edit.s",
-                "-o",
-                "edit.o",
-            ]));
+            bald_test_support_incremental::clang_object(
+                dir,
+                "edit",
+                "s",
+                format!(
+                    ".section .data.target,\"\",@\n.type target,@object\ntarget: .int32 42\n.size target,4\n.section .bss.value,\"\",@\n.p2align 2\n.globl value\n.type value,@object\nvalue: .int32 target\n.int32 {value}\n.size value,8\n"
+                ),
+                &["-target", if wide { "wasm64" } else { "wasm32" }, "-matomics", "-mbulk-memory"],
+            );
             let log = link(dir, wide, false, false, &["--import-memory"]);
             link(dir, wide, false, true, &["--import-memory"]);
             assert!(

@@ -102,8 +102,8 @@ fn pr_6584_binary_input_data_has_alignment_one() {
 #[test]
 fn pr_6585_undefined_option_on_i386_pulls_member() {
     let Some(f) = Fixture::new(&["as", "ar"]) else { return };
-    f.gas("as", "s32", ".text\n.globl _start\n_start: ret\n", &["--32"]);
-    let member = f.gas("as", "p32", ".text\n.globl pulled\npulled: ret\n", &["--32"]);
+    f.asm32("s32", ".text\n.globl _start\n_start: ret\n");
+    let member = f.asm32("p32", ".text\n.globl pulled\npulled: ret\n");
     f.archive("lib32.a", &[&member]);
     f.gold_ok(&["-m", "elf_i386", "-u", "pulled", "-o", "with", "s32.o", "lib32.a"]);
     assert!(f.symbol("with", "pulled").is_some(), "-u pulled did not extract the member");

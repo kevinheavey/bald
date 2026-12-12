@@ -104,9 +104,8 @@ fn chroot_rename_checks_the_actual_input_kind() {
 /// match a fresh link.
 fn pe_neighbor_edits_rewrite_only_the_actual_field() {
     for triple in ["x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         let args = [
             "--no-fork",
             "--stats",
@@ -134,22 +133,13 @@ fn pe_neighbor_edits_rewrite_only_the_actual_field() {
 }
 #[test]
 fn wasm_direct_call_does_not_depend_on_table_base() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     for (name, source) in [
         ("target", "int target(int x){return x+11;}"),
         ("fixed", "int target(int); int fixed(int x){return target(x);}"),
     ] {
-        std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-        checked(Command::new("clang").current_dir(dir).args([
-            "--target=wasm32",
-            "-O1",
-            "-c",
-            &format!("{name}.c"),
-            "-o",
-            &format!("{name}.o"),
-        ]));
+        bald_test_support_incremental::clang_object(dir, name, "c", source, &["--target=wasm32", "-O1"]);
     }
     for base in ["--table-base=1", "--table-base=2", "--table-base=3"] {
         let args = [
@@ -313,9 +303,8 @@ fn chroot_reuses_native_foreign_formats() {
 /// selection parsed every archive member); body growth must still
 /// materialize the current members.
 fn pe_archive_body_growth_reselects_and_materializes_current_members() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     let triple = "x86_64-pc-windows-msvc";
     compile(dir, triple, "entry", ".text\n.globl entry\nentry: call first; call second; ret\n");
     compile(dir, triple, "second", ".text\n.globl second\nsecond: mov $19,%eax; ret\n");
@@ -349,9 +338,8 @@ fn macho_unrelated_local_geometry_keeps_calls_current() {
     for (triple, arch, instruction) in
         [("x86_64-apple-macos11", "x86_64", "callq _target"), ("aarch64-apple-macos11", "arm64", "bl _target")]
     {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         compile(dir, triple, "target", ".text\n.globl _target\n_target: ret\n");
         let args = [
             "--no-fork",
@@ -397,9 +385,8 @@ fn plan_hits(log: &str, phase: &str) -> usize {
 }
 #[test]
 fn elf_candidate_proofs_ignore_unused_symbol_metadata() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         "x86_64-linux-gnu",
@@ -417,9 +404,8 @@ fn elf_candidate_proofs_ignore_unused_symbol_metadata() {
 #[test]
 fn native_candidate_analyses_survive_an_independent_body_edit() {
     for macho in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         let triple = if macho { "aarch64-apple-macos11" } else { "x86_64-pc-windows-msvc" };
         for (i, value) in [7, 9, 11].into_iter().enumerate() {
             for (name, source) in [
@@ -429,18 +415,13 @@ fn native_candidate_analyses_survive_an_independent_body_edit() {
                 if i > 0 && name == "fixed" {
                     continue;
                 }
-                std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-                checked(Command::new("clang").current_dir(dir).args([
-                    "-target",
-                    triple,
-                    "-O1",
-                    "-fvisibility=hidden",
-                    "-ffunction-sections",
-                    "-c",
-                    &format!("{name}.c"),
-                    "-o",
-                    &format!("{name}.o"),
-                ]));
+                bald_test_support_incremental::clang_object(
+                    dir,
+                    name,
+                    "c",
+                    source,
+                    &["-target", triple, "-O1", "-fvisibility=hidden", "-ffunction-sections"],
+                );
             }
             let args = if macho {
                 vec![
@@ -496,9 +477,8 @@ fn elf_plain_data_transform_does_not_observe_an_unrelated_got() {
         ("x86_64-linux-gnu", "mov target@GOTPCREL(%rip),%rax", "mov $9,%rax"),
         ("aarch64-linux-gnu", "adrp x0,:got:target; ldr x0,[x0,:got_lo12:target]", "mov x0,#9"),
     ] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
-        std::fs::create_dir(dir.join("scratch")).unwrap();
         compile(
             dir,
             triple,
@@ -536,9 +516,8 @@ fn elf_plain_data_transform_does_not_observe_an_unrelated_got() {
 fn elf_unrelated_ifunc_does_not_switch_the_plain_relocation_proof() {
     // x86-64 applies the independent relative field directly; it must still
     // match a fresh link across the new IFUNC.
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         "x86_64-linux-gnu",
@@ -569,22 +548,18 @@ fn elf_unrelated_ifunc_does_not_switch_the_plain_relocation_proof() {
 
 #[test]
 fn elfv1_normalization_preserves_original_file_identity() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     let args = ["-flavor", "ld.bfd", "--no-fork", "--stats", "--incremental", "--no-relax", "-e", "edit", "input.o"];
     for (i, value) in [7, 7, 9, 9].into_iter().enumerate() {
         if i == 0 || i == 2 {
-            std::fs::write(dir.join("input.c"), format!("int edit(void){{return {value};}}")).unwrap();
-            checked(Command::new("clang").current_dir(dir).args([
-                "-target",
-                "powerpc64-linux-gnu",
-                "-O1",
-                "-c",
-                "input.c",
-                "-o",
-                "input.o",
-            ]));
+            bald_test_support_incremental::clang_object(
+                dir,
+                "input",
+                "c",
+                format!("int edit(void){{return {value};}}"),
+                &["-target", "powerpc64-linux-gnu", "-O1"],
+            );
         }
         let log = link(dir, &args, false);
         if i == 1 || i == 3 {
@@ -599,19 +574,16 @@ fn elfv1_normalization_preserves_original_file_identity() {
 
 #[test]
 fn pe_archive_proof_does_not_dereference_an_unused_invalid_weak_fallback() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(dir, "x86_64-pc-windows-msvc", "entry", ".text\n.globl entry\nentry: ret\n");
-    std::fs::write(dir.join("unused.c"), "__attribute__((weak)) int unused(void){return 7;}").unwrap();
-    checked(Command::new("clang").current_dir(dir).args([
-        "-target",
-        "x86_64-pc-windows-msvc",
-        "-c",
-        "unused.c",
-        "-o",
-        "unused.o",
-    ]));
+    bald_test_support_incremental::clang_object(
+        dir,
+        "unused",
+        "c",
+        "__attribute__((weak)) int unused(void){return 7;}",
+        &["-target", "x86_64-pc-windows-msvc"],
+    );
     let mut bytes = std::fs::read(dir.join("unused.o")).unwrap();
     let table = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
     let count = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;

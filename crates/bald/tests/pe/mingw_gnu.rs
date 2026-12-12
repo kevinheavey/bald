@@ -4,7 +4,7 @@ use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::gcc_bald_command as gcc_bald;
-use bald_test_support_pe::pe::{P, assert_ok, bald_as_lld_link, has, mingw_tool, pe_command, run, stderr};
+use bald_test_support_pe::pe::{P, assert_ok, has, mingw_tool, pe_command, run, stderr};
 use std::process::Command;
 
 /// Whether `tool` runs, and a PE runner is at hand.
@@ -761,7 +761,7 @@ fn gnu_refuses_truncated_absolute_relocations() {
             command.args(["--no-fork", "-m", "i386pep", "-e", "mainCRTStartup", "-o", "g.exe"]);
             command
         } else {
-            let mut command = bald_as_lld_link(t.dir.path());
+            let mut command = t.as_lld_link();
             command.args(["/entry:mainCRTStartup", "/subsystem:console", "/out:l.exe"]);
             command
         };

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -11,34 +12,25 @@ fn have_lto() -> bool {
 }
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), bin.join("ld.lld")).unwrap();
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     /// `clang -c -O2 <flags> name.c -o name.o`.
     fn cc(&self, name: &str, source: &str, flags: &[&str]) {
-        self.write(&format!("{name}.c"), source);
-        let out = Command::new("clang")
+        self.dir.write(&format!("{name}.c"), source);
+        let out = command_in("clang", &self.dir)
             .args(["-c", "-O2"])
             .args(flags)
-            .arg(format!("{name}.c"))
-            .arg("-o")
-            .arg(format!("{name}.o"))
-            .current_dir(&self.dir)
+            .input_output(format!("{name}.c"), format!("{name}.o"))
             .output()
             .unwrap();
         assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -50,21 +42,19 @@ impl Case {
 
     /// clang driving the reference LLD (`bald == false`) or bald as `ld.lld`.
     fn link(&self, bald: bool, out: &str, args: &[&str]) -> Output {
-        Command::new("clang")
-            .env("BALD_CACHE", "0")
+        uncached_in("clang", &self.dir)
             .arg("-fuse-ld=lld")
             .arg(format!("--ld-path={}", self.linker(bald).display()))
             .arg("-o")
             .arg(out)
             .args(args)
-            .current_dir(&self.dir)
             .output()
             .unwrap()
     }
 
     /// `ld.lld args` run directly (reference or bald).
     fn ld(&self, bald: bool, args: &[&str]) -> Output {
-        Command::new(self.linker(bald)).env("BALD_CACHE", "0").args(args).current_dir(&self.dir).output().unwrap()
+        uncached(self.linker(bald)).args(args).current_dir(&self.dir).output().unwrap()
     }
 
     fn run(&self, image: &str) -> String {
@@ -76,11 +66,10 @@ impl Case {
     /// The `(binding, value)` llvm-readelf reports for `name` in the
     /// dynamic (`dynamic == true`) or static symbol table of `image`.
     fn binding(&self, image: &str, name: &str, dynamic: bool) -> Option<(String, String)> {
-        let out = Command::new("llvm-readelf")
+        let out = command_in("llvm-readelf", &self.dir)
             .arg(if dynamic { "--dyn-syms" } else { "--syms" })
             .arg("-W")
             .arg(image)
-            .current_dir(&self.dir)
             .output()
             .unwrap();
         String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
@@ -103,7 +92,7 @@ fn lld_provide_default_keeps_strong_binding_of_lto_definition() {
     skip_unless!(have_lto() && available("llvm-readelf"), "skipping: clang/LLVMgold/llvm-readelf missing");
     let case = Case::new();
     case.cc("hook", "int hook(int x) { return 7000 + x; }\n", &["-flto", "-fPIC"]);
-    case.write("defaults.ld", "PROVIDE(hook = default_hook);\n");
+    case.dir.write("defaults.ld", "PROVIDE(hook = default_hook);\n");
     let mut seen = Vec::new();
     for bald in [false, true] {
         let image = if bald { "bald.so" } else { "ref.so" };
@@ -130,7 +119,7 @@ fn lld_provide_default_keeps_strong_binding_of_lto_definition() {
 fn lld_non_pie_executable_start_is_the_image_base_without_ehdr_start() {
     skip_unless!(available("clang") && available("llvm-readelf"), "skipping: clang/llvm-readelf missing");
     let case = Case::new();
-    case.write(
+    case.dir.write(
         "start.c",
         "#include <stdio.h>\n\
          extern char __executable_start[] __attribute__((weak));\n\
@@ -170,15 +159,13 @@ fn gnu_self_defaulting_assignment_keeps_the_lto_override() {
         &[],
     );
     case.cc("override", "int hook(int x) { return 7000 + x; }\n", &["-flto"]);
-    case.write("hooks.ld", "hook = DEFINED(hook) ? hook : default_hook;\n");
+    case.dir.write("hooks.ld", "hook = DEFINED(hook) ? hook : default_hook;\n");
     let mut seen = Vec::new();
     for dir in ["gnu-ref", "gnu-bald"] {
-        let out = Command::new("clang")
-            .env("BALD_CACHE", "0")
+        let out = uncached_in("clang", &case.dir)
             .args(["-flto", "-fuse-ld=bfd"])
             .arg(format!("-B{}", case.dir.join(dir).display()))
             .args(["main.o", "override.o", "hooks.ld", "-o", &format!("{dir}.out")])
-            .current_dir(&case.dir)
             .output()
             .unwrap();
         ok(&out, dir);

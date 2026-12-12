@@ -2,23 +2,6 @@
 
 use super::*;
 
-/// The value of symbol `name` in `nm` output.
-fn b09_nm_value(listing: &str, name: &str) -> u64 {
-    let line = listing.lines().find(|l| l.split_whitespace().nth(2) == Some(name)).unwrap_or_else(|| {
-        panic!("no {name} in:\n{listing}");
-    });
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
-/// Run `exe` under `qemu` with `-L sysroot`, asserting it exits 0 and
-/// returning its standard output.
-#[track_caller]
-fn b09_qemu_stdout(qemu: &str, sysroot: &str, exe: &Path) -> String {
-    let ran = qemu_run(qemu, sysroot, exe);
-    assert!(ran.status.success(), "{ran:?}");
-    String::from_utf8_lossy(&ran.stdout).into_owned()
-}
-
 /// `<tool> <args> <file>` (a cross objdump), asserting success; returns stdout.
 fn b09_tool(tool: &str, args: &[&str], file: &Path) -> String {
     let out = Command::new(tool).args(args).arg(file).output().unwrap();
@@ -35,8 +18,7 @@ fn b09_tool(tool: &str, args: &[&str], file: &Path) -> String {
 fn pr_10365_arm_pc24_call_from_shared_library_reaches_import() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-as", "qemu-arm-static"]) else { return };
     let g = cc(&t, "arm-linux-gnueabihf-gcc", &["-fPIC"], "g.c", "int g(void) { return 41; }\n");
-    let libg = t.path("libg.so");
-    assert_success(&ld(&["-shared"], &[&g], &libg));
+    let libg = linked(t.path("libg.so"), &["-shared"], &[&g]);
     let f = arm_asm(
         &t,
         "f.s",
@@ -45,8 +27,7 @@ fn pr_10365_arm_pc24_call_from_shared_library_reaches_import() {
          \tadd r0, r0, #1\n\tpop {r4, pc}\n",
     );
     assert!(readelf_stdout(&["-r"], &f).contains("R_ARM_PC24"));
-    let libf = t.path("libf.so");
-    assert_success(&ld(&["-shared"], &[&f, &libg], &libf));
+    let libf = linked(t.path("libf.so"), &["-shared"], &[&f, &libg]);
     let dynamic = readelf_stdout(&["-dW"], &libf);
     let relocs = readelf_stdout(&["-rW"], &libf);
     let textrel = dynamic.contains("TEXTREL");
@@ -66,7 +47,7 @@ fn pr_10365_arm_pc24_call_from_shared_library_reaches_import() {
     );
     let exe = t.path("m");
     assert_success(&link_with(driver(&t, "arm-linux-gnueabihf-gcc"), &[], &[&main, &libf], &exe));
-    let stdout = b09_qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
+    let stdout = qemu_stdout("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(stdout.trim(), "42");
 }
 
@@ -85,8 +66,7 @@ fn pr_10373_sh_relax_never_turns_jmp_into_bsr() {
          .L2:\t.long\t.L3\n.L3:\tnop\n",
     );
     assert!(readelf_stdout(&["-r"], &object).contains("R_SH_USES"));
-    let exe = t.path("jmp");
-    assert_success(&ld(&["-m", "shlelf_linux", "--relax"], &[&object], &exe));
+    let exe = linked(t.path("jmp"), &["-m", "shlelf_linux", "--relax"], &[&object]);
     let text = b09_tool("sh4-linux-gnu-objdump", &["-d"], &exe);
     assert!(!text.contains("bsr"), "a jmp must stay a jump, not become a call:\n{text}");
     assert!(text.contains("jmp") || text.contains("bra"), "{text}");
@@ -109,10 +89,9 @@ fn pr_10378_sh_relax_switch8_entries_match_label_distances() {
          L3:\tnop\n\t.align\t2\n1:\t.long\t2f\n2:\n",
     );
     assert!(readelf_stdout(&["-r"], &object).contains("R_SH_SWITCH8"));
-    let exe = t.path("adjsw8");
-    assert_success(&ld(&["-m", "shlelf_linux", "--relax"], &[&object], &exe));
+    let exe = linked(t.path("adjsw8"), &["-m", "shlelf_linux", "--relax"], &[&object]);
     let symbols = nm(&[], &exe);
-    let labels: Vec<u64> = ["L0", "L1", "L2", "L3"].iter().map(|l| b09_nm_value(&symbols, l)).collect();
+    let labels: Vec<u64> = ["L0", "L1", "L2", "L3"].iter().map(|l| nm_value(&symbols, l)).collect();
     let dump = objdump(&["-s", "-j", ".text"], &exe);
     let row = dump.lines().find(|l| l.trim_start().starts_with(&format!("{:x} ", labels[0]))).unwrap();
     let word = row.split_whitespace().nth(1).unwrap();
@@ -137,22 +116,20 @@ fn pr_10429_assignment_before_empty_output_section_stays_with_it() {
          .section .data.orphan,\"aw\"\n.globl orphan_sym\norphan_sym: .quad 2\n\
          .section .orph2,\"a\"\n.long 3\n.bss\n.zero 16\n",
     );
-    write(
-        &t,
+    t.write(
         "k.ld",
         "SECTIONS {\n  . = 0x100000;\n  .text : { *(.text) }\n  .data : { *(.data) }\n\
            . = ALIGN(0x1000);\n\
            .data_nosave : { __nosave_begin = .; *(.data.nosave) . = ALIGN(0x1000); __nosave_end = .; }\n\
            .bss : { __bss_start = .; *(.bss) }\n}\n",
     );
-    let exe = t.path("k");
-    assert_success(&ld(&["-T", t.path("k.ld").to_str().unwrap()], &[&object], &exe));
+    let exe = linked(t.path("k"), &["-T", t.path("k.ld").to_str().unwrap()], &[&object]);
     let symbols = nm(&[], &exe);
-    let begin = b09_nm_value(&symbols, "__nosave_begin");
+    let begin = nm_value(&symbols, "__nosave_begin");
     assert_eq!(begin % 0x1000, 0, "{symbols}");
-    assert_eq!(b09_nm_value(&symbols, "__nosave_end"), begin, "{symbols}");
-    assert!(b09_nm_value(&symbols, "orphan_sym") + 8 <= begin, "{symbols}");
-    assert!(b09_nm_value(&symbols, "__bss_start") >= begin, "{symbols}");
+    assert_eq!(nm_value(&symbols, "__nosave_end"), begin, "{symbols}");
+    assert!(nm_value(&symbols, "orphan_sym") + 8 <= begin, "{symbols}");
+    assert!(nm_value(&symbols, "__bss_start") >= begin, "{symbols}");
 }
 
 /// PR ld/10433: in a static link, IFUNCs that were defined but never called
@@ -188,9 +165,12 @@ fn pr_10433_static_unused_ifuncs_do_not_shift_used_ones() {
 fn pr_10518_version_script_global_star_is_the_fallback() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     let object = gcc_pic(&t, "test.c", "int test(void) { return 1; }\nint test_new(void) { return 2; }\n");
-    write(&t, "test.version", "TEST_1.0.1 {\n  *new*;\n};\n\nTEST_1.0 {\n  global: *;\n};\n");
-    let lib = t.path("test.so");
-    assert_success(&ld(&["-shared", "-version-script", t.path("test.version").to_str().unwrap()], &[&object], &lib));
+    t.write("test.version", "TEST_1.0.1 {\n  *new*;\n};\n\nTEST_1.0 {\n  global: *;\n};\n");
+    let lib = linked(
+        t.path("test.so"),
+        &["-shared", "-version-script", t.path("test.version").to_str().unwrap()],
+        &[&object],
+    );
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(dynsym.lines().any(|l| l.ends_with(" test_new@@TEST_1.0.1")), "{dynsym}");
     assert!(dynsym.lines().any(|l| l.ends_with(" test@@TEST_1.0")), "{dynsym}");
@@ -215,13 +195,11 @@ fn pr_10576_pic_veneer_from_thumb_to_far_arm_code() {
          \t.section .far, \"ax\"\n\t.arm\n\t.globl far_arm\n\t.type far_arm, %function\n\
          far_arm:\n\tadd r0, r0, #37\n\tbx lr\n",
     );
-    write(
-        &t,
+    t.write(
         "tv.ld",
         "ENTRY(_start)\nSECTIONS {\n  . = 0x10000;\n  .text : { *(.text) }\n  .far 0x2000000 : { *(.far) }\n}\n",
     );
-    let exe = t.path("tv");
-    assert_success(&ld(&["-T", t.path("tv.ld").to_str().unwrap(), "--pic-veneer"], &[&object], &exe));
+    let exe = linked(t.path("tv"), &["-T", t.path("tv.ld").to_str().unwrap(), "--pic-veneer"], &[&object]);
     let ran = Command::new("qemu-arm-static").arg(&exe).output().unwrap();
     assert_eq!(ran.status.code(), Some(42), "{ran:?}");
     let text = objdump(&["-s", "-j", ".text"], &exe);
@@ -270,7 +248,7 @@ fn pr_11012_ppc64_relative_relocs_precede_irelative_with_nocombreloc() {
     );
     let exe = t.path("im");
     assert_success(&link_with(driver(&t, "powerpc64-linux-gnu-gcc"), &[], &[&main, &lib], &exe));
-    assert_eq!(b09_qemu_stdout("qemu-ppc64-static", "/usr/powerpc64-linux-gnu", &exe).trim(), "42");
+    assert_eq!(qemu_stdout("qemu-ppc64-static", "/usr/powerpc64-linux-gnu", &exe).trim(), "42");
 }
 
 /// PR ld/11047: when ppc64 ld optimized a `-fPIC` general-dynamic TLS call
@@ -312,7 +290,7 @@ fn pr_11047_ppc64_static_tls_needs_no_tls_get_addr() {
         );
         let exe = t.path("tm");
         assert_success(&link_with(driver(&t, &gcc), &["-static"], &[&main, &tls], &exe));
-        assert_eq!(b09_qemu_stdout(qemu, &format!("/usr/{triple}"), &exe).trim(), "12", "{triple}");
+        assert_eq!(qemu_stdout(qemu, &format!("/usr/{triple}"), &exe).trim(), "12", "{triple}");
     }
 }
 
@@ -360,7 +338,7 @@ fn pr_11088_ppc64_gc_sections_collects_call_to_hidden_function() {
         );
         let exe = t.path("gm");
         assert_success(&link_with(driver(&t, &gcc), &[], &[&main, &lib], &exe));
-        assert_eq!(b09_qemu_stdout(qemu, &format!("/usr/{triple}"), &exe).trim(), "42", "{triple}");
+        assert_eq!(qemu_stdout(qemu, &format!("/usr/{triple}"), &exe).trim(), "42", "{triple}");
     }
 }
 
@@ -400,8 +378,7 @@ fn pr_10426_undefined_symbols_are_never_ifunc() {
         "static int one(void) { return 1; }\nstatic void *resolve(void) { return (void *) one; }\n\
          int library_func2(void) __attribute__((ifunc(\"resolve\")));\n",
     );
-    let libso = t.path("libshared_ifunc.so");
-    assert_success(&ld(&["-shared"], &[&lib], &libso));
+    let libso = linked(t.path("libshared_ifunc.so"), &["-shared"], &[&lib]);
     let undefined_ifunc = |image: &Path| {
         let syms = readelf_stdout(&["-Ws"], image);
         syms.lines().filter(|l| l.contains("IFUNC") && l.contains(" UND ")).map(str::to_string).collect::<Vec<_>>()
@@ -432,8 +409,7 @@ fn pr_10426_undefined_symbols_are_never_ifunc() {
     );
     assert!(readelf_stdout(&["-Ws"], &typed).lines().any(|l| l.contains("IFUNC") && l.contains(" UND ")));
     for (name, args) in [("libtest-2.so", &["-shared"][..]), ("libtest-2-now.so", &["-shared", "-z", "now"][..])] {
-        let out = t.path(name);
-        assert_success(&ld(args, &[&typed], &out));
+        let out = linked(t.path(name), args, &[&typed]);
         assert_eq!(undefined_ifunc(&out), Vec::<String>::new(), "{name}");
     }
 }

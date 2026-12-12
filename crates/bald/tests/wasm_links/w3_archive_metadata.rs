@@ -2,6 +2,7 @@
 //! stub-library dependencies, compared with wasm-ld.
 
 use crate::harness::{W, execute, execute_with, p, run_ok, wide_flag, widths};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
@@ -188,10 +189,10 @@ fn conditional_constructor_dispatcher_export() {
 #[test]
 fn stub_dependency_closure_keeps_archive_and_import_order() {
     let Some(t) = W::new() else { return };
-    let root = t.obj("stub_root", "extern int host(void); int result(void){return host();}", &[]);
-    let glue = t.obj("stub_glue", "extern int host_second(void); int glue(void){return host_second();}", &[]);
-    let leaf = t.obj("stub_leaf", "int leaf(void){return 42;}", &[]);
-    let unused = t.obj("stub_unused", "extern int missing(void); int unused_bad_name(void){return missing();}", &[]);
+    let root = t.cc("stub_root", "extern int host(void); int result(void){return host();}");
+    let glue = t.cc("stub_glue", "extern int host_second(void); int glue(void){return host_second();}");
+    let leaf = t.cc("stub_leaf", "int leaf(void){return 42;}");
+    let unused = t.cc("stub_unused", "extern int missing(void); int unused_bad_name(void){return missing();}");
     let archive = t.archive("stub_support.a", &[&unused, &leaf, &glue]);
     let stub = t.path("imports.so");
     // As in wasm-ld, a symbol without a colon has no dependencies.
@@ -227,9 +228,7 @@ fn bitcode_archive_metadata_order_and_fallback() {
                 Command::new("clang")
                     .args(flags)
                     .args(["-O1", "-c"])
-                    .arg(members[17].with_extension("c"))
-                    .arg("-o")
-                    .arg(&members[17])
+                    .input_output(members[17].with_extension("c"), &members[17])
                     .env("LLVM_OVERRIDE_PRODUCER", "parallel-fallback-test"),
             );
             let archive = t.archive("parallel.a", &members.iter().collect::<Vec<_>>());

@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
@@ -10,8 +9,7 @@ use bald_test_support_host_tools::{gnu_ld, have};
 
 /// A scratch directory with `bald/ld` and `ref/ld` (GNU ld 2.44) for `gcc -B`.
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
@@ -23,17 +21,12 @@ impl Case {
             eprintln!("skipping: GNU ld 2.44 missing");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (sub, target) in [("bald", bald_bfd_executable()), ("ref", gnu_ld())] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
             bald_test_support_lld::stage_elf_linker(&target, dir.join(sub).join("ld")).unwrap();
         }
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Some(Self { dir })
     }
 
     fn gcc(&self, args: &[&str]) {
@@ -42,14 +35,12 @@ impl Case {
 
     fn run(&self, linker: &str, args: &[&str]) -> Result<String, String> {
         let exe = self.dir.join(format!("{linker}.out"));
-        let result = Command::new("timeout")
+        let result = uncached_in("timeout", &self.dir)
             .args(["15s", "gcc"])
             .arg(format!("-B{}/", self.dir.join(linker).display()))
             .args(args)
             .arg("-o")
             .arg(&exe)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .output()
             .unwrap();
         if !result.status.success() {
@@ -64,10 +55,8 @@ impl Case {
 
     /// Whether the last `run` output of `linker` defines `name` in `.dynsym`.
     fn exports(&self, linker: &str, name: &str) -> bool {
-        let out = Command::new("readelf")
-            .args(["--dyn-syms", "-W", &format!("{linker}.out")])
-            .current_dir(&self.dir)
-            .checked_output();
+        let out =
+            command_in("readelf", &self.dir).args(["--dyn-syms", "-W", &format!("{linker}.out")]).checked_output();
         String::from_utf8_lossy(&out.stdout).lines().any(|line| {
             let fields: Vec<_> = line.split_whitespace().collect();
             fields.len() >= 8 && fields[7] == name && fields[6] != "UND"
@@ -84,11 +73,11 @@ fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "host.c",
         "const char *hook(void) { return \"lib\"; }\nconst char *call_hook(void) { return hook(); }\n",
     );
-    case.write("host.map", "HOST_1 { global: *; };\n");
+    case.dir.write("host.map", "HOST_1 { global: *; };\n");
     case.gcc(&[
         "-O1",
         "-fPIC",
@@ -99,23 +88,23 @@ fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
         "-Wl,-soname,libhost.so",
         "-Wl,--version-script=host.map",
     ]);
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern const char *hook(void);\nextern const char *call_hook(void);\n\
          const char *my_hook(void) { return \"mine\"; }\n\
          int main(void) { puts(hook()); puts(call_hook()); return 0; }\n",
     );
     case.gcc(&["-O1", "-c", "main.c"]);
-    case.write("override.ld", "PROVIDE(hook = my_hook);\n");
+    case.dir.write("override.ld", "PROVIDE(hook = my_hook);\n");
     for declaration in ["", " __attribute__((weak))"] {
         let main = std::fs::read_to_string(case.dir.join("main.c")).unwrap();
-        case.write(
+        case.dir.write(
             "ref.c",
-            &main.replace("extern const char *hook(void);", &format!("extern const char *hook(void){declaration};")),
+            main.replace("extern const char *hook(void);", &format!("extern const char *hook(void){declaration};")),
         );
         case.gcc(&["-O1", "-c", "ref.c"]);
         for assignment in ["PROVIDE(hook = my_hook);", "hook = my_hook;"] {
-            case.write("override.ld", assignment);
+            case.dir.write("override.ld", assignment);
             let args = ["ref.o", "override.ld", "-L.", "-lhost", "-Wl,-rpath,$ORIGIN"];
             assert_eq!(case.run("ref", &args).as_deref(), Ok("mine\nmine\n"), "GNU ld 2.44");
             assert!(case.exports("ref", "hook"), "GNU ld 2.44 exports hook");
@@ -124,10 +113,10 @@ fn gnu_script_definition_over_a_versioned_library_definition_is_exported() {
         }
     }
     // A DSO-only default-version nomination retains GNU's local assignment policy.
-    case.write("only.c", "#include <stdio.h>\nextern const char *call_hook(void);\nconst char *my_hook(void) { return \"mine\"; }\nint main(void) { puts(call_hook()); }\n");
+    case.dir.write("only.c", "#include <stdio.h>\nextern const char *call_hook(void);\nconst char *my_hook(void) { return \"mine\"; }\nint main(void) { puts(call_hook()); }\n");
     case.gcc(&["-O1", "-c", "only.c"]);
     for assignment in ["PROVIDE(hook = my_hook);", "hook = my_hook;"] {
-        case.write("override.ld", assignment);
+        case.dir.write("override.ld", assignment);
         let args = ["only.o", "override.ld", "-L.", "-lhost", "-Wl,-rpath,$ORIGIN"];
         let reference = case.run("ref", &args);
         assert_eq!(case.run("bald", &args), reference, "DSO only: {assignment}");
@@ -143,21 +132,21 @@ fn gnu_self_defined_assignment_sees_an_earlier_active_provide() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nvoid board_init(void);\nvoid generic_init(void) { puts(\"generic\"); }\n\
          void soc_init(void) { puts(\"soc\"); }\nint main(void) { board_init(); return 0; }\n",
     );
     case.gcc(&["-O1", "-c", "main.c"]);
-    case.write("board.ld", "PROVIDE(board_init = soc_init);\n");
-    case.write("app.ld", "board_init = DEFINED(board_init) ? board_init : generic_init;\n");
+    case.dir.write("board.ld", "PROVIDE(board_init = soc_init);\n");
+    case.dir.write("app.ld", "board_init = DEFINED(board_init) ? board_init : generic_init;\n");
     for lto in [false, true] {
         case.gcc(&["-O1", if lto { "-flto" } else { "-fno-lto" }, "-c", "main.c"]);
-        case.write(
+        case.dir.write(
             "combined.ld",
             "PROVIDE(board_init = soc_init);\nboard_init = DEFINED(board_init) ? board_init : generic_init;\n",
         );
-        case.write(
+        case.dir.write(
             "insert.ld",
             "SECTIONS { board_init = DEFINED(board_init) ? board_init : generic_init; } INSERT AFTER .text;\n",
         );
@@ -183,18 +172,18 @@ fn gnu_later_weak_reference_does_not_activate_a_provide_over_an_object_definitio
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern void irq_handler(void);\nvoid default_isr(void) { puts(\"default\"); }\n\
          int main(void) { irq_handler(); return 0; }\n",
     );
-    case.write("uart.c", "#include <stdio.h>\nvoid uart_isr(void) { puts(\"uart\"); }\n");
-    case.write(
+    case.dir.write("uart.c", "#include <stdio.h>\nvoid uart_isr(void) { puts(\"uart\"); }\n");
+    case.dir.write(
         "stats.c",
         "extern void uart_isr(void) __attribute__((weak));\nint have_uart(void) { return uart_isr != 0; }\n",
     );
     case.gcc(&["-O1", "-c", "main.c", "uart.c", "stats.c"]);
-    case.write("vectors.ld", "PROVIDE(uart_isr = default_isr);\nirq_handler = uart_isr;\n");
+    case.dir.write("vectors.ld", "PROVIDE(uart_isr = default_isr);\nirq_handler = uart_isr;\n");
     for lto in [false, true] {
         case.gcc(&["-O1", if lto { "-flto" } else { "-fno-lto" }, "-c", "stats.c"]);
         for inputs in [
@@ -220,16 +209,16 @@ fn gnu_self_defined_provide_after_a_library_and_an_object_takes_its_default() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern void log_sink(void);\nint main(void) { puts(\"main\"); log_sink(); return 0; }\n",
     );
-    case.write("sinks.c", "#include <stdio.h>\nvoid stderr_sink(void) { puts(\"stderr\"); }\n");
-    case.write("sink.c", "#include <stdio.h>\nvoid log_sink(void) { puts(\"shared\"); }\n");
+    case.dir.write("sinks.c", "#include <stdio.h>\nvoid stderr_sink(void) { puts(\"stderr\"); }\n");
+    case.dir.write("sink.c", "#include <stdio.h>\nvoid log_sink(void) { puts(\"shared\"); }\n");
     case.gcc(&["-O1", "-c", "main.c", "sinks.c"]);
     case.gcc(&["-O1", "-fPIC", "-shared", "sink.c", "-o", "libsink.so", "-Wl,-soname,libsink.so"]);
-    case.write("defaults.ld", "PROVIDE(log_sink = DEFINED(log_sink) ? log_sink : stderr_sink);\n");
-    case.write(
+    case.dir.write("defaults.ld", "PROVIDE(log_sink = DEFINED(log_sink) ? log_sink : stderr_sink);\n");
+    case.dir.write(
         "insert.ld",
         "SECTIONS { PROVIDE(log_sink = DEFINED(log_sink) ? log_sink : stderr_sink); } INSERT AFTER .text;\n",
     );
@@ -245,7 +234,7 @@ fn gnu_self_defined_provide_after_a_library_and_an_object_takes_its_default() {
         assert_eq!(case.run("bald", &args).as_deref(), Ok("main\nstderr\n"), "{args:?}");
     }
     // A preceding regular definition is still visible and suppresses the default.
-    case.write("native.c", "#include <stdio.h>\nvoid log_sink(void) { puts(\"native\"); }\n");
+    case.dir.write("native.c", "#include <stdio.h>\nvoid log_sink(void) { puts(\"native\"); }\n");
     case.gcc(&["-O1", "-c", "native.c"]);
     let args = ["main.o", "libsink.so", "sinks.o", "native.o", "defaults.ld", "-Wl,-rpath,$ORIGIN"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("main\nnative\n"));
@@ -260,18 +249,18 @@ fn gnu_assignment_between_two_insert_scripts_is_kept() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nextern char __stack_size[];\n\
          int main(void) { printf(\"%#lx\\n\", (unsigned long)__stack_size); return 0; }\n",
     );
     case.gcc(&["-O1", "-c", "main.c"]);
-    case.write("hooks.ld", "SECTIONS\n{\n  .init_hooks : { KEEP(*(.init_hooks)) }\n}\nINSERT AFTER .text;\n");
-    case.write("cfg.ld", "SECTIONS\n{\n  .cfg : { KEEP(*(.cfg)) }\n}\nINSERT BEFORE .data;\n");
-    case.write("value.ld", "__stack_size = 0x4000;\n");
-    case.write("default.ld", "__stack_size = DEFINED(__stack_size) ? __stack_size : 0x4000;\n");
-    case.write("extra.ld", "SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;\n");
-    case.write("payload.s", ".section .init_hooks,\"a\"\n.long 1\n.section .cfg,\"a\"\n.long 2\n");
+    case.dir.write("hooks.ld", "SECTIONS\n{\n  .init_hooks : { KEEP(*(.init_hooks)) }\n}\nINSERT AFTER .text;\n");
+    case.dir.write("cfg.ld", "SECTIONS\n{\n  .cfg : { KEEP(*(.cfg)) }\n}\nINSERT BEFORE .data;\n");
+    case.dir.write("value.ld", "__stack_size = 0x4000;\n");
+    case.dir.write("default.ld", "__stack_size = DEFINED(__stack_size) ? __stack_size : 0x4000;\n");
+    case.dir.write("extra.ld", "SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;\n");
+    case.dir.write("payload.s", ".section .init_hooks,\"a\"\n.long 1\n.section .cfg,\"a\"\n.long 2\n");
     case.gcc(&["-c", "payload.s", "-o", "payload.o"]);
     for lto in [false, true] {
         case.gcc(&["-O1", if lto { "-flto" } else { "-fno-lto" }, "-c", "main.c"]);
@@ -297,13 +286,13 @@ fn gnu_provide_guarded_by_a_defined_assignment_links_without_hanging() {
     let Some(case) = Case::new() else {
         return;
     };
-    case.write(
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nvoid board_init(void);\nvoid fast_init(void) { puts(\"fast\"); }\n\
          void generic_init(void) { puts(\"generic\"); }\nint main(void) { board_init(); return 0; }\n",
     );
     case.gcc(&["-O1", "-c", "main.c"]);
-    case.write("board.ld", "PROVIDE(board_init = DEFINED(fast_mode) ? fast_init : generic_init);\n");
+    case.dir.write("board.ld", "PROVIDE(board_init = DEFINED(fast_mode) ? fast_init : generic_init);\n");
     let args = ["main.o", "-Wl,--defsym=fast_mode=1", "board.ld"];
     assert_eq!(case.run("ref", &args).as_deref(), Ok("fast\n"), "GNU ld 2.44");
     // Run bald in its own process group so a hung link can be killed whole.
@@ -338,9 +327,9 @@ fn gnu_provide_guarded_by_a_defined_assignment_links_without_hanging() {
 #[test]
 fn gnu_guarded_defaults_keep_command_order_and_only_selected_archive_branch() {
     let Some(case) = Case::new() else { return };
-    case.write("caller.c", "extern void board_init(void); int main(void) { board_init(); return 0; }\n");
-    case.write("fast.c", "#include <stdio.h>\n__attribute__((constructor)) static void init(void){puts(\"ctor fast\");} void fast_init(void){puts(\"fast\");}\n");
-    case.write("slow.c", "#include <stdio.h>\n__attribute__((constructor)) static void init(void){puts(\"ctor generic\");} void generic_init(void){puts(\"generic\");}\n");
+    case.dir.write("caller.c", "extern void board_init(void); int main(void) { board_init(); return 0; }\n");
+    case.dir.write("fast.c", "#include <stdio.h>\n__attribute__((constructor)) static void init(void){puts(\"ctor fast\");} void fast_init(void){puts(\"fast\");}\n");
+    case.dir.write("slow.c", "#include <stdio.h>\n__attribute__((constructor)) static void init(void){puts(\"ctor generic\");} void generic_init(void){puts(\"generic\");}\n");
     let provide = "PROVIDE(board_init = DEFINED(fast_mode) && !DEFINED(absent) ? fast_init : generic_init);";
     for lto in [false, true] {
         case.gcc(&["-O1", if lto { "-flto" } else { "-fno-lto" }, "-c", "caller.c"]);
@@ -355,7 +344,7 @@ fn gnu_guarded_defaults_keep_command_order_and_only_selected_archive_branch() {
             (format!("PROVIDE(fast_mode = 1); {provide}"), vec![], "ctor generic\ngeneric\n"),
             (provide.to_owned(), vec![], "ctor generic\ngeneric\n"),
         ] {
-            case.write("choose.ld", &script);
+            case.dir.write("choose.ld", &script);
             let mut args = vec!["-flto", "-Wl,--gc-sections", "caller.o"];
             args.extend(cli);
             args.extend(["choose.ld", "-Wl,--start-group", "fast.a", "slow.a", "-Wl,--end-group"]);

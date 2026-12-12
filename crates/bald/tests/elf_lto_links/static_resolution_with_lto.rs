@@ -2,6 +2,7 @@
 use crate::support::cc;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -35,12 +36,10 @@ fn archive(dir: &Path, name: &str, members: &[&str]) {
 /// output and, when it linked, the program's exit status.
 fn gcc_link_run(dir: &Path, linker: &str, args: &[&str]) -> (Output, Option<i32>) {
     let exe = format!("{linker}.out");
-    let link = Command::new("gcc")
+    let link = uncached_in("gcc", dir)
         .arg(format!("-B{}", dir.join(linker).display()))
         .args(args)
         .args(["-o", &exe])
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
         .output()
         .unwrap();
     if !link.status.success() {
@@ -123,21 +122,12 @@ fn run_ok(command: &mut Command, what: &str) -> Output {
 /// named output) with clang.
 fn clang(dir: &Path, stem: &str, source: &str, flags: &[&str], out: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    run_ok(
-        Command::new("clang")
-            .current_dir(dir)
-            .args(["-O1", "-fPIC"])
-            .args(flags)
-            .arg(format!("{stem}.c"))
-            .arg("-o")
-            .arg(out),
-        stem,
-    );
+    run_ok(command_in("clang", dir).args(["-O1", "-fPIC"]).args(flags).input_output(format!("{stem}.c"), out), stem);
 }
 
 /// The `.dynsym` names of `exe` (`nm -D`, name column only).
 fn dynsym_names(dir: &Path, exe: &str) -> Vec<String> {
-    let out = run_ok(Command::new("nm").current_dir(dir).args(["-D", exe]), "nm -D");
+    let out = run_ok(command_in("nm", dir).args(["-D", exe]), "nm -D");
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.split_whitespace().last())
@@ -197,8 +187,7 @@ fn lld_undefined_glob_imports_a_matching_shared_library_symbol() {
                     "{exe}, gc={gc}: {symbol}: {names:?}"
                 );
             }
-            let symbols =
-                run_ok(Command::new("readelf").current_dir(&dir).args(["--dyn-syms", "-W", exe]), "readelf --dyn-syms");
+            let symbols = run_ok(command_in("readelf", &dir).args(["--dyn-syms", "-W", exe]), "readelf --dyn-syms");
             let text = String::from_utf8(symbols.stdout).unwrap();
             let mut bindings: Vec<_> = text
                 .lines()
@@ -214,7 +203,7 @@ fn lld_undefined_glob_imports_a_matching_shared_library_symbol() {
             } else {
                 reference_bindings = Some(bindings);
             }
-            let needed = run_ok(Command::new("readelf").current_dir(&dir).args(["-d", exe]), "readelf -d");
+            let needed = run_ok(command_in("readelf", &dir).args(["-d", exe]), "readelf -d");
             assert_eq!(
                 String::from_utf8_lossy(&needed.stdout).contains("libq.so"),
                 !gc || referenced,
@@ -236,7 +225,7 @@ fn lto_side_files(linker: &Path, dir: &Path, mode: &str, extra: &[&str]) -> Vec<
     {
         clang(dir, stem, source, &[&format!("-flto={mode}"), "-c"], &format!("{stem}.o"));
     }
-    run_ok(Command::new(linker).current_dir(dir).args(["-shared", "a.o", "b.o", "-o", "o"]).args(extra), "link");
+    run_ok(command_in(linker, dir).args(["-shared", "a.o", "b.o", "-o", "o"]).args(extra), "link");
     let mut files: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -295,12 +284,12 @@ fn lld_save_temps_writes_no_gold_named_task_objects() {
 /// Assemble `source` into `dir/<stem>.o` with the host `as`.
 fn assemble(dir: &Path, stem: &str, source: &str) {
     std::fs::write(dir.join(format!("{stem}.s")), source).unwrap();
-    run_ok(Command::new("as").current_dir(dir).arg(format!("{stem}.s")).arg("-o").arg(format!("{stem}.o")), stem);
+    run_ok(command_in("as", dir).input_output(format!("{stem}.s"), format!("{stem}.o")), stem);
 }
 
 /// The defined GLOBAL names of `.symtab` (not `.dynsym`), sorted.
 fn symtab_globals(dir: &Path, file: &str) -> Vec<String> {
-    let out = run_ok(Command::new("readelf").current_dir(dir).args(["-sW", file]), "readelf -s");
+    let out = run_ok(command_in("readelf", dir).args(["-sW", file]), "readelf -s");
     let text = String::from_utf8_lossy(&out.stdout);
     let symtab = text.split("Symbol table '.symtab'").nth(1).unwrap_or("");
     let mut names: Vec<String> = symtab
@@ -327,10 +316,7 @@ fn plain_reference_to_a_default_version_definition_is_one_symtab_global() {
     std::fs::write(dir.join("v.map"), "V1 { global: *; };\n").unwrap();
     let bald_lld = bald_as(&dir, "ld.lld");
     let link = |linker: &Path, out: &str| {
-        run_ok(
-            Command::new(linker).current_dir(&dir).args(["-shared", "m.o", "f.o", "--version-script=v.map", "-o", out]),
-            out,
-        );
+        run_ok(command_in(linker, &dir).args(["-shared", "m.o", "f.o", "--version-script=v.map", "-o", out]), out);
         symtab_globals(&dir, out)
     };
     let lld_names = link(&lld, "lld.so");
@@ -346,7 +332,7 @@ fn plain_reference_to_a_default_version_definition_is_one_symtab_global() {
 
 /// The `.dynsym` names (with versions) of `file` defining `prefix*`.
 fn dynsym_versions(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
-    let out = run_ok(Command::new("readelf").current_dir(dir).args(["--dyn-syms", "-W", file]), "readelf --dyn-syms");
+    let out = run_ok(command_in("readelf", dir).args(["--dyn-syms", "-W", file]), "readelf --dyn-syms");
     let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -373,18 +359,14 @@ fn lld_lazy_default_version_spelling_versions_the_plain_definition() {
     let dir = scratch("lazy-symver");
     assemble(&dir, "p", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
     assemble(&dir, "x", ".text\n.globl foo_1\n.type foo_1,@function\nfoo_1: ret\n.symver foo_1, foo@@V1\n");
-    run_ok(Command::new("ar").current_dir(&dir).args(["rc", "x.a", "x.o"]), "ar");
+    run_ok(command_in("ar", &dir).args(["rc", "x.a", "x.o"]), "ar");
     std::fs::write(dir.join("v.map"), "V1 { };\nV2 { global: *; } V1;\n").unwrap();
     let bald = bald_as(&dir, "ld.lld");
     for inputs in [["p.o", "x.a"], ["x.a", "p.o"]] {
         let mut found = Vec::new();
         for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
             run_ok(
-                Command::new(linker)
-                    .current_dir(&dir)
-                    .args(["-shared", "--version-script=v.map"])
-                    .args(inputs)
-                    .args(["-o", out]),
+                command_in(linker, &dir).args(["-shared", "--version-script=v.map"]).args(inputs).args(["-o", out]),
                 out,
             );
             found.push(dynsym_versions(&dir, out, "foo"));
@@ -415,10 +397,7 @@ fn lld_plain_and_default_version_definitions_in_one_object_are_not_duplicates() 
     let bald = bald_as(&dir, "ld.lld");
     let mut found = Vec::new();
     for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
-        run_ok(
-            Command::new(linker).current_dir(&dir).args(["-shared", "--version-script=v.map", "d2.o", "-o", out]),
-            out,
-        );
+        run_ok(command_in(linker, &dir).args(["-shared", "--version-script=v.map", "d2.o", "-o", out]), out);
         found.push(dynsym_versions(&dir, out, "bar"));
     }
     assert_eq!(found[0], ["bar@@V2"], "LLD");
@@ -432,9 +411,7 @@ fn lld_plain_and_default_version_definitions_in_one_object_are_not_duplicates() 
 fn gnu_shared_pair(dir: &Path, inputs: &[&str], prefix: &str) -> [Result<Vec<String>, String>; 2] {
     [gnu_ld(), dir.join("bald/ld")].map(|linker| {
         let out = format!("{}.so", linker.parent().unwrap().file_name().unwrap().to_string_lossy());
-        let output = Command::new(&linker)
-            .current_dir(dir)
-            .env("BALD_CACHE", "0")
+        let output = uncached_in(&linker, dir)
             .args(["-shared", "--version-script=v.map"])
             .args(inputs)
             .args(["-o", &out])
@@ -484,7 +461,7 @@ fn gnu_default_version_archive_entry_stops_at_a_defined_nondefault_version() {
         ".text\ncall foo@PLT\n.globl foo_old\n.type foo_old,@function\nfoo_old: ret\n.symver foo_old, foo@V1\n",
     );
     assemble(&dir, "o1", ".text\n.globl foo_new\n.type foo_new,@function\nfoo_new: ret\n.symver foo_new, foo@@V1\n");
-    run_ok(Command::new("ar").current_dir(&dir).args(["rc", "o1.a", "o1.o"]), "ar");
+    run_ok(command_in("ar", &dir).args(["rc", "o1.a", "o1.o"]), "ar");
     std::fs::write(dir.join("v.map"), "V1 { global: foo; local: *; };\n").unwrap();
     let [reference, ours] = gnu_shared_pair(&dir, &["o0.o", "o1.a"], "foo");
     assert_eq!(reference, Ok(vec!["foo@V1".to_owned()]), "GNU ld 2.44");
@@ -513,11 +490,8 @@ fn lld_nondefault_version_absorbs_the_plain_definition_the_script_gives_that_ver
     let bald = bald_as(&dir, "ld.lld");
     let mut found = Vec::new();
     for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
-        run_ok(
-            Command::new(linker).current_dir(&dir).args(["-shared", "--version-script=v.map", "c.o", "-o", out]),
-            out,
-        );
-        let relocs = run_ok(Command::new("readelf").current_dir(&dir).args(["-rW", out]), "readelf -r");
+        run_ok(command_in(linker, &dir).args(["-shared", "--version-script=v.map", "c.o", "-o", out]), out);
+        let relocs = run_ok(command_in("readelf", &dir).args(["-rW", out]), "readelf -r");
         let slot = String::from_utf8_lossy(&relocs.stdout)
             .lines()
             .find(|line| line.contains("JUMP_SLOT"))
@@ -584,17 +558,7 @@ fn lld_localized_nondefault_version_does_not_collide_with_the_default() {
     let bald = bald_as(&dir, "ld.lld");
     let mut found = Vec::new();
     for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
-        run_ok(
-            Command::new(linker).current_dir(&dir).args([
-                "-shared",
-                "--version-script=v.map",
-                "n1.o",
-                "dd1.o",
-                "-o",
-                out,
-            ]),
-            out,
-        );
+        run_ok(command_in(linker, &dir).args(["-shared", "--version-script=v.map", "n1.o", "dd1.o", "-o", out]), out);
         found.push(dynsym_versions(&dir, out, "bar"));
     }
     assert_eq!(found[0], ["bar@@V1"], "LLD");

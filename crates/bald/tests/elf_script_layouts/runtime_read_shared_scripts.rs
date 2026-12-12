@@ -1,8 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::bald_bin;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached_in, write_fixture};
 use std::path::Path;
 use std::process::Command;
 
@@ -11,9 +9,7 @@ use std::process::Command;
 fn gcc_link(dir: &Path, source: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
     let src = write_fixture(dir.join(format!("{out}.c")), source);
-    let result = Command::new("gcc")
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    let result = uncached_in("gcc", dir)
         .arg("-w")
         .arg("-O1")
         .arg(format!("-B{}", bin.display()))
@@ -178,20 +174,14 @@ fn a34_scriptrun2_04_gnu_ppc64le_now_insert_before_data_stays_writable() {
     let obj = dir.join("a.o");
     Command::new("llvm-mc")
         .args(["--triple=powerpc64le-linux-gnu", "--filetype=obj"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     std::fs::write(dir.join("i.ld"), "SECTIONS { .tb : { KEEP(*(.tb.*)) } } INSERT BEFORE .data;\n").unwrap();
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
     let exe = dir.join("a.out");
-    Command::new(bin.join("ld"))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
+    uncached_in(bin.join("ld"), dir)
         .args(["-static", "-z", "now", "-z", "relro", "-T", "i.ld"])
-        .arg(&obj)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&obj, &exe)
         .checked_output();
     let (relro, tb) = relro_and_section(&exe, ".tb");
     let tb = tb.expect(".tb is emitted");

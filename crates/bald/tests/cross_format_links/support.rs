@@ -5,6 +5,7 @@
 
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
@@ -24,9 +25,7 @@ pub(crate) fn cc_pe(t: &P, target: &str, name: &str, source: &str, flags: &[&str
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .args(flags)
-        .arg(&path)
-        .arg("-o")
-        .arg(&object));
+        .input_output(&path, &object));
     object
 }
 
@@ -45,9 +44,7 @@ pub(crate) fn compile(dir: &Path, target: &str, name: &str, source: &str, flags:
         .args(["-O2", "-flto"])
         .args(flags)
         .arg("-c")
-        .arg(&c)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&c, &object)
         .checked_output();
     object
 }
@@ -103,7 +100,7 @@ pub(crate) fn bald_in_bin(dir: &Path, personality: &str) -> PathBuf {
 }
 
 fn run_linker(linker: &Path, args: &[&Path], extra: &[&str]) -> Output {
-    Command::new(linker).env("BALD_CACHE", "0").env("RUST_BACKTRACE", "0").args(extra).args(args).output().unwrap()
+    uncached(linker).env("RUST_BACKTRACE", "0").args(extra).args(args).output().unwrap()
 }
 
 pub(crate) fn static_link_matches_reference(dir: &Path, objects: &[&Path], entry: &str, why: &str) {

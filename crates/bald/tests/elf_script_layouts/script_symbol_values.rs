@@ -5,14 +5,13 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn loader(t: &TestDir) -> PathBuf {
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         "#include <dlfcn.h>\n#include <stdint.h>\n#include <stdlib.h>\n\
         int main(int argc, char **argv) {\n\
           void *h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);\n\
@@ -34,14 +33,13 @@ fn loader(t: &TestDir) -> PathBuf {
 }
 
 fn fixture(t: &mut TestDir) {
-    t.compile(
+    t.add_source(
         "values.s",
         ".text\n.globl get\n.type get,@function\n\
         get: mov pointer(%rip),%rax\nret\n\
         .data\npointer: .quad alias\n\
         .globl value\n.type value,@object\nvalue: .long 7\n\
         .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
 }
 
@@ -66,8 +64,7 @@ fn link(t: &TestDir, linker: &Path, flags: &[&str]) -> PathBuf {
 
 fn partial_link(t: &TestDir, linker: &Path) -> PathBuf {
     let object = t.path("partial.o");
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["--no-fork", "-r", "-o"])
         .arg(&object)
         .args(&t.objects)
@@ -75,8 +72,7 @@ fn partial_link(t: &TestDir, linker: &Path) -> PathBuf {
         .arg(t.path("symbols.ld"))
         .checked_as("partial script PROVIDE link");
     let output = t.path("library.so");
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["--no-fork", "-shared", "-Bsymbolic", "-o"])
         .arg(&output)
         .arg(&object)
@@ -101,7 +97,7 @@ fn reassigned_fixed_script_values_do_not_acquire_relative_relocations() {
         ("alias = value; alias = alias;", None),
         ("alias = value; other = alias; alias = other;", None),
     ] {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in [bald_bfd_executable(), lld.clone()] {
             for threads in ["--threads=1", "--threads=8"] {
                 let library = link(&t, &linker, &[threads, "--gc-sections"]);
@@ -129,7 +125,7 @@ fn provide_does_not_replace_an_earlier_script_definition() {
         ("PROVIDE(alias = 0x12345); PROVIDE(alias = missing);", Some("0x12345")),
         ("alias = 0x12345; PROVIDE_HIDDEN(alias = missing);", Some("0x12345")),
     ] {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in [bald_bfd_executable(), lld.clone()] {
             let library = link(&t, &linker, &["--gc-sections"]);
             let mut command = Command::new(&loader);
@@ -173,7 +169,7 @@ fn provide_identity_is_preserved_in_section_bodies_and_partial_links() {
             Some("0x12345"),
         ),
     ] {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in [bald_bfd_executable(), lld.clone()] {
             for partial in [false, true] {
                 let library = if partial { partial_link(&t, &linker) } else { link(&t, &linker, &[]) };
@@ -189,7 +185,7 @@ fn long_reassignment_histories_remain_fixed_without_recursive_evaluation() {
     fixture(&mut t);
     let loader = loader(&t);
     let script = format!("alias = 0x11345;\n{}", "alias = alias + 1;\n".repeat(4096));
-    write_fixture(t.path("symbols.ld"), script);
+    t.write("symbols.ld", script);
     let library = link(&t, &bald_bfd_executable(), &["--gc-sections"]);
     Command::new(&loader).arg(&library).arg("0x12345").checked_as("load long fixed reassignment history");
     assert!(!readelf_stdout(&["-rW"], &library).contains("R_X86_64_RELATIVE"));
@@ -206,7 +202,7 @@ fn absolute_values_in_section_bodies_do_not_acquire_relative_relocations() {
         "SECTIONS { .extra : { alias = ABSOLUTE(0x12345); BYTE(0) } } INSERT AFTER .data;",
         "SECTIONS { . = SIZEOF_HEADERS; .text ALIGN(0x1000) : { *(.text) } .dynamic ALIGN(0x1000) : { *(.dynamic) } .data ALIGN(0x1000) : { *(.data) alias = ABSOLUTE(0x12345); } }",
     ] {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in [bald_bfd_executable(), lld.clone()] {
             for explicit in [false, true] {
                 let library = t.path("library.so");
@@ -249,7 +245,7 @@ fn partial_insert_scripts_emit_their_assigned_symbols() {
     for script in
         ["alias = 0x12345;", "SECTIONS { .extra : { alias = ABSOLUTE(0x12345); BYTE(0) } } INSERT AFTER .data;"]
     {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in [bald_bfd_executable(), lld.clone()] {
             let library = partial_link(&t, &linker);
             Command::new(&loader)
@@ -268,7 +264,7 @@ fn inactive_provides_do_not_change_alias_relocation_metadata() {
     let lld = t.path("ld.lld");
     make_file_link(bald_bfd_executable(), &lld).unwrap();
     for script in ["PROVIDE(value = 0x12345); alias = value;", "PROVIDE_HIDDEN(value = 0x12345); alias = value;"] {
-        write_fixture(t.path("symbols.ld"), script);
+        t.write("symbols.ld", script);
         for linker in [bald_bfd_executable(), lld.clone()] {
             let library = link(&t, &linker, &["--gc-sections"]);
             let mut command = Command::new(&loader);

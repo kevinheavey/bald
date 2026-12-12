@@ -1,26 +1,9 @@
 use crate::support::{cc_for, have};
+use crate::support::{link_both, linked_images};
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, readobj, run};
+use bald_test_support_pe::pe::{P, PeCommand, readobj, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn linkers(t: &P) -> [(Command, &'static str); 2] {
-    let mut bald = bald_as_lld_link(t.dir.path());
-    bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")]
-}
-
-/// Link `args` with both linkers into `<stem>.<linker>.exe`.
-fn link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
-    linkers(t).map(|(mut command, who)| {
-        let out = t.path(&format!("{stem}.{who}.exe"));
-        let output = command.current_dir(t.dir.path()).arg(format!("/out:{}", out.display())).args(args).output();
-        let output = output.unwrap();
-        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
-        out
-    })
-}
 
 /// An x64 import library for `dll` with `exports`, from llvm-dlltool.
 fn implib(t: &P, dll: &str, exports: &[&str]) -> PathBuf {
@@ -65,7 +48,7 @@ fn import_descriptors_follow_lld_link_member_load_order() {
         &[],
     );
     let archive = t.path("A.lib");
-    run(Command::new("llvm-lib").arg(format!("/out:{}", archive.display())).arg(&a).arg(&bcrypt));
+    run(Command::new("llvm-lib").path_arg("/out", &archive).arg(&a).arg(&bcrypt));
     let m = cc_for(
         &t,
         target,
@@ -83,7 +66,7 @@ fn import_descriptors_follow_lld_link_member_load_order() {
         "/subsystem:console",
         "/nodefaultlib",
     ];
-    let [reference, bald] = link_both(&t, "order", &args).map(|image| {
+    let [reference, bald] = linked_images(link_both(&t, "order", "exe", &args)).map(|image| {
         readobj(&["--coff-imports"], &image)
             .lines()
             .filter_map(|line| line.trim().strip_prefix("Name: ").map(str::to_owned))
@@ -114,7 +97,7 @@ fn debug_symtab_names_the_slot_of_a_thunk_only_import() {
         "/nodefaultlib",
         "/debug:symtab",
     ];
-    let [reference, bald] = link_both(&t, "slots", &args).map(|image| symtab_names(&image));
+    let [reference, bald] = linked_images(link_both(&t, "slots", "exe", &args)).map(|image| symtab_names(&image));
     assert!(reference.iter().any(|name| name == "__imp_ExitProcess"), "{reference:?}");
     assert_eq!(bald, reference, "symbol table names");
 }
@@ -154,7 +137,7 @@ fn debug_symtab_keeps_dollar_and_dot_named_symbols() {
         "/nodefaultlib",
         "/debug:symtab",
     ];
-    let [reference, bald] = link_both(&t, "eh", &args).map(|image| symtab_names(&image));
+    let [reference, bald] = linked_images(link_both(&t, "eh", "exe", &args)).map(|image| symtab_names(&image));
     assert!(reference.iter().any(|name| name == "$cppxdata$?f@@YAHH@Z"), "{reference:?}");
     assert_eq!(bald, reference, "symbol table names");
 }
@@ -238,7 +221,7 @@ fn guard_cf_ignores_icf_folded_sections_of_uninstrumented_objects() {
         "/guard:cf",
         "/opt:ref,icf",
     ];
-    let [reference, bald] = link_both(&t, "cfg", &args).map(|image| {
+    let [reference, bald] = linked_images(link_both(&t, "cfg", "exe", &args)).map(|image| {
         let dump = readobj(&["--coff-load-config"], &image);
         let table = dump.split("GuardFidTable [").nth(1).unwrap_or_default();
         let table = table.split(']').next().unwrap_or_default();

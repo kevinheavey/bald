@@ -1,10 +1,10 @@
-use bald_test_support_incremental::{compile_asm, fixture, fresh_equal, link};
+use bald_test_support_incremental::{fixture, fresh_equal, link, x86_64_asm};
 use std::path::Path;
 
 const ARGS: &[&str] = &["--no-fork", "--threads=1", "--stats", "--incremental", "--build-id", "-e", "_start", "edit.o"];
 
 fn object(dir: &Path, name: &str, source: &str) {
-    compile_asm(dir, "x86_64-linux-gnu", name, source);
+    x86_64_asm(dir, name, source);
 }
 
 #[test]

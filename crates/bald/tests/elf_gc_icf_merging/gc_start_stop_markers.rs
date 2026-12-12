@@ -4,8 +4,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -37,7 +36,7 @@ fn marker_queries_keep_distinct_lengths_siblings_and_missing_weak_bounds() {
          .section decoy,\"\",@progbits\n.long 99\n\
          .section .note.GNU-stack,\"\",@progbits\n"
     ));
-    t.compile("lengths.s", &assembly, &[]);
+    t.add_source("lengths.s", &assembly);
     for gc in [false, true] {
         for threads in ["--threads=1", "--threads=8"] {
             let output = t.path("lengths");
@@ -58,7 +57,7 @@ fn renamed_markers_become_undefined_when_their_section_is_collected() {
     for retained in [false, true] {
         let mut t = TestDir::new();
         let load = if retained { "anchor" } else { "__start_my_sec" };
-        t.compile(
+        t.add_source(
             "markers.s",
             &format!(
                 ".text\n.globl _start\n\
@@ -69,7 +68,6 @@ fn renamed_markers_become_undefined_when_their_section_is_collected() {
                  .section .unused,\"aw\",@progbits\n.long 99\n\
                  .section .note.GNU-stack,\"\",@progbits\n"
             ),
-            &[],
         );
         for threads in ["--threads=1", "--threads=8"] {
             for mode in ["start-stop-gc", "nostart-stop-gc"] {
@@ -104,19 +102,17 @@ fn renamed_markers_become_undefined_when_their_section_is_collected() {
 #[test]
 fn weak_renamed_markers_of_collected_sections_are_zero() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "weak.s",
         ".text\n.globl _start\n.weak __start_my_sec\n\
          _start: lea __start_my_sec(%rip),%rax\n xor %edi,%edi\n\
          test %rax,%rax\n sete %dil\n mov $60,%eax\n syscall\n\
          .section .my.sec,\"aw\",@progbits\n.long 37\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for threads in ["--threads=1", "--threads=8"] {
         let output = t.path("weak");
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
+        uncached(bald_bfd_executable())
             .args(["--no-fork", "--gc-sections", "--start-stop", threads, "-o"])
             .arg(&output)
             .args(&t.objects)
@@ -129,7 +125,7 @@ fn weak_renamed_markers_of_collected_sections_are_zero() {
 #[test]
 fn explicit_marker_roots_survive_start_stop_gc() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "root.s",
         ".text\n.globl _start\n\
          _start: lea __start_items(%rip),%rax\n call *(%rax)\n\
@@ -138,14 +134,12 @@ fn explicit_marker_roots_survive_start_stop_gc() {
          .section .text.callback,\"ax\",@progbits\ncallback: mov $37,%eax\n ret\n\
          .section unused,\"aw\",@progbits\n.long 99\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for threads in ["--threads=1", "--threads=8"] {
         for root in ["-u", "--require-defined"] {
             for marker in ["__start_items", "__stop_items"] {
                 let output = t.path("root");
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
+                uncached(bald_bfd_executable())
                     .args(["--no-fork", "--gc-sections", "-z", "start-stop-gc", threads, root, marker, "-o"])
                     .arg(&output)
                     .args(&t.objects)
@@ -169,7 +163,7 @@ fn private_markers_need_live_references_in_shared_libraries() {
                 if visibility == "version-local" { String::new() } else { format!(".{visibility} __start_items\n") };
             let body = if retained { "lea __start_items(%rip),%rax\n mov (%rax),%eax" } else { "mov $7,%eax" };
             let payload = if retained { ".long 37" } else { ".quad missing_definition" };
-            t.compile(
+            t.add_source(
                 "private.s",
                 &format!(
                     ".text\n.globl get\n.type get,@function\nget: {body}\n ret\n\
@@ -178,9 +172,8 @@ fn private_markers_need_live_references_in_shared_libraries() {
                      .section items,\"aw\",@progbits\n{payload}\n\
                      .section .note.GNU-stack,\"\",@progbits\n"
                 ),
-                &[],
             );
-            let script = write_fixture(t.path("local.map"), "{ global: get; local: *; };\n");
+            let script = t.write("local.map", "{ global: get; local: *; };\n");
             for threads in ["--threads=1", "--threads=8"] {
                 let library = t.path("private.so");
                 let mut command = Command::new(bald_bfd_executable());

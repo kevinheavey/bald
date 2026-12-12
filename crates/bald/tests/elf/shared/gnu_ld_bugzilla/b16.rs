@@ -1,12 +1,6 @@
 //! Batch b16: GNU ld PRs 14915-15762.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
-
-/// `<driver> <args...> -o <out>` run inside the test directory.
-fn b16_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
-    driver(t, compiler).args(args).arg("-o").arg(out).output().unwrap()
-}
 
 /// PR ld/14915: `--copy-dt-needed-entries` was ignored when building a shared
 /// library, so symbols from a needed library's own dependencies did not
@@ -24,16 +18,16 @@ fn pr_14915_copy_dt_needed_entries_applies_to_shared_links() {
     let bar = bar.to_str().unwrap();
     let bla = bla.to_str().unwrap();
     let bla2 = bla2.to_str().unwrap();
-    assert_success(&b16_drive(&t, "gcc", &["-shared", "-Wl,-z,defs", bar], &t.path("libbar.so")));
+    assert_success(&drive(&t, "gcc", &["-shared", "-Wl,-z,defs", bar], &t.path("libbar.so")));
     let args = ["-shared", "-Wl,-z,defs", bla, "-L.", "-lbar"];
-    assert_success(&b16_drive(&t, "gcc", &args, &t.path("libt1.so")));
+    assert_success(&drive(&t, "gcc", &args, &t.path("libt1.so")));
     let lib = t.path("libt2.so");
     let args = ["-shared", "-Wl,-z,defs", "-Wl,--copy-dt-needed-entries", "-Wl,-rpath-link,.", bla2, "-L.", "-lt1"];
-    assert_success(&b16_drive(&t, "gcc", &args, &lib));
+    assert_success(&drive(&t, "gcc", &args, &lib));
     let dynamic = readelf_ok(&["-dW"], &lib);
     assert!(dynamic.contains("[libt1.so]") && dynamic.contains("[libbar.so]"), "{dynamic}");
     let args = ["-shared", "-Wl,-z,defs", "-Wl,-rpath-link,.", bla2, "-L.", "-lt1"];
-    let stderr = rejected(&b16_drive(&t, "gcc", &args, &t.path("libt3.so")));
+    let stderr = rejected(&drive(&t, "gcc", &args, &t.path("libt3.so")));
     assert!(stderr.contains("bar"), "{stderr}");
 }
 
@@ -88,8 +82,7 @@ fn pr_14968_pointer_to_hidden_ifunc_alias_in_dso_is_relocated() {
          int bar (void) { return foo (); }\n",
     );
     let bar = gcc_pic(&t, "bar.c", "extern int foo (void);\nint (*foo1_ptr) (void) = foo;\n");
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-shared", "-z", "nocombreloc"], &[&bar, &foo], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-shared", "-z", "nocombreloc"], &[&bar, &foo]);
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.contains("R_X86_64_IRELATIVE"), "{relocs}");
     let main = gcc(
@@ -113,15 +106,14 @@ fn pr_15013_pe_two_import_libraries_for_one_dll() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-as"]) else { return };
     let mut libs = Vec::new();
     for (name, second) in [("a", "f2"), ("b", "f3")] {
-        let def = write_fixture(t.path(&format!("{name}.def")), format!("LIBRARY libpix.dll\nEXPORTS\nf1\n{second}\n"));
+        let def = t.write(&format!("{name}.def"), format!("LIBRARY libpix.dll\nEXPORTS\nf1\n{second}\n"));
         let lib = t.path(&format!("lib{name}.dll.a"));
         checked(Command::new("x86_64-w64-mingw32-dlltool").arg("-d").arg(&def).arg("-l").arg(&lib));
         libs.push(lib);
     }
     let main =
         mingw64_asm(&t, "m.s", ".text\n.globl mainCRTStartup\nmainCRTStartup:\n call f1\n call f2\n call f3\n ret\n");
-    let exe = t.path("m.exe");
-    assert_success(&ld(&["-m", "i386pep"], &[&main, &libs[0], &libs[1]], &exe));
+    let exe = linked(t.path("m.exe"), &["-m", "i386pep"], &[&main, &libs[0], &libs[1]]);
     let private = objdump(&["-p"], &exe);
     assert!(private.contains("libpix.dll"), "{private}");
     for name in ["f1", "f2", "f3"] {
@@ -260,10 +252,9 @@ fn pr_15222_lma_in_other_region_is_not_aligned_like_vma() {
     let Some(t) = x86_64_fixture(&["as"]) else { return };
     let object = native_asm(&t, "rgn-at6.s", " .text\n .long 0\n\n .data\n .p2align 8\n .long 0\n");
     let script = |name: &str, lma: &str, memory: &str| {
-        write(
-            &t,
+        t.write(
             name,
-            &format!(
+            format!(
                 "MEMORY\n{{\n  ram : ORIGIN = 0x10000, LENGTH = 0x10000\n{memory}}}\n\nSECTIONS\n{{\n\
                  \x20 .text : {{*(.text)}} > ram AT> {lma}\n\
                  \x20 .data : ALIGN (16) {{*(.data)}} > ram AT> {lma}\n\
@@ -313,7 +304,7 @@ fn pr_15270_lto_dead_references_leave_no_dynamic_symbols() {
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &exe);
     assert!(dynsyms.contains("used_fn") && !dynsyms.contains("unused_fn"), "{dynsyms}");
     assert_eq!(run_with_library_path(&exe, t.dir.path()).status.code(), Some(0));
-    let source = write_fixture(t.path("f.cc"), "#include <fstream>\nint main () { std::fstream x; }\n");
+    let source = t.write("f.cc", "#include <fstream>\nint main () { std::fstream x; }\n");
     let exe = t.path("f");
     assert_success(&link_with(driver(&t, "g++"), &["-O2", "-flto", "-rdynamic"], &[&source], &exe));
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &exe);
@@ -328,8 +319,7 @@ fn pr_15270_lto_dead_references_leave_no_dynamic_symbols() {
 #[test]
 fn pr_15302_thumb_only_branch_to_script_symbol_stays_thumb() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-as", "arm-linux-gnueabihf-objdump"]) else { return };
-    write(&t, "branch-lks-sym.ld", "extFunc = 0x1000 + 1;\n");
-    let script = t.path("branch-lks-sym.ld");
+    let script = t.write("branch-lks-sym.ld", "extFunc = 0x1000 + 1;\n");
     let head = "\t.syntax unified\n\t.cpu cortex-m3\n\t.fpu softvfp\n\t.thumb\n\t.text\n\t.align 2\n\
                 \t.global main\n\t.thumb\n\t.thumb_func\n\t.type main, %function\nmain:\n";
     for (name, body, expected) in [
@@ -384,8 +374,7 @@ fn pr_15371_dso_data_pointer_to_called_ifunc_is_relocated() {
          int ifunc (void) __attribute__ ((ifunc (\"resolve\")));\n\
          int (*ifunc_ptr) (void) = ifunc;\nint bar (void) { return ifunc (); }\n",
     );
-    let lib = t.path("libl.so");
-    assert_success(&ld(&["-shared", "-z", "nocombreloc"], &[&object], &lib));
+    let lib = linked(t.path("libl.so"), &["-shared", "-z", "nocombreloc"], &[&object]);
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.lines().any(|l| l.contains("R_X86_64_64") && l.contains("ifunc")), "{relocs}");
     let main = gcc(

@@ -11,8 +11,7 @@ use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -21,7 +20,7 @@ use std::process::Output;
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -54,7 +53,7 @@ pub(crate) fn host() -> bool {
 }
 
 pub(crate) fn link(dir: &Path, flavor: &str, args: &[&str]) -> Output {
-    Command::new(bald_as(dir, flavor)).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap()
+    uncached_in(bald_as(dir, flavor), dir).args(args).output().unwrap()
 }
 
 pub(crate) fn linked(dir: &Path, flavor: &str, args: &[&str]) {
@@ -63,7 +62,7 @@ pub(crate) fn linked(dir: &Path, flavor: &str, args: &[&str]) {
 }
 
 pub(crate) fn mc(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(t.path(&format!("{name}.s")), source);
+    let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-triple=x86_64-linux-gnu", "-filetype=obj", "-o"])
@@ -93,7 +92,7 @@ pub(crate) fn s(path: &Path) -> &str {
 }
 
 pub(crate) fn script(t: &TestDir, name: &str, text: &str) -> String {
-    write_fixture(t.path(name), text);
+    t.write(name, text);
     format!("--version-script={}", t.path(name).display())
 }
 
@@ -142,11 +141,10 @@ impl Case {
     pub(crate) fn asm_with(&self, triple: &str, attrs: &[&str], name: &str, source: &str) -> String {
         self.write(&format!("{name}.s"), source);
         let obj = format!("{name}.o");
-        Command::new("llvm-mc")
+        command_in("llvm-mc", &self.dir)
             .args(["-filetype=obj", "-triple", triple])
             .args(attrs)
             .args([&format!("{name}.s"), "-o", &obj])
-            .current_dir(&self.dir)
             .checked_output();
         obj
     }
@@ -160,12 +158,11 @@ impl Case {
     pub(crate) fn cc(&self, target: &str, flags: &[&str], name: &str, source: &str) -> String {
         self.write(&format!("{name}.c"), source);
         let obj = format!("{name}.o");
-        Command::new("clang")
+        command_in("clang", &self.dir)
             .arg(format!("--target={target}"))
             .args(["-O1", "-fno-asynchronous-unwind-tables"])
             .args(flags)
             .args(["-c", &format!("{name}.c"), "-o", &obj])
-            .current_dir(&self.dir)
             .checked_output();
         obj
     }
@@ -232,9 +229,7 @@ impl ClangDir {
         let out = Command::new("clang")
             .arg(format!("--target={triple}"))
             .arg("-c")
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(&src, &obj)
             .output()
             .unwrap();
         assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -247,9 +242,7 @@ impl ClangDir {
         let out = Command::new("clang")
             .arg(format!("--target={triple}"))
             .args(["-O1", "-fPIC", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(&obj)
+            .input_output(&src, &obj)
             .output()
             .unwrap();
         assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
@@ -258,12 +251,7 @@ impl ClangDir {
 
     /// bald in its default GNU ld personality.
     pub(crate) fn gnu(&self, args: &[&str]) -> Output {
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(self.dir.path())
-            .args(args)
-            .output()
-            .unwrap()
+        uncached_in(bald_bfd_executable(), self.dir.path()).args(args).output().unwrap()
     }
 
     /// bald invoked as `ld.lld`.
@@ -272,7 +260,7 @@ impl ClangDir {
         if !driver.exists() {
             make_file_link(bald_bfd_executable(), &driver).unwrap();
         }
-        Command::new(driver).env("BALD_CACHE", "0").current_dir(self.dir.path()).args(args).output().unwrap()
+        uncached_in(driver, self.dir.path()).args(args).output().unwrap()
     }
 
     pub(crate) fn tool(&self, tool: &str, args: &[&str], file: &str) -> String {
@@ -298,7 +286,7 @@ pub(crate) fn llvm_mc(dir: &Path, triple: &str, name: &str, source: &str) -> Pat
     let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
     run(
-        Command::new("llvm-mc").arg(format!("--triple={triple}")).arg("--filetype=obj").arg(&src).arg("-o").arg(&obj),
+        Command::new("llvm-mc").arg(format!("--triple={triple}")).arg("--filetype=obj").input_output(&src, &obj),
         "llvm-mc",
     );
     obj
@@ -350,9 +338,7 @@ impl Target {
                 qemu,
             ),
             None if self.cflags.contains(&"-m32") && std::env::var_os("BALD_TEST_I386_RUNNER").is_some() => output_ok(
-                Command::new(std::env::var_os("BALD_TEST_I386_RUNNER").unwrap())
-                    .arg(format!("./{exe}"))
-                    .current_dir(dir),
+                command_in(std::env::var_os("BALD_TEST_I386_RUNNER").unwrap(), dir).arg(format!("./{exe}")),
                 exe,
             ),
             None => output_ok(Command::new(format!("./{exe}")).current_dir(dir), exe),

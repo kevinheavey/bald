@@ -2,6 +2,7 @@
 //! interfaces) versus what it leaves to the engine's program validation
 //! (function bodies).
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_objects::{Linker, blob, cat, name, section, u, validates};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -77,7 +78,7 @@ impl Contract {
 
     fn link(&self, flags: &[&str]) -> Output {
         let mut command = Linker::Bald.command();
-        command.args(["--no-entry", "--no-gc-sections"]).args(flags).arg(self.source()).arg("-o").arg(self.output());
+        command.args(["--no-entry", "--no-gc-sections"]).args(flags).input_output(self.source(), self.output());
         command.output().unwrap()
     }
 

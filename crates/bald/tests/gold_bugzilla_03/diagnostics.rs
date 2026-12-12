@@ -50,8 +50,8 @@ fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
 #[test]
 fn pr_12279_tls_definition_with_non_tls_reference_is_an_error() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "1.c", "__thread int n;\n", &[]);
-    f.cc("gcc", "2.c", "extern int n;\n\nint main(void)\n{\n  return n;\n}\n", &[]);
+    f.gcc("1.c", "__thread int n;\n", &[]);
+    f.gcc("2.c", "extern int n;\n\nint main(void)\n{\n  return n;\n}\n", &[]);
     for order in [["1.o", "2.o"], ["2.o", "1.o"]] {
         let out = f.gold(&[order[0], order[1], "-o", "a.out"]);
         let text = rejected(&out, "TLS/non-TLS mismatch");

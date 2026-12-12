@@ -4,7 +4,7 @@
 //! tell the widths apart). GNU as assembles the relaxable sequences Clang 18
 //! does not emit.
 
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -72,9 +72,7 @@ impl T {
                 "-c",
             ])
             .args(flags)
-            .arg(&c)
-            .arg("-o")
-            .arg(&o)
+            .input_output(&c, &o)
             .output()
             .unwrap();
         assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));

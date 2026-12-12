@@ -3,7 +3,7 @@
 #![cfg(unix)]
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
@@ -12,19 +12,19 @@ fn link(dir: &Path, cold: bool, extra: &[&str]) -> String {
 }
 fn link_command(dir: &Path, cold: bool) -> Command {
     let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
-    command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" }).args([
-        "--no-fork",
-        "--threads=1",
-        "--stats",
-        "--incremental",
-        "--build-id=none",
-        "-e",
-        "entry",
-        "entry.o",
-        "@inputs.rsp",
-        "-o",
-        if cold { "reference" } else { "out" },
-    ]);
+    command
+        .current_dir(dir)
+        .env("BALD_CACHE", if cold { "0" } else { "cache" })
+        .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+        .args([
+            "--build-id=none",
+            "-e",
+            "entry",
+            "entry.o",
+            "@inputs.rsp",
+            "-o",
+            if cold { "reference" } else { "out" },
+        ]);
     command
 }
 fn fixture() -> tempfile::TempDir {
@@ -33,17 +33,15 @@ fn fixture() -> tempfile::TempDir {
 fn fixture_with(extra: &[&str]) -> tempfile::TempDir {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl entry\nentry: ret\n.section .debug_blob,\"\",@progbits\n.fill 8192,1,7\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     for (name, size, value) in [("base", 16384, 1), ("resize", 16400, 2), ("local", 16384, 3), ("local-next", 16384, 4)]
     {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(
                 ".data\n.quad entry\n.fill 32,1,0\n.fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"
@@ -280,12 +278,7 @@ fn lost_cold_summary_rearms_and_localized_edit_after_cold_recovers() {
 fn tiny_outputs_do_not_pay_for_policy_history() {
     let temp = fixture();
     let dir = temp.path();
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "tiny",
-        ".data\n.quad entry\n.fill 64,1,0\n.section .note.GNU-stack,\"\",@progbits\n",
-    );
+    x86_64_asm(dir, "tiny", ".data\n.quad entry\n.fill 64,1,0\n.section .note.GNU-stack,\"\",@progbits\n");
     stage(dir, "tiny");
     link(dir, false, &[]);
     assert!(std::fs::metadata(dir.join("out")).unwrap().len() < 1 << 20);
@@ -461,9 +454,8 @@ fn cold_null_prefilter_preserves_namespace_rejection_for_symlink_inputs() {
 fn cold_null_replays_warnings_and_honors_changed_diagnostic_arguments() {
     let temp = fixture();
     let dir = temp.path();
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "entry",
         ".text\n.globl entry\nentry: ret\n.section .gnu.warning.entry\n.asciz \"cold null warning\"\n.section .note.GNU-stack,\"\",@progbits\n",
     );
@@ -632,9 +624,8 @@ fn lazy_data_patch_rejects_changed_relocations_and_preserves_applied_windows() {
     assert!(patch.contains("lazy data patch"), "{patch}");
     fresh_equal(dir);
     assert!(link(dir, false, &[]).contains("null-link"));
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "relocation",
         ".data\n.quad entry+1\n.fill 32,1,0\n.fill 16384,1,3\n.section .note.GNU-stack,\"\",@progbits\n",
     );
@@ -675,13 +666,13 @@ fn a_lazy_data_edit_changes_the_running_program_without_replacing_its_code() {
             ".text\n.globl entry\nentry: mov value(%rip),%edi; mov $60,%eax; syscall\n.data\n.globl value\nvalue: .long {value}\n.section .debug_blob,\"\",@progbits\n.fill 8192,1,7\n.section .note.GNU-stack,\"\",@progbits\n"
         )
     };
-    compile_asm(dir, "x86_64-linux-gnu", "entry", &source(7));
+    x86_64_asm(dir, "entry", &source(7));
     link(dir, false, &[]);
     train(dir);
     stage(dir, "base");
     assert!(link(dir, false, &[]).contains("cache preparation deferred"));
     assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(7));
-    compile_asm(dir, "x86_64-linux-gnu", "entry", &source(9));
+    x86_64_asm(dir, "entry", &source(9));
     let patch = link(dir, false, &[]);
     assert!(patch.contains("lazy data patch"), "{patch}");
     assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(9));
@@ -697,13 +688,13 @@ fn lazy_data_patch_does_not_reuse_layout_when_zero_data_can_become_bss() {
     let source = |value| {
         format!(".text\n.globl entry\nentry: ret\n.data\n.quad {value}\n.section .note.GNU-stack,\"\",@progbits\n")
     };
-    compile_asm(dir, "x86_64-linux-gnu", "entry", &source(1));
+    x86_64_asm(dir, "entry", &source(1));
     link(dir, false, extra);
     train(dir);
     stage(dir, "base");
     assert!(link(dir, false, extra).contains("cache preparation deferred"));
     assert!(!dir.join("cache.null.layout").exists());
-    compile_asm(dir, "x86_64-linux-gnu", "entry", &source(0));
+    x86_64_asm(dir, "entry", &source(0));
     let recovery = link(dir, false, extra);
     assert!(!recovery.contains("lazy data patch"), "{recovery}");
     link(dir, true, extra);
@@ -720,9 +711,8 @@ fn lazy_data_patch_keeps_every_supported_rela_field_and_copies_its_raw_gaps() {
     let dir = temp.path();
     train(dir);
     stage(dir, "base");
-    compile_asm(
+    x86_64_asm(
         dir,
-        "x86_64-linux-gnu",
         "fields",
         ".data\n.quad entry\n.quad entry-.\n.long entry\n.long entry-.\n.long 0\n.reloc .-4,R_X86_64_32S,entry\n.fill 64,1,7\n.section .note.GNU-stack,\"\",@progbits\n",
     );
@@ -752,12 +742,7 @@ fn lazy_data_patch_keeps_every_supported_rela_field_and_copies_its_raw_gaps() {
 fn a_touched_output_costs_one_full_link_not_every_later_one() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "entry",
-        ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n",
-    );
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     std::fs::write(dir.join("inputs.rsp"), "").unwrap();
     let default = |dir: &Path| {
         let incremental = link_command(dir, false);

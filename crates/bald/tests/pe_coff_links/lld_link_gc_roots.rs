@@ -6,7 +6,7 @@
 use crate::support::{cc_for, clang_tools};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
-use bald_test_support_pe::pe::{P, bald_as_lld_link};
+use bald_test_support_pe::pe::P;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
@@ -62,7 +62,7 @@ fn run_link(mut command: Command, stem: &str, args: &[String]) {
 #[track_caller]
 fn lld_link_keeps(t: &P, stem: &str, args: &[&str], input: &Path, expected: &[&str]) {
     let mut kept_sets = Vec::new();
-    for (command, who) in [(reference_lld(Flavor::LldLink), "ref"), (bald_as_lld_link(t.dir.path()), "bald")] {
+    for (command, who) in [(reference_lld(Flavor::LldLink), "ref"), (t.as_lld_link(), "bald")] {
         let map = t.path(&format!("{stem}.{who}.map"));
         let mut line: Vec<String> = ["/nologo", "/nodefaultlib", "/demangle:no"].map(String::from).to_vec();
         line.extend(args.iter().map(|arg| arg.to_string()));
@@ -197,25 +197,23 @@ fn export_directories_lay_out_as_lld_link_lays_them_out() {
     for (stem, args) in
         [("exe", &["/entry:main", "/opt:ref,icf"][..]), ("dll", &["/dll", "/noentry", "/opt:noref"][..])]
     {
-        let maps = [(reference_lld(Flavor::LldLink), "ref"), (bald_as_lld_link(t.dir.path()), "bald")].map(
-            |(command, who)| {
-                // The same file name in each directory: the export directory names it.
-                let dir = t.path(who);
-                std::fs::create_dir_all(&dir).unwrap();
-                let line: Vec<String> = ["/nologo", "/nodefaultlib", "/subsystem:console"]
-                    .iter()
-                    .chain(args)
-                    .map(|arg| arg.to_string())
-                    .chain([
-                        format!("/lldmap:{}", dir.join(format!("{stem}.map")).display()),
-                        format!("/out:{}", dir.join(format!("{stem}.exe")).display()),
-                        object.display().to_string(),
-                    ])
-                    .collect();
-                run_link(command, stem, &line);
-                std::fs::read_to_string(dir.join(format!("{stem}.map"))).unwrap()
-            },
-        );
+        let maps = [(reference_lld(Flavor::LldLink), "ref"), (t.as_lld_link(), "bald")].map(|(command, who)| {
+            // The same file name in each directory: the export directory names it.
+            let dir = t.path(who);
+            std::fs::create_dir_all(&dir).unwrap();
+            let line: Vec<String> = ["/nologo", "/nodefaultlib", "/subsystem:console"]
+                .iter()
+                .chain(args)
+                .map(|arg| arg.to_string())
+                .chain([
+                    format!("/lldmap:{}", dir.join(format!("{stem}.map")).display()),
+                    format!("/out:{}", dir.join(format!("{stem}.exe")).display()),
+                    object.display().to_string(),
+                ])
+                .collect();
+            run_link(command, stem, &line);
+            std::fs::read_to_string(dir.join(format!("{stem}.map"))).unwrap()
+        });
         assert_eq!(maps[1], maps[0], "{stem}: bald's map is lld-link's");
     }
 }

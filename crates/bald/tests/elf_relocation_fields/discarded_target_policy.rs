@@ -4,8 +4,9 @@ use crate::support::success;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::uncached;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 #[derive(Clone, Copy)]
 struct Target {
@@ -38,14 +39,7 @@ fn link_as(
     flags: &[&str],
     threads: &str,
 ) -> Output {
-    Command::new(program)
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", threads, "-o"])
-        .arg(t.path("image"))
-        .args(flags)
-        .args(inputs)
-        .output()
-        .unwrap()
+    uncached(program).args(["--no-fork", threads, "-o"]).arg(t.path("image")).args(flags).args(inputs).output().unwrap()
 }
 fn test_dir() -> Option<TestDir> {
     if available("clang") {

@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_bfd_executable, i386};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -42,8 +42,7 @@ fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
             for icf in ["--icf=none", "--icf=all"] {
                 for threads in ["--threads=1", "--threads=4"] {
                     let image = t.path("sizes");
-                    Command::new(bald_bfd_executable())
-                        .env("BALD_CACHE", "0")
+                    uncached(bald_bfd_executable())
                         .args(["--no-fork", icf, threads, "--defsym=alias=target", "--defsym=chain=alias"])
                         .args(&t.objects)
                         .arg("-o")
@@ -90,17 +89,16 @@ fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
 #[test]
 fn gotoff_imports_get_copy_storage_and_canonical_function_addresses() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let provider = t.obj(
+    let provider = t.object(
         "provider.s",
         ".text\n.globl function\n.type function,@function\nfunction: mov $7,%eax\n ret\n\
          .data\n.globl data\n.type data,@object\n.size data,4\ndata: .long 11\n\
          .globl function_pointer\n.type function_pointer,@object\n.size function_pointer,8\n\
          function_pointer: .quad function\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let library = t.path("provider.so");
-    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library).checked_as("link reference provider");
-    t.compile(
+    Command::new("ld").arg("-shared").input_output(&provider, &library).checked_as("link reference provider");
+    t.add_source(
         "consumer.s",
         ".text\n.globl _start\n_start:\n\
          lea _GLOBAL_OFFSET_TABLE_(%rip),%rbx\n\
@@ -110,18 +108,14 @@ fn gotoff_imports_get_copy_storage_and_canonical_function_addresses() {
          call *%rax\n add %ebp,%eax\n cmp $18,%eax\n jne fail\n\
          xor %edi,%edi\n jmp done\nfail: mov $1,%edi\ndone: mov $60,%eax\n syscall\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for pie in ["-no-pie", "-pie"] {
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("consumer");
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
+            uncached(bald_bfd_executable())
                 .args(["--no-fork", pie, threads])
                 .args(&t.objects)
-                .arg(&library)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&library, &image)
                 .checked_as("cold link GOT-relative imports");
             assert_eq!(run(&image).status.code(), Some(0), "{pie}/{threads}");
             let relocations = readelf_stdout(&["-rW"], &image);
@@ -143,9 +137,7 @@ fn shared_gotoff_references_require_local_binding() {
                 let object = source.with_extension("o");
                 Command::new("cc")
                     .arg("-c")
-                    .arg(source)
-                    .arg("-o")
-                    .arg(&object)
+                    .input_output(source, &object)
                     .checked_as("assemble GOT-relative reference");
                 object
             },
@@ -167,7 +159,7 @@ fn unrelated_absolute_symbols_do_not_allow_preemptible_pc_relative_references() 
         for kind in ["@function", "@notype"] {
             for absolute in ["", ".globl unrelated\n.hidden unrelated\n.set unrelated,42\n"] {
                 let mut t = TestDir::new();
-                t.compile(
+                t.add_source(
                     "relative.s",
                     &format!(
                         ".text\n.globl get\nget: {field} target-.\n\
@@ -175,7 +167,6 @@ fn unrelated_absolute_symbols_do_not_allow_preemptible_pc_relative_references() 
                      .globl target\n.type target,{kind}\ntarget: ret\n{absolute}\n\
                      .section .note.GNU-stack,\"\",@progbits\n"
                     ),
-                    &[],
                 );
                 for threads in ["--threads=1", "--threads=4"] {
                     let image = t.path("relative.so");

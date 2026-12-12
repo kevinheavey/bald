@@ -6,14 +6,13 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn loader(t: &TestDir) -> PathBuf {
-    let source = write_fixture(
-        t.path("loader.c"),
+    let source = t.write(
+        "loader.c",
         "#include <dlfcn.h>\n\
          int main(int argc, char **argv) {\n\
            void *h = dlopen(argv[1], RTLD_NOW);\n\
@@ -31,8 +30,7 @@ fn loader(t: &TestDir) -> PathBuf {
 }
 
 fn link(t: &TestDir, linker: &Path, output: &Path, flags: &[&str]) {
-    Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["--no-fork", "-shared"])
         .args(flags)
         .arg("-o")

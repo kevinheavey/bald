@@ -3,8 +3,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,8 +25,7 @@ fn driver(t: &TestDir, lld: bool) -> PathBuf {
 
 fn link(t: &TestDir, lld: bool, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let output = t.path(if lld { "lld-image" } else { "gnu-image" });
-    Command::new("cc")
-        .env("BALD_CACHE", "0")
+    uncached("cc")
         .arg(format!("-B{}", driver(t, lld).display()))
         .args(objects)
         .args(flags)
@@ -40,7 +38,7 @@ fn link(t: &TestDir, lld: bool, objects: &[&Path], flags: &[&str]) -> PathBuf {
 #[test]
 fn tls_common_and_tbss_keep_distinct_storage_in_each_thread() {
     let mut t = TestDir::new();
-    let assembly = t.obj(
+    let assembly = t.object(
         "tls.s",
         r#"
 .section .tbss,"awT",@nobits
@@ -53,9 +51,8 @@ x: .zero 1024
 y: .zero 1024
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let main = t.obj(
+    let main = t.object(
         "tls-main.c",
         r#"
 #include <pthread.h>
@@ -74,7 +71,6 @@ int main(void) {
   return result != 0;
 }
 "#,
-        &[],
     );
     for lld in [false, true] {
         let image = link(&t, lld, &[&assembly, &main], &["-pthread"]);
@@ -85,7 +81,7 @@ int main(void) {
 #[test]
 fn folded_code_keeps_the_strongest_alignment_even_when_it_appears_last() {
     let mut t = TestDir::new();
-    let assembly = t.obj(
+    let assembly = t.object(
         "fold.s",
         r#"
 .section .text.prefix,"ax",@progbits
@@ -100,9 +96,8 @@ first: ret
 aligned: ret
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
-    let main = t.obj(
+    let main = t.object(
         "fold-main.c",
         r#"
 #include <stdint.h>
@@ -113,7 +108,6 @@ int main(void) {
   return a != b || ((uintptr_t)b & 31) != 0;
 }
 "#,
-        &[],
     );
     let image = link(&t, true, &[&main, &assembly], &["-Wl,--icf=all"]);
     Command::new(image).checked_as("run folded aligned functions");
@@ -169,7 +163,7 @@ fn section(t: &TestDir, image: &Path, name: &str) -> Vec<u8> {
 #[test]
 fn nonallocated_merge_relocations_follow_the_actual_fragment_order() {
     let mut t = TestDir::new();
-    let object = t.obj(
+    let object = t.object(
         "nonalloc.s",
         r#"
 .globl _start
@@ -183,7 +177,6 @@ _start: ret
 one: .string "abc"
 two: .string "xyz"
 "#,
-        &[],
     );
     for lld in [false, true] {
         let image = link(&t, lld, &[&object], &["-nostdlib"]);
@@ -215,17 +208,14 @@ fn copied_relro_data_stays_protected_after_input_transcoding() {
         ),
         ("aarch64_be-linux-gnu", "adrp x0,ro\nldr x0,[x0,:lo12:ro]\nret"),
     ] {
-        let source = write_fixture(
-            t.path("provider.s"),
+        let source = t.write("provider.s",
             ".section .data.rel.ro,\"aw\",%progbits\n.p2align 3\n.globl ro\n.type ro,%object\nro: .quad 42\n.size ro,8\n",
         );
         let object = t.path("provider.o");
         Command::new("clang")
             .arg(format!("--target={target}"))
             .arg("-c")
-            .arg(&source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&source, &object)
             .checked_as("assemble cross provider");
         let library = t.path("provider.so");
         Command::new(reference_lld_path(Flavor::LdLld))
@@ -237,21 +227,16 @@ fn copied_relro_data_stays_protected_after_input_transcoding() {
         Command::new("clang")
             .arg(format!("--target={target}"))
             .arg("-c")
-            .arg(&source)
-            .arg("-o")
-            .arg(&object)
+            .input_output(&source, &object)
             .checked_as("assemble cross consumer");
         for linker in &linkers {
             let image = t.path("cross-image");
             let flags: &[&str] = if target.starts_with("armeb") { &["--be8"] } else { &[] };
-            Command::new(linker)
+            uncached(linker)
                 .args(["--no-fork", "--threads=1"])
                 .args(flags)
-                .env("BALD_CACHE", "0")
                 .arg(&object)
-                .arg(&library)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&library, &image)
                 .checked_as("link copied cross data");
             let relocations = readelf_stdout(&["-rW"], &image);
             assert!(
@@ -280,8 +265,8 @@ fn copied_relro_data_stays_protected_after_input_transcoding() {
 fn mixed_nonallocated_merge_kinds_do_not_advertise_a_uniform_record_format() {
     let mut t = TestDir::new();
     let strings =
-        t.obj("strings.s", ".text\n.globl _start\n_start: ret\n.section .wide,\"MS\",@progbits,2\n.short 65,0\n", &[]);
-    let constants = t.obj("constants.s", ".section .wide,\"M\",@progbits,2\n.short 66\n", &[]);
+        t.object("strings.s", ".text\n.globl _start\n_start: ret\n.section .wide,\"MS\",@progbits,2\n.short 65,0\n");
+    let constants = t.object("constants.s", ".section .wide,\"M\",@progbits,2\n.short 66\n");
     for lld in [false, true] {
         let image = link(&t, lld, &[&strings, &constants], &["-nostdlib"]);
         let headers = readelf_stdout(&["-SW"], &image);
@@ -294,16 +279,12 @@ fn mixed_nonallocated_merge_kinds_do_not_advertise_a_uniform_record_format() {
 fn warnings_do_not_prevent_a_shared_librarys_undefined_data_binding_at_runtime() {
     let mut t = TestDir::new();
     let object = t.obj("warn.c", "extern int hook; int get(void) { return hook; }\n", &["-fPIC"]);
-    let source =
-        write_fixture(t.path("warn-main.c"), "int hook=42; int get(void); int main(void) { return get()!=42; }\n");
+    let source = t.write("warn-main.c", "int hook=42; int get(void); int main(void) { return get()!=42; }\n");
     for lld in [false, true] {
         let library = t.path("libwarn.so");
-        let output = Command::new(driver(&t, lld).join("ld"))
-            .env("BALD_CACHE", "0")
+        let output = uncached(driver(&t, lld).join("ld"))
             .args(["--shared", "-z", "defs", "--warn-unresolved-symbols"])
-            .arg(&object)
-            .arg("-o")
-            .arg(&library)
+            .input_output(&object, &library)
             .checked_as("link warned shared reference");
         let expected = if lld { "undefined symbol: hook" } else { "warning: undefined reference to `hook'" };
         assert!(String::from_utf8_lossy(&output.stderr).contains(expected));

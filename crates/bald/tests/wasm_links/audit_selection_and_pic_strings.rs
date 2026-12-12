@@ -11,21 +11,13 @@ use serde_json::json;
 #[test]
 fn symbols_only_in_a_discarded_comdat_copy_become_undefined() {
     let Some(t) = W::new() else { return };
-    let a = t.assembled(
-        "kept",
-        ".section .text.f,\"G\",@,grp\n.globl f\n.weak f\nf:\n  .functype f () -> (i32)\n  i32.const 1\n  end_function\n\
-         .section .text.ta,\"\",@\n.globl ta\nta:\n  .functype ta () -> (i32)\n  call f\n  end_function\n",
-        &[],
-    );
-    let b = t.assembled(
-        "dropped",
-        ".section .text.f,\"G\",@,grp\n.globl f\n.weak f\nf:\n  .functype f () -> (i32)\n  i32.const 2\n  end_function\n\
+    let a = t.asm("kept", ".section .text.f,\"G\",@,grp\n.globl f\n.weak f\nf:\n  .functype f () -> (i32)\n  i32.const 1\n  end_function\n\
+         .section .text.ta,\"\",@\n.globl ta\nta:\n  .functype ta () -> (i32)\n  call f\n  end_function\n");
+    let b = t.asm("dropped", ".section .text.f,\"G\",@,grp\n.globl f\n.weak f\nf:\n  .functype f () -> (i32)\n  i32.const 2\n  end_function\n\
          .section .text.g,\"G\",@,grp\n.globl g\n.weak g\ng:\n  .functype g () -> (i32)\n  i32.const 3\n  end_function\n\
          .section .rodata.y,\"G\",@,grp\n.globl y\n.weak y\n.type y,@object\ny:\n  .int32 7\n  .size y, 4\n\
          .section .text.tb,\"\",@\n.globl tb\ntb:\n  .functype tb () -> (i32)\n  call g\n  end_function\n\
-         .section .text.tc,\"\",@\n.globl tc\ntc:\n  .functype tc () -> (i32)\n  i32.const y\n  end_function\n",
-        &[],
-    );
+         .section .text.tc,\"\",@\n.globl tc\ntc:\n  .functype tc () -> (i32)\n  i32.const y\n  end_function\n");
     t.compare(
         &[a, b],
         &["--no-entry", "--export=ta", "--export=tb", "--export=tc"],
@@ -62,7 +54,7 @@ fn comdats_follow_wasm_ld_parse_order_of_nested_archive_members() {
          extern \"C\" int u2(void){ return s2(); }\n",
         &cxx,
     );
-    let other = t.obj("other", "int other(void){ return 0; }", &[]);
+    let other = t.cc("other", "int other(void){ return 0; }");
     let lib = t.archive("lib.a", &[m0, m2]);
     t.compare(&[other, lib], &["--no-entry", "--export=t0", "--export=t2"], "[e.t0(),e.t2()]", json!([30030, 30030]));
 }
@@ -74,17 +66,9 @@ fn comdats_follow_wasm_ld_parse_order_of_nested_archive_members() {
 #[test]
 fn signature_variants_follow_wasm_ld_order_of_nested_extractions() {
     let Some(t) = W::new() else { return };
-    let m0 = t.obj(
-        "m0",
-        "int x(void); int s0(void){ return x(); } __attribute__((noinline)) int s4(void){ return 1; }",
-        &[],
-    );
-    let m1 = t.obj(
-        "m1",
-        "int s0(void); __attribute__((weak,noinline)) int s4(int a){ return 2; } int t1(void){ return s0()*100+s4(3); }",
-        &[],
-    );
-    let m2 = t.obj("m2", "int s4(void); int x(void){ return 0; } int t2(void){ return s4()*100; }", &[]);
+    let m0 = t.cc("m0", "int x(void); int s0(void){ return x(); } __attribute__((noinline)) int s4(void){ return 1; }");
+    let m1 = t.cc("m1", "int s0(void); __attribute__((weak,noinline)) int s4(int a){ return 2; } int t1(void){ return s0()*100+s4(3); }");
+    let m2 = t.cc("m2", "int s4(void); int x(void){ return 0; } int t2(void){ return s4()*100; }");
     let lib = t.archive("lib.a", &[m0, m2]);
     t.compare(
         &[lib, m1],
@@ -101,17 +85,12 @@ fn signature_variants_follow_wasm_ld_order_of_nested_extractions() {
 #[test]
 fn pic_data_relocations_to_exported_merged_strings_add_only_the_addend() {
     let Some(t) = W::new() else { return };
-    let pad = t.assembled(
-        "pad",
-        ".section .rodata.pad,\"\",@\n.globl pad\n.type pad,@object\npad:\n  .int32 0x11111111\n  .int32 0x22222222\n  .size pad, 8\n",
-        &[],
-    );
-    let strings = t.assembled(
+    let pad = t.asm("pad", ".section .rodata.pad,\"\",@\n.globl pad\n.type pad,@object\npad:\n  .int32 0x11111111\n  .int32 0x22222222\n  .size pad, 8\n");
+    let strings = t.asm(
         "strings",
         ".section .rodata.str1.1,\"S\",@\n.globl gstr\n.type gstr,@object\ngstr:\n  .asciz \"hello\"\n  .size gstr, 6\n\
          .section .data.ptr,\"\",@\n.globl ptr\n.type ptr,@object\n.p2align 2\nptr:\n  .int32 gstr+1\n  .size ptr, 4\n\
          .globl ptr0\n.type ptr0,@object\n.p2align 2\nptr0:\n  .int32 gstr\n  .size ptr0, 4\n",
-        &[],
     );
     let get = t.obj(
         "get",

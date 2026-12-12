@@ -162,6 +162,15 @@ impl Case {
         Linked { case: self, target }
     }
 
+    pub(crate) fn gcc_link<'a>(&'a self, compile: &str, sources: &str, link: &str, target: &'a str) -> Linked<'a> {
+        self.link_ok("gcc", compile, sources, link, target, "")
+    }
+
+    pub(crate) fn gcc_archive(&self, compile: &str, sources: &str, flags: &str, target: &str) {
+        let objects = self.compile("gcc", compile, sources);
+        self.archive(flags, target, &objects);
+    }
+
     /// Let the compiler driver supply its startup files for already-built objects.
     pub(crate) fn link_objects<'a>(&'a self, driver: &str, flags: &str, target: &'a str) -> Linked<'a> {
         self.link_ok(driver, "", "dummy.c", flags, target, "")

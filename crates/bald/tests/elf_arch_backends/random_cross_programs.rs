@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::uncached;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -48,14 +49,7 @@ fn a34_crossrand_01_ppc64le_power10_far_savegpr_call_does_not_use_r2() {
     let mut failures = Vec::new();
     for flavor in ["ld", "ld.lld"] {
         let exe = d.join(format!("t-{flavor}"));
-        let out = Command::new(bald_as(d, flavor))
-            .env("BALD_CACHE", "0")
-            .arg("-static")
-            .arg("-o")
-            .arg(&exe)
-            .arg(&obj)
-            .output()
-            .unwrap();
+        let out = uncached(bald_as(d, flavor)).arg("-static").arg("-o").arg(&exe).arg(&obj).output().unwrap();
         assert!(out.status.success(), "{flavor}: {}", String::from_utf8_lossy(&out.stderr));
         let run = Command::new("qemu-ppc64le-static").args(["-cpu", "power10"]).arg(&exe).output().unwrap();
         if run.status.code() != Some(42) {

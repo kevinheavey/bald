@@ -1,6 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -10,9 +11,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) {
     Command::new("clang")
         .args(["--target=x86_64-apple-macos11", "-O1", "-c"])
         .args(flags)
-        .arg(dir.join(name))
-        .arg("-o")
-        .arg(dir.join(name).with_extension("o"))
+        .input_output(dir.join(name), dir.join(name).with_extension("o"))
         .checked_output();
 }
 
@@ -39,8 +38,7 @@ fn local_reference_keeps_a_native_weak_body_preempted_by_ir() {
     for mode in ["-flto=full", "-flto=thin"] {
         compile(dir, "hook.c", "__attribute__((weak,noinline)) int hook(int x) { return x + 1; }\n", &[mode]);
         for linker in [reference_lld_path(Flavor::Ld64Lld), bald_executable()] {
-            let output = Command::new(linker)
-                .env("BALD_CACHE", "0")
+            let output = uncached(linker)
                 .args(["-arch", "x86_64", "-platform_version", "macos", "11.0", "13.0", "-syslibroot"])
                 .arg(dir.join("sdk"))
                 .arg("-lSystem")

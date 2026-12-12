@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -49,17 +50,13 @@ fn compile_sources(tools: &Tools, work: &Path) -> Result<()> {
         checked(
             Command::new(&tools.gcc)
                 .args(["-gctf", "-O0", "-fPIC", "-fno-common", "-ffunction-sections", "-fdata-sections", "-c"])
-                .arg(input)
-                .arg("-o")
-                .arg(object(work, name)),
+                .input_output(input, object(work, name)),
         )?;
     }
     checked(
         Command::new(&tools.gcc)
             .args(["-gctf", "-fshort-enums", "-c"])
-            .arg(work.join("enum_edges.c"))
-            .arg("-o")
-            .arg(object(work, "short_enums")),
+            .input_output(work.join("enum_edges.c"), object(work, "short_enums")),
     )?;
     Ok(())
 }
@@ -98,7 +95,7 @@ fn check_oracle_mutations(tools: &Tools, work: &Path) -> Result<()> {
             changed = changed.replace(before, after);
         }
         fs::write(&input, changed)?;
-        checked(Command::new(&tools.gcc).args(["-gctf", "-O0", "-c"]).arg(input).arg("-o").arg(&output))?;
+        checked(Command::new(&tools.gcc).args(["-gctf", "-O0", "-c"]).input_output(input, &output))?;
         let actual = tools.oracle("facts", json!(output))?;
         assert_ne!(actual, expected, "oracle missed intentional {name} mutation");
     }
@@ -271,12 +268,10 @@ impl<'a> Suite<'a> {
         let input = self.work.join("unselected.c");
         let output = object(self.work, "unselected");
         fs::write(&input, "int unselected_variable;\n")?;
-        checked(Command::new(&self.tools.gcc).args(["-gctf", "-c"]).arg(input).arg("-o").arg(&output))?;
+        checked(Command::new(&self.tools.gcc).args(["-gctf", "-c"]).input_output(input, &output))?;
         let reference = self.work.join("all-kinds.gnu.o");
         let polluted = self.work.join("oracle-polluted.o");
-        checked(
-            Command::new(&self.reference).arg("-r").arg(object(self.work, "all")).arg(output).arg("-o").arg(&polluted),
-        )?;
+        checked(Command::new(&self.reference).arg("-r").arg(object(self.work, "all")).input_output(output, &polluted))?;
         let result = self.tools.compare(&reference, &polluted, &self.work.join("oracle-unselected"), Some(&reference));
         match result {
             Err(Failure::Check(error))
@@ -366,9 +361,7 @@ fn cross_inputs(suite: &mut Suite<'_>) -> Result<()> {
     let probe = run(
         Command::new(&suite.tools.gcc)
             .args(["-m32", "-gctf", "-c"])
-            .arg(work.join("all.c"))
-            .arg("-o")
-            .arg(object(work, "ilp32")),
+            .input_output(work.join("all.c"), object(work, "ilp32")),
         super::LINK_TIMEOUT,
     )?;
     if probe.status.success() {
@@ -386,10 +379,8 @@ fn cross_inputs(suite: &mut Suite<'_>) -> Result<()> {
             continue;
         };
         let path = object(work, emulation);
-        let probe = run(
-            Command::new(cc).args(["-gctf", "-c"]).arg(work.join("all.c")).arg("-o").arg(&path),
-            super::LINK_TIMEOUT,
-        )?;
+        let probe =
+            run(Command::new(cc).args(["-gctf", "-c"]).input_output(work.join("all.c"), &path), super::LINK_TIMEOUT)?;
         if !probe.status.success() {
             println!("SKIP {emulation}: compiler does not support -gctf");
             continue;
@@ -494,7 +485,7 @@ pub(super) fn prepare_benchmark(work: &Path) -> Result<()> {
         )?;
         for (output, (kind, flag)) in objects.iter_mut().zip([("ctf", "-gctf"), ("plain", "-g0")]) {
             let object = work.join(format!("unit-{index:03}-{kind}.o"));
-            checked(Command::new(&gcc).args([flag, "-O2", "-fPIC", "-c"]).arg(&input).arg("-o").arg(&object))?;
+            checked(Command::new(&gcc).args([flag, "-O2", "-fPIC", "-c"]).input_output(&input, &object))?;
             output.push(object);
         }
     }

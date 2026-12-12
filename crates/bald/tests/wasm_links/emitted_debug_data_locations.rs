@@ -1,4 +1,5 @@
 use crate::harness::W;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_objects::Linker;
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -49,7 +50,7 @@ fn debug_locations_of_kept_and_collected_data_match_wasm_ld() {
                     let mut input = object.clone();
                     if partial {
                         let part = t.path("part");
-                        let output = linker.command().arg("-r").args(memory).arg(&object).arg("-o").arg(&part).output();
+                        let output = linker.command().arg("-r").args(memory).input_output(&object, &part).output();
                         assert!(output.unwrap().status.success());
                         input = part;
                     }
@@ -58,7 +59,7 @@ fn debug_locations_of_kept_and_collected_data_match_wasm_ld() {
                     if linker == Linker::Bald {
                         command.env("BALD_CACHE", &cache).args(["--threads=1", "--stats", "--incremental"]);
                     }
-                    let output = command.args(&flags).arg(&input).arg("-o").arg(&out).output().unwrap();
+                    let output = command.args(&flags).input_output(&input, &out).output().unwrap();
                     assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
                     let found = locations(&out);
                     let names: Vec<&str> = found.keys().map(String::as_str).collect();

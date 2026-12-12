@@ -71,7 +71,7 @@ fn features(static_link: bool, comparison: Comparison) {
         .unwrap();
     }
     source.push_str("return 0; }");
-    let main = t.obj("features.c", &source, &[]);
+    let main = t.object("features.c", &source);
     let flags = if static_link { &["-static", "-no-pie"][..] } else { &["-pie"][..] };
     let exe = link(&t, "features", &[&main], flags);
     let out = Command::new(exe).env_remove("GLIBC_TUNABLES").checked_as("read glibc x86 feature cache");
@@ -171,7 +171,7 @@ check:
 .section .note.GNU-stack,"",@progbits
 "#
         );
-        let object = t.obj(&format!("{level}.s"), &source, &[]);
+        let object = t.object(&format!("{level}.s"), &source);
         let so = link(&t, &format!("{level}.so"), &[&object], &["-shared", "-nostdlib"]);
         let notes = readelf_stdout(&["-Wn"], &so);
         assert!(notes.contains("x86 ISA needed: x86-64-baseline"), "{notes}");
@@ -385,7 +385,7 @@ marker:
 .section .note.GNU-stack,"",@progbits
 "#
         );
-        let obj = t.obj(&format!("version{level}.s"), &asm, &[]);
+        let obj = t.object(&format!("version{level}.s"), &asm);
         let file = if level == 1 { "marker.so".to_owned() } else { format!("{}/marker.so", dirs[level - 2]) };
         let image = link(&t, &file, &[&obj], &["-shared", "-nostdlib", "-Wl,-soname,marker.so"]);
         assert!(readelf_stdout(&["-Wn"], &image).contains("x86 ISA needed:"), "{file}");

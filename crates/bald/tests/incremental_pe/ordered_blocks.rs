@@ -16,16 +16,8 @@ fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
             let link = |fresh: bool| {
                 let prefix = if fresh { "fresh" } else { "warm" };
                 let output = Command::new(bald_executable())
-                    .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "/incremental",
-                        "/opt:noref",
-                        "/nodefaultlib",
-                        "/entry:entry",
-                        "/subsystem:console",
-                    ])
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(["/incremental", "/opt:noref", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
                     .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
                     .arg(&fixed)
                     .arg(&changed)
@@ -80,10 +72,8 @@ fn merged_registries_reflow_independently_across_repeated_edits() {
             &format!(".section alpha$m,\"dr\"\n{}", ".long 0xbbbbbbbb\n".repeat(count)),
         );
         let log = Command::new(bald_executable())
+            .args(bald_test_support_incremental::SERIAL_STATS)
             .args([
-                "--no-fork",
-                "--threads=1",
-                "--stats",
                 "/incremental",
                 "/opt:noref",
                 "/nodefaultlib",

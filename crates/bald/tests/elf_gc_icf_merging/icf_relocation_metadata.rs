@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_elf::elf_cache::sym_addrs;
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::skip_unless;
@@ -27,7 +27,7 @@ fn size_relocations_compare_definition_sizes_instead_of_addresses() {
                      .section .text.a,\"ax\",@progbits\n{declarations}.type a,@function\n.type b,@function\n\
                      a: {first}\n{second}b: nop; ret\n.size a,1\n.size b,2\n"
                 );
-                t.compile("sizes.s", &source, &[]);
+                t.add_source("sizes.s", &source);
                 for mode in ["--icf=none", "--icf=all"] {
                     let exe = t.link_ok(&["--no-fork", mode, "--emit-relocs"]);
                     assert_eq!(
@@ -38,7 +38,7 @@ fn size_relocations_compare_definition_sizes_instead_of_addresses() {
                 }
                 // Equal size values can still fold, even for distinct definitions.
                 t.objects.clear();
-                t.compile("sizes.s", &source.replace(".size b,2", ".size b,1"), &[]);
+                t.add_source("sizes.s", &source.replace(".size b,2", ".size b,1"));
                 let exe = t.link_ok(&["--no-fork", "--icf=all", "--emit-relocs"]);
                 let addresses = sym_addrs(&exe, &["f", "g"]);
                 assert_eq!(addresses[0], addresses[1]);
@@ -71,7 +71,7 @@ g: jmp bar@PLT
 #[test]
 fn retained_candidates_observe_current_dynamic_binding_policy() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("library.s", LIBRARY, &[]);
+    t.add_source("library.s", LIBRARY);
     let output = t.path("libwrappers.so");
     let cache = t.path("cache");
     let link = |fresh| {
@@ -98,7 +98,7 @@ fn retained_candidates_observe_current_dynamic_binding_policy() {
         output_ok(&mut command, "link retained shared wrappers")
     };
     for (symbol, folded) in [("unused", true), ("foo", false), ("bar", false), ("unused", true)] {
-        std::fs::write(t.path("dynamic.list"), format!("{{ {symbol}; }};")).unwrap();
+        t.write("dynamic.list", format!("{{ {symbol}; }};"));
         link(false);
         let addresses = sym_addrs(&output, &["f", "g"]);
         assert_eq!(addresses[0] == addresses[1], folded, "{symbol}");
@@ -123,12 +123,11 @@ fn shared_wrappers_keep_independently_interposable_targets() {
         (".weak foo,bar\n", vec!["-Bsymbolic-non-weak"], 1, false),
     ] {
         let mut t = TestDir::new();
-        t.compile("library.s", &format!("{LIBRARY}{visibility}"), &[]);
-        std::fs::write(t.path("local.map"), "{ global: f; g; local: *; };").unwrap();
-        std::fs::write(t.path("dynamic.list"), "{ foo; };").unwrap();
+        t.add_source("library.s", &format!("{LIBRARY}{visibility}"));
+        t.write("local.map", "{ global: f; g; local: *; };");
+        t.write("dynamic.list", "{ foo; };");
         let lib = t.path("libwrappers.so");
-        Command::new(bald_bfd_executable())
-            .current_dir(t.dir.path())
+        command_in(bald_bfd_executable(), t.dir.path())
             .args(["--no-fork", "-shared", "--icf=all", "-o"])
             .arg(&lib)
             .args(&extra)
@@ -157,7 +156,7 @@ fn shared_wrappers_keep_independently_interposable_targets() {
 #[test]
 fn shared_size_relocations_keep_loader_bound_symbol_identities() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "library.s",
         r#"
 .data
@@ -182,7 +181,6 @@ f: mov .Lf_size(%rip),%eax; ret
 g: mov .Lg_size(%rip),%eax; ret
 .section .note.GNU-stack,"",@progbits
 "#,
-        &[],
     );
     let lib = t.path("libsizes.so");
     Command::new(bald_bfd_executable())

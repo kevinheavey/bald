@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -25,8 +24,7 @@ fn linked(dir: &Path, personality: &str, args: &[&str]) -> String {
 /// A gc-discarded name therefore warns (and `--fatal-warnings` fails the link).
 #[test]
 fn lld_symbol_ordering_warnings_classify_discarded_absolute_shared_and_undefined_names() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let main = assemble(
         &dir,
         "a",
@@ -69,8 +67,7 @@ fn entry_point(image: &Path) -> String {
 /// setting start address" (GNU and ld.lld alike).
 #[test]
 fn relocatable_link_honours_an_explicit_entry() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let obj = assemble(&dir, "b", ".text\nnop\nnop\n.globl f, g\nf: ret\ng: ret\n");
     let obj = obj.to_str().unwrap();
     std::fs::write(dir.join("en.ld"), "ENTRY(f)\n").unwrap();
@@ -100,8 +97,7 @@ fn relocatable_link_honours_an_explicit_entry() {
 
 #[test]
 fn partial_entry_uses_the_driver_section_address_and_a_defined_global() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let obj = assemble(
         dir,
         "entries",
@@ -141,8 +137,7 @@ fn partial_entry_clears_the_thumb_bit_of_an_implicit_arm_start() {
     if Command::new(assembler).arg("--version").output().is_err() {
         return;
     }
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let object = |name: &str, source: &str| {
         std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
         let built =
@@ -172,8 +167,7 @@ fn partial_entry_clears_the_thumb_bit_of_an_implicit_arm_start() {
 /// silent there; bald's GNU personality matches GNU.)
 #[test]
 fn lld_shared_link_warns_about_a_missing_script_entry() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     let obj = assemble(&dir, "a", ".text\n.globl f\nf: ret\n");
     std::fs::write(dir.join("e.ld"), "ENTRY(_start)\n").unwrap();
     std::fs::write(dir.join("f.ld"), "ENTRY(_start)\nSECTIONS { .text : { *(.text) } }\n").unwrap();
@@ -200,25 +194,21 @@ fn lld_shared_link_warns_about_a_missing_script_entry() {
 /// GLOBAL.
 #[test]
 fn gnu_partial_lto_link_lets_llvm_localize_an_omittable_inline_copy() {
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path().to_path_buf();
+    let dir = scratch_dir();
     std::fs::write(
         dir.join("t.cc"),
         "inline __attribute__((noinline)) int ilf(int x) { return x * 3 + 1; }\nint keep(int x) { return ilf(x); }\n",
     )
     .unwrap();
-    let compiled = Command::new("clang++")
+    let compiled = command_in("clang++", &dir)
         .args(["-O2", "-fPIC", "-flto", "-c", "t.cc", "-o", "t.o"])
-        .current_dir(&dir)
         .status()
         .is_ok_and(|status| status.success());
     bald_test_support_host_tools::skip_unless!(compiled, "skipping: clang -flto / LLVMgold unavailable");
     let ld = bald_as(&dir, "ld");
-    Command::new("clang++")
+    uncached_in("clang++", &dir)
         .args(["-flto", "-r", "-nostdlib", "t.o", "-o", "tr.o"])
         .arg(format!("--ld-path={}", ld.display()))
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
         .checked_output();
     let nm = Command::new("nm").arg("tr.o").current_dir(&dir).output().unwrap();
     let nm = String::from_utf8_lossy(&nm.stdout).into_owned();

@@ -2,8 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,23 +14,13 @@ fn assemble(dir: &Path, triple: &str, extra: &[&str], name: &str, source: &str) 
         .arg(format!("--triple={triple}"))
         .arg("--filetype=obj")
         .args(extra)
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
 
 fn link(dir: &Path, personality: &str, args: &[&str], objs: &[&Path], out: &Path) -> Output {
-    Command::new(bald_as(dir, personality))
-        .current_dir(dir)
-        .env("BALD_CACHE", "0")
-        .args(args)
-        .args(objs)
-        .arg("-o")
-        .arg(out)
-        .output()
-        .unwrap()
+    uncached_in(bald_as(dir, personality), dir).args(args).args(objs).arg("-o").arg(out).output().unwrap()
 }
 
 fn assert_linked(out: &Output, what: &str) {
@@ -130,8 +119,7 @@ fn gnu_ppc64_rel16dx_ha_and_d34_link_and_run() {
         ),
         ("\t.reloc ., R_PPC64_PCREL34, v+1\n\tpli 3, 0\n", 132, 128, "R_PPC64_D34", "power10", "pli must load v+1"),
     ] {
-        let scratch = TestDir::new();
-        let dir = scratch.dir.path();
+        let dir = &scratch_dir();
         let source = format!("\t.abiversion 2\n\t.text\n\t.globl _start\n_start:\n{code}{PPC64LE_CHECK}");
         let obj = assemble(dir, "powerpc64le-linux-gnu", &["-mcpu=pwr10"], "a", &source);
         retype_rela_at(&obj, 0, from, to);
@@ -179,8 +167,7 @@ fn lld_loongarch_got_load_of_a_far_symbol_stays_a_got_load() {
 fn gnu_i386_data_pointer_to_a_library_function_equals_its_pc_relative_address() {
     let loader = std::env::var("BALD_TEST_I386_LOADER").unwrap_or_else(|_| "/lib/ld-linux.so.2".into());
     skip_unless!(available("llvm-mc") && Path::new(&loader).exists());
-    let scratch = TestDir::new();
-    let dir = scratch.dir.path();
+    let dir = &scratch_dir();
     let lib = assemble(
         dir,
         "i386-linux-gnu",

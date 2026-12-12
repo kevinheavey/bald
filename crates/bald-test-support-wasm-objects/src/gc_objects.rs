@@ -123,6 +123,33 @@ pub struct GcObject<'a> {
     pub memory64: bool,
 }
 
+/// Signature of the test entry point returning one i32.
+pub fn result_type() -> Vec<u8> {
+    func(&[], &[I32])
+}
+
+impl<'a> GcObject<'a> {
+    pub fn new(types: Vec<Vec<u8>>, functions: Vec<(&'a str, u32, Body<'a>)>) -> Self {
+        Self { types, functions, ..Self::default() }
+    }
+
+    pub fn imports(self, imports: Vec<(&'a str, u32)>) -> Self {
+        Self { imports, ..self }
+    }
+
+    pub fn elements(self, elements: Vec<Vec<u8>>) -> Self {
+        Self { elements, ..self }
+    }
+
+    pub fn data(self, data: Vec<Vec<u8>>) -> Self {
+        Self { data, ..self }
+    }
+
+    pub fn without_gc(self) -> Self {
+        Self { modern: false, ..self }
+    }
+}
+
 impl Default for GcObject<'_> {
     fn default() -> Self {
         GcObject {

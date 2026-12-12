@@ -12,8 +12,8 @@ use super::*;
 #[test]
 fn pr_19177_i386_got32x_without_base_register() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas("as", "x", "\t.text\n\t.globl _start\n_start:\n\tmovl\tbar@GOT, %eax\n", &["--32"]);
-    f.gas("as", "y", "\t.data\n\t.globl\tbar\n\t.type\tbar, @object\nbar:\n\t.byte\t1\n", &["--32"]);
+    f.asm32("x", "\t.text\n\t.globl _start\n_start:\n\tmovl\tbar@GOT, %eax\n");
+    f.asm32("y", "\t.data\n\t.globl\tbar\n\t.type\tbar, @object\nbar:\n\t.byte\t1\n");
     f.gold_ok(&["-m", "elf_i386", "-shared", "-o", "liby.so", "y.o"]);
     f.gold_ok(&["-m", "elf_i386", "-o", "x", "x.o", "liby.so"]);
     let relocs = f.readelf(&["-r"], "x");
@@ -38,8 +38,7 @@ fn pr_19177_i386_got32x_without_base_register() {
 #[test]
 fn pr_19244_copy_reloc_symbol_stays_global_with_version_script() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "m.c",
         "#include <stdio.h>\nint main(void) { fputs(\"hello\\n\", stdout); return 0; }\n",
         &["-O2", "-fno-pie"],
@@ -72,7 +71,7 @@ fn pr_19251_shared_library_ctors_order() {
         void (*ctors[])(void) __attribute__((aligned(4), section(\".ctors\"))) = { ctor2, ctor1 };\n\
         void (*dtors[])(void) __attribute__((aligned(4), section(\".dtors\"))) = { dtor1, dtor2 };\n";
     f.write("initpri4.c", source);
-    f.cc("gcc", "wrap.c", "#include <assert.h>\nextern int i;\nint main(void) { assert(i == 3); return 0; }\n", &[]);
+    f.gcc("wrap.c", "#include <assert.h>\nextern int i;\nint main(void) { assert(i == 3); return 0; }\n", &[]);
     for (lib, define) in [("initpri4a", "-DSTATIC="), ("initpri4b", "-DSTATIC=static")] {
         let so = format!("lib{lib}.so");
         f.driver_link_ok("gcc", &["-fPIC", "-shared", define, "initpri4.c", "-o", &so]);
@@ -125,14 +124,9 @@ fn pr_19735_zero_length_fdes_discarded() {
 #[test]
 fn pr_20258_nocopyreloc_non_pic_reference_diagnosed() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "lib.c", "int foo;\n", &["-fPIC"]);
+    f.gcc_pic("lib.c", "int foo;\n");
     f.driver_link_ok("gcc", &["-shared", "lib.o", "-o", "libfoo.so"]);
-    f.cc(
-        "gcc",
-        "test.c",
-        "extern int foo;\nint main(int argc, char *argv[]) { foo = 1; return 0; }\n",
-        &["-O2", "-fno-pie"],
-    );
+    f.gcc("test.c", "extern int foo;\nint main(int argc, char *argv[]) { foo = 1; return 0; }\n", &["-O2", "-fno-pie"]);
     let out = f.driver_link("gcc", &["-no-pie", "-Wl,-z,nocopyreloc", "-o", "test", "test.o", "-L.", "-lfoo"]);
     let text = stderr(&out);
     assert!(!out.status.success(), "link succeeded:\n{text}");
@@ -264,10 +258,10 @@ fn pr_20308_i386_tls_get_addr_through_got() {
         f.command("gcc").arg("-m32").arg(&probe).arg("-o").arg(f.path("probe")).status().is_ok_and(|s| s.success()),
         "skipping: gcc -m32 cannot link"
     );
-    f.gas("as", "gd", I386_TLS_GD, &["--32"]);
-    f.gas("as", "ld", I386_TLS_LD, &["--32"]);
-    f.cc("gcc", "main.c", I386_TLS_MAIN, &["-m32", "-fPIE"]);
-    f.cc("gcc", "def.c", "__thread int gd = 1;\n", &["-m32", "-fPIC"]);
+    f.asm32("gd", I386_TLS_GD);
+    f.asm32("ld", I386_TLS_LD);
+    f.gcc("main.c", I386_TLS_MAIN, &["-m32", "-fPIE"]);
+    f.gcc("def.c", "__thread int gd = 1;\n", &["-m32", "-fPIC"]);
     let link = |args: &[&str]| {
         let mut all = vec!["-m32"];
         all.extend_from_slice(args);

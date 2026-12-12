@@ -1,22 +1,6 @@
 //! Batch b42: GNU ld PRs 33259-33489.
 
 use super::*;
-use bald_test_support_drivers::write_fixture;
-
-/// Does the host `as` accept `--gsframe`?
-fn b42_as_has_sframe(t: &TestDir) -> bool {
-    let src = write_fixture(t.path("probe.s"), ".text\n");
-    let ok = Command::new("as")
-        .args(["--gsframe", "-o"])
-        .arg(t.path("probe.o"))
-        .arg(&src)
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !ok {
-        eprintln!("skipping: as does not accept --gsframe");
-    }
-    ok
-}
 
 /// PR ld/33263: AArch64 `-shared -Bsymbolic` with GOT references (-fno-plt)
 /// to a global IFUNC hit a BFD assertion in elfnn-aarch64.c.
@@ -34,27 +18,22 @@ fn pr_33263_aarch64_bsymbolic_ifunc_through_got() {
          int (*get(void))(void) { return shadow; }\nint call(void) { return shadow(); }\n",
     );
     let lib = t.path("liba.so");
-    let out = driver(&t, "aarch64-linux-gnu-gcc")
+    driver(&t, "aarch64-linux-gnu-gcc")
         .args(["-shared", "-Wl,-Bsymbolic"])
-        .arg(&object)
-        .arg("-o")
-        .arg(&lib)
-        .output();
-    assert_success(&out.unwrap());
-    write(
-        &t,
+        .input_output(&object, &lib)
+        .checked_output();
+    t.write(
         "m.c",
         "int call(void); int (*get(void))(void);\nint main(void) { return call() == 42 && get()() == 42 ? 0 : 1; }\n",
     );
     let exe = t.path("m");
-    let out = driver(&t, "aarch64-linux-gnu-gcc")
+    driver(&t, "aarch64-linux-gnu-gcc")
         .arg("m.c")
         .arg(&lib)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert!(result.status.success(), "{result:?}");
 }
@@ -66,12 +45,12 @@ fn pr_33263_aarch64_bsymbolic_ifunc_through_got() {
 fn pr_33265_recursively_included_linker_script_is_rejected() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let start = native_asm(&t, "start.s", ".globl _start\n_start: ret\n");
-    write(&t, "libpr33265-1.a", "GROUP ( libpr33265-1.a )\n");
-    write(&t, "libpr33265-2.a", "GROUP ( ./././././/libpr33265-2.a )\n");
-    write(&t, "libpr33265-3a.a", "GROUP ( ./././././/libpr33265-3b.a )\n");
-    write(&t, "libpr33265-3b.a", "GROUP ( ./././././/libpr33265-3c.a )\n");
-    write(&t, "libpr33265-3c.a", "GROUP ( libpr33265-3a.a )\n");
-    write(&t, "libfoo.so", "GROUP ( ./libfoo.so )\n");
+    t.write("libpr33265-1.a", "GROUP ( libpr33265-1.a )\n");
+    t.write("libpr33265-2.a", "GROUP ( ./././././/libpr33265-2.a )\n");
+    t.write("libpr33265-3a.a", "GROUP ( ./././././/libpr33265-3b.a )\n");
+    t.write("libpr33265-3b.a", "GROUP ( ./././././/libpr33265-3c.a )\n");
+    t.write("libpr33265-3c.a", "GROUP ( libpr33265-3a.a )\n");
+    t.write("libfoo.so", "GROUP ( ./libfoo.so )\n");
     let dir = format!("-L{}", t.dir.path().display());
     for lib in ["-lpr33265-1", "-lpr33265-2", "-lpr33265-3a"] {
         rejected(&ld(&["-r", "--whole-archive", &dir, lib], &[&start], &t.path("r.o")));
@@ -98,8 +77,7 @@ fn pr_33291_mixed_merge_sections_get_no_entity_size() {
         ".globl bar\n.section .rodata.cst1,\"aM\",@progbits,1\n.type bar,@object\n.size bar,1\nbar: .byte 1\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let lib = t.path("lib.so");
-    assert_success(&ld(&["-shared"], &[&a, &b], &lib));
+    let lib = linked(t.path("lib.so"), &["-shared"], &[&a, &b]);
     let sections = readelf_stdout(&["-SW"], &lib);
     let rodata = sections.lines().find(|line| line.contains(" .rodata ")).expect("no .rodata");
     let fields: Vec<&str> = rodata.split(']').nth(1).unwrap().split_whitespace().collect();
@@ -122,8 +100,7 @@ fn pr_33292_empty_1_needed_property_is_pruned() {
          .p2align 3\n2: .long 0xb0008000\n.long 4f - 3f\n3: .long 0x1\n4:\n.p2align 3\n5:\n\
          .text\n.globl foo\n.type foo,@function\nfoo: ret\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let lib = t.path("lib.so");
-    assert_success(&ld(&["-shared", "-z", "noindirect-extern-access"], &[&object], &lib));
+    let lib = linked(t.path("lib.so"), &["-shared", "-z", "noindirect-extern-access"], &[&object]);
     let notes = readelf_stdout(&["-nW"], &lib);
     assert!(!notes.contains("1_needed"), "{notes}");
 }
@@ -144,19 +121,16 @@ fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
          int *f(void) { return &a; }\nint *g(void) { return &b; }\n",
     );
     let lib = t.path("libaux.so");
-    let out =
-        driver(&t, "arm-linux-gnueabihf-gcc").args(["-shared", "-Wl,-z,now"]).arg(&object).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
-    write(&t, "main.c", "int *f(void); int *g(void);\nint main(void) { return f() != g() ? 0 : 1; }\n");
+    driver(&t, "arm-linux-gnueabihf-gcc").args(["-shared", "-Wl,-z,now"]).input_output(&object, &lib).checked_output();
+    t.write("main.c", "int *f(void); int *g(void);\nint main(void) { return f() != g() ? 0 : 1; }\n");
     let exe = t.path("main");
-    let out = driver(&t, "arm-linux-gnueabihf-gcc")
+    driver(&t, "arm-linux-gnueabihf-gcc")
         .arg("main.c")
         .arg(&lib)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert!(result.status.success(), "f() and g() returned the same address: {result:?}");
 }
@@ -203,8 +177,7 @@ fn pr_33386_arm_thumb_pie_keeps_first_instruction() {
         ".syntax unified\n.thumb\n.text\n.globl answer\n.type answer,%function\n.thumb_func\n\
          answer:\nmovs r0, #42\nbx lr\n.size answer, .-answer\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "l.ld",
         "OUTPUT_ARCH(arm)\nENTRY(answer)\nPHDRS {\n  rx PT_LOAD FLAGS(5);\n  rw PT_LOAD FLAGS(6);\n\
          dyn PT_DYNAMIC FLAGS(6);\n}\nSECTIONS\n{\n  . = 0;\n\
@@ -214,7 +187,6 @@ fn pr_33386_arm_thumb_pie_keeps_first_instruction() {
          .got : { *(.got .got.* .got.plt) } :rw\n  .bss (NOLOAD) : { *(.bss .bss.* COMMON) } :rw\n\
          /DISCARD/ : { *(.ARM.exidx*) *(.comment*) }\n}\n",
     );
-    let script = t.path("l.ld");
     let exe = t.path("main.elf");
     let out = ld(&["-m", "armelf_linux_eabi", "-T", script.to_str().unwrap(), "-pie"], &[&object], &exe);
     assert_success(&out);
@@ -231,7 +203,7 @@ fn pr_33386_arm_thumb_pie_keeps_first_instruction() {
 #[test]
 fn pr_33401_sframe_with_none_relocations_relinks() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    if !b42_as_has_sframe(&t) {
+    if !as_has_sframe(&t) {
         return;
     }
     let twice = ".section .text.twice,\"axG\",@progbits,twice,comdat\n.weak twice\n.type twice,@function\n\
@@ -257,14 +229,11 @@ fn pr_33401_sframe_with_none_relocations_relinks() {
              .cfi_def_cfa_offset 8\nret\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n"
         ),
     );
-    let merged = t.path("merged.o");
-    assert_success(&ld(&["-r"], &[&a, &b], &merged));
-    let again = t.path("again.o");
-    assert_success(&ld(&["-r"], &[&merged], &again));
+    let merged = linked(t.path("merged.o"), &["-r"], &[&a, &b]);
+    let again = linked(t.path("again.o"), &["-r"], &[&merged]);
     for (input, name) in [(&merged, "m1"), (&again, "m2")] {
         let exe = t.path(name);
-        let out = driver(&t, "gcc").arg(input).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").arg(input).arg("-o").arg(&exe).checked_output();
         let status = run(&exe);
         assert!(status.status.success(), "{status:?}");
         let sframe = readelf_stdout(&["--sframe"], &exe);
@@ -298,17 +267,15 @@ fn pr_33409_weak_alias_copy_with_indirect_extern_access() {
          int main(void) { char **p = foo(); bar(); printf(\"%s\\n\", p[0]); return 0; }\n",
     );
     let c = gcc_with(&t, &["-O2", "-mno-direct-extern-access"], "c.c", "void bar(void) {}\n");
-    write(
-        &t,
+    t.write(
         "b.c",
         "char *__array[] = { \"PASS\", 0 };\n\
          extern __typeof(__array) array __attribute__((weak, alias(\"__array\")));\nvoid bar(void) {}\n",
     );
     let lib = t.path("libb.so");
-    let out = driver(&t, "gcc").args(["-shared", "-fPIC", "b.c", "-o"]).arg(&lib).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").args(["-shared", "-fPIC", "b.c", "-o"]).arg(&lib).checked_output();
     let exe = t.path("main");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .arg("-Wl,-z,text")
         .arg(&c)
         .arg(&a)
@@ -316,8 +283,7 @@ fn pr_33409_weak_alias_copy_with_indirect_extern_access() {
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
         .arg("-o")
         .arg(&exe)
-        .output();
-    assert_success(&out.unwrap());
+        .checked_output();
     let status = run(&exe);
     assert!(status.status.success(), "{status:?}");
     assert_eq!(String::from_utf8_lossy(&status.stdout), "PASS\n");
@@ -370,8 +336,7 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
         ".text\n.globl __aeabi_unwind_cpp_pr0\n__aeabi_unwind_cpp_pr0: bx lr\n\
          .section .text.zzz,\"ax\",%progbits\n.globl after\n.fnstart\nafter: bx lr\n.fnend\n",
     );
-    let merged = t.path("r.o");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-r"], &[&object], &merged));
+    let merged = linked(t.path("r.o"), &["-m", "armelf_linux_eabi", "-r"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &merged);
     let mut section = String::new();
     for line in relocs.lines() {
@@ -383,8 +348,7 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
             assert!(line.trim_end().ends_with(target), "{section} names another section: {line}\n{relocs}");
         }
     }
-    let exe = t.path("e");
-    assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&merged, &personality], &exe));
+    let exe = linked(t.path("e"), &["-m", "armelf_linux_eabi"], &[&merged, &personality]);
     let unwind = readelf_stdout(&["-u"], &exe);
     assert!(
         unwind.lines().any(|line| line.contains("<bar>:") && line.contains("cantunwind")),
@@ -410,8 +374,7 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
          .bss\n.globl my_data\n.protected my_data\n.type my_data,@object\n.size my_data,4\nmy_data: .zero 4\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let lib = t.path("a.so");
-    assert_success(&ld(&["-shared"], &[&data], &lib));
+    let lib = linked(t.path("a.so"), &["-shared"], &[&data]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     let types = b42_reloc_types(&relocs, ".rela.dyn");
     assert_eq!(types, ["R_X86_64_RELATIVE", "R_X86_64_RELATIVE"], "{relocs}");
@@ -425,8 +388,7 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
          .bss\n.globl my_data\n.protected my_data\n.type my_data,@object\n.size my_data,4\nmy_data: .zero 4\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let lib = t.path("b.so");
-    assert_success(&ld(&["-shared"], &[&got], &lib));
+    let lib = linked(t.path("b.so"), &["-shared"], &[&got]);
     let relocs = readelf_stdout(&["-rW"], &lib);
     assert!(relocs.contains("There are no relocations"), "{relocs}");
 }

@@ -18,7 +18,7 @@ fn bald_ok(t: &TestDir, args: &[&str]) -> Output {
 #[test]
 fn globalaudit_and_unique_set_their_loader_flags() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "a.c", "int f(void) { return 1; }\n");
+    t.write("a.c", "int f(void) { return 1; }\n");
     cc(&t, &["-fPIC"], "a.c", "a.o");
     bald_ok(&t, &["-shared", "-z", "unique", "-z", "globalaudit", "a.o", "-o", "a.so"]);
     let dynamic = readelf_stdout(&["-dW"], &t.path("a.so"));
@@ -29,7 +29,7 @@ fn globalaudit_and_unique_set_their_loader_flags() {
 #[test]
 fn relocatable_symbol_options() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "c.c", "int c;\n");
+    t.write("c.c", "int c;\n");
     cc(&t, &["-fcommon"], "c.c", "c.o");
     for (z, kind) in [("common", "COMMON"), ("nocommon", "OBJECT")] {
         bald_ok(&t, &["-r", "-z", z, "c.o", "-o", "r.o"]);
@@ -40,11 +40,7 @@ fn relocatable_symbol_options() {
     // -z unique-symbol numbers every local name, in a relocatable link and a
     // final one alike.
     for (name, body) in [("u1.c", "return 1;"), ("u2.c", "return 2;")] {
-        write(
-            &t,
-            name,
-            &format!("static int foo(void) {{ {body} }}\nint g_{}(void) {{ return foo(); }}\n", &name[..2]),
-        );
+        t.write(name, format!("static int foo(void) {{ {body} }}\nint g_{}(void) {{ return foo(); }}\n", &name[..2]));
         cc(&t, &["-O0", "-fPIC"], name, &name.replace(".c", ".o"));
     }
     bald_ok(&t, &["-r", "-z", "unique-symbol", "u1.o", "u2.o", "-o", "u.o"]);
@@ -61,8 +57,8 @@ fn relocatable_symbol_options() {
 #[test]
 fn call_nop_pads_a_relaxed_got_call() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "g.c", "void f(void);\nvoid g(void) { f(); }\n");
-    write(&t, "f.c", "void f(void) {}\n");
+    t.write("g.c", "void f(void);\nvoid g(void) { f(); }\n");
+    t.write("f.c", "void f(void) {}\n");
     cc(&t, &["-O1", "-fno-plt", "-fPIE", "-fcf-protection=none"], "g.c", "g.o");
     cc(&t, &["-O1", "-fcf-protection=none"], "f.c", "f.o");
     let call_bytes = |z: Option<&str>| {
@@ -93,7 +89,7 @@ fn call_nop_pads_a_relaxed_got_call() {
 #[test]
 fn x86_feature_properties_and_reports() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "a.c", "int f(void) { return 1; }\n");
+    t.write("a.c", "int f(void) { return 1; }\n");
     cc(&t, &["-fPIC", "-fcf-protection"], "a.c", "a.o");
     let notes = |args: &[&str]| {
         let mut all = vec!["-shared", "a.o", "-o", "a.so"];
@@ -111,8 +107,7 @@ fn x86_feature_properties_and_reports() {
     let stderr = String::from_utf8_lossy(&warned.stderr);
     assert!(stderr.contains("LAM_U48") && stderr.contains("LAM_U57"), "{stderr}");
     // -z isa-level-report names each input's levels in binutils' words.
-    write(
-        &t,
+    t.write(
         "isa.s",
         ".section .note.gnu.property,\"a\"\n.p2align 3\n.long 4, 16, 5\n.asciz \"GNU\"\n\
          .long 0xc0008002, 4, 6, 0\n.text\n.globl g\ng: ret\n",
@@ -128,7 +123,7 @@ fn x86_feature_properties_and_reports() {
 #[test]
 fn report_relative_reloc_names_each_relative_record() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "r.c", "static int y;\nint *q = &y;\n");
+    t.write("r.c", "static int y;\nint *q = &y;\n");
     cc(&t, &["-fPIC"], "r.c", "r.o");
     let output = bald_ok(&t, &["-shared", "-z", "report-relative-reloc", "r.o", "-o", "r.so"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -143,7 +138,7 @@ fn noreloc_overflow_makes_a_pic_r_x86_64_32_relative() {
     // R_X86_64_32 to its own data becomes R_X86_64_RELATIVE (with
     // DT_TEXTREL, rejected under -z text) instead of an error.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "r.c", "static int v;\nint *p(void) { return &v; }\n");
+    t.write("r.c", "static int v;\nint *p(void) { return &v; }\n");
     cc(&t, &["-O2", "-fno-pic"], "r.c", "r.o");
     assert!(!bald(&t, &["-shared", "r.o", "-o", "r.so"]).status.success());
     let refused = bald(&t, &["-shared", "-z", "text", "-z", "noreloc-overflow", "r.o", "-o", "r.so"]);
@@ -168,7 +163,7 @@ fn force_ibt_marks_the_output_and_names_inputs_without_ibt() {
     // As lld: the output is IBT with landing pads in its PLT, and each input
     // lacking IBT draws a warning, unless -z cet-report already reports it.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "n.c", "void ext(void);\nvoid g(void) { ext(); }\n");
+    t.write("n.c", "void ext(void);\nvoid g(void) { ext(); }\n");
     cc(&t, &["-fPIC", "-fcf-protection=none"], "n.c", "n.o");
     let link = |args: &[&str]| {
         let mut all = vec!["-shared", "n.o", "-o", "n.so", "-z", "force-ibt"];

@@ -2,13 +2,13 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 #[test]
 fn global_section_symbols_still_remap_merge_addends() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "main.s",
         ".text\n.globl _start\n_start:\nmovabs $global_section+7,%rax\n\
          cmpb $116,(%rax)\njne fail\nmov $42,%edi\njmp done\n\
@@ -17,7 +17,6 @@ fn global_section_symbols_still_remap_merge_addends() {
          .globl global_section\nglobal_section:\n.asciz \"prefix\"\n.asciz \"target\"\n\
          .section .debug_merge_bounds,\"\",@progbits\n.quad global_section+7\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     // An unusual valid global STT_SECTION must not be mistaken for an
     // ordinary global. Preserve GAS's named relocation while setting its type.
@@ -53,17 +52,14 @@ fn global_section_symbols_still_remap_merge_addends() {
                 source.push_str(&format!(".asciz \"fragment_{index}\"\n"));
             }
         }
-        let first = t.obj("first.s", &source, &[]);
+        let first = t.object("first.s", &source);
         for driver in [bald_bfd_executable(), lld.clone()] {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("image");
-                Command::new(&driver)
-                    .env("BALD_CACHE", "0")
+                uncached(&driver)
                     .args(["--no-fork", threads])
                     .arg(&first)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
+                    .input_output(&object, &image)
                     .checked_as("merge section-symbol link");
                 assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
                 let bytes = std::fs::read(&image).unwrap();

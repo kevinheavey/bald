@@ -1,7 +1,6 @@
 //! Batch b06: GNU ld PRs 4437-5652.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// `(type, address, size)` of section `name` in `image`, from `readelf -SW`.
 fn b06_section(image: &Path, name: &str) -> (String, u64, u64) {
@@ -35,32 +34,6 @@ fn b06_segments(image: &Path, kind: &str) -> Vec<(u64, u64, u64, u64, String, u6
         .collect()
 }
 
-/// The value of `symbol` in `image`, from `nm`.
-fn b06_symbol(image: &Path, symbol: &str) -> u64 {
-    let symbols = nm(&[], image);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("no {symbol}:\n{symbols}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
-}
-
-/// The `len` bytes of `image` at virtual address `addr`, read with
-/// `objdump -s`.
-fn b06_bytes_at(image: &Path, addr: u64, len: u64) -> Vec<u8> {
-    let start = format!("--start-address={addr:#x}");
-    let stop = format!("--stop-address={:#x}", addr + len);
-    let dump = objdump(&["-s", &start, &stop], image);
-    let mut hex = String::new();
-    for line in dump.lines().filter(|line| line.starts_with(' ')) {
-        let columns = line.split("  ").next().unwrap_or("");
-        for group in columns.split_whitespace().skip(1) {
-            hex.push_str(group);
-        }
-    }
-    (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
-}
-
 /// The contents of section `name` in `image`, read with `objdump -s -j`.
 fn b06_section_bytes(image: &Path, name: &str) -> Vec<u8> {
     let dump = objdump(&["-s", "-j", name], image);
@@ -90,8 +63,7 @@ fn b06_str(path: &Path) -> &str {
 fn pr_4643_memory_regions_from_script_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
-    write(
-        &t,
+    t.write(
         "m.t",
         "FLASH_START = 0x10000;\nFLASH_END = 0x20000;\nRAM_START = 0x80000;\nRAM_END = 0x90000;\n\
          MEMORY {\n  FLASH : ORIGIN = FLASH_START, LENGTH = FLASH_END - FLASH_START\n\
@@ -99,12 +71,11 @@ fn pr_4643_memory_regions_from_script_symbols() {
          SECTIONS {\n  .text : { *(.text) } > FLASH\n  .data : { *(.data) } > RAM\n\
            flash_top = ORIGIN(FLASH) + LENGTH(FLASH);\n  ram_top = ORIGIN(RAM) + LENGTH(RAM);\n}\n",
     );
-    let out = t.path("out");
-    assert_success(&ld(&["-T", b06_str(&t.path("m.t"))], &[&object], &out));
+    let out = linked(t.path("out"), &["-T", b06_str(&t.path("m.t"))], &[&object]);
     assert_eq!(b06_section(&out, ".text").1, 0x10000);
     assert_eq!(b06_section(&out, ".data").1, 0x80000);
-    assert_eq!(b06_symbol(&out, "flash_top"), 0x20000);
-    assert_eq!(b06_symbol(&out, "ram_top"), 0x90000);
+    assert_eq!(nm_address(&out, "flash_top"), 0x20000);
+    assert_eq!(nm_address(&out, "ram_top"), 0x90000);
 }
 
 /// PR ld/4701: a script moving a shared library's `.bss` to its own page
@@ -114,8 +85,7 @@ fn pr_4643_memory_regions_from_script_symbols() {
 #[test]
 fn pr_4701_bss_only_segment_is_loadable() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(
-        &t,
+    t.write(
         "bss.t",
         "SECTIONS\n{\n  . = 0 + SIZEOF_HEADERS;\n  .hash : { *(.hash) }\n  .gnu.hash : { *(.gnu.hash) }\n\
            .dynsym : { *(.dynsym) }\n  .dynstr : { *(.dynstr) }\n  .plt : { *(.plt) }\n\
@@ -125,8 +95,7 @@ fn pr_4701_bss_only_segment_is_loadable() {
            /DISCARD/ : { *(.*) }\n}\n",
     );
     let bss = gcc_pic(&t, "bss.c", "int foo;\n");
-    let lib = t.path("libbss.so");
-    assert_success(&ld(&["-shared", "-T", b06_str(&t.path("bss.t"))], &[&bss], &lib));
+    let lib = linked(t.path("libbss.so"), &["-shared", "-T", b06_str(&t.path("bss.t"))], &[&bss]);
     for (offset, vaddr, _, _, _, align) in b06_segments(&lib, "LOAD") {
         assert_eq!(offset % align, vaddr % align, "LOAD at {vaddr:#x} has offset {offset:#x}");
     }
@@ -150,7 +119,7 @@ fn pr_4701_bss_only_segment_is_loadable() {
 fn pr_4782_sizeof_own_section_as_address() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "sz.s", ".text\n.globl _start\n_start: .fill 0x20,1,0x90\n");
-    write(&t, "sz.t", "SECTIONS\n{\n    .text SIZEOF (.text) :\n    {\n        *(.text)\n    }\n}\n");
+    t.write("sz.t", "SECTIONS\n{\n    .text SIZEOF (.text) :\n    {\n        *(.text)\n    }\n}\n");
     let out = t.path("out");
     no_crash(&ld(&["-T", b06_str(&t.path("sz.t"))], &[&object], &out));
     let (_, addr, size) = b06_section(&out, ".text");
@@ -189,12 +158,12 @@ fn pr_4844_auto_import_from_read_only_data() {
         .find_map(|line| line.strip_prefix("ImageBase"))
         .map(|value| u64::from_str_radix(value.trim(), 16).unwrap())
         .unwrap_or_else(|| panic!("{headers}"));
-    let start = b06_symbol(&exe, "__RUNTIME_PSEUDO_RELOC_LIST__");
-    let end = b06_symbol(&exe, "__RUNTIME_PSEUDO_RELOC_LIST_END__");
-    let list = b06_bytes_at(&exe, start, end - start);
+    let start = nm_address(&exe, "__RUNTIME_PSEUDO_RELOC_LIST__");
+    let end = nm_address(&exe, "__RUNTIME_PSEUDO_RELOC_LIST_END__");
+    let list = bytes_at(&exe, start, end - start);
     assert_eq!(list.len(), 24, "one v2 entry expected: {list:x?}");
     assert_eq!([b06_u32le(&list[0..]), b06_u32le(&list[4..]), b06_u32le(&list[8..])], [0, 0, 1]);
-    let slot = b06_symbol(&exe, "__imp_values");
+    let slot = nm_address(&exe, "__imp_values");
     let (sym, site, bits) = (b06_u32le(&list[12..]), b06_u32le(&list[16..]), b06_u32le(&list[20..]));
     assert_eq!((u64::from(sym), bits), (slot - base, 64));
     let sections = objdump(&["-h"], &exe);
@@ -206,7 +175,7 @@ fn pr_4844_auto_import_from_read_only_data() {
     let (size, vma) = (u64::from_str_radix(rdata[2], 16).unwrap(), u64::from_str_radix(rdata[3], 16).unwrap());
     let site = base + u64::from(site);
     assert!((vma..vma + size).contains(&site), "site {site:#x} outside .rdata:\n{sections}");
-    let stored = u64::from_le_bytes(b06_bytes_at(&exe, site, 8).try_into().unwrap());
+    let stored = u64::from_le_bytes(bytes_at(&exe, site, 8).try_into().unwrap());
     assert_eq!(stored, slot + 4, "the site must hold the import slot plus the addend");
 }
 
@@ -239,8 +208,7 @@ fn pr_4918_tls_gd_call_without_plt_relocation() {
         "#include <stdio.h>\nint get_foo(void);\n\
          int main(void) { printf(\"foo: %d\\n\", get_foo()); return 0; }\n",
     );
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-shared"], &[&foo], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-shared"], &[&foo]);
     for (name, provider) in [("no-pie", &foo), ("pie", &foo), ("lib", &lib)] {
         let exe = t.path(name);
         let mut command = driver(&t, "gcc");
@@ -258,15 +226,13 @@ fn pr_4918_tls_gd_call_without_plt_relocation() {
 fn pr_4923_build_id_with_binary_output() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = asm32(&t, "b.s", ".text\n.globl _start\n_start: movl $0x11223344, %eax\n.data\n.long 0xaabbccdd\n");
-    write(
-        &t,
+    let script = t.write(
         "bootstrap.lds",
         "OUTPUT_FORMAT(binary)\nSECTIONS\n{\n    . = 0;\n    stext = .;\n    .text : { *(.init) *(.text) }\n\
              . = ALIGN(4K);\n    .data : { *(.data) }\n    . = ALIGN(16);\n    .bss : { *(.bss) }\n\
              . = ALIGN(4K);\n    edata = .;\n}\n",
     );
     let out = t.path("bootstrap");
-    let script = t.path("bootstrap.lds");
     let args = [
         "--eh-frame-hdr",
         "--build-id",
@@ -320,9 +286,7 @@ fn pr_4992_verbose_and_print_gc_sections_lines_stay_whole() {
     let status = gnu()
         .args(["--verbose", "--gc-sections", "--print-gc-sections"])
         .arg(&first)
-        .arg(&second)
-        .arg("-o")
-        .arg(t.path("out"))
+        .input_output(&second, t.path("out"))
         .stdout(file.try_clone().unwrap())
         .stderr(file)
         .status()
@@ -358,21 +322,19 @@ fn pr_5006_progbits_input_in_bss_keeps_neighbours() {
          \t.globl stack\nstack:\t.fill 16,1,0x5a\n\t.section __ksymtab,\"a\",@progbits\n\t.globl ks\n\
          ks:\t.quad 0xdeadbeefcafef00d\n",
     );
-    write(
-        &t,
+    t.write(
         "k.t",
         "SECTIONS\n{\n  . = 0x400000 + SIZEOF_HEADERS;\n  .text : { *(.text) }\n  . = ALIGN(4096);\n\
            .data : { *(.data) }\n  __ksymtab : { KEEP(*(__ksymtab)) }\n\
            .bss : { *(.bss) *(.bss_page_aligned) }\n}\n",
     );
-    let out = t.path("out");
-    assert_success(&ld(&["-T", b06_str(&t.path("k.t"))], &[&object], &out));
+    let out = linked(t.path("out"), &["-T", b06_str(&t.path("k.t"))], &[&object]);
     for symbol in ["_start", "dval", "b1", "stack", "ks"] {
-        b06_symbol(&out, symbol);
+        nm_address(&out, symbol);
     }
-    assert_eq!(b06_bytes_at(&out, b06_symbol(&out, "stack"), 16), [0x5a; 16]);
-    assert_eq!(b06_bytes_at(&out, b06_symbol(&out, "ks"), 8), 0xdeadbeefcafef00du64.to_le_bytes());
-    assert_eq!(b06_bytes_at(&out, b06_symbol(&out, "dval"), 8), 0x1122334455667788u64.to_le_bytes());
+    assert_eq!(bytes_at(&out, nm_address(&out, "stack"), 16), [0x5a; 16]);
+    assert_eq!(bytes_at(&out, nm_address(&out, "ks"), 8), 0xdeadbeefcafef00du64.to_le_bytes());
+    assert_eq!(bytes_at(&out, nm_address(&out, "dval"), 8), 0x1122334455667788u64.to_le_bytes());
 }
 
 /// PR ld/5025: `--build-id` with a script that discards
@@ -382,15 +344,13 @@ fn pr_5006_progbits_input_in_bss_keeps_neighbours() {
 fn pr_5025_build_id_note_discarded_by_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: nop\n.data\n.long 1\n");
-    write(
-        &t,
+    t.write(
         "d.t",
         "SECTIONS\n{\n  . = 0x400000 + SIZEOF_HEADERS;\n  /DISCARD/ : { *(.note.gnu.build-id) }\n\
            .text : { *(.text) }\n  .data : { *(.data) }\n}\n",
     );
     for option in ["--build-id", "--build-id=sha1"] {
-        let out = t.path("out");
-        assert_success(&ld(&[option, "-T", b06_str(&t.path("d.t"))], &[&object], &out));
+        let out = linked(t.path("out"), &[option, "-T", b06_str(&t.path("d.t"))], &[&object]);
         let sections = readelf_stdout(&["-SW"], &out);
         assert!(!sections.contains("build-id"), "{option}:\n{sections}");
     }
@@ -443,15 +403,13 @@ fn pr_5205_ppc_sections_at_top_of_address_space() {
     );
     let resetvec =
         gas(&t, "powerpc-linux-gnu-as", &[], "resetvec.s", "\t.section .resetvec,\"ax\",@progbits\n\tb _start_e500\n");
-    write(
-        &t,
+    let script = t.write(
         "u-boot.lds",
         "SECTIONS\n{\n  .resetvec 0xFFFFFFFC : { *(.resetvec) } = 0xffff\n\
            .bootpg 0xFFFFF000 : { *(.bootpg) } = 0xffff\n  . = + SIZEOF_HEADERS;\n  .text : { *(.text) }\n\
            . = (. + 0x00FF) & 0xFFFFFF00;\n  .data : { *(.data) }\n  .bss : { *(.bss) }\n}\n",
     );
     let out = t.path("u-boot");
-    let script = t.path("u-boot.lds");
     let args = ["-m", "elf32ppc", "-Bstatic", "-T", b06_str(&script), "-Ttext", "0xfffc0000", "-n"];
     assert_success(&ld(&args, &[&start, &resetvec], &out));
     assert_eq!(b06_section(&out, ".resetvec").1, 0xffff_fffc);
@@ -462,7 +420,7 @@ fn pr_5205_ppc_sections_at_top_of_address_space() {
         assert!(loads.iter().any(|load| (load.1..load.1 + load.2).contains(&addr)), "{addr:#x}: {loads:?}");
     }
     // `b .-0xffc` (0x4bfff004) from 0xfffffffc to 0xfffff000, big-endian.
-    assert_eq!(b06_bytes_at(&out, 0xffff_fffc, 4), [0x4b, 0xff, 0xf0, 0x04]);
+    assert_eq!(bytes_at(&out, 0xffff_fffc, 4), [0x4b, 0xff, 0xf0, 0x04]);
 }
 
 /// PR ld/5398: linking with nothing but an ARM shared library as input hit
@@ -472,8 +430,7 @@ fn pr_5205_ppc_sections_at_top_of_address_space() {
 fn pr_5398_arm_link_with_only_a_shared_library() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc"]) else { return };
     let object = cc(&t, "arm-linux-gnueabihf-gcc", &["-fPIC"], "sq.c", "int sq(int x) { return x * x; }\n");
-    let lib = t.path("libsq.so");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&object], &lib));
+    let lib = linked(t.path("libsq.so"), &["-m", "armelf_linux_eabi", "-shared"], &[&object]);
     let out = t.path("out");
     let stderr = assert_success(&ld(&["-m", "armelf_linux_eabi"], &[&lib], &out));
     assert!(!stderr.contains("assert"), "{stderr}");
@@ -497,16 +454,14 @@ fn pr_5522_noload_progbits_does_not_overwrite_file() {
          \t.section .rodata,\"a\",@progbits\n\t.byte 1,2,3\n\t.section .data.server,\"aw\",@progbits\n\
          \t.long 0xaaaaaaaa, 0xaaaaaaaa, 0xaaaaaaaa\n",
     );
-    write(
-        &t,
+    t.write(
         "n.t",
         "SECTIONS {\n  .text 0x400090 : { *(.text*) }\n  .bs.required ALIGN(0x4) : { *(.bs.required) }\n\
            .bs.server.name : { *(.bs.server.name) }\n  .bs.server.service : { *(.bs.server.service) }\n\
            .rodata : { *(.rodata) }\n  .trampoline ALIGN(0x1000) (NOLOAD) : { . = . + 0x4c0; }\n\
            .data.server (NOLOAD) : { *(.data.server) }\n}\n",
     );
-    let out = t.path("out");
-    assert_success(&ld(&["-m", "elf_i386", "-T", b06_str(&t.path("n.t"))], &[&object], &out));
+    let out = linked(t.path("out"), &["-m", "elf_i386", "-T", b06_str(&t.path("n.t"))], &[&object]);
     assert_eq!(b06_section_bytes(&out, ".bs.server.name"), b"AttentionSign\0");
     assert_eq!(b06_section_bytes(&out, ".bs.server.service"), b"ServiceNameString\0");
     assert_eq!(b06_section_bytes(&out, ".rodata"), [1, 2, 3]);
@@ -558,8 +513,7 @@ fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
          \t.section .opd,\"aw\"\n\t.align 3\n_start:\t.quad .L_start, .TOC.@tocbase, 0\n\t.text\n.L_start:\n\
          \taddi 3,2,x@got@tlsgd\n\taddi 4,2,x@got@tlsld\n\tblr\n",
     );
-    let out = t.path("out");
-    assert_success(&ld(&["-m", "elf64ppc"], &[&object], &out));
+    let out = linked(t.path("out"), &["-m", "elf64ppc"], &[&object]);
     let text = objdump(&["-s", "-j", ".text"], &out);
     assert!(text.contains("3862") && text.contains("3882"), "{text}");
 }

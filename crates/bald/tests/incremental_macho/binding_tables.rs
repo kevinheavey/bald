@@ -34,9 +34,8 @@ fn link(dir: &Path, arm: bool, fresh: bool) -> String {
     )
 }
 fn run(arm: bool) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = bald_test_support_incremental::fixture();
     let dir = tmp.path();
-    std::fs::create_dir(dir.join("scratch")).unwrap();
     compile(
         dir,
         arm,
@@ -71,10 +70,7 @@ fn run(arm: bool) {
             assert_eq!(hits, 0, "arm={arm}: {log}");
         }
         link(dir, arm, true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
-        );
+        bald_test_support_incremental::assert_scratch(dir);
     }
 }
 #[test]

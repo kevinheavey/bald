@@ -3,7 +3,7 @@ use crate::support::imported_dlls;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_pe::pe::{P, has, header_field, readobj, run};
+use bald_test_support_pe::pe::{P, PeCommand, has, header_field, readobj, run};
 use std::path::Path;
 use std::process::Command;
 
@@ -72,9 +72,9 @@ fn pe32_base_of_data_follows_the_personality() {
     let lld_link = reference_lld_path(Flavor::LldLink);
     let link_args = ["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib", "/safeseh:no"];
     let msvc = t.path("msvc.exe");
-    run(Command::new(&lld_link).args(link_args).arg(format!("/out:{}", msvc.display())).arg(&object));
+    run(Command::new(&lld_link).args(link_args).path_arg("/out", &msvc).arg(&object));
     let bald_msvc = t.path("bald-msvc.exe");
-    run(bald_command(&t, "lld-link").args(link_args).arg(format!("/out:{}", bald_msvc.display())).arg(&object));
+    run(bald_command(&t, "lld-link").args(link_args).path_arg("/out", &bald_msvc).arg(&object));
     assert_eq!(header_field(&bald_msvc, "BaseOfData"), header_field(&msvc, "BaseOfData"), "lld-link (LLD 23 writes 0)");
 }
 

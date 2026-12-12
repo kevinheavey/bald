@@ -1,12 +1,11 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use std::path::PathBuf;
 use std::process::Command;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 /// Why native GCC cannot run an LTO link here, if it cannot.
@@ -35,27 +34,16 @@ impl Case {
             eprintln!("skipping: {why}");
             return None;
         }
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         // BALD_A34_GCCLTORES_LD names another linker (e.g. GNU ld 2.44) to
         // check the expected outputs against the reference.
         let linker = std::env::var_os("BALD_A34_GCCLTORES_LD").map_or_else(bald_bfd_executable, PathBuf::from);
         bald_test_support_lld::stage_elf_linker(linker, dir.join("ld")).unwrap();
-        Some(Self { _tmp: tmp, dir })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Some(Self { dir })
     }
 
     fn gcc(&self, args: &[&str]) {
-        let out = Command::new("gcc")
-            .arg(format!("-B{}/", self.dir.display()))
-            .args(args)
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
+        let out = uncached_in("gcc", &self.dir).arg(format!("-B{}/", self.dir.display())).args(args).output().unwrap();
         assert!(out.status.success(), "gcc {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 
@@ -87,15 +75,15 @@ impl Case {
 #[test]
 fn gnu_gcc_lto_probed_archive_member_does_not_override_a_loaded_ir_weak_definition() {
     let Some(case) = Case::new() else { return };
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\n__attribute__((weak)) long s1[1] = { 1010 };\nvoid pull_an(void);\n\
          int main(void) { pull_an(); printf(\"%ld\\n\", s1[0]); return 0; }\n",
     );
-    case.write("n1.c", "__attribute__((common)) long s0[2];\n");
-    case.write("ai.c", "__attribute__((common)) long s0[4];\nlong s1[1] = { 77 };\n");
-    case.write("an.c", "void pull_an(void) {}\n");
-    case.write("an_weak.c", "__attribute__((weak)) long s1[2] = { 6010 };\nvoid pull_an(void) {}\n");
+    case.dir.write("n1.c", "__attribute__((common)) long s0[2];\n");
+    case.dir.write("ai.c", "__attribute__((common)) long s0[4];\nlong s1[1] = { 77 };\n");
+    case.dir.write("an.c", "void pull_an(void) {}\n");
+    case.dir.write("an_weak.c", "__attribute__((weak)) long s1[2] = { 6010 };\nvoid pull_an(void) {}\n");
     case.gcc(&["-O2", "-flto", "-c", "m.c", "ai.c"]);
     case.gcc(&["-O2", "-c", "n1.c", "an.c", "an_weak.c"]);
     case.ar("libA.a", &["ai.o", "an.o"]);
@@ -121,16 +109,17 @@ fn gnu_gcc_lto_probed_archive_member_does_not_override_a_loaded_ir_weak_definiti
 #[test]
 fn gnu_gcc_lto_as_needed_library_is_not_kept_for_a_later_or_hidden_common() {
     let Some(case) = Case::new() else { return };
-    case.write("d.c", "long x[4] = { 7 };\nint d_fn(void) { return 42; }\n");
-    case.write(
+    case.dir.write("d.c", "long x[4] = { 7 };\nint d_fn(void) { return 42; }\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nlong getx(void);\nint d_fn(void) __attribute__((weak));\n\
          int main(void) { printf(\"%ld %d\\n\", getx(), d_fn ? d_fn() : -1); return 0; }\n",
     );
-    case.write("c.c", "__attribute__((common)) long x[2];\nlong getx(void) { return x[0]; }\n");
-    case.write("h.c", "__attribute__((common, visibility(\"hidden\"))) long x[2];\nlong getx(void) { return x[0]; }\n");
-    case.write("r.c", "extern long x[];\nlong rx(void) { return x[1]; }\n");
-    case.write("u.c", "int unrelated(void) { return 1; }\n");
+    case.dir.write("c.c", "__attribute__((common)) long x[2];\nlong getx(void) { return x[0]; }\n");
+    case.dir
+        .write("h.c", "__attribute__((common, visibility(\"hidden\"))) long x[2];\nlong getx(void) { return x[0]; }\n");
+    case.dir.write("r.c", "extern long x[];\nlong rx(void) { return x[1]; }\n");
+    case.dir.write("u.c", "int unrelated(void) { return 1; }\n");
     case.gcc(&["-O2", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.gcc(&["-O2", "-c", "m.c", "c.c", "h.c", "r.c"]);
     case.gcc(&["-O2", "-flto", "-c", "c.c", "-o", "c_ir.o"]);
@@ -155,13 +144,14 @@ fn gnu_gcc_lto_as_needed_library_is_not_kept_for_a_later_or_hidden_common() {
 #[test]
 fn gnu_gcc_lto_hidden_ir_common_is_upgraded_by_an_archive_definition_despite_a_library() {
     let Some(case) = Case::new() else { return };
-    case.write(
+    case.dir.write(
         "i1.c",
         "__attribute__((visibility(\"hidden\"), common)) long s0[4];\nlong get(void) { return s0[0]; }\n",
     );
-    case.write("m.c", "#include <stdio.h>\nlong get(void);\nint main(void) { printf(\"%ld\\n\", get()); return 0; }\n");
-    case.write("d.c", "long s0[1] = { 7000 };\n");
-    case.write("an.c", "long s0[8] = { 6000 };\n");
+    case.dir
+        .write("m.c", "#include <stdio.h>\nlong get(void);\nint main(void) { printf(\"%ld\\n\", get()); return 0; }\n");
+    case.dir.write("d.c", "long s0[1] = { 7000 };\n");
+    case.dir.write("an.c", "long s0[8] = { 6000 };\n");
     case.gcc(&["-O2", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.gcc(&["-O2", "-flto", "-c", "i1.c", "m.c"]);
     case.gcc(&["-O2", "-c", "an.c"]);
@@ -187,13 +177,13 @@ fn gnu_gcc_lto_hidden_ir_common_is_upgraded_by_an_archive_definition_despite_a_l
 #[test]
 fn gnu_gcc_lto_common_upgrade_member_references_bind_to_a_later_library() {
     let Some(case) = Case::new() else { return };
-    case.write("i2.c", "extern long s0[] __attribute__((weak));\nlong get_s0(void) { return s0 ? s0[0] : -1; }\n");
-    case.write("aie.c", "long s0[1] = { 11 };\n");
-    case.write("ane.c", "extern long s0[];\nlong s4[2] = { 22 };\nlong an_s0(void) { return s0[0]; }\n");
-    case.write("i1.c", "__attribute__((common)) long s4[4];\nlong get_s4(void) { return s4[0]; }\n");
-    case.write("n1.c", "extern long s0[];\nlong n1_s0(void) { return s0[0]; }\n");
-    case.write("d.c", "long s0[1] = { 33 };\n");
-    case.write(
+    case.dir.write("i2.c", "extern long s0[] __attribute__((weak));\nlong get_s0(void) { return s0 ? s0[0] : -1; }\n");
+    case.dir.write("aie.c", "long s0[1] = { 11 };\n");
+    case.dir.write("ane.c", "extern long s0[];\nlong s4[2] = { 22 };\nlong an_s0(void) { return s0[0]; }\n");
+    case.dir.write("i1.c", "__attribute__((common)) long s4[4];\nlong get_s4(void) { return s4[0]; }\n");
+    case.dir.write("n1.c", "extern long s0[];\nlong n1_s0(void) { return s0[0]; }\n");
+    case.dir.write("d.c", "long s0[1] = { 33 };\n");
+    case.dir.write(
         "main.c",
         "#include <stdio.h>\nlong get_s0(void); long n1_s0(void); long get_s4(void);\n\
          int main(void) { printf(\"%ld\\n%ld\\n%ld\\n\", get_s0(), n1_s0(), get_s4()); return 0; }\n",
@@ -214,15 +204,16 @@ fn gnu_gcc_lto_common_upgrade_member_references_bind_to_a_later_library() {
 #[test]
 fn gnu_gcc_lto_hidden_copy_keeps_an_ir_common_from_a_library_definition() {
     let Some(case) = Case::new() else { return };
-    case.write("d.c", "long s1[4] = { 7010 };\n");
-    case.write("i1.c", "__attribute__((common)) long s1[4];\nlong i1_s1(void) { return s1[0]; }\n");
-    case.write(
+    case.dir.write("d.c", "long s1[4] = { 7010 };\n");
+    case.dir.write("i1.c", "__attribute__((common)) long s1[4];\nlong i1_s1(void) { return s1[0]; }\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\n__attribute__((weak, visibility(\"hidden\"))) long s1[4] = { 1010 };\nlong i1_s1(void);\n\
          int main(void) { printf(\"%ld %ld\\n\", s1[0], i1_s1()); return 0; }\n",
     );
-    case.write("h.c", "extern long s1[] __attribute__((visibility(\"hidden\")));\nlong h_s1(void) { return s1[1]; }\n");
-    case.write(
+    case.dir
+        .write("h.c", "extern long s1[] __attribute__((visibility(\"hidden\")));\nlong h_s1(void) { return s1[1]; }\n");
+    case.dir.write(
         "m2.c",
         "#include <stdio.h>\nlong i1_s1(void); long h_s1(void);\n\
          int main(void) { printf(\"%ld %ld\\n\", i1_s1(), h_s1()); return 0; }\n",
@@ -244,11 +235,11 @@ fn gnu_gcc_lto_hidden_copy_keeps_an_ir_common_from_a_library_definition() {
 #[test]
 fn gnu_gcc_lto_ir_strong_then_native_weak_reference_does_not_keep_an_as_needed_library() {
     let Some(case) = Case::new() else { return };
-    case.write("d.c", "__attribute__((common)) long s3[4];\nint d_fn(void) { return 42; }\n");
-    case.write("i2.c", "extern long s3[];\nlong get(void) { return s3[0]; }\n");
-    case.write("n1.c", "extern long s3[] __attribute__((weak));\nlong *wn(void) { return s3; }\n");
-    case.write("ai.c", "long s3[4] = { 5 };\n");
-    case.write(
+    case.dir.write("d.c", "__attribute__((common)) long s3[4];\nint d_fn(void) { return 42; }\n");
+    case.dir.write("i2.c", "extern long s3[];\nlong get(void) { return s3[0]; }\n");
+    case.dir.write("n1.c", "extern long s3[] __attribute__((weak));\nlong *wn(void) { return s3; }\n");
+    case.dir.write("ai.c", "long s3[4] = { 5 };\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nlong get(void);\nint d_fn(void) __attribute__((weak));\n\
          int main(void) { printf(\"%ld %d\\n\", get(), d_fn ? d_fn() : -1); return 0; }\n",

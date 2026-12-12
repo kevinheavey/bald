@@ -3,7 +3,7 @@
 #![cfg(unix)]
 use crate::support::history;
 use bald_relink_cost::{Cost, History};
-use bald_test_support_incremental::{checked, compile_asm};
+use bald_test_support_incremental::{checked, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
@@ -45,16 +45,10 @@ fn stage(dir: &Path, variant: &str) {
 fn fixture() -> tempfile::TempDir {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    compile_asm(
-        dir,
-        "x86_64-linux-gnu",
-        "entry",
-        ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n",
-    );
+    x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (name, value) in [("base", 1), ("body", 2)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(".data\n.quad entry\n.fill 16384,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"),
         );
@@ -256,9 +250,8 @@ fn broad_compact_edits_keep_expensive_unchanged_work() {
     let temp = fixture();
     let dir = temp.path();
     for (name, value) in [("big", 1), ("big-next", 2)] {
-        compile_asm(
+        x86_64_asm(
             dir,
-            "x86_64-linux-gnu",
             name,
             &format!(".data\n.quad entry\n.fill 131072,1,{value}\n.section .note.GNU-stack,\"\",@progbits\n"),
         );

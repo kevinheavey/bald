@@ -1,8 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -32,13 +31,7 @@ fn object(dir: &Path, triple: &str, name: &str, insn: &str, flags: u32) -> PathB
 fn link(dir: &Path, flavor: &str, objects: &[&Path]) -> (Output, Option<u32>) {
     let out = dir.join(format!("{flavor}.out"));
     let _ = std::fs::remove_file(&out);
-    let result = Command::new(bald_as(dir, flavor))
-        .env("BALD_CACHE", "0")
-        .args(["-e", "0", "-o"])
-        .arg(&out)
-        .args(objects)
-        .output()
-        .unwrap();
+    let result = uncached(bald_as(dir, flavor)).args(["-e", "0", "-o"]).arg(&out).args(objects).output().unwrap();
     let flags = std::fs::read(&out).ok().map(|image| {
         let (at, big) = flags_at(&image);
         let word: [u8; 4] = image[at..at + 4].try_into().unwrap();

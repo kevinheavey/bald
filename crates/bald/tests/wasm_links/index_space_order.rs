@@ -17,9 +17,7 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let object = dir.join(format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-triple=wasm32-unknown-unknown", "-filetype=obj", "-mattr=+reference-types"])
-        .arg(&s)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&s, &object)
         .checked_output();
     object
 }

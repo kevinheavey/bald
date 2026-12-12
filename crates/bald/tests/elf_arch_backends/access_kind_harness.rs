@@ -1,6 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
@@ -9,16 +11,14 @@ use bald_test_support_host_tools::works;
 const GNU_AARCH64_LD: &str = "/opt/bald-test/binutils-2.44-aarch64-linux-gnu/bin/aarch64-linux-gnu-ld";
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     /// A scratch directory with `bald/` and `ref/` linker directories
     /// (`ld` and `ld.lld` symlinks) for `reference`.
     fn new(reference: &Path) -> Self {
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (name, linker) in [("bald", bald_bfd_executable()), ("ref", reference.to_path_buf())] {
             let bin = dir.join(name);
             std::fs::create_dir(&bin).unwrap();
@@ -26,21 +26,12 @@ impl Case {
                 bald_test_support_lld::stage_elf_linker(&linker, bin.join(alias)).unwrap();
             }
         }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Self { dir }
     }
 
     fn compile(&self, compiler: &[&str], flags: &[&str], source: &str) {
-        let out = Command::new(compiler[0])
-            .args(&compiler[1..])
-            .args(flags)
-            .args(["-c", source])
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
+        let out =
+            command_in(compiler[0], &self.dir).args(&compiler[1..]).args(flags).args(["-c", source]).output().unwrap();
         assert!(out.status.success(), "{compiler:?} {source}: {}", String::from_utf8_lossy(&out.stderr));
     }
 
@@ -92,13 +83,13 @@ fn aarch64_lazy_pie_ifunc_address_through_a_small_pic_got_slot_links() {
         "skipping: aarch64 cross gcc, qemu-aarch64-static or GNU ld 2.44 (aarch64) unavailable"
     );
     let case = Case::new(Path::new(GNU_AARCH64_LD));
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern void *addr(void);\nstatic int impl(void) { return 32; }\n\
          static void *resolve(void) { return (void *)impl; }\nint f(void) __attribute__((ifunc(\"resolve\")));\n\
          int main(void) { printf(\"%d %d\\n\", f(), addr() == (void *)f); return 0; }\n",
     );
-    case.write("a.c", "extern int f(void);\nvoid *addr(void) { return (void *)f; }\n");
+    case.dir.write("a.c", "extern int f(void);\nvoid *addr(void) { return (void *)f; }\n");
     let gcc = ["aarch64-linux-gnu-gcc"];
     for source in ["m.c", "a.c"] {
         case.compile(&gcc, &["-O2", "-fpie"], source);
@@ -130,8 +121,8 @@ fn gnu_ppc64le_shared_library_from_non_pic_objects_binds_toc_references_locally(
         "skipping: powerpc64le cross gcc, GNU ld or qemu-ppc64le-static unavailable"
     );
     let case = Case::new(gnu);
-    case.write("l.c", "int v = 5;\nint *p = &v;\nint get(void) { return v + *p; }\n");
-    case.write(
+    case.dir.write("l.c", "int v = 5;\nint *p = &v;\nint get(void) { return v + *p; }\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int get(void);\nint main(void) { printf(\"%d\\n\", get()); return 0; }\n",
     );

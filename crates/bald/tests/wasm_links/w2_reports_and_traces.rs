@@ -48,14 +48,13 @@ fn link_map_offsets_and_partial_output() {
 #[test]
 fn trace_extraction_and_gc_reports() {
     let Some(w) = W::new() else { return };
-    let entry = w.obj(
+    let entry = w.cc(
         "report_entry",
         "extern int middle(void); int result(void){return middle();} int dead(void){return 99;} int dead_data=1;",
-        &[],
     );
-    let middle = w.obj("report_middle", "extern int last(void); int middle(void){return last();}", &[]);
-    let last = w.obj("report_last", "int last(void){return 42;}", &[]);
-    let unused = w.obj("report_unused", "int unused(void){return 4;}", &[]);
+    let middle = w.cc("report_middle", "extern int last(void); int middle(void){return last();}");
+    let last = w.cc("report_last", "int last(void){return 42;}");
+    let unused = w.cc("report_unused", "int unused(void){return 4;}");
     let archive = w.archive("reports.a", &[&middle, &last, &unused]);
     let (why, out) = (w.path("why.tsv"), w.path("reports.wasm"));
     for linker in [BALD, LLD] {
@@ -94,12 +93,11 @@ fn trace_extraction_and_gc_reports() {
         assert!(!w.dir().join("-").exists(), "{linker:?}");
     }
     // Collected globals are reported too, by their symbol names.
-    let globals = w.assembled(
+    let globals = w.asm(
         "report_globals",
         ".globaltype used_global, i32\n.globl used_global\nused_global:\n\
          .globaltype unused_global, i32\n.globl unused_global\nunused_global:\n\
          .globl get\nget:\n  .functype get () -> (i32)\n  global.get used_global\n  end_function\n",
-        &[],
     );
     for linker in [BALD, LLD] {
         let report = w
@@ -119,13 +117,12 @@ fn trace_extraction_and_gc_reports() {
 #[test]
 fn archive_root_reports_and_lazy_traces_match_wasm_ld() {
     let Some(w) = W::new() else { return };
-    let root = w.obj(
+    let root = w.cc(
         "report_root",
         "int e0(void); __attribute__((weak)) int e4(void); int result(void){return e0()+(e4?e4():0);}",
-        &[],
     );
     let members: Vec<PathBuf> =
-        (0..6).map(|i| w.obj(&format!("report_e{i}"), &format!("int e{i}(void){{return {i};}}"), &[])).collect();
+        (0..6).map(|i| w.cc(&format!("report_e{i}"), &format!("int e{i}(void){{return {i};}}"))).collect();
     let members: Vec<&str> = members.iter().map(|member| p(member)).collect();
     let why = w.path("root-reports.tsv");
     let why_flag = format!("--why-extract={}", why.display());
@@ -165,8 +162,8 @@ fn archive_root_reports_and_lazy_traces_match_wasm_ld() {
 #[test]
 fn why_extract_matches_wasm_ld_on_a_long_chain() {
     let Some(w) = W::new() else { return };
-    let chain = read(w.obj("why_chain", "int fAAAAAA(int); int fBBBBBB(int x){return x<=0?1:fAAAAAA(x-1)+1;}", &[]));
-    let leaf = read(w.obj("why_leaf", "int fBBBBBB(int x){return x;}", &[]));
+    let chain = read(w.cc("why_chain", "int fAAAAAA(int); int fBBBBBB(int x){return x<=0?1:fAAAAAA(x-1)+1;}"));
+    let leaf = read(w.cc("why_leaf", "int fBBBBBB(int x){return x;}"));
     let mut members = Vec::new();
     for i in 0..400 {
         let member = w.path(&format!("why_m{i}.o"));
@@ -178,9 +175,9 @@ fn why_extract_matches_wasm_ld_on_a_long_chain() {
         std::fs::write(&member, replace_bytes(&body, b"fBBBBBB", format!("f{i:06}").as_bytes())).unwrap();
         members.push(member);
     }
-    let main = w.obj("why_main", "int f000000(int); int late(void); int run(int x){return f000000(x)+late();}", &[]);
-    let late = w.obj("why_late", "int late(void){return 7;}", &[]);
-    let weak = w.obj("why_weak", "__attribute__((weak)) int late(void){return 8;}", &[]);
+    let main = w.cc("why_main", "int f000000(int); int late(void); int run(int x){return f000000(x)+late();}");
+    let late = w.cc("why_late", "int late(void){return 7;}");
+    let weak = w.cc("why_weak", "__attribute__((weak)) int late(void){return 8;}");
     members.push(late);
     let archive = w.archive("why_chain.a", &members);
     let why = w.path("why_chain.tsv");
@@ -212,8 +209,8 @@ fn why_extract_matches_wasm_ld_on_a_long_chain() {
 #[test]
 fn why_extract_names_bitcode_referrers_and_roots() {
     let Some(w) = W::new() else { return };
-    let solo = w.obj("why_solo", "int solo(void){return 9;}", &[]);
-    let main = w.obj("why_root", "int main(void){return 0;}", &[]);
+    let solo = w.cc("why_solo", "int solo(void){return 9;}");
+    let main = w.cc("why_root", "int main(void){return 0;}");
     let archive = w.archive("why_solo.a", &[&solo]);
     let why = w.path("why_root.tsv");
     let why_flag = format!("--why-extract={}", why.display());
@@ -240,7 +237,7 @@ fn why_extract_names_bitcode_referrers_and_roots() {
     skip_unless!(lto_helper());
     let caller = w.obj("why_caller", "int foo(void); int run(void){return foo();}", &["-flto"]);
     let foo = w.obj("why_foo", "int bar(void); int foo(void){return bar()+1;}", &["-flto"]);
-    let bar = w.obj("why_bar", "int bar(void){return 2;}", &[]);
+    let bar = w.cc("why_bar", "int bar(void){return 2;}");
     let archive = w.archive("why_bitcode.a", &[&foo, &bar]);
     let why = w.path("why_bitcode.tsv");
     let reports: Vec<String> = [BALD, LLD]
@@ -292,14 +289,10 @@ fn member_lines(text: &str) -> BTreeSet<String> {
 #[test]
 fn archive_member_names_match_wasm_ld() {
     let Some(w) = W::new() else { return };
-    w.obj("entry", "extern int used(void); extern int first(void); int result(void){return used()+first();}", &[]);
-    w.obj("one/md", "int first(void){return 1;} int first_dead(void){return 2;}", &[]);
-    w.obj(
-        "two/md",
-        "int second_dead(void){return 3;} int missing(void); int calls_missing(void){return missing();}",
-        &[],
-    );
-    w.obj("sub/deep/t", "int used(void){return 41;} int thin_dead(void){return 5;}", &[]);
+    w.cc("entry", "extern int used(void); extern int first(void); int result(void){return used()+first();}");
+    w.cc("one/md", "int first(void){return 1;} int first_dead(void){return 2;}");
+    w.cc("two/md", "int second_dead(void){return 3;} int missing(void); int calls_missing(void){return missing();}");
+    w.cc("sub/deep/t", "int used(void){return 41;} int thin_dead(void){return 5;}");
     w.llvm_ar(&["rcs", "libdup.a", "one/md.o"]);
     w.llvm_ar(&["qS", "libdup.a", "two/md.o"]);
     w.llvm_ar(&["s", "libdup.a"]);
@@ -341,7 +334,7 @@ fn trace_names_bitcode_inputs_like_wasm_ld() {
             "extern int middle(void); extern int native(void); int result(void){return middle()+native();}",
             &[mode],
         );
-        w.obj("native", "extern int last(void); int native(void){return last();}", &[]);
+        w.cc("native", "extern int last(void); int native(void){return last();}");
         let middle = w.obj("middle", "int middle(void){return 1;}", &[mode]);
         w.obj("last", "int last(void){return 41;}", &[mode]);
         w.archive("libbc.a", &[&middle]);
@@ -386,29 +379,27 @@ fn trace_names_bitcode_inputs_like_wasm_ld() {
 #[test]
 fn print_gc_sections_lists_collected_synthetics() {
     let Some(w) = W::new() else { return };
-    let plain = w.obj("gc_plain", "int f(void){return 1;}", &[]);
-    let weak = w.obj(
+    let plain = w.cc("gc_plain", "int f(void){return 1;}");
+    let weak = w.cc(
         "gc_weak",
         "__attribute__((weak)) int wa(void); __attribute__((weak)) int wb(int);\
          int dead(void){return wb(1)+wa();} int f(void){return wa();}",
-        &[],
     );
     let stack = w.obj("gc_stack", "int f(void){volatile int x[100]; x[1]=2; return x[1];}", &["-O0"]);
-    let ctor = w.obj(
+    let ctor = w.cc(
         "gc_ctor",
         "extern int x; __attribute__((constructor)) static void c(void){x=1;} int x; int f(void){return x;}",
-        &[],
     );
     let tls = w.obj(
         "gc_tls",
         "_Thread_local int t=3; int g(void){return t;} int f(void){return 1;}",
         &["-matomics", "-mbulk-memory"],
     );
-    let pic = w.obj("gc_pic", "int f(void){return 1;}", &["-fPIC"]);
+    let pic = w.pic("gc_pic", "int f(void){return 1;}");
     // A strong reference, even from collected code, makes a weak one an
     // import or a strong stub, which is not collected.
-    let imported = w.obj("gc_imported", "__attribute__((weak)) int m(void); int f(void){return &m ? m() : -1;}", &[]);
-    let strong = w.obj("gc_strong", "int m(void); int dead(void){return m();}", &[]);
+    let imported = w.cc("gc_imported", "__attribute__((weak)) int m(void); int f(void){return &m ? m() : -1;}");
+    let strong = w.cc("gc_strong", "int m(void); int dead(void){return m();}");
     let mut cases: Vec<Vec<&str>> = vec![
         vec![p(&plain)],
         vec![p(&weak)],
@@ -424,10 +415,9 @@ fn print_gc_sections_lists_collected_synthetics() {
         vec![p(&imported), "--allow-undefined"],
     ];
     // A weak stub that nothing calls is collected; its address is null.
-    let address = w.obj(
+    let address = w.cc(
         "gc_address",
         "__attribute__((weak)) int m(void); int (*p)(void)=&m; long f(void){return (long)&m+(long)p;}",
-        &[],
     );
     for policy in [
         &[][..],
@@ -481,9 +471,9 @@ fn synthetic_names(path: &str, keep: impl Fn(&str) -> bool) -> Vec<String> {
 #[test]
 fn no_gc_sections_keeps_wasm_ld_synthetics() {
     let Some(w) = W::with(&["obj2yaml"]) else { return };
-    let plain = w.obj("nogc_plain", "int counter=3; int f(int x){return x+counter;}", &[]);
-    let entry = w.obj("nogc_entry", "int _start(void){return 0;}", &[]);
-    let pic = w.obj("nogc_pic", "int counter=3; int f(int x){return x+counter;}", &["-fPIC"]);
+    let plain = w.cc("nogc_plain", "int counter=3; int f(int x){return x+counter;}");
+    let entry = w.cc("nogc_entry", "int _start(void){return 0;}");
+    let pic = w.pic("nogc_pic", "int counter=3; int f(int x){return x+counter;}");
     let tls = w.obj("nogc_tls", "int counter=3; int f(int x){return x+counter;}", &["-matomics", "-mbulk-memory"]);
     let names = |path: &str| {
         let yaml = tool("obj2yaml", &[path]).stdout;
@@ -635,19 +625,17 @@ fn type_and_name_summary(data: &[u8]) -> (Vec<Vec<u8>>, Vec<u8>) {
 #[test]
 fn plain_links_match_wasm_ld_in_size() {
     let Some(w) = W::new() else { return };
-    let address = w.obj("size_address", "int g(void){return 1;} long pa(void){return (long)&g;}", &[]);
-    let plain = w.obj("size_plain", "int g(void){return 1;}", &[]);
+    let address = w.cc("size_address", "int g(void){return 1;} long pa(void){return (long)&g;}");
+    let plain = w.cc("size_plain", "int g(void){return 1;}");
     let ctor =
-        w.obj("size_ctor", "int x; __attribute__((constructor)) static void c(void){x=1;} int g(void){return x;}", &[]);
-    let weak = w.obj(
+        w.cc("size_ctor", "int x; __attribute__((constructor)) static void c(void){x=1;} int g(void){return x;}");
+    let weak = w.cc(
         "size_weak",
         "__attribute__((weak)) int f(void); long pa(void){return (long)&f;} int g(void){return f ? f() : 2;}",
-        &[],
     );
-    let indirect = w.obj(
+    let indirect = w.cc(
         "size_indirect",
         "typedef int (*fn)(int); int twice(int x){return 2*x;} volatile fn p = twice; int g(void){return p(3);}",
-        &[],
     );
     let table = w.assembled(
         "size_table",

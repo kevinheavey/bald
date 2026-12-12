@@ -1,12 +1,11 @@
 use super::*;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let source = write_fixture(t.path("session.c"), include_str!("lto_session.c"));
+    let source = t.write("session.c", include_str!("lto_session.c"));
     let plugin = t.path("session.so");
     Command::new("cc")
         .args(["-shared", "-fPIC", "-Wall", "-Werror"])
@@ -31,7 +30,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
     #[cfg(not(unix))]
     let generated = t.path("generated.o");
     std::fs::copy(&native, &generated).unwrap();
-    let ir = write_fixture(t.path("input.bc"), b"BC\xc0\xde");
+    let ir = t.write("input.bc", b"BC\xc0\xde");
     let exe = t.path("out");
     let child = Command::new(bald_bfd_executable())
         .args(["--no-fork", "--entry=_start", "--plugin"])

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
 use crate::support::{ok, text_records};
@@ -28,30 +28,25 @@ fn ppc64_emit_relocs_records_follow_the_tls_rewrite() {
     };
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
-    write_fixture(t.path("x.c"), "extern __thread int t1;\nint main(void) { return t1 == 7 ? 0 : 1; }\n");
-    write_fixture(t.path("y.c"), "__thread int t1 = 7;\n");
+    t.write("x.c", "extern __thread int t1;\nint main(void) { return t1 == 7 ? 0 : 1; }\n");
+    t.write("y.c", "__thread int t1 = 7;\n");
     for model in ["global-dynamic", "initial-exec"] {
         for stem in ["x", "y"] {
             ok(
                 Command::new(gcc)
                     .args(["-O2", "-fPIC", "-c"])
                     .arg(format!("-ftls-model={model}"))
-                    .arg(t.path(&format!("{stem}.c")))
-                    .arg("-o")
-                    .arg(t.path(&format!("{stem}.o"))),
+                    .input_output(t.path(&format!("{stem}.c")), t.path(&format!("{stem}.o"))),
                 "compile",
             );
         }
         let exe = t.path("e");
         ok(
-            Command::new(gcc)
-                .env("BALD_CACHE", "0")
+            uncached(gcc)
                 .arg(format!("-B{}", bdir.display()))
                 .args(["-pie", "-Wl,--emit-relocs"])
                 .arg(t.path("x.o"))
-                .arg(t.path("y.o"))
-                .arg("-o")
-                .arg(&exe),
+                .input_output(t.path("y.o"), &exe),
             "bald link",
         );
         let run = Command::new(qemu).arg("-L").arg("/usr/powerpc64le-linux-gnu").arg(&exe).status().unwrap();

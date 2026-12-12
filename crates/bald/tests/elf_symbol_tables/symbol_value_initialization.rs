@@ -47,7 +47,7 @@ dead_local: .quad 42
 .section .note.GNU-stack,"",@progbits
 "#,
     );
-    let object = t.obj("locals.s", &source, &[]);
+    let object = t.object("locals.s", &source);
     for threads in ["1", "4"] {
         for discard in [false, true] {
             let output = t.path(&format!("out-{threads}-{discard}"));

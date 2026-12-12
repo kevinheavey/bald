@@ -13,8 +13,7 @@ fn pr_11172_relocatable_link_with_discard_script_keeps_merged_string_refs() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
     bald_test_support_host_tools::skip_unless!(f.have_m32());
     // i386 REL, as in the report: the addends live in the section contents.
-    f.gas(
-        "as",
+    f.asm32(
         "mod",
         r#"
 	.section .rodata.str1.1,"aMS",@progbits,1
@@ -33,7 +32,6 @@ text_str:
 	.section .discard,"a"
 	.byte 1
 "#,
-        &["--32"],
     );
     f.write("module-common.lds", "SECTIONS {\n\t/DISCARD/ : { *(.discard) }\n}\n");
     f.gold_ok(&["-m", "elf_i386", "-r", "-T", "module-common.lds", "mod.o", "-o", "mod.ko"]);
@@ -125,7 +123,7 @@ fn pr_11899_phdrs_with_descending_load_addresses() {
 #[test]
 fn pr_11985_discarding_every_section_does_not_crash() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "hello.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
+    f.gcc("hello.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
     f.write("discard.t", "SECTIONS { /DISCARD/ : { *(*) } }\n");
     let libc = f.stdout("gcc", &["-print-file-name=libc.so.6"]);
     let out = f.gold(&["-T", "discard.t", "hello.o", libc.trim(), "-o", "out"]);

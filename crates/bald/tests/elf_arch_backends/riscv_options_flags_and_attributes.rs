@@ -3,8 +3,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -16,9 +15,7 @@ fn compile(dir: &Path, name: &str, march: &str, source: &str) -> Option<PathBuf>
     let object = dir.join(format!("{name}.o"));
     let output = Command::new("clang")
         .args(["-target", "riscv64-linux-gnu", &format!("-march={march}"), "-c"])
-        .arg(source_path)
-        .arg("-o")
-        .arg(&object)
+        .input_output(source_path, &object)
         .output();
     output.is_ok_and(|output| output.status.success()).then_some(object)
 }
@@ -26,8 +23,7 @@ fn compile(dir: &Path, name: &str, march: &str, source: &str) -> Option<PathBuf>
 /// Runs bald as `flavor` (`ld` or `ld.lld`).
 fn link(dir: &Path, flavor: &str, args: &[&str], inputs: &[&Path], out: &str) -> Output {
     let program = bald_as(dir, flavor);
-    Command::new(program)
-        .env("BALD_CACHE", "0")
+    uncached(program)
         .args(["--no-fork", "--threads=1", "-o"])
         .arg(dir.join(out))
         .args(args)

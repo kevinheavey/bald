@@ -16,17 +16,9 @@ fn a_new_unused_undefined_name_fails_as_a_full_link_does() {
     let symbols = Command::new("llvm-nm").arg(t.path("entry.obj")).output().unwrap();
     assert!(String::from_utf8_lossy(&symbols.stdout).contains("U _fltused"));
     let output = Command::new(bald_executable())
-        .args([
-            "--no-fork",
-            "--stats",
-            "/incremental",
-            "/nodefaultlib",
-            "/entry:entry",
-            "/subsystem:console",
-            "/opt:noref",
-            "/safeseh:no",
-            "/machine:x64",
-        ])
+        .args(["--no-fork", "--stats"])
+        .args(crate::support::RETAIN_INPUTS)
+        .arg("/machine:x64")
         .arg(format!("/out:{}", t.path("app.exe").display()))
         .arg(t.path("entry.obj"))
         .env("BALD_CACHE", t.path("app.cache"))

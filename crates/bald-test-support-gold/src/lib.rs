@@ -180,6 +180,26 @@ impl Fixture {
         obj
     }
 
+    #[track_caller]
+    pub fn asm32(&self, name: &str, source: &str) -> PathBuf {
+        self.gas("as", name, source, &["--32"])
+    }
+
+    #[track_caller]
+    pub fn aarch64_asm(&self, name: &str, source: &str) -> PathBuf {
+        self.gas("aarch64-linux-gnu-as", name, source, &[])
+    }
+
+    #[track_caller]
+    pub fn gcc(&self, file: &str, source: &str, flags: &[&str]) -> PathBuf {
+        self.cc("gcc", file, source, flags)
+    }
+
+    #[track_caller]
+    pub fn gcc_pic(&self, file: &str, source: &str) -> PathBuf {
+        self.gcc(file, source, &["-fPIC"])
+    }
+
     /// `ar rcs <name> <members>`.
     #[track_caller]
     pub fn archive(&self, name: &str, members: &[&Path]) -> PathBuf {

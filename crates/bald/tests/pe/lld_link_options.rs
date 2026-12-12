@@ -2,8 +2,8 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::{
-    P, assembler, assert_ok, assert_runs_42, bald, bald_as_lld_link, contains_bytes, file_has_u64, has, header_field,
-    hex, pe_has_section, pe_section_bytes, readobj, run, run_err, stderr, tools,
+    P, PeCommand, assembler, assert_ok, assert_runs_42, bald, contains_bytes, file_has_u64, has, header_field, hex,
+    pe_has_section, pe_section_bytes, readobj, run, run_err, stderr, tools,
 };
 use std::{fs, path::Path, process::Command};
 
@@ -68,16 +68,17 @@ fn inputs() -> Option<Inputs> {
 /// Link with Bald as `lld-link`, and with the reference lld-link.
 fn link_both(t: &P, name: &str, args: &[&str], input: &Path) -> (Headers, Option<Headers>) {
     let bald = t.path(&format!("{name}.bald"));
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/nologo", "/nodefaultlib", "/timestamp:0"])
         .args(args)
-        .arg(format!("/out:{}", bald.display()))
+        .path_arg("/out", &bald)
         .arg(input));
     let lld = t.path(&format!("{name}.lld"));
     let output = reference_lld(Flavor::LldLink)
         .args(["/nologo", "/nodefaultlib", "/timestamp:0"])
         .args(args)
-        .arg(format!("/out:{}", lld.display()))
+        .path_arg("/out", &lld)
         .arg(input)
         .output()
         .unwrap();
@@ -121,10 +122,7 @@ fn lld_link_defaults_differ_from_gnu_defaults() {
     assert_eq!(Some(image), lld.or(Some(image)));
     let none = t.cc("none.c", "int entry(void){ return 0; }\n");
     let error = run_err(
-        bald_as_lld_link(t.dir.path())
-            .args(["/entry:entry", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("none.exe").display()))
-            .arg(&none),
+        t.as_lld_link().args(["/entry:entry", "/nodefaultlib"]).path_arg("/out", &t.path("none.exe")).arg(&none),
     );
     assert!(error.contains("subsystem must be defined"), "{error}");
 
@@ -149,12 +147,8 @@ fn dll_entry_point_must_be_defined_unless_noentry() {
         return;
     };
     let link = |args: &[&str]| {
-        let mut command = bald_as_lld_link(t.dir.path());
-        command
-            .args(["/dll", "/nodefaultlib"])
-            .args(args)
-            .arg(format!("/out:{}", t.path("entry.dll").display()))
-            .arg(&dll);
+        let mut command = t.as_lld_link();
+        command.args(["/dll", "/nodefaultlib"]).args(args).path_arg("/out", &t.path("entry.dll")).arg(&dll);
         command
     };
     let error = run_err(&mut link(&[]));
@@ -168,7 +162,7 @@ fn dll_entry_point_must_be_defined_unless_noentry() {
     let error = run_err(
         Command::new(bald_executable())
             .args(["--no-fork", "/dll", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("slash.dll").display()))
+            .path_arg("/out", &t.path("slash.dll"))
             .arg(&dll),
     );
     assert!(error.contains("_DllMainCRTStartup"), "{error}");
@@ -259,11 +253,7 @@ fn debug_directory_options_match_lld_link() {
         );
     }
     let error = run_err(
-        bald_as_lld_link(t.dir.path())
-            .args(dll_args)
-            .arg("/hotpatchcompatible")
-            .arg(format!("/out:{}", t.path("hot.dll").display()))
-            .arg(&dll),
+        t.as_lld_link().args(dll_args).arg("/hotpatchcompatible").path_arg("/out", &t.path("hot.dll")).arg(&dll),
     );
     assert!(error.contains("requires at least 6 bytes of /functionpadmin"), "{error}");
 
@@ -323,11 +313,11 @@ fn last_debug_option_decides_pdb_dwarf_and_symbol_table() {
             run(command
                 .args(["/nologo", "/nodefaultlib", "/entry:main", "/subsystem:console"])
                 .args(options)
-                .arg(format!("/out:{}", out.display()))
+                .path_arg("/out", &out)
                 .arg(&object));
             facts(&out)
         };
-        assert_eq!(link(bald_as_lld_link(t.dir.path())), expected, "{options:?}");
+        assert_eq!(link(t.as_lld_link()), expected, "{options:?}");
         assert_eq!(link(reference_lld(Flavor::LldLink)), expected, "lld-link {options:?}");
     }
     assert!(!t.path("x.pdb").exists());
@@ -353,7 +343,7 @@ fn debug_symtab_lists_linker_symbols_inputs_use() {
         run(command
             .args(["/nologo", "/nodefaultlib", "/entry:main", "/subsystem:console"])
             .arg("/debug:symtab")
-            .arg(format!("/out:{}", out.display()))
+            .path_arg("/out", out)
             .arg(&object));
         let mut names: Vec<String> = run(Command::new("llvm-nm").arg(out))
             .lines()
@@ -362,7 +352,7 @@ fn debug_symtab_lists_linker_symbols_inputs_use() {
         names.sort();
         names
     };
-    let bald = names(bald_as_lld_link(t.dir.path()), &t.path("b.exe"));
+    let bald = names(t.as_lld_link(), &t.path("b.exe"));
     assert_eq!(bald, ["__guard_fids_count", "count", "main"], "{bald:?}");
     assert_eq!(bald, names(reference_lld(Flavor::LldLink), &t.path("l.exe")));
 }
@@ -399,7 +389,7 @@ fn long_section_names_only_for_discardable_sections() {
             let output = command
                 .args(["/nologo", "/nodefaultlib", "/entry:main", "/subsystem:console"])
                 .args(options)
-                .arg(format!("/out:{}", out.display()))
+                .path_arg("/out", &out)
                 .arg(&object)
                 .output()
                 .unwrap();
@@ -413,7 +403,7 @@ fn long_section_names_only_for_discardable_sections() {
             let warned = stderr(&output).matches("is longer than 8 characters").count();
             (names, warned)
         };
-        let bald = link(bald_as_lld_link(t.dir.path()), "b");
+        let bald = link(t.as_lld_link(), "b");
         assert_eq!(
             bald.0,
             [".mydata_ (2E 6D 79 64 61 74 61 5F)", ".discard_long (2F 34 00 00 00 00 00 00)"],
@@ -454,16 +444,12 @@ fn drectve_image_settings_match_lld_link() {
     ] {
         let out = t.path(&format!("{name}.exe"));
         let link = |mut command: Command| {
-            run(command
-                .args(["/nologo", "/nodefaultlib"])
-                .args(options)
-                .arg(format!("/out:{}", out.display()))
-                .arg(&object));
+            run(command.args(["/nologo", "/nodefaultlib"]).args(options).path_arg("/out", &out).arg(&object));
             let values: Vec<String> = fields.iter().map(|f| header_field(&out, f)).collect();
             let checksum = header_field(&out, "CheckSum");
             (values, checksum)
         };
-        let (bald, checksum) = link(bald_as_lld_link(t.dir.path()));
+        let (bald, checksum) = link(t.as_lld_link());
         assert_ne!(checksum, "0x0", "{name}");
         assert!(bald[1].contains("WINDOWS_GUI"), "{name}: {bald:?}");
         assert_eq!(&bald[2..], ["6", "2", "6", "3145728", "12288"], "{name}");
@@ -535,7 +521,7 @@ fn pdb_source_path_names_modules_and_sources() {
     for (base, object, source) in
         [("C:\\src", "C:\\src\\sub\\r.obj", "C:\\src\\sub\\r.c"), ("/src/x", "/src/x/sub/r.obj", "/src/x/sub/r.c")]
     {
-        let bald = names(bald_as_lld_link(t.dir.path()), base);
+        let bald = names(t.as_lld_link(), base);
         assert!(
             bald.iter().any(|line| line.contains(&format!("`{object}`")))
                 && bald.iter().any(|line| line.ends_with(source)),
@@ -582,7 +568,7 @@ fn pdb_has_lld_links_linker_module() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    let bald = dump(bald_as_lld_link(t.dir.path()));
+    let bald = dump(t.as_lld_link());
     let text = bald.join("\n");
     for expected in [
         "Mod 0001 | `* Linker *`:",
@@ -662,7 +648,7 @@ fn import_pdbs() -> Option<(P, std::path::PathBuf, Option<std::path::PathBuf>)> 
             .args(&libraries));
         t.path(&format!("{dir}/x.pdb"))
     };
-    let bald = link(bald_as_lld_link(t.dir.path()), "bld");
+    let bald = link(t.as_lld_link(), "bld");
     let lld = Some(link(reference_lld(Flavor::LldLink), "lld"));
     Some((t, bald, lld))
 }
@@ -919,7 +905,7 @@ fn data_pdbs() -> Option<(P, std::path::PathBuf, Option<std::path::PathBuf>)> {
             .arg(format!("/out:{dir}/x.exe")));
         t.path(&format!("{dir}/x.pdb"))
     };
-    let bald = link(bald_as_lld_link(t.dir.path()), "bld");
+    let bald = link(t.as_lld_link(), "bld");
     let lld = Some(link(reference_lld(Flavor::LldLink), "lld"));
     Some((t, bald, lld))
 }
@@ -1072,7 +1058,7 @@ fn pdb_contributions_cover_common_symbols_like_lld_link() {
             .arg("c.obj"));
         t.path(&format!("{dir}/x.pdb"))
     };
-    let bald = link(bald_as_lld_link(t.dir.path()), "bld");
+    let bald = link(t.as_lld_link(), "bld");
     // lld-link merges `.bss` into `.data`, so its contributions there have
     // `.data`'s characteristics.
     let commons = |pdb: &Path| -> Vec<i64> {
@@ -1121,11 +1107,7 @@ fn release_checksum_and_brepro_timestamp() {
     };
     let link = |name: &str, args: &[&str]| {
         let image = t.path(name);
-        run(bald_as_lld_link(t.dir.path())
-            .args(["/entry:main", "/nodefaultlib"])
-            .args(args)
-            .arg(format!("/out:{}", image.display()))
-            .arg(&exe));
+        run(t.as_lld_link().args(["/entry:main", "/nodefaultlib"]).args(args).path_arg("/out", &image).arg(&exe));
         image
     };
     for args in [&["/release"][..], &["/release", "/debug"][..], &["/release", "/Brepro"][..]] {
@@ -1194,10 +1176,11 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
     );
     let link = |name: &str, args: &[&str], inputs: &[&Path]| {
         let image = t.path(name);
-        let output = bald_as_lld_link(t.dir.path())
+        let output = t
+            .as_lld_link()
             .args(["/entry:main", "/nodefaultlib", "/timestamp:0"])
             .args(args)
-            .arg(format!("/out:{}", image.display()))
+            .path_arg("/out", &image)
             .args(inputs)
             .output()
             .unwrap();
@@ -1216,7 +1199,7 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
         let lld = t.path("unresolved-lld.exe");
         run(reference_lld(Flavor::LldLink)
             .args(["/entry:main", "/nodefaultlib", "/timestamp:0", force])
-            .arg(format!("/out:{}", lld.display()))
+            .path_arg("/out", &lld)
             .arg(&undefined));
         let code = |image: &Path| pe_section_bytes(image, b".text");
         assert_eq!(code(&image), code(&lld));
@@ -1298,11 +1281,7 @@ fn wholearchive_and_lazy_objects() {
     let library = t.llvm_lib("markers.lib", &[&a, &b]);
     let link = |name: &str, args: &[&str]| {
         let image = t.path(name);
-        run(bald_as_lld_link(t.dir.path())
-            .args(["/entry:main", "/nodefaultlib"])
-            .args(args)
-            .arg(format!("/out:{}", image.display()))
-            .arg(&exe));
+        run(t.as_lld_link().args(["/entry:main", "/nodefaultlib"]).args(args).path_arg("/out", &image).arg(&exe));
         (file_has_u64(&image, A), file_has_u64(&image, B))
     };
     let lib = library.display().to_string();
@@ -1327,12 +1306,8 @@ fn wholearchive_and_lazy_objects() {
     let gnu = t.path("gnu.exe");
     run(bald("main", &gnu).args(["--whole-archive"]).arg(&library).arg("--no-whole-archive").arg(&exe));
     assert!(file_has_u64(&gnu, A) && file_has_u64(&gnu, B));
-    let error = run_err(
-        bald_as_lld_link(t.dir.path())
-            .args(["/entry:main", "/end-lib"])
-            .arg(format!("/out:{}", t.path("stray.exe").display()))
-            .arg(&exe),
-    );
+    let error =
+        run_err(t.as_lld_link().args(["/entry:main", "/end-lib"]).path_arg("/out", &t.path("stray.exe")).arg(&exe));
     assert!(error.contains("stray /end-lib"), "{error}");
 }
 
@@ -1360,11 +1335,12 @@ fn order_file_lays_out_listed_comdats_first() {
     fs::write(&order, "fc\nfa\nnot_a_function\n").unwrap();
     let image = t.path("ordered.exe");
     let map = t.path("ordered.map");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/entry:main", "/nodefaultlib"])
         .arg(format!("/order:@{}", order.display()))
-        .arg(format!("/out:{}", image.display()))
-        .arg(format!("/lldmap:{}", map.display()))
+        .path_arg("/out", &image)
+        .path_arg("/lldmap", &map)
         .arg(&object)
         .output()
         .unwrap();
@@ -1381,12 +1357,8 @@ fn order_file_lays_out_listed_comdats_first() {
     assert!(address("fc") < address("fa"));
     assert!(address("fa") < address("fb"));
     assert!(address("fb") < address("main"));
-    let error = run_err(
-        bald_as_lld_link(t.dir.path())
-            .args(["/entry:main", "/order:order.txt"])
-            .arg(format!("/out:{}", image.display()))
-            .arg(&object),
-    );
+    let error =
+        run_err(t.as_lld_link().args(["/entry:main", "/order:order.txt"]).path_arg("/out", &image).arg(&object));
     assert!(error.contains("'@' missing"), "{error}");
 }
 
@@ -1399,9 +1371,9 @@ fn unknown_and_unsupported_options_fail_by_name() {
         return;
     };
     let link = |extra: &str| {
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:main", "/nodefaultlib", extra])
-            .arg(format!("/out:{}", t.path("options.exe").display()))
+            .path_arg("/out", &t.path("options.exe"))
             .arg(&exe)
             .output()
             .unwrap()
@@ -1419,9 +1391,9 @@ fn unknown_and_unsupported_options_fail_by_name() {
     // An existing absolute path is an input, even one shaped like an option.
     let absolute = std::path::absolute(&exe).unwrap();
     assert_ok(
-        &bald_as_lld_link(t.dir.path())
+        &t.as_lld_link()
             .args(["/entry:main", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("absolute.exe").display()))
+            .path_arg("/out", &t.path("absolute.exe"))
             .arg(&absolute)
             .output()
             .unwrap(),
@@ -1448,11 +1420,7 @@ fn include_discard_and_padding_options() {
     let library = t.llvm_lib("glob.lib", &[&a, &b]);
     let link = |name: &str, args: &[&str], inputs: &[&Path]| {
         let image = t.path(name);
-        run(bald_as_lld_link(t.dir.path())
-            .args(["/nodefaultlib", "/timestamp:0"])
-            .args(args)
-            .arg(format!("/out:{}", image.display()))
-            .args(inputs));
+        run(t.as_lld_link().args(["/nodefaultlib", "/timestamp:0"]).args(args).path_arg("/out", &image).args(inputs));
         image
     };
     let image = link(
@@ -1475,9 +1443,9 @@ fn include_discard_and_padding_options() {
     let referenced =
         t.cc("referenced.c", "__attribute__((section(\".gone\"))) int gone = 5;\nint main(void){ return gone; }\n");
     let error = run_err(
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:main", "/nodefaultlib", "/discard-section:.gone"])
-            .arg(format!("/out:{}", t.path("referenced.exe").display()))
+            .path_arg("/out", &t.path("referenced.exe"))
             .arg(&referenced),
     );
     assert!(error.contains("undefined symbol `gone`"), "{error}");
@@ -1496,7 +1464,7 @@ fn include_discard_and_padding_options() {
     let lld = t.path("padded-lld.exe");
     run(reference_lld(Flavor::LldLink)
         .args(["/entry:main", "/nodefaultlib", "/functionpadmin:16"])
-        .arg(format!("/out:{}", lld.display()))
+        .path_arg("/out", &lld)
         .arg(&hot));
     assert_eq!(text[..32], pe_section_bytes(&lld, b".text")[..32]);
     // Objects not compiled for hot patching get no padding.
@@ -1532,10 +1500,10 @@ fn force_multipleres_keeps_the_first_duplicate_resource() {
     fs::write(t.path("first.res"), resource_file(b"first-resource", 1)).unwrap();
     fs::write(t.path("second.res"), resource_file(b"other-resource", 1)).unwrap();
     let link = |args: &[&str]| {
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:main", "/nodefaultlib"])
             .args(args)
-            .arg(format!("/out:{}", t.path("resources.exe").display()))
+            .path_arg("/out", &t.path("resources.exe"))
             .arg(&exe)
             .arg(t.path("first.res"))
             .arg(t.path("second.res"))
@@ -1569,9 +1537,9 @@ fn resource_data_is_eight_byte_aligned() {
     fs::write(t.path("odd.res"), res).unwrap();
     let image = t.path("aligned.exe");
     assert_ok(
-        &bald_as_lld_link(t.dir.path())
+        &t.as_lld_link()
             .args(["/entry:main", "/nodefaultlib"])
-            .arg(format!("/out:{}", image.display()))
+            .path_arg("/out", &image)
             .arg(&exe)
             .arg(t.path("odd.res"))
             .output()
@@ -1599,13 +1567,8 @@ fn load_config_common_implib_and_sysroot_options() {
     );
     let link = |name: &str, args: &[&str], inputs: &[&Path]| {
         let image = t.path(name);
-        let output = bald_as_lld_link(t.dir.path())
-            .args(["/nodefaultlib"])
-            .args(args)
-            .arg(format!("/out:{}", image.display()))
-            .args(inputs)
-            .output()
-            .unwrap();
+        let output =
+            t.as_lld_link().args(["/nodefaultlib"]).args(args).path_arg("/out", &image).args(inputs).output().unwrap();
         assert_ok(&output);
         (image, stderr(&output))
     };
@@ -1671,21 +1634,23 @@ fn reproduce_and_full_path_response_files() {
     };
     let tar = t.path("repro.tar");
     let rsp = t.path("inputs.rsp");
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/entry:main", "/nodefaultlib"])
-        .arg(format!("/reproduce:{}", tar.display()))
-        .arg(format!("/linkreprofullpathrsp:{}", rsp.display()))
-        .arg(format!("/out:{}", t.path("repro.exe").display()))
+        .path_arg("/reproduce", &tar)
+        .path_arg("/linkreprofullpathrsp", &rsp)
+        .path_arg("/out", &t.path("repro.exe"))
         .arg(&exe));
     assert!(contains_bytes(&fs::read(&tar).unwrap(), b"main.obj"));
     let absolute = std::path::absolute(&exe).unwrap();
     assert_eq!(fs::read_to_string(&rsp).unwrap(), format!("\"{}\"\n", absolute.display()));
     let dir = t.path("linkrepro");
     fs::create_dir(&dir).unwrap();
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .args(["/entry:main", "/nodefaultlib"])
-        .arg(format!("/linkrepro:{}", dir.display()))
-        .arg(format!("/out:{}", t.path("repro.exe").display()))
+        .path_arg("/linkrepro", &dir)
+        .path_arg("/out", &t.path("repro.exe"))
         .arg(&exe));
     assert!(dir.join("repro.tar").is_file());
 }
@@ -1699,7 +1664,8 @@ fn reproduce_response_replays_with_windows_quoting() {
     let Some(Inputs { t, exe, .. }) = inputs() else {
         return;
     };
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .current_dir(t.dir.path())
         .args(["/entry:main", "/nodefaultlib", r"/out:x\y.exe"])
         .arg("/reproduce:quoted.tar")
@@ -1727,7 +1693,7 @@ fn input_named_as_output_is_linked() {
     let object = fs::read(&exe).unwrap();
     for lld in [false, true] {
         fs::write(t.path("self.obj"), &object).unwrap();
-        let mut command = if lld { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+        let mut command = if lld { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
         run(command.current_dir(t.dir.path()).args(["/entry:main", "/nodefaultlib", "/out:self.obj", "self.obj"]));
         assert_eq!(&fs::read(t.path("self.obj")).unwrap()[..2], b"MZ", "{lld}");
     }
@@ -1743,10 +1709,7 @@ fn symbolic_link_output_is_replaced() {
     };
     fs::write(t.path("target.exe"), b"previous output").unwrap();
     std::os::unix::fs::symlink("target.exe", t.path("link.exe")).unwrap();
-    run(bald_as_lld_link(t.dir.path())
-        .current_dir(t.dir.path())
-        .args(["/entry:main", "/nodefaultlib", "/out:link.exe"])
-        .arg(&exe));
+    run(t.as_lld_link().current_dir(t.dir.path()).args(["/entry:main", "/nodefaultlib", "/out:link.exe"]).arg(&exe));
     assert!(fs::symlink_metadata(t.path("link.exe")).unwrap().is_file());
     assert_eq!(fs::read(t.path("target.exe")).unwrap(), b"previous output");
 }
@@ -1760,7 +1723,8 @@ fn reproduce_without_out_is_not_replayed() {
     let Some(Inputs { t, exe, .. }) = inputs() else {
         return;
     };
-    run(bald_as_lld_link(t.dir.path())
+    run(t
+        .as_lld_link()
         .current_dir(t.dir.path())
         .args(["/entry:main", "/nodefaultlib", "/REPRODUCE:plain.tar"])
         .arg(&exe));
@@ -1789,10 +1753,10 @@ fn load_config_larger_than_its_section_is_rejected() {
     };
     for (size, valid) in [(0x100, true), (0x140, false)] {
         let object = t.cc(&format!("config_{size:x}.s"), &source(size));
-        let mut command = bald_as_lld_link(t.dir.path());
+        let mut command = t.as_lld_link();
         command
             .args(["/entry:main", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", t.path("config.exe").display()))
+            .path_arg("/out", &t.path("config.exe"))
             .arg(&object);
         if valid {
             run(&mut command);
@@ -1833,10 +1797,7 @@ fn section_option_replaces_memory_attributes() {
         assert_eq!(characteristics(&image, ".text"), 0x6000_0020);
         let reference = t.path("section_lld.exe");
         let mut command = reference_lld(Flavor::LldLink);
-        command
-            .args(["/entry:main", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", reference.display()))
-            .arg(&object);
+        command.args(["/entry:main", "/subsystem:console", "/nodefaultlib"]).path_arg("/out", &reference).arg(&object);
         if let Some(attributes) = attributes {
             command.arg(format!("/section:.data,{attributes}"));
         }
@@ -1886,9 +1847,9 @@ fn link_exe_compatibility_options_are_ignored() {
     // As in lld-link, the flags take no value and the others need one.
     for wrong in ["/NOEXP:x", "/ERRORREPORT"] {
         let error = run_err(
-            bald_as_lld_link(t.dir.path())
+            t.as_lld_link()
                 .args(["/nodefaultlib", "/subsystem:console", wrong])
-                .arg(format!("/out:{}", t.path("w.exe").display()))
+                .path_arg("/out", &t.path("w.exe"))
                 .arg(&object),
         );
         assert!(!error.is_empty(), "{wrong} was accepted");
@@ -1939,7 +1900,7 @@ fn stub_replaces_the_dos_program() {
             .output()
             .unwrap()
     };
-    assert!(link(bald_as_lld_link(t.dir.path()), "b.exe", "stub.bin").status.success());
+    assert!(link(t.as_lld_link(), "b.exe", "stub.bin").status.success());
     assert!(link(reference_lld(Flavor::LldLink), "l.exe", "stub.bin").status.success());
     let (bald, lld) = (fs::read(t.path("b.exe")).unwrap(), fs::read(t.path("l.exe")).unwrap());
     assert_eq!(bald[0x3c..0x40], 112u32.to_le_bytes());
@@ -1953,7 +1914,7 @@ fn stub_replaces_the_dos_program() {
         ("short.bin", "/stub: stub must be greater than or equal to 64 bytes"),
         ("bad.bin", "/stub: invalid DOS signature"),
     ] {
-        for command in [bald_as_lld_link(t.dir.path()), reference_lld(Flavor::LldLink)] {
+        for command in [t.as_lld_link(), reference_lld(Flavor::LldLink)] {
             let output = link(command, "x.exe", file);
             assert!(!output.status.success());
             assert!(String::from_utf8_lossy(&output.stderr).contains(message), "{file}");
@@ -1973,7 +1934,7 @@ fn print_search_paths_lists_lld_links_order() {
         let output = command
             .args(["/nodefaultlib", "/subsystem:console", "/libpath:/first"])
             .arg("/print-search-paths")
-            .arg(format!("/out:{}", t.path("p.exe").display()))
+            .path_arg("/out", &t.path("p.exe"))
             .arg(&object)
             .env("LIB", "/lib/one;;/lib/two")
             .output()
@@ -1987,7 +1948,7 @@ fn print_search_paths_lists_lld_links_order() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    let bald = listing(bald_as_lld_link(t.dir.path()));
+    let bald = listing(t.as_lld_link());
     assert_eq!(bald, ["Library search paths:", "  (cwd)", "  /first", "  /lib/one", "  (cwd)", "  /lib/two", ""]);
     assert_eq!(bald, listing(reference_lld(Flavor::LldLink)));
 }
@@ -2003,7 +1964,7 @@ fn section_layout_orders_output_sections_as_lld_link_does() {
     let sections = |mut command: Command, image: &str| {
         let output = command
             .args(["/nodefaultlib", "/subsystem:console"])
-            .arg(format!("/sectionlayout:{}", t.path("layout.txt").display()))
+            .path_arg("/sectionlayout", &t.path("layout.txt"))
             .arg(format!("/out:{}", t.path(image).display()))
             .arg(&object)
             .output()
@@ -2019,7 +1980,7 @@ fn section_layout_orders_output_sections_as_lld_link_does() {
             .map(|name| name.split_whitespace().next().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
-    let bald = sections(bald_as_lld_link(t.dir.path()), "b.exe");
+    let bald = sections(t.as_lld_link(), "b.exe");
     assert_eq!(bald[..2], [".data", ".rdata"]);
     assert_eq!(bald, sections(reference_lld(Flavor::LldLink), "l.exe"));
     assert_exits(&t.path("b.exe"), 12);
@@ -2052,17 +2013,17 @@ fn undefined_symbols_no_kept_section_uses_are_errors_as_in_lld_link() {
         command
             .args(["/nodefaultlib", "/subsystem:console"])
             .args(extra)
-            .arg(format!("/out:{}", t.path("u.exe").display()))
+            .path_arg("/out", &t.path("u.exe"))
             .arg(&object)
             .output()
             .unwrap()
     };
-    for command in [bald_as_lld_link(t.dir.path()), reference_lld(Flavor::LldLink)] {
+    for command in [t.as_lld_link(), reference_lld(Flavor::LldLink)] {
         let output = link(command, &[]);
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("nothere"));
     }
-    for command in [bald_as_lld_link(t.dir.path()), reference_lld(Flavor::LldLink)] {
+    for command in [t.as_lld_link(), reference_lld(Flavor::LldLink)] {
         let output = link(command, &["/force:unresolved"]);
         assert!(output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("nothere"));
@@ -2095,7 +2056,7 @@ fn duplicate_weak_definitions_follow_lld_allow_duplicate_weak() {
         command
             .args(["/subsystem:console", "/entry:mainCRTStartup", "/nodefaultlib"])
             .args(options)
-            .arg(format!("/out:{}", t.path("w.exe").display()))
+            .path_arg("/out", &t.path("w.exe"))
             .args([&a, &b])
             .output()
             .unwrap()
@@ -2107,7 +2068,7 @@ fn duplicate_weak_definitions_follow_lld_allow_duplicate_weak() {
         (&["-lldmingw", "-lld-allow-duplicate-weak:no"], false, true),
         (&["/lld-allow-duplicate-weak"], true, false),
     ] {
-        for (linker, command) in [("bald", bald_as_lld_link(t.dir.path())), ("lld", reference_lld(Flavor::LldLink))] {
+        for (linker, command) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
             let output = link(command, options);
             assert_eq!(output.status.success(), ok, "{linker} {options:?}");
             // LLVM writes stderr in text mode: CRLF on Windows.
@@ -2122,18 +2083,19 @@ fn duplicate_weak_definitions_follow_lld_allow_duplicate_weak() {
 /// lld-link's warning.
 #[test]
 fn pdbstream_adds_a_named_stream() {
-    let Some(t) = P::requiring(&["llvm-pdbutil"], "tools unavailable") else {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
         return;
     };
     let object = t.cc("m.c", "int mainCRTStartup(void){ return 0; }\n");
     fs::write(t.path("s.txt"), b"hello stream\n").unwrap();
     let pdb = t.path("m.pdb");
-    let output = bald_as_lld_link(t.dir.path())
+    let output = t
+        .as_lld_link()
         .args(["/nodefaultlib", "/subsystem:console", "/debug"])
-        .arg(format!("/pdb:{}", pdb.display()))
+        .path_arg("/pdb", &pdb)
         .arg(format!("/pdbstream:mystream={}", t.path("s.txt").display()))
         .arg(format!("/pdbstream:other={}", t.path("missing.txt").display()))
-        .arg(format!("/out:{}", t.path("m.exe").display()))
+        .path_arg("/out", &t.path("m.exe"))
         .arg(&object)
         .output()
         .unwrap();
@@ -2169,14 +2131,14 @@ fn print_symbol_order_lists_the_call_graph_order() {
         run(command
             .args(["/nodefaultlib", "/subsystem:console"])
             .arg(format!("/print-symbol-order:{}", path.display()))
-            .arg(format!("/out:{}", t.path("cg.exe").display()))
+            .path_arg("/out", &t.path("cg.exe"))
             .arg(&object));
         fs::read_to_string(path).ok()
     };
-    let bald = order(bald_as_lld_link(t.dir.path()), "b.txt", true);
+    let bald = order(t.as_lld_link(), "b.txt", true);
     assert_eq!(bald.as_deref(), Some("mainCRTStartup\nc\na\nb\ne\n"));
     assert_eq!(bald, order(reference_lld(Flavor::LldLink), "l.txt", true));
-    assert_eq!(order(bald_as_lld_link(t.dir.path()), "none.txt", false), None);
+    assert_eq!(order(t.as_lld_link(), "none.txt", false), None);
 }
 
 #[test]
@@ -2202,14 +2164,14 @@ fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
         let library = if index == 2 { "hidden" } else { "redir" };
         for reference in [false, true] {
             let image = t.path(&format!("overlay-{index}-{reference}.exe"));
-            let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+            let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
             run(command
                 .args(["/entry:entry", "/subsystem:console"])
                 .arg(&main)
                 .arg(format!("/defaultlib:{library}"))
                 .arg(format!("/libpath:{directory}"))
-                .arg(format!("/vfsoverlay:{}", overlay_file.display()))
-                .arg(format!("/out:{}", image.display())));
+                .path_arg("/vfsoverlay", &overlay_file)
+                .path_arg("/out", &image));
             assert_runs_42(&image);
         }
     }
@@ -2218,13 +2180,13 @@ fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
     let alternate_archive = actual.join("alternate.lib");
     run(Command::new("llvm-ar").arg("rcs").arg(&alternate_archive).arg(&alternate));
     let image = t.path("overlay-cache.exe");
-    let mut cached = bald_as_lld_link(t.dir.path());
+    let mut cached = t.as_lld_link();
     cached
         .args(["/entry:entry", "/defaultlib:redir", "/subsystem:console"])
         .arg(&main)
         .arg(format!("/libpath:{directory}"))
-        .arg(format!("/vfsoverlay:{}", overlay_file.display()))
-        .arg(format!("/out:{}", image.display()));
+        .path_arg("/vfsoverlay", &overlay_file)
+        .path_arg("/out", &image);
     fs::write(
         &overlay_file,
         format!(
@@ -2244,13 +2206,13 @@ fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
     // which lld-link's ordinary file opening cannot read here.
     fs::write(&overlay_file, format!("version: 0\nuse-external-names: false\nroots: [{{type: file, name: '{directory}/redir.lib', external-contents: '{}'}}]\n", archive.display())).unwrap();
     for reference in [false, true] {
-        let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+        let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
         let result = command
             .args(["/entry:entry", "/defaultlib:redir"])
             .arg(&main)
             .arg(format!("/libpath:{directory}"))
-            .arg(format!("/vfsoverlay:{}", overlay_file.display()))
-            .arg(format!("/out:{}", t.path("not-written.exe").display()))
+            .path_arg("/vfsoverlay", &overlay_file)
+            .path_arg("/out", &t.path("not-written.exe"))
             .output()
             .unwrap();
         assert!(!result.status.success(), "{result:?}");
@@ -2261,13 +2223,13 @@ fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
     fs::write(&overlay_file, format!("version: 0\nroots: [{{type: file, name: '{}', external-contents: '{}'}}, {{type: file, name: '{directory}/redir.lib', external-contents: '{}'}}]\n", virtual_main.display(), main.display(), archive.display())).unwrap();
     for reference in [false, true] {
         let image = t.path(&format!("virtual-input-{reference}.exe"));
-        let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
+        let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
         run(command
             .args(["/entry:entry", "/defaultlib:redir", "/subsystem:console"])
             .arg(&virtual_main)
             .arg(format!("/libpath:{directory}"))
-            .arg(format!("/vfsoverlay:{}", overlay_file.display()))
-            .arg(format!("/out:{}", image.display())));
+            .path_arg("/vfsoverlay", &overlay_file)
+            .path_arg("/out", &image));
         assert_runs_42(&image);
     }
 }
@@ -2317,8 +2279,8 @@ fn section_layout_byte_identities_match_lld_after_file_edits() {
             let output = command
                 .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/opt:noref"])
                 .arg(&object)
-                .arg(format!("/sectionlayout:{}", layout_path.display()))
-                .arg(format!("/out:{}", image.display()))
+                .path_arg("/sectionlayout", &layout_path)
+                .path_arg("/out", &image)
                 .output()
                 .unwrap();
             assert_ok(&output);
@@ -2326,7 +2288,7 @@ fn section_layout_byte_identities_match_lld_after_file_edits() {
             (section_records(&image), warning)
         };
         assert_eq!(
-            link(bald_as_lld_link(t.dir.path()), "layout-bald.exe"),
+            link(t.as_lld_link(), "layout-bald.exe"),
             link(reference_lld(Flavor::LldLink), "layout-lld.exe"),
             "layout {contents:?}"
         );
@@ -2425,7 +2387,7 @@ fn merged_common_pdb_groups_match_lld_after_incremental_growth() {
                 &["-fcommon"],
             );
             // COFF groups use MSVC policy; MinGW PDBs omit these records.
-            let native = || bald_as_lld_link(t.dir.path());
+            let native = || t.as_lld_link();
             let (cached, stats) = link(native(), "bld", true);
             let (fresh, _) = link(native(), "new", false);
             let mut reference = reference_lld(Flavor::LldLink);

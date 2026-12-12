@@ -6,7 +6,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -23,12 +23,9 @@ fn bitcode(mode: &str) -> Option<tempfile::TempDir> {
     for (stem, source) in [("a", A), ("b", B)] {
         std::fs::write(dir.path().join(format!("{stem}.c")), source).unwrap();
         output_ok(
-            Command::new("clang")
-                .current_dir(dir.path())
+            command_in("clang", dir.path())
                 .args(["--target=x86_64-linux-gnu", "-fPIC", "-O2", &format!("-flto={mode}"), "-c"])
-                .arg(format!("{stem}.c"))
-                .arg("-o")
-                .arg(format!("{stem}-{mode}.o")),
+                .input_output(format!("{stem}.c"), format!("{stem}-{mode}.o")),
             stem,
         );
     }
@@ -36,7 +33,7 @@ fn bitcode(mode: &str) -> Option<tempfile::TempDir> {
 }
 
 fn link(dir: &Path, args: &[&str]) {
-    let out = Command::new(bald_as(dir, "ld.lld")).current_dir(dir).args(args).output().unwrap();
+    let out = command_in(bald_as(dir, "ld.lld"), dir).args(args).output().unwrap();
     assert!(out.status.success(), "ld.lld {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
@@ -102,8 +99,7 @@ fn shared_whole_program_visibility_devirtualizes() {
          int B::f(){return 2;}\nint call(A*a){return a->f();}\nA*make(){return new B;}\n",
     )
     .unwrap();
-    Command::new("clang++")
-        .current_dir(dir)
+    command_in("clang++", dir)
         .args([
             "--target=x86_64-linux-gnu",
             "-fPIC",

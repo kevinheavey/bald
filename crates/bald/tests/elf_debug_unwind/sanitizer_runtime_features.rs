@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -70,7 +70,7 @@ fn aarch64_hwasan_tagged_global_got_load_is_not_relaxed_out_of_range() {
          register long x8 __asm__(\"x8\") = 93; \
          __asm__ volatile(\"svc #0\" :: \"r\"(x0), \"r\"(x8)); for (;;); }\n",
     );
-    let compiled = run(Command::new("clang").current_dir(dir).args([
+    let compiled = run(command_in("clang", dir).args([
         "--target=aarch64-linux-gnu",
         "-O0",
         "-fsanitize=hwaddress",
@@ -81,14 +81,12 @@ fn aarch64_hwasan_tagged_global_got_load_is_not_relaxed_out_of_range() {
         "m.o",
     ]));
     skip_unless!(compiled.status.success(), "skipping: clang cannot build aarch64 hwasan objects");
-    Command::new("clang")
-        .current_dir(dir)
+    command_in("clang", dir)
         .args(["--target=aarch64-linux-gnu", "-O1", "-fno-pic", "-c", "stub.c", "-o", "stub.o"])
         .checked_as("clang stub");
 
     let reference = dir.join("ref.out");
-    Command::new(reference_lld_path(Flavor::LdLld))
-        .current_dir(dir)
+    command_in(reference_lld_path(Flavor::LdLld), dir)
         .args(["m.o", "stub.o", "-o"])
         .arg(&reference)
         .checked_as("reference ld.lld");

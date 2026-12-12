@@ -11,7 +11,7 @@ use std::process::Command;
 fn missing_file_symbols_are_synthesized_without_shifting_relocation_targets() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     for file in [false, true] {
-        let object = t.obj("assembly.s", &format!("{}\n.text\n.globl _start\n_start: ret\n.data\n.type local,@object\nlocal: .quad 7\n.globl pointer\npointer: .reloc .,R_X86_64_64,local\n.quad 0\n", if file { ".file \"provided.c\"" } else { "" }), &[]);
+        let object = t.object("assembly.s", &format!("{}\n.text\n.globl _start\n_start: ret\n.data\n.type local,@object\nlocal: .quad 7\n.globl pointer\npointer: .reloc .,R_X86_64_64,local\n.quad 0\n", if file { ".file \"provided.c\"" } else { "" }));
         for unique in [false, true] {
             let image = t.path("image");
             let mut command = Command::new(bald_bfd_executable());
@@ -42,10 +42,9 @@ fn retained_got_relocations_describe_the_relaxed_instruction_and_addend() {
         } else {
             ".data\n.globl target\n.hidden target\ntarget: .quad 7\n"
         };
-        let object = t.obj(
+        let object = t.object(
             "got.s",
             &format!(".text\n.globl _start\n_start: mov target@GOTPCREL(%rip),%rax\n ret\n{definition}"),
-            &[],
         );
         for lld in [false, true] {
             for reference in [false, true] {

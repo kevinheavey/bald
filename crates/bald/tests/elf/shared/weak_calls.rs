@@ -39,17 +39,12 @@ fn weak_undefined_words_bind_at_run_time_in_a_pie() {
     let hook = t.obj("hook.c", "int hook = 42;", &["-fPIC"]);
     let library = t.path("libhook.so");
     Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook).checked_output();
-    let source = write_fixture(
-        t.path("main.c"),
-        "#include <stdio.h>\nextern int hook __attribute__((weak));\nint *p = &hook;\nint main(void) { if (p) printf(\"hook=%d\\n\", *p); else puts(\"no hook\"); return 0; }\n",
-    );
+    let source = t.write("main.c", "#include <stdio.h>\nextern int hook __attribute__((weak));\nint *p = &hook;\nint main(void) { if (p) printf(\"hook=%d\\n\", *p); else puts(\"no hook\"); return 0; }\n");
     for lld in [false, true] {
         let program = t.path("word-pie");
         personality_driver(&t, "gcc", lld)
             .args(["-O1", "-fPIE", "-pie"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&program)
+            .input_output(&source, &program)
             .checked_as("link weak data word");
         assert_eq!(String::from_utf8_lossy(&run(&program).stdout), "no hook\n");
         let output = Command::new(&program).env("LD_PRELOAD", &library).output().unwrap();
@@ -75,22 +70,20 @@ fn weak_references_to_an_unneeded_library_stay_unbound() {
     let script = format!("--version-script={}", script.display());
     let library = lib.link_ok(&["-shared", &script]).display().to_string();
     let mut t = TestDir::new();
-    t.compile(
+    t.add_source(
         "main.s",
         ".text\n.globl _start\n_start:\n xor %edi, %edi\n mov $f, %eax\n test %eax, %eax\n \
          jz 1f\n mov $1, %edi\n call f\n1:\n mov $60, %eax\n syscall\n.weak f\n",
-        &[],
     );
     let exe = t.link_ok(&["-no-pie", "-dynamic-linker", interpreter, "--as-needed", &library, "--no-as-needed"]);
     assert!(!readelf_stdout(&["-d"], &exe).contains("NEEDED"));
     assert_eq!(run(&exe).status.code(), Some(0));
 
     let mut t = TestDir::new();
-    t.compile(
+    t.add_source(
         "g.s",
         ".text\n.globl g\ng:\n mov f_v2@GOTPCREL(%rip), %rax\n ret\n.weak f_v2\n\
          .symver f_v2,f@V2\n",
-        &[],
     );
     let (_, out) = t.link(&["-shared", "--as-needed", &library, "--no-as-needed"]);
     assert!(!out.status.success(), "left weak f@V2 unversioned");
@@ -107,7 +100,7 @@ fn weak_call_only_import_debug_words_keep_plt_address() {
     lib.compile("lib.s", ".globl dfun\n.type dfun,@function\ndfun: ret\n", &[]);
     let library = lib.link_ok(&["-shared"]);
     let mut t = TestDir::new();
-    t.compile("main.s", ".globl _start\n.weak dfun\n_start: call dfun@PLT\n.section .debug_info,\"\",@progbits\n.quad dfun\n.long dfun\n.quad dfun+8\n", &[]);
+    t.add_source("main.s", ".globl _start\n.weak dfun\n_start: call dfun@PLT\n.section .debug_info,\"\",@progbits\n.quad dfun\n.long dfun\n.quad dfun+8\n");
     for pie in [false, true] {
         let exe = t.link_ok(&[if pie { "-pie" } else { "-no-pie" }, library.to_str().unwrap()]);
         let sections = readelf_stdout(&["-SW"], &exe);

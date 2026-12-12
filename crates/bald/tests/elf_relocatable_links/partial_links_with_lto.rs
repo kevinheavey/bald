@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
@@ -75,11 +75,7 @@ fn scratch(name: &str) -> PathBuf {
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
     ok(
-        Command::new("gcc")
-            .arg("-O1")
-            .args(flags)
-            .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(dir),
+        command_in("gcc", dir).arg("-O1").args(flags).args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")]),
         "gcc -c",
     );
 }
@@ -117,11 +113,7 @@ fn partial_link_of_mixed_ir_and_native_objects_keeps_native_code_for_lto() {
         "bald -r",
     );
     let bin = format!("-B{}", dir.join("ref").display());
-    let link = Command::new("gcc")
-        .args([&bin, "-flto", "main.o", "combined.o", "-o", "prog"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let link = command_in("gcc", &dir).args([&bin, "-flto", "main.o", "combined.o", "-o", "prog"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&link.stderr).into_owned();
     let stdout = if link.status.success() {
         String::from_utf8_lossy(&ok(&mut Command::new(dir.join("prog")), "program").stdout).into_owned()
@@ -148,12 +140,7 @@ fn lto_link_uses_the_object_only_section_of_a_gnu_partial_link() {
     let reference = link_and_run(&dir, "ref", &["main.o", "combined.o"]);
     assert_eq!(reference, "6 5\n", "GNU ld 2.44 links the .gnu_object_only payload");
     let bin = format!("-B{}", dir.join("bald").display());
-    let link = Command::new("gcc")
-        .args([&bin, "-flto", "main.o", "combined.o", "-o", "prog"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
-        .output()
-        .unwrap();
+    let link = uncached_in("gcc", &dir).args([&bin, "-flto", "main.o", "combined.o", "-o", "prog"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&link.stderr).into_owned();
     let stdout = if link.status.success() {
         String::from_utf8_lossy(&ok(&mut Command::new(dir.join("prog")), "program").stdout).into_owned()
@@ -245,8 +232,7 @@ fn macho_u_option_makes_a_weak_import_strong() {
     );
     let load_kinds = |linker: &Path, out: &str| {
         let out = t.path(out);
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
+        uncached(linker)
             .args(["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
             .arg(&root)
             .arg(&main)

@@ -4,7 +4,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::Path;
 use std::path::PathBuf;
@@ -19,20 +19,18 @@ pub(crate) fn archive(dir: &Path, name: &str, members: &[&str]) {
 /// support) is unavailable.
 pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) -> bool {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    Command::new("gcc")
+    command_in("gcc", dir)
         .arg("-O1")
         .args(flags)
         .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-        .current_dir(dir)
         .status()
         .is_ok_and(|status| status.success())
 }
 
 pub(crate) fn have_gcc_lto(dir: &Path) -> bool {
     std::fs::write(dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
-    let ok = Command::new("gcc")
+    let ok = command_in("gcc", dir)
         .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-        .current_dir(dir)
         .output()
         .is_ok_and(|out| out.status.success());
     if !ok {
@@ -116,23 +114,17 @@ impl GnuCase {
     /// Link `args` with `gcc -B<linker>/ -o <out>`.
     pub(crate) fn link(&self, linker: &str, out: &str, args: &[&str]) {
         ok(
-            Command::new("gcc")
+            uncached_in("gcc", &self.dir)
                 .arg(format!("-B{}/", self.dir.join(linker).display()))
                 .args(["-o", out])
-                .args(args)
-                .env("BALD_CACHE", "0")
-                .current_dir(&self.dir),
+                .args(args),
             &format!("{linker} link of {out}"),
         );
     }
 
     /// Run `program`.
     pub(crate) fn run(&self, program: &str) -> String {
-        let out = Command::new(self.dir.join(program))
-            .env("LD_LIBRARY_PATH", &self.dir)
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
+        let out = command_in(self.dir.join(program), &self.dir).env("LD_LIBRARY_PATH", &self.dir).output().unwrap();
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
     }
 

@@ -1,7 +1,6 @@
 //! Batch b33: GNU ld bugzilla PRs 27259-28124 (LINK_ORDER self-links, LTO, PE flags, code16, IFUNC GOTOFF).
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 /// `readelf -SW` reports section `name` as SHF_LINK_ORDER (`L`) with
@@ -16,16 +15,6 @@ fn b33_self_linked(sections: &str, name: &str) -> bool {
             && fields[fields.len() - 4].contains('L')
             && fields[fields.len() - 3].parse::<u32>() == Ok(index)
     })
-}
-
-/// The value `nm` gives `symbol` in `file`.
-fn b33_nm_value(file: &Path, symbol: &str) -> u64 {
-    let listing = nm(&[], file);
-    let line = listing
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("no {symbol} in:\n{listing}"));
-    u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
 }
 
 /// The addresses `objdump -d` annotates as `# <hex> <symbol>`.
@@ -85,8 +74,7 @@ fn pr_27259_self_linked_link_order_section_under_gc() {
          .section .text.main,\"ax\",%progbits\n.globl _start\n_start:\n.byte 0\n\
          .section .note,\"\",%note\n.dc.a live\n",
     );
-    let out = t.path("stack.out");
-    assert_success(&ld(&["--gc-sections", "-e", "_start"], &[&object], &out));
+    let out = linked(t.path("stack.out"), &["--gc-sections", "-e", "_start"], &[&object]);
     let sections = readelf_stdout(&["-SW"], &out);
     assert!(b33_self_linked(&sections, ".stack_sizes"), "{sections}");
     let dump = readelf_stdout(&["-x", ".stack_sizes"], &out);
@@ -121,9 +109,9 @@ fn pr_27259_self_linked_link_order_section_under_gc() {
 #[test]
 fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "pr27311.ver", "LIBFOO {\n  *;\n};\n");
-    write(&t, "a.c", "void inlib1(void) {}\n");
-    write(&t, "b.c", "void inlib2(void) {}\n");
+    t.write("pr27311.ver", "LIBFOO {\n  *;\n};\n");
+    t.write("a.c", "void inlib1(void) {}\n");
+    t.write("b.c", "void inlib2(void) {}\n");
     let liba = t.path("libpr27311a.so");
     let libb = t.path("libpr27311b.so");
     let mut link = driver(&t, "gcc");
@@ -155,13 +143,12 @@ fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
 #[test]
 fn pr_27441_lto_as_needed_keeps_both_providers() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "a.c", "int func1 (void) { return 1; }\nint func2 (void) { return 2; }\n");
-    write(&t, "b.c", "int __attribute__((weak)) func1 (void) { return 3; }\n");
+    t.write("a.c", "int func1 (void) { return 1; }\nint func2 (void) { return 2; }\n");
+    t.write("b.c", "int __attribute__((weak)) func1 (void) { return 3; }\n");
     let liba = t.path("libpr27441a.so");
     let libb = t.path("libpr27441b.so");
     for (source, lib) in [("a.c", &liba), ("b.c", &libb)] {
-        let out = driver(&t, "gcc").args(["-shared", "-fPIC", source, "-o"]).arg(lib).output();
-        assert_success(&out.unwrap());
+        driver(&t, "gcc").args(["-shared", "-fPIC", source, "-o"]).arg(lib).checked_output();
     }
     let object = gcc_with(
         &t,
@@ -171,15 +158,12 @@ fn pr_27441_lto_as_needed_keeps_both_providers() {
          int\ncallthem (void)\n{\n  return func1 () + func2 ();\n}\n",
     );
     let lib = t.path("libpr27441c.so");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-shared", "-fPIC", "-Wl,--as-needed"])
         .arg(&object)
         .arg(&libb)
-        .arg(&liba)
-        .arg("-o")
-        .arg(&lib)
-        .output();
-    assert_success(&out.unwrap());
+        .input_output(&liba, &lib)
+        .checked_output();
     let dynamic = readelf_stdout(&["-dW"], &lib);
     for needed in ["libpr27441b.so]", "libpr27441a.so]"] {
         assert!(dynamic.lines().any(|l| l.contains("(NEEDED)") && l.contains(needed)), "{needed}:\n{dynamic}");
@@ -201,12 +185,11 @@ fn pr_27566_riscv_gp_relaxation_across_data_segment_padding() {
          .section .init_array\n.globl padding_init_array\npadding_init_array:\n.zero 0x100\n\
          .text\n.align 1\n.globl main\nmain:\nlui a5,%hi(hello_rodata)\naddi a5,a5,%lo(hello_rodata)\n",
     );
-    let out = t.path("a.out");
-    assert_success(&ld(&["-z", "relro", "-e", "main"], &[&first], &out));
+    let out = linked(t.path("a.out"), &["-z", "relro", "-e", "main"], &[&first]);
     let disassembly = tool_stdout("riscv64-linux-gnu-objdump", &["-d"], &out);
     let targets = b33_annotated_targets(&disassembly, "hello_rodata");
     assert!(!targets.is_empty(), "{disassembly}");
-    assert!(targets.iter().all(|&a| a == b33_nm_value(&out, "hello_rodata")), "{disassembly}");
+    assert!(targets.iter().all(|&a| a == nm_address(&out, "hello_rodata")), "{disassembly}");
 
     let second = riscv64_asm(
         &t,
@@ -215,11 +198,10 @@ fn pr_27566_riscv_gp_relaxation_across_data_segment_padding() {
          .section .rodata\n.set ARCHOR0, . + 4598\n.fill 100, 4, 0x12345678\n\
          .data\n.align 3\nworld:\n.rept 860\n.long 0x1000\n.endr\n",
     );
-    let out = t.path("b.out");
-    assert_success(&ld(&["-e", "hello"], &[&second], &out));
+    let out = linked(t.path("b.out"), &["-e", "hello"], &[&second]);
     let disassembly = tool_stdout("riscv64-linux-gnu-objdump", &["-d"], &out);
     let targets = b33_annotated_targets(&disassembly, "ARCHOR0");
-    let archor = b33_nm_value(&out, "ARCHOR0");
+    let archor = nm_address(&out, "ARCHOR0");
     assert_eq!(targets.len(), 6000, "not every lla reaches ARCHOR0");
     assert!(targets.iter().all(|&a| a == archor), "an lla misses ARCHOR0 ({archor:#x})");
 }
@@ -316,8 +298,7 @@ fn pr_27755_ppc32_longcall_inline_plt_links_and_runs() {
     assert!(relocs.contains("R_PPC_PLTCALL"), "no inline PLT call to exercise:\n{relocs}");
     for (name, flags) in [("t", &[][..]), ("t-static", &["-static"][..])] {
         let exe = t.path(name);
-        let out = driver(&t, "powerpc-linux-gnu-gcc").args(flags).arg(&object).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "powerpc-linux-gnu-gcc").args(flags).arg(&object).arg("-o").arg(&exe).checked_output();
         let result = qemu_run("qemu-ppc-static", "/usr/powerpc-linux-gnu", &exe);
         assert_eq!(String::from_utf8_lossy(&result.stdout), "lc=42\n", "{name}");
     }
@@ -338,15 +319,13 @@ fn pr_27905_code16_pc16_jump_wraps_within_segment() {
          \t.section .text.mpt_scsi_process_op,\"ax\",@progbits\n\t.type mpt_scsi_process_op, @function\n\
          mpt_scsi_process_op:\n\tjmp default_process_op.isra.0\n",
     );
-    write(
-        &t,
+    t.write(
         "rom.lds",
         "OUTPUT_FORMAT(\"elf32-i386\")\nOUTPUT_ARCH(\"i386\")\nSECTIONS\n{\n\
          .text.default_process_op.isra.0 0x737c : { *(.text.default_process_op.isra.0) }\n\
          .text.mpt_scsi_process_op 0xf869 : { *(.text.mpt_scsi_process_op) }\n}\n",
     );
-    let out = t.path("rom");
-    assert_success(&ld(&["-m", "elf_i386", "-T", t.path("rom.lds").to_str().unwrap()], &[&object], &out));
+    let out = linked(t.path("rom"), &["-m", "elf_i386", "-T", t.path("rom.lds").to_str().unwrap()], &[&object]);
     // 0x737c - (0xf869 + 3) wraps to 0x7b10 in 16 bits.
     let dump = objdump(&["-s", "-j", ".text.mpt_scsi_process_op"], &out);
     assert!(dump.contains(" f869 e9107b"), "{dump}");
@@ -358,7 +337,7 @@ fn pr_27905_code16_pc16_jump_wraps_within_segment() {
 #[test]
 fn pr_27952_pie_is_refused_as_link_input() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    write(&t, "p.c", "int f(void) { return 1; }\nint main(void) { return 0; }\n");
+    t.write("p.c", "int f(void) { return 1; }\nint main(void) { return 0; }\n");
     let pie = t.path("p");
     driver(&t, "gcc").args(["-fpie", "-pie", "p.c", "-o"]).arg(&pie).checked_output();
     let flags = readelf_stdout(&["-d"], &pie);
@@ -381,8 +360,7 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
     let tail = ".type foo, @gnu_indirect_function\n.set foo,resolve_foo\n.p2align 4\n.globl bar\n\
                 .type bar, @function\nbar:\nleal foo@GOTOFF(%eax), %eax\nret\n";
     let exe_object = asm32(&t, "a.s", &format!("{body}.globl foo\n.hidden foo\n{tail}"));
-    let exe = t.path("a.out");
-    assert_success(&ld(&["-e", "bar", "-melf_i386"], &[&exe_object], &exe));
+    let exe = linked(t.path("a.out"), &["-e", "bar", "-melf_i386"], &[&exe_object]);
     let relocs = readelf_stdout(&["-rW"], &exe);
     assert!(relocs.contains("R_386_IRELATIVE"), "{relocs}");
     // bar's `lea disp(%eax)` with %eax = GOT must land on a PLT jump.
@@ -398,7 +376,7 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
         Some(hex) => -i64::from_str_radix(hex.trim_start_matches("0x"), 16).unwrap(),
         None => i64::from_str_radix(disp.trim_start_matches("0x"), 16).unwrap(),
     };
-    let target = (b33_nm_value(&exe, "_GLOBAL_OFFSET_TABLE_") as i64 + disp) as u64;
+    let target = (nm_address(&exe, "_GLOBAL_OFFSET_TABLE_") as i64 + disp) as u64;
     let at = format!("{target:x}:");
     let entry = disassembly.lines().find(|line| line.trim_start().starts_with(&at));
     assert!(entry.is_some_and(|line| line.contains("jmp")), "{target:#x} is not a PLT entry:\n{disassembly}");
@@ -421,7 +399,7 @@ fn pr_28040_llvmgold_archive_members_share_a_descriptor() {
     let mut sources = Vec::new();
     let mut main = String::from("int printf(const char *, ...);\n");
     for i in 1..=members {
-        write(&t, &format!("m{i}.c"), &format!("int f{i}(void) {{ return {i}; }}\n"));
+        t.write(&format!("m{i}.c"), format!("int f{i}(void) {{ return {i}; }}\n"));
         sources.push(format!("m{i}.c"));
         main.push_str(&format!("int f{i}(void);\n"));
     }

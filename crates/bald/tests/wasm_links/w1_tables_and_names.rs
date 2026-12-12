@@ -246,7 +246,7 @@ fn set(items: &[&str]) -> BTreeSet<String> {
 #[test]
 fn display_names_demangle_only_mangled_symbols() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.cc(
         "display_names",
         "
 __attribute__((import_module(\"m\"), import_name(\"realname\"))) int alias(int);
@@ -255,7 +255,6 @@ __attribute__((noinline)) int f(int x) { return x * 3; }
 __attribute__((noinline)) int Pc(int x) { return x * 5; }
 __attribute__((noinline)) int St(int x) { return x * 7; }
 int main(int argc, char **argv) { return i(argc) + f(2) + Pc(3) + St(4) + alias(argc); }",
-        &[],
     );
     let expected = set(&["alias", "i", "f", "Pc", "St", "main"]);
     for flags in [&[][..], &["--no-demangle"]] {
@@ -317,9 +316,9 @@ fn llvm_cpp_display_names_and_undefined_diagnostics() {
     let declarations: String =
         symbols.iter().enumerate().map(|(i, s)| format!("void f{i}(void) __asm__(\"{s}\");")).collect();
     let definitions: String = (0..symbols.len()).map(|i| format!("void f{i}(void){{}}")).collect();
-    let definitions = t.obj("llvm_names", &format!("{declarations}{definitions}"), &[]);
+    let definitions = t.cc("llvm_names", &format!("{declarations}{definitions}"));
     let calls: String = (0..symbols.len()).map(|i| format!("f{i}();")).collect();
-    let undefined = t.obj("llvm_missing", &format!("{declarations}void result(void){{{calls}}}"), &[]);
+    let undefined = t.cc("llvm_missing", &format!("{declarations}void result(void){{{calls}}}"));
     for flags in [&[][..], &["--no-demangle"]] {
         let results = [Linker::Lld, BALD].map(|linker| {
             let out = t.link(&[&definitions], &[&["--no-gc-sections"][..], flags].concat(), linker);
@@ -349,16 +348,9 @@ fn llvm_cpp_display_names_and_undefined_diagnostics() {
 #[test]
 fn undefined_display_names_and_wrapped_imports() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
-        "undefined_names",
-        "int missing(void) __asm__(\"_Z7missingv\"); int result(void){return missing();}",
-        &[],
-    );
-    let wrapped = t.obj(
-        "undefined_wrapped",
-        "int __real_ext(void); int ext(void); int result(void){return __real_ext()+ext();} int __wrap_ext(void){return 1;}",
-        &[],
-    );
+    let obj =
+        t.cc("undefined_names", "int missing(void) __asm__(\"_Z7missingv\"); int result(void){return missing();}");
+    let wrapped = t.cc("undefined_wrapped", "int __real_ext(void); int ext(void); int result(void){return __real_ext()+ext();} int __wrap_ext(void){return 1;}");
     for (obj, extra, name) in [(&obj, &[][..], "missing()"), (&wrapped, &["--wrap=ext"], "ext")] {
         for flags in [&[][..], &["--no-demangle"], &["--warn-unresolved-symbols"]] {
             let expected = if flags == ["--no-demangle"] && extra.is_empty() { "_Z7missingv" } else { name };

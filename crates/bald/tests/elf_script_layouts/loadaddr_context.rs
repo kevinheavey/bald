@@ -2,8 +2,7 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,7 +25,7 @@ fn symbols(image: &Path) -> BTreeMap<String, u64> {
 #[test]
 fn loadaddr_uses_the_query_scope_and_reuses_only_matching_results() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".section .text.a,\"ax\"\n.byte 0xc3\n.section .data.y,\"aw\"\n.byte 7\n", &[]);
+    t.add_source("a.s", ".section .text.a,\"ax\"\n.byte 0xc3\n.section .data.y,\"aw\"\n.byte 7\n");
     let gnu = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "ld.bfd".into());
     let have_gnu = Command::new(&gnu).arg("--version").output().is_ok_and(|out| out.status.success());
     let lld = reference_lld_path(Flavor::LdLld);
@@ -38,8 +37,8 @@ fn loadaddr_uses_the_query_scope_and_reuses_only_matching_results() {
         ("(. + ALIGN(0x100))", [0x20101, 0xfc, 0x100], 0x2904, 0x20000),
     ];
     for (at, gnu_values, gnu_data, lld_value) in cases {
-        write_fixture(
-            t.path("t.ld"),
+        t.write(
+            "t.ld",
             format!(
                 "SECTIONS {{ . = 0x10000; .text : AT({at}) {{ *(.text.a) }}\n\
                  outside = LOADADDR(.text); .data 0x1404 : {{ inside = LOADADDR(.text);\n\
@@ -86,15 +85,13 @@ fn loadaddr_uses_the_query_scope_and_reuses_only_matching_results() {
 #[test]
 fn a_lazy_loadaddr_can_place_a_later_output_section() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".section .text.a,\"ax\"\n.byte 0xc3\n.section .data.y,\"aw\"\n.byte 7\n", &[]);
-    write_fixture(
-        t.path("t.ld"),
+    t.add_source("a.s", ".section .text.a,\"ax\"\n.byte 0xc3\n.section .data.y,\"aw\"\n.byte 7\n");
+    t.write(
+        "t.ld",
         "SECTIONS { . = 0x10000; .text : AT(ALIGN(2)) { *(.text.a) }\n\
          .data LOADADDR(.text) : { placed = .; *(.data.y) } }\n",
     );
-    Command::new(bald_bfd_executable())
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_bfd_executable(), t.dir.path())
         .args(["-flavor", "ld.bfd", "--no-fork", "-T", "t.ld", "-e", "0", "-o", "out"])
         .args(&t.objects)
         .checked_as("GNU lazy LOADADDR section placement");
@@ -104,16 +101,14 @@ fn a_lazy_loadaddr_can_place_a_later_output_section() {
 #[test]
 fn a_future_output_does_not_turn_the_leading_location_counter_into_its_old_end() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile("a.s", ".text\n.byte 0xc3\n", &[]);
-    write_fixture(
-        t.path("t.ld"),
+    t.add_source("a.s", ".text\n.byte 0xc3\n");
+    t.write(
+        "t.ld",
         "SECTIONS { . = 0x10000; . += 1;\n\
         .text ABSOLUTE(.) : { text_start = .; *(.text) }\n\
         .rodata ALIGN(16) : { ro_start = .; . += 9; } }\n",
     );
-    Command::new(bald_bfd_executable())
-        .current_dir(t.dir.path())
-        .env("BALD_CACHE", "0")
+    uncached_in(bald_bfd_executable(), t.dir.path())
         .args(["-flavor", "ld.lld", "--no-fork", "-T", "t.ld", "-e", "0", "-o", "out"])
         .args(&t.objects)
         .checked_as("future output placement");

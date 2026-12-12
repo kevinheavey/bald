@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -52,15 +52,13 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
          }\n",
     )
     .expect("write main.c");
-    Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c"]).checked_as("gcc main.c");
+    command_in("gcc", dir).args(["-O1", "-c", "main.c"]).checked_as("gcc main.c");
     let ref_dir = link_dir(dir, "ref", &reference);
     let bald_dir = link_dir(dir, "bald", &bald_bfd_executable());
 
     let build = |ld_dir: &Path, out: &str, partial: bool| -> (String, String) {
         output_ok(
-            Command::new("gcc")
-                .current_dir(dir)
-                .env("BALD_CACHE", "0")
+            uncached_in("gcc", dir)
                 .arg(format!("-B{}", ld_dir.display()))
                 .args(["main.o", "-Wl,--gc-sections"])
                 .args(if partial {
@@ -71,7 +69,7 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
                 .args(["-o", out]),
             out,
         );
-        let run = Command::new(dir.join(out)).current_dir(dir).checked_as("run");
+        let run = command_in(dir.join(out), dir).checked_as("run");
         let nm = Command::new("nm").arg(dir.join(out)).checked_output();
         let mut syms: Vec<String> = String::from_utf8_lossy(&nm.stdout)
             .lines()
@@ -92,8 +90,7 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
     );
     let mut partials = Vec::new();
     for (linker, out) in [(&ref_dir, "ref-partial.out"), (&bald_dir, "bald-partial.out")] {
-        Command::new(linker.join("ld"))
-            .current_dir(dir)
+        command_in(linker.join("ld"), dir)
             .args(["-r", "-b", "binary", "payload.bin", "-o", &format!("{out}.o")])
             .checked_as("partial binary input");
         partials.push(build(linker, out, true));

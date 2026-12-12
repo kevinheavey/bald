@@ -3,8 +3,7 @@ use crate::support::x86_64_tools;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::{CheckedCommand, driver_dir, uncached_in};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -19,7 +18,7 @@ fn gcc_ok(t: &TestDir, bald: bool, args: &[&str]) {
 }
 
 fn write(t: &TestDir, name: &str, text: &str) {
-    std::fs::write(t.path(name), text).unwrap();
+    t.write(name, text);
 }
 
 /// GNU ld 2.44's `ld --verbose -shared` script for x86-64, reduced to the
@@ -123,11 +122,7 @@ fn gnu_provided_start_stop_markers_keep_default_visibility() {
     );
     gcc_ok(&t, false, &["-O2", "-fPIC", "-c", "set.c", "-o", "set.o"]);
     let ld = driver_dir(&t, &["ld"]).join("ld");
-    Command::new(&ld)
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
-        .args(["-shared", "set.o", "-T", "set.ld", "-o", "libset.so"])
-        .checked_output();
+    uncached_in(&ld, t.path("")).args(["-shared", "set.o", "-T", "set.ld", "-o", "libset.so"]).checked_output();
     let dynsym = Command::new("readelf").args(["-W", "--dyn-syms"]).arg(t.path("libset.so")).output().unwrap();
     let dynsym = String::from_utf8_lossy(&dynsym.stdout);
     let markers: Vec<&str> = dynsym.lines().filter(|l| l.contains("_foo_set")).collect();
@@ -221,11 +216,7 @@ fn gnu_orphan_data_beside_insert_after_data_stays_before_edata() {
     );
     write(&t, "f.ld", "SECTIONS { .mytab : { *(.mytab) } } INSERT AFTER .data;\n");
     Command::new("as").current_dir(t.path("")).args(["o.s", "-o", "o.o"]).checked_output();
-    Command::new(bald_bfd_executable())
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
-        .args(["o.o", "-T", "f.ld", "-o", "image"])
-        .checked_output();
+    uncached_in(bald_bfd_executable(), t.path("")).args(["o.o", "-T", "f.ld", "-o", "image"]).checked_output();
     let image = t.path("image");
     let (edata, bss_start, hook_end) =
         (symbol(&image, "_edata"), symbol(&image, "__bss_start"), symbol(&image, "hook_end"));

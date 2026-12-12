@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use crate::elf_tools::readelf_stdout;
@@ -22,6 +22,13 @@ pub fn assert_verdict(out: &Output, want: Verdict) {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
     assert_eq!(relink_verdict(out), want, "{err}");
+}
+
+/// Verify the route and return the linked image for further inspection.
+#[track_caller]
+pub fn expect_link((image, output): (PathBuf, Output), want: Verdict) -> PathBuf {
+    assert_verdict(&output, want);
+    image
 }
 
 pub const FAST_A_ASM: &str = r"

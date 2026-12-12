@@ -2,7 +2,7 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::collections::HashSet;
 use std::process::Command;
 
@@ -32,18 +32,15 @@ fn wide_and_deep_gc_frontiers_keep_cycles_and_discard_unreachable_nodes() {
             .push_str(&format!(".section .text.dead{index},\"ax\",@progbits\n.globl dead{index}\ndead{index}: ret\n"));
     }
     source.push_str(".section .note.GNU-stack,\"\",@progbits\n");
-    let object = t.obj("graph.s", &source, &[]);
+    let object = t.object("graph.s", &source);
     let lld = bald_as(t.dir.path(), "ld.lld");
     for driver in [bald_bfd_executable(), lld] {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("image");
-            Command::new(&driver)
-                .env("BALD_CACHE", "0")
+            uncached(&driver)
                 .args(["--no-fork", "--gc-sections", "-e", "_start", threads])
-                .arg(&object)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&object, &image)
                 .checked_as("GC frontier link");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();
@@ -78,7 +75,7 @@ fn wide_and_deep_gc_frontiers_keep_cycles_and_discard_unreachable_nodes() {
 #[test]
 fn an_edge_from_a_dead_section_does_not_suppress_a_live_sections_edge() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let object = t.obj(
+    let object = t.object(
         "shared-edge.s",
         ".section .text.dead,\"ax\",@progbits\n.globl dead\n\
          dead: call target\ncall target\nret\n\
@@ -86,15 +83,13 @@ fn an_edge_from_a_dead_section_does_not_suppress_a_live_sections_edge() {
          _start: call target\nmov %eax,%edi\nmov $60,%eax\nsyscall\n\
          .section .text.target,\"ax\",@progbits\n.globl target\n\
          target: mov $42,%eax\nret\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     let lld = bald_as(t.dir.path(), "ld.lld");
     for driver in [bald_bfd_executable(), lld] {
         let mut previous = None;
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("shared-edge");
-            Command::new(&driver)
-                .env("BALD_CACHE", "0")
+            uncached(&driver)
                 .args(["--no-fork", "--gc-sections", threads, "-o"])
                 .arg(&image)
                 .arg(&object)

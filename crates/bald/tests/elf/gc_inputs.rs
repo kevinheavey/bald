@@ -4,12 +4,11 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run}
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_cache::GC_FODDER;
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
 use bald_test_support_elf::elf_harness::link_lld_ok;
-use bald_test_support_elf::elf_harness::{driver, plain_with, write_file, x86_64_host};
+use bald_test_support_elf::elf_harness::{driver, plain_with, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -194,7 +193,7 @@ fn merge_gc_keeps_live_sections_across_fragment_count_boundaries() {
                      lea .Lright_64(%rip),%rax\nmovzbl (%rax),%edi\nmov $60,%eax\nsyscall\n",
                 );
             }
-            t.compile(&format!("{side}.s"), &source, &[]);
+            t.add_source(&format!("{side}.s"), &source);
         }
         for threads in [1, 4] {
             let exe = t.link_ok(&["--gc-sections", "--build-id=none", &format!("--threads={threads}")]);
@@ -214,7 +213,7 @@ fn merge_gc_keeps_live_sections_across_fragment_count_boundaries() {
 #[test]
 fn gc_sections_collects_fixed_size_merge_constants() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "constants.s",
         r#"
 .section .rodata.cst8,"aM",@progbits,8
@@ -236,7 +235,6 @@ _start:
     mov .Lwhole_dead_constant(%rip), %rax
     ret
 "#,
-        &[],
     );
     let exe = t.link_ok(&["--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(42));
@@ -253,7 +251,7 @@ fn gc_sections_glibc_static_still_runs() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = write_file(&t, "g.c", "#include <stdio.h>\nint main(void){puts(\"gc ok\");return 4;}\n");
+    let src = t.write("g.c", "#include <stdio.h>\nint main(void){puts(\"gc ok\");return 4;}\n");
     let exe = t.path("g.out");
     driver(&t, "gcc").args(["-static", "-Wl,--gc-sections", "-o"]).arg(&exe).arg(&src).checked_as("gcc/bald");
     let res = run(&exe);
@@ -267,11 +265,7 @@ fn rodata_gets_its_own_readonly_segment_after_text() {
     // reject that mapping; it gets its own read-only PT_LOAD after .text.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_file(
-        &t,
-        "ro.c",
-        "#include <stdio.h>\nconst char m[]=\"in-rodata\";\nint main(void){puts(m);return 0;}\n",
-    );
+    let src = t.write("ro.c", "#include <stdio.h>\nconst char m[]=\"in-rodata\";\nint main(void){puts(m);return 0;}\n");
     let exe = t.path("ro.out");
     driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("gcc/bald");
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -308,8 +302,7 @@ fn dynamic_link_against_libc_so() {
     // environ/__environ aliases), GLOB_DAT and canonical PLT identity.
     skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = write_file(
-        &t,
+    let src = t.write(
         "dyn.c",
         r#"
 #include <stdio.h>
@@ -346,8 +339,7 @@ fn dynamic_nopie_cxx_exceptions() {
         "skipping: glibc/g++ not available",
     ));
     let t = TestDir::new();
-    let src = write_file(
-        &t,
+    let src = t.write(
         "dexc.cpp",
         r#"
 #include <cstdio>
@@ -377,8 +369,7 @@ fn export_dynamic_dlopen_callback() {
         "skipping: glibc/gcc not available",
     ));
     let t = TestDir::new();
-    let plugin_src = write_file(
-        &t,
+    let plugin_src = t.write(
         "plugin.c",
         r#"
 #include <stdio.h>
@@ -393,8 +384,7 @@ int plugin_run(void) {
     let plugin_so = t.path("plugin.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&plugin_so).arg(&plugin_src).checked_output();
 
-    let host_src = write_file(
-        &t,
+    let host_src = t.write(
         "host.c",
         format!(
             r#"
@@ -450,7 +440,7 @@ fn cyclic_response_files_are_rejected_without_crashing() {
 #[test]
 fn nested_response_files_honor_mid_token_escapes() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.compile("response.s", ".text\n.globl _start\n_start:\n mov $60,%eax\n mov $42,%edi\n syscall\n", &[]);
+    let obj = t.add_source("response.s", ".text\n.globl _start\n_start:\n mov $60,%eax\n mov $42,%edi\n syscall\n");
     let spaced_obj = t.path("object with spaces.o");
     std::fs::rename(obj, &spaced_obj).unwrap();
     let leaf = t.path("leaf response.rsp");
@@ -473,7 +463,7 @@ fn nested_response_files_honor_mid_token_escapes() {
 fn response_files_honor_mid_token_quotes_and_gnu_whitespace() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let obj =
-        t.compile("response-grammar.s", ".text\n.globl _start\n_start:\n mov $60,%eax\n mov $42,%edi\n syscall\n", &[]);
+        t.add_source("response-grammar.s", ".text\n.globl _start\n_start:\n mov $60,%eax\n mov $42,%edi\n syscall\n");
     let spaced_obj = t.path("quoted 'single' \"double\" \\ object with spaces.o");
     std::fs::rename(obj, &spaced_obj).unwrap();
     let leaf = t.path("quoted leaf response.rsp");
@@ -524,7 +514,7 @@ fn malformed_objects_are_rejected_without_crashing() {
     variants.extend(smashed_section_headers(&good, &[(0x18, 8), (0x20, 8), (0x28, 4), (0x2c, 4), (0x38, 8)]));
 
     for (i, v) in variants.iter().enumerate() {
-        let p = write_fixture(t.path(&format!("m{i}.o")), v);
+        let p = t.write(&format!("m{i}.o"), v);
         // -shared tolerates the undefined symbols, carrying the corruption on
         // into layout and write.
         for extra in [&[][..], &["-shared"][..]] {
@@ -601,7 +591,7 @@ fn bad_relocation_offsets_targets_and_alignments_are_rejected() {
         } else {
             put_u32(&mut bad, at, value as u32);
         }
-        let input = write_fixture(t.path(&format!("bad{i}.o")), &bad);
+        let input = t.write(&format!("bad{i}.o"), &bad);
         let out = link(&input, &format!("bad{i}.so"));
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
@@ -639,8 +629,8 @@ fn malformed_shared_object_is_rejected_without_crashing() {
         "skipping: glibc/gcc not available",
     ));
     let t = TestDir::new();
-    let libsrc = write_file(&t, "vd.c", "int pub(int x){return x+1;}\nint priv(int x){return x*2;}\n");
-    let script = write_file(&t, "vd.map", "V_1 {\n global: pub;\n local: *;\n};\n");
+    let libsrc = t.write("vd.c", "int pub(int x){return x+1;}\nint priv(int x){return x*2;}\n");
+    let script = t.write("vd.map", "V_1 {\n global: pub;\n local: *;\n};\n");
     let so = t.path("libvd.so");
     // Build a versioned DSO (verdef / .gnu.version_d) with the system linker.
     Command::new("gcc")
@@ -653,14 +643,14 @@ fn malformed_shared_object_is_rejected_without_crashing() {
     let good = std::fs::read(&so).unwrap();
 
     // A user object that references the DSO, so the DSO is actually parsed.
-    let usrc = write_file(&t, "u.c", "extern int pub(int);\nint main(void){return pub(1);}\n");
+    let usrc = t.write("u.c", "extern int pub(int);\nint main(void){return pub(1);}\n");
     let uobj = t.path("u.o");
     Command::new("cc").args(["-c", "-fpic", "-o"]).arg(&uobj).arg(&usrc).output().unwrap();
 
     let mut variants = vec![good[..good.len() / 2].to_vec()];
     variants.extend(smashed_section_headers(&good, &[(0x18, 8), (0x20, 8), (0x28, 4)]));
     for (i, v) in variants.iter().enumerate() {
-        let p = write_fixture(t.path(&format!("bad{i}.so")), v);
+        let p = t.write(&format!("bad{i}.so"), v);
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-o"])
             .arg(t.path(&format!("bad{i}.out")))
@@ -677,12 +667,11 @@ fn elf_table_contract_violations_are_rejected() {
     skip_unless!(x86_64_host());
 
     let mut t = TestDir::new();
-    let consumer = t.obj(
+    let consumer = t.object(
         "table-contract-consumer.s",
         ".text\n.globl _start\n_start:\n call probe@PLT\n mov %eax,%edi\n mov $60,%eax\n syscall\n",
-        &[],
     );
-    let source = write_file(&t, "table-contract-provider.c", "int probe(void) { return 7; }\n");
+    let source = t.write("table-contract-provider.c", "int probe(void) { return 7; }\n");
     let shared = t.path("libtable-contract.so");
     Command::new("cc")
         .args(["-shared", "-fPIC", "-nostdlib", "-o"])
@@ -772,7 +761,7 @@ fn elf_table_contract_violations_are_rejected() {
     for value in [0u16, 65] {
         let mut bad = object_good.clone();
         put_u16(&mut bad, 0x3a, value);
-        let path = write_file(&t, &format!("bad-object-shentsize-{value}.o"), bad);
+        let path = t.write(&format!("bad-object-shentsize-{value}.o"), bad);
         assert_rejected(
             &t,
             &format!("object e_shentsize={value}"),
@@ -820,27 +809,23 @@ fn elf_table_contract_violations_are_rejected() {
     object_variants.push(("object unterminated strtab", bad, "symbol string table must begin and end with a NUL byte"));
 
     for (index, (label, bytes, diagnostic)) in object_variants.iter().enumerate() {
-        let path = write_file(&t, &format!("bad-object-string-{index}.o"), bytes);
+        let path = t.write(&format!("bad-object-string-{index}.o"), bytes);
         assert_rejected(&t, label, &format!("bad-object-string-{index}.out"), &[&path], diagnostic);
     }
 
     // Archive members take a bytewise summary path before full parsing. Keep
     // that path on the same fixed-width ELF64 contract too.
-    let archive_caller = t.obj(
+    let archive_caller = t.object(
         "table-contract-archive-caller.s",
         ".text\n.globl _start\n_start:\n call archive_probe\n mov %eax,%edi\n mov $60,%eax\n syscall\n",
-        &[],
     );
-    let archive_member = t.obj(
-        "table-contract-archive-member.s",
-        ".text\n.globl archive_probe\narchive_probe:\n mov $9,%eax\n ret\n",
-        &[],
-    );
+    let archive_member = t
+        .object("table-contract-archive-member.s", ".text\n.globl archive_probe\narchive_probe:\n mov $9,%eax\n ret\n");
     let archive = t.archive("libtable-contract.a", &[&archive_member], "rcs");
     let mut archive_bytes = std::fs::read(&archive).unwrap();
     let member_start = archive_bytes.windows(4).position(|bytes| bytes == b"\x7fELF").expect("ELF archive member");
     put_u16(&mut archive_bytes, member_start + 0x3a, 0);
-    let bad_archive = write_file(&t, "libtable-contract-bad.a", archive_bytes);
+    let bad_archive = t.write("libtable-contract-bad.a", archive_bytes);
     assert_rejected(
         &t,
         "archive-member e_shentsize",
@@ -855,13 +840,12 @@ fn elf_version_graph_contract_violations_are_rejected() {
     skip_unless!(x86_64_host());
 
     let mut t = TestDir::new();
-    let consumer = t.obj(
+    let consumer = t.object(
         "version-graph-consumer.s",
         ".text\n.globl _start\n_start:\n call version_probe@PLT\n mov %eax,%edi\n mov $60,%eax\n syscall\n",
-        &[],
     );
-    let provider = write_file(&t, "version-graph-provider.c", "int version_probe(void) { return 11; }\n");
-    let map = write_file(&t, "version-graph.map", "VERSION_1 { global: version_probe; local: *; };\n");
+    let provider = t.write("version-graph-provider.c", "int version_probe(void) { return 11; }\n");
+    let map = t.write("version-graph.map", "VERSION_1 { global: version_probe; local: *; };\n");
     let shared = t.path("libversion-graph.so");
     Command::new("cc")
         .args(["-shared", "-fPIC", "-nostdlib", "-o"])
@@ -946,7 +930,7 @@ fn merge_gc_preserves_named_roots_and_deduplicates_dense_and_sparse_strings() {
         let named = "N".repeat(length);
         let second = "Q".repeat(length);
         let local = "L".repeat(length);
-        t.compile(
+        t.add_source(
             "roots.s",
             &format!(
                 r#"
@@ -963,9 +947,8 @@ _start:
     syscall
 "#
             ),
-            &[],
         );
-        t.compile(
+        t.add_source(
             "duplicates.s",
             &format!(
                 r#"
@@ -989,12 +972,10 @@ merge_roots:
     .asciz "UNREFERENCED_DEBUG_MUST_SURVIVE"
 "#
             ),
-            &[],
         );
-        t.compile(
+        t.add_source(
             "unreferenced.s",
             ".section .rodata.str.dead,\"aMS\",@progbits,1\n.asciz \"WHOLE_UNREFERENCED_MERGE_MUST_DIE\"\n",
-            &[],
         );
         let exe = link_lld_ok(&t, &["--gc-sections", "--build-id=none"]);
         assert_eq!(run(&exe).status.code(), Some(b'A' as i32));
@@ -1053,11 +1034,10 @@ merge_roots:
 #[test]
 fn export_dynamic_roots_nothing_without_a_dynamic_symbol_table() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "exports.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
          .section .text.unused,\"ax\"\n.globl unused\nunused:\n call missing\n",
-        &[],
     );
     for flags in [&[][..], &["-static"]] {
         let mut args = vec!["--gc-sections", "--export-dynamic"];
@@ -1080,15 +1060,14 @@ fn export_dynamic_roots_nothing_without_a_dynamic_symbol_table() {
 #[test]
 fn dynamic_list_exports_are_gc_roots_in_an_executable() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "exports.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
          .section .text.keepe,\"ax\"\n.globl keepe\n.type keepe,@function\nkeepe:\n ret\n\
          .section .text.keepu,\"ax\"\n.globl keepu\n.type keepu,@function\nkeepu:\n ret\n\
          .section .text.drop,\"ax\"\n.globl drop\n.type drop,@function\ndrop:\n ret\n",
-        &[],
     );
-    let list = write_fixture(t.path("exports.list"), "{ keepe; };\n");
+    let list = t.write("exports.list", "{ keepe; };\n");
     let list = format!("--dynamic-list={}", list.display());
     for (option, kept) in [
         ("--export-dynamic-symbol=keepe", &["keepe"][..]),
@@ -1113,15 +1092,14 @@ fn dynamic_list_exports_are_gc_roots_in_an_executable() {
 #[test]
 fn dynamic_list_cpp_entries_export_from_an_executable() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.compile(
+    t.add_source(
         "cpp.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start:\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
          .section .text.f,\"ax\"\n.globl _ZN2ns1fEv\n.type _ZN2ns1fEv,@function\n_ZN2ns1fEv:\n ret\n\
          .section .text.g,\"ax\"\n.globl _ZN2ns1gEi\n.type _ZN2ns1gEi,@function\n_ZN2ns1gEi:\n ret\n\
          .section .text.drop,\"ax\"\n.globl drop\n.type drop,@function\ndrop:\n ret\n",
-        &[],
     );
-    let list = write_fixture(t.path("cpp.list"), "{ extern \"C++\" { \"ns::f()\"; ns::g*; }; };\n");
+    let list = t.write("cpp.list", "{ extern \"C++\" { \"ns::f()\"; ns::g*; }; };\n");
     let list = format!("--dynamic-list={}", list.display());
     let exe = t.link_ok(&["-pie", "--gc-sections", &list]);
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &exe);
@@ -1137,7 +1115,7 @@ fn dynamic_list_cpp_entries_export_from_an_executable() {
 
 fn assert_rejected_variants(t: &TestDir, stem: &str, consumer: &Path, variants: &[(&str, Vec<u8>, &str)]) {
     for (index, (label, bytes, diagnostic)) in variants.iter().enumerate() {
-        let path = write_file(t, &format!("{stem}-{index}.so"), bytes);
+        let path = t.write(&format!("{stem}-{index}.so"), bytes);
         assert_rejected(t, label, &format!("{stem}-{index}.out"), &[consumer, &path], diagnostic);
     }
 }

@@ -1,7 +1,6 @@
 //! Batch b29: GNU ld bugzilla PRs 24689-25294 (scripts, TLS, LTO, ARM/AArch64/RISC-V stubs and layout, PE headers).
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// `(address, size)` of section `name` according to `readelf -SW`.
 fn b29_section(file: &Path, name: &str) -> Option<(u64, u64)> {
@@ -12,7 +11,7 @@ fn b29_section(file: &Path, name: &str) -> Option<(u64, u64)> {
         if fields.first() != Some(&name) {
             return None;
         }
-        Some((b29_hex(fields[2]), b29_hex(fields[4])))
+        Some((parse_hex(fields[2]), parse_hex(fields[4])))
     })
 }
 
@@ -23,23 +22,9 @@ fn b29_section_offset(file: &Path, name: &str) -> u64 {
         .lines()
         .find_map(|line| {
             let fields: Vec<&str> = line.split_once("] ")?.1.split_whitespace().collect();
-            (fields.first() == Some(&name)).then(|| b29_hex(fields[3]))
+            (fields.first() == Some(&name)).then(|| parse_hex(fields[3]))
         })
         .unwrap_or_else(|| panic!("no section {name}:\n{listing}"))
-}
-
-fn b29_hex(text: &str) -> u64 {
-    u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap_or_else(|_| panic!("not hex: {text}"))
-}
-
-/// Address of `symbol` according to `nm`.
-fn b29_nm_address(file: &Path, symbol: &str) -> u64 {
-    let listing = nm(&[], file);
-    let line = listing
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("{symbol} not in nm output:\n{listing}"));
-    b29_hex(line.split_whitespace().next().unwrap())
 }
 
 /// The little-endian word at virtual address `address`, inside section `section`.
@@ -69,11 +54,10 @@ fn b29_function_lines<'a>(disassembly: &'a str, function: &str) -> Vec<&'a str> 
 fn pr_24730_region_alias_without_space_in_included_script() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
-    write(&t, "inc.ld", "REGION_ALIAS(\"text_r\" ,rom);\nREGION_ALIAS(\"data_r\",ram);\n");
-    write(
-        &t,
+    t.write("inc.ld", "REGION_ALIAS(\"text_r\" ,rom);\nREGION_ALIAS(\"data_r\",ram);\n");
+    let script = t.write(
         "main.ld",
-        &format!(
+        format!(
             "MEMORY\n{{\n  rom : ORIGIN = 0x100000, LENGTH = 0x1000\n  ram : ORIGIN = 0x200000, LENGTH = 0x1000\n}}\n\
              INCLUDE {}\n\
              SECTIONS\n{{\n  .text : {{ *(.text) }} > text_r\n  .data : {{ *(.data) }} > data_r\n  \
@@ -82,7 +66,6 @@ fn pr_24730_region_alias_without_space_in_included_script() {
         ),
     );
     let out = t.path("a.out");
-    let script = t.path("main.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &out));
     assert_eq!(b29_section(&out, ".text").map(|s| s.0), Some(0x100000));
     assert_eq!(b29_section(&out, ".data").map(|s| s.0), Some(0x200000));
@@ -125,8 +108,7 @@ fn pr_24786_overlay_leading_empty_section_lma() {
         "\t.text\n\t.global _start\n_start:\n\t.long __load_start_over_content\n\t.long __load_start_over_tail\n\
          .section .content, \"ax\"\n\t.space 0x4\n.section .tail, \"ax\"\n\t.space 0x8\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "over.ld",
         "ENTRY(_start)\nSECTIONS\n{\n\t.text : { *(.text) }\n\
          \tOVERLAY : NOCROSSREFS AT(0x400000) SUBALIGN(4)\n\t{\n\
@@ -134,17 +116,16 @@ fn pr_24786_overlay_leading_empty_section_lma() {
          \t/DISCARD/ : { *(.note.*) }\n}\n",
     );
     let out = t.path("s1.elf");
-    let script = t.path("over.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &out));
-    assert_eq!(b29_nm_address(&out, "__load_start_over_content"), 0x400000);
-    assert_eq!(b29_nm_address(&out, "__load_start_over_tail"), 0x400004);
+    assert_eq!(nm_hex_address(&out, "__load_start_over_content"), 0x400000);
+    assert_eq!(nm_hex_address(&out, "__load_start_over_tail"), 0x400004);
     let headers = objdump(&["-h"], &out);
     let lma = |name: &str| {
         let line = headers
             .lines()
             .find(|line| line.split_whitespace().nth(1) == Some(name))
             .unwrap_or_else(|| panic!("{name} missing:\n{headers}"));
-        b29_hex(line.split_whitespace().nth(4).unwrap())
+        parse_hex(line.split_whitespace().nth(4).unwrap())
     };
     assert_eq!(lma(".over_content"), 0x400000, "{headers}");
     assert_eq!(lma(".over_tail"), 0x400004, "{headers}");
@@ -166,8 +147,7 @@ fn pr_24806_insert_script_inside_unclosed_group() {
          int main(void) { int n = 0; for (struct tool *t = tool_entries; t->name; t++) n += t->id;\n\
          printf(\"%d\\n\", n); return n != 3; }\n",
     );
-    write(
-        &t,
+    t.write(
         "init.ld",
         "SECTIONS\n{\n\t.tools :\n\t{\n\t\ttool_entries = .;\n\t\tKEEP(*(.tools))\n\t\tQUAD(0)\n\t\tQUAD(0)\n\t}\n}\n\
          INSERT AFTER .data;\n",
@@ -234,7 +214,7 @@ fn pr_24857_dynsym_local_past_sh_info_in_shared_library() {
     b29_make_dynsym_local(&lib, "unused_fn");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(symbols.lines().any(|l| l.contains("LOCAL") && l.ends_with(" unused_fn")), "{symbols}");
-    write(&t, "m.c", "int used_fn(void);\nint main(void) { return used_fn() == 7 ? 0 : 1; }\n");
+    t.write("m.c", "int used_fn(void);\nint main(void) { return used_fn() == 7 ? 0 : 1; }\n");
     let exe = t.path("m");
     driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).checked_output();
     assert_eq!(run(&exe).status.code(), Some(0));
@@ -253,8 +233,7 @@ fn pr_24881_gotpcrelx_in_binary_output() {
         "\t.globl main\n\t.type main, @function\nmain:\n\tmovq f@GOTPCREL(%rip), %rax\n\
          \tcallq *f@GOTPCREL(%rip)\n\txorl %edi, %edi\n\tmovl $60, %eax\n\tsyscall\n\t.size main, . - main\nf:\tret\n",
     );
-    let out = t.path("m.bin");
-    assert_success(&ld(&["-e", "main", "-Ttext", "0x400000", "--oformat", "binary"], &[&object], &out));
+    let out = linked(t.path("m.bin"), &["-e", "main", "-Ttext", "0x400000", "--oformat", "binary"], &[&object]);
     let image = std::fs::read(&out).unwrap();
     let base = 0x400000u64;
     let f = base + 0x16;
@@ -356,8 +335,7 @@ fn pr_25021_gc_drops_non_alloc_link_order_of_dead_section() {
          \t.section .text.main,\"ax\",%progbits\n\t.globl _start\n_start:\n\t.byte 0\n\
          \t.section .note,\"\",%note\n\t.dc.a live\n",
     );
-    let out = t.path("pr25021");
-    assert_success(&ld(&["--gc-sections", "-e", "_start"], &[&object], &out));
+    let out = linked(t.path("pr25021"), &["--gc-sections", "-e", "_start"], &[&object]);
     assert_eq!(b29_section(&out, ".stack_sizes").map(|s| s.1), Some(1));
     let dump = readelf_stdout(&["-x", ".stack_sizes"], &out);
     assert!(dump.contains(" 01 "), "the live entry is lost:\n{dump}");
@@ -376,9 +354,8 @@ fn pr_25022_discard_drops_dependent_link_order_sections() {
         "\t.section .foo,\"a\"\n\t.dc.a 0\n\t.section .moo,\"ao\",%progbits,.zed\n\t.dc.a 0\n\
          \t.section .bar,\"ao\",%progbits,.foo\n\t.dc.a 0\n\t.section .zed,\"ao\",%progbits,.foo\n\t.dc.a 0\n",
     );
-    write(&t, "pr25022.t", "SECTIONS { /DISCARD/ : { *(.foo) } }\n");
+    let script = t.write("pr25022.t", "SECTIONS { /DISCARD/ : { *(.foo) } }\n");
     let out = t.path("pr25022");
-    let script = t.path("pr25022.t");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &out));
     for name in [".foo", ".bar", ".zed", ".moo"] {
         assert_eq!(b29_section(&out, name), None, "{name} must be discarded");
@@ -398,8 +375,7 @@ fn pr_25029_pe_header_sizes_without_rdata_input() {
         "\t.data\ncaption: .asciz \"64-bit hello!\"\nmessage: .asciz \"Hello World!\"\n\
          \t.text\n\t.globl _main\n_main:\n\tlea message(%rip), %rdx\n\tlea caption(%rip), %r8\n\tret\n",
     );
-    let out = t.path("t.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "_main"], &[&object], &out));
+    let out = linked(t.path("t.exe"), &["-m", "i386pep", "-e", "_main"], &[&object]);
     let data = std::fs::read(&out).unwrap();
     let u16_at = |at: usize| u64::from(u16::from_le_bytes(data[at..at + 2].try_into().unwrap()));
     let u32_at = |at: usize| u64::from(u32::from_le_bytes(data[at..at + 4].try_into().unwrap()));
@@ -446,8 +422,7 @@ fn pr_25056_arm_pie_local_tls_needs_no_dynamic_relocs() {
              int main(void) { printf(\"%d\\n\", *get_tv() + *get_sv()); return 0; }\n",
         );
         let exe = t.path(&format!("tls-{name}"));
-        let out = driver(&t, "arm-linux-gnueabihf-gcc").arg("-pie").arg(&object).arg("-o").arg(&exe).output();
-        assert_success(&out.unwrap());
+        driver(&t, "arm-linux-gnueabihf-gcc").arg("-pie").arg(&object).arg("-o").arg(&exe).checked_output();
         let relocs = readelf_stdout(&["-rW"], &exe);
         assert!(!relocs.contains("R_ARM_TLS"), "{name}: dynamic TLS relocations remain:\n{relocs}");
         let out = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
@@ -471,17 +446,16 @@ fn pr_25062_arm_tls_gotdesc_negative_addend() {
          1:\n\t.word\ttlsdata(tlsdesc) + (. - 2f + 1)\n2:\n\tblx\ttlsdata(tlscall)\n\
          \t.section .tdata,\"awT\"\n\t.global tlsdata\ntlsdata:\n\t.space\t4\n",
     );
-    let out = t.path("gdesc.so");
-    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&object], &out));
+    let out = linked(t.path("gdesc.so"), &["-m", "armelf_linux_eabi", "-shared"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &out);
     let descs: Vec<u64> = relocs
         .lines()
         .filter(|line| line.contains("R_ARM_TLS_DESC"))
-        .map(|line| b29_hex(line.split_whitespace().next().unwrap()))
+        .map(|line| parse_hex(line.split_whitespace().next().unwrap()))
         .collect();
     assert_eq!(descs.len(), 1, "{relocs}");
     // `bar` is a Thumb function: its symbol value has bit 0 set.
-    let (foo, bar) = (b29_nm_address(&out, "foo"), b29_nm_address(&out, "bar") & !1);
+    let (foo, bar) = (nm_hex_address(&out, "foo"), nm_hex_address(&out, "bar") & !1);
     // ARM: the literal is at foo+8 and `blx` at foo+12 returns to foo+16.
     let arm = b29_word_at(&out, ".text", foo + 8).wrapping_add((foo + 16) as u32);
     // Thumb: the literal is at bar+4 and `blx` at bar+8 returns to (bar+12)|1.
@@ -503,8 +477,7 @@ fn pr_25081_empty_aligned_section_keeps_lma_with_vma() {
         "a.s",
         "\t.text\n\t.globl main\nmain:\n\tmovl g(%rip), %eax\n\tret\n\t.data\n\t.globl g\ng:\t.long 4\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "s.ld",
         "MEMORY\n{\n  FLASH (rx) : ORIGIN = 0, LENGTH = 0x10000000\n\
          RAM (rwx) : ORIGIN = 0x10000000, LENGTH = 0x10000000\n}\n\
@@ -518,7 +491,6 @@ fn pr_25081_empty_aligned_section_keeps_lma_with_vma() {
          /DISCARD/ : { *(.note.*) }\n}\n",
     );
     let out = t.path("a.out");
-    let script = t.path("s.ld");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&object], &out));
     let headers = objdump(&["-h"], &out);
     let rows: Vec<(String, u64, u64, u64)> = headers
@@ -526,7 +498,7 @@ fn pr_25081_empty_aligned_section_keeps_lma_with_vma() {
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
             (fields.len() >= 7 && fields[0].parse::<u32>().is_ok())
-                .then(|| (fields[1].to_string(), b29_hex(fields[2]), b29_hex(fields[3]), b29_hex(fields[4])))
+                .then(|| (fields[1].to_string(), parse_hex(fields[2]), parse_hex(fields[3]), parse_hex(fields[4])))
         })
         .collect();
     for (name, _, vma, lma) in &rows {
@@ -580,8 +552,7 @@ fn pr_25210_aarch64_both_cortex_a53_fixes() {
          \tldr w7, [x4,8]!\n\tmul w6, w0, w1\n\tldr x4, [x4]\n\tmadd x5, x2, x3, x6\n\tmov x0, x5\n\tret\n\
          \t.size a1ldr, .-a1ldr\n\t.section .note.GNU-stack,\"\",%progbits\n",
     );
-    write(
-        &t,
+    t.write(
         "m.c",
         "#include <stdio.h>\nlong a1ldr(long, long, long, long, long *);\n\
          int main(void) { long buf[2] = {0, 0}; printf(\"%ld\\n\", a1ldr(3, 5, 6, 7, buf)); return 0; }\n",
@@ -614,16 +585,13 @@ fn pr_24753_arm_shared_library_with_interworking_stub() {
          \tmovs r0, #42\n\tbx lr\n\t.size thumb_impl, .-thumb_impl\n\t.section .note.GNU-stack,\"\",%progbits\n",
     );
     let lib = t.path("libl.so");
-    let out = driver(&t, "arm-linux-gnueabihf-gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).output();
-    assert_success(&out.unwrap());
-    write(
-        &t,
+    driver(&t, "arm-linux-gnueabihf-gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).checked_output();
+    t.write(
         "main.c",
         "#include <stdio.h>\nint entry(void);\nint main(void) { printf(\"%d\\n\", entry()); return 0; }\n",
     );
     let exe = t.path("mainl");
-    let out = driver(&t, "arm-linux-gnueabihf-gcc").arg("main.c").arg(&lib).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "arm-linux-gnueabihf-gcc").arg("main.c").arg(&lib).arg("-o").arg(&exe).checked_output();
     let out = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "42\n");
 }
@@ -650,12 +618,12 @@ fn pr_24709_arm_cmse_far_secure_gateway() {
     if !result.status.success() {
         return;
     }
-    let target = b29_nm_address(&out, "__acle_se_foo") | 1;
+    let target = nm_hex_address(&out, "__acle_se_foo") | 1;
     let disassembly = tool_stdout("arm-linux-gnueabihf-objdump", &["-d"], &out);
     let gateway = b29_function_lines(&disassembly, "foo");
     assert!(gateway.len() >= 2 && gateway[0].contains("\tsg"), "{disassembly}");
     assert!(gateway[1].contains("\tb.w\t"), "{disassembly}");
-    let branch = b29_hex(gateway[1].split('\t').nth(3).unwrap().split_whitespace().next().unwrap());
+    let branch = parse_hex(gateway[1].split('\t').nth(3).unwrap().split_whitespace().next().unwrap());
     if branch | 1 == target {
         return;
     }
@@ -706,7 +674,7 @@ fn pr_24769_riscv_got_inside_relro() {
             .find(|line| line.trim_start().starts_with("GNU_RELRO"))
             .unwrap_or_else(|| panic!("{name}: no PT_GNU_RELRO:\n{segments}"));
         let fields: Vec<&str> = relro.split_whitespace().collect();
-        let (start, size) = (b29_hex(fields[2]), b29_hex(fields[5]));
+        let (start, size) = (parse_hex(fields[2]), parse_hex(fields[5]));
         let (got, got_size) = b29_section(&exe, ".got").expect(".got");
         assert!(got >= start && got + got_size <= start + size, "{name}: .got outside RELRO:\n{segments}");
         let out = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
@@ -737,10 +705,9 @@ fn pr_25243_arm_exidx_start_after_unaligned_extab() {
          \t.section .note.GNU-stack,\"\",%progbits\n",
     );
     let exe = t.path("ex");
-    let out = driver(&t, "arm-linux-gnueabihf-g++").arg("-static").arg(&object).arg(&odd).arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "arm-linux-gnueabihf-g++").arg("-static").arg(&object).arg(&odd).arg("-o").arg(&exe).checked_output();
     let (exidx, _) = b29_section(&exe, ".ARM.exidx").expect(".ARM.exidx");
-    assert_eq!(b29_nm_address(&exe, "__exidx_start"), exidx);
+    assert_eq!(nm_hex_address(&exe, "__exidx_start"), exidx);
     let out = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "caught 42\n");
     assert_eq!(out.status.code(), Some(0));
@@ -753,14 +720,12 @@ fn pr_25243_arm_exidx_start_after_unaligned_extab() {
 fn pr_25244_print_memory_usage_zero_length_region() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n");
-    write(
-        &t,
+    let script = t.write(
         "pm.ld",
         "MEMORY\n{\n  rom : ORIGIN = 0x100000, LENGTH = 0x1000\n  empty : ORIGIN = 0x300000, LENGTH = 0\n}\n\
          SECTIONS\n{\n  .text : { *(.text) } > rom\n  /DISCARD/ : { *(.note.*) }\n}\n",
     );
     let out = t.path("pm");
-    let script = t.path("pm.ld");
     let result = ld(&["-T", script.to_str().unwrap(), "--print-memory-usage"], &[&object], &out);
     assert_success(&result);
     let stdout = String::from_utf8_lossy(&result.stdout).into_owned();
@@ -786,7 +751,7 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
         "__attribute__((symver(\"foo@VERS_1\"))) int foo_v1(void) { return 1; }\n\
          __attribute__((symver(\"foo@@VERS_2\"))) int foo_v2(void) { return 2; }\n",
     );
-    write(&t, "v.map", "VERS_1 { global: foo; local: *; };\nVERS_2 { global: foo; } VERS_1;\n");
+    t.write("v.map", "VERS_1 { global: foo; local: *; };\nVERS_2 { global: foo; } VERS_1;\n");
     let lib = t.path("libv.so");
     let mut command = driver(&t, "gcc");
     command.args(["-O2", "-flto", "-shared", "-Wl,--version-script=v.map"]).arg(&object).arg("-o").arg(&lib);
@@ -795,8 +760,7 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
     for name in ["foo@VERS_1", "foo@@VERS_2"] {
         assert!(symbols.lines().any(|l| l.contains(" FUNC ") && l.ends_with(name)), "{name}:\n{symbols}");
     }
-    write(
-        &t,
+    t.write(
         "m.c",
         "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\nint foo(void);\n\
          int main(int argc, char **argv) {\n  void *h = dlopen(argv[1], RTLD_NOW);\n  if (!h) return 9;\n\
@@ -805,8 +769,7 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
            printf(\"%d %d %d\\n\", foo(), v1 ? v1() : -1, v2 ? v2() : -1);\n  return 0;\n}\n",
     );
     let exe = t.path("m");
-    let out = driver(&t, "gcc").arg("m.c").arg(&lib).arg("-ldl").arg("-o").arg(&exe).output();
-    assert_success(&out.unwrap());
+    driver(&t, "gcc").arg("m.c").arg(&lib).arg("-ldl").arg("-o").arg(&exe).checked_output();
     let out = Command::new(&exe).arg(&lib).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "2 1 2\n");
 }

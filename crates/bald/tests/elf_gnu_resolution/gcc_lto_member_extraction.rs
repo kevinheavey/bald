@@ -4,7 +4,7 @@ use crate::support::archive;
 use crate::support::have_gcc_lto;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::compiler_archiver;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -22,11 +22,10 @@ fn scratch(name: &str) -> PathBuf {
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    Command::new("gcc")
+    command_in("gcc", dir)
         .args(["-O1", "-fPIC"])
         .args(flags)
         .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-        .current_dir(dir)
         .checked_output();
 }
 
@@ -34,14 +33,7 @@ fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
 /// program.
 fn link_and_run(dir: &Path, args: &[&str]) -> String {
     let bin = format!("-B{}", dir.join("bin").display());
-    Command::new("gcc")
-        .arg(&bin)
-        .arg("-flto")
-        .args(args)
-        .args(["-o", "prog"])
-        .env("BALD_CACHE", "0")
-        .current_dir(dir)
-        .checked_output();
+    uncached_in("gcc", dir).arg(&bin).arg("-flto").args(args).args(["-o", "prog"]).checked_output();
     Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).checked_stdout()
 }
 
@@ -66,11 +58,9 @@ fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
     cc(&dir, "m", &[], "const char *hook(void) { return \"member\"; }\n");
     archive(&dir, "libm.a", &["m"]);
     let bin = format!("-B{}", dir.join("bin").display());
-    Command::new("gcc")
+    uncached_in("gcc", &dir)
         .arg(&bin)
         .args(["-Wl,--defsym=alias_hook=hook", "main.o", "d.o", "libm.a", "-o", "prog"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
         .checked_output();
     let run = Command::new(dir.join("prog")).checked_as("program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
@@ -183,11 +173,9 @@ fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
     cc(&dir, "user", &[], "int f2(void);\nint use_f2(void) { return f2(); }\n");
     archive(&dir, "libf.a", &["a01"]);
     let bin = format!("-B{}", dir.join("bin").display());
-    Command::new("gcc")
+    uncached_in("gcc", &dir)
         .arg(&bin)
         .args(["-flto", "-shared", "lib.o", "libf.a", "user.o", "-o", "libu.so"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
         .checked_as("bald -shared link");
     let nm = Command::new("nm").args(["-D", "--defined-only", "libu.so"]).current_dir(&dir).checked_output();
     let defines_f2 = String::from_utf8_lossy(&nm.stdout).lines().any(|line| line.ends_with(" f2"));
@@ -274,11 +262,10 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
     let dir = scratch("bitcode-common");
     let clang = |stem: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-        Command::new("clang")
+        command_in("clang", &dir)
             .arg("-O1")
             .args(flags)
             .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(&dir)
             .checked_output();
     };
     clang(
@@ -295,11 +282,7 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
     );
     Command::new(compiler_archiver("clang")).args(["rcs", "lib.a", "a.o"]).current_dir(&dir).checked_as("LLVM archive");
     let bin = format!("-B{}", dir.join("bin").display());
-    Command::new("clang")
-        .args(["-fuse-ld=bfd", &bin, "-flto", "main.o", "lib.a", "-o", "prog"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
-        .checked_output();
+    uncached_in("clang", &dir).args(["-fuse-ld=bfd", &bin, "-flto", "main.o", "lib.a", "-o", "prog"]).checked_output();
     let run = Command::new(dir.join("prog")).checked_as("program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
     let _ = std::fs::remove_dir_all(&dir);

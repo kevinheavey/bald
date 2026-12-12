@@ -1,42 +1,31 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
-use std::path::PathBuf;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{command_in, uncached_in};
 use std::process::{Command, Output};
 
 use bald_test_support_base::bald_bfd_executable;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for name in ["ld", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn assemble(&self, name: &str, source: &str) {
         std::fs::write(self.dir.join(format!("{name}.s")), source).unwrap();
-        Command::new("as")
-            .args([format!("{name}.s"), "-o".into(), format!("{name}.o")])
-            .current_dir(&self.dir)
-            .checked_output();
+        command_in("as", &self.dir).args([format!("{name}.s"), "-o".into(), format!("{name}.o")]).checked_output();
     }
 
     fn run(&self, linker: &str, args: &[&str]) -> Output {
-        Command::new(self.dir.join(linker))
-            .arg("--no-fork")
-            .args(args)
-            .args(["-o", "out"])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap()
+        uncached_in(self.dir.join(linker), &self.dir).arg("--no-fork").args(args).args(["-o", "out"]).output().unwrap()
     }
 
     fn link(&self, linker: &str, args: &[&str]) {

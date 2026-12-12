@@ -2,7 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
@@ -33,25 +33,19 @@ fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
     );
     for flavor in ["ld", "ld.lld"] {
         let so = d.join("libext.so");
-        let out = Command::new(bald_as(d, flavor))
-            .env("BALD_CACHE", "0")
+        let out = uncached(bald_as(d, flavor))
             .args(["-shared", "-soname", "libext.so"])
             .arg(&lib)
-            .arg(&note)
-            .arg("-o")
-            .arg(&so)
+            .input_output(&note, &so)
             .output()
             .unwrap();
         assert!(out.status.success(), "{flavor} -shared: {}", String::from_utf8_lossy(&out.stderr));
         let exe = d.join("a.out");
-        let out = Command::new(bald_as(d, flavor))
-            .env("BALD_CACHE", "0")
+        let out = uncached(bald_as(d, flavor))
             .args(["-z", "force-bti", "-dynamic-linker", "/lib/ld-linux-aarch64.so.1"])
             .arg(&main)
             .arg(&note)
-            .arg(&so)
-            .arg("-o")
-            .arg(&exe)
+            .input_output(&so, &exe)
             .output()
             .unwrap();
         assert!(out.status.success(), "{flavor}: link failed: {}", String::from_utf8_lossy(&out.stderr));
@@ -93,13 +87,7 @@ fn lld_static_far_call_with_init_array_end_links_and_runs() {
          .section .text.far,\"ax\",@progbits\n.type farfn,%function\nfarfn:\n mov x0, #34\n ret\n",
     );
     let exe = d.join("a.out");
-    Command::new(bald_as(d, "ld.lld"))
-        .env("BALD_CACHE", "0")
-        .args(["-static", "-e", "_start"])
-        .arg(&obj)
-        .arg("-o")
-        .arg(&exe)
-        .checked_output();
+    uncached(bald_as(d, "ld.lld")).args(["-static", "-e", "_start"]).input_output(&obj, &exe).checked_output();
     if available("qemu-aarch64-static") {
         let run = Command::new("qemu-aarch64-static").arg(&exe).output().unwrap();
         assert_eq!(run.status.code(), Some(42), "{}", String::from_utf8_lossy(&run.stderr));
@@ -129,8 +117,7 @@ fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
     // (The personalities share the pads; one 128 MiB link is enough.)
     for flavor in ["ld"] {
         let exe = d.join("a.out");
-        let out =
-            Command::new(bald_as(d, flavor)).env("BALD_CACHE", "0").arg(&main).arg("-o").arg(&exe).output().unwrap();
+        let out = uncached(bald_as(d, flavor)).input_output(&main, &exe).output().unwrap();
         assert!(out.status.success(), "{flavor}: link failed: {}", String::from_utf8_lossy(&out.stderr));
         // Both pads must follow the far input section. Start at its last function
         // so objdump never expands the preceding 128 MiB of padding.

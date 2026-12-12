@@ -57,7 +57,7 @@ g:
 #[test]
 fn pr_11533_overaligned_data_in_shared_library_loads() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "foo.c", "int foo __attribute__ ((aligned(16384))) = 128;\n", &["-fPIC"]);
+    f.gcc_pic("foo.c", "int foo __attribute__ ((aligned(16384))) = 128;\n");
     f.gold_ok(&["-z", "max-page-size=0x1000", "-shared", "-o", "libgold.so", "foo.o"]);
     for load in f.segments_of_type("libgold.so", "LOAD") {
         assert_eq!(load.offset % load.align, load.vaddr % load.align, "misaligned PT_LOAD {load:?}");
@@ -80,7 +80,7 @@ fn pr_11533_overaligned_data_in_shared_library_loads() {
 #[test]
 fn pr_11712_section_start_interp_moves_headers_with_it() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "main.c", "#include <stdio.h>\nint main(void) { puts(\"hello\"); return 0; }\n", &[]);
+    f.gcc("main.c", "#include <stdio.h>\nint main(void) { puts(\"hello\"); return 0; }\n", &[]);
     f.driver_link_ok(
         "gcc",
         &["-no-pie", "main.o", "-Wl,--export-dynamic", "-Wl,--section-start,.interp=0x7bf00400", "-o", "wine"],
@@ -137,8 +137,7 @@ fn pr_11805_jmprel_directly_follows_dynamic_relocs() {
 #[test]
 fn pr_11866_relro_library_still_loads_after_strip() {
     let Some(f) = Fixture::native(&["gcc", "strip"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "l.c",
         "#include <stdio.h>\nstatic const char *const names[] = { \"alpha\", \"beta\", \"gamma\" };\n\
          const char *const *table = names;\nint counter = 5;\n\
@@ -239,12 +238,10 @@ fn pr_12163_whole_archive_inside_group_is_loaded_once() {
 #[test]
 fn pr_12261_symver_to_base_version() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc_pic(
         "v.c",
         "int original_foo(void) { return 1; }\nint new_foo(void) { return 2; }\n\
          __asm__(\".symver original_foo,foo@\");\n__asm__(\".symver new_foo,foo@@VERS2\");\n",
-        &["-fPIC"],
     );
     f.write("v.map", "VERS2 { global: foo; };\n");
     f.gold_ok(&["-shared", "--version-script=v.map", "v.o", "-o", "libv.so"]);

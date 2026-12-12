@@ -1,6 +1,7 @@
 use super::*;
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_pe::pe::PeCommand;
 
 fn functions(names: &[&str]) -> String {
     names.iter().map(|name| comdat(name, "movl $42, %eax\nretq")).collect()
@@ -152,8 +153,8 @@ fn safe_icf_uses_clang_metadata_and_rebuilds_after_address_significance_changes(
             "/opt:noref,safeicf",
             "--stats",
         ])
-        .arg(format!("/out:{}", t.path("app.exe").display()))
-        .arg(format!("/pdb:{}", t.path("app.pdb").display()))
+        .path_arg("/out", &t.path("app.exe"))
+        .path_arg("/pdb", &t.path("app.pdb"))
         .args([&entry, &code]);
     run(command.arg("--threads=1"));
     let before = targets(&t.path("app.exe"), names.len());

@@ -2,6 +2,7 @@
 //! copies of that file do, including the libraries their stubs re-export.
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, assert_success};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -46,9 +47,7 @@ fn link(t: &Md, root: &Path, object: &Path, extra: &[&str]) -> (Output, Vec<u8>)
         .arg(root)
         .args(["-lSystem", "-lc", "-lm"])
         .args(extra)
-        .arg(object)
-        .arg("-o")
-        .arg(&out)
+        .input_output(object, &out)
         .env("BALD_CACHE", "0")
         .current_dir(t.path(""))
         .output()

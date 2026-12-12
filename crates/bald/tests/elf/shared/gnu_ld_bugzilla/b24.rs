@@ -1,20 +1,6 @@
 //! Batch b24: GNU ld PRs 21348-22068.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
-
-/// Link through `gcc`-style `compiler` with the GNU personality inside the
-/// temp dir; the link must succeed. Returns the output path.
-fn b24_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
-    let out = t.path(name);
-    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
-    out
-}
-
-fn b24_hex(text: &str) -> u64 {
-    u64::from_str_radix(text.trim_start_matches("0x"), 16).unwrap()
-}
 
 /// Address and size of section `name` from `readelf -SW`.
 fn b24_section(image: &Path, name: &str) -> Option<(u64, u64)> {
@@ -22,7 +8,7 @@ fn b24_section(image: &Path, name: &str) -> Option<(u64, u64)> {
     headers.lines().find_map(|line| {
         let rest = &line[line.find("] ")? + 2..];
         let fields: Vec<&str> = rest.split_whitespace().collect();
-        (fields.len() >= 5 && fields[0] == name).then(|| (b24_hex(fields[2]), b24_hex(fields[4])))
+        (fields.len() >= 5 && fields[0] == name).then(|| (parse_hex(fields[2]), parse_hex(fields[4])))
     })
 }
 
@@ -35,7 +21,7 @@ fn b24_fde_ranges(image: &Path) -> Vec<(u64, u64)> {
         .filter_map(|line| {
             let range = line.split("pc=").nth(1)?;
             let (start, end) = range.split_once("..")?;
-            Some((b24_hex(start), b24_hex(end.split_whitespace().next()?)))
+            Some((parse_hex(start), parse_hex(end.split_whitespace().next()?)))
         })
         .collect()
 }
@@ -55,9 +41,9 @@ fn pr_21382_as_needed_lto_keeps_symbol_a_shared_library_uses() {
          int main (void) { y (); return 0; }\n",
     );
     let b = gcc_with(&t, &["-O2", "-fpic"], "b.c", "extern void x (void);\nvoid y (void) { x (); }\n");
-    b24_driver_link(&t, "gcc", &["-shared", b.to_str().unwrap()], "libb.so");
+    driver_link(&t, "gcc", &["-shared", b.to_str().unwrap()], "libb.so");
     let dir = t.dir.path().to_str().unwrap();
-    let exe = b24_driver_link(
+    let exe = driver_link(
         &t,
         "gcc",
         &["-O2", "-flto", "-fuse-linker-plugin", "-Wl,--as-needed", a.to_str().unwrap(), "-L", dir, "-lb"],
@@ -75,8 +61,7 @@ fn pr_21382_as_needed_lto_keeps_symbol_a_shared_library_uses() {
 fn pr_21384_dynamic_list_exports_script_assigned_symbols() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", "\t.data\n\t.byte 0\n");
-    write(
-        &t,
+    t.write(
         "t.ld",
         "SECTIONS\n{\n  .data :\n  {\n    fdata = .;\n    *(.data)\n    edata = .;\n  }\n\
          \x20 .dynamic : { *(.dynamic) }\n  .hash : { *(.hash) }\n  .gnu.hash : { *(.gnu.hash) }\n\
@@ -85,7 +70,7 @@ fn pr_21384_dynamic_list_exports_script_assigned_symbols() {
          \x20 .symtab : { *(.symtab) }\n  .strtab : { *(.strtab) }\n  .plt : { *(.plt) }\n\
          \x20 .got.plt : { *(.got.plt) }\n  .got : { *(.got) }\n  /DISCARD/ : { *(*) }\n}\n",
     );
-    write(&t, "t.dl", "{\n  fdata;\n  edata;\n};\n");
+    t.write("t.dl", "{\n  fdata;\n  edata;\n};\n");
     let exe = t.path("a.out");
     let (script, list) = (t.path("t.ld"), t.path("t.dl"));
     let args = ["-T", script.to_str().unwrap(), "--dynamic-list", list.to_str().unwrap(), "--no-dynamic-linker"];
@@ -105,23 +90,17 @@ fn pr_21401_z_now_shared_library_with_undefined_ifunc() {
     let source = "extern int library_func2 (void);\nint foo (void) { library_func2 (); return 0; }\n\
                   __asm__(\".type library_func2, %gnu_indirect_function\");\n";
     let foo = gcc_o2_pic(&t, "foo.c", source);
-    let lib = t.path("libfoo.so");
-    assert_success(&ld(&["-shared", "-z", "now"], &[&foo], &lib));
+    let lib = linked(t.path("libfoo.so"), &["-shared", "-z", "now"], &[&foo]);
     assert!(readelf_ok(&["-rW"], &lib).contains("R_X86_64_JUMP_SLOT"));
     let foo32 = gcc_with(&t, &["-m32", "-O2", "-fPIC"], "foo32.c", source);
-    let lib32 = t.path("libfoo32.so");
-    assert_success(&ld(&["-m", "elf_i386", "-shared", "-z", "now"], &[&foo32], &lib32));
+    let lib32 = linked(t.path("libfoo32.so"), &["-m", "elf_i386", "-shared", "-z", "now"], &[&foo32]);
     assert!(readelf_ok(&["-rW"], &lib32).contains("R_386_JUMP_SLOT"));
 
     let l = gcc_pic(&t, "l.c", "int library_func2 (void) { return 42; }\n");
     assert_success(&ld(&["-shared"], &[&l], &t.path("libl.so")));
     let dir = t.dir.path().to_str().unwrap();
-    write(
-        &t,
-        "m.c",
-        "#include <stdio.h>\nint foo (void);\nint main (void) { printf (\"%d\\n\", foo ()); return 0; }\n",
-    );
-    let exe = b24_driver_link(&t, "gcc", &["m.c", "-L", dir, "-lfoo", "-ll"], "m");
+    t.write("m.c", "#include <stdio.h>\nint foo (void);\nint main (void) { printf (\"%d\\n\", foo ()); return 0; }\n");
+    let exe = driver_link(&t, "gcc", &["m.c", "-L", dir, "-lfoo", "-ll"], "m");
     let result = run_with_library_path(&exe, dir);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "0\n", "{result:?}");
 }
@@ -135,15 +114,14 @@ fn pr_21401_z_now_shared_library_with_undefined_ifunc() {
 #[test]
 fn pr_21402_data_symbol_does_not_preempt_versioned_library_function() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    write(&t, "a.c", "extern void foo (long *);\nlong bar;\nint main (void) { foo (&bar); return 0; }\n");
-    write(
-        &t,
+    t.write("a.c", "extern void foo (long *);\nlong bar;\nint main (void) { foo (&bar); return 0; }\n");
+    t.write(
         "b.c",
         "#include <stdio.h>\nvoid bar (void) { printf (\"bar\\n\"); }\n\
          void foo (long *x) { (void) x; printf (\"foo\\n\"); bar (); }\n",
     );
-    write(&t, "b.map", "FOO\n{\nglobal:\n  foo;\n  bar;\n};\n");
-    write(&t, "probe.c", "int main (void) { return 0; }\n");
+    t.write("b.map", "FOO\n{\nglobal:\n  foo;\n  bar;\n};\n");
+    t.write("probe.c", "int main (void) { return 0; }\n");
     let i386 = driver(&t, "gcc").args(["-m32", "probe.c", "-o", "probe"]).output().unwrap().status.success();
     if !i386 {
         eprintln!("skipping i386: no i386 C library");
@@ -154,11 +132,11 @@ fn pr_21402_data_symbol_does_not_preempt_versioned_library_function() {
             continue;
         }
         let lib = format!("libindirect5{bits}.so");
-        b24_driver_link(&t, "gcc", &[bits, "-shared", "-fPIC", "-Wl,--version-script=b.map", "b.c"], &lib);
+        driver_link(&t, "gcc", &[bits, "-shared", "-fPIC", "-Wl,--version-script=b.map", "b.c"], &lib);
         for mode in [["-fPIE", "-pie"], ["-fno-PIE", "-no-pie"]] {
             let name = format!("indirect5{bits}{}", mode[1]);
             let args = [bits, mode[0], mode[1], "a.c", lib.as_str(), "-Wl,--no-as-needed"];
-            let exe = b24_driver_link(&t, "gcc", &args, &name);
+            let exe = driver_link(&t, "gcc", &args, &name);
             let result = run_with_library_path(&exe, dir);
             assert_eq!(String::from_utf8_lossy(&result.stdout), "foo\nbar\n", "{name}: {result:?}");
             assert!(!dynsym_defines(&readelf_ok(&["--dyn-syms", "-W"], &exe), "bar"), "{name} exports bar");
@@ -220,8 +198,7 @@ fn b24_thumb_alu_prel(t: &TestDir) -> String {
     asm.push_str("\t.section .note.GNU-stack,\"\",%progbits\n");
     let object = arm_asm(t, "t.s", &asm);
     assert!(readelf_ok(&["-rW"], &object).contains("R_ARM_THM_ALU_PREL_11_0"));
-    write(
-        t,
+    t.write(
         "m.c",
         "#include <stdio.h>\n#include <stdint.h>\n\
          extern uintptr_t get_back (void), get_fwd (void), get_arm (void);\n\
@@ -232,7 +209,7 @@ fn b24_thumb_alu_prel(t: &TestDir) -> String {
          int main (void)\n{\n  check (\"back\", get_back (), back_t);\n  check (\"fwd\", get_fwd (), fwd_t);\n\
          \x20 check (\"arm\", get_arm (), afunc);\n  return 0;\n}\n",
     );
-    let exe = b24_driver_link(t, "arm-linux-gnueabihf-gcc", &["-no-pie", "m.c", object.to_str().unwrap()], "m");
+    let exe = driver_link(t, "arm-linux-gnueabihf-gcc", &["-no-pie", "m.c", object.to_str().unwrap()], "m");
     let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     String::from_utf8_lossy(&result.stdout).into_owned()
@@ -279,12 +256,11 @@ fn pr_21459_pe_orphan_debug_sections_stay_inside_the_image() {
          __attribute__ ((section (\".debug_gdb_scripts\"))) char data[] = \"debug.py\";\n\
          __attribute__ ((section (\".debug_zzz\"))) char data2[] = \"debug.zz\";\n",
     );
-    let exe = t.path("e.exe");
-    assert_success(&ld(&["-m", "i386pep", "-e", "start"], &[&object], &exe));
+    let exe = linked(t.path("e.exe"), &["-m", "i386pep", "-e", "start"], &[&object]);
     let headers = objdump(&["-x"], &exe);
     let field = |name: &str| {
         let line = headers.lines().find(|line| line.split_whitespace().next() == Some(name)).unwrap();
-        b24_hex(line.split_whitespace().nth(1).unwrap())
+        parse_hex(line.split_whitespace().nth(1).unwrap())
     };
     let (base, size) = (field("ImageBase"), field("SizeOfImage"));
     let sections = objdump(&["-h"], &exe);
@@ -294,7 +270,7 @@ fn pr_21459_pe_orphan_debug_sections_stay_inside_the_image() {
         if fields.len() < 4 || fields[0].parse::<u32>().is_err() {
             continue;
         }
-        let (name, length, vma) = (fields[1], b24_hex(fields[2]), b24_hex(fields[3]));
+        let (name, length, vma) = (fields[1], parse_hex(fields[2]), parse_hex(fields[3]));
         assert!(vma >= base && vma + length <= base + size, "{name} lies outside the image:\n{sections}");
         seen.push(name.to_owned());
     }
@@ -331,9 +307,9 @@ fn pr_21532_aarch64_data_address_agrees_between_executable_and_library() {
          \x20          && &int_datum_2 == lib_addr_2 ();\n  puts (ok ? \"ok\" : \"mismatch\");\n  return !ok;\n}\n",
     );
     let dir = t.dir.path().to_str().unwrap();
-    b24_driver_link(&t, gcc, &["-shared", "-Wl,-Bsymbolic,-z,defs", lib.to_str().unwrap()], "libl.so");
+    driver_link(&t, gcc, &["-shared", "-Wl,-Bsymbolic,-z,defs", lib.to_str().unwrap()], "libl.so");
     let rpath = format!("-Wl,-rpath,{dir}");
-    let exe = b24_driver_link(&t, gcc, &["-no-pie", main.to_str().unwrap(), "-L", dir, "-ll", rpath.as_str()], "t");
+    let exe = driver_link(&t, gcc, &["-no-pie", main.to_str().unwrap(), "-L", dir, "-ll", rpath.as_str()], "t");
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "ok\n", "{result:?}");
 }
@@ -352,8 +328,7 @@ fn pr_21557_start_symbol_defined_for_script_named_section() {
         "\t.section scnfoo,\"aw\",@progbits\n\t.type foo, @object\n\t.size foo, 1\nfoo:\n\t.zero 1\n\
          \t.globl bar\n\t.data\n\t.align 8\n\t.type bar, @object\n\t.size bar, 8\nbar:\n\t.quad __start_scnfoo\n",
     );
-    write(&t, "lds", "SECTIONS {\n        scnfoo : { *(scnfoo) }\n}\n");
-    let script = t.path("lds");
+    let script = t.write("lds", "SECTIONS {\n        scnfoo : { *(scnfoo) }\n}\n");
     for gc in [false, true] {
         let lib = t.path(if gc { "gc.so" } else { "test.so" });
         let mut args = vec!["-shared", "-z", "defs", "-T", script.to_str().unwrap()];
@@ -367,7 +342,7 @@ fn pr_21557_start_symbol_defined_for_script_named_section() {
         let value = symbols
             .lines()
             .find(|line| line.split_whitespace().nth(7) == Some("__start_scnfoo"))
-            .map(|line| b24_hex(line.split_whitespace().nth(1).unwrap()));
+            .map(|line| parse_hex(line.split_whitespace().nth(1).unwrap()));
         assert_eq!(value, Some(start), "{symbols}");
     }
 }
@@ -385,14 +360,12 @@ fn pr_21571_gc_keeps_section_bracketed_by_provided_start_stop() {
         "\t.section scnfoo,\"aw\",@progbits\n\t.zero 0x10\n\t.globl bar\n\t.data\n\t.align 8\n\
          \t.type bar, @object\n\t.size bar, 8\nbar:\n\t.dc.a __start_scnfoo\n\t.dc.a __stop_scnfoo\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "x.t",
         "SECTIONS {\n    .foo : {\n\tPROVIDE (__start_scnfoo = .);\n\t*(scnfoo)\n\tPROVIDE (__stop_scnfoo = .);\n\
          \x20   }\n}\n",
     );
     let lib = t.path("x.so");
-    let script = t.path("x.t");
     let args = ["--gc-sections", "--print-gc-sections", "-shared", "-z", "defs", "-T", script.to_str().unwrap()];
     let stderr = assert_success(&ld(&args, &[&object], &lib));
     assert!(!stderr.contains("scnfoo"), "{stderr}");
@@ -403,7 +376,7 @@ fn pr_21571_gc_keeps_section_bracketed_by_provided_start_stop() {
         symbols
             .lines()
             .find(|line| line.split_whitespace().nth(7) == Some(name))
-            .map(|line| b24_hex(line.split_whitespace().nth(1).unwrap()))
+            .map(|line| parse_hex(line.split_whitespace().nth(1).unwrap()))
     };
     assert_eq!(value("__start_scnfoo"), Some(start), "{symbols}");
     assert_eq!(value("__stop_scnfoo"), Some(start + 0x10), "{symbols}");
@@ -428,7 +401,7 @@ fn pr_21803_unknown_relocation_type_is_a_clean_diagnostic() {
     assert_eq!(bytes.windows(8).filter(|window| *window == marker).count(), 1);
     // The 8-byte addend follows r_info, whose low word is the type.
     bytes[at - 8..at - 4].copy_from_slice(&200_u32.to_le_bytes());
-    let patched = write_fixture(t.path("y.o"), bytes);
+    let patched = t.write("y.o", bytes);
     let stderr = rejected(&ld(&[], &[&patched], &t.path("y")));
     assert!(stderr.contains("y.o"), "{stderr}");
     assert!(stderr.contains("200") || stderr.contains("0xc8"), "{stderr}");
@@ -456,13 +429,13 @@ fn pr_21847_ppc64le_localentry0_call_survives_library_update() {
         "#include <stdio.h>\nint leaf (int);\nint main (void) { printf (\"%d\\n\", leaf (41)); return 0; }\n",
     );
     let dir = t.dir.path().to_str().unwrap();
-    b24_driver_link(&t, gcc, &["-shared", "-Wl,-soname,libx.so", leaf.to_str().unwrap()], "libx.so");
+    driver_link(&t, gcc, &["-shared", "-Wl,-soname,libx.so", leaf.to_str().unwrap()], "libx.so");
     let rpath = format!("-Wl,-rpath,{dir}");
-    let exe = b24_driver_link(&t, gcc, &[main.to_str().unwrap(), "-L", dir, "-lx", rpath.as_str()], "m");
+    let exe = driver_link(&t, gcc, &[main.to_str().unwrap(), "-L", dir, "-lx", rpath.as_str()], "m");
     let result = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "42\n", "{result:?}");
     std::fs::remove_file(t.path("libx.so")).unwrap();
-    b24_driver_link(&t, gcc, &["-shared", "-Wl,-soname,libx.so", toc.to_str().unwrap()], "libx.so");
+    driver_link(&t, gcc, &["-shared", "-Wl,-soname,libx.so", toc.to_str().unwrap()], "libx.so");
     let result = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "42\n", "{result:?}");
 }
@@ -498,8 +471,8 @@ fn pr_21910_discarded_gnu_hash_is_a_clean_error() {
             if gnu_hash { "  .gnu.hash : { *(.gnu.hash) }\n" } else { "" }
         )
     };
-    write(&t, "drop.ld", &script(false));
-    write(&t, "keep.ld", &script(true));
+    t.write("drop.ld", script(false));
+    t.write("keep.ld", script(true));
     let dir = t.dir.path().to_str().unwrap();
     for (name, ok) in [("drop.ld", false), ("keep.ld", true)] {
         let path = t.path(name);
@@ -531,8 +504,7 @@ fn pr_21914_i386_binary_output_with_section_start_orphan() {
     );
     let mut args = vec!["-m", "elf_i386", "-N", "--no-check-sections", "--section-start=.prefix=0", "-static"];
     args.extend(["--oformat", "binary", "-e", "0"]);
-    let image = t.path("p.bin");
-    assert_success(&ld(&args, &[&object], &image));
+    let image = linked(t.path("p.bin"), &args, &[&object]);
     args.push("--gc-sections");
     assert_success(&ld(&args, &[&object], &t.path("gc.bin")));
     assert_eq!(std::fs::read(&image).unwrap(), [0xeb, 0x02, 0x05, 0x00, 0xc3]);
@@ -552,11 +524,9 @@ fn pr_21961_orphan_handling_error_ignores_group_sections() {
          \t.section .data.bar3,\"awG\",%progbits,foo3,comdat\n\t.global bar3\nbar3:\n\t.word 0\n\
          \t.text\n\t.globl _start\n_start:\n\tret\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["--orphan-handling=error", "-e", "_start", "-Bstatic"], &[&object], &exe));
+    let exe = linked(t.path("a.out"), &["--orphan-handling=error", "-e", "_start", "-Bstatic"], &[&object]);
     assert!(b24_section(&exe, ".group").is_none());
-    write(&t, "s.ld", "SECTIONS {\n  .text : { *(.text .text.*) }\n  .data : { *(.data .data.*) }\n}\n");
-    let script = t.path("s.ld");
+    let script = t.write("s.ld", "SECTIONS {\n  .text : { *(.text .text.*) }\n  .data : { *(.data .data.*) }\n}\n");
     let out = ld(&["--orphan-handling=error", "-e", "_start", "-T", script.to_str().unwrap()], &[&object], &exe);
     let stderr = no_crash(&out);
     assert!(!stderr.contains(".group"), "{stderr}");
@@ -572,16 +542,14 @@ fn pr_21970_subalign_belongs_to_its_own_overlay() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = native_asm(&t, "a.s", "\t.text\n\t.globl _start\n_start:\n\t.byte 1\n\t.data\n\t.byte 2, 3\n");
     for (name, second, data_align) in [("two.ld", "SUBALIGN(32)", 32), ("one.ld", "", 1)] {
-        write(
-            &t,
+        t.write(
             name,
-            &format!(
+            format!(
                 "SECTIONS\n{{\n  . = 0x100000;\n  OVERLAY : SUBALIGN(16)\n  {{\n    .text {{ *(.text) }}\n  }}\n\
                  \x20 OVERLAY : {second}\n  {{\n    .data {{ *(.data) }}\n  }}\n}}\n"
             ),
         );
-        let exe = t.path("a.out");
-        assert_success(&ld(&["-T", t.path(name).to_str().unwrap(), "-e", "_start"], &[&object], &exe));
+        let exe = linked(t.path("a.out"), &["-T", t.path(name).to_str().unwrap(), "-e", "_start"], &[&object]);
         let headers = readelf_ok(&["-SW"], &exe);
         let align = |section: &str| {
             let line = headers.lines().find(|line| line.contains(&format!(" {section} "))).unwrap();
@@ -620,8 +588,7 @@ fn pr_21988_ppc64le_undefined_function_in_pie_is_clean_error() {
     assert!(!stderr.to_lowercase().contains("assert"), "{stderr}");
 
     let data = cc(&t, gcc, &["-O2", "-fPIC"], "s.c", "void fn2(void);\nvoid (*p)(void) = fn2;\n");
-    let lib = t.path("s.so");
-    assert_success(&ld(&["-shared"], &[&data], &lib));
+    let lib = linked(t.path("s.so"), &["-shared"], &[&data]);
     let relocs = readelf_ok(&["-rW"], &lib);
     assert!(relocs.lines().any(|line| line.contains("R_PPC64_ADDR64") && line.contains("fn2")), "{relocs}");
     assert!(readelf_ok(&["--dyn-syms", "-W"], &lib).contains(" fn2"));
@@ -642,8 +609,7 @@ fn pr_22048_eh_frame_with_terminator_only_input_stays_valid() {
         "\t.text\n\t.globl _start\n\t.type _start, @function\n_start:\n\t.cfi_startproc\n\trep ret\n\
          \t.cfi_endproc\n\t.size _start, .-_start\n",
     );
-    let exe = t.path("x");
-    assert_success(&ld(&["-melf_x86_64", "-Ttext", "0x400078"], &[&a, &b], &exe));
+    let exe = linked(t.path("x"), &["-melf_x86_64", "-Ttext", "0x400078"], &[&a, &b]);
     let out = Command::new("readelf").arg("-wf").arg(&exe).output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!stderr.contains("Warning") && !stderr.contains("Invalid"), "{stderr}");
@@ -697,18 +663,15 @@ fn pr_22067_binary_output_script_with_binary_input() {
         "\t.section .bootsect,\"ax\",@progbits\n\t.code16\n\t.globl _main\n_main:\n\tmovw $_syssize, %ax\n\
          \tjmp setup_start\n\t.section .setup,\"ax\",@progbits\n\t.globl setup_start\nsetup_start:\n\t.byte 0xf4\n",
     );
-    write(
-        &t,
+    let script = t.write(
         "m.lds",
         "OUTPUT_FORMAT(\"binary\")\nOUTPUT_ARCH(\"i386\")\n\nENTRY(_main);\nSECTIONS {\n\t. = 0;\n\
          \t.bootsect : { *(.bootsect) }\n\t.setup : { *(.setup) }\n\t.memtest : {\n\t\t_start = . ;\n\
          \t\t*(.data)\n\t\t_end = . ;\n\t}\n\t_syssize = (_end - _start + 15) >> 4;\n}\n",
     );
-    write(&t, "blob.bin", "ABCDEFGHIJKLMNOPQ");
+    let blob = t.write("blob.bin", "ABCDEFGHIJKLMNOPQ");
     let image = t.path("memtest.bin");
-    let script = t.path("m.lds");
     let args = ["-T", script.to_str().unwrap()];
-    let blob = t.path("blob.bin");
     let inputs = [object.as_path(), Path::new("-b"), Path::new("binary"), blob.as_path()];
     assert_success(&ld(&args, &inputs, &image));
     let mut want = vec![0xb8, 0x02, 0x00, 0xe9, 0x00, 0x00, 0xf4];
@@ -733,13 +696,12 @@ fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
          \t.thumb_func\ntfunc:\n\tbl afunc\n\tbx lr\n\t.globl tfunc2\n\t.type tfunc2, %function\n\
          \t.thumb_func\ntfunc2:\n\tbx lr\n\t.arm\n\t.globl afunc\n\t.type afunc, %function\nafunc:\n\tbx lr\n",
     );
-    let exe = t.path("a.out");
-    assert_success(&ld(&["--emit-relocs", "-static"], &[&object], &exe));
+    let exe = linked(t.path("a.out"), &["--emit-relocs", "-static"], &[&object]);
     let symbols = nm(&[], &exe);
     let addresses: Vec<u64> = symbols
         .lines()
         .filter(|line| ["tfunc", "tfunc2", "afunc"].contains(&line.split_whitespace().nth(2).unwrap_or("")))
-        .map(|line| b24_hex(line.split_whitespace().next().unwrap()))
+        .map(|line| parse_hex(line.split_whitespace().next().unwrap()))
         .collect();
     assert_eq!(addresses.len(), 3, "{symbols}");
     let disassembly = tool_stdout("arm-linux-gnueabihf-objdump", &["-dr"], &exe);
@@ -751,7 +713,7 @@ fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
         if rest.trim_start().starts_with("R_ARM_") {
             relocated.push(at);
         } else if let Some(value) = rest.split(".word").nth(1) {
-            words.push((at, b24_hex(value.trim())));
+            words.push((at, parse_hex(value.trim())));
         }
     }
     for (at, value) in words {
@@ -777,15 +739,13 @@ fn pr_21593_startof_and_sizeof_symbols_are_defined_and_local() {
          \t.type bar, %object\n\t.size bar, 8\nbar:\n\t.dc.a __stop_scnfoo\n\t.dc.a .sizeof. (scnfoo)\n\
          \t.dc.a __start_scnfoo\n\t.dc.a .startof. (scnfoo)\n",
     );
-    let exe = t.path("x");
-    assert_success(&ld(&["-e", "0"], &[&object], &exe));
+    let exe = linked(t.path("x"), &["-e", "0"], &[&object]);
     let (start, size) = b24_section(&exe, "scnfoo").unwrap();
     let data = b24_section_bytes(&exe, ".data");
     let words: Vec<u64> = data.chunks(8).map(|word| u64::from_le_bytes(word.try_into().unwrap())).collect();
     assert_eq!(words[..4], [start + size, 0x10, start, start], "__stop, .sizeof., __start, .startof.");
 
-    let lib = t.path("x.so");
-    assert_success(&ld(&["-shared", "-z", "defs", "--gc-sections"], &[&object], &lib));
+    let lib = linked(t.path("x.so"), &["-shared", "-z", "defs", "--gc-sections"], &[&object]);
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &lib);
     assert!(!dynsyms.contains(".startof.") && !dynsyms.contains(".sizeof."), "{dynsyms}");
 }

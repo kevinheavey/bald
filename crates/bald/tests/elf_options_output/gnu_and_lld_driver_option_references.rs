@@ -4,13 +4,12 @@
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const STACK: &str = "\n.section .note.GNU-stack,\"\",@progbits\n";
 
@@ -86,8 +85,7 @@ fn static_is_positional() {
     t.dso(&gnu_ld(), "libfoo", ".data\n.globl foo\nfoo: .quad 7\n");
     t.write("script", "INPUT(-lfoo)");
     t.write("deps.c", "#pragma comment(lib, \"foo\")\nint dep;\n");
-    Command::new("clang")
-        .current_dir(t.path(""))
+    command_in("clang", t.path(""))
         .args(["-fms-extensions", "-c", "deps.c", "-o", "deps.o"])
         .checked_as("clang deps.c");
     let modes: [&[&str]; 4] =

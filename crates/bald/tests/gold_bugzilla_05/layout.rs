@@ -42,7 +42,7 @@ fn pr_13850_init_and_fini_arrays_are_relro() {
                void (*const ia[])(void) __attribute__((section(\".init_array\"), used)) = { ctor };\n\
                void (*const fa[])(void) __attribute__((section(\".fini_array\"), used)) = { dtor };\n\
                int main(void) { return 0; }\n";
-    f.cc("gcc", "a.c", src, &[]);
+    f.gcc("a.c", src, &[]);
     f.driver_link_ok("gcc", &["a.o", "-Wl,-z,relro", "-o", "a"]);
     let (start, end) = relro(&f, "a");
     for name in [".init_array", ".fini_array"] {
@@ -96,8 +96,8 @@ fn pr_14196_ttext_with_omagic_places_text() {
 /// Link empty and non-empty 32-bit `.text`s with `-Ttext 0x8200`, with and
 /// without `-N`, and describe each link whose `.text` is not at 0x8200.
 fn ttext_with_omagic_failures(f: &Fixture, linker: &str) -> Vec<String> {
-    f.gas("as", "empty", "\t.text\n\t.globl _start\n_start:\n", &["--32"]);
-    f.gas("as", "code", "\t.text\n\t.globl _start\n_start:\n\tnop\n", &["--32"]);
+    f.asm32("empty", "\t.text\n\t.globl _start\n_start:\n");
+    f.asm32("code", "\t.text\n\t.globl _start\n_start:\n\tnop\n");
     let mut failures = Vec::new();
     for input in ["empty.o", "code.o"] {
         for omagic in [true, false] {
@@ -164,7 +164,7 @@ fn assert_page_separated(f: &Fixture, file: &str, page: u64) {
 #[test]
 fn pr_14356_max_page_size_sets_load_alignment() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "int x = 3;\nint main(void) { return x - 3; }\n", &[]);
+    f.gcc("m.c", "int x = 3;\nint main(void) { return x - 3; }\n", &[]);
     f.driver_link_ok("gcc", &["m.o", "-Wl,-z,max-page-size=0x200000", "-o", "m"]);
     assert_page_separated(&f, "m", 0x200000);
     let run = f.exec("m");
@@ -187,7 +187,7 @@ fn pr_14356_max_page_size_sets_load_alignment() {
 #[test]
 fn pr_14566_common_page_size_keeps_segments_on_separate_max_pages() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "m.c", "int x = 3;\nint y[100];\nint main(void) { return x - 3 + y[5]; }\n", &[]);
+    f.gcc("m.c", "int x = 3;\nint y[100];\nint main(void) { return x - 3 + y[5]; }\n", &[]);
     f.driver_link_ok("gcc", &["m.o", "-Wl,-z,max-page-size=0x10000", "-Wl,-z,common-page-size=0x1000", "-o", "m"]);
     assert_page_separated(&f, "m", 0x10000);
     let run = f.exec("m");
@@ -201,7 +201,7 @@ fn pr_14566_common_page_size_keeps_segments_on_separate_max_pages() {
 fn pr_14465_discarding_plt_does_not_crash() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write("discard.t", "SECTIONS\n{\n  .text : { *(.text) }\n  /DISCARD/ : { *(*) }\n}\n");
-    f.cc("gcc", "m.c", "int puts(const char *);\nint main(void) { puts(\"x\"); return 0; }\n", &[]);
+    f.gcc("m.c", "int puts(const char *);\nint main(void) { puts(\"x\"); return 0; }\n", &[]);
     let out = f.driver_link("gcc", &["m.o", "-Wl,-T,discard.t", "-o", "m"]);
     no_crash(&out, "/DISCARD/ *(*)");
 }

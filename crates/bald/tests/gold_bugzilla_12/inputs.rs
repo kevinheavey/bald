@@ -81,7 +81,7 @@ fn check_reproducible_compressed_debug(f: &Fixture, mode: &str) {
 #[test]
 fn pr_21857_compressed_debug_sections_are_reproducible() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "a.c", &debug_heavy_source(), &["-g"]);
+    f.gcc("a.c", &debug_heavy_source(), &["-g"]);
     check_reproducible_compressed_debug(&f, "zlib");
 }
 
@@ -90,7 +90,7 @@ fn pr_21857_compressed_debug_sections_are_reproducible() {
 #[test]
 fn pr_21857_zlib_gabi_compressed_debug_sections_are_reproducible() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc("gcc", "a.c", &debug_heavy_source(), &["-g"]);
+    f.gcc("a.c", &debug_heavy_source(), &["-g"]);
     check_reproducible_compressed_debug(&f, "zlib-gabi");
 }
 
@@ -101,10 +101,7 @@ fn pr_21857_zlib_gabi_compressed_debug_sections_are_reproducible() {
 #[test]
 fn pr_21894_gdb_index_honours_32bit_range_list_base_entries() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas(
-        "as",
-        "r",
-        "\t.section .text.f1,\"ax\",@progbits\n\t.globl f1\nf1:\t.byte 0x90,0x90,0x90,0x90,0x90,0x90,0xc3\n.Lf1end:\n\
+    f.asm32("r", "\t.section .text.f1,\"ax\",@progbits\n\t.globl f1\nf1:\t.byte 0x90,0x90,0x90,0x90,0x90,0x90,0xc3\n.Lf1end:\n\
          \t.section .text.f2,\"ax\",@progbits\n\t.globl _start\n_start:\t.byte 0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0xc3\n.Lf2end:\n\
          \t.section .debug_abbrev,\"\",@progbits\n\
          \t.uleb128 1, 0x11, 1\n\t.uleb128 0x03, 0x08\n\t.uleb128 0x11, 0x01\n\t.uleb128 0x55, 0x17\n\t.uleb128 0, 0\n\
@@ -114,9 +111,7 @@ fn pr_21894_gdb_index_honours_32bit_range_list_base_entries() {
          \t.uleb128 2\n\t.asciz \"f1\"\n\t.uleb128 2\n\t.asciz \"_start\"\n\t.byte 0\n.Linfo_end:\n\
          \t.section .debug_ranges,\"\",@progbits\n\
          \t.long 0xffffffff, f1\n\t.long 0, .Lf1end - f1\n\
-         \t.long 0xffffffff, _start\n\t.long 0, .Lf2end - _start\n\t.long 0, 0\n",
-        &["--32"],
-    );
+         \t.long 0xffffffff, _start\n\t.long 0, .Lf2end - _start\n\t.long 0, 0\n");
     f.gold_ok(&["-m", "elf_i386", "--gdb-index", "r.o", "-o", "r"]);
     let dump = f.readelf(&["--debug-dump=gdb_index"], "r");
     let ranges: Vec<(u64, u64)> = dump
@@ -156,10 +151,10 @@ fn pr_22406_unterminated_start_lib_without_inputs_is_diagnosed() {
 fn pr_22448_lto_added_reference_rescans_archive() {
     let Some(f) = Fixture::native(&["gcc", "ar"]) else { return };
     // __divti3 calls appear only when LTO generates code for `/`.
-    f.cc("gcc", "dso1.c", "__int128 __divti3(__int128 a, __int128 b) { return 1; }\n", &["-O1", "-fPIC"]);
-    f.cc("gcc", "dso2.c", "__int128 dso2(__int128 a, __int128 b) { return a / b; }\n", &["-O1", "-fPIC"]);
-    let x = f.cc("gcc", "x.c", "__int128 __divti3(__int128 a, __int128 b) { return 7; }\n", &["-O1", "-fPIC"]);
-    f.cc("gcc", "lto.c", "__int128 lto(__int128 a, __int128 b) { return a / b; }\n", &["-O1", "-fPIC", "-flto"]);
+    f.gcc("dso1.c", "__int128 __divti3(__int128 a, __int128 b) { return 1; }\n", &["-O1", "-fPIC"]);
+    f.gcc("dso2.c", "__int128 dso2(__int128 a, __int128 b) { return a / b; }\n", &["-O1", "-fPIC"]);
+    let x = f.gcc("x.c", "__int128 __divti3(__int128 a, __int128 b) { return 7; }\n", &["-O1", "-fPIC"]);
+    f.gcc("lto.c", "__int128 lto(__int128 a, __int128 b) { return a / b; }\n", &["-O1", "-fPIC", "-flto"]);
     f.archive("libx.a", &[&x]);
     f.driver_link_ok("gcc", &["-shared", "-nostdlib", "dso1.o", "-o", "libdso1.so"]);
     f.driver_link_ok("gcc", &["-shared", "-nostdlib", "dso2.o", "libdso1.so", "-o", "libdso2.so"]);

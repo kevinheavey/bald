@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use bald_test_support_drivers::{command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -17,9 +18,8 @@ fn new_case() -> Option<LtoCase> {
 fn case_with_gnu(reference: &Path) -> Option<LtoCase> {
     let case = LtoCase::unchecked(STYLE, reference);
     std::fs::write(case.dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
-    let lto = Command::new("gcc")
+    let lto = command_in("gcc", &case.dir)
         .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-        .current_dir(&case.dir)
         .output()
         .is_ok_and(|out| out.status.success());
     if !works("gcc", &["--version"]) || !lto {
@@ -167,12 +167,10 @@ fn gnu_ir_common_copy_and_pic_follow_original_weak_provider_order() {
                         } else {
                             ["common.o", "provider.so"]
                         });
-                        let linked = Command::new("gcc")
+                        let linked = uncached_in("gcc", &case.dir)
                             .arg(format!("-B{}/{linker}/", case.dir.display()))
                             .args(args)
                             .args(["-Wl,-rpath,$ORIGIN", "-o", &name])
-                            .current_dir(&case.dir)
-                            .env("BALD_CACHE", "0")
                             .output()
                             .unwrap();
                         assert!(linked.status.success(), "{context} {linker}: {linked:?}");
@@ -263,12 +261,10 @@ fn gnu_ir_weak_common_reload_matches_native_and_input_order_controls() {
                         } else {
                             ["common.o", "provider.so"]
                         });
-                        let linked = Command::new("gcc")
+                        let linked = uncached_in("gcc", &case.dir)
                             .arg(format!("-B{}/{linker}/", case.dir.display()))
                             .args(args)
                             .args(["-Wl,-rpath,$ORIGIN", "-o", &name])
-                            .current_dir(&case.dir)
-                            .env("BALD_CACHE", "0")
                             .output()
                             .unwrap();
                         assert!(linked.status.success(), "{context} {linker}: {linked:?}");

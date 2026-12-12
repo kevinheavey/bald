@@ -38,10 +38,7 @@ fn mapped_loose_archived_and_transcoded_edits_agree_with_cold_links() {
                 if incremental {
                     command.arg("--incremental");
                 }
-                checked(command.args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--stats",
+                checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
                     "--build-id=none",
                     "-e",
                     "entry",

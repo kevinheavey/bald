@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, bald, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -9,7 +9,6 @@ use std::process::Command;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_cross_tools::{compile, fde_ranges};
-use bald_test_support_drivers::bald;
 
 /// `(low_pc, length)` of every DIE with a non-zero `DW_AT_low_pc` followed by
 /// a length-form `DW_AT_high_pc`, from `objdump --dwarf=info`.
@@ -128,13 +127,10 @@ fn riscv_fixed_executable_got_load_of_ifunc_uses_its_canonical_entry() {
     let obj = compile(dir.path(), gcc, "table.c", source, &["-O2", "-fPIC"]);
     bald_as(dir.path(), "ld");
     let program = dir.path().join("table");
-    Command::new(gcc)
-        .env("BALD_CACHE", "0")
+    uncached(gcc)
         .arg(format!("-B{}/", dir.path().display()))
         .arg("-static")
-        .arg(&obj)
-        .arg("-o")
-        .arg(&program)
+        .input_output(&obj, &program)
         .checked_output();
     let run = Command::new(qemu).arg(&program).checked_as("qemu");
     assert_eq!(

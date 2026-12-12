@@ -1,6 +1,6 @@
 //! GNU PE implicit scripts retain file order, search paths and diagnostics.
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_pe::pe::{P, bald, bald_as_lld_link, pe_section, run, run_err};
+use bald_test_support_pe::pe::{P, PeCommand, bald, pe_section, run, run_err};
 
 #[test]
 fn gnu_pe_expands_nested_input_and_group_scripts_and_library_wrappers() {
@@ -45,9 +45,9 @@ fn implicit_script_errors_and_recursive_inputs_are_reported() {
     }
     write_fixture(t.path("script.ld"), "INPUT ( entry.obj )");
     let error = run_err(
-        bald_as_lld_link(t.dir.path())
+        t.as_lld_link()
             .args(["/entry:entry", "/subsystem:console"])
-            .arg(format!("/out:{}", t.path("bad-lld.exe").display()))
+            .path_arg("/out", &t.path("bad-lld.exe"))
             .arg(&entry)
             .arg(t.path("script.ld")),
     );

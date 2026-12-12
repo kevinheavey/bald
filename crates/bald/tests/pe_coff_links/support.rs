@@ -9,7 +9,7 @@ use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld;
 use bald_test_support_pe::pe::P;
-use bald_test_support_pe::pe::bald_as_lld_link;
+use bald_test_support_pe::pe::PeCommand;
 use bald_test_support_pe::pe::has;
 use bald_test_support_pe::pe::pe_command;
 use bald_test_support_pe::pe::readobj;
@@ -164,7 +164,7 @@ pub(crate) fn gnu_ld() -> PathBuf {
     std::env::var_os("BALD_REFERENCE_MINGW_LD").map_or_else(|| PathBuf::from(GNU_LD), PathBuf::from)
 }
 
-pub(crate) fn gnu_link_both(t: &P, stem: &str, args: &[&OsStr]) -> [(PathBuf, Output); 2] {
+pub(crate) fn gnu_link_both(t: &P, stem: &str, args: &[impl AsRef<OsStr>]) -> [(PathBuf, Output); 2] {
     let link = bald_test_support_base::bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
     [(Command::new(gnu_ld()), "ref"), (Command::new(&link), "bald")].map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.exe"));
@@ -239,7 +239,7 @@ pub(crate) fn link(t: &P, linker: &Path, args: &[&str]) {
 pub(crate) fn lld_link(linker: &Path, out: &Path, args: &[&str], inputs: &[&Path]) -> Output {
     Command::new(linker)
         .args(["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:mainCRTStartup"])
-        .arg(format!("/out:{}", out.display()))
+        .path_arg("/out", out)
         .args(args)
         .args(inputs)
         .env("BALD_CACHE", "0")
@@ -247,12 +247,34 @@ pub(crate) fn lld_link(linker: &Path, out: &Path, args: &[&str], inputs: &[&Path
         .unwrap()
 }
 
-pub(crate) fn link_both(t: &P, stem: &str, ext: &str, args: &[&Path]) -> [(PathBuf, Output); 2] {
-    let mut bald = bald_as_lld_link(t.dir.path());
+/// Require both links to succeed and return the two images in reference, bald order.
+#[track_caller]
+pub(crate) fn linked_images(results: [(PathBuf, Output); 2]) -> [PathBuf; 2] {
+    let [(reference, ref_out), (bald, bald_out)] = results;
+    assert!(ref_out.status.success(), "reference: {}", String::from_utf8_lossy(&ref_out.stderr));
+    assert!(bald_out.status.success(), "bald: {}", String::from_utf8_lossy(&bald_out.stderr));
+    [reference, bald]
+}
+
+/// When both images can run, check the reference result and require bald to match it.
+#[track_caller]
+pub(crate) fn assert_exit_codes(reference: &Path, bald: &Path, want: i32, context: std::fmt::Arguments<'_>) {
+    if let (Some(expected), Some(actual)) = (exit_code(reference), exit_code(bald)) {
+        assert_eq!(expected, want);
+        assert_eq!(actual, expected, "{context}");
+    }
+}
+
+pub(crate) fn linkers(t: &P) -> [(Command, &'static str); 2] {
+    let mut bald = t.as_lld_link();
     bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")]
+}
+
+pub(crate) fn link_both(t: &P, stem: &str, ext: &str, args: &[impl AsRef<OsStr>]) -> [(PathBuf, Output); 2] {
+    linkers(t).map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.{ext}"));
-        let output = command.current_dir(t.dir.path()).arg(format!("/out:{}", out.display())).args(args).output();
+        let output = command.current_dir(t.dir.path()).path_arg("/out", &out).args(args).output();
         (out, output.unwrap())
     })
 }
@@ -313,22 +335,19 @@ pub(crate) fn kernel32_import(t: &P, dlltool: &[&str], lib: &Path) {
 /// Run bald as `lld-link` in the test directory with `args`; it must
 /// succeed. Returns its stderr.
 pub(crate) fn bald_lld_link_ok(t: &P, args: &[&str]) -> String {
-    let output =
-        bald_as_lld_link(t.dir.path()).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).output().unwrap();
+    let output = t.as_lld_link().env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(output.status.success(), "bald lld-link failed: {stderr}");
     stderr
 }
 
 pub(crate) fn lto_link_both(t: &P, tag: &str, inputs: &[&Path]) -> [(std::process::Output, PathBuf); 2] {
-    let mut bald = bald_as_lld_link(t.dir.path());
-    bald.env("BALD_CACHE", "0");
-    [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+    linkers(t).map(|(mut command, who)| {
         let image = t.path(&format!("{tag}.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
             .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .arg(format!("/out:{}", image.display()))
+            .path_arg("/out", &image)
             .args(inputs)
             .output()
             .unwrap();

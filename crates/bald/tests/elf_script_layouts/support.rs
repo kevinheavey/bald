@@ -7,9 +7,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::driver_dir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, driver_dir, uncached_in};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,7 +15,7 @@ use std::process::Output;
 
 pub(crate) fn bald(t: &TestDir, args: &[&str]) -> Output {
     let linker = bald_test_support_base::bald_as(t.dir.path(), "ld.bfd");
-    Command::new(&linker).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).output().expect("run bald")
+    uncached_in(&linker, t.dir.path()).args(args).output().expect("run bald")
 }
 
 /// `dir/bin/ld.lld`, a symlink to bald (selects the ld.lld personality).
@@ -29,23 +27,19 @@ pub(crate) fn bald_lld(dir: &Path) -> PathBuf {
 
 /// Compile `source` (named `name`) with clang for `target`.
 pub(crate) fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = write_fixture(t.path(name), source);
+    let src = t.write(name, source);
     let obj = src.with_extension("o");
     Command::new("clang")
         .arg(format!("--target={target}"))
         .args(flags)
         .arg("-c")
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
+        .input_output(&src, &obj)
         .checked_output();
     obj
 }
 
 pub(crate) fn gcc(t: &TestDir, args: &[&str]) -> Output {
-    Command::new("gcc")
-        .env("BALD_CACHE", "0")
-        .current_dir(t.path(""))
+    uncached_in("gcc", t.path(""))
         .arg(format!("-B{}/", driver_dir(t, &["ld"]).display()))
         .args(args)
         .output()
@@ -71,7 +65,7 @@ pub(crate) fn host() -> bool {
 }
 
 pub(crate) fn link(t: &TestDir, linker: &Path, args: &[&str]) -> Output {
-    Command::new(linker).env("BALD_CACHE", "0").current_dir(t.path("")).args(args).output().expect("run bald")
+    uncached_in(linker, t.path("")).args(args).output().expect("run bald")
 }
 
 pub(crate) fn link_ok(t: &TestDir, linker: &Path, args: &[&str]) {
@@ -93,7 +87,7 @@ pub(crate) fn nm_values(image: &Path) -> Vec<(String, u64)> {
 }
 
 pub(crate) fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    write_fixture(t.path(name), text)
+    t.write(name, text)
 }
 
 pub(crate) fn x86_64_tools() -> bool {

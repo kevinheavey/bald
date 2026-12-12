@@ -119,11 +119,10 @@ fn shared_weak_imports_run_and_are_marked_weak_and_undefined() {
 #[test]
 fn shared_weak_import_preserves_explicit_name_flags() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj(
+    let obj = t.pic(
         "weak_named_info",
         "__attribute__((weak,import_module(\"custom\"),import_name(\"renamed\"))) extern int f(void);\
          int result(void){return f ? f() : 0;}",
-        &["-fPIC"],
     );
     let results = LINKERS.map(|linker| dylink_import_flags(&t.link(&[&obj], &["--shared", "--export=result"], linker)));
     assert_eq!(results[0], results[1]);
@@ -139,13 +138,12 @@ fn shared_weak_import_preserves_explicit_name_flags() {
 #[test]
 fn shared_strong_reference_drops_weak_import_info() {
     let Some(t) = W::new() else { return };
-    let weak = t.obj(
+    let weak = t.pic(
         "weak_info_weak",
         "__attribute__((weak)) extern int f(void); __attribute__((weak)) extern int d;\
          int w(void){return (f?f():0)+(&d?d:0);}",
-        &["-fPIC"],
     );
-    let strong = t.obj("weak_info_strong", "extern int f(void); extern int d; int s(void){return f()+d;}", &["-fPIC"]);
+    let strong = t.pic("weak_info_strong", "extern int f(void); extern int d; int s(void){return f()+d;}");
     for inputs in [vec![&weak, &strong], vec![&strong, &weak], vec![&weak]] {
         let results = LINKERS.map(|linker| {
             let out = t.link(&inputs, &["--shared", IMPORT_DYNAMIC, "--export=w", "--export=s"], linker);
@@ -176,19 +174,16 @@ fn shared_library_memory64() {
 #[test]
 fn pic_links_report_undefined_symbols() {
     let Some(t) = W::new() else { return };
-    let both = t.obj(
+    let both = t.pic(
         "pic_undefined",
         "extern int callback(int); extern int external; int result(void){return callback(16)+external;}",
-        &["-fPIC"],
     );
-    let function =
-        t.obj("pic_undefined_function", "extern int callback(int); int result(void){return callback(21);}", &["-fPIC"]);
-    let data = t.obj("pic_undefined_data", "extern int external; int result(void){return external;}", &["-fPIC"]);
-    let weak = t.obj(
+    let function = t.pic("pic_undefined_function", "extern int callback(int); int result(void){return callback(21);}");
+    let data = t.pic("pic_undefined_data", "extern int external; int result(void){return external;}");
+    let weak = t.pic(
         "pic_undefined_weak",
         "extern int callback(int) __attribute__((weak)); extern int external __attribute__((weak));\
          int result(void){return (callback?callback(16):0)+(&external?external:0);}",
-        &["-fPIC"],
     );
     let listed = write_fixture(t.path("pic-undefined.txt"), "callback\nexternal\n");
     let allow_file = format!("--allow-undefined-file={}", listed.display());
@@ -244,7 +239,7 @@ fn pic_links_report_undefined_symbols() {
 #[test]
 fn shared_rejects_non_pic_and_preserves_output() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("nonpic", "int value=42; int result(void){return value;}", &[]);
+    let obj = t.cc("nonpic", "int value=42; int result(void){return value;}");
     let out = write_fixture(t.path("shared.wasm"), b"previous");
     let result =
         t.run(BALD, &argv(&[&"--shared", &"--export=__wasm_call_ctors", &"--export=result", &obj, &"-o", &out]));
@@ -259,7 +254,7 @@ fn shared_rejects_non_pic_and_preserves_output() {
 #[test]
 fn shared_memory_layout_options_match_wasm_ld() {
     let Some(t) = W::new() else { return };
-    let obj = t.obj("shared_layout", "int value = 42; int get(void) { return value; }", &["-fPIC"]);
+    let obj = t.pic("shared_layout", "int value = 42; int get(void) { return value; }");
     for flags in [
         &[][..],
         &["--max-memory=131072"],

@@ -112,8 +112,7 @@ fn pr_19326_swift_insert_after_dtors_script() {
 #[test]
 fn pr_20062_emit_relocs_gc_sections_with_rela_script_statement() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
-    f.cc(
-        "gcc",
+    f.gcc(
         "hello.c",
         "int data_var = 5;\nint *ptr = &data_var;\nint unused_fn(void) { return 1; }\n\
          int _ModuleEntryPoint(void) { return *ptr; }\n",

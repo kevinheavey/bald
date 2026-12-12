@@ -1,33 +1,30 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::CheckedCommand;
-use std::path::PathBuf;
+use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 impl Case {
     fn new(source: &str, as_args: &[&str]) -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::write(dir.join("a.s"), source).unwrap();
         Command::new("as").args(as_args).args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
         bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     fn link(&self, args: &[&str]) {
-        Command::new(self.dir.join("ld"))
+        uncached_in(self.dir.join("ld"), &self.dir)
             .arg("--no-fork")
             .arg("a.o")
             .args(args)
             .args(["-o", "out"])
-            .current_dir(&self.dir)
-            .env("BALD_CACHE", "0")
             .checked_output();
     }
 

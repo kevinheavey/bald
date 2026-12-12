@@ -31,9 +31,7 @@ fn compile(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
     Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&src, &object)
         .checked_output();
     object
 }

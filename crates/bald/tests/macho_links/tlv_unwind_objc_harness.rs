@@ -2,11 +2,12 @@
 use crate::support::system_tbd;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::uncached;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump};
+use bald_test_support_macho::macho::{Md, have_tools, objdump};
 use bald_test_support_macho::tbd::TARGETS;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const MH_BINDS_TO_WEAK: u32 = 0x10000;
 
@@ -27,16 +28,13 @@ fn tbd_exporting_s(t: &Md, name: &str, weak: bool) -> PathBuf {
 
 /// Links `inputs` for `arch` with `linker` into `out`, panicking on failure.
 fn link(linker: &Path, arch: &str, out: &Path, inputs: &[&Path], extra: &[&str], what: &str) {
-    let output = Command::new(linker)
-        .env("BALD_CACHE", "0")
+    uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0"])
         .args(extra)
         .arg("-o")
         .arg(out)
         .args(inputs)
-        .output()
-        .unwrap();
-    assert_success(&output, what);
+        .checked_as(what);
 }
 
 /// Whether the image asks dyld to coalesce `_s`: `MH_BINDS_TO_WEAK`, or a classic

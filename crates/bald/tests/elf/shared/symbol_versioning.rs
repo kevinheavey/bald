@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
 
 /// Compile `source` (C, or C++ when `name` ends in `.cc`), link it into a
 /// shared library with bald and `script` (none when empty) plus `flags`, and
@@ -13,7 +12,7 @@ fn link_versioned(t: &TestDir, name: &str, source: &str, script: &str, flags: &[
     let mut command = with_bald(compiler, t);
     command.arg("-shared").arg("-o").arg(&library).arg(&object);
     if !script.is_empty() {
-        let map = write_fixture(t.path(&format!("{name}.map")), script);
+        let map = t.write(&format!("{name}.map"), script);
         command.arg(format!("-Wl,--version-script={}", map.display()));
     }
     let output = command.args(flags).output().unwrap();
@@ -199,7 +198,7 @@ fn hidden_and_script_local_definitions_follow_driver_binding_policy() {
         int pub(void) { return hid() + intern() + prot() + loc1(); }\n\
         int main(void) { return pub() - 10; }\n";
     let object = compile_with(&t, "cc", &["-fPIC", "-O0"], "local.c", source);
-    let script = write_fixture(t.path("local.map"), "V1 { global: pub; main; local: loc*; };\n");
+    let script = t.write("local.map", "V1 { global: pub; main; local: loc*; };\n");
     let script = format!("-Wl,--version-script={}", script.display());
     for lld in [false, true] {
         for (output, extra, local_hidden) in [
@@ -301,7 +300,7 @@ fn version_script_nodes_inherit_across_files() {
     let Some(t) = versioning_fixture() else { return };
     // The scripts merge before their nodes are checked, as in GNU ld and
     // lld: VER_2 in the second file may name VER_1 from the first.
-    let second = write_fixture(t.path("second.map"), "VER_2 { global: f2; } VER_1;\n");
+    let second = t.write("second.map", "VER_2 { global: f2; } VER_1;\n");
     let flag = format!("-Wl,--version-script={}", second.display());
     let symbols = link_versioned(
         &t,
@@ -361,7 +360,7 @@ fn compat_symver_keeps_a_different_plain_definition() {
         ("V1 { global: foo; callfoo; local: *; };", "GLOBAL callfoo@@V1\nGLOBAL foo@V1"),
         ("V1 { global: *; };", "GLOBAL callfoo@@V1\nGLOBAL foo@@V1\nGLOBAL foo@V1\nGLOBAL foo_old@@V1"),
     ] {
-        let map = write_fixture(t.path("v.map"), script);
+        let map = t.write("v.map", script);
         let library = t.path("libv.so");
         checked(
             with_bald("cc", &t)
@@ -402,7 +401,7 @@ fn relocatable_link_keeps_a_reference_beside_its_default_version() {
         .collect();
     assert!(foo.iter().any(|s| s == "UND foo"), "{symbols}");
     assert!(!foo.iter().any(|s| s.ends_with(" foo") && !s.starts_with("UND")), "{symbols}");
-    let map = write_fixture(t.path("v2.map"), "V2 { global: *; };");
+    let map = t.write("v2.map", "V2 { global: *; };");
     // Each linker takes the partial link, GNU ld included when installed.
     let mut linkers = vec![bald_bfd_executable()];
     if Command::new("ld.bfd").arg("--version").output().is_ok() {

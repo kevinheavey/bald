@@ -32,18 +32,8 @@ fn shifted_large_member_views_preserve_native_and_converted_patches() {
                 Command::new(env!("CARGO_BIN_EXE_bald"))
                     .current_dir(dir)
                     .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                    .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "--build-id=none",
-                        "-e",
-                        "entry",
-                        "entry.o",
-                        "input.a",
-                        "-o",
-                        "out",
-                    ]),
+                    .args(bald_test_support_incremental::SERIAL_STATS)
+                    .args(["--build-id=none", "-e", "entry", "entry.o", "input.a", "-o", "out"]),
             )
         };
         stage(2 << 20);

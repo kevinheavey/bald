@@ -6,12 +6,11 @@ use bald_test_support_base::elf_core::TestDir;
 #[test]
 fn relocation_sections_are_not_reported() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    t.compile(
+    t.add_source(
         "t.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: ret\n\
          .section .data.g,\"awG\",@progbits,g,comdat\n.globl g\ng: .quad _start\n\
          .section .data.h,\"aw\",@progbits\nh: .quad _start\n.section .note.GNU-stack,\"\",@progbits\n",
-        &[],
     );
     for personality in ["ld.lld", "ld.bfd"] {
         let (_, output) = t.link(&["-flavor", personality, "--gc-sections", "--print-gc-sections"]);
