@@ -183,3 +183,66 @@ fn members_renaming_a_shared_literal_still_patch() {
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("patch-link"), "{log}");
 }
+
+/// The archive `members.lib` of `members`: each (object, assembly).
+fn archive(t: &P, members: &[(&str, &str)]) {
+    for (name, source) in members {
+        assemble(t, name, source);
+    }
+    let _ = std::fs::remove_file(t.path("members.lib"));
+    let objects: Vec<String> = members.iter().map(|(name, _)| format!("{name}.obj")).collect();
+    run(Command::new("llvm-ar").current_dir(t.path("")).args(["crsD", "members.lib"]).args(&objects));
+}
+
+/// As a compiler's /DEFAULTLIB does, a directive gives a member an effect a
+/// full link without it would lack.
+const DIRECTIVE: &str = ".section .drectve,\"yn\"\n.ascii \" /DEFAULTLIB:runtime\"\n";
+
+/// A rebuilt member, `top`, stops calling `w2`, as a Rust codegen unit an
+/// edit changes may: the member `work` that defines it may no longer be
+/// needed (it is, for `w1`, which `anchor` calls, but the patch knows only
+/// that `top` was the only user of `w2`). `work`'s `w2` calls `helper`, a
+/// member with a directive when `directive`; otherwise `anchor`, a member
+/// that stays either way, has it.
+fn top_stops_calling_w2(directive: bool) -> String {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return "patch-link".into() };
+    let (helper, anchor) = if directive { (DIRECTIVE, "") } else { ("", DIRECTIVE) };
+    let members = |top: &str| {
+        archive(
+            &t,
+            &[
+                ("helper", &format!("{helper}.text\n.globl helper\nhelper: ret\n")),
+                ("work", ".text\n.globl w1\nw1: ret\n.globl w2\nw2: call helper\nret\n"),
+                ("top", &format!(".text\n.globl top\ntop: {top}ret\n")),
+                ("anchor", &format!("{anchor}.text\n.globl anchor\nanchor: call w1\nret\n")),
+            ],
+        )
+    };
+    assemble(&t, "entry", ".text\n.globl entry\nentry: call anchor\ncall top\nret\n");
+    let inputs = ["entry.obj", "members.lib"];
+    members("call w2\n");
+    link_incremental(&t, &inputs);
+    // A first patch records the members' layout in detail.
+    members("nop\ncall w2\n");
+    let log = link_incremental(&t, &inputs);
+    assert!(log.contains("patch-link"), "{log}");
+    members("nop\n");
+    link_incremental(&t, &inputs)
+}
+
+/// What `work` alone pulled in has no effect beyond its code, though
+/// another member has a directive (as every Rust link has: std's TLS
+/// callback): the patch keeps `work`.
+#[test]
+fn a_member_no_longer_needed_patches_beside_an_unrelated_directive() {
+    let log = top_stops_calling_w2(false);
+    assert!(log.contains("patch-link"), "{log}");
+}
+
+/// `work` may have been alone in pulling in `helper`, whose directive a
+/// full link would then lack.
+#[test]
+fn a_member_that_alone_pulled_in_one_with_a_directive_links_in_full() {
+    let log = top_stops_calling_w2(true);
+    assert!(log.contains("directives, initializers or TLS callbacks would go with it"), "{log}");
+}
