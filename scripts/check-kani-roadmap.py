@@ -1,0 +1,95 @@
+"""Check the finite Kani milestone and its source references without running Kani."""
+
+import argparse
+from collections import Counter
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / "clanker-docs/kani-roadmap.md"
+STATES = ("Open", "Partial", "Sufficient", "Unsuitable")
+LINK = re.compile(r"\[([\w:-]+)\]\(\.\./(crates/[\w./-]+\.rs)#L(\d+)\)")
+# Changing this inventory is a milestone change. Splitting a proof does not add a row.
+FAMILIES = {
+    "PUB": 8, "MEM": 10, "RES": 9, "LAY": 7, "ELF": 10, "PE": 8, "PDB": 5,
+    "MAC": 6, "WAS": 7, "DRV": 7, "INIT": 28, "OPT": 6, "ALT": 6,
+}
+
+
+def check_source(link, proof):
+    match = LINK.fullmatch(link)
+    if not match:
+        raise ValueError(f"invalid source link {link}")
+    label, relative, number = match.groups()
+    path = (ROOT / relative).resolve()
+    if not path.is_relative_to(ROOT / "crates"):
+        raise ValueError(f"unexpected source path {relative}")
+    lines = path.read_text().splitlines()
+    index = int(number) - 1
+    owner, _, name = label.rpartition("::")
+    if not proof and f"bald-{owner}" != Path(relative).parts[1]:
+        raise ValueError(f"wrong crate for {label}")
+    if not 0 <= index < len(lines) or not re.search(rf"\bfn\s+{re.escape(name)}\b", lines[index]):
+        raise ValueError(f"stale location for {label} at {relative} line {number}")
+    if proof:
+        for line in reversed(lines[:index]):
+            if line.strip() == "#[kani::proof]":
+                return
+            if line.strip() and not line.lstrip().startswith(("#[", "//")):
+                break
+        raise ValueError(f"{label} has no proof annotation")
+
+
+def audit():
+    expected = {f"{prefix}{i}" for prefix, size in FAMILIES.items() for i in range(1, size + 1)}
+    rows = {}
+    text = DOC.read_text()
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.startswith("|") or line.startswith(("| ID ", "| ---")):
+            continue
+        try:
+            key, tier, state, target, evidence, claim = (s.strip() for s in line.strip("|").split("|"))
+            if key in rows or key not in expected or not claim:
+                raise ValueError(f"duplicate, unknown or empty entry {key}")
+            allowed = {"B"} if key.startswith("OPT") else {"C"} if key.startswith("ALT") else {"S", "A"}
+            if tier not in allowed or state not in STATES:
+                raise ValueError(f"invalid tier or state for {key}")
+            check_source(target, False)
+            if evidence == "—":
+                if state in {"Partial", "Sufficient"}:
+                    raise ValueError(f"missing Kani evidence for {key}")
+            else:
+                for link in evidence.split(" · "):
+                    check_source(link, True)
+            rows[key] = (tier, state, target.split("]")[0][1:])
+        except (ValueError, OSError) as error:
+            raise SystemExit(f"{DOC.name} line {number} — {error}") from error
+    if missing := expected - rows.keys():
+        raise SystemExit(f"missing IDs {sorted(missing)}")
+    first = text.split("## What to do first", 1)[1].split("## Accounting", 1)[0]
+    priority = re.findall(r"\b[A-Z]+[0-9]+\b", first)
+    if len(priority) != len(set(priority)) or set(priority) - expected:
+        raise SystemExit("duplicate or unknown ID in the starting sequence")
+    remaining = sorted((key for key in rows if key not in priority), key=lambda key: rows[key][0])
+    return {key: rows[key] for key in priority + remaining}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--open", action="store_true", help="list outstanding core properties")
+    args = parser.parse_args()
+    rows = audit()
+    for tier in "SABC":
+        counts = Counter(state for t, state, _ in rows.values() if t == tier)
+        print(tier, counts.total(), " · ".join(f"{state} {counts[state]}" for state in STATES))
+    core = [(key, *row) for key, row in rows.items() if row[0] in {"S", "A"}]
+    done = sum(state == "Sufficient" for _, _, state, _ in core)
+    print(f"Core {done}/{len(core)} sufficient, {len(core) - done} outstanding")
+    if args.open:
+        for key, tier, state, target in core:
+            if state != "Sufficient":
+                print(key, tier, state, target)
+
+
+if __name__ == "__main__":
+    main()
