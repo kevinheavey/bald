@@ -10996,7 +10996,6 @@ dependencies = [
  "bald-macho-finish-emit",
  "bald-macho-finish-relocate",
  "bald-macho-ids",
- "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-thunks",

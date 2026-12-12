@@ -25,7 +25,6 @@ bald-macho-exports.workspace = true
 bald-macho-finish-dyld.workspace = true
 bald-macho-finish-emit.workspace = true
 bald-macho-finish-relocate.workspace = true
-bald-macho-input.workspace = true
 bald-macho-names.workspace = true
 bald-macho-thunks.workspace = true
 
