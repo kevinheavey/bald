@@ -7,6 +7,39 @@ at 0% CPU. `crates/bald-par` makes that fail to compile: parallel work needs
 a `Par`, and blocking takes only `Send` closures, which cannot capture one.
 `clippy.toml` bans Rayon's entry points and the `std::sync` locks.
 
+Status (2026-12-12): both phases are complete. Phase A converted every
+crate's insides; Phase B threaded `par: &Par` from the real roots down to
+every parallel site, and the transitional `bald_par::temp_root` is deleted.
+The tables and rules below are how new code is written; the notes record
+what the migration found.
+
+## Rules for new code
+
+- A function that starts parallel work, or calls one that does, takes
+  `par: &Par` (first, after `self`), even if it runs in parallel only above
+  a threshold or on one branch. Its callers pass theirs; a public function
+  gains the parameter and every caller in the workspace (`src`, `tests`,
+  `benches`, `examples`, `fuzz/`) is updated. There is no other way to get
+  one outside a real root.
+- Inside a parallel closure, get a `par` from the `*_par` adapters or the
+  `join`/`scope` closures' argument (see below).
+- Trait methods, callback types and `fn` pointers that run parallel work
+  take `&Par` (a non-`Send` `&dyn Fn`/`impl Fn` may capture it instead).
+- A real root is where a link, a pool or a test starts parallel work: a
+  binary's `main`, `bald_execution::install`, the code that builds and
+  installs a pool, work started on a fresh `std::thread`. There:
+  `Par::install(&pool, |par| ..)`, `Par::enter(|par| ..)`, `Par::broadcast`
+  or `Par::spawn_on`, under
+  `#[expect(clippy::disallowed_methods, reason = "a root: <where and why>")]`
+  (on the function, or on the `let` holding the result: attributes on
+  expressions do not take). Keep roots rare; a new one needs a reason that
+  is true.
+- Tests (unit `#[cfg(test)]` modules, `tests/`, benches, `fuzz/`) start
+  roots with `bald_test_support_par::{par, install, broadcast}`; add
+  `bald-test-support-par.workspace = true` under `[dev-dependencies]`.
+- Locks: only `bald_par`'s (table below); their closures are `Send` and
+  cannot start parallel work.
+
 ## Phase A: convert a crate's insides, keep its public API
 
 Every public item keeps its signature (types and functions other crates
@@ -43,26 +76,13 @@ the `bald_par::ParIteratorExt` adapters, which pass it a fresh one:
 `.for_each_par`, `.try_for_each_par`, `.for_each_init_par`. `join` and
 `scope` closures already receive one.
 
-### Where `par` comes from
+### Where `par` came from in Phase A
 
-- A private function that starts parallel work, or calls one that does,
-  takes `par: &Par` as a parameter; pass it down from its callers in the
-  crate.
-- A public function that needs one and does not receive one gets a
-  temporary root, around the smallest region that needs it:
-  `bald_par::temp_root(|par| ..)`. Phase B turns each into a `par: &Par`
-  parameter, so keep them few and at the public boundary, and never put one
-  in a loop body or a parallel closure (thread `par` there instead).
-- A real root is where a link, a pool or a test starts parallel work: a
-  binary's `main`, the code that builds and installs a link's thread pool,
-  a pool's own start-up. There: `Par::install(&pool, |par| ..)`,
-  `Par::enter(|par| ..)` or `Par::broadcast`, under
-  `#[expect(clippy::disallowed_methods, reason = "a root: <where and why>")]`.
-  If unsure whether a site is a real root, use `temp_root` and say so in the
-  report.
-- Tests (unit `#[cfg(test)]` modules and `tests/`) start roots with
-  `bald_test_support_par::{par, install, broadcast}`; add
-  `bald-test-support-par.workspace = true` under `[dev-dependencies]`.
+Phase A kept public signatures, so a public function that needed a `Par`
+and received none made a transitional root, `bald_par::temp_root`, around
+the smallest region that needed it; Phase B replaced each with a
+parameter and deleted the function. Private functions took `par: &Par`
+from the start. Mentions of `temp_root` below are history.
 
 ### Locks
 
@@ -172,9 +192,13 @@ private helper that returned a guard takes a closure instead.
 - A public function that other crates call from inside parallel closures
   still gets a `temp_root` in Phase A; Phase B gives it a `par` parameter.
 
-## Phase B: replace each `temp_root` with a `par: &Par` parameter
+## Phase B: replace each `temp_root` with a `par: &Par` parameter (done)
 
-Phase B works in waves from the bottom of the dependency graph up. A wave
+Finished 2026-12-12 with the PE driver (`bald_pe_driver::link`,
+`bald_pe_driver_relink::relink::{try_relink, try_selected}` take `par`).
+How it ran:
+
+Phase B worked in waves from the bottom of the dependency graph up. A wave
 converts the crates that still hold `temp_root` but whose dependencies hold
 none. Converting a crate can move a `temp_root` into a caller in a crate
 higher up, which a later wave converts. The rule: a function that starts
@@ -303,13 +327,13 @@ parallel work, or calls one that does, takes `par: &Par`.
   aarch64-apple-darwin` (and `x86_64-pc-windows-gnu`) runs here: without
   `--no-default-features` the LTO helper's build script refuses to cross-compile.
 
-## Rules (Phase A)
+## Rules (Phase A, historical)
 
 - Do not change any public signature, and do not edit crates outside your
   batch. A public item that exposes a `std::sync` lock or a Rayon type, or a
   change that only another crate's edit could compile, goes in the report.
 - `Par::enter`, `Par::install`, `Par::broadcast` only at real roots, each
-  with the `#[expect]`; everything else threads `par` or uses `temp_root`.
+  with the `#[expect]`; everything else threaded `par` or used `temp_root`.
 - Add `bald-par.workspace = true` to the crate's `[dependencies]`.
 - Behaviour and performance stay the same. Rustfmt (`cargo fmt -p ..`).
 - Done when `cargo clippy -p <crate> --all-targets` reports nothing for the
@@ -330,4 +354,21 @@ parallel work, or calls one that does, takes `par: &Par`.
   and newly split `*_in` helpers. Turning off the rayon-core
   blocking-section check changes nothing.
 - Re-measure with `perf stat -e page-faults` on the musl link after Phase B,
-  which rewrites the same call paths.
+  which rewrites the same call paths (not yet done as of 2026-12-12).
+
+## Real roots after Phase B (2026-12-12)
+
+Outside `bald-par` and `bald-test-support-par`, `Par::enter`,
+`Par::install`, `Par::broadcast` and `Par::spawn_on` appear only at:
+the binaries' `main` (`bald`, `bald-elf`, `bald-pe`, `bald-macho`,
+`bald-elf-equiv`) and the Wasm command line (`bald-wasm/src/driver.rs`);
+`bald_execution::install` (command-line and embedded-library links);
+the pools links build and install (`bald-pool`'s `install_one_shot`,
+`bald-elf-driver`'s link stages, `bald-native-runtime`, `bald-macho-driver`,
+`bald-elf-replace-again`'s sized pool, `bald-wasm-load`'s archive pool,
+`bald-wasm-frontend`'s fast relink, `bald-pe-write-link`'s background
+pools); work on threads of its own (`bald-macho-finish-emit`,
+`bald-macho-patch-proof`, `bald-pe-write-link`, `bald-pe-driver-finish`,
+`bald-relink-strategy`, `bald-input`'s large-stack expansion); and one
+test helper (`bald-jobserver-unix`). `grep -rn "Par::enter\|Par::install\|Par::broadcast\|spawn_on" crates --include=*.rs`
+lists them; each carries an `#[expect(.., reason = "a root: ..")]`.
