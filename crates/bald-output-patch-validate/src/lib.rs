@@ -600,30 +600,50 @@ fn validate_writes<const OVERLAPS: bool>(
     strings: bool,
     executable: &[(usize, usize)],
 ) -> Result<Vec<ValidatedWrite>> {
-    let overlaps = OVERLAPS;
+    checked_writes::<OVERLAPS>(map.len(), writes, strings, executable).map_err(|error| match error {
+        RepairError::Offset(e) => int_context(e, "code repair offset exceeds address space"),
+        RepairError::Invalid(message) => anyhow::Error::msg(message),
+    })
+}
+
+enum RepairError {
+    Offset(std::num::TryFromIntError),
+    Invalid(&'static str),
+}
+
+#[inline(always)]
+fn checked_writes<const OVERLAPS: bool>(
+    limit: usize,
+    writes: &[bald_input_cache_patch::FieldWrite],
+    strings: bool,
+    executable: &[(usize, usize)],
+) -> Result<Vec<ValidatedWrite>, RepairError> {
+    use RepairError::Invalid;
     let mut result = Vec::with_capacity(writes.len());
     for write in writes {
         let width = usize::from(write.width);
-        anyhow::ensure!(
-            (write.target == bald_input_cache_patch::FieldTarget::SymbolName) == strings,
-            "repair target does not match its validation context"
-        );
-        anyhow::ensure!((1..=8).contains(&width) && (!strings || width == 1), "invalid repair width");
-        let start = usize::try_from(write.output_offset)
-            .map_err(|e| int_context(e, "code repair offset exceeds address space"))?;
-        let end = checked_end(start, width, map.len(), "code repair")?;
-        anyhow::ensure!(
-            executable.iter().any(|&(a, b)| a <= start && end <= b),
-            "code repair exceeds executable sections"
-        );
+        if (write.target == bald_input_cache_patch::FieldTarget::SymbolName) != strings {
+            return Err(Invalid("repair target does not match its validation context"));
+        }
+        if !(1..=8).contains(&width) || strings && width != 1 {
+            return Err(Invalid("invalid repair width"));
+        }
+        let start = usize::try_from(write.output_offset).map_err(RepairError::Offset)?;
+        let end = start.checked_add(width).filter(|&end| end <= limit).ok_or(Invalid("code repair out of bounds"))?;
+        if !executable.iter().any(|&(a, b)| a <= start && end <= b) {
+            return Err(Invalid("code repair exceeds executable sections"));
+        }
         result.push(ValidatedWrite { output: ValidatedRange { start, end }, bytes: write.value.to_le_bytes() });
     }
     result.sort_unstable_by_key(|write| write.output.start);
-    result.dedup_by(|a, b| a.output.start == b.output.start && a.output.end == b.output.end && a.bytes == b.bytes);
-    anyhow::ensure!(
-        overlaps || result.windows(2).all(|pair| pair[0].output.end() <= pair[1].output.start),
-        "code repairs overlap"
-    );
+    result.dedup_by(|a, b| {
+        a.output.start == b.output.start
+            && a.output.end == b.output.end
+            && u64::from_le_bytes(a.bytes) == u64::from_le_bytes(b.bytes)
+    });
+    if !OVERLAPS && result.windows(2).any(|pair| pair[0].output.end() > pair[1].output.start) {
+        return Err(Invalid("code repairs overlap"));
+    }
     Ok(result)
 }
 

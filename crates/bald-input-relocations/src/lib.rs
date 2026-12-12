@@ -55,12 +55,18 @@ impl<'link> RelaTables<'link> {
     pub fn replaced(self, storage: &'link LinkStorage, count: usize, section: usize, rows: &[Rela]) -> Self {
         storage.with_arena(|arena| {
             let slots = arena.slice(count, 0u32);
-            slots[..self.slots.len()].copy_from_slice(self.slots);
-            let mut tables = self.tables.to_vec();
-            slots[section] = tables.len() as u32 + 1;
-            tables.push(Relocations::Full(arena.copy_slice(rows)));
+            let tables = self.replace_into(slots, section, arena.copy_slice(rows));
             Self { slots, tables: arena.copy_slice(&tables), deferred: self.deferred }
         })
+    }
+    #[inline(always)]
+    fn replace_into(self, slots: &mut [u32], section: usize, rows: &'link [Rela]) -> Vec<Relocations<'link>> {
+        slots[..self.slots.len()].copy_from_slice(self.slots);
+        let mut tables = Vec::with_capacity(self.tables.len() + 1);
+        tables.extend_from_slice(self.tables);
+        slots[section] = tables.len() as u32 + 1;
+        tables.push(Relocations::Full(rows));
+        tables
     }
     /// Whether allocated targets' tables still need [`check_deferred`].
     #[inline]
@@ -75,6 +81,14 @@ impl<'link> RelaTables<'link> {
         }
     }
 }
+/// Consumed by installation. Empty and deferred tables claim a target too.
+struct VacantTarget(usize);
+impl VacantTarget {
+    #[inline(always)]
+    fn check(slots: &[u32], target: usize) -> Option<Self> {
+        (slots[target] == 0).then_some(Self(target))
+    }
+}
 /// Section tables written into an arena slice bounded by the table count.
 /// Its unused tail is never touched.
 struct TableBuilder<'link> {
@@ -83,7 +97,7 @@ struct TableBuilder<'link> {
 }
 impl<'link> TableBuilder<'link> {
     /// Set `target`'s table after proving no earlier section installed one.
-    fn install(&mut self, slots: &mut [u32], target: usize, table: Relocations<'link>) {
+    fn install(&mut self, slots: &mut [u32], VacantTarget(target): VacantTarget, table: Relocations<'link>) {
         debug_assert_eq!(slots[target], 0);
         self.buf[self.len].write(table);
         self.len += 1;
@@ -194,11 +208,11 @@ fn parse_impl<'link, const LLD: bool>(
                 return Err(msg(format!("{name}: relocation section names invalid target section {target}")));
             };
             let graph_source = bald_section_class::gc_source_header(target_header);
-            if slots[target] != 0 {
+            let Some(vacant) = VacantTarget::check(slots, target) else {
                 return Err(msg(format!(
                     "{name}: multiple relocation sections for target section {target} are not supported"
                 )));
-            }
+            };
             let linked = sections.get(shdr.sh_link as usize);
             if !(LLD && shdr.sh_type == SHT_RELA)
                 && !linked.is_some_and(|linked| {
@@ -219,7 +233,7 @@ fn parse_impl<'link, const LLD: bool>(
                     .with_context(|| format!("{name}: bad relocated section"))?;
                 let count =
                     wire.count(bytes.len()).ok_or_else(|| msg(format!("{name}: truncated relocation table")))?;
-                tables.install(slots, target, Relocations::Full(&[]));
+                tables.install(slots, vacant, Relocations::Full(&[]));
                 if count > 0 {
                     lazy.push(LazyRelocations::wire(target as u32, bytes, count, (wire, machine, target_bytes)));
                 }
@@ -233,7 +247,7 @@ fn parse_impl<'link, const LLD: bool>(
                         alloc_rela_count += rows.len();
                     }
                     allocated_ordered = false;
-                    tables.install(slots, target, rows);
+                    tables.install(slots, vacant, rows);
                     continue;
                 }
                 // LLVM profiles use raw symbol pairs, decoded by the ordering
@@ -249,7 +263,7 @@ fn parse_impl<'link, const LLD: bool>(
                 if !(bytes.len().is_multiple_of(16)) {
                     return Err(msg(format!("{name}: truncated profile REL record")));
                 };
-                tables.install(slots, target, Relocations::Full(&[]));
+                tables.install(slots, vacant, Relocations::Full(&[]));
                 if !bytes.is_empty() {
                     let Some(nsyms) = std::num::NonZeroU32::new(nsyms) else {
                         return Err(msg(format!("{name}: profile REL has no symbol table entries")));
@@ -284,7 +298,7 @@ fn parse_impl<'link, const LLD: bool>(
                     if count > 0 && !graph_source && !elf32 {
                         // Non-allocated targets skip symbol validation (see
                         // above), so nothing needs the records before use.
-                        tables.install(slots, target, Relocations::Full(&[]));
+                        tables.install(slots, vacant, Relocations::Full(&[]));
                         lazy.push(LazyRelocations::new(target as u32, table));
                         continue;
                     }
@@ -331,7 +345,7 @@ fn parse_impl<'link, const LLD: bool>(
             if graph_source {
                 alloc_rela_count += secrelas.len();
             }
-            tables.install(slots, target, secrelas);
+            tables.install(slots, vacant, secrelas);
         }
         Ok(())
     };
@@ -417,4 +431,9 @@ fn check_allocated(
         return Err(msg(format!("{name}: relocation references symbol {} but the table has {}", bad.sym(), nsyms)));
     }
     Ok(())
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/proofs/lib.rs");
 }

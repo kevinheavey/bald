@@ -71,10 +71,19 @@ reads the index. Run the actual proofs separately with
 
 ## Verification runs
 
-- MEM6 passed with Kani 0.68.0 on the change based on `b8c61fcf19`.
+- MEM6 passed with Kani 0.68.0 in `7340baae57`.
   Both readers start one byte into a buffer with 0–11 bytes remaining.
   The short reader starts after a failed single-byte check. Its fallback
   records the handoff cursor. The fallback implementation is caller-specific.
+
+- PUB1 and MEM3 passed with Kani 0.68.0 on the change based on `7340baae57`.
+  The repair oracle uses two adjacent destination ranges in a 24-byte
+  image. It checks admission and retained fields, leaving equal-start
+  ordering unspecified when overlaps are permitted. Section discovery and
+  diagnostics are outside the proof. The relocation proof uses three
+  one-row tables with distinct offsets and an arbitrary replacement.
+  It checks the production vacancy test, prefix conversion and lookup.
+  Native parser tests cover arena storage and duplicate lazy tables.
 
 ## What the inventory measures
 
@@ -114,7 +123,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| PUB1 | S | Partial | [output-patch-validate::validate_writes](../crates/bald-output-patch-validate/src/lib.rs#L597) | [original_field_matches_eager_restoration](../crates/bald-output-patch-validate/src/proofs.rs#L7) | Restoring a field assumes a valid write list. Check the list first. For three repairs, compare admission with byte ownership, including exact duplicates, conflicting overlaps, widths 0–9, end overflow and name versus code destinations. Exercise both overlap policies. |
+| PUB1 | S | Sufficient | [output-patch-validate::validate_writes](../crates/bald-output-patch-validate/src/lib.rs#L597) | [original_field_matches_eager_restoration](../crates/bald-output-patch-validate/src/proofs.rs#L7) · [disjoint_repairs_agree_with_ownership](../crates/bald-output-patch-validate/src/proofs.rs#L109) · [overlapping_repairs_still_require_valid_fields](../crates/bald-output-patch-validate/src/proofs.rs#L115) | Restoring a field assumes a valid write list. Check the list first. For three repairs, compare admission with byte ownership, including exact duplicates, conflicting overlaps, widths 0–9, end overflow and name versus code destinations. Exercise both overlap policies. |
 | PUB2 | S | Partial | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | [a_pending_binding_obligation_refuses_publication](../crates/bald-fast-relink-commit/src/proofs.rs#L106) · [a_validated_window_and_cache_fields_match_a_cold_step](../crates/bald-fast-relink-commit/src/proofs.rs#L118) | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
 | PUB3 | S | Open | [relink-store::latest_index](../crates/bald-relink-store/src/lib.rs#L61) | — | A torn append must never supersede the last complete generation. Use an in-memory reader over two index records, cut every suffix of the second and vary the scan window seam. Check the selected index against a backwards byte scan. Keep real interruption tests for durability. |
 | PUB4 | S | Open | [input-cache-index::decoded](../crates/bald-input-cache-index/src/lib.rs#L61) | — | Rows decoded in parallel must be initialized before lookup. With two chunks of two rows, track writes separately from the output. Check Skip, Invalid and duplicate keys across chunks against serial insertion. Any invalid row must decline the whole index. |
@@ -129,7 +138,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | --- | --- | --- | --- | --- | --- |
 | MEM1 | S | Open | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L287) | — | Check the actual split and move schedule for three parts of lengths 0–3. Each input element must move exactly once to its serial offset and every exposed slot must be written. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
 | MEM2 | S | Open | [layout-assign-symbols::compact_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L135) | — | A missing slot or mismatched origin changes a symbol. Specialize the chunk size to two. With four optional records and a permutation, prove a stable local-first partition, exact local count, unique writes and matching origin identities in both recording modes. |
-| MEM3 | S | Open | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L86) | — | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
+| MEM3 | S | Sufficient | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L100) | [installed_prefix_and_replacement_preserve_section_identity](../crates/bald-input-relocations/tests/proofs/lib.rs#L13) | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
 | MEM4 | S | Partial | [elf-crel::compact_rows](../crates/bald-elf-crel/src/lib.rs#L122) | [accumulated_fields_maximum_and_fallback](../crates/bald-elf-crel/src/proofs.rs#L47) | Extend field arithmetic to two complete compact rows and every truncated suffix. On success each exposed slot must be initialized exactly once and agree with the full-width decoder. On fallback or error no partially filled compact view may escape. Repeat for the full vector before length publication. |
 | MEM5 | S | Partial | [pdb-type-index::offsets](../crates/bald-pdb-type-index/src/lib.rs#L23) | [disjoint_blocks_match_serial_offsets](../crates/bald-pdb-type-index/src/proofs.rs#L4) | The current proof supplies record lengths. Feed three actual record headers and two independently perturbed block hints through partition and fill. Every successful offset must equal the serial walk. Require complete initialization before setting length and fallback on inconsistent hints. |
 | MEM6 | S | Sufficient | [binary-read::read_uleb128](../crates/bald-binary-read/src/leb128.rs#L44) | [wide_digits_determine_value_error_and_consumption](../crates/bald-binary-read/src/leb128/proofs.rs#L34) · [short_reader_preserves_the_fallback_cursor](../crates/bald-binary-read/src/leb128/proofs.rs#L72) | For signed and unsigned 64-bit decoders split by terminator position through byte ten. Use an i128 or u128 oracle. Check value, error class and exact consumed prefix for padded, truncated and overflowing encodings, including the optimized short reader. |
