@@ -55,6 +55,17 @@ reads the index. Run the actual proofs separately with
   branches and a passing Kani run with unwind checks enabled. Record the
   revision and the remaining exclusions. If wider inputs change the result,
   keep the original bounded result and reopen the broader obligation.
+- Before closing a property, run the unchanged harness and then make a
+  plausible error in the production path it claims to cover. Require a
+  counterexample at the intended check. Record the edit, harness, revision
+  and result. A build failure, timeout, unwinding failure, unreachable
+  witness or unrelated panic is inconclusive. Restore the original and
+  repeat after any proof changes. Keep deliberate faults out of release code.
+- For multi-stage claims, also try breaking the handoff between stages.
+  A passing component proof cannot establish that its caller supplies the
+  right input or uses its result. If a relevant change survives, reopen
+  the row until the strengthened proof catches it. Explain equivalent or
+  out-of-scope changes separately.
 - For parallel writes, prove index sets and per-slot initialization with
   symbolic partitions. Check order independence or disjointness explicitly.
   Retain native multi-worker tests for scheduling, synchronization and drops.
@@ -68,6 +79,14 @@ reads the index. Run the actual proofs separately with
   record the blocker, replacement evidence and residual risk in the row.
   Count it separately as an explicit exception and require a decision
   before retiring it. Never silently drop it or count an exception as a pass.
+
+## Mutation review
+
+PUB2 is partial on review of `2b16ad46cb`. The two-step harness resolves
+the old and new rows itself. It can therefore miss a caller that resolves
+the old row twice. Neither the pending-plan rejection check nor the native
+refusal sequence establishes that the selected repair reaches the plan
+before the production transition clears the pending changes.
 
 ## Verification runs
 
@@ -85,8 +104,8 @@ reads the index. Run the actual proofs separately with
   It checks the production vacancy test, prefix conversion and lookup.
   Native parser tests cover arena storage and duplicate lazy tables.
 
-- PUB2 and PDB1 passed with Kani 0.68.0 in `ffa1ec1231`.
-  PUB2 composes the change detector, binding resolution, whole-field
+- The PUB2 component checks and PDB1 passed with Kani 0.68.0 in `ffa1ec1231`.
+  PUB2 separately checks the change detector, binding resolution, whole-field
   repair and pending-plan refusal checks for fixed x86-64 absolute fields.
   The repair uses two known symbols and one missing binding. The
   [native sequence](../crates/bald-fast-relink-commit/tests/fixed_layout/sequence.rs)
@@ -184,7 +203,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | PUB1 | S | Sufficient | [output-patch-validate::validate_writes](../crates/bald-output-patch-validate/src/lib.rs#L597) | [original_field_matches_eager_restoration](../crates/bald-output-patch-validate/src/proofs.rs#L7) · [disjoint_repairs_agree_with_ownership](../crates/bald-output-patch-validate/src/proofs.rs#L109) · [overlapping_repairs_still_require_valid_fields](../crates/bald-output-patch-validate/src/proofs.rs#L115) | Restoring a field assumes a valid write list. Check the list first. For three repairs, compare admission with byte ownership, including exact duplicates, conflicting overlaps, widths 0–9, end overflow and name versus code destinations. Exercise both overlap policies. |
-| PUB2 | S | Sufficient | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | [a_pending_binding_obligation_refuses_publication](../crates/bald-fast-relink-commit/src/proofs.rs#L106) · [a_validated_window_and_cache_fields_match_a_cold_step](../crates/bald-fast-relink-commit/src/proofs.rs#L118) · [two_repairs_use_the_selected_binding_and_addend](../crates/bald-elf-incr-endbr-scalar/src/proofs.rs#L16) · [changing_either_dependency_emits_a_binding_obligation](../crates/bald-fast-relink-commit/src/proofs.rs#L38) | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
+| PUB2 | S | Partial | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | [a_pending_binding_obligation_refuses_publication](../crates/bald-fast-relink-commit/src/proofs.rs#L106) · [a_validated_window_and_cache_fields_match_a_cold_step](../crates/bald-fast-relink-commit/src/proofs.rs#L118) · [two_repairs_use_the_selected_binding_and_addend](../crates/bald-elf-incr-endbr-scalar/src/proofs.rs#L16) · [changing_either_dependency_emits_a_binding_obligation](../crates/bald-fast-relink-commit/src/proofs.rs#L38) | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
 | PUB3 | S | Open | [relink-store::latest_index](../crates/bald-relink-store/src/lib.rs#L61) | — | A torn append must never supersede the last complete generation. Use an in-memory reader over two index records, cut every suffix of the second and vary the scan window seam. Check the selected index against a backwards byte scan. Keep real interruption tests for durability. |
 | PUB4 | S | Sufficient | [input-cache-index::decoded](../crates/bald-input-cache-index/src/lib.rs#L156) | [both_chunks_initialize_even_skipped_and_invalid_rows](../crates/bald-input-cache-index/src/proofs.rs#L40) · [colliding_paths_keep_the_last_serial_row](../crates/bald-input-cache-index/src/proofs.rs#L100) | Rows decoded in parallel must be initialized before lookup. With two chunks of two rows, track writes separately from the output. Check Skip, Invalid and duplicate keys across chunks against serial insertion. Any invalid row must decline the whole index. |
 | PUB5 | S | Open | [input-cache-format::decode_at](../crates/bald-input-cache-format/src/lib.rs#L483) | [cached_churn_identity_belongs_to_the_recorded_strict_command](../crates/bald-input-cache-format/tests/wire_format.rs#L72) | Command identity alone cannot establish entry boundaries. Vary the entry number through usize, two records and truncation at every field. Check the selected record and wire offset against wide index arithmetic. Check downstream path bounds separately. |
