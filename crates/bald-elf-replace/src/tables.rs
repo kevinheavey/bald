@@ -3,19 +3,13 @@
 
 use crate::apply::Applied;
 use bald_elf_replace_elf::{Rela, Segment, Writes};
+use bald_elf_replace_headers::{Address, ByteLen, FileOffset, LoadedTable, Rela as RelaTable, Relr, Tables};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
-use bald_elf_replace_relr::Extent;
-use bald_elf_replace_state::{Area, State};
+use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELA, DT_RELACOUNT, DT_RELASZ, PF_R, PF_W, PF_X, PT_GNU_EH_FRAME, PT_LOAD};
 use rayon::prelude::*;
-
-use bald_elf_replace_headers::Tables;
-
-fn extent(area: Area, size: u64) -> Extent {
-    (area.vaddr, area.offset, size)
-}
 
 fn segment_at(image: &Image<'_>, index: usize) -> u64 {
     image.elf.header.phoff + (index * bald_elf_replace_elf::SEGMENT_SIZE) as u64
@@ -96,8 +90,8 @@ pub fn rewrite(
         }
     }
     Ok(Tables {
-        eh_frame: extent(state.eh_frame, eh_size),
-        eh_frame_hdr: extent(state.eh_frame_hdr, hdr_size),
+        eh_frame: LoadedTable::from_area(state.eh_frame, eh_size),
+        eh_frame_hdr: LoadedTable::from_area(state.eh_frame_hdr, hdr_size),
         rela_dyn,
         relr,
         dynamic: moved,
@@ -107,6 +101,7 @@ pub fn rewrite(
 
 /// `.rela.dyn` without the changed objects' old entries and with their new
 /// ones, relative relocations first.
+type RelocationTables = (Option<LoadedTable<RelaTable>>, Option<LoadedTable<Relr>>);
 fn rela_dyn(
     image: &Image<'_>,
     state: &mut State,
@@ -114,7 +109,7 @@ fn rela_dyn(
     (plan, applied): (&Plan, &Applied),
     exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
     writes: &mut Writes,
-) -> Result<(Option<Extent>, Option<Extent>), String> {
+) -> Result<RelocationTables, String> {
     let set = |writes: &mut Writes, tag: i64, value: u64| -> Result<(), String> {
         let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
         let (at, _) = dynamic.get(tag as u64).ok_or("a dynamic entry is missing")?;
@@ -126,6 +121,7 @@ fn rela_dyn(
     // The relative ones a link packs are in a table of their own.
     let relative = image.machine.ok_or("the image's machine is not re-placed")?.kinds().relative;
     let (new, relr) = bald_elf_replace_relr::rewrite(image, state, &in_old, &applied.dynamic, relative, writes)?;
+    let relr = relr.map(|(address, offset, len)| LoadedTable::new(Address(address), FileOffset(offset), ByteLen(len)));
     // Where nothing renumbers the symbols, the table the last patch left
     // is changed where this one changes it.
     let made = writes.bytes.len();
@@ -158,7 +154,7 @@ fn rela_dyn(
         state.rela_dyn.used = size;
         set(writes, DT_RELASZ, size)?;
         set(writes, DT_RELACOUNT, relative)?;
-        return Ok((Some(extent(state.rela_dyn, size)), relr));
+        return Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr));
     }
     writes.bytes.truncate(made);
     let renumbered = exports.map(|e| e.index.as_slice());
@@ -211,7 +207,7 @@ fn rela_dyn(
     if dynamic.get(DT_RELACOUNT as u64).is_some() {
         set(writes, DT_RELACOUNT, relative)?;
     }
-    Ok((Some(extent(state.rela_dyn, size)), relr))
+    Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr))
 }
 
 /// Change the table an earlier patch left where this one changes it:

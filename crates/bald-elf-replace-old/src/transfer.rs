@@ -64,7 +64,7 @@ impl Transfer {
                 }
                 let mut names = object.names.iter().filter(|n| n.name == self.name);
                 found = names.next().is_some_and(|n| {
-                    n.address == self.address && n.body == self.address && n.function && !n.weak && !n.shared
+                    n.address.0 == self.address && n.body.0 == self.address && n.function && !n.weak && !n.shared
                 }) && names.next().is_none();
                 if !found {
                     return false;

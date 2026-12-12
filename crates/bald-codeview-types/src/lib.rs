@@ -688,11 +688,9 @@ pub fn search_components(
         done,
         |index, i| {
             let record = &records[index];
-            record
-                .references(references)
-                .get(i)
-                .map(|&reference| target(records, id_start, record, reference))
-                .transpose()
+            record.references(references).get(i).map_or(Ok(bald_graph_components::Edge::End), |&reference| {
+                target(records, id_start, record, reference).map(bald_graph_components::Edge::from_target)
+            })
         },
         emit,
     )

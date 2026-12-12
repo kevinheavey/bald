@@ -49,10 +49,35 @@ pub struct Slots<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Own {
     pub slot: u64,
-    pub pair: bool,
-    at: u64,
-    pub made: bool,
-    gone: bool,
+    kind: SlotKind,
+    change: Change,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SlotKind {
+    Pair,
+    Offset,
+}
+impl SlotKind {
+    fn of(which: usize) -> Self {
+        if which == 0 { Self::Pair } else { Self::Offset }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Created(u64),
+    Existing(u64),
+    Removed,
+}
+impl Own {
+    pub fn created(self) -> bool {
+        matches!(self.change, Change::Created(_))
+    }
+    pub fn pair(self) -> bool {
+        self.kind == SlotKind::Pair
+    }
+    fn removed(self) -> bool {
+        self.change == Change::Removed
+    }
 }
 
 /// What tells the loader of such a slot: the relocations at its address,
@@ -61,12 +86,15 @@ pub struct Own {
 pub fn refill(machine: Machine, own: Own) -> (Vec<Rela>, Option<(u64, u64)>) {
     let (module, second, thread_offset, bias) = told(machine);
     let told = |kind: u32, addend: u64| vec![Rela { offset: own.slot, sym: 0, kind, addend: addend as i64 }];
-    match (own.pair, second) {
-        _ if own.gone => (Vec::new(), None),
-        (false, _) => (told(thread_offset, own.at), None),
-        (true, None) => (told(module, own.at), None),
-        (true, Some(_)) => {
-            (if own.made { told(module, 0) } else { Vec::new() }, Some((own.slot + 8, own.at.wrapping_sub(bias))))
+    let at = match own.change {
+        Change::Created(at) | Change::Existing(at) => at,
+        Change::Removed => return (Vec::new(), None),
+    };
+    match (own.kind, second) {
+        (SlotKind::Offset, _) => (told(thread_offset, at), None),
+        (SlotKind::Pair, None) => (told(module, at), None),
+        (SlotKind::Pair, Some(_)) => {
+            (if own.created() { told(module, 0) } else { Vec::new() }, Some((own.slot + 8, at.wrapping_sub(bias))))
         }
     }
 }
@@ -83,22 +111,22 @@ pub fn retell(image: &Image<'_>, own: &[Own], records: &mut Vec<Rela>, writes: &
         image.elf.find(b".rela.plt").map(|i| (image.elf.sections[i].offset, image.elf.bytes(i).unwrap_or_default()));
     let (module, _, thread_offset, _) = self::told(machine);
     for &own in own {
-        let kind = if own.pair { module } else { thread_offset };
+        let kind = if own.pair() { module } else { thread_offset };
         let same = |record: &Rela| record.offset == own.slot && record.kind == kind && record.sym == 0;
         let told = refill(machine, own).0;
         let before = records.len();
-        if own.made {
+        if own.created() {
             records.extend(told);
             continue;
         }
-        if own.gone {
+        if own.removed() {
             records.retain(|record| !same(record));
         } else if let (Some(told), Some(record)) = (told.first(), records.iter_mut().find(|record| same(record))) {
             record.addend = told.addend;
             continue;
         }
-        let Some(told) = told.first().filter(|_| !own.gone) else {
-            if own.gone && records.len() == before {
+        let Some(told) = told.first().filter(|_| !own.removed()) else {
+            if own.removed() && records.len() == before {
                 return Err("a thread-local slot that goes is told to the loader elsewhere".into());
             }
             continue;
@@ -154,7 +182,11 @@ impl Refills {
             None => (more(if which == 0 { 16 } else { 8 })?, true),
         };
         self.given[which].insert(key, slot);
-        self.filled.push(Own { slot, pair: which == 0, at: key.unwrap_or(0), made, gone: false });
+        self.filled.push(Own {
+            slot,
+            kind: SlotKind::of(which),
+            change: if made { Change::Created(key.unwrap_or(0)) } else { Change::Existing(key.unwrap_or(0)) },
+        });
         Ok(Some(slot))
     }
 
@@ -162,7 +194,7 @@ impl Refills {
     pub fn done(mut self, slots: &Slots<'_>) -> Vec<Own> {
         for which in 0..2 {
             let left = slots.own[which].iter().skip(self.given[which].len());
-            self.filled.extend(left.map(|&slot| Own { slot, pair: which == 0, at: 0, made: false, gone: true }));
+            self.filled.extend(left.map(|&slot| Own { slot, kind: SlotKind::of(which), change: Change::Removed }));
         }
         self.filled
     }
@@ -190,7 +222,7 @@ impl Slots<'_> {
 /// a name in. Every access to such a variable is by its name.
 pub fn interposable(image: &Image<'_>, name: &[u8]) -> bool {
     let symbols = image.dynsym.and_then(|table| image.elf.symbols(table)).unwrap_or_default();
-    let found = image.exported(name).flatten().and_then(|index| symbols.get(index));
+    let found = image.exported(name).ok().flatten().and_then(|index| symbols.get(index));
     found.is_some_and(|symbol| symbol.kind() == STT_TLS && symbol.visibility() == 0 && symbol.in_section())
 }
 

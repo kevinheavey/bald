@@ -43,11 +43,17 @@ pub struct Region {
     pub origin_size: u64,
 }
 
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntryAddress(pub u64);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BodyAddress(pub u64);
 /// A name an object defines, its address and the room there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Name {
     pub name: Vec<u8>,
-    pub address: u64,
+    pub address: EntryAddress,
     pub room: u64,
     pub function: bool,
     pub weak: bool,
@@ -57,7 +63,7 @@ pub struct Name {
     pub shared: bool,
     /// Where `.symtab` names it: the body of a function a patch moved,
     /// whose `address` then holds a jump there.
-    pub body: u64,
+    pub body: BodyAddress,
 }
 
 /// An object a patch re-placed.
@@ -581,7 +587,7 @@ impl State {
             w.u64(object.names.len() as u64);
             for name in &object.names {
                 w.bytes(&name.name);
-                w.u64(name.address);
+                w.u64(name.address.0);
                 w.u64(name.room);
                 w.u64(
                     u64::from(name.function)
@@ -589,7 +595,7 @@ impl State {
                         | u64::from(name.visibility & 3) << 2
                         | u64::from(name.shared) << 4,
                 );
-                w.u64(name.body);
+                w.u64(name.body.0);
             }
             for names in [&object.undefined, &object.weak_undefined, &object.used, &object.spare] {
                 w.u64(names.len() as u64);
@@ -704,19 +710,13 @@ impl State {
                 let (name, address, room, kind) = (r.bytes()?.to_vec(), r.u64()?, r.u64()?, r.u64()?);
                 let (function, weak, body) = (kind & 1 != 0, kind & 2 != 0, r.u64()?);
                 let (visibility, shared) = ((kind >> 2) as u8 & 3, kind & 16 != 0);
+                let (address, body) = (EntryAddress(address), BodyAddress(body));
                 object.names.push(Name { name, address, room, function, weak, visibility, shared, body });
             }
-            for _ in 0..r.count()? {
-                object.undefined.push(r.bytes()?.to_vec());
-            }
-            for _ in 0..r.count()? {
-                object.weak_undefined.push(r.bytes()?.to_vec());
-            }
-            for _ in 0..r.count()? {
-                object.used.push(r.bytes()?.to_vec());
-            }
-            for _ in 0..r.count()? {
-                object.spare.push(r.bytes()?.to_vec());
+            for names in [&mut object.undefined, &mut object.weak_undefined, &mut object.used, &mut object.spare] {
+                for _ in 0..r.count()? {
+                    names.push(r.bytes()?.to_vec());
+                }
             }
             let call_count = r.count()?;
             if call_count != 0 {
