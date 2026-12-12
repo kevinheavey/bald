@@ -210,34 +210,107 @@ pub fn dropped(
     };
     // Most names something else still refers to; only the rest need their
     // definer looked up.
-    let Some(owner) = keys.into_iter().find_map(|key| {
-        if !unreferenced(key) {
-            return None;
-        }
-        let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else {
-            return None;
-        };
-        let owner = state.owner_of(rva)?;
-        (member(owner) && !self_only(key, owner as u32) && !still_pulled(owner)).then_some(owner)
-    }) else {
+    let owners: Vec<usize> = keys
+        .into_iter()
+        .filter_map(|key| {
+            if !unreferenced(key) {
+                return None;
+            }
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else {
+                return None;
+            };
+            let owner = state.owner_of(rva)?;
+            (member(owner) && !self_only(key, owner as u32) && !still_pulled(owner)).then_some(owner)
+        })
+        .collect();
+    let Some(&first) = owners.first() else {
         return Ok(retiring);
     };
-    let effects = (0..state.objects.len()).any(|index| {
+    let effects = |index: usize| {
         let object = &state.objects[index];
-        member(index)
-            && (object.has_directives
-                || object.ranges.iter().any(|r| r.0 & FIXED_RUN != 0)
-                || object
-                    .detail
-                    .iter()
-                    .flat_map(|d| &d.sections)
-                    .any(|s| bald_pe_incr_model::keys::fixed_position(&s.key)))
-    });
-    if effects {
+        object.has_directives
+            || object.ranges.iter().any(|r| r.0 & FIXED_RUN != 0)
+            || object.detail.iter().flat_map(|d| &d.sections).any(|s| bald_pe_incr_model::keys::fixed_position(&s.key))
+    };
+    // The members a full link may then leave out: these, and what only they
+    // pulled in, as far as the full link's few-referrer record and the
+    // patches since say. A name with many users, or a root, stays.
+    let closure = dropped_closure(state, owners, &now, (&patched, &gone), &member);
+    let decline = closure.is_none_or(|members| members.into_iter().any(|index| effects(index as usize)));
+    if decline {
         return Err(format!(
             "{} may no longer be needed, and a member's directives, initializers or TLS callbacks would go with it",
-            state.objects[owner].name
+            state.objects[first].name
         ));
     }
     Ok(retiring)
+}
+
+/// Over-approximate the members a full link would no longer pull in once
+/// `owners` go: each name one of them refers to that nothing else still
+/// refers to brings its defining member with it. `None` past 64 members,
+/// to bound the search.
+fn dropped_closure(
+    state: &State,
+    owners: Vec<usize>,
+    now: &FxHashSet<u128>,
+    seen: (&dyn Fn(u32) -> bool, &dyn Fn(u32) -> bool),
+    member: &dyn Fn(usize) -> bool,
+) -> Option<FxHashSet<u32>> {
+    let mut dropped: FxHashSet<u32> = owners.iter().map(|&owner| owner as u32).collect();
+    let mut queue: Vec<u32> = dropped.iter().copied().collect();
+    while let Some(object) = queue.pop() {
+        // Its references: the full link's record, and an earlier patch's.
+        let mut keys: Vec<u128> = Vec::new();
+        for (i, &(name, start)) in state.referencers.iter().enumerate() {
+            let end = state.referencers.get(i + 1).map_or(state.referencer_objects.len(), |next| next.1 as usize);
+            if state.referencer_objects[start as usize..end].contains(&object) {
+                keys.push(state.names.at(name as usize).0);
+            }
+        }
+        keys.extend(state.referenced.iter().filter(|r| r.1 == object && r.0 != PATCHED).map(|r| r.0));
+        for key in keys {
+            if now.contains(&key) || !unreferenced_without(state, key, seen, &dropped) {
+                continue;
+            }
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { continue };
+            let Some(definer) = state.owner_of(rva) else { continue };
+            if member(definer) && dropped.insert(definer as u32) {
+                if dropped.len() > 64 {
+                    return None;
+                }
+                queue.push(definer as u32);
+            }
+        }
+    }
+    Some(dropped)
+}
+
+/// Whether nothing refers to `key` but `dropped` members and, as `seen`
+/// says, objects the patch lays out again (`patched`), which a patch's
+/// record of references stands for, or those and superseded ones (`gone`),
+/// which the full link's does.
+fn unreferenced_without(
+    state: &State,
+    key: u128,
+    (patched, gone): (&dyn Fn(u32) -> bool, &dyn Fn(u32) -> bool),
+    dropped: &FxHashSet<u32>,
+) -> bool {
+    let start = state.referenced.partition_point(|r| r.0 < key);
+    if (state.referenced[start..].iter()).take_while(|r| r.0 == key).any(|r| !patched(r.1) && !dropped.contains(&r.1)) {
+        return false;
+    }
+    let Ok(at) = state.names.search(key) else {
+        return true;
+    };
+    match state.referencers.binary_search_by_key(&(at as u32), |r| r.0) {
+        Ok(i) => {
+            let end = (state.referencers.get(i + 1)).map_or(state.referencer_objects.len(), |next| next.1 as usize);
+            state.referencer_objects[state.referencers[i].1 as usize..end]
+                .iter()
+                .all(|&object| gone(object) || dropped.contains(&object))
+        }
+        // Many users, or a root: still used, unless nothing uses it.
+        Err(_) => (state.used.get(at / 64)).is_some_and(|word| word >> (at % 64) & 1 == 0),
+    }
 }
