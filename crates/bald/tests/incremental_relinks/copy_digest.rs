@@ -44,23 +44,12 @@ fn exercise_data_digests(bytes: usize) {
                 std::fs::copy(dir.join(format!("{variant}.{extension}")), dir.join(&input)).unwrap();
             };
             let link = |cold| {
-                let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-                command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
+                let mut command = crate::support::relink_command(dir, cold);
                 if discarded {
                     command.arg("--gc-sections");
                 }
-                checked(command.args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--build-id=none",
-                    "--stats",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    &input,
-                    "-o",
-                    "out",
-                ]))
+                command.args(["--no-fork", "--threads=1", "--build-id=none", "--stats"]);
+                crate::support::link_entry(&mut command, &[&input], "out")
             };
             stage("base");
             link(false);
@@ -113,20 +102,9 @@ fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
         std::fs::copy(dir.join(format!("{name}.o")), dir.join(input)).unwrap();
     };
     let link = |cold| {
-        checked(crate::support::relink_command(dir, cold).args([
-            "--no-fork",
-            "--threads=1",
-            "--build-id=none",
-            "--stats",
-            "-e",
-            "entry",
-            "entry.o",
-            "input0.o",
-            "input1.o",
-            "input2.o",
-            "-o",
-            "out",
-        ]))
+        let mut command = crate::support::relink_command(dir, cold);
+        command.args(["--no-fork", "--threads=1", "--build-id=none", "--stats"]);
+        crate::support::link_entry(&mut command, &["input0.o", "input1.o", "input2.o"], "out")
     };
     stage("base", "input0.o");
     stage("second", "input1.o");

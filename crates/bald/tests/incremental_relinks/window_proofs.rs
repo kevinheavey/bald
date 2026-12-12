@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_input_fingerprint::fingerprint;
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::{fs, process::Command};
 
 #[test]
@@ -33,15 +33,8 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
         };
         let link = |cold| {
             let mut command = crate::support::relink_mode(dir, cold, incremental);
-            checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
-                "--build-id=none",
-                "-e",
-                "entry",
-                "entry.o",
-                "input.o",
-                "-o",
-                if cold { "fresh" } else { "out" },
-            ]))
+            command.args(bald_test_support_incremental::SERIAL_STATS);
+            crate::support::link_entry_for_comparison(&mut command, cold, &["input.o"])
         };
         stage(1, false, 0);
         link(false);
@@ -97,16 +90,8 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
         );
         let link = |cold| {
             let mut command = crate::support::relink_mode(dir, cold, incremental);
-            checked(command.args(bald_test_support_incremental::SERIAL_STATS).args([
-                "--build-id=none",
-                "-e",
-                "entry",
-                "entry.o",
-                "provider.o",
-                "observer.o",
-                "-o",
-                if cold { "fresh" } else { "out" },
-            ]))
+            command.args(bald_test_support_incremental::SERIAL_STATS);
+            crate::support::link_entry_for_comparison(&mut command, cold, &["provider.o", "observer.o"])
         };
         for (step, (size, gap, patch)) in
             [(1, 1, false), (1, 2, true), (2, 3, false), (2, 4, true), (3, 5, false)].into_iter().enumerate()

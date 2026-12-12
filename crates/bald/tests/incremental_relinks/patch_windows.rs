@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile_asm, linked_output, x86_64_asm};
+use bald_test_support_incremental::{compile_asm, linked_output, x86_64_asm};
 use std::fs;
 
 #[test]
@@ -75,19 +75,10 @@ fn sampled_edits(input_count: usize, limit: usize) {
         }
     };
     let link = |cold| {
-        checked(crate::support::relink_command(dir, cold).args([
-            "--no-fork",
-            if input_count == limit { "--threads=4" } else { "--threads=1" },
-            "--incremental",
-            "--stats",
-            "--build-id=none",
-            "-e",
-            "entry",
-            "entry.o",
-            "@inputs.rsp",
-            "-o",
-            if cold { "fresh" } else { "out" },
-        ]))
+        let mut command = crate::support::relink_command(dir, cold);
+        let threads = if input_count == limit { "--threads=4" } else { "--threads=1" };
+        command.args(["--no-fork", threads, "--incremental", "--stats"]);
+        crate::support::link_entry_for_comparison(&mut command, cold, &["@inputs.rsp"])
     };
     for count in [0, 1, 8, 9, input_count] {
         // A new recording makes all changed timestamp candidates comparable.

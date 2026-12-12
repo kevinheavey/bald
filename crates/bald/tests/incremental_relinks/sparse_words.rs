@@ -116,18 +116,9 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
         let dir = temp.path();
         x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
-            checked(crate::support::relink_command(dir, cold).args([
-                "--no-fork",
-                "--threads=1",
-                "--build-id=none",
-                "--stats",
-                "-e",
-                "entry",
-                "entry.o",
-                "input.o",
-                "-o",
-                "out",
-            ]))
+            let mut command = crate::support::relink_command(dir, cold);
+            command.args(["--no-fork", "--threads=1", "--build-id=none", "--stats"]);
+            crate::support::link_entry(&mut command, &["input.o"], "out")
         };
         let source = |generation, value| {
             format!(

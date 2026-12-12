@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::process::Command;
 
 const IBT: &str =
@@ -30,20 +30,8 @@ fn deferred_scalar_routes_require_the_invocations_binding_proof() {
             if rewrite {
                 command.args(["-z", "rewrite-endbr"]);
             }
-            checked(command.args([
-                "--no-fork",
-                "--threads=1",
-                "--incremental",
-                "--stats",
-                "--build-id=none",
-                "-e",
-                "entry",
-                "entry.o",
-                "targets.o",
-                "pointer.o",
-                "-o",
-                if cold { "fresh" } else { "out" },
-            ]))
+            command.args(["--no-fork", "--threads=1", "--incremental", "--stats"]);
+            crate::support::link_entry_for_comparison(&mut command, cold, &["targets.o", "pointer.o"])
         };
         for (step, target, exit) in [(0, "first", 11), (1, "second", 19), (2, "first", 11)] {
             x86_64_asm(
@@ -105,19 +93,9 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
             if packed {
                 cmd.args(["-z", "pack-relative-relocs"]);
             }
-            checked(
-                cmd.args(["-pie", "--dynamic-linker", interpreter, "-z", "rewrite-endbr", "--incremental"])
-                    .args(bald_test_support_incremental::SERIAL_STATS)
-                    .args([
-                        "--build-id=none",
-                        "-e",
-                        "entry",
-                        "entry.o",
-                        "pointers.o",
-                        "-o",
-                        if cold { "fresh" } else { "out" },
-                    ]),
-            )
+            cmd.args(["-pie", "--dynamic-linker", interpreter, "-z", "rewrite-endbr", "--incremental"]);
+            cmd.args(bald_test_support_incremental::SERIAL_STATS);
+            crate::support::link_entry_for_comparison(&mut cmd, cold, &["pointers.o"])
         };
         // entry.o contributes two odd-address RELA rows before pointers.o. The
         // latter's run starts past both, even when its aligned pointer moves to RELR.

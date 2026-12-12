@@ -381,7 +381,7 @@ fn wasm_archive_gc_and_metadata_reuse_while_compressed_code_changes() {
     compile(dir, "wasm32", "member", "int member(void){return 9;}");
     success(command_in("llvm-ar", dir).args(["crs", "lib.a", "member.o"]).output().unwrap());
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let link = wasm_links(
+    let check = wasm_comparison(
         dir,
         &["--no-entry", "--export=edit", "--compress-relocations", "--strip-debug", "fixed.o", "edit.o", "lib.a"],
     );
@@ -392,13 +392,7 @@ fn wasm_archive_gc_and_metadata_reuse_while_compressed_code_changes() {
             "edit",
             &format!("int fixed(void); int member(void); int edit(void){{return fixed()+member()+{value};}}"),
         );
-        let log = link(false);
-        link(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
-            "{log}"
-        );
+        check();
     }
 }
 
@@ -539,7 +533,7 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
     let dir = temp.path();
     compile(dir, "wasm32", "fixed", "volatile int fixed_value=7; int fixed(void){return fixed_value;}");
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let link = wasm_links(dir, &["--no-entry", "--export=edit", "fixed.o", "edit.o", "lib.a"]);
+    let check = wasm_comparison(dir, &["--no-entry", "--export=edit", "fixed.o", "edit.o", "lib.a"]);
     for (edit, member) in [(2, 9), (3, 9), (3, 11), (2, 9)] {
         compile(
             dir,
@@ -555,13 +549,7 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
                 .unwrap(),
         );
         success(command_in("llvm-ar", dir).args(["crs", "lib.a", "member.o"]).output().unwrap());
-        let log = link(false);
-        link(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
-            "{log}"
-        );
+        check();
         if !run_wasm {
             continue;
         }
@@ -604,9 +592,7 @@ fn just_symbols_gc_relinks_body_edits_and_observes_external_value_changes() {
                 .output()
                 .unwrap(),
         );
-        let log = run(false);
-        run(true);
-        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        compare_scratch(dir, &run);
     }
 }
 
@@ -637,9 +623,7 @@ fn graph_edits_keep_independent_gc_nodes_and_icf_components() {
             ),
         );
         // ELF marks and folds afresh on every full link.
-        let log = run(false);
-        run(true);
-        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        compare_scratch(dir, &run);
     }
 }
 
@@ -649,7 +633,7 @@ fn wasm_pic_graph_edits_preserve_current_discovery_order() {
     let dir = temp.path();
     compile(dir, "wasm32", "fixed", "int one=7,two=11; int fixed(void){return one;}");
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let run = wasm_links(
+    let check = wasm_comparison(
         dir,
         &[
             "--experimental-pic",
@@ -669,13 +653,7 @@ fn wasm_pic_graph_edits_preserve_current_discovery_order() {
             "edit",
             &format!("extern int {target}; int fixed(void); int edit(void){{return fixed()+{target};}}"),
         );
-        let log = run(false);
-        run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
-            "{log}"
-        );
+        check();
     }
 }
 
@@ -711,9 +689,7 @@ fn elf_v1_descriptor_changes_and_unrelated_bodies_match_fresh_links() {
                 .output()
                 .unwrap(),
         );
-        let log = run(false);
-        run(true);
-        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        compare_scratch(dir, &run);
     }
 }
 
@@ -724,19 +700,13 @@ fn large_wasm_graph_edits_reuse_dense_membership() {
     let source: String = (0..17000).map(|i| format!("int g{i}={};\n", i + 1)).collect();
     compile(dir, "wasm32", "fixed", &source);
     std::fs::create_dir(dir.join("scratch")).unwrap();
-    let run = wasm_links(
+    let check = wasm_comparison(
         dir,
         &["--no-entry", "--export=edit", "--compress-relocations", "--strip-debug", "fixed.o", "edit.o"],
     );
     for n in [0, 1, 0] {
         compile(dir, "wasm32", "edit", &format!("extern int g{n}; int edit(void){{return g{n};}}"));
-        let log = run(false);
-        run(true);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
-            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
-            "{log}"
-        );
+        check();
     }
 }
 
@@ -765,9 +735,7 @@ fn nonallocated_comdat_twins_match_scratch_across_unrelated_symbol_edits() {
     );
     for n in [7, 9, 7] {
         compile(dir, "aarch64-linux-gnu", "edit", &format!("int unrelated{n}; int edit(void){{return {n};}}"));
-        let log = run(false);
-        run(true);
-        assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        compare_scratch(dir, &run);
     }
 }
 
@@ -813,11 +781,28 @@ fn macho_live_support_rebuilds_current_why_live_parents() {
     }
 }
 
+#[track_caller]
+fn compare_scratch(dir: &Path, run: &impl Fn(bool) -> String) {
+    let log = run(false);
+    run(true);
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+}
+
 const ELF_GC: [&str; 8] =
     ["--no-fork", "--stats", "--incremental", "--gc-sections", "--icf=all", "--build-id=none", "-e", "edit"];
 
-fn wasm_links(dir: &Path, args: &[&str]) -> impl Fn(bool) -> String {
-    cached_links(dir, &["-flavor", "wasm", "--stats", "--incremental"], args, ("out.wasm", "scratch/out.wasm"))
+fn wasm_comparison(dir: &Path, args: &[&str]) -> impl Fn() {
+    let link =
+        cached_links(dir, &["-flavor", "wasm", "--stats", "--incremental"], args, ("out.wasm", "scratch/out.wasm"));
+    move || {
+        let log = link(false);
+        link(true);
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
+            "{log}"
+        );
+    }
 }
 
 fn cached_links(

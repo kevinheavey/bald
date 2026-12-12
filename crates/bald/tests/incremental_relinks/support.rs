@@ -35,6 +35,16 @@ pub(crate) fn entry_command(dir: &Path, cold: bool) -> Command {
     command
 }
 
+/// Finish an ELF link with a separate entry object. Some tests overwrite
+/// the cached image on the cold link, others keep it for a byte comparison.
+pub(crate) fn link_entry(command: &mut Command, inputs: &[impl AsRef<std::ffi::OsStr>], output: &str) -> String {
+    bald_test_support_incremental::checked(command.args(["-e", "entry", "entry.o"]).args(inputs).args(["-o", output]))
+}
+
+pub(crate) fn link_entry_for_comparison(command: &mut Command, cold: bool, inputs: &[&str]) -> String {
+    link_entry(command.arg("--build-id=none"), inputs, if cold { "fresh" } else { "out" })
+}
+
 pub(crate) fn bald_bin(dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();

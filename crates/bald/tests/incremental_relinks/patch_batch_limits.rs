@@ -1,5 +1,5 @@
 use bald_performance_policy::fast_relink::PRODUCTION;
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 use std::fs;
 
 #[test]
@@ -21,20 +21,9 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
         );
     }
     let link = |cold| {
-        checked(crate::support::relink_command(dir, cold).args([
-            "--no-fork",
-            "--threads=1",
-            "--incremental",
-            "--stats",
-            "--strip-debug",
-            "--build-id=none",
-            "-e",
-            "entry",
-            "entry.o",
-            "input.o",
-            "-o",
-            if cold { "fresh" } else { "out" },
-        ]))
+        let mut command = crate::support::relink_command(dir, cold);
+        command.args(["--no-fork", "--threads=1", "--incremental", "--stats", "--strip-debug"]);
+        crate::support::link_entry_for_comparison(&mut command, cold, &["input.o"])
     };
     fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
     link(false);

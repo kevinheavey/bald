@@ -1,5 +1,5 @@
 use bald_test_support_drivers::command_in;
-use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
+use bald_test_support_incremental::{linked_output, x86_64_asm};
 
 #[test]
 fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
@@ -23,20 +23,10 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
             }
         };
         let link = |cold| {
-            checked(
-                crate::support::relink_command(dir, cold).args(bald_test_support_incremental::SERIAL_INCREMENTAL).args(
-                    [
-                        "--compress-debug-sections=zlib",
-                        "--build-id=none",
-                        "-e",
-                        "entry",
-                        "entry.o",
-                        "@inputs.rsp",
-                        "-o",
-                        "out",
-                    ],
-                ),
-            )
+            let mut command = crate::support::relink_command(dir, cold);
+            command.args(bald_test_support_incremental::SERIAL_INCREMENTAL);
+            command.args(["--compress-debug-sections=zlib", "--build-id=none"]);
+            crate::support::link_entry(&mut command, &["@inputs.rsp"], "out")
         };
         stage("base.o");
         link(false);
