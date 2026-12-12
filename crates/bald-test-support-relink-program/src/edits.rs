@@ -59,16 +59,25 @@ pub enum Edit {
     VersionScript,
 }
 
+/// Link-side choices exposed by a format. Variant counts include the baseline.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LinkEdits {
+    pub flags: usize,
+    pub order: bool,
+    pub scripts: u32,
+    pub versions: u32,
+}
+
 impl Edit {
-    /// A random edit; link edits only when `link_edits` (the format has
-    /// something to toggle).
-    pub fn random(rng: &mut Rng, link_edits: bool) -> Edit {
+    /// Only give weight to supported options. Touch retains its own weight
+    /// for unchanged-input checks on every format.
+    pub fn random(rng: &mut Rng, link: LinkEdits) -> Edit {
         let (a, b) = (rng.below(64), rng.below(64));
-        let weights = [14, 8, 8, 3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 2, 2, 2, 3, 2, 2, 3, 4, 4, 0, 0, 0, 0, 3];
-        let mut weights = weights.to_vec();
-        if link_edits {
-            weights[22..26].copy_from_slice(&[6, 2, 2, 2]);
-        }
+        let mut weights = [14, 8, 8, 3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 2, 2, 2, 3, 2, 2, 3, 4, 4, 0, 0, 0, 0, 3];
+        weights[22] = 6 * u32::from(link.flags > 0);
+        weights[23] = 2 * u32::from(link.order);
+        weights[24] = 2 * u32::from(link.scripts > 1);
+        weights[25] = 2 * u32::from(link.versions > 1);
         match rng.weighted(&weights) {
             0 => Edit::BodyConstant(a, b),
             1 => Edit::BodyResize(a, b),
