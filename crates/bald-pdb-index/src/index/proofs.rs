@@ -42,3 +42,89 @@ fn first_owner_across_two_chunks() {
         "collision then cross-chunk duplicate"
     );
 }
+
+// Model hashbrown's table operations, executing the real collision
+// predicate, owner decision, insertion hash, and sharded writes.
+struct HashTable<T> {
+    entries: [(u64, T); 4],
+    n: usize,
+}
+struct Entry<'a>(&'a u32);
+impl Entry<'_> {
+    fn get(&self) -> &u32 {
+        self.0
+    }
+}
+impl HashTable<u32> {
+    fn new() -> Self {
+        Self { entries: [(0, 0); 4], n: 0 }
+    }
+    fn find(&self, hash: u64, eq: impl Fn(&u32) -> bool) -> Option<&u32> {
+        for (key, id) in &self.entries[..self.n] {
+            if *key == hash && eq(id) {
+                return Some(id);
+            }
+        }
+        None
+    }
+    fn insert_unique(&mut self, hash: u64, id: u32, key: impl Fn(&u32) -> u64) -> Entry<'_> {
+        assert!(key(&id) == hash);
+        let at = self.n;
+        self.entries[at] = (hash, id);
+        self.n += 1;
+        Entry(&self.entries[at].1)
+    }
+}
+struct Par(bool);
+impl Par {
+    fn into_iter(&self, r: std::ops::Range<usize>) -> std::array::IntoIter<usize, 2> {
+        assert!(r == (0..2));
+        if self.0 { [1, 0] } else { [0, 1] }.into_iter()
+    }
+}
+
+// Zero is a valid first owner, so inspecting only the result would
+// miss a missing write at the first slot. Record all four writes.
+struct SharedMut<'a>(super::SharedMut<'a, u32>, std::cell::Cell<u8>);
+impl<'a> SharedMut<'a> {
+    fn new(s: &'a mut [u32]) -> Self {
+        assert!(s.len() == 4);
+        s.copy_from_slice(&[u32::MAX; 4]);
+        Self(super::SharedMut::new(s), std::cell::Cell::new(0))
+    }
+    unsafe fn write(&self, index: usize, value: u32) {
+        assert!(index < 4 && self.1.get() & (1 << index) == 0);
+        self.1.set(self.1.get() | (1 << index));
+        // SAFETY: prior writes are disjoint and the array has four slots.
+        unsafe { self.0.write(index, value) }
+    }
+}
+#[kani::proof]
+#[kani::unwind(4)]
+fn collision_owners_compare_complete_names() {
+    use super::visit_shard;
+    const SHARDS: usize = 2;
+    let par = Par(kani::any());
+    let chunk = 2 + usize::from(kani::any::<bool>());
+    // The first two distinct names collide. The third is in the
+    // other shard, so both schedules perform observable writes.
+    let pick = usize::from(kani::any::<bool>());
+    let copy = [b'x', if pick == 0 { b'0' } else { b'2' }];
+    let storage = [(0u64, &b"x0"[..]), (0, &b"x2"[..]), (1 << 40, &b"x1"[..]), (0, &copy[..])];
+    assert!(storage[0].1 != storage[1].1);
+    assert!(storage[3].1 == storage[pick].1 && storage[3].1 != storage[1 - pick].1);
+    let candidates = &storage;
+    // Supply both two-chunk partitions. With a three-row chunk
+    // shard one moves to the first bucket. Shard zero has the late
+    // duplicate in the second bucket in either partition.
+    let (left, right) = if chunk == 3 { (vec![2], vec![]) } else { (vec![], vec![2]) };
+    let buckets = [vec![vec![0, 1], left], vec![vec![3], right]];
+    let owners = include!("owners.rs");
+    assert!(owners.len() == 4);
+    // Construction guarantees three distinct suffixes and a copy
+    // of one of the two colliding names in the final row.
+    assert!(owners[0] == 0 && owners[1] == 1 && owners[2] == 2);
+    assert!(owners[3] == pick as u32);
+    kani::cover!(chunk == 2 && par.0 && owners[3] == 1, "collision followed by duplicate of second name");
+    kani::cover!(chunk == 3 && !par.0 && owners[3] == 0, "uneven split and duplicate of first name");
+}
