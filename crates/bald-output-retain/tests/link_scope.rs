@@ -8,7 +8,11 @@ fn a_restore_is_remembered_only_by_the_link_that_made_it() {
     let cache = dir.path().join("cache");
     std::fs::write(&output, b"the output as linked").unwrap();
     bald_output_retain::retain(&output, &cache);
-    let expected = bald_input_name::metadata_identity(&std::fs::metadata(&output).unwrap());
+    let metadata = std::fs::metadata(&output).unwrap();
+    let expected = bald_input_cache_format::CacheOutputIdentity::new(
+        bald_input_name::metadata_identity(&metadata),
+        bald_input_name::change_time_ns(&metadata),
+    );
     std::fs::remove_file(&output).unwrap();
 
     let storage = bald_input_storage::LinkStorage::new();

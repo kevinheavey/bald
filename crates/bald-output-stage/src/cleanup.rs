@@ -159,12 +159,21 @@ pub fn forget(working: &Path) {
     let _ = working;
 }
 
+/// Optional rollback for an output moved into place. Installed before the
+/// move, called after all WorkingFileGuards finish. The callback must use
+/// only async-signal-safe operations.
+#[cfg(unix)]
+pub static ROLLBACK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int) {
     use std::sync::atomic::Ordering;
     CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
     while CHANGES.load(Ordering::Acquire) & !INTERRUPTING != 0 {
         std::hint::spin_loop();
+    }
+    if let Some(rollback) = ROLLBACK.get() {
+        rollback();
     }
     slots::unlink_all();
     // SAFETY: restoring the default action and re-raising are

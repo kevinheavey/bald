@@ -13312,8 +13312,10 @@ dependencies = [
 name = "bald-output-renamed"
 version = "1.1.0"
 dependencies = [
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-output-stage",
  "libc",
  "tempfile",
 ]
