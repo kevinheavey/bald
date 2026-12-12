@@ -367,6 +367,18 @@ directory and links in full once. For Cargo outputs in
 `build/<package>/<unit-hash>/out/`, the cache directory lives one level above
 `out/` so it survives Cargo recreating that directory.
 
+A relink takes an input whose recorded size and times still match as
+unchanged, without reading it. On Linux the times include the ctime, which
+every write moves; on APFS, the file's write generation. On Windows they
+are the last-write and creation times, and NTFS moves neither for a write
+through a memory mapping (checked 2026-12-13: not after a flush, unmap,
+close or a minute). An input rewritten in place that way, at the same size,
+relinks to the old output. Deleting the output does not help, as the cache
+restores it: rustc deletes its output before every link, so a missing output
+cannot mean "rebuild". Delete `.out.bald-cache.d/`, or link once with
+`--cache=0` or `BALD_CACHE=0`. Build tools that go by last-write time,
+Cargo's among them, miss such an edit as well.
+
 On Linux, a forked ELF link driven by rustc can protect the output with a
 read lease before releasing Cargo. Cargo can hard-link the executable while
 Bald copies it in the background. If a writer requests access, Bald releases
