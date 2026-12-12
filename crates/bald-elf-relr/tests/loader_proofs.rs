@@ -1,4 +1,5 @@
 #![cfg(kani)]
+#![feature(allocator_api, vec_push_within_capacity)]
 
 use bald_elf_relr::{WordSize, encode};
 
@@ -86,4 +87,67 @@ fn elf32_loader_recovers_exactly_three_sites() {
     kani::cover!(b - a == 120 && c - a == 124 && words.len() == 2, "slots 30 and 31");
     kani::cover!(b - a == 124 && c - a == 128 && words[2] == 3, "slot 32 in the next window");
     kani::cover!(b - a == 128 && words[1] == u64::from(b), "gap forces a new base");
+}
+
+// Exclude allocator growth in the nested bitmap loops. Start with an
+// empty vector, and prove no push needs a fourth slot.
+#[allow(dead_code, reason = "called through kani::stub")]
+fn empty<T>() -> Vec<T> {
+    Vec::with_capacity(3)
+}
+
+#[allow(dead_code, reason = "called through kani::stub")]
+fn reserved_push<T, A: std::alloc::Allocator>(words: &mut Vec<T, A>, word: T) {
+    assert!(words.push_within_capacity(word).is_ok());
+}
+
+// The standard library sort's postcondition is checked by already_sorted.
+// Every multiset of even u64 sites has one representative in this order.
+#[kani::proof]
+#[kani::stub(<[u64]>::sort_unstable, already_sorted)]
+#[kani::stub(std::vec::Vec::new, empty)]
+#[kani::stub(std::vec::Vec::push, reserved_push)]
+#[kani::unwind(4)]
+fn authenticated_loader_recovers_unique_sites() {
+    let [a, b, c]: [u64; 3] = kani::any();
+    kani::assume(a <= b && b <= c && (a | b | c) & 1 == 0);
+    let words = bald_elf_relr::encode_auth(&mut [a, b, c]);
+    assert!(words[0] == a);
+    // A literal resets the loader's base. Bitmap position n >= 1
+    // adds n*8 to that base. Advance a full 63 slots afterwards.
+    let one_site = |word: u64, base: u128| {
+        if word & 1 == 0 {
+            return u128::from(word);
+        }
+        let bits = word - 1;
+        assert!(bits != 0 && bits & (bits - 1) == 0);
+        base + u128::from(bits.trailing_zeros()) * 8
+    };
+    match words.as_slice() {
+        [_] => {
+            assert!(a == c);
+        }
+        [_, word] if a < b && b < c => {
+            assert!(word & 1 == 1 && *word > 1);
+            let bits = *word - 1;
+            let next = u128::from(a) + u128::from(bits.trailing_zeros()) * 8;
+            assert!(next == u128::from(b));
+            assert!(one_site(1 | (bits & (bits - 1)), u128::from(a)) == u128::from(c));
+        }
+        [_, word] => {
+            assert!(a < c && one_site(*word, u128::from(a)) == u128::from(c));
+        }
+        [_, second, third] => {
+            assert!(a < b && b < c && one_site(*second, u128::from(a)) == u128::from(b));
+            let base = if second & 1 == 0 { u128::from(*second) } else { u128::from(a) + 504 };
+            assert!(one_site(*third, base) == u128::from(c));
+        }
+        _ => panic!("at most three words"),
+    }
+    kani::cover!(a == c && a == u64::MAX - 1, "duplicate at address limit");
+    kani::cover!(
+        words.len() == 3 && words[1] & 1 == 1 && words[2] & 1 == 0 && c % 8 != b % 8,
+        "new residue after a bitmap"
+    );
+    kani::cover!(words.len() == 2 && a < b && b < c, "two sites in a bitmap");
 }
