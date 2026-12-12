@@ -54,9 +54,9 @@ pub fn weak_copies<'a>(object: &'a MachoObject<'_>) -> impl Iterator<Item = (usi
 pub struct Copies(FxHashMap<usize, (u32, u32)>);
 
 impl Copies {
-    pub fn new(state: &StateView<'_>, replaced: &[usize]) -> Self {
+    pub fn new(state: &StateView<'_>, replaced: impl Iterator<Item = usize>) -> Self {
         let mut held: FxHashMap<usize, (u32, u32)> = FxHashMap::default();
-        for &index in replaced {
+        for index in replaced {
             for (global, hidden) in state.weak_copies(index) {
                 let count = held.entry(global).or_default();
                 count.0 += 1;
@@ -113,7 +113,7 @@ pub fn choose_weak<'state>(
     objects: &[MachoObject<'static>],
     copies: FxHashMap<NameId, Vec<(usize, usize)>>,
     strong: &FxHashMap<NameId, Def>,
-    old: &[usize],
+    old: &crate::ObjectMap,
     state: &StateView<'_>,
     replaced: &FxHashSet<u32>,
     global_of: &dyn Fn(NameId) -> Option<Global<'state>>,
@@ -132,10 +132,10 @@ pub fn choose_weak<'state>(
                 .contains(name)
     };
     for (name, mut copies) in copies {
-        copies.sort_by_key(|&(object, symbol)| (old[object], symbol));
+        copies.sort_by_key(|&(object, symbol)| (old.owner(object), symbol));
         // An added object's state index is past every recorded one, not its
         // place in link order, which decides between copies.
-        if copies.len() > 1 && copies.iter().any(|&(object, _)| old[object] >= state.object_count()) {
+        if copies.len() > 1 && copies.iter().any(|&(object, _)| old.recorded_owner(object).is_none()) {
             return Err("an added object and another hold copies of a weak name".into());
         }
         let atom = |(object, symbol): (usize, usize)| (object, objects[object].sym_sect[symbol].index());
@@ -155,7 +155,7 @@ pub fn choose_weak<'state>(
                             provider.ends_with(')') && provider.contains('(')
                         }
                     }) && (global.addr == 0 && global.flags & GlobalState::ABSOLUTE == 0
-                        || copies.iter().any(|&(object, _)| !had_copy(old[object], global.name))) =>
+                        || copies.iter().any(|&(object, _)| !had_copy(old.owner(object), global.name))) =>
                 {
                     return Err(format!("weak {} may change its archive selection", global.name));
                 }
@@ -172,9 +172,10 @@ pub fn choose_weak<'state>(
                     // A previously added archive member can acquire a copy later.
                     if global.flags & GlobalState::WEAK != 0
                         && copies.iter().any(|&(object, _)| {
-                            old[object] < definer.index()
-                                || old[object] >= state.object_count()
-                                || (state.object_name(old[object]).contains('(') && !had_copy(old[object], global.name))
+                            old.owner(object) < definer.index()
+                                || old.recorded_owner(object).is_none()
+                                || (state.object_name(old.owner(object)).contains('(')
+                                    && !had_copy(old.owner(object), global.name))
                         })
                     {
                         return Err(format!("another copy of weak {} may win", global.name));
@@ -204,7 +205,7 @@ pub fn choose_weak<'state>(
                         && rest.copies != 0
                         && copies
                             .first()
-                            .is_some_and(|&(object, _)| NonMaxU32::new(old[object] as u32) != global.definer) =>
+                            .is_some_and(|&(object, _)| NonMaxU32::new(old.owner(object) as u32) != global.definer) =>
                 {
                     return Err(format!("another copy of weak {} would win", global.name));
                 }
