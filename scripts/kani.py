@@ -33,17 +33,22 @@ ROOT = Path(__file__).resolve().parent.parent
 # cost from args-spelling to args-threads. The two serial suites lack
 # individual times. Reserve roughly half of each shard's unexplained
 # time for them, pending a new profile. PE gap, ordered state and Mach-O
-# estimates use local Kani 0.68.0 timings.
+# estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
+# and CFI suites use rounded local estimates pending hosted timings.
 LONG_CRATE_SECONDS = {
     "bald-layout-dyn-strings": 1100,
     "bald-args-parse-a": 275,
     "bald-args-parse-macho": 262,
     "bald-args-parse-b": 257,
+    "bald-coff-tail-merge": 250,
     "bald-elf-replace-eh": 240,
     "bald-args-threads": 180,
     "bald-args-native": 175,
     "bald-wasm-options": 152,
+    "bald-wasm-replace-image": 147,
     "bald-elf-replace-moves": 145,
+    "bald-eh-frame-rewrite": 143,
+    "bald-sframe": 141,
     "bald-pe-write-headers": 140,
     "bald-args-pe-options": 127,
     "bald-pe-incr-gaps": 127,
@@ -53,6 +58,7 @@ LONG_CRATE_SECONDS = {
     "bald-input-selection": 116,
     "bald-args-pe-defaults": 110,
     "bald-elf-replace-spans": 110,
+    "bald-wasm-compress": 106,
     "bald-output-patch-validate": 104,
     "bald-elf-incr-loader": 100,
     "bald-macho-incr-slots-state": 100,
@@ -73,7 +79,9 @@ LONG_CRATE_SECONDS = {
 
 # Avoid assigning half a minute to each of the shortest suites.
 SHORT_CRATES = {
+    "bald-aarch64-encoding",
     "bald-args-brackets",
+    "bald-binary-read",
     "bald-elf-error-policy",
     "bald-elf-incr-endbr",
     "bald-elf-incr-route",
@@ -85,6 +93,7 @@ SHORT_CRATES = {
     "bald-elf-replace-relr",
     "bald-elf-replace-symtab",
     "bald-gc-edges",
+    "bald-icf-partition",
     "bald-incremental-graph",
     "bald-incremental-slots",
     "bald-input-cache-check",
@@ -98,12 +107,16 @@ SHORT_CRATES = {
     "bald-macho-thunks",
     "bald-macho-unwind-write",
     "bald-output-apply-util",
+    "bald-pe-directory-merge",
     "bald-pe-incr-place",
     "bald-pe-incr-weak-frontier",
+    "bald-pe-range-thunks",
     "bald-pe-write-types",
     "bald-performance-policy",
     "bald-resolve-binding",
+    "bald-wasm-memory-layout",
     "bald-wasm-select",
+    "bald-x86-got-relax",
 }
 
 

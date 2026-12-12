@@ -17,13 +17,17 @@ impl Location {
     }
 }
 fn address(start: u32, removed: &[(usize, i64)], addend: i64) -> Result<u64> {
+    coordinate(start, removed, addend).context("function offset relocation overflow")
+}
+#[inline(always)]
+fn coordinate(start: u32, removed: &[(usize, i64)], addend: i64) -> Result<u64, std::num::TryFromIntError> {
     let removed = if addend < 0 {
         0
     } else {
         let end = removed.partition_point(|&(end, _)| end <= addend as usize);
         end.checked_sub(1).map_or(0, |i| removed[i].1)
     };
-    (i128::from(start) + i128::from(addend) - removed as i128).try_into().context("function offset relocation overflow")
+    (i128::from(start) + i128::from(addend) - removed as i128).try_into()
 }
 
 #[cfg(test)]
@@ -168,3 +172,6 @@ mod tests {
         assert!(body(&bytes, &[reloc(0, 6)]).is_err());
     }
 }
+
+#[cfg(kani)]
+mod proofs;
