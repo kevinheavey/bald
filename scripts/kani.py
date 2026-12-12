@@ -28,18 +28,65 @@ KANI_VERSION = "0.68.0"
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# The slow tail of the 70-crate hosted profile (Actions run 48615358272).
-# An ordinary crate takes roughly half a minute. New crates use that estimate.
+# Hosted Actions runs 48637741967 and 48781625870. Adjust the five
+# refactored suites using local measurements and move the worker-count
+# cost from args-spelling to args-threads. The two serial suites lack
+# individual times. Reserve roughly half of each shard's unexplained
+# time for them, pending a new profile.
 LONG_CRATE_SECONDS = {
-    "bald-args-parse-a": 264,
-    "bald-elf-replace-eh": 246,
-    "bald-elf-replace-moves": 210,
-    "bald-elf-replace-spans": 199,
-    "bald-elf-replace-unwind": 185,
-    "bald-args-diagnostics": 127,
-    "bald-args-pe-options": 126,
-    "bald-args-values": 122,
-    "bald-elf-incr-loader": 122,
+    "bald-layout-dyn-strings": 1100,
+    "bald-args-parse-a": 275,
+    "bald-args-parse-macho": 262,
+    "bald-args-parse-b": 257,
+    "bald-elf-replace-eh": 240,
+    "bald-args-threads": 180,
+    "bald-args-native": 175,
+    "bald-wasm-options": 152,
+    "bald-elf-replace-moves": 145,
+    "bald-pe-write-headers": 140,
+    "bald-args-pe-options": 127,
+    "bald-args-diagnostics": 126,
+    "bald-args-values": 116,
+    "bald-input-selection": 116,
+    "bald-args-pe-defaults": 110,
+    "bald-elf-replace-spans": 110,
+    "bald-output-patch-validate": 104,
+    "bald-elf-incr-loader": 100,
+    "bald-elf-replace-unwind": 100,
+    "bald-args-state": 97,
+    "bald-output-prepare": 85,
+    "bald-args-script-command": 76,
+    "bald-args-spelling": 75,
+    "bald-response-bytes": 74,
+    "bald-macho-driver-ld64": 72,
+    "bald-args-parser": 71,
+}
+
+# Avoid assigning half a minute to each of the shortest suites.
+SHORT_CRATES = {
+    "bald-args-brackets",
+    "bald-elf-error-policy",
+    "bald-elf-incr-endbr",
+    "bald-elf-incr-route",
+    "bald-elf-replace-copies",
+    "bald-elf-replace-first",
+    "bald-elf-replace-old",
+    "bald-elf-replace-reloc-aarch64",
+    "bald-elf-replace-reloc-riscv64",
+    "bald-elf-replace-relr",
+    "bald-elf-replace-symtab",
+    "bald-gc-edges",
+    "bald-incremental-graph",
+    "bald-incremental-slots",
+    "bald-input-cache-check",
+    "bald-input-cache-format",
+    "bald-input-facts",
+    "bald-layout-bin-chunks",
+    "bald-output-apply-util",
+    "bald-pe-write-types",
+    "bald-performance-policy",
+    "bald-resolve-binding",
+    "bald-wasm-select",
 }
 
 
@@ -52,6 +99,8 @@ def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
     shards: list[list[str]] = [[] for _ in loads]
 
     def seconds(crate: str) -> int:
+        if crate in SHARED_RUN or crate in SHORT_CRATES:
+            return 8
         return LONG_CRATE_SECONDS.get(crate, 35)
 
     for crate in sorted(crates, key=seconds, reverse=True):
