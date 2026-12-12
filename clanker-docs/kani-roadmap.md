@@ -1,0 +1,271 @@
+# Kani roadmap for Bald
+
+This is a proposed stopping point for the linker correctness work at
+[5a16c1fbb6](https://github.com/kevinheavey/bald/commit/5a16c1fbb6b938441bb0a5175327eff78bf51bab).
+The unit of progress is one stated property. Keep this list fixed through the
+milestone. Give newly discovered properties a separate list unless they
+invalidate a claim here. A crate split or an extra harness changes no score.
+
+## What to do first
+
+1. **Patch admission.** PUB1, PUB2, PUB4. Check the bytes a repair may touch,
+   the outstanding binding obligations, then the rows admitted to the cache.
+   Require successful replay and clean refusal. Compare one accepted edit and
+   one declined edit with fresh links.
+2. **Allocation and read boundaries.** PDB1, MEM6, MEM3. These have small
+   independent oracles and concrete branch boundaries. Start from the
+   [MSF page tests](../crates/bald-pdb-msf-write/tests/pages.rs) and the
+   signed and unsigned final-byte rules. Capture both sides of each boundary.
+3. **Prove a write schedule once, then check the callers.** INIT1, MEM1,
+   INIT16, MEM2, LAY2. First prove counts and prefix intervals. Then check
+   each production caller supplies those counts and uses the assigned slots.
+   A proof of the primitive alone cannot discharge a caller.
+4. **Resolve and encode the same target.** RES1, RES4, PE1, ELF1, WAS4,
+   MAC1. Follow selected ownership through an observable value, destination
+   or emitted byte. Select cases where a wrong result could silently link.
+5. Finish the remaining S rows before the remaining A rows, in document order
+   within a tier. If one needs an upstream lemma, work on that prerequisite
+   first. Keep the original row open. B work is optional. C rows record the
+   appropriate alternative evidence.
+
+## Accounting and exit criteria
+
+Run `python3 scripts/check-kani-roadmap.py` to check references and count
+the rows. Add `--open` to list the outstanding S and A rows. The checker
+reads the index. Run the actual proofs separately with
+`python3 scripts/kani.py bald-CRATE` and the pinned Kani toolchain.
+
+- **S** covers silent output errors, invalid ownership, incomplete
+  initialization and publication of stale state. **A** covers important
+  algorithms and format or dialect rules with independent oracles. **B**
+  covers lower return refinements. **C** covers questions better answered
+  by an external tool, integration test or measurement.
+- **Open** means no matching check was identified for the stated claim.
+  A link can document related work that checks a different path.
+  **Partial** means some part, smaller case or helper has evidence.
+  **Sufficient** means the named bounded claim has passed. **Unsuitable**
+  means Kani would have to assume the behavior of interest.
+- At this snapshot S has 1 sufficient, 25 partial and 41 open. A has 13
+  sufficient, 13 partial and 12 open. The **core milestone has 105 rows,
+  14 sufficient and 91 outstanding**. Track S and A separately so easy
+  work cannot compensate for an unsolved publication or ownership problem.
+  The 6 B and 6 C rows do not enter that denominator.
+- Close a row only with a linked production path, an independent oracle,
+  stated bounds and assumptions, reachable witnesses for the material
+  branches and a passing Kani run with unwind checks enabled. Record the
+  revision and the remaining exclusions. If wider inputs change the result,
+  keep the original bounded result and reopen the broader obligation.
+- For parallel writes, prove index sets and per-slot initialization with
+  symbolic partitions. Check order independence or disjointness explicitly.
+  Retain native multi-worker tests for scheduling, synchronization and drops.
+  A stub can supply inputs or an external lookup. It cannot choose the
+  result being checked. Test the real integration path as well.
+- Split expensive checks by control-flow case before reducing bounds.
+  Keep a counterexample as a small regression test and rerun the proof.
+  Check optimized code and representative before/after benchmarks for any
+  production change on a hot path.
+- Stop when each core claim is sufficient. If a claim proves unsuitable,
+  record the blocker, replacement evidence and residual risk in the row.
+  Count it separately as an explicit exception and require a decision
+  before retiring it. Never silently drop it or count an exception as a pass.
+
+## What the inventory measures
+
+The scan inspected 1,472 first-party crate manifests, their Rust sources,
+build scripts and test trees. It found 207 crates hosting Kani suites,
+616 direct proof functions and 15 cases from three proof macros. These
+are source counts before target configuration. The audit used function
+bodies, proof bounds, tests, caller contracts and existing verification
+notes to select properties. This is a risk-based selection. Neither source
+presence nor a passing helper proves all behavior of a crate.
+
+The initialization review separately traced calls spelled `.set_len(`,
+`.assume_init(` and `.assume_init_mut(` in production functions. It
+distinguishes publishing values from resizing files, reading platform
+structures, and reserving storage containing `MaybeUninit`. The scan found 98 such call sites. Of these, 45 map to 35 core
+properties, 36 resize files, 15 consume OS results and two create storage
+whose element type allows uninitialized contents. A bucket scatter into
+uninitialized slots is included when the result is later read as values.
+This is a defined slice of the ownership problem. Raw pointer casts and macro-generated
+code need separate review. The CLI keeps its own
+[family and link evidence index](cli-proof-coverage.md). SMT models under
+`verification/`, fuzz targets, fixtures and third-party libraries do not add
+to the Kani score.
+
+The tables name the property owner and related evidence. Each Sufficient
+row is deliberately narrow. Its linked harnesses passed again at the
+snapshot above. That run used Kani 0.68.0 and CBMC 6.11.0 on Linux,
+with 16 successful harnesses and 19 reached coverage goals across the 15
+Sufficient rows. Other links identify existing proof source only.
+
+The 14 core results are the intersection of this milestone and the checks
+confirmed here. Earlier work also covers many narrower properties and CLI
+families outside the milestone. The fraction 14/105 measures completion of
+this proposal. It cannot estimate the fraction of all bugs ruled out.
+
+## Publish and replay
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| PUB1 | S | Partial | [output-patch-validate::validate_writes](../crates/bald-output-patch-validate/src/lib.rs#L597) | [original_field_matches_eager_restoration](../crates/bald-output-patch-validate/src/proofs.rs#L7) | Restoring a field assumes a valid write list. Check the list first. For three repairs, compare admission with byte ownership, including exact duplicates, conflicting overlaps, widths 0–9, end overflow and name versus code destinations. Exercise both overlap policies. |
+| PUB2 | S | Partial | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | [a_pending_binding_obligation_refuses_publication](../crates/bald-fast-relink-commit/src/proofs.rs#L106) · [a_validated_window_and_cache_fields_match_a_cold_step](../crates/bald-fast-relink-commit/src/proofs.rs#L118) | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
+| PUB3 | S | Open | [relink-store::latest_index](../crates/bald-relink-store/src/lib.rs#L61) | — | A torn append must never supersede the last complete generation. Use an in-memory reader over two index records, cut every suffix of the second and vary the scan window seam. Check the selected index against a backwards byte scan. Keep real interruption tests for durability. |
+| PUB4 | S | Open | [input-cache-index::decoded](../crates/bald-input-cache-index/src/lib.rs#L61) | — | Rows decoded in parallel must be initialized before lookup. With two chunks of two rows, track writes separately from the output. Check Skip, Invalid and duplicate keys across chunks against serial insertion. Any invalid row must decline the whole index. |
+| PUB5 | S | Open | [input-cache-format::decode_at](../crates/bald-input-cache-format/src/lib.rs#L483) | [cached_churn_identity_belongs_to_the_recorded_strict_command](../crates/bald-input-cache-format/tests/wire_format.rs#L72) | Command identity alone cannot establish entry boundaries. Vary the entry number through usize, two records and truncation at every field. Check the selected record and wire offset against wide index arithmetic. Check downstream path bounds separately. |
+| PUB6 | A | Open | [relink-artifact::replay](../crates/bald-relink-artifact/src/lib.rs#L181) | — | A saved map belongs to one input generation and output image. Model two generations and change each identity independently. Replay must emit only matching bytes. Exercise rollback after publication with the existing filesystem tests. |
+| PUB7 | A | Partial | [incremental-graph::update_indexed](../crates/bald-incremental-graph/src/lib.rs#L102) | [union_cone_preserves_reachability](../crates/bald-incremental-graph/src/proofs.rs#L36) | Compare the indexed update with a fresh solve after two edits on four vertices, including an edge deletion, a new root and a cycle. Keep the old and new edge sets distinct. The existing small graph proof bounds the first step. |
+| PUB8 | A | Partial | [input-patch-spans::gap_copies](../crates/bald-input-patch-spans/src/lib.rs#L32) | [exact_gap_destinations](../crates/bald-input-patch-spans/src/proofs.rs#L4) | The existing eight-byte example fixes both windows. Vary two ordered windows, including empty exterior gaps, plus zero to two deletions. Check exact destination rank for every copied byte and reject deletions crossing a protected boundary. |
+
+## Memory ownership and binary input
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| MEM1 | S | Open | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L287) | — | Check the actual split and move schedule for three parts of lengths 0–3. Each input element must move exactly once to its serial offset and every exposed slot must be written. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
+| MEM2 | S | Open | [layout-assign-symbols::compact_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L135) | — | A missing slot or mismatched origin changes a symbol. Specialize the chunk size to two. With four optional records and a permutation, prove a stable local-first partition, exact local count, unique writes and matching origin identities in both recording modes. |
+| MEM3 | S | Open | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L86) | — | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
+| MEM4 | S | Partial | [elf-crel::compact_rows](../crates/bald-elf-crel/src/lib.rs#L122) | [accumulated_fields_maximum_and_fallback](../crates/bald-elf-crel/src/proofs.rs#L47) | Extend field arithmetic to two complete compact rows and every truncated suffix. On success each exposed slot must be initialized exactly once and agree with the full-width decoder. On fallback or error no partially filled compact view may escape. Repeat for the full vector before length publication. |
+| MEM5 | S | Partial | [pdb-type-index::offsets](../crates/bald-pdb-type-index/src/lib.rs#L23) | [disjoint_blocks_match_serial_offsets](../crates/bald-pdb-type-index/src/proofs.rs#L4) | The current proof supplies record lengths. Feed three actual record headers and two independently perturbed block hints through partition and fill. Every successful offset must equal the serial walk. Require complete initialization before setting length and fallback on inconsistent hints. |
+| MEM6 | S | Open | [binary-read::read_uleb128](../crates/bald-binary-read/src/leb128.rs#L44) | — | For signed and unsigned 64-bit decoders split by terminator position through byte ten. Use an i128 or u128 oracle. Check value, error class and exact consumed prefix for padded, truncated and overflowing encodings, including the optimized short reader. |
+| MEM7 | A | Open | [input-archive-index::bsd_endian](../crates/bald-input-archive-index/src/insertion.rs#L70) | — | For six ranlib entries sharing a short string table compare emitted names in both byte orders with independent NUL scans. Exercise the switch to the NUL index. Include truncated count fields, out-of-range names and missing terminators. Respect the reader's actual fallback policy. |
+| MEM8 | A | Open | [input-name::load_partial_word](../crates/bald-input-name/src/lib.rs#L182) | — | Check every valid short tail against a byte-at-a-time load with the same padding. Probe total buffer lengths on both sides of eight and positions at the slice end. Keep target-specific SIMD checks in native tests. |
+| MEM9 | A | Sufficient | [icf-partition::partition_serial](../crates/bald-icf-partition/src/lib.rs#L358) | [collisions_preserve_earliest_class](../crates/bald-icf-partition/src/proofs.rs#L3) | Four keys, forced hash collisions and the earliest equal class. This closes the bounded serial class assignment only. Candidate equality is a separate obligation. |
+| MEM10 | A | Sufficient | [ragged-table::with_bounds](../crates/bald-ragged-table/src/dense.rs#L11) | [dense_key_isolation](../crates/bald-ragged-table/src/proofs.rs#L3) | For a three-slot budget, all u64 interval endpoints, one key and an arbitrary probe, check inclusive range acceptance, replacement and removal, including the top address. |
+
+## Resolution and liveness
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| RES1 | S | Partial | [resolve-shards::resolve_phase1](../crates/bald-resolve-shards/src/lib.rs#L66) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Single-name ordinary binding does not establish sharded order. For two shards and three files, compare emitted occurrences and the winning definition with a command-order fold. Force a routing collision, a weak-to-strong transition and a duplicate strong definition. |
+| RES2 | S | Open | [resolve-comdat::drop_link_order_dependents](../crates/bald-resolve-comdat/src/lib.rs#L135) | — | For two competing groups and a linked section outside the losing group, check the drop mask and byte accounting against a set keyed by section identity. Include a section already dropped so its bytes cannot be counted twice. |
+| RES3 | S | Partial | [gc-state::group_ring](../crates/bald-gc-state/src/lib.rs#L23) | [reachable_sections_are_exactly_the_least_closed_set](../crates/bald-gc-edges/src/walk.rs#L78) | The edge closure proof starts with supplied edges. Construct two disjoint groups over four sections. From each root, following the generated ring must visit precisely its group, leave outsiders alone and terminate on repeated membership. |
+| RES4 | S | Open | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L186) | — | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
+| RES5 | S | Open | [resolve-extract-onepass::decide](../crates/bald-resolve-extract-onepass/src/lib.rs#L267) | — | When the one-pass archive shortcut accepts, selected members and their order must match serial unresolved-demand processing. Bound to two providers and one consumer, varying weak demand, earlier definitions and a later dependency. Allow safe abstention and require a reachable fast path. |
+| RES6 | A | Open | [dso-gnu-hash::find_hashed](../crates/bald-dso-gnu-hash/src/lib.rs#L240) | — | A bucket hit must preserve the visible definition choice. Build three symbols with a chain collision, hidden versions and competing weak and strong entries. Compare with a linear lookup respecting chain termination and version visibility. |
+| RES7 | A | Open | [gc-unwind::expand_live_dependents](../crates/bald-gc-unwind/src/lib.rs#L129) | — | For two unwind dependencies and an ordinary edge, compare repeated expansion to a least fixed point. A newly marked source with no outgoing edge must still request another round. Cover duplicate targets. |
+| RES8 | A | Open | [version-script-exact::get](../crates/bald-version-script-exact/src/lib.rs#L130) | — | Three indexed spellings, one repeated name and colliding hashes must give the same node as a serial version-script lookup under the selected precedence. Check the longest-name shortcut and a missing name. |
+| RES9 | A | Sufficient | [input-dedup::survivors](../crates/bald-input-dedup/src/lib.rs#L49) | [removed_indices_repair_all_boundaries](../crates/bald-input-dedup/src/proofs.rs#L3) | Four units and two sorted removals. Check stable retention and cursor repair for every boundary, including the one-past-end position. |
+
+## Layout, scripts and ELF emission
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| LAY1 | S | Partial | [layout-placement::remap_boundary](../crates/bald-layout-placement/src/lib.rs#L282) | [streaming_matches_linear](../crates/bald-layout-placement/tests/stream_proof.rs#L8) | An ALIGN endpoint inside erased code collapses to the start of the deletion. Compare both ends of any interval against the count of surviving bytes with two disjoint deletions. Check monotonicity and adjacent deletions independently of the streaming cursor. |
+| LAY2 | S | Partial | [layout-dyn-gnu-order::bucket_order](../crates/bald-layout-dyn-gnu-order/src/lib.rs#L147) | [stable_coarse_cursors](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L3) · [fine_scatter_is_stable](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L25) | Existing proofs check cursors and fine order separately. Track the actual coarse scatter through final order on four entries, two runs, two groups and both shifts. Every output slot must have exactly one writer and carry the original index at its stable rank. |
+| LAY3 | S | Open | [layout-script-regions::check_spent](../crates/bald-layout-script-regions/src/lib.rs#L239) | — | A MEMORY region can overflow before relaxation and fit afterwards. Feed final cursors from two placements through usage accounting and rejection. Compare to wide endpoints, including an exact fit, one byte over and deletion removing a provisional excess. |
+| LAY4 | A | Open | [script-expr::binary](../crates/bald-script-expr/src/eval.rs#L227) | — | For addition and subtraction across number, location and section-relative operands, check the resulting base, numeric value or diagnostic against a table derived from both dialects. Include different sections, same-section cancellation and one wrap boundary. |
+| LAY5 | A | Partial | [script-number::scan_for](../crates/bald-script-number/src/lib.rs#L16) | [decimal_scales](../crates/bald-script-number/src/proofs.rs#L25) · [lld_literal_boundaries](../crates/bald-script-number/src/proofs.rs#L6) | LLD spellings leave GNU longest-match decisions open. Enumerate short ambiguous prefixes with a radix suffix, dollar symbol continuation and a multiplier. Compare value and exact consumed length with an independent token-choice table. |
+| LAY6 | A | Open | [script-file-match::matches_for](../crates/bald-script-file-match/src/lib.rs#L171) | — | An archive member, its containing file and a stand-alone file can share a basename. Compare selection with a table of explicit selectors and exclusions in both dialects. Include an unbound registration and a second matching pattern. |
+| LAY7 | A | Sufficient | [input-rank::place](../crates/bald-input-rank/src/lib.rs#L67) | [least_monotone_shift](../crates/bald-input-rank/src/proofs.rs#L3) | For three arbitrary u32 rank and last-position pairs, a wider cursor checks minimal shifts, repeated ranks and exhaustion. No claim about arbitrary script length. |
+| ELF1 | S | Partial | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L83) | [two_elf64_places_are_encoded_once_in_loader_order](../crates/bald-elf-relr/tests/loader_proofs.rs#L7) · [adjacent_bitmaps_use_consecutive_63_word_windows](../crates/bald-elf-relr/tests/loader_proofs.rs#L38) | Cover the ELF32 path. Decode three distinct aligned sites with an independent loader walk, spanning bitmap slots 30, 31 and 32 and a forced new base. Check order, width and absence of invented sites. |
+| ELF2 | S | Open | [elf-relr::encode_auth](../crates/bald-elf-relr/src/lib.rs#L43) | — | Three even addresses with duplicates and unequal residues modulo eight. Decode the stream with eight-byte bitmap steps. The emitted site set must equal the sorted unique input, including a residue change immediately after a bitmap. |
+| ELF3 | S | Open | [riscv-encoding::set_branch](../crates/bald-riscv-encoding/src/lib.rs#L93) | [encode_every_reachable_displacement](../crates/bald-riscv-encoding/tests/stub_reach_proof.rs#L39) | Stub displacement evidence leaves branch fields open. Decode the production branch, JAL and compressed forms for every representable even displacement. Check opcode and register bits, and compare reach guards with signed limits including adjacent failures. |
+| ELF4 | S | Partial | [aarch64-memtag::encode_descriptor](../crates/bald-aarch64-memtag/src/lib.rs#L137) | [descriptor_fields_round_trip](../crates/bald-aarch64-memtag/src/proofs.rs#L3) | Remove the byte-sized gap and length restriction. Split by ULEB width with aligned u64 cursors. A wide decoder must recover valid ranges and reject impossible ends. Include a multibyte gap, an extended size and a failed update with unchanged cursor. |
+| ELF5 | S | Partial | [aarch64-memtag::encode_descriptors](../crates/bald-aarch64-memtag/src/lib.rs#L105) | [restart_discards_partial_fast_path](../crates/bald-aarch64-memtag/src/proofs.rs#L66) | The restart harness substitutes a one-byte encoder. Repeat a late restart using actual multibyte descriptors, one duplicate and a distinct overlap. Compare bytes with a fresh sorted stream and reject overlaps. |
+| ELF6 | A | Partial | [arm-a8::scan](../crates/bald-arm-a8/src/lib.rs#L90) | [only_real_page_edge_branches](../crates/bald-arm-a8/src/proofs.rs#L37) | Vary page residue and the width of the preceding instruction. A halfword at a page edge may be the tail of a wide instruction. Compare hits with a width-aware walk for both endian modes and a truncated final halfword. |
+| ELF7 | A | Open | [veneer-bins::between](../crates/bald-veneer-bins/src/lib.rs#L288) | — | With two bin boundaries and three calls, compare with a linear filter on overlapping bins for nonempty queries. Include equal offsets and the upper boundary. Allow extra calls from the boundary bins but never omit a call inside the requested interval. |
+| ELF8 | A | Sufficient | [aarch64-auth-relr::next_hints](../crates/bald-aarch64-auth-relr/src/lib.rs#L26) | [partition_and_reservation_converge_or_fall_back](../crates/bald-aarch64-auth-relr/src/proofs.rs#L2) | Two successive arbitrary-width reservation decisions. Shrinking the packed count forces permanent fallback and zero reservation. Check exact settlement and a rebound. |
+| ELF9 | A | Sufficient | [elf-loongarch::merge_eflags](../crates/bald-elf-loongarch/src/lib.rs#L159) | [flags_require_consensus](../crates/bald-elf-loongarch/src/proofs.rs#L18) | For three arbitrary words in both orders check unknown bits and pairwise ABI agreement. Valid inputs preserve the union of version and modifier bits. |
+| ELF10 | A | Sufficient | [arm-a8::encode](../crates/bald-arm-a8/src/lib.rs#L136) | [thumb_branch_roundtrip](../crates/bald-arm-a8/src/proofs.rs#L3) | Round trip the selected Thumb branch forms for legal conditions and aligned addresses in both byte orders. Require exact signed reach including the BLX PC rule. |
+
+## PE, COFF and PDB
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| PE1 | S | Partial | [pe-write-reloc::write_relative32](../crates/bald-pe-write-reloc/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | The GNU fast path checks a small image. Compare the general writer to the widened displacement oracle on ordinary AMD64 inputs for all six biases. Cover a high image base, signed endpoints and refusal outside the writer's documented domain. |
+| PE2 | S | Partial | [pe-range-thunks::route](../crates/bald-pe-range-thunks/src/lib.rs#L370) | [margin_covers_every_aligned_drift](../crates/bald-pe-range-thunks/src/known/proofs.rs#L2) | Two sites share one reserved thunk. Check who initializes its bytes when the designated writer itself reaches the target. Decode both routes and require a unique thunk writer and reachable destinations. |
+| PE3 | S | Open | [pe-pseudo-reloc::apply_narrow_address](../crates/bald-pe-pseudo-reloc/src/lib.rs#L285) | — | Only a reserved runtime entry can authorize narrowing. Use three input ordinals in an order different from RVA order. Check exact site membership, affected bytes and emitted relocation records against a linear lookup, including a miss. |
+| PE4 | S | Partial | [pe-incr-reserve::reserve](../crates/bald-pe-incr-reserve/src/lib.rs#L39) | [aligned_tail_translation](../crates/bald-pe-incr-reserve/src/proofs.rs#L2) | The shift helpers leave alias propagation open. Model one raw prefix, a virtual tail, a COMMON and an alias. Verify section extent, unchanged raw positions and consistent aligned movement at every consumer of the shift. |
+| PE5 | A | Open | [pe-gnu-reach::truncated](../crates/bald-pe-gnu-reach/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | Cover the distinct i386 wrap and AMD64 absolute ADDR32NB rules with independent wide arithmetic. Include an undefined weak target, a cancelling addend and sums just outside each limit. |
+| PE6 | A | Partial | [pe-incr-ordered-record::runs](../crates/bald-pe-incr-ordered-record/src/ordinary.rs#L7) | [maximal_consecutive_runs](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L3) | The first run proof fixes three starts. Walk the entire fold of four ordered ranges with varying starts, owners and flags. Compare every cut with a maximal chain, including a 64 or 65 byte gap after a nested range. |
+| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L726) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
+| PE8 | S | Sufficient | [pe-gnu-reach::apply_relative](../crates/bald-pe-gnu-reach/src/lib.rs#L42) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | In an eight-byte image, arbitrary site, target, field offset and kind. Check the exact signed value for all six GNU fast-path forms and every byte unchanged on refusal. |
+| PDB1 | S | Partial | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L51) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
+| PDB2 | S | Partial | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | [ownership_is_union_of_metadata_and_streams](../crates/bald-pdb-msf/tests/kani/msf.rs#L3) | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
+| PDB3 | A | Partial | [pdb-dbi::build_file_info](../crates/bald-pdb-dbi/src/lib.rs#L254) | [shared_names_use_first_offset](../crates/bald-pdb-dbi/src/proofs.rs#L53) | The proof supplies a header and first-owner indices. Derive counts and offsets for three modules including an empty one and repeated names. Decode independently and check unique bytes, relative offsets and padding. Keep the real empty-module regression. |
+| PDB4 | A | Partial | [pdb-index::first_occurrences](../crates/bald-pdb-index/src/index.rs#L318) | [first_owner_across_two_chunks](../crates/bald-pdb-index/src/index/proofs.rs#L20) | Bridge the shard visitor to the production equality decisions. Use colliding hashes with different full byte strings, one late duplicate and two chunks. Every row must name its first equal string independently of partition. |
+| PDB5 | A | Sufficient | [pdb-dbi::checksum_offsets](../crates/bald-pdb-dbi/src/lib.rs#L199) | [checksum_positions_follow_serialized_order](../crates/bald-pdb-dbi/src/proofs.rs#L3) | Two modules with independently padded names, three records and two orders. Both end-relative checksum pointers must land at the emitted fields. Only the first input for each module owns the extra pointer. |
+
+## Mach-O and WebAssembly
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| MAC1 | S | Open | [macho-linkedit::append_parallel](../crates/bald-macho-linkedit/src/lib.rs#L258) | — | Check the actual plan for three pieces, an existing prefix and a final gap. Every newly exposed byte must have exactly one source or zero fill. Vary the file base, empty pieces and an overlap. An ineligible plan must decline before changing the image. |
+| MAC2 | S | Open | [macho-strtab::commit_pending](../crates/bald-macho-strtab/src/lib.rs#L130) | — | For three pending strings split at two worker boundaries, check each byte and NUL at its recorded offset against serial append. Track initialization before exposing length and preservation of the existing prefix. |
+| MAC3 | S | Partial | [macho-thunks::route](../crates/bald-macho-thunks/src/lib.rs#L309) | [arm64_thunk_decodes_to_exact_target](../crates/bald-macho-thunks/src/proofs.rs#L5) | The encoder recovers a target. Now check two branches sharing an island when the writer can branch directly and the other cannot. Require one initialized thunk and decode both final paths to the same target. |
+| MAC4 | A | Partial | [macho-incr-exports::lookup](../crates/bald-macho-incr-exports/src/lib.rs#L244) | [lookup_agrees_with_enumeration_through_a_terminal_prefix](../crates/bald-macho-incr-exports/src/proofs.rs#L7) | Build a terminal prefix with two siblings and vary each traversed child offset and ULEB length. Compare valid lookups with independent enumeration. Distinguish missing names from malformed traversed nodes without requiring validation of unused branches. |
+| MAC5 | A | Partial | [macho-incr-image::write_inner](../crates/bald-macho-incr-image/src/overlay.rs#L163) | [writes_across_pages_are_ordered_and_out_of_bounds_writes_are_atomic](../crates/bald-macho-incr-image/src/overlay/proofs.rs#L7) | Carry two overlapping writes through page lookup and readback. Force a write equal to backing bytes after a dirty write. Compare the complete visible image with serial updates and check unchanged state after an overrun. |
+| MAC6 | A | Sufficient | [macho-unwind::read_encoded](../crates/bald-macho-unwind/src/lib.rs#L363) | [encoded_pointer_width_and_application](../crates/bald-macho-unwind/src/proofs.rs#L2) | For the pointer formats and relative bases enumerated by the harness, check width and reconstructed address. The claim ends at decoding one pointer. |
+| WAS1 | S | Partial | [wasm-incr-reframe::large_section](../crates/bald-wasm-incr-reframe/src/lib.rs#L100) | [offsets_obey_section_field_and_body_precedence](../crates/bald-wasm-incr-reframe/src/proofs.rs#L36) | The two-section check takes the short path. Compare the partition search with a linear lookup on ordered disjoint spans. Exercise the caller at 32 and 33 sections around section 15, gaps and exclusive ends, with a concrete skeleton and one symbolic boundary. |
+| WAS2 | S | Partial | [wasm-tables::layout](../crates/bald-wasm-tables/src/tables.rs#L23) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
+| WAS3 | S | Partial | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments.rs#L213) | [overlap_and_binary_search_agree_on_priority](../crates/bald-wasm-segments/src/segments/proofs.rs#L3) | Replace the modeled end map with the actual constructor and query. For three ranges including a zero-length segment, check that earliest containment beats the last exact end, including shared boundaries. |
+| WAS4 | S | Partial | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L134) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L191) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. |
+| WAS5 | A | Open | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | — | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |
+| WAS6 | A | Partial | [wasm-memory-layout::place_allocations](../crates/bald-wasm-memory-layout/src/common.rs#L35) | [independent_maxima_and_aligned_ranges](../crates/bald-wasm-memory-layout/src/common/proofs.rs#L3) | The current size inputs are u32. Vary one u64 size at and above the u32 limit and one alignment exponent above 31 within the supported domain. Require rejection of overlarge sizes and compare valid placements to a wide sum. |
+| WAS7 | A | Sufficient | [wasm-partial-patch::decode](../crates/bald-wasm-partial-patch/src/reuse.rs#L135) | [patch_body_and_row](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L4) · [incomplete_or_miscounted_rows](../crates/bald-wasm-partial-patch/src/reuse/proofs.rs#L31) | One ten-byte body and one symbolic relocation row. Check kind-dependent width, offsets, all truncation points and the count cases represented in the harness. |
+
+## Driver, metadata and shared algorithms
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| DRV1 | S | Open | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/resolution.rs#L6) | — | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
+| DRV2 | A | Open | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | — | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
+| DRV3 | A | Partial | [response::expand_cli](../crates/bald-response/src/lib.rs#L158) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L120) | Extend the single-file opening rule through a two-level expansion. Model only file reads. Compare token order and missing-file treatment with explicit expansion, including an escaped marker and an empty nested file. |
+| DRV4 | A | Partial | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
+| DRV5 | A | Partial | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [dwarf32](../crates/bald-eh-frame-read/src/proofs.rs#L57) · [dwarf64](../crates/bald-eh-frame-read/src/proofs.rs#L62) | Feed one short and one extended record in sequence followed by a terminator. Check the second cursor, ID width and termination on every cut. Reject lengths that cannot be represented without wrapping. |
+| DRV6 | A | Sufficient | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../crates/bald-bumpalloc-classes/src/proofs.rs#L2) | Every positive request through the magazine limit selects the least sufficient class. Reclassifying the resulting capacity preserves the class. |
+| DRV7 | A | Sufficient | [call-graph-sort::new](../crates/bald-call-graph-sort/src/cdsort.rs#L84) | [total_score_order](../crates/bald-call-graph-sort/tests/proofs/cdsort.rs#L3) | For all f64 score bits and tie-break tuples compare cached key ordering with the total order of negated scores. Includes signed zero and NaN representations. |
+
+## Optional refinements
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| OPT1 | B | Partial | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | [remove_preserves_queue_and_positions](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L4) | One valid six-edge heap is already covered. Extend to a removal followed by a replacement and a pop, comparing survivors and reverse indices to a flat list. Take this only when queue update code changes. |
+| OPT2 | B | Partial | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L45) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L3) | The existing fixture fixes two sections and a padded offset field. Compare actual decode of a mixed zero-fragment and nonempty pair across the alignment boundary if the wire format changes. |
+| OPT3 | B | Partial | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L499) | [allowed_representatives](../crates/bald-pool-topology/tests/proofs/lib.rs#L4) · [invalid_sibling_groups](../crates/bald-pool-topology/tests/proofs/lib.rs#L38) | Move two sibling classes across a machine-word boundary and compare capped selections to the lowest allowed members. The six-CPU case already exercises malformed groups. Revisit with a mask representation change. |
+| OPT4 | B | Partial | [pdb-index::compare_folded](../crates/bald-pdb-index/src/index.rs#L88) | [first_folded_difference_wins](../crates/bald-pdb-index/src/index/proofs.rs#L3) | Test differing lengths and a shared word prefix with a case-folded tail if the comparator changes. Keep the existing nine-byte result as a separate claim. |
+| OPT5 | B | Open | [timing::json_escape](../crates/bald-timing/src/lib.rs#L312) | — | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
+| OPT6 | B | Sufficient | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [one_step_per_group_run](../crates/bald-input-rank/src/proofs.rs#L27) | Five arbitrary group bytes and a base with room for five steps. Check prefix ranks including consecutive ungrouped inputs and a returning group. |
+
+## Use other evidence
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | — | Crash durability depends on filesystem rename and persistence semantics. Use fault injection at each filesystem call, reopen after failure and compare complete old or new contents. A model that assumes an atomic rename cannot establish durability. |
+| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L218) | — | Pipe scheduling and wakeups determine progress. Use multi-process cancellation and token-conservation tests with a timeout. A sequential stub removes the behavior at issue. |
+| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | — | Actual plugin process behavior belongs in local-versus-isolated LLVM integration tests. Compare outputs and failure reporting with a child exit. The pure ordering rule is tracked in DRV1. |
+| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
+| ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
+| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/lib.rs#L199) | — | Actual absence of lost wakeups depends on scheduling. Use interleaving tests for stop, resume and progress notification, including a notification before waiting. A single schedule cannot close this claim. |
+
+## Additional initialization sites
+
+| ID | Tier | State | Production code | Kani evidence | Claim and completion test |
+| --- | --- | --- | --- | --- | --- |
+| INIT1 | S | Partial | [parallel-write::in_ordinal_order](../crates/bald-parallel-write/src/lib.rs#L389) | [bitmap_is_order_independent](../crates/bald-parallel-write/src/lib.rs#L347) · [three_ranks](../crates/bald-parallel-write/src/lib.rs#L361) | Carry rank arithmetic through the actual marking and writing passes. Two parts spanning the 64-bit boundary must produce serial ordinal order with no holes. Check that duplicates and padding ordinals cannot reach publication. |
+| INIT2 | S | Open | [parallel-write::append_runs](../crates/bald-parallel-write/src/lib.rs#L471) | — | Three runs, including an empty run, and a nonempty prefix. Each copied range must lie inside reserved spare capacity and the concatenation must preserve the prefix. Force the parallel planning path with a reduced threshold. |
+| INIT3 | S | Open | [bucket-sort::serial_ranges](../crates/bald-bucket-sort/src/lib.rs#L44) | [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L279) | Existing coverage concerns parallel scatter. Exercise serial high-bit bucketing with four keys. Include a key function that changes between counting and placement. No partially initialized vector may be read as sorted values. Check the final cursor guard. |
+| INIT4 | S | Partial | [bucket-sort::scatter](../crates/bald-bucket-sort/src/lib.rs#L220) | [scatter_regions](../crates/bald-bucket-sort/src/lib.rs#L264) · [scatter_visits_every_slot_once](../crates/bald-bucket-sort/src/lib.rs#L279) | Carry the region and visitation lemmas through final publication for two nonempty runs and one empty run. Check that every written index stays in its assigned bucket and the exposed prefix is a permutation. |
+| INIT5 | S | Open | [dso-definitions::finish](../crates/bald-dso-definitions/src/lib.rs#L176) | — | Three lists including an empty middle list. Check exact partition of the two output arrays and row-wise key to symbol association under arbitrary part completion order. |
+| INIT6 | S | Open | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/lib.rs#L261) | — | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a malformed final record. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
+| INIT7 | S | Open | [elf-replace-index::named](../crates/bald-elf-replace-index/src/lib.rs#L61) | [sorted_hash_lookup_preserves_each_collision](../crates/bald-elf-replace-index/src/proofs.rs#L57) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
+| INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L48) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
+| INIT9 | S | Open | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/lib.rs#L338) | — | For up to three short reads, model the syscall as initializing exactly its returned prefix. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |
+| INIT10 | S | Open | [layout-assign-symbols::collect_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L31) | — | Check an optional record for each of four globals in two chunks. Include discarded symbols and a worker reporting an error. Every slot converted to an initialized option must have been written, even on an error path. |
+| INIT11 | S | Open | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L596) | — | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
+| INIT12 | S | Open | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L64) | — | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
+| INIT13 | S | Open | [layout-dyn-info::build_large](../crates/bald-layout-dyn-info/src/dynsym.rs#L138) | — | Four names including an empty and repeated string. Reduce the large-table threshold. Every hash row and appended string byte must have one writer. Compare offsets, terminators and hash identities to a serial builder. |
+| INIT14 | S | Open | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L755) | — | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
+| INIT15 | S | Open | [output-apply-merge::installed_mut](../crates/bald-output-apply-merge/src/lib.rs#L162) | — | Drive the caller's prepared and ordinary specializations over two symbol queries, changing sections. A read of the prepared cache must follow installation for that section. Check cache hits and misses against direct resolution. |
+| INIT16 | S | Open | [output-build::build_jobs_in](../crates/bald-output-build/src/lib.rs#L91) | — | Two files and two output sections with one skipped job. Compare the prefix plan with emitted jobs. Every slot must be written once and file and section order must agree with a serial walk. Include a zero-job file. |
+| INIT17 | S | Partial | [output-reloc-order::partition](../crates/bald-output-reloc-order/src/lib.rs#L107) | [scatter_is_a_stable_bijection](../crates/bald-output-reloc-order/src/proofs.rs#L3) | Check the count-to-scatter handoff with two chunks and different categories, including an empty category. Require initialized output before conversion and stable input order within each category. Include a short last chunk and the already-sorted bypass. |
+| INIT18 | S | Open | [pdb-msf::stream_reserving](../crates/bald-pdb-msf/src/msf.rs#L526) | — | Two short page runs, a partial last page and nonzero reserve. Compare both copy paths against concatenation clipped to the declared size. Require complete writes to the exposed prefix and no reads of spare bytes. |
+| INIT19 | S | Open | [pdb-type-giant::parse](../crates/bald-pdb-type-giant/src/lib.rs#L16) | — | Use two scaled chunks containing three records of different lengths. Check count, split and fill against a serial walk. Include PCH diversion and malformed framing. Only complete chunks may become typed records. |
+| INIT20 | S | Open | [pdb-type-parallel::parse](../crates/bald-pdb-type-parallel/src/lib.rs#L452) | — | Two source buffers and a server reference. Force successful, fallback and failing parse outcomes under either completion order. All slots converted to initialized outcomes must be written before choosing the first error. |
+| INIT21 | S | Open | [pe-icf-candidates::build_reusing](../crates/bald-pe-icf-candidates/src/lib.rs#L24) | — | Use two objects with retained and excluded sections. Compare candidate indices and node ownership with a fresh serial construction, including reuse of an existing session and an empty object. |
+| INIT22 | S | Open | [pe-icf-targets::resolve](../crates/bald-pe-icf-targets/src/lib.rs#L10) | — | With two candidate sections and three references, check the planned and emitted target counts agree and every initialized target has the expected source and ordinal. Include a singleton class that needs no target slots and mixed section and candidate targets. |
+| INIT23 | S | Open | [reloc-scan::seen_or_insert](../crates/bald-reloc-scan/src/import_filter.rs#L22) | — | Trace enablement through two competing keys sharing a direct-mapped slot. Require initialization before any enabled read and forbid a false hit suppressing a first demand. Include the sentinel case allowed by the caller. |
+| INIT24 | S | Open | [resolve-shards::resolve_mid_exclusions](../crates/bald-resolve-shards/src/lib.rs#L419) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Two nonempty shards separated by an empty shard. Check prefix offsets and complete global initialization before exclusions are applied. Compare each local-to-global mapping to the concatenated serial table. |
+| INIT25 | S | Open | [symbol-insertion::plan](../crates/bald-symbol-insertion/src/lib.rs#L47) | — | Three parts with one empty and one repeated name. Key and entry writes must be paired at every published slot. Check insertion order against command order across a part boundary. |
+| INIT26 | S | Open | [symbol-insertion-names::materialize](../crates/bald-symbol-insertion-names/src/deferred.rs#L88) | — | Compare deferred and eager name materialization after two batches with a nonempty prefix. Check the same names in the same order with exactly one write to each new slot, including a filtered symbol. |
+| INIT27 | S | Open | [veneer-bins::new](../crates/bald-veneer-bins/src/lib.rs#L211) | — | Two outputs and four call sites with filtering. Require exactly one initialized row per kept site, no other rows and a correct final bin sentinel. Compare against a serial histogram. |
+| INIT28 | S | Open | [version-script-lex::parse](../crates/bald-version-script-lex/src/export_list.rs#L103) | — | Force two lexer runs with a delimiter at the split. Compare symbol slices to a serial export-list scan. Malformed trailing input must decline cleanly and no unwritten global may be published. |
