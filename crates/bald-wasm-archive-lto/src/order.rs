@@ -22,36 +22,30 @@ pub fn extract_as_wasm_ld(active: &mut [bool], members: &[Option<usize>], unreac
 pub fn replay_definitions<'a>(
     slots: &mut Vec<Option<(&'a str, (usize, usize))>>,
     order: &[usize],
-    duplicates: bool,
+    rebind: bool,
     symbols: &load_order::Symbols,
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
     lto: &bald_wasm_lto::lto::Lto,
 ) -> Option<()> {
-    if !duplicates {
+    if !rebind {
         // Each name has one definition: follow the moved objects' own.
         for (index, &old) in order.iter().enumerate().filter(|(index, old)| index != *old) {
             for symbol in symbols.get(old).iter() {
                 if symbol.definition
-                    && let Some((_, definition)) = &mut slots[symbol.id as usize]
+                    && let Some(Some((_, definition))) = slots.get_mut(symbol.id as usize)
                     && *definition == (old, symbol.index as usize)
                 {
                     definition.0 = index;
                 }
             }
         }
-        // Parse-order replay can switch COMDAT ownership without an ordinary
-        // duplicate definition. Rebind only when a retained slot now lost.
-        if !objects.iter().any(|object| !object.comdats.is_empty())
-            || !slots.iter().flatten().any(|(_, r)| objects[r.0].discarded(&objects[r.0].symbols[r.1]))
-        {
-            return Some(());
-        }
+        return Some(());
     }
-    for symbol in symbols.all().iter().filter(|symbol| symbol.definition) {
-        slots[symbol.id as usize] = None;
-    }
+    // A discarded-only name may never have had a slot. Clear the
+    // existing slots and let record_definition grow them for new winners.
+    slots.clear();
     for (index, &old) in order.iter().enumerate() {
         if !active[index] {
             continue;

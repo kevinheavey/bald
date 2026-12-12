@@ -10,6 +10,33 @@ use bald_wasm_resolution::link::{function_type_index, resolve, same_function_typ
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
 
+pub fn reselect_comdats(objects: &mut [Object<'_>], active: &[bool], parse: &[usize]) -> bool {
+    // Select COMDATs in wasm-ld's parse order. Only objects whose selection
+    // changes are revisited; a selected group's first entry is kept.
+    let mut selected = HashSet::new();
+    let mut changed = false;
+    for &index in parse {
+        let o = &objects[index];
+        if !active[index] {
+            continue;
+        }
+        let mut discarded = HashSet::new();
+        let mut differs = false;
+        for group in &o.comdats {
+            let discard = o.rejected_comdats.contains(group.name) || !selected.insert(group.name);
+            if discard {
+                discarded.insert(group.name);
+            }
+            differs |= o.comdat_discarded(group).is_some_and(|old| old != discard);
+        }
+        if differs {
+            select_comdats(&mut objects[index..=index], &active[index..=index], &mut discarded);
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected: &mut HashSet<&'a str>) {
     for (o, _) in objects.iter_mut().zip(active).filter(|(_, active)| **active) {
         if o.comdats.is_empty() {
@@ -56,7 +83,7 @@ pub fn definitions<'a>(
     warnings: &mut Vec<String>,
     lto: &crate::lto::Lto,
     pool: Option<&rayon::ThreadPool>,
-    first: &[Ref],
+    suspensions: &[(usize, usize, usize)],
 ) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
     let key = opts.replan.as_ref().and_then(|_| {
         bald_wasm_definition_cache::selection::proof(objects, active, opts, &lto.generated, lto.winning_bitcode.iter())
@@ -67,7 +94,7 @@ pub fn definitions<'a>(
         return Ok((defs, BTreeMap::new()));
     }
     let before = warnings.len();
-    let result = definitions_fresh(par, objects, active, opts, warnings, lto, pool, first)?;
+    let result = definitions_fresh(par, objects, active, opts, warnings, lto, pool, suspensions)?;
     if result.1.is_empty()
         && warnings.len() == before
         && let Some((session, key)) = opts.replan.as_deref().zip(key.as_ref())
@@ -86,7 +113,7 @@ fn definitions_fresh<'a>(
     warnings: &mut Vec<String>,
     lto: &crate::lto::Lto,
     pool: Option<&rayon::ThreadPool>,
-    first: &[Ref],
+    suspensions: &[(usize, usize, usize)],
 ) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
     if let Some(pool) = pool.filter(|pool| {
         pool.current_num_threads() > 1
@@ -104,7 +131,7 @@ fn definitions_fresh<'a>(
     if let Some(defs) = select_definitions(objects, active, opts, warnings, lto, None)? {
         return Ok((defs, BTreeMap::new()));
     }
-    let variants = crate::variants::analyze(objects, active, opts, warnings, first)?;
+    let variants = crate::variants::analyze(objects, active, opts, warnings, suspensions)?;
     let defs = select_definitions(objects, active, opts, warnings, lto, Some(&variants))?
         .expect("variant-aware definition selection is complete");
     Ok((defs, variants))
@@ -427,11 +454,23 @@ pub fn function_signature_is(objects: &[Object<'_>], r: Ref, params: &[u32]) -> 
 // types so final and partial output share the existing import/resolution paths.
 pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], defs: &Definitions<'_>) -> Result<()> {
     let mut groups = HashMap::<&str, Vec<Ref>>::new();
-    for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
+    for (oi, object) in objects.iter_mut().enumerate().filter(|(i, _)| active[*i]) {
+        let mut missing = Vec::new();
+        let lost_group = object.comdats.iter().any(|g| object.comdat_discarded(g) == Some(true));
         for (si, s) in object.symbols.iter().enumerate() {
-            if s.kind == 0 && s.undefined() && !s.local() && !defs.contains_key(s.name) {
+            // A losing group can have names absent from its winner. Only
+            // those non-locals need new declarations, with the same binding.
+            if lost_group && !s.local() && object.discarded(s) && !defs.contains_key(s.name) {
+                missing.push(si);
+            } else if s.kind != 0 || !s.undefined() || s.local() || defs.contains_key(s.name) {
+                continue;
+            }
+            if s.kind == 0 {
                 groups.entry(s.name).or_default().push((oi, si));
             }
+        }
+        if !missing.is_empty() {
+            crate::discarded::declare(object, &missing);
         }
     }
     let mut changes = Vec::new();

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod discarded;
 pub mod select;
 
 use bald_wasm_options::Options;
