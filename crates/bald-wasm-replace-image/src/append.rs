@@ -158,15 +158,27 @@ pub fn table_slot(
     added: &mut Vec<FunctionIndex>,
     index: FunctionIndex,
 ) -> Result<TableSlot, String> {
-    if let Some(&slot) = image.table.get(&index) {
-        return Ok(slot);
+    select_slot(image.table.get(&index).copied(), image.elements, image.limits.map(|l| l.1), added, index)
+        .ok_or_else(|| "the table has no one element segment to grow".into())
+}
+
+#[inline(always)]
+fn select_slot(
+    existing: Option<TableSlot>,
+    elements: Option<(u32, u32)>,
+    minimum: Option<u32>,
+    added: &mut Vec<FunctionIndex>,
+    index: FunctionIndex,
+) -> Option<TableSlot> {
+    if let Some(slot) = existing {
+        return Some(slot);
     }
     // A module with no table gets one, its index 0 null as wasm-ld leaves it.
-    let (base, count) = match (image.elements, image.limits) {
+    let (base, count) = match (elements, minimum) {
         (Some(elements), _) => elements,
         (None, None) => (1, 0),
-        (None, Some((_, min, _))) if min <= 1 => (1, 0),
-        (None, Some(_)) => return Err("the table has no one element segment to grow".into()),
+        (None, Some(min)) if min <= 1 => (1, 0),
+        (None, Some(_)) => return None,
     };
     let at = match added.iter().position(|&f| f == index) {
         Some(at) => at,
@@ -175,5 +187,10 @@ pub fn table_slot(
             added.len() - 1
         }
     };
-    Ok(TableSlot(base + count + at as u32))
+    Some(TableSlot(base + count + at as u32))
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/append.rs");
 }

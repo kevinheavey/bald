@@ -1,5 +1,5 @@
 use super::AlignmentPower;
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use std::{collections::BTreeMap, marker::PhantomData};
 type Allocations = BTreeMap<(usize, usize), (u64, u64)>;
 #[derive(Default)]
@@ -27,13 +27,23 @@ impl CommonTable<Collecting> {
         self.0.iter_mut().map(|(&r, v)| (r, Allocation(v)))
     }
     pub(super) fn place(mut self, end: &mut u64) -> Result<CommonTable<Placed>> {
-        for (slot, size) in self.0.values_mut() {
-            ensure!(*size <= u64::from(u32::MAX), "common data exceeds section size limit");
-            *slot = AlignmentPower(*slot as u32).align(*end)?;
-            *end = slot.checked_add(*size).context("common allocation overflow")?;
-        }
+        place_allocations(self.0.values_mut(), end).map_err(anyhow::Error::msg)?;
         Ok(CommonTable(self.0, PhantomData))
     }
+}
+#[inline(always)]
+fn place_allocations<'a>(
+    allocations: impl Iterator<Item = &'a mut (u64, u64)>,
+    end: &mut u64,
+) -> Result<(), &'static str> {
+    for (slot, size) in allocations {
+        if *size > u64::from(u32::MAX) {
+            return Err("common data exceeds section size limit");
+        }
+        *slot = bald_wasm_select::select::checked_align(*end, *slot as u32)?;
+        *end = slot.checked_add(*size).ok_or("common allocation overflow")?;
+    }
+    Ok(())
 }
 impl CommonTable<Placed> {
     pub(super) fn into_addresses(self) -> Allocations {
@@ -57,3 +67,6 @@ mod tests {
         assert_eq!(end, 30);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

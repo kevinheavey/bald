@@ -326,13 +326,19 @@ pub fn place_virtual(prepared: &mut Prepared<'_>) -> Result<()> {
     {
         let root = &prepared.outsecs[merged.target.index()];
         let (rva, file) = (root.rva, root.file_off);
-        let initialized = root.raw_size().saturating_sub(merged.offset);
-        let source = &mut prepared.outsecs[id];
-        source.initialized_size = Some(initialized.min(source.size));
-        source.has_raw = initialized != 0;
-        source.rva = rva.checked_add(merged.offset).context("merged PE directory RVA overflows")?;
-        source.file_off = file.checked_add(merged.offset).context("merged PE directory file offset overflows")?;
+        let raw = root.raw_size();
+        place_alias(&mut prepared.outsecs[id], rva, file, raw, merged.offset).map_err(anyhow::Error::msg)?;
     }
+    Ok(())
+}
+
+#[inline(always)]
+fn place_alias(source: &mut OutSec, rva: u64, file: u64, raw: u64, offset: u64) -> Result<(), &'static str> {
+    let initialized = raw.saturating_sub(offset);
+    source.initialized_size = Some(initialized.min(source.size));
+    source.has_raw = initialized != 0;
+    source.rva = rva.checked_add(offset).ok_or("merged PE directory RVA overflows")?;
+    source.file_off = file.checked_add(offset).ok_or("merged PE directory file offset overflows")?;
     Ok(())
 }
 
@@ -409,3 +415,6 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
     }
     Ok(())
 }
+
+#[cfg(kani)]
+mod proofs;
