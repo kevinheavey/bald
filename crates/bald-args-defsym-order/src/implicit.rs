@@ -65,7 +65,7 @@ pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
     }
     if definitions || !order.memory.is_empty() || sections.as_ref().is_some_and(positional_provides) {
         order.original_sections.clone_from(sections);
-    } else if sections.is_none() {
+    } else if sections.is_none() && order.entry_position.is_none() {
         state.cli_script_order = None;
     }
 }

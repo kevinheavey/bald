@@ -36,6 +36,7 @@ pub struct SelectionState<'a> {
     pub runtime_exports: BTreeSet<String>,
     pub section_bounds: hashbrown::HashMap<String, &'a str>,
     pub signature_stubs: hashbrown::HashSet<(usize, usize)>,
+    pub heap_referenced: bool,
     pub synthetic_object: usize,
     pub table64: bool,
     pub want_ctors: bool,

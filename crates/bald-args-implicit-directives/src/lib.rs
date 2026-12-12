@@ -201,13 +201,24 @@ pub fn version_files(
     Ok(script)
 }
 
-/// GNU freezes extraction roots before it opens positional script inputs.
-pub fn capture_entry(common: &CommonArgs<'_>, elf: &mut ElfArgs, scripts: &[ImplicitScript]) {
-    if elf.linking.ld_lld || common.entry.explicit() || !scripts.iter().any(|script| script.entry.is_some()) {
+/// LLD keeps the first ENTRY in input order, although -T was parsed earlier.
+/// GNU freezes extraction roots before using the last positional ENTRY.
+pub fn select_entry(common: &mut CommonArgs<'_>, elf: &mut ElfArgs, scripts: &mut [ImplicitScript], boundary: usize) {
+    if common.entry.explicit() {
         return;
     }
-    let default_script = elf.script.script_sections.as_deref().is_none_or(|s| s.insert().is_some());
-    let root = (common.entry.from_script() || default_script && !elf.output_kind.is_shared())
-        .then(|| common.entry.as_bytes().into());
-    elf.script.cli_script_order.get_or_insert_default().opening.get_or_insert_default().entry.get_or_insert(root);
+    let mut entries = scripts.iter_mut().filter(|s| s.entry.is_some());
+    let selected = if elf.linking.ld_lld {
+        entries.next().filter(|s| !common.entry.from_script() || s.position < boundary)
+    } else {
+        entries.next_back()
+    };
+    let Some(entry) = selected.and_then(|s| s.entry.take()) else { return };
+    if !elf.linking.ld_lld {
+        let default_script = elf.script.script_sections.as_deref().is_none_or(|s| s.insert().is_some());
+        let root = (common.entry.from_script() || default_script && !elf.output_kind.is_shared())
+            .then(|| common.entry.as_bytes().into());
+        elf.script.cli_script_order.get_or_insert_default().opening.get_or_insert_default().entry.get_or_insert(root);
+    }
+    common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
 }
