@@ -1,5 +1,4 @@
 use bald_symbol_pattern::bytes::BytePattern;
-pub mod imports;
 pub mod match_atoms;
 pub mod placement;
 /// Weak definitions in a patch, resolved as the full link resolved them:
