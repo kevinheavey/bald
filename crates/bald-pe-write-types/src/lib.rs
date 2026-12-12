@@ -552,6 +552,9 @@ pub struct SyntheticOptions<'a> {
     pub force_unresolved: bool,
     /// lld-link's `/SECTIONLAYOUT`: these output sections first, in order.
     pub section_layout: &'a [Vec<u8>],
+    /// `/INCREMENTAL`'s tail reserves: room appended to output sections
+    /// after this plan, which moves later output sections farther apart.
+    pub tail_reserves: bool,
 }
 
 /// A relocation target may be a section-backed definition or an absolute /

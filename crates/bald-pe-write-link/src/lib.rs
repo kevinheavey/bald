@@ -302,6 +302,7 @@ where
             repro: opts.repro,
             force_unresolved: opts.force_unresolved,
             section_layout: &opts.section_layout,
+            tail_reserves: opts.incremental && opts.incremental_inputs.is_some(),
         },
         names,
     };
