@@ -25,3 +25,5 @@ fn writes_across_pages_are_ordered_and_out_of_bounds_writes_are_atomic() {
     kani::cover!(first == 2 && second == 3 && probe == 4, "both writes cross and replace the same byte");
     kani::cover!(first <= 5 && second == u64::MAX, "overflow leaves earlier bytes intact");
 }
+
+include!("../../tests/kani/overlay.rs");
