@@ -85,8 +85,13 @@ fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() 
             );
         }
         fresh_equal(3);
-        let cache = if default_cache { ".out.bald-cache.d/out.bald-cache" } else { "cache" };
-        std::fs::write(dir.join(cache), b"invalid cache").unwrap();
+        if default_cache {
+            std::fs::write(dir.join(".out.bald-cache.d/out.bald-cache"), b"invalid cache").unwrap();
+        } else {
+            // Keep the cache magic. An explicit path containing unrelated bytes must be refused.
+            let cache = std::fs::OpenOptions::new().write(true).open(dir.join("cache")).unwrap();
+            cache.set_len(8).unwrap();
+        }
         stage("base");
         let invalid_cache = link(false);
         assert!(!invalid_cache.contains("patch-link"), "{invalid_cache}");
