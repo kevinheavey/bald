@@ -7,6 +7,14 @@ use std::{path::Path, sync::Arc};
 fn session(path: &Path) -> Arc<Session> {
     bald_test_support_reuse_session::session(path, &path.with_extension("out"), "macho-order-test")
 }
+fn seed_cache(path: &Path, key: [u8; 16], plan: &serde_json::Value) -> Arc<Session> {
+    let seed = session(path);
+    seed.record(key, &serde_json::to_vec(plan).unwrap());
+    seed.save();
+    let warm = session(path);
+    assert!(warm.warm);
+    warm
+}
 fn section(name: &str, flags: u32, text: bool) -> OutSec {
     OutSec {
         segname: if text { "__TEXT" } else { "__DATA" }.into(),
@@ -24,7 +32,7 @@ fn section(name: &str, flags: u32, text: bool) -> OutSec {
 }
 // Production routes input names before merging them into output sections.
 // Layout receives these names and must not apply a second rename.
-fn routed_inputs(mut sections: Vec<OutSec>, header: &HeaderOptions) -> Vec<OutSec> {
+fn routed_dylib(mut sections: Vec<OutSec>, header: &HeaderOptions, arch: Arch) -> Vec<OutSec> {
     let routing = Routing::new(header).unwrap();
     for section in &mut sections {
         let (segment, name) = routing.input(&section.segname, &section.sectname);
@@ -32,7 +40,23 @@ fn routed_inputs(mut sections: Vec<OutSec>, header: &HeaderOptions) -> Vec<OutSe
         section.segname = names.0;
         section.sectname = names.1;
     }
-    sections
+    run(sections, header, arch, OutputMode::Dylib, None).1
+}
+fn layout_options(header: &HeaderOptions) -> LayoutOptions<'_> {
+    LayoutOptions {
+        sectalign: &[],
+        install_name: None,
+        chained_fixups: false,
+        init_routine: false,
+        rpaths: &[],
+        headerpad: None,
+        headerpad_max: false,
+        segprot: &[],
+        header,
+        segments: &[],
+        bounded: &[],
+        platform_version: (1, 0x000b_0000, 0),
+    }
 }
 fn run(
     mut sections: Vec<OutSec>,
@@ -44,20 +68,7 @@ fn run(
     let plan = layout_reusing(
         LayoutRequest {
             output: Path::new("out"),
-            options: LayoutOptions {
-                sectalign: &[],
-                install_name: None,
-                chained_fixups: false,
-                init_routine: false,
-                rpaths: &[],
-                headerpad: None,
-                headerpad_max: false,
-                segprot: &[],
-                header,
-                segments: &[],
-                bounded: &[],
-                platform_version: (1, 0x000b_0000, 0),
-            },
+            options: layout_options(header),
             objects: &[],
             dylibs: &[],
             out_secs: &mut sections,
@@ -186,20 +197,7 @@ fn section_wire(s: &OutSec) -> String {
     )
 }
 fn reference_key(sections: &[OutSec], header: &HeaderOptions) -> [u8; 16] {
-    let options = LayoutOptions {
-        sectalign: &[],
-        install_name: None,
-        chained_fixups: false,
-        init_routine: false,
-        rpaths: &[],
-        headerpad: None,
-        headerpad_max: false,
-        segprot: &[],
-        header,
-        segments: &[],
-        bounded: &[],
-        platform_version: (1, 0x000b_0000, 0),
-    };
+    let options = layout_options(header);
     let mut key = Key::default();
     key.bytes(b"macho-layout");
     key.bytes(format!("{options:?}").as_bytes());
@@ -253,13 +251,8 @@ fn cache_keys_records_and_replay_use_the_section_wire_format() {
         assert_eq!(stored["commands"], expected.0.sizeofcmds);
         // A distinctive parent result proves actual replay through the key.
         stored["text_vm"] = serde_json::json!(0x12345u64);
-        let bytes = serde_json::to_vec(&stored).unwrap();
         let path = temp.path().join(format!("legacy-{incremental}"));
-        let seed = session(&path);
-        seed.record(key, &bytes);
-        seed.save();
-        let warm = session(&path);
-        assert!(warm.warm);
+        let warm = seed_cache(&path, key, &stored);
         expected.0.text_vmsize = 0x12345;
         assert_eq!(
             snapshot(&run(sections.clone(), &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&warm))),
@@ -282,11 +275,7 @@ fn invalid_private_tail_rejects_the_plan_before_any_section_is_restored() {
     plan["sections"][0]["name"] = serde_json::json!("__stale");
     let size = plan["sections"][1]["size"].as_u64().unwrap();
     plan["sections"][1]["private_tail"] = serde_json::json!(size + 1);
-    let seed = session(&path);
-    seed.record(key, &serde_json::to_vec(&plan).unwrap());
-    seed.save();
-    let warm = session(&path);
-    assert!(warm.warm);
+    let warm = seed_cache(&path, key, &plan);
     let actual = run(sections, &header, Arch::Arm64, OutputMode::StaticExecutable, Some(&warm));
     assert_eq!(snapshot(&actual), snapshot(&expected));
 }
@@ -301,20 +290,9 @@ fn section_then_segment_rename_accepts_an_absent_source() {
             if reverse {
                 header.segment_renames.insert(0, ("__absent".into(), "__CUSTOM".into()));
             }
-            let (_, sections) = run(
-                routed_inputs(
-                    vec![section("__original", 0, false), {
-                        let mut empty = section("__data", 0, false);
-                        empty.extent = 0u64.into();
-                        empty
-                    }],
-                    &header,
-                ),
-                &header,
-                arch,
-                OutputMode::Dylib,
-                None,
-            );
+            let mut empty = section("__data", 0, false);
+            empty.extent = 0u64.into();
+            let sections = routed_dylib(vec![section("__original", 0, false), empty], &header, arch);
             assert_eq!(sections[0].segname, "__CUSTOM");
             assert_eq!(sections[0].sectname, "__final");
         }
@@ -323,25 +301,18 @@ fn section_then_segment_rename_accepts_an_absent_source() {
 
 #[test]
 fn explicit_section_placement_overrides_automatic_const_data() {
-    for name in ["__const", "__original"] {
+    let place = |name: &str, target: &str| {
         let mut header = HeaderOptions { data_const: Some(true), ..HeaderOptions::default() };
-        header.section_renames.push(["__DATA".into(), name.into(), "__DATA".into(), "__const".into()]);
-        // A distinct target proves the explicit placement was applied.
-        header.section_renames[0][3] = "__placed".into();
-        let (_, sections) =
-            run(routed_inputs(vec![section(name, 0, false)], &header), &header, Arch::Arm64, OutputMode::Dylib, None);
+        header.section_renames.push(["__DATA".into(), name.into(), "__DATA".into(), target.into()]);
+        routed_dylib(vec![section(name, 0, false)], &header, Arch::Arm64)
+    };
+    // A distinct target proves the explicit placement was applied.
+    for name in ["__const", "__original"] {
+        let sections = place(name, "__placed");
         assert_eq!(sections[0].segname, "__DATA");
         assert_eq!(sections[0].sectname, "__placed");
     }
-    let mut header = HeaderOptions { data_const: Some(true), ..HeaderOptions::default() };
-    header.section_renames.push(["__DATA".into(), "__original".into(), "__DATA".into(), "__const".into()]);
-    let (_, sections) = run(
-        routed_inputs(vec![section("__original", 0, false)], &header),
-        &header,
-        Arch::Arm64,
-        OutputMode::Dylib,
-        None,
-    );
+    let sections = place("__original", "__const");
     assert_eq!(sections[0].segname, "__DATA");
 }
 
