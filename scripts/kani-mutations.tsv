@@ -12,6 +12,7 @@ ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } els
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
+INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
@@ -44,7 +45,9 @@ PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
 PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branches[i] == section.rva
+PE2.writer	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	&& thunk.writes()	&& thunk.writes() && !fits_signed(effective.wrapping_sub(site_rva) as i64, bits)	destination(&effects[writer], section.rva) == effective
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
+PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
 PE4	pe-incr-reserve/translate.rs	all_consumers_receive_one_aligned_shift	shift_offset(&mut merged.offset, prefix, shift);	shift_offset(&mut merged.offset, prefix + 1, shift);	prepared.merged[1].as_ref().unwrap().offset == alias + shift
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected

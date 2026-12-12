@@ -65,7 +65,8 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
     let thunks = RangeThunks([0, 1].map(|i| (id(i), RangeThunk::new(out, 0, addend, i == writer))));
     // Observe each site's effects in isolation. Identical redundant stores
     // would otherwise be invisible after both sites finish.
-    let mut effects = [[0u8; 12]; 2];
+    let initial: [[u8; 12]; 2] = kani::any();
+    let mut effects = initial;
     let mut branches = [0u64; 2];
     for i in 0..2 {
         let Ok(rva) = route(
@@ -84,7 +85,7 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
         assert!(branches[i] == section.rva);
     }
     let probe = kani::any_where(|k: &usize| *k < 12);
-    assert!(effects[1 - writer][probe] == 0);
+    assert!(effects[1 - writer][probe] == initial[1 - writer][probe]);
     assert!(destination(&effects[writer], section.rva) == effective);
     let reaches = |site: u64| i16::try_from(effective as i64 - site as i64).is_ok();
     kani::cover!(writer == 0 && reaches(sites[0]) && !reaches(sites[1]), "near writer, far peer");
