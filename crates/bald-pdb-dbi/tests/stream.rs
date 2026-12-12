@@ -21,7 +21,7 @@ fn expected(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Ve
         if let Some(first) = module.first {
             record[4..32].copy_from_slice(&first);
         }
-        put16(&mut record, 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index));
+        put16(&mut record, 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index.get()));
         put32(&mut record, 36, module.stream.as_ref().map_or(0, |s| s.symbols_size));
         put32(&mut record, 44, module.stream.as_ref().map_or(0, |s| s.c13_size));
         put16(&mut record, 48, module.sources.len() as u16);
@@ -122,7 +122,7 @@ fn full_dbi_stream_preserves_module_alignment_headers_and_substreams() {
                     obj_name: o,
                     sources: s,
                     stream: (i % 2 == 0).then_some(bald_pdb_dbi::ModuleStream {
-                        index: i as u16,
+                        index: bald_pdb_dbi::ModuleStreamIndex::new(i as u16).unwrap(),
                         symbols_size: i as u32 * 17,
                         c13_size: i as u32 * 19,
                     }),

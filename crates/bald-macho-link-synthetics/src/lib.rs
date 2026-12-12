@@ -48,15 +48,38 @@ impl LocalGot {
         self.names.iter().copied().enumerate().map(|(i, n)| (n, self.defs[i], self.owners[i]))
     }
 }
+#[derive(Default)]
 pub struct UnwindCounts {
     entries: usize,
     lsdas: usize,
 }
 impl UnwindCounts {
-    pub fn new(entries: usize, lsdas: usize) -> Result<Self> {
-        anyhow::ensure!(lsdas <= entries, "Mach-O compact-unwind LSDA count exceeds entry count");
-        Ok(Self { entries, lsdas })
+    /// Fold one object's contribution. Other objects cannot cover a bad LSDA count.
+    pub fn add_object(&mut self, entries: usize, lsdas: usize) -> Result<(), &'static str> {
+        if lsdas > entries {
+            return Err("Mach-O compact-unwind LSDA count exceeds entry count");
+        }
+        self.entries = self.entries.checked_add(entries).ok_or("Mach-O compact-unwind entry count overflow")?;
+        // Both the prior total and this contribution have at most one LSDA per entry.
+        self.lsdas += lsdas;
+        Ok(())
     }
+    pub fn entries(&self) -> usize {
+        self.entries
+    }
+    pub fn lsdas(&self) -> usize {
+        self.lsdas
+    }
+}
+#[test]
+fn unwind_contributions_are_individually_bounded() {
+    let mut counts = UnwindCounts::default();
+    counts.add_object(10, 0).unwrap();
+    assert!(counts.add_object(1, 2).is_err());
+    assert!(counts.add_object(usize::MAX, 0).is_err());
+    counts.add_object(3, 3).unwrap();
+    counts.add_object(4, 1).unwrap();
+    assert_eq!((counts.entries(), counts.lsdas()), (17, 4));
 }
 pub struct SyntheticRequest<'a> {
     pub sectcreate: &'a [(String, String, Vec<u8>)],

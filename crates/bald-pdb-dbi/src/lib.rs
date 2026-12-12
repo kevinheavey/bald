@@ -14,8 +14,21 @@ use rayon::prelude::*;
 pub const NO_CONTRIBUTION: [u8; 28] =
     [0xff, 0xff, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+/// A present DBI module stream cannot have the on-disk nil index.
+/// Invert the bits so the nil value is the niche for Option<ModuleStream>.
+#[derive(Clone, Copy)]
+pub struct ModuleStreamIndex(std::num::NonZeroU16);
+impl ModuleStreamIndex {
+    pub fn new(index: u16) -> Result<Self> {
+        std::num::NonZeroU16::new(!index).map(Self).context("nil DBI module stream index")
+    }
+    pub fn get(self) -> u16 {
+        !self.0.get()
+    }
+}
+
 pub struct ModuleStream {
-    pub index: u16,
+    pub index: ModuleStreamIndex,
     pub symbols_size: u32,
     pub c13_size: u32,
 }
@@ -90,7 +103,7 @@ fn write_dbi<const STRIPPED: bool>(
         if STRIPPED {
             Le::put_at::<u16>(&mut out, start + 34, u16::MAX);
         } else {
-            Le::put_at::<u16>(&mut out, start + 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index));
+            Le::put_at::<u16>(&mut out, start + 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index.get()));
             Le::put_at::<u32>(&mut out, start + 36, module.stream.as_ref().map_or(0, |s| s.symbols_size));
             Le::put_at::<u32>(&mut out, start + 44, module.stream.as_ref().map_or(0, |s| s.c13_size));
             Le::put_at::<u16>(
@@ -316,4 +329,12 @@ mod tests {
 fn index_streams_reserve_nil() {
     assert_eq!(IndexStreams::new(u16::MAX - 4).unwrap().headers(), u16::MAX - 1);
     assert!(IndexStreams::new(u16::MAX - 3).is_err());
+}
+
+#[test]
+fn present_modules_exclude_the_nil_index() {
+    assert_eq!(ModuleStreamIndex::new(0).unwrap().get(), 0);
+    assert_eq!(ModuleStreamIndex::new(u16::MAX - 1).unwrap().get(), u16::MAX - 1);
+    assert!(ModuleStreamIndex::new(u16::MAX).is_err());
+    assert_eq!(std::mem::size_of::<Option<ModuleStream>>(), std::mem::size_of::<ModuleStream>());
 }

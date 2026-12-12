@@ -388,7 +388,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         if streamless(i) {
             stream_indexes.push(None);
         } else {
-            stream_indexes.push(Some(u16::try_from(streams.len())?));
+            stream_indexes.push(Some(bald_pdb_dbi::ModuleStreamIndex::new(u16::try_from(streams.len())?)?));
             streams.push(stream);
         }
     }

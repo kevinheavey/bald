@@ -42,7 +42,7 @@ fn main() {
             module_name: m,
             obj_name: o,
             stream: Some(bald_pdb_dbi::ModuleStream {
-                index: (i + 10) as u16,
+                index: bald_pdb_dbi::ModuleStreamIndex::new((i + 10) as u16).unwrap(),
                 symbols_size: i as u32 * 17,
                 c13_size: i as u32 * 19,
             }),
