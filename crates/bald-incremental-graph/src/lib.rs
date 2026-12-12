@@ -121,12 +121,8 @@ fn update_indexed(
     if previous.is_empty() {
         // Every node is dirty on a cold graph. Walk dense indices directly,
         // without allocating a union graph or hashing a dirty set.
-        let mut queue: Vec<_> = roots.iter().enumerate().filter_map(|(i, &root)| root.then_some(i)).collect();
-        while let Some(i) = queue.pop() {
-            if !std::mem::replace(&mut nodes[i].live, true) {
-                queue.extend(&edges[i]);
-            }
-        }
+        let queue = roots.iter().enumerate().filter_map(|(i, &root)| root.then_some(i)).collect();
+        propagate(&mut nodes, edges, queue);
         return (nodes, 0);
     }
     let mut changed = Vec::new();
@@ -182,30 +178,25 @@ fn update_indexed(
             node.live = old.live;
             reused += 1;
         }
-        if node.root {
-            node.live = true;
-            queue.push(i);
+        node.live |= node.root;
+        // Unchanged live nodes are the fixed boundary of the dirty subgraph.
+        // Expand them and the roots here, so live doubles as the visited bit.
+        if node.live {
+            queue.extend(edges[i].iter().copied().filter(|&target| dirty.contains(&ids[target])));
         }
     }
-    // Unchanged live nodes are the fixed boundary of the dirty subgraph.
-    for (i, node) in nodes.iter().enumerate().filter(|(_, n)| n.live) {
-        for &target in &edges[i] {
-            if dirty.contains(&nodes[target].id) {
-                queue.push(target);
-            }
-        }
-        if dirty.contains(&node.id) {
-            queue.push(i);
-        }
-    }
-    let mut visited = vec![false; nodes.len()];
-    while let Some(i) = queue.pop() {
-        nodes[i].live = true;
-        if !std::mem::replace(&mut visited[i], true) {
-            queue.extend(edges[i].iter().copied().filter(|&j| dirty.contains(&nodes[j].id)));
-        }
-    }
+    propagate(&mut nodes, edges, queue);
     (nodes, reused)
+}
+
+// Every queued node is dirty. The union walk above follows all current
+// edges, so its successors are dirty too, without another identity lookup.
+fn propagate(nodes: &mut [Node], edges: &[Vec<usize>], mut queue: Vec<usize>) {
+    while let Some(i) = queue.pop() {
+        if !std::mem::replace(&mut nodes[i].live, true) {
+            queue.extend(&edges[i]);
+        }
+    }
 }
 
 #[cfg(any(test, kani))]

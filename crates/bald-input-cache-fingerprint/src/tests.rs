@@ -112,6 +112,32 @@ fn patch_blob_plan_couples_validation_size_and_encoding() {
     assert!(decode_patch_blob(&corrupt).is_none());
     assert_eq!(decoded.relocation_snapshot(SectionId::from_u32(0)).unwrap().bytes, &data[1..4]);
 
+    // The repair offsets count only stored entries, independently for the
+    // two hashes. Three stored sizes also exercise the alignment gap.
+    let mut mixed = make(Arch::X86_64);
+    for check in [SectionCheck::Ignored, SectionCheck::Output, SectionCheck::Aggregate, SectionCheck::Hashed] {
+        let mut section = make(Arch::X86_64).secs.pop().unwrap();
+        section.check = check;
+        section.relocated = check == SectionCheck::Output;
+        section.rela = None;
+        mixed.secs.push(section);
+        mixed.rela_target.push(None);
+    }
+    let plan = PatchBlobPlan::new(PatchBlobInputs { fingerprint: &mixed, incremental: false, ..input }).unwrap();
+    let mut blob = vec![0; plan.encoded_len()];
+    plan.encode_into(&mut blob).unwrap();
+    let decoded = decode_patch_blob(&blob).unwrap();
+    assert_eq!(decoded.sizes, [3, 0, 3, 0, 3]);
+    assert_eq!(decoded.sechash, [23, 0, 0, 0, 23]);
+    assert_eq!(decoded.winhash, [29, 0, 29, 0, 0]);
+    let offsets = |index| decoded.hash_field_offsets(SectionId::from_u32(index)).unwrap();
+    assert_eq!(offsets(4).section, Some(plan.layout.section_hashes + 8));
+    assert_eq!(offsets(2).relocation_window, Some(plan.layout.window_hashes + 8));
+    assert!(offsets(2).section.is_none() && offsets(4).relocation_window.is_none());
+    for end in 0..blob.len() {
+        assert!(decode_patch_blob(&blob[..end]).is_none(), "accepted truncation at {end}");
+    }
+
     let out_of_bounds = PatchBlobInputs { data: &data[..2], ..input };
     assert!(PatchBlobPlan::new(out_of_bounds).is_none());
 
