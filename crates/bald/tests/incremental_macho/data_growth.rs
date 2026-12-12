@@ -1,5 +1,4 @@
 #![cfg(unix)]
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, have_tools};
 
@@ -16,27 +15,18 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
                     "data.s",
                     &format!(".data\n.globl _payload\n_payload: .fill {length},1,{value}\n.subsections_via_symbols\n"),
                 );
-                if archive {
-                    let _ = std::fs::remove_file(t.path("data.a"));
-                    t.archive("data.a", &[&object])
-                } else {
-                    object
-                }
+                crate::stage_input(&t, object, archive, "data.a")
             };
             let link = |input: &std::path::Path, cold: bool| {
                 let mut command = bald_test_support_macho::macho::link_command();
                 if archive {
                     command.arg("-all_load");
                 }
-                let result = command
+                command
                     .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
                     .args(bald_test_support_incremental::dylib_args("arm64", "11", "/data-growth"))
-                    .arg(input)
-                    .arg("-o")
-                    .arg(t.path(if cold { "fresh/out" } else { "out" }))
-                    .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                    .checked_output();
-                String::from_utf8_lossy(&result.stderr).into_owned()
+                    .arg(input);
+                crate::link_edit(&t, &mut command, cold)
             };
             let address = |bytes: &[u8]| symbol_table(bytes).iter().find(|s| s.name == "_payload").unwrap().n_value;
             let input = stage(size, 1);

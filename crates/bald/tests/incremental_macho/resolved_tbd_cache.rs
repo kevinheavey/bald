@@ -1,5 +1,4 @@
 #![cfg(unix)]
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::Tbd;
 use std::os::unix::fs::MetadataExt as _;
@@ -31,19 +30,16 @@ fn closed_rows_track_imports_roots_targets_directives_and_corruption() {
             .collect::<Vec<PathBuf>>()
     };
     let run = |input: &std::path::Path, arch, min, extra: &[&str], cold| {
-        let output = Command::new(env!("CARGO_BIN_EXE_bald"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+        command
             .args(bald_test_support_incremental::SERIAL_STATS)
             .args(["-dylib", "-arch", arch, "-platform_version", "macos", min, "15", "-install_name", "/resolved-test"])
             .args(extra)
             .arg(input)
             .arg(t.path("stub.tbd"))
             .args(["-syslibroot"])
-            .arg(t.path("sdk"))
-            .arg("-o")
-            .arg(t.path(if cold { "fresh/out" } else { "out" }))
-            .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-            .checked_output();
-        String::from_utf8_lossy(&output.stderr).into_owned()
+            .arg(t.path("sdk"));
+        crate::link_edit(&t, &mut command, cold)
     };
     let compare = |input: &std::path::Path, arch, min, extra: &[&str]| {
         let bytes = bald_test_support_incremental::read_output(t.path("out")).unwrap();
