@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, clang_lld, command_in, scratch_dir, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,14 +35,7 @@ fn link_and_symbolize(dir: &Path, extra: &[&str], names: &[&str]) -> Vec<(Vec<St
     let bald = bald_as(dir, "ld.lld");
     let mut results = Vec::new();
     for (linker, output) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald, "bald")] {
-        output_ok(
-            uncached_in("clang", dir)
-                .arg("-fuse-ld=lld")
-                .arg(format!("--ld-path={}", linker.display()))
-                .args(extra)
-                .args(["-o", output]),
-            output,
-        );
+        clang_lld(dir, &linker).args(extra).args(["-o", output]).checked_as(output);
         let file = dir.join(output);
         let address = symbol_address(&file, names[0]);
         let out =
@@ -256,10 +248,11 @@ fn pic_eh_frame_hdr(triple: &str) {
             if export {
                 command.arg("--export-dynamic");
             }
-            output_ok(
-                command.arg(dir.join("probe.o")).arg("-o").arg(&output).env("BALD_CACHE", "0"),
-                "PIC header marker",
-            );
+            command
+                .arg(dir.join("probe.o"))
+                .output_file(&output)
+                .env("BALD_CACHE", "0")
+                .checked_as("PIC header marker");
             assert!(
                 !dynamic_symbol_names(&output).iter().any(|name| name == "__GNU_EH_FRAME_HDR"),
                 "{triple}: {}",

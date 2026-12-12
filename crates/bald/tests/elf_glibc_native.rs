@@ -1,7 +1,7 @@
 //! Native glibc tests for program startup, loader metadata and static links.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
@@ -13,10 +13,7 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(
-        with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&image),
-        &format!("link native fixture {name}"),
-    );
+    with_bald("cc", t).args(inputs).args(flags).output_file(&image).checked_as(&format!("link native fixture {name}"));
     image
 }
 
@@ -498,7 +495,7 @@ int main(void) {return 0;}
     if let Some((key, path)) = mode.zip(extra) {
         command.env(key, path);
     }
-    let output = output_ok(&mut command, "start a program whose allocator rejects calls");
+    let output = command.checked_as("start a program whose allocator rejects calls");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(stderr.contains("audit ready\n"), mode == Some("LD_AUDIT"), "{stderr}");
     assert_eq!(stderr.contains("module ready\n"), mode.is_some(), "{stderr}");
@@ -610,7 +607,7 @@ fn tst_leaks1_mem() {
     let Some(mut command) = valgrind() else { return };
     let mut t = TestDir::new();
     let exe = invalid_dlopen(&mut t);
-    let output = output_ok(command.current_dir(t.dir.path()).arg(exe), "check rejected dlopen calls under Memcheck");
+    let output = command.current_dir(t.dir.path()).arg(exe).checked_as("check rejected dlopen calls under Memcheck");
     assert_eq!(output.stdout, b"10 rejected\n");
 }
 
@@ -662,7 +659,7 @@ fn tst_valgrind_smoke() {
     let mut t = TestDir::new();
     let exe = locale_fixture(&mut t);
     let loader = interpreter(&exe);
-    let out = output_ok(command.env("LC_ALL", "C").arg(&loader).args([&exe, &loader]), "run loader in Memcheck");
+    let out = command.env("LC_ALL", "C").arg(&loader).args([&exe, &loader]).checked_as("run loader in Memcheck");
     let expected = format!("bin: {}\nld.so: {}\n", exe.display(), loader.display());
     assert_eq!(out.stdout, expected.as_bytes());
 }
@@ -725,7 +722,7 @@ int main(void) {
     );
     assert_eq!(run(&exe), "NOLOAD state verified\n");
     if let Some(mut tool) = valgrind() {
-        let out = output_ok(tool.arg(exe), "check NOLOAD loading and cleanup under Memcheck");
+        let out = tool.arg(exe).checked_as("check NOLOAD loading and cleanup under Memcheck");
         assert_eq!(out.stdout, b"NOLOAD state verified\n");
     }
 }

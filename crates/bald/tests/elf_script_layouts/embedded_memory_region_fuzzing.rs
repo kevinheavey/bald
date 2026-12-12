@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
@@ -10,7 +9,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn link(linker: &Path, args: &[&Path], what: &str) {
-    output_ok(Command::new(linker).env("BALD_CACHE", "0").args(args), what);
+    Command::new(linker).env("BALD_CACHE", "0").args(args).checked_as(what);
 }
 
 /// `(p_vaddr, p_paddr)` of every PT_LOAD, as `readelf -lW` prints them.

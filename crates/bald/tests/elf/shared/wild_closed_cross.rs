@@ -28,14 +28,7 @@ fn bald_lld(t: &TestDir, emulation: &str, args: &[&str], inputs: &[impl AsRef<st
 }
 
 fn bald(emulation: &str, args: &[&str], inputs: &[impl AsRef<std::ffi::OsStr>], out: &Path) -> Output {
-    Command::new(bald_bfd_executable())
-        .args(["--no-fork", "-m", emulation])
-        .args(args)
-        .args(inputs)
-        .arg("-o")
-        .arg(out)
-        .output()
-        .unwrap()
+    bald_ld().args(["--no-fork", "-m", emulation]).args(args).args(inputs).arg("-o").arg(out).output().unwrap()
 }
 
 /// Wild #2984: AArch64 local-exec TLS in a shared object was accepted

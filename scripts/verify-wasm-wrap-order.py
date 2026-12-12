@@ -4,11 +4,11 @@ import argparse
 from itertools import product
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias
 
 
 def compile_object(work, bits, name, source, *flags):
@@ -187,10 +187,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         named = work / ("wasm-ld" + EXE)
-        if EXE:
-            shutil.copy2(bald, named)
-        else:
-            named.symlink_to(bald)
+        linker_alias(bald, named)
         commands = [[reference_lld("wasm-ld")], [named, "--no-fork"], [bald, "--no-fork"]]
         native = archive_order_survey(work, commands)
         aliases = synthetic_alias_survey(work, commands)

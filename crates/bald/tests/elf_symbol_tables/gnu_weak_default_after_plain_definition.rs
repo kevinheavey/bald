@@ -22,8 +22,7 @@ fn a_later_weak_default_keeps_its_own_body() {
         .args(["-flavor", "ld.bfd", "-shared"])
         .arg(format!("--version-script={}", map.display()))
         .args([&plain, &versioned])
-        .arg("-o")
-        .arg(&library)
+        .output_file(&library)
         .checked_output();
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
     let value = |name: &str| {

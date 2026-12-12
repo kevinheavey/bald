@@ -20,8 +20,7 @@ fn cc_link(t: &TestDir, inputs: &[&Path], flags: &[&str]) -> PathBuf {
         .arg(format!("-B{}", directory.display()))
         .args(inputs)
         .args(flags)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .checked_as("cc link");
     image
 }

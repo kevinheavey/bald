@@ -121,16 +121,27 @@ pub(crate) fn sdk_with_stubs(t: &Md, stubs: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-/// Run `linker` as ld64 for `arch` against `root`, writing `out`.
-pub(crate) fn ld64(linker: &Path, arch: &str, root: &Path, out: &Path, args: &[&std::ffi::OsStr]) -> Output {
-    uncached(linker)
+/// A minimal stand-in SDK for programs using puts.
+pub(crate) fn puts_sdk(t: &Md) -> PathBuf {
+    stub_sdk(
+        t.path("sdk"),
+        &[("libSystem.tbd", Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder").version("1"))],
+    )
+}
+
+pub(crate) fn macos11_command(linker: impl AsRef<OsStr>, arch: &str, root: &Path, out: &Path) -> Command {
+    let mut command = uncached(linker);
+    command
         .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
         .arg(root)
         .arg("-o")
-        .arg(out)
-        .args(args)
-        .output()
-        .unwrap()
+        .arg(out);
+    command
+}
+
+/// Run `linker` as ld64 for `arch` against `root`, writing `out`.
+pub(crate) fn ld64(linker: &Path, arch: &str, root: &Path, out: &Path, args: &[&std::ffi::OsStr]) -> Output {
+    macos11_command(linker, arch, root, out).args(args).output().unwrap()
 }
 
 /// Whether clang and the LLVM tools for Mach-O are here; says so when not.

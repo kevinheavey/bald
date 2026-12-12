@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::scratch_dir;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -15,8 +16,7 @@ const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
 /// children.
 #[test]
 fn conflicting_typedef_keeps_most_common_definition_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -44,8 +44,7 @@ fn conflicting_typedef_keeps_most_common_definition_shared() {
 #[test]
 fn gnu_partial_link_with_shadowed_typedef_links_again() {
     skip_unless!(Path::new(GNU_LD).exists(), "skipping: {GNU_LD} not available");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -86,8 +85,7 @@ fn gnu_partial_link_with_shadowed_typedef_links_again() {
 
 #[test]
 fn function_types_citing_conflicted_struct_stay_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -124,8 +122,7 @@ fn function_types_citing_conflicted_struct_stay_shared() {
 /// enumerators) where GNU's output gives the unit's complete enum.
 #[test]
 fn pointer_to_conflicted_enum_stays_in_children() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O2",
@@ -151,8 +148,7 @@ fn pointer_to_conflicted_enum_stays_in_children() {
 /// executables alike.
 #[test]
 fn single_input_link_keeps_compilation_unit_name() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(d, "-O2", &[("one", "struct s { int a; } g;\nint get(void) { return g.a; }\n")]) {
         return;
     }

@@ -6,9 +6,9 @@ use bald_test_support_base::elf_libc::{bald_as_ld, build_id_of, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::uncached;
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::{glibc_fixture, glibc_host};
 use bald_test_support_elf::elf_fixtures::{PLAIN, START_EXIT_STATIC_VALUE, TLS_SETUP};
-use bald_test_support_elf::elf_harness::{driver, plain_with, readelf_ok, x86_64_host};
+use bald_test_support_elf::elf_harness::{bald_ld, driver, plain_with, readelf_ok, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
@@ -109,13 +109,8 @@ fn build_id_fast_tree_sha256_and_unknown_styles() {
         assert!(out.status.success(), "{flag}: {stderr}");
         assert!(stderr.contains("unrecognized --build-id style ignored"), "{stderr}");
         assert_eq!(build_id_of(&exe), None, "{flag}");
-        let out = Command::new(bald_bfd_executable())
-            .args(["-flavor", "gnu", "-o"])
-            .arg(t.path("lld-out"))
-            .arg(&flag)
-            .arg(&obj)
-            .output()
-            .unwrap();
+        let out =
+            bald_ld().args(["-flavor", "gnu", "-o"]).arg(t.path("lld-out")).arg(&flag).arg(&obj).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "ld.lld {flag} was accepted");
         assert!(stderr.contains("unknown --build-id style"), "{stderr}");
@@ -171,8 +166,7 @@ fn relro_segment_and_bind_now() {
 fn gnu_hash_present_and_lookups_work() {
     // libc resolves environ/__environ (copy-relocated, aliased) in the
     // executable through .gnu.hash.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "gh.c",
         r#"
@@ -215,8 +209,7 @@ fn hash_style_controls_sections_tags_and_loader_lookup() {
 fn shared_library_built_by_bald() {
     // Exports, base-relative data, a PLT call into libc and an address-taken
     // import (a symbolic R_X86_64_64), used by a system-linked executable.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write(
         "mathlib.c",
         r"
@@ -285,8 +278,7 @@ int main(void) {
 fn shared_library_cxx_exceptions_built_by_bald() {
     // Virtual dispatch and exceptions across the boundary of a bald-built
     // C++ library.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write(
         "shape.cpp",
         r#"
@@ -341,8 +333,7 @@ int main() {
 #[test]
 fn shared_library_dlopened() {
     // A bald-built .so loaded with dlopen and resolved with dlsym.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc =
         t.write("plug.c", "int plugin_answer(void) { return 42; }\nint plugin_double(int x) { return x * 2; }\n");
     let so = t.path("libplug.so");
@@ -499,14 +490,7 @@ fn lazy_lto_archive_members_follow_symbol_reachability() {
     };
     let link = |name: &str, inputs: &[&Path], extra: &[&str]| {
         let exe = t.path(name);
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["-no-pie", "-o"])
-                .arg(&exe)
-                .args(extra)
-                .args(inputs),
-            &format!("link {name}"),
-        );
+        output_ok(bald_ld().args(["-no-pie", "-o"]).arg(&exe).args(extra).args(inputs), &format!("link {name}"));
         exe
     };
 
@@ -661,7 +645,7 @@ fn fat_lto_objects_stay_native_without_a_plugin() {
         return;
     };
     let out = t.path("fat-r.o");
-    Command::new(bald_bfd_executable()).arg("-r").arg(&fat).arg("-o").arg(&out).checked_output();
+    bald_ld().arg("-r").arg(&fat).arg("-o").arg(&out).checked_output();
     let symbols = readelf_stdout(&["-sW"], &out);
     assert!(
         symbols.lines().any(|line| line.contains("FUNC") && line.ends_with(" fat"))
@@ -681,7 +665,7 @@ fn declining_auto_loaded_lto_plugin_leaves_the_machine_code() {
         return;
     };
     let slim = t.obj("slim.c", "int slim(void) { return 1; }\n", &["-flto"]);
-    let output = Command::new(bald_bfd_executable())
+    let output = bald_ld()
         .env("COLLECT_GCC_OPTIONS", "'-fno-use-linker-plugin'")
         .args(["-shared", "-o"])
         .arg(t.path("declined.so"))
@@ -832,8 +816,7 @@ fn debug_info_in_pie_binaries() {
     // Debug relocations (R_X86_64_32 between .debug_* sections) must not
     // trip the PIE absolute-relocation diagnostic or grow .rela.dyn — the
     // sections aren't loaded.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let exe = link_via_gcc(
         &t,
         "main.c",
@@ -1012,8 +995,7 @@ void bump_tls(int d) { desc_var += d; }
 fn tlsdesc_import_relaxed_to_initial_exec() {
     // TLSDESC against a __thread variable from a shared library must relax
     // to initial-exec: a GOT slot the loader fills via TPOFF64.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write("tlslib.c", "__thread int lib_tls = 40;\n");
     let so = t.path("libtls.so");
     Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();

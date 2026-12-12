@@ -6,7 +6,7 @@
 
 use crate::support::have_gcc_lto;
 use bald_test_support_base::{bald_as, bald_executable};
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use std::process::Command;
 
 /// GCC's IR symbol table lists no builtin its code calls (`malloc`, or
@@ -17,8 +17,7 @@ use std::process::Command;
 /// with "undefined symbol: malloc (strong reference from claimed IR)".
 #[test]
 fn gcc_lto_wraps_builtins_under_default_linker_names() {
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     bald_test_support_host_tools::skip_unless!(have_gcc_lto(dir));
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -46,14 +45,12 @@ fn gcc_lto_wraps_builtins_under_default_linker_names() {
         let fuses: &[Option<&str>] = if symbol == "puts" { &[None] } else { &[None, Some("-fuse-ld=gold")] };
         for &fuse in fuses {
             let exe = dir.join(format!("{symbol}-{}", fuse.is_some()));
-            let out = command_in("gcc", dir)
+            command_in("gcc", dir)
                 .arg(format!("-B{}/", bin.display()))
                 .args(fuse)
                 .args(["-O2", "-flto", &format!("{symbol}.c"), &format!("-Wl,--wrap={symbol}"), "-o"])
                 .arg(&exe)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{symbol} {fuse:?}: {}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             let run = Command::new(&exe).output().unwrap();
             assert!(String::from_utf8_lossy(&run.stdout).contains("wrapped"), "{symbol} {fuse:?}: not wrapped");
         }

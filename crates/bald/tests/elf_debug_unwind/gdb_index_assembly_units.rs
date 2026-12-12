@@ -2,7 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
@@ -68,12 +68,11 @@ fn label_only_assembly_preserves_a_complete_mixed_gdb_index() {
                             "--threads=4",
                         ])
                         .args(inputs)
-                        .arg("-o")
-                        .arg(&image);
+                        .output_file(&image);
                     if compressed {
                         command.arg("--compress-debug-sections=zlib");
                     }
-                    output_ok(&mut command, "link mixed C/assembly index without incomplete-index warnings");
+                    command.checked_as("link mixed C/assembly index without incomplete-index warnings");
                     assert!(readelf_stdout(&["-SW"], &image).contains(" .gdb_index "));
                     let index = readelf_stdout(&["--debug-dump=gdb_index"], &image);
                     assert!(index.contains("Indexed"), "{index}");

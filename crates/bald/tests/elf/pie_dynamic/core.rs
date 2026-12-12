@@ -4,14 +4,13 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::{bald_as_ld, ctor_dtor_program, glibc_static_available, link_via_gcc};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::glibc_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn dynamic_cxx_exceptions_shared_libstdcxx() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "exc.cpp",
         r#"
@@ -34,8 +33,7 @@ int main() {
 #[test]
 fn pie_default_gcc_link_and_aslr() {
     // A default gcc link is an ET_DYN PIE whose addresses vary under ASLR.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "aslr.c",
         r#"
@@ -63,8 +61,7 @@ int main(void) { printf("%p %d\n", (void *)&global_var, global_var); return 7; }
 
 #[test]
 fn pie_cxx_exceptions_and_data() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "p.cpp",
         r#"
@@ -131,8 +128,7 @@ fn constructors_run_in_pie() {
 }
 
 fn check_constructors(flags: &[&str]) {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let exe = link_via_gcc(&t, "cd.c", ctor_dtor_program(), flags);
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "state=55\n");
@@ -144,8 +140,7 @@ fn check_constructors(flags: &[&str]) {
 fn cxx_static_initializer_runs_pie() {
     // The everyday case: a C++ global object whose constructor has a side
     // effect, linked as a default PIE.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let src = t.write(
         "g.cpp",
         r#"
@@ -168,8 +163,7 @@ int main() { printf("v=%d\n", g.v); return g.v == 88 ? 0 : 1; }
 /// file pages between segments, would otherwise break).
 #[test]
 fn over_page_aligned_data_stays_aligned_in_pie_and_shared_library() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let lib = t.write(
         "big.c",
         "_Alignas(1 << 20) char big[16] = {1};\n\

@@ -3,7 +3,6 @@
 //! bug. Each test names the issue it comes from.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
@@ -23,7 +22,7 @@ fn llvm_mc(t: &TestDir, name: &str, source: &str) -> Option<PathBuf> {
 
 /// Bald under its GNU ld personality.
 fn gnu() -> Command {
-    Command::new(bald_bfd_executable())
+    bald_ld()
 }
 
 /// Bald under its LLD personality.

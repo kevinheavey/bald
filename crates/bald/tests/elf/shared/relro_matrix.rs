@@ -195,7 +195,7 @@ struct Case<'a> {
 
 fn link_and_probe(t: &TestDir, case: Case<'_>) {
     let Case { page, size, gc, binding, relro, script, tail } = case;
-    let mut cmd = Command::new(bald_bfd_executable());
+    let mut cmd = bald_ld();
     cmd.current_dir(t.dir.path()).args([
         "--no-fork",
         "-shared",

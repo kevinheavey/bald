@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 fn u64_at(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
@@ -99,7 +98,7 @@ fn compact_relocations_match_rela_bytes_and_runtime() {
     // The relocation-preserving path must emit regular RELA for downstream tools.
     let partial = t.link_ok(&["-r", "--no-fork"]);
     let exe = t.path("final");
-    Command::new(bald_bfd_executable()).args(["--no-fork", "-o"]).arg(&exe).arg(partial).checked_output();
+    bald_ld().args(["--no-fork", "-o"]).arg(&exe).arg(partial).checked_output();
     assert_eq!(run(&exe).status.code(), Some(19));
 }
 

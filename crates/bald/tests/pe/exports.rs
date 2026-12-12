@@ -1795,8 +1795,7 @@ fn lldmingw_selects_mingw_semantics() {
 #[test]
 fn lldmingw_takes_mingw_entries_and_subsystems() {
     let Some(t) = P::with_tools() else { return };
-    let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
-    let x64 = assemble(
+    let x64 = t.assemble(
         "mingw_entries64",
         "x86_64-w64-windows-gnu",
         "  .text
@@ -1807,7 +1806,7 @@ DllMainCRTStartup: ret
 mainCRTStartup: ret
 ",
     );
-    let x86 = assemble(
+    let x86 = t.assemble(
         "mingw_entries32",
         "i686-w64-windows-gnu",
         "  .text
@@ -1869,8 +1868,7 @@ fn bald_and_lld(t: &P, args: &[OsString]) -> [(Option<String>, String); 2] {
 #[test]
 fn lldmingw_decorates_i386_exports_and_merges_same_size_comdats() {
     let Some(t) = P::with_tools() else { return };
-    let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
-    let exports = assemble(
+    let exports = t.assemble(
         "mingw_i386_exports",
         "i686-w64-windows-gnu",
         "  .text\n  .globl _sc@4, _plain\n_sc@4: ret $4\n_plain: ret\n\
@@ -1900,13 +1898,13 @@ fn lldmingw_decorates_i386_exports_and_merges_same_size_comdats() {
     assert_eq!(results[0].0, ["dv@1", "plain@2", "sc@3", "sc@4@4"], "{results:?}");
     assert_eq!(results[0], results[1]);
 
-    let any = assemble(
+    let any = t.assemble(
         "mingw_any",
         "x86_64-w64-windows-gnu",
         "  .section .rdata$sym,\"dr\",discard,sym\n  .globl sym\nsym: .long 1\n\
            .text\n  .globl entry\nentry: movl sym(%rip), %eax\n  addl $41, %eax\n  ret\n",
     );
-    let same_size = assemble(
+    let same_size = t.assemble(
         "mingw_same_size",
         "x86_64-w64-windows-gnu",
         "  .section .rdata$sym,\"dr\",same_size,sym\n  .globl sym\nsym: .long 1\n",
@@ -1940,10 +1938,9 @@ fn lldmingw_takes_lld_link_mingw_options() {
     let Some(t) = P::with_llvm("llvm-dlltool") else {
         return;
     };
-    let assemble = |name: &str, triple: &str, source: &str| t.assemble(name, triple, source);
     let x86 = "i686-w64-windows-gnu";
     let x64 = "x86_64-w64-windows-gnu";
-    let stdcall = assemble(
+    let stdcall = t.assemble(
         "mingw_stdcall",
         x86,
         "  .text\n  .globl _sc@4, _plain\n_sc@4: ret $4\n_plain: ret\n\
@@ -1972,7 +1969,7 @@ fn lldmingw_takes_lld_link_mingw_options() {
         assert_eq!(outputs[0], outputs[1], "{flags:?}");
     }
     // Auto-import, and the pseudo-relocation its data reference needs.
-    let user = assemble(
+    let user = t.assemble(
         "mingw_import_user",
         x64,
         "  .text\n  .globl entry, _pei386_runtime_relocator\n\
@@ -1998,10 +1995,13 @@ fn lldmingw_takes_lld_link_mingw_options() {
     // A stdcall or fastcall reference resolves to a cdecl definition, with
     // a warning unless the fixup was asked for; a cdecl reference never
     // resolves to a stdcall definition.
-    let definitions = assemble("mingw_cdecl", x86, "  .text\n  .globl _f, _g@4\n_f: ret\n_g@4: ret $4\n");
+    let definitions = t.assemble("mingw_cdecl", x86, "  .text\n  .globl _f, _g@4\n_f: ret\n_g@4: ret $4\n");
     for (reference, links) in [("_f@4", true), ("@f@4", true), ("_g", false)] {
-        let user =
-            assemble("mingw_fixup_user", x86, &format!("  .text\n  .globl _entry\n_entry: call {reference}\n  ret\n"));
+        let user = t.assemble(
+            "mingw_fixup_user",
+            x86,
+            &format!("  .text\n  .globl _entry\n_entry: call {reference}\n  ret\n"),
+        );
         for (flag, warns) in [("", true), ("-stdcall-fixup", false), ("-stdcall-fixup:no", false)] {
             let links = links && flag != "-stdcall-fixup:no";
             let image = t.path("fixup.exe");
@@ -2020,14 +2020,14 @@ fn lldmingw_takes_lld_link_mingw_options() {
     }
     // Duplicate weak definitions are allowed (the dash form is no `-l`),
     // and `-wrap:` redirects even the defining object's own call.
-    let first = assemble(
+    let first = t.assemble(
         "mingw_weak_first",
         x64,
         "  .section .text$foo,\"xr\"\n  .weak foo\nfoo: movl $2, %eax\n  ret\n\
            .text\n  .globl entry, __wrap_foo\nentry: call foo\n  ret\n\
          __wrap_foo: call __real_foo\n  addl $40, %eax\n  ret\n",
     );
-    let second = assemble("mingw_weak_second", x64, "  .text\n  .weak foo\nfoo: movl $7, %eax\n  ret\n");
+    let second = t.assemble("mingw_weak_second", x64, "  .text\n  .weak foo\nfoo: movl $7, %eax\n  ret\n");
     for tag in ["bald", "lld"] {
         let image = t.path(&format!("wrap_{tag}.exe"));
         let mut command = if tag == "bald" { t.as_lld_link() } else { reference_lld(Flavor::LldLink) };

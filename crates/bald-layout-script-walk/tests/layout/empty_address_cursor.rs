@@ -1,5 +1,4 @@
-use bald_elf_types::Arch;
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
+use crate::support::{self, WalkOptions};
 use bald_layout_script_types::{OutSecs, ScriptSecPlan};
 use bald_output_section_bits::{BackendMetadata, HostedInputs};
 
@@ -51,44 +50,19 @@ fn empty_backend_orphans_preserve_removed_address_sizing_and_live_cursors() {
                 // The generated orphan follows the removed description and any
                 // intervening assignments, as in the complete binning replay.
                 let anchors = [0, 1, tail_command as i64, tail_command as i64 - 1];
-                let (pass, _) = bald_layout_script_walk::one_pass(
+                let pass = support::walk(
                     &mut outputs.secs,
-                    &mut [],
-                    &PassInputs {
-                        reserved_loads: 0,
-                        empty_retention: Default::default(),
-                        reuse: None,
-                        layout: ScriptLayoutInputs {
-                            by_command: &[],
-                            sections: &script,
-                            early_defined: None,
-                            order: &order,
-                            script_dots: &[],
-                            object_symbols: &Default::default(),
-                            provided_symbols: &Default::default(),
-                            base: 0,
-                            page: 4096,
-                            segments: bald_layout_placement::SegmentRules::gnu(true),
-                            headerless,
-                            load_headers: false,
-                            always_made: &[(b".got", 3)],
-                        },
+                    &script,
+                    &order,
+                    &anchors,
+                    WalkOptions {
                         plans: &plans,
-                        anchors: &anchors,
-                        dots: &Default::default(),
-                        previous_sections: &Default::default(),
-                        previous_relro_len: None,
-                        previous_symbols: None,
-                        headers_size: 64,
-                        assign_addresses: true,
-                        relocatable: false,
-                        lld: false,
-                        injected_tails: &[],
-                        linker_made: &[],
+                        segments: bald_layout_placement::SegmentRules::gnu(true),
+                        always_made: &[(b".got", 3)],
+                        headerless,
+                        ..WalkOptions::default()
                     },
-                    Arch::X86_64,
-                )
-                .unwrap();
+                );
                 assert_eq!(outputs.secs[tail].addr, expected, "hosted={hosted} raw={headerless} {marker} {address}");
                 if let Some(symbol) = symbol {
                     assert_eq!(pass.symbols[b"marker".as_slice()], symbol);

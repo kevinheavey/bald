@@ -3,7 +3,6 @@
 //! and lld, which the loader fills.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::fuse_ld_lld;
 
 /// The library: `dsovar` for the program to size, and `libobj`, which the
@@ -114,11 +113,7 @@ fn size_and_got32_relocations_run_against_a_library() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib_object = t.object("lib.s", LIB);
     let lib = t.path("libsz.so");
-    Command::new(bald_bfd_executable())
-        .args(["-shared", "-soname", "libsz.so", "-o"])
-        .arg(&lib)
-        .arg(&lib_object)
-        .checked_output();
+    bald_ld().args(["-shared", "-soname", "libsz.so", "-o"]).arg(&lib).arg(&lib_object).checked_output();
     let main = t.obj("main.s", MAIN, &["-Wa,--defsym,DSO=1"]);
     let other = t.object("other.s", OTHER);
     t.write("check.c", CHECK);
@@ -181,7 +176,7 @@ fn unknown_sizes_become_dynamic_size_relocations() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib_object = t.object("lib.s", LIB);
     let lib = t.path("libsz.so");
-    Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&lib).arg(&lib_object).checked_output();
+    bald_ld().args(["-shared", "-o"]).arg(&lib).arg(&lib_object).checked_output();
     // The library's own references to its preemptible export.
     let records = readelf_ok(&["-rW"], &lib);
     let lines = |records: &str, kind: &str| -> Vec<String> {
@@ -201,15 +196,7 @@ fn unknown_sizes_become_dynamic_size_relocations() {
     let other = t.object("other.s", OTHER);
     for mode in ["-no-pie", "-pie", "-shared"] {
         let out = t.path("out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .args([mode, "-e", "got_exe", "-o"])
-                .arg(&out)
-                .arg(&main)
-                .arg(&other)
-                .arg(&lib),
-            mode,
-        );
+        output_ok(bald_ld().args([mode, "-e", "got_exe", "-o"]).arg(&out).arg(&main).arg(&other).arg(&lib), mode);
         let records = readelf_ok(&["-rW"], &out);
         assert!(!records.contains("R_X86_64_COPY"), "{mode}: {records}");
         let dso: Vec<String> =

@@ -1,11 +1,11 @@
 """Check the winning ThinLTO module-list argument against the files the LLVM backend publishes."""
-import argparse
 from itertools import product
 from pathlib import Path
 import subprocess
 import tempfile
 
 from reference_lld import reference_lld_dir
+from linker_survey import linker_survey
 
 
 def index_selection(work, linker, dialect):
@@ -155,12 +155,8 @@ def index_selection(work, linker, dialect):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path, help="universal Bald built with LLVM LTO")
-    args = parser.parse_args()
-    linker = args.linker.resolve(strict=True)
-    with tempfile.TemporaryDirectory() as directory:
+    with linker_survey(__doc__, "universal Bald built with LLVM LTO") as (linker, root):
         for name in ("wasm-ld", "lld-link", "ld64.lld", "ld.lld", "mingw"):
-            work = Path(directory) / name
+            work = root / name
             work.mkdir()
             print(f"{name}: {index_selection(work, linker, name)} ThinLTO links", flush=True)

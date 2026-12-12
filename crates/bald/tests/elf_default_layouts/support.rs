@@ -6,7 +6,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, bald_bin, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, bald_bin, llvm_mc_file, uncached_in, write_fixture};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -24,8 +24,7 @@ pub(crate) fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
 pub(crate) fn assemble_with(t: &TestDir, tool: &[&str], name: &str, source: &str) -> PathBuf {
     let src = t.write(&format!("{name}.s"), source);
     let obj = t.path(&format!("{name}.o"));
-    let out = Command::new(tool[0]).args(&tool[1..]).input_output(&src, &obj).output().expect("run assembler");
-    assert!(out.status.success(), "{tool:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new(tool[0]).args(&tool[1..]).input_output(&src, &obj).checked_output();
     obj
 }
 
@@ -96,10 +95,7 @@ pub(crate) fn x86_64_tools() -> bool {
 
 /// Assembles `source` for `triple` with LLVM MC.
 pub(crate) fn llvm_mc(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(dir.join(format!("{name}.s")), source);
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[], name, source)
 }
 
 /// Compiles `source` with gcc at `-O1` and links it with bald as `ld.lld`
@@ -112,8 +108,7 @@ pub(crate) fn gcc_lld(dir: &Path, source: &str, args: &[&str], out: &str) -> Pat
         .arg(format!("-B{}", bald_bin(dir, &["ld.lld"]).display()))
         .arg(&src)
         .args(args)
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .output()
         .unwrap();
     assert!(result.status.success(), "gcc -fuse-ld=lld {args:?}: {}", String::from_utf8_lossy(&result.stderr));

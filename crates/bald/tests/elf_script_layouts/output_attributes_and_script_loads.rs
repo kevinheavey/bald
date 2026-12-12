@@ -4,6 +4,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, uncached, uncached_in};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -42,19 +43,12 @@ fn lld_short_circuits_literal_and_deferred_arithmetic() {
             let mut command = if reference {
                 reference_lld(Flavor::LdLld)
             } else {
-                let mut cmd = Command::new(bald_bfd_executable());
+                let mut cmd = bald_ld();
                 cmd.args(["-flavor", "gnu"]);
                 cmd
             };
-            let result = command
-                .env("BALD_CACHE", "0")
-                .arg("-T")
-                .arg(&script)
-                .arg(&object)
-                .arg("-o")
-                .arg(&image)
-                .output()
-                .unwrap();
+            let result =
+                command.env("BALD_CACHE", "0").arg("-T").arg(&script).input_output(&object, &image).output().unwrap();
             assert!(result.status.success(), "{expr}: {}", String::from_utf8_lossy(&result.stderr));
             assert_eq!(sym_addr(&image, "value"), expected, "{expr}");
         }
@@ -328,7 +322,7 @@ fn implicit_version_blocks_merge_with_earlier_versions_and_explicit_scripts_appl
             ),
         );
         let image = t.path("versions.so");
-        let mut cmd = Command::new(bald_bfd_executable());
+        let mut cmd = bald_ld();
         cmd.env("BALD_CACHE", "0").args(["--no-fork", "-shared", "--version-script"]).arg(t.path("base.ver"));
         if explicit {
             cmd.arg("-T");
@@ -352,14 +346,12 @@ fn implicit_startup_precedes_inputs_and_output_selects_the_artifact() {
     let startup = t.object("startup.s", ".text\n.globl _start\n_start: mov $60,%eax; mov $42,%edi; syscall\n");
     t.write("startup.ld", format!("STARTUP({}) OUTPUT(selected.out)", startup.display()));
     let link = |flags: &[&str]| {
-        let result = uncached_in(bald_bfd_executable(), t.path(""))
+        uncached_in(bald_bfd_executable(), t.path(""))
             .arg("--no-fork")
             .arg(&ordinary)
             .args(flags)
             .arg(t.path("startup.ld"))
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&result.stderr));
+            .checked_output();
     };
     // GNU ld 2.44 ignores STARTUP and OUTPUT in a positional (implicit) script:
     // it writes a.out without the startup object. Under -T it honors both.
@@ -392,8 +384,7 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
             .args(&flags)
             .arg(&object)
             .arg(t.path("common.ld"))
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .checked_output();
         let symbols = readelf_stdout(&["-sW"], &image);
         let symbol = symbols.lines().find(|line| line.ends_with(" common")).unwrap();
@@ -406,8 +397,7 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
         .arg("--no-fork")
         .arg(&object)
         .arg(t.path("cross.ld"))
-        .arg("-o")
-        .arg(t.path("cross.out"))
+        .output_file(t.path("cross.out"))
         .output()
         .unwrap();
     assert!(!result.status.success());
@@ -543,8 +533,7 @@ fn absolute_script_expressions_take_no_relative_relocation_in_pie() {
             .args(["--no-fork", "-pie"])
             .arg(&object)
             .arg(&script)
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .output()
             .unwrap();
         assert_linked(&result);

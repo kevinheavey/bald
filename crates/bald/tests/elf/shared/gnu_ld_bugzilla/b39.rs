@@ -31,14 +31,13 @@ fn b39_section(image: &Path, name: &str) -> (u64, u64, u64) {
 
 /// `(offset, vaddr, filesz, memsz, flags)` of each PT_LOAD.
 fn b39_loads(image: &Path) -> Vec<(u64, u64, u64, u64, String)> {
-    let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
     readelf_stdout(&["-lW"], image)
         .lines()
         .filter(|line| line.trim_start().starts_with("LOAD "))
         .map(|line| {
             let cols: Vec<&str> = line.split_whitespace().collect();
             let flags = cols[6..cols.len() - 1].concat();
-            (hex(cols[1]), hex(cols[2]), hex(cols[4]), hex(cols[5]), flags)
+            (parse_hex(cols[1]), parse_hex(cols[2]), parse_hex(cols[4]), parse_hex(cols[5]), flags)
         })
         .collect()
 }

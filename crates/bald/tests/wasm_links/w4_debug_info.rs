@@ -78,10 +78,7 @@ fn debug_relocations_against_dead_symbols_use_tombstones() {
 fn debug_tls_variable_locations() {
     let Some(t) = W::with(&["llvm-dwarfdump"]) else { return };
     let source = "_Thread_local int tv = 3; int pad[64] = {1}; int run(void){ return tv + pad[0]; }";
-    for wide in [false, true] {
-        if wide && !bald_test_support_wasm_objects::node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         for shared in [false, true] {
             for imported in [false, true] {
                 let mut compile_flags = vec!["-g"];

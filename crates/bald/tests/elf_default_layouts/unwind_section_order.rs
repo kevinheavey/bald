@@ -11,15 +11,14 @@ use crate::support::tool_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
 
 fn link(tools: &str, fuse: &str, args: &[&str], out: &Path) {
-    let output = uncached("g++").args([tools, fuse, "-O1"]).args(args).arg("-o").arg(out).output().unwrap();
-    assert!(output.status.success(), "{tools} {fuse} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    uncached("g++").args([tools, fuse, "-O1"]).args(args).arg("-o").arg(out).checked_output();
 }
 
 /// The read-only data, unwind tables and script-placed notes of the LOAD

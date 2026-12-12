@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{ScratchDir, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -27,9 +27,7 @@ impl Case {
     }
 
     fn run(&self, command: &mut Command, what: &str) -> Output {
-        let out = command.env("BALD_CACHE", "0").current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
-        out
+        command.env("BALD_CACHE", "0").current_dir(&self.dir).checked_as(what)
     }
 
     /// `clang -O2 -fPIC <flags> -c name.c`.

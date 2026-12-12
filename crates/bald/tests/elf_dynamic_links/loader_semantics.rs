@@ -5,7 +5,7 @@ use bald_test_support_base::cross::sysroot_path;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 const X86_LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
 const A64_LOADER: &str = "/lib/ld-linux-aarch64.so.1";
@@ -33,9 +33,7 @@ fn assemble(dir: &Path, triple: &str, name: &str, source: &str) {
 }
 
 fn linked(dir: &Path, personality: &str, args: &[&str]) {
-    let out: Output =
-        Command::new(bald_as(dir, personality)).current_dir(dir).env("BALD_CACHE", "0").args(args).output().unwrap();
-    assert!(out.status.success(), "bald as {personality} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new(bald_as(dir, personality)).current_dir(dir).env("BALD_CACHE", "0").args(args).checked_output();
 }
 
 /// Runs `image` (natively, or under qemu-aarch64 with the cross sysroot)

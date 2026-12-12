@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, llvm_mc_relative, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -30,12 +30,7 @@ impl Case {
 
     /// Assemble `source` for `triple` with LLVM MC into `name`.o.
     fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        self.write(&format!("{name}.s"), source);
-        let obj = format!("{name}.o");
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .checked_output();
-        obj
+        llvm_mc_relative(&self.dir, triple, &[], name, source)
     }
 
     fn run(&self, flavor: &str, args: &[&str]) -> Output {
@@ -49,8 +44,7 @@ impl Case {
     }
 
     fn tool(&self, tool: &str, args: &[&str]) -> String {
-        let out = Command::new(tool).args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new(tool).args(args).current_dir(&self.dir).checked_output();
         String::from_utf8(out.stdout).unwrap()
     }
 

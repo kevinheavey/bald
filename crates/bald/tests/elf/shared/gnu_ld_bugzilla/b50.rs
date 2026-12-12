@@ -32,7 +32,7 @@ fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
             let mut link = personality_driver(&t, "gcc", lld);
             link.arg("-Wl,--no-as-needed").args(inputs);
             link.arg(format!("-Wl,-rpath,{}", t.dir.path().display())).arg("-o").arg(&exe);
-            assert_success(&link.output().unwrap());
+            link.checked_output();
             let out = Command::new(&exe).output().unwrap();
             assert_eq!(out.status.code(), Some(0), "lld={lld}, main.o {name}: foo is not 64-byte aligned");
         }
@@ -99,7 +99,7 @@ fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
     let exe = t.path("main");
     let mut link = driver(&t, "gcc");
     link.args(["-no-pie", "-Wl,--unresolved-symbols=ignore-all"]).arg(&main).arg("-o").arg(&exe);
-    assert_success(&link.output().unwrap());
+    link.checked_output();
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     assert!(dynsym.contains("this_symbol_might_be_undefined"), "{dynsym}");
     let out = Command::new(&exe).output().unwrap();

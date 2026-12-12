@@ -1,11 +1,10 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, bald_link};
 use std::path::Path;
 use std::process::Command;
 
 use crate::support::{link, nm_values, write};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_link;
 
 const OVERLAY_SCRIPT: &str = "MEMORY
 {

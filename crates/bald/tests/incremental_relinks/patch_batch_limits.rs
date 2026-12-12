@@ -1,7 +1,6 @@
 use bald_performance_policy::fast_relink::PRODUCTION;
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::fs;
-use std::process::Command;
 
 #[test]
 fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
@@ -22,34 +21,29 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
         );
     }
     let link = |cold| {
-        checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--incremental",
-                    "--stats",
-                    "--strip-debug",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "input.o",
-                    "-o",
-                    if cold { "fresh" } else { "out" },
-                ]),
-        )
+        checked(crate::support::relink_command(dir, cold).args([
+            "--no-fork",
+            "--threads=1",
+            "--incremental",
+            "--stats",
+            "--strip-debug",
+            "--build-id=none",
+            "-e",
+            "entry",
+            "entry.o",
+            "input.o",
+            "-o",
+            if cold { "fresh" } else { "out" },
+        ]))
     };
     fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
     link(false);
-    let old = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let old = linked_output(dir);
     fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
     let log = link(false);
     assert!(log.contains("exceeds the 67108864-byte budget"), "{log}");
     assert!(!log.contains("patch-link"), "{log}");
-    let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let output = linked_output(dir);
     assert_ne!(old, output);
     link(true);
     assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
@@ -59,7 +53,7 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
     // A filesystem with coarse timestamps may still require inspection.
     assert!(unchanged.contains("null-link:") || unchanged.contains("exceeds the 67108864-byte budget"), "{unchanged}");
     assert!(!unchanged.contains("patch-link"));
-    assert_eq!(output, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(output, linked_output(dir));
     // Identical bytes with a new identity must still respect the independent
     // inspection ceiling instead of hashing an oversized candidate for a null link.
     // Only Unix sees one: on Windows the copy keeps the file and its mtime,
@@ -71,5 +65,5 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
         assert!(!reinspected.contains("null-link:"), "{reinspected}");
     }
     assert!(!reinspected.contains("patch-link:"), "{reinspected}");
-    assert_eq!(output, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(output, linked_output(dir));
 }

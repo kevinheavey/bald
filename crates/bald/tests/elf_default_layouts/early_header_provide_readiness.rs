@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -67,9 +68,7 @@ fn gnu_early_headers_preserve_ordered_provide_readiness() {
                 .arg("-T")
                 .arg(&script_path)
                 .args(["-e", "0"])
-                .arg(&object)
-                .arg("-o")
-                .arg(&image)
+                .input_output(&object, &image)
                 .output()
                 .unwrap();
             let stderr = String::from_utf8_lossy(&result.stderr);

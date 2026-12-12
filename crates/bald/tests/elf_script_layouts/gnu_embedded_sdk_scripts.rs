@@ -1,11 +1,10 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, bald_link};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::support::{link_ok, write};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_link;
 
 /// Compile (or assemble) `source` with clang for `target`.
 fn clang(t: &TestDir, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {

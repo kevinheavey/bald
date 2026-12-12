@@ -2,7 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached};
@@ -51,14 +51,13 @@ fn link(t: &TestDir, linker: &Path, flags: &[&str]) -> PathBuf {
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-shared", "-Bsymbolic"])
         .args(flags)
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .args(&t.objects);
     // GNU positional INSERT scripts have no default-script anchor to augment.
     if std::fs::read_to_string(&script).unwrap().contains("INSERT") {
         command.arg("-T");
     }
-    output_ok(command.arg(&script), "cold script-value link");
+    command.arg(&script).checked_as("cold script-value link");
     output
 }
 
@@ -272,7 +271,7 @@ fn inactive_provides_do_not_change_alias_relocation_metadata() {
             if linker != lld && script.contains("PROVIDE_HIDDEN") {
                 command.arg("input-hidden");
             }
-            output_ok(&mut command, "load alias through ignored PROVIDE of an input definition");
+            command.checked_as("load alias through ignored PROVIDE of an input definition");
             assert!(readelf_stdout(&["-rW"], &library).contains("R_X86_64_RELATIVE"));
         }
     }

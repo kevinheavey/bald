@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_lld::{Flavor, reference_lld};
@@ -48,7 +48,7 @@ fn lld_archive_member_default_version_reference_binds_the_plain_name() {
     let ld_lld = bald_as(t.dir.path(), "ld.lld");
     for (inputs, out) in [(["main.o", "member.o"], "direct.out"), (["main.o", "lib.a"], "archive.out")] {
         let mut reference = reference_lld(Flavor::LdLld);
-        output_ok(reference.current_dir(t.path("")).args(inputs).args(["-o", &format!("lld.{out}")]), "ld.lld");
+        reference.current_dir(t.path("")).args(inputs).args(["-o", &format!("lld.{out}")]).checked_as("ld.lld");
         uncached_in(&ld_lld, t.path("")).args(inputs).args(["-o", out]).checked_as("bald ld.lld");
         for linked in [format!("lld.{out}"), out.to_owned()] {
             let (word, address) = data_word_and_foo(&t.path(&linked));

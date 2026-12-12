@@ -5,8 +5,8 @@ use bald_test_support_macho::image::{
     LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_clangxx,
-    have_tools, ld64, nm, nm_has, objdump_d, sym_addr,
+    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64, nm,
+    nm_has, objdump_d, sym_addr,
 };
 use std::{
     path::{Path, PathBuf},
@@ -15,12 +15,13 @@ use std::{
 
 /// The SDK, or where there is none a stand-in: these tests check the image
 /// everywhere and run it where the host can.
-fn link_sdk() -> Option<Sdk> {
+fn link_fixture() -> Option<(Md, Sdk)> {
     if !have_tools() {
         eprintln!("skipping: arm64 toolchain unavailable");
         return None;
     }
-    Some(Sdk::or_stand_in())
+    let sdk = Sdk::or_stand_in();
+    Some((Md::new(), sdk))
 }
 
 /// `exe` exits with `want`, where this host can run it.
@@ -51,10 +52,7 @@ fn arm64_branch_destination(image: &[u8], at: u64) -> u64 {
 /// per target; a call to an import reaches its stub through one too.
 #[test]
 fn arm64_far_branches_go_through_thunks() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let object = t.cc(
         "far.s",
         r"
@@ -98,10 +96,7 @@ _far:
 /// of it links and its target is aligned.
 #[test]
 fn under_aligned_literal16_sections_are_naturally_aligned() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let object = t.cc(
         "lit.s",
         r#"
@@ -131,10 +126,7 @@ _main:
 /// and ld64.lld.
 #[test]
 fn dead_strip_keeps_symbols_referenced_dynamically() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let object = t.cc(
         "dynamic.s",
         ".globl _main, _rd, _plain\n.text\n_main: ret\n_rd: ret\n_plain: ret\n\
@@ -156,10 +148,7 @@ fn dead_strip_keeps_symbols_referenced_dynamically() {
 /// dead code goes.
 #[test]
 fn dead_strip_keeps_live_support_atoms_that_refer_to_live_code() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let object = t.cc(
         "support.s",
         r"
@@ -191,12 +180,7 @@ _ls2: .quad _deadfn
 /// which only the unwind records reach.
 #[test]
 fn dead_strip_removes_unreachable_code_and_keeps_exceptions() {
-    bald_test_support_host_tools::skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    bald_test_support_host_tools::skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_cxx_sdk() else { return };
     let obj = t.cxx_with(
         "ds.cpp",
         "#include <stdexcept>\n\
@@ -342,10 +326,7 @@ fn dylib_versions_are_recorded_and_validated() {
 /// invalid values reach their own error.
 #[test]
 fn macho_flags_starting_with_m_are_not_read_as_emulations() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let o = t.cc("m.c", "int main(void){ return 42; }\n");
     let map = t.path("m.map");
     let map = map.to_str().unwrap();
@@ -520,10 +501,7 @@ fn sectalign_raises_a_sections_alignment() {
 /// placed at their alignment, as ld64.lld places them, not capped.
 #[test]
 fn large_section_alignments_are_honoured() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let o = t.cc(
         "big.c",
         "int pre = 1;\n\
@@ -744,10 +722,7 @@ fn dead_strip_run(t: &Md, sdk: &Sdk, objects: &[&Path], want: i32) -> PathBuf {
 /// chose.
 #[test]
 fn dead_strip_keeps_only_the_chosen_weak_copy() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let first = t.cc("first.c", "__attribute__((weak, noinline)) int f(void){ return 0x12; }");
     let second = t.cc(
         "second.c",
@@ -832,10 +807,7 @@ fn dead_strip_dylib_roots_follow_weak_resolution() {
 /// an addend of 3 as the third atom.
 #[test]
 fn dead_strip_does_not_read_addends_as_sections() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let asm = t.cc(
         "addend.S",
         "    .section __TEXT,__text,regular,pure_instructions\n\
@@ -859,10 +831,7 @@ fn dead_strip_does_not_read_addends_as_sections() {
 /// one that is named stays.
 #[test]
 fn dead_strip_drops_unreferenced_commons() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let commons = t.cc("commons.S", "    .comm _used_common, 4, 2\n    .comm _unused_common, 64, 3\n");
     let main = t.cc(
         "main.c",
@@ -881,10 +850,7 @@ fn dead_strip_drops_unreferenced_commons() {
 /// nothing.
 #[test]
 fn optimized_links_deduplicate_unobservable_functions() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let mut functions = String::from("    .section __TEXT,__text,regular,pure_instructions\n");
     for (name, hidden) in [("_h1", false), ("_h2", false), ("_h3", true), ("_h4", true)] {
         let directive = if hidden { ".weak_def_can_be_hidden" } else { ".weak_definition" };
@@ -935,10 +901,7 @@ fn weak_functions(functions: &[(&str, bool, u32)]) -> String {
 /// did not choose.
 #[test]
 fn unchosen_weak_copies_are_discarded_without_dead_stripping() {
-    let Some(sdk) = link_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = link_fixture() else { return };
     let first = t.cc("first.S", &weak_functions(&[("_w", false, 0x12)]));
     let second = t.cc("second.S", &weak_functions(&[("_w", false, 0x5678)]));
     let main = t.cc("main.c", "int w(void); int main(void){ return w(); }");

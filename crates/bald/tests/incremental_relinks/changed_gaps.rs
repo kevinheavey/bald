@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::fs;
 use std::process::Command;
 
@@ -35,11 +35,7 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
             x86_64_asm(dir, "input", &body);
         };
         let link = |cold| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-            if incremental {
-                command.arg("--incremental");
-            }
+            let mut command = crate::support::relink_mode(dir, cold, incremental);
             checked(command.args([
                 "--no-fork",
                 "--threads=1",
@@ -59,7 +55,7 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
             stage(first, middle, tail, all, 0);
             let patched = link(false);
             assert!(patched.contains("patch-link"), "{patched}");
-            let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let output = linked_output(dir);
             assert_eq!(
                 Command::new(dir.join("out")).status().unwrap().code(),
                 Some(if all != 0 { all } else { first })
@@ -70,7 +66,7 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
         }
         stage(1, 0, 0, 0, 8);
         assert!(!link(false).contains("patch-link"));
-        let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let output = linked_output(dir);
         link(true);
         assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
     }

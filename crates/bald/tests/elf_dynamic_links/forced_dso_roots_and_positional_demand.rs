@@ -13,8 +13,7 @@ fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> std::path
         .args(["--no-fork", "--threads=2"])
         .args(flags)
         .args(objects)
-        .arg("-o")
-        .arg(&path)
+        .output_file(&path)
         .checked_output();
     path
 }

@@ -1,7 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::{ScratchDir, scratch_dir};
-use bald_test_support_drivers::{command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, llvm_mc_relative, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -22,15 +20,11 @@ impl Case {
 
     /// Assemble `source` with `llvm-mc -triple triple` into `name.o`.
     fn assemble(&self, triple: &str, name: &str, source: &str) {
-        std::fs::write(self.dir.join(format!("{name}.s")), source).unwrap();
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &format!("{name}.o")])
-            .checked_output();
+        llvm_mc_relative(&self.dir, triple, &[], name, source);
     }
 
     fn link(&self, linker: &str, args: &[&str]) {
-        let out = uncached_in(self.dir.join(linker), &self.dir).arg("--no-fork").args(args).output().unwrap();
-        assert!(out.status.success(), "{linker} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached_in(self.dir.join(linker), &self.dir).arg("--no-fork").args(args).checked_output();
     }
 
     /// `llvm-readelf` output for `file` with `flag`.

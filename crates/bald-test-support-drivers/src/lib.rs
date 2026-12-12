@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 
 /// Run test tools that must succeed, preserving their diagnostics at the call site.
 pub trait CheckedCommand {
+    /// Select the output of a compiler, assembler or linker.
+    fn output_file(&mut self, path: impl AsRef<OsStr>) -> &mut Command;
+
     /// Append a single input and its output path in compiler argument order.
     fn input_output(&mut self, input: impl AsRef<OsStr>, output: impl AsRef<OsStr>) -> &mut Command;
 
@@ -28,8 +31,12 @@ pub trait CheckedCommand {
 }
 
 impl CheckedCommand for Command {
+    fn output_file(&mut self, path: impl AsRef<OsStr>) -> &mut Command {
+        self.arg("-o").arg(path)
+    }
+
     fn input_output(&mut self, input: impl AsRef<OsStr>, output: impl AsRef<OsStr>) -> &mut Command {
-        self.arg(input).arg("-o").arg(output)
+        self.arg(input).output_file(output)
     }
 
     fn checked_as(&mut self, what: &str) -> Output {
@@ -55,6 +62,61 @@ pub fn uncached_in(program: impl AsRef<OsStr>, dir: impl AsRef<Path>) -> Command
     let mut command = uncached(program);
     command.current_dir(dir);
     command
+}
+
+/// Use a particular LLD or Bald's ld.lld with clang, without a link cache.
+pub fn clang_lld(dir: &Path, linker: &Path) -> Command {
+    let mut clang = uncached_in("clang", dir);
+    clang.arg("-fuse-ld=lld").arg(format!("--ld-path={}", linker.display()));
+    clang
+}
+
+/// Link against libraries in the program's own directory. On success, leave
+/// execution to the caller so tests can check different runtime outcomes.
+pub fn link_with_origin(
+    dir: &Path,
+    linker: &Path,
+    flags: &[&str],
+    inputs: &[&str],
+    out: &str,
+) -> Result<Command, String> {
+    let linked = clang_lld(dir, linker)
+        .args(flags)
+        .args(inputs)
+        .args(["-Wl,-rpath,$ORIGIN", "-o", out])
+        .output()
+        .expect("spawn clang");
+    if !linked.status.success() {
+        return Err(String::from_utf8_lossy(&linked.stderr).into_owned());
+    }
+    Ok(Command::new(dir.join(out)))
+}
+
+/// Assemble a fixture using full paths, without changing the working directory.
+#[track_caller]
+pub fn llvm_mc_file(dir: &Path, triple: &str, flags: &[&str], name: &str, source: impl AsRef<[u8]>) -> PathBuf {
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
+    let obj = dir.join(format!("{name}.o"));
+    Command::new("llvm-mc")
+        .args(["-filetype=obj", "-triple", triple])
+        .args(flags)
+        .input_output(src, &obj)
+        .checked_output();
+    obj
+}
+
+/// Use relative file names in suites that run the linker in the fixture directory.
+#[track_caller]
+pub fn llvm_mc_relative(dir: &Path, triple: &str, flags: &[&str], name: &str, source: &str) -> String {
+    let src = format!("{name}.s");
+    write_fixture(dir.join(&src), source);
+    let obj = format!("{name}.o");
+    command_in("llvm-mc", dir)
+        .args(["-filetype=obj", "-triple", triple])
+        .args(flags)
+        .input_output(src, &obj)
+        .checked_output();
+    obj
 }
 
 /// Temporary directory for suites that only need a path. Keeping its owner
@@ -86,6 +148,14 @@ impl AsRef<OsStr> for ScratchDir {
 }
 
 impl ScratchDir {
+    pub fn with_tools(tools: &[&str]) -> Option<Self> {
+        TestDir::with_tools(tools).map(|test| Self(test.dir))
+    }
+
+    pub fn with_tools_quiet(tools: &[&str]) -> Option<Self> {
+        TestDir::with_tools_quiet(tools).map(|test| Self(test.dir))
+    }
+
     pub fn write(&self, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
         write_fixture(self.join(name), contents)
     }

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::{Command, Output};
@@ -8,10 +8,10 @@ use std::process::{Command, Output};
 fn object(t: &TestDir, name: &str, text: &str) {
     t.write(name, text);
     let compiler = if name.ends_with(".cc") { "g++" } else { "gcc" };
-    output_ok(
-        Command::new(compiler).current_dir(t.dir.path()).args(["-fPIC", "-c", name, "-o", &format!("{name}.o")]),
-        compiler,
-    );
+    Command::new(compiler)
+        .current_dir(t.dir.path())
+        .args(["-fPIC", "-c", name, "-o", &format!("{name}.o")])
+        .checked_as(compiler);
 }
 fn archive(t: &TestDir, name: &str, members: &[&str]) {
     Command::new("ar").current_dir(t.dir.path()).args(["rcs", name]).args(members).checked_output();

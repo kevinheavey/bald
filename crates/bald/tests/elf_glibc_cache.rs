@@ -1,10 +1,9 @@
 //! Exercise glibc's ldconfig and loader cache inside temporary roots.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fs;
@@ -52,7 +51,7 @@ fn marker(t: &mut TestDir, destination: &Path, soname: Option<&str>, value: u8, 
     if let Some(level) = isa_level {
         cmd.arg(format!("-Wl,-z,x86-64-v{level}"));
     }
-    output_ok(cmd.arg("-o").arg(destination), "link cache marker");
+    cmd.arg("-o").arg(destination).checked_as("link cache marker");
     if let Some(level) = isa_level {
         let notes = readelf_stdout(&["-Wn"], destination);
         assert!(notes.contains(&format!("x86 ISA needed: x86-64-v{level}")), "{notes}");
@@ -71,10 +70,10 @@ fn tst_ldconfig_x() {
     for (name, target) in &links {
         symlink(target, name).unwrap();
     }
-    output_ok(
-        cmd.args(["-i", "-X", "-f", "/dev/null", "-C"]).arg(t.path("ld.so.cache")).arg(t.path("lib")),
-        "run ldconfig -X",
-    );
+    cmd.args(["-i", "-X", "-f", "/dev/null", "-C"])
+        .arg(t.path("ld.so.cache"))
+        .arg(t.path("lib"))
+        .checked_as("run ldconfig -X");
     for (name, target) in links {
         assert_eq!(fs::read_link(name).unwrap(), target);
     }
@@ -85,7 +84,7 @@ fn tst_ldconfig_p() {
     let Some(mut cmd) = ldconfig() else { return };
     let cache = "/etc/ld.so.cache";
     skip_unless!(Path::new(cache).is_file(), "skipping ldconfig -p: system cache unavailable");
-    let out = output_ok(cmd.args(["-p", "-C", cache]), "print system cache");
+    let out = cmd.args(["-p", "-C", cache]).checked_as("print system cache");
     let listing = String::from_utf8(out.stdout).unwrap();
     let mut lines = listing.lines();
     assert!(lines.next().unwrap().ends_with("libs found in cache `/etc/ld.so.cache'"));
@@ -100,7 +99,7 @@ fn tst_ldconfig_soname() {
     let versioned = "libversioned.so.1.2.3";
     marker(&mut t, &dir.join(versioned), Some("libversioned.so.1"), 1, None);
     marker(&mut t, &dir.join("libunversioned.so.1.2.3"), None, 2, None);
-    output_ok(cmd.arg("-vn").arg(&dir), "create SONAME symlinks");
+    cmd.arg("-vn").arg(&dir).checked_as("create SONAME symlinks");
     let links: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(Result::unwrap)
@@ -164,10 +163,11 @@ impl Root {
     }
 
     fn refresh(&self) {
-        output_ok(
-            self.namespace().arg(&self.ldconfig).args(["-i", "-r"]).arg(&self.root),
-            "generate isolated loader cache",
-        );
+        self.namespace()
+            .arg(&self.ldconfig)
+            .args(["-i", "-r"])
+            .arg(&self.root)
+            .checked_as("generate isolated loader cache");
     }
 
     fn marker(&mut self, soname: &str, subdir: &str, value: u8, isa_level: Option<u8>) {
@@ -281,8 +281,7 @@ fn root_program(root: &mut Root, source: &str, flags: &[&str]) {
     with_bald("cc", &root.test)
         .arg(object)
         .args(flags)
-        .arg("-o")
-        .arg(root.root.join("test"))
+        .output_file(root.root.join("test"))
         .checked_as("link isolated-root program");
 }
 
@@ -292,10 +291,13 @@ fn tst_rootdir() {
     let shared = root.root.join(SONAME);
     marker(&mut root.test, &shared, Some(SONAME), 42, None);
     assert_eq!(root.load(SONAME), "missing");
-    let out = output_ok(
-        root.namespace().env("LD_LIBRARY_PATH", "/").arg("chroot").arg(&root.root).args(["/runner", SONAME]),
-        "resolve library through LD_LIBRARY_PATH=/ inside temporary root",
-    );
+    let out = root
+        .namespace()
+        .env("LD_LIBRARY_PATH", "/")
+        .arg("chroot")
+        .arg(&root.root)
+        .args(["/runner", SONAME])
+        .checked_as("resolve library through LD_LIBRARY_PATH=/ inside temporary root");
     assert_eq!(out.stdout, b"42\n");
 }
 
@@ -326,10 +328,12 @@ int main(int argc, char **argv) {
             &[flag, "-ldl"],
         );
         symlink("/test", root.root.join("alias")).unwrap();
-        let out = output_ok(
-            root.namespace().arg("chroot").arg(&root.root).arg("/alias"),
-            "reject dlopen of self under an alternate path",
-        );
+        let out = root
+            .namespace()
+            .arg("chroot")
+            .arg(&root.root)
+            .arg("/alias")
+            .checked_as("reject dlopen of self under an alternate path");
         assert_eq!(out.stdout, b"rejected\n");
         fs::remove_file(root.root.join("alias")).unwrap();
     }
@@ -369,10 +373,12 @@ int main(void) {
 "#,
         &["-pie", "-pthread", "-ldl"],
     );
-    let out = output_ok(
-        root.namespace().arg("chroot").arg(&root.root).arg("/test"),
-        "reject an isolated iconv executable while allocating TLS in new threads",
-    );
+    let out = root
+        .namespace()
+        .arg("chroot")
+        .arg(&root.root)
+        .arg("/test")
+        .checked_as("reject an isolated iconv executable while allocating TLS in new threads");
     assert_eq!(out.stdout, b"100 rejections\n");
 }
 
@@ -382,14 +388,13 @@ fn tst_preload_pthread_libc() {
     let library = Command::new("cc").arg("-print-file-name=libpthread.so.0").checked_as("find libpthread");
     let libpthread = std::str::from_utf8(&library.stdout).unwrap().trim();
     fs::copy(libpthread, root.root.join("lib/libpthread.so.0")).unwrap();
-    let out = output_ok(
-        root.namespace()
-            .arg("chroot")
-            .arg(&root.root)
-            .args([LOADER, "--preload", "libpthread.so.0", "/lib/libc.so.6"])
-            .env("LD_BIND_NOW", "1"),
-        "run libc with an eagerly relocated pthread preload",
-    );
+    let out = root
+        .namespace()
+        .arg("chroot")
+        .arg(&root.root)
+        .args([LOADER, "--preload", "libpthread.so.0", "/lib/libc.so.6"])
+        .env("LD_BIND_NOW", "1")
+        .checked_as("run libc with an eagerly relocated pthread preload");
     let version = String::from_utf8(out.stdout).unwrap();
     assert!(version.contains("GNU C Library"), "{version}");
 }
@@ -489,7 +494,7 @@ fn tst_dl_is_dso() {
     for (name, soname) in [("libc-2.12.so", "libbald_c_fixture.so.6"), ("ld-2.12.so", "ld-bald-fixture.so.2")] {
         marker(&mut t, &lib.join(name), Some(soname), 42, None);
     }
-    output_ok(cmd.args(["-i", "-n"]).arg(&lib), "recognize version-named ELF libraries in ldconfig");
+    cmd.args(["-i", "-n"]).arg(&lib).checked_as("recognize version-named ELF libraries in ldconfig");
     assert_eq!(fs::read_link(lib.join("libbald_c_fixture.so.6")).unwrap(), Path::new("libc-2.12.so"));
     assert_eq!(fs::read_link(lib.join("ld-bald-fixture.so.2")).unwrap(), Path::new("ld-2.12.so"));
 }
@@ -510,10 +515,11 @@ fn tst_stringtable() {
     let conf = t.path("ld.so.conf");
     let cache = t.path("ld.so.cache");
     fs::write(&conf, format!("{}\n", dir.display())).unwrap();
-    output_ok(
-        cmd.args(["-X", "-i", "-c", "new", "-C"]).arg(&cache).arg("-f").arg(conf),
-        "construct an ldconfig cache containing shared string suffixes",
-    );
+    cmd.args(["-X", "-i", "-c", "new", "-C"])
+        .arg(&cache)
+        .arg("-f")
+        .arg(conf)
+        .checked_as("construct an ldconfig cache containing shared string suffixes");
     let data = fs::read(cache).unwrap();
     assert!(data.starts_with(b"glibc-ld.so.cache1.1"));
     let field = |offset: usize| u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
@@ -557,10 +563,11 @@ fn tst_ldconfig_bad_aux_cache() {
     let aux_dir = root.root.join("var/cache/ldconfig");
     fs::create_dir_all(&aux_dir).unwrap();
     let aux = write_fixture(aux_dir.join("aux-cache"), b"old cache format\n");
-    output_ok(
-        root.namespace().arg(&root.ldconfig).arg("-r").arg(&root.root),
-        "regenerate loader cache with an unrecognized auxiliary file",
-    );
+    root.namespace()
+        .arg(&root.ldconfig)
+        .arg("-r")
+        .arg(&root.root)
+        .checked_as("regenerate loader cache with an unrecognized auxiliary file");
     assert_eq!(root.load(SONAME), "42");
     assert!(!fs::read(aux).unwrap().starts_with(b"old cache format"));
 }

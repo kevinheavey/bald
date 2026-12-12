@@ -153,7 +153,7 @@ fn pr_6502_pe_image_base_above_4gib() {
         let args = [&["-m", "i386pep", image_base.as_str()][..], extra].concat();
         let result = ld(&args, &[&object], &out);
         assert_success(&result);
-        let expected = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
+        let expected = parse_hex(base);
         let headers = objdump(&["-p"], &out);
         let line = headers.lines().find(|line| line.starts_with("ImageBase")).unwrap();
         let header_base = u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap();
@@ -409,8 +409,8 @@ fn b07_loads(file: &Path) -> Vec<(u64, u64, bool)> {
         .filter(|line| line.trim_start().starts_with("LOAD"))
         .map(|line| {
             let fields: Vec<_> = line.split_whitespace().collect();
-            let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
-            (hex(fields[1]), hex(fields[4]), fields[6..].contains(&"E"))
+
+            (parse_hex(fields[1]), parse_hex(fields[4]), fields[6..].contains(&"E"))
         })
         .collect()
 }

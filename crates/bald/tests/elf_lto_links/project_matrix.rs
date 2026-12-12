@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{skip_unless, works};
 use std::path::Path;
 
@@ -66,8 +66,7 @@ impl Case {
     }
 
     fn build(&self, program: &str, args: &[&str]) {
-        let out = command_in(program, &self.dir).args(args).output().unwrap();
-        assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        command_in(program, &self.dir).args(args).checked_output();
     }
 
     pub(super) fn run(&self, program: &str, args: &[&str]) -> bool {
@@ -81,24 +80,17 @@ impl Case {
     /// Select one of the staged linkers with -B, then collect the program's
     /// stdout and, for the dependency probes, its DT_NEEDED names in order.
     pub(super) fn link_and_run(&self, probe: Probe, linker: &str, out: &str, args: &[&str]) -> String {
-        let mut driver = match probe {
-            Probe::GccStdout => {
-                let mut gcc = uncached_in("gcc", &self.dir);
-                gcc.env("LD_LIBRARY_PATH", &self.dir);
-                gcc
-            }
-            Probe::Dependencies(argv) => {
-                let mut cmd = uncached_in(argv[0], &self.dir);
-                cmd.args(&argv[1..]);
-                cmd
-            }
-            Probe::ThinLto => {
-                let mut clang = uncached_in("clang", &self.dir);
-                clang.arg("-fuse-ld=bfd");
-                clang
-            }
+        let argv: &[&str] = match probe {
+            Probe::GccStdout => &["gcc"],
+            Probe::Dependencies(argv) => argv,
+            Probe::ThinLto => &["clang", "-fuse-ld=bfd"],
         };
+        let mut driver = uncached_in(argv[0], &self.dir);
+        if matches!(probe, Probe::GccStdout) {
+            driver.env("LD_LIBRARY_PATH", &self.dir);
+        }
         let link = driver
+            .args(&argv[1..])
             .arg(format!("-B{}/{linker}/", self.dir.display()))
             .arg("-L.")
             .args(args)

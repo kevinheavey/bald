@@ -1,23 +1,9 @@
 //! Script behaviours where GNU ld 2.44 and LLD 23 differ by design: each
 //! bald personality follows its own reference.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::gnu_ld;
 use std::path::Path;
-
-fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    Some(AsmLinks::new())
-}
 
 fn lld(linker: &Path) -> bool {
     linker.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ld.lld"))
@@ -32,7 +18,7 @@ fn section(t: &AsmLinks, name: &str) -> Vec<u8> {
 /// `.data`. Each frontend retains its own RELRO policy.
 #[test]
 fn script_symbol_geometry_and_relro_follow_each_personality() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj(
         "layout",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\",@progbits\n.long 7\n\
@@ -68,7 +54,7 @@ fn script_symbol_geometry_and_relro_follow_each_personality() {
 
 #[test]
 fn script_start_and_segment_start_follow_each_personality() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj("start", ".text\n.globl _start\n_start: ret\n");
     t.write("s.ld", "SECTIONS { .text : { *(.text) } segment = SEGMENT_START(\"text-segment\", 0x70000); }");
     for (mode, start, segment) in [("ld.bfd", 0, 0x900000), ("ld.lld", 0x900000, 0x70000)] {
@@ -80,7 +66,7 @@ fn script_start_and_segment_start_follow_each_personality() {
 
 #[test]
 fn sort_by_name_pattern_union_follows_each_personality() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj(
         "sort",
         ".text\n.globl _start\n_start: ret\n.section .piece.z,\"aw\",@progbits\n.byte 2\n\
@@ -99,7 +85,7 @@ fn sort_by_name_pattern_union_follows_each_personality() {
 
 #[test]
 fn init_priority_sort_follows_each_personality() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let arrays: String =
         [(".init_array", 99), (".init_array.1", 1), (".init_array.65535", 65535), (".init_array.0", 0)]
             .iter()

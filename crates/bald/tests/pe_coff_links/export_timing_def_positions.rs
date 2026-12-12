@@ -1,38 +1,21 @@
 use crate::support::cc;
 use crate::support::constructor_order_by;
 use crate::support::gnu_ld;
+use crate::support::have_mingw_tools;
 use crate::support::mingw_cc;
+use crate::support::{constructor_images, constructor_imports, constructor_member, constructor_runtime};
 use bald_test_support_base::bald_as;
-use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run};
+use bald_test_support_pe::pe::{P, pe_command, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// A tiny CRT: runs the `.CRT$XCU` constructors, then exits with `pmain()`.
-const RUNTIME: &str = r#"
-#pragma section(".CRT$XCA",read)
-#pragma section(".CRT$XCZ",read)
-typedef void (*fp)(void);
-__declspec(allocate(".CRT$XCA")) fp xc_a[1] = {0};
-__declspec(allocate(".CRT$XCZ")) fp xc_z[1] = {0};
-__declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);
-__declspec(dllimport) int __stdcall WriteFile(void*,const void*,unsigned long,unsigned long*,void*);
-__declspec(dllimport) void __stdcall ExitProcess(unsigned);
-void say(const char*s){unsigned long n=0,w;while(s[n])n++;WriteFile(GetStdHandle((unsigned long)-11),s,n,&w,0);WriteFile(GetStdHandle((unsigned long)-11),"\n",1,&w,0);}
-int pmain(void);
-void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*)xc_z;for(;a<z;a+=sizeof(fp)){fp f=*(fp*)a;if(f)f();}ExitProcess(pmain());}
-"#;
-
-/// A member defining `impl_<letter>` with a `.CRT$XCU` constructor that
-/// prints `ctor <letter>`.
-fn constructor_member(t: &P, letter: &str, flags: &[&str]) -> PathBuf {
-    let source = format!(
-        "#pragma section(\".CRT$XCU\",read)\nvoid say(const char*);\n\
-         int impl_{letter}(void) {{ return 1; }}\n\
-         static void ctor(void) {{ say(\"ctor {letter}\"); }}\n\
-         __declspec(allocate(\".CRT$XCU\")) __attribute__((used)) static void (*ctor_ptr)(void) = ctor;\n"
-    );
-    cc(t, &format!("{letter}.c"), &source, flags)
+fn run_constructors(images: &[PathBuf; 2]) -> Option<[(i32, String); 2]> {
+    let mut reference = pe_command(&images[0])?;
+    let mut actual = pe_command(&images[1]).unwrap();
+    Some([&mut reference, &mut actual].map(|command| {
+        let output = command.env("WINEDEBUG", "-all").output().unwrap();
+        (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).replace('\r', ""))
+    }))
 }
 
 /// lld-link compiles all bitcode after symbol resolution and appends the LTO
@@ -46,42 +29,18 @@ fn lto_output_follows_native_archive_members() {
     let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
     };
-    let runtime = cc(&t, "rt.c", RUNTIME, &[]);
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
+    let runtime = constructor_runtime(&t);
+    let kernel32 = constructor_imports(&t);
     let native = constructor_member(&t, "d", &[]);
     let bitcode = constructor_member(&t, "e", &["-flto"]);
     let library = t.llvm_lib("lib.lib", &[&native, &bitcode]);
     let main =
         cc(&t, "m.c", "int impl_d(void);\nint impl_e(void);\nint pmain(void) { return impl_d() + impl_e(); }\n", &[]);
-    let mut bald = t.as_lld_link();
-    bald.env("BALD_CACHE", "0");
-    let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("lto.{who}.exe"));
-        let output = command
-            .current_dir(t.dir.path())
-            .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .path_arg("/out", &out)
-            .arg(format!("/map:{}", out.with_extension("map").display()))
-            .arg(&runtime)
-            .arg(&main)
-            .arg(&library)
-            .arg(&kernel32)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
-        out
-    });
+    let images = constructor_images(&t, "lto", &[&runtime, &main, &library, &kernel32]);
     for image in &images {
         assert_eq!(constructor_order(image, Some('e')), "de", "native before generated constructor pointers");
     }
-    let Some(mut reference) = pe_command(&images[0]) else {
-        return;
-    };
-    let mut actual = pe_command(&images[1]).unwrap();
-    let [expected, actual] = [&mut reference, &mut actual].map(|command| {
-        let output = command.env("WINEDEBUG", "-all").output().unwrap();
-        (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).replace('\r', ""))
-    });
+    let Some([expected, actual]) = run_constructors(&images) else { return };
     assert_eq!(expected, (2, "ctor d\nctor e\n".to_owned()), "reference");
     assert_eq!(actual, expected, "constructor order of the native member and the LTO output");
 }
@@ -93,14 +52,7 @@ fn lto_output_follows_native_archive_members() {
 /// link succeeds.
 #[test]
 fn gnu_archive_repeated_in_a_later_group_is_scanned_there() {
-    for tool in ["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"] {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return;
-        }
-    }
-    bald_test_support_host_tools::skip_unless!(gnu_ld().exists(), "skipping: {} missing", gnu_ld().display());
-    let t = P::new();
+    let Some(t) = have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]).then(P::new) else { return };
     let start = mingw_cc(&t, "s.c", "int start(void) { return 0; }\n");
     let user = mingw_cc(&t, "y.c", "int f_b(void);\nint yb(void) { return f_b(); }\n");
     let provider = mingw_cc(&t, "bp.c", "int f_b(void) { return 3; }\n");
@@ -134,8 +86,8 @@ fn bitcode_references_load_lazy_members_in_symbol_table_order() {
     let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
     };
-    let runtime = cc(&t, "rt.c", RUNTIME, &[]);
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
+    let runtime = constructor_runtime(&t);
+    let kernel32 = constructor_imports(&t);
     let members: Vec<PathBuf> = ["g", "c", "b", "a"].iter().map(|letter| constructor_member(&t, letter, &[])).collect();
     let members: Vec<&Path> = members.iter().map(PathBuf::as_path).collect();
     let library = t.llvm_lib("abc.lib", &members);
@@ -146,35 +98,11 @@ fn bitcode_references_load_lazy_members_in_symbol_table_order() {
          int pmain(void) { return impl_g() + impl_c() + impl_b() + impl_a(); }\n",
         &["-flto"],
     );
-    let mut bald = t.as_lld_link();
-    bald.env("BALD_CACHE", "0");
-    let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("order.{who}.exe"));
-        let output = command
-            .current_dir(t.dir.path())
-            .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .path_arg("/out", &out)
-            .arg(format!("/map:{}", out.with_extension("map").display()))
-            .arg(&runtime)
-            .arg(&library)
-            .arg(&main)
-            .arg(&kernel32)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
-        out
-    });
+    let images = constructor_images(&t, "order", &[&runtime, &library, &main, &kernel32]);
     for image in &images {
         assert_eq!(constructor_order(image, None), "gcba", "bitcode reference order in actual constructor pointers");
     }
-    let Some(mut reference) = pe_command(&images[0]) else {
-        return;
-    };
-    let mut actual = pe_command(&images[1]).unwrap();
-    let [expected, actual] = [&mut reference, &mut actual].map(|command| {
-        let output = command.env("WINEDEBUG", "-all").output().unwrap();
-        (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).replace('\r', ""))
-    });
+    let Some([expected, actual]) = run_constructors(&images) else { return };
     assert_eq!(expected, (4, "ctor g\nctor c\nctor b\nctor a\n".to_owned()), "reference");
     assert_eq!(actual, expected, "constructor order of the members the bitcode loads");
 }

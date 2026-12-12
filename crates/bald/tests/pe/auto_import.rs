@@ -4,7 +4,16 @@ use bald_test_support_pe::pe::{
     P, PeCommand, assert_runs_42, bald, header_field, hex, lld_link, pe_command, pe_section, read_at_rva, readobj, run,
     run_err,
 };
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn provider(exports: &[&str]) -> Option<(P, PathBuf)> {
+    let t = P::with_tools_quiet()?;
+    let library = t.import_lib("provider", exports)?;
+    Some((t, library))
+}
 
 /// A MinGW auto-import link of `inputs` to auto.exe, ready to run.
 fn link(t: &P, inputs: &[&Path], extra: &[&str]) -> Command {
@@ -72,8 +81,7 @@ fn gnu_data_import_does_not_satisfy_a_later_static_function() {
 
 #[test]
 fn gnu_relink_keeps_the_iat_when_a_late_definition_takes_over() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(import) = t.import_lib("provider", &["value DATA"]) else { return };
+    let Some((t, import)) = provider(&["value DATA"]) else { return };
     let triple = "x86_64-w64-windows-gnu";
     let entry = t.assemble(
         "entry",
@@ -120,10 +128,7 @@ fn table(exe: &Path) -> (u64, Vec<[u32; 3]>) {
 
 #[test]
 fn auto_import_table_preserves_addends_and_relative_bias() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA"]) else { return };
     let obj = t.cc(
         "auto.s",
         r"
@@ -177,10 +182,7 @@ fn auto_import_table_preserves_addends_and_relative_bias() {
 
 #[test]
 fn auto_import_requires_runtime_only_for_live_fixups() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA"]) else { return };
     let obj = t.cc(
         "missing.s",
         r"
@@ -215,10 +217,7 @@ fn auto_import_requires_runtime_only_for_live_fixups() {
 
 #[test]
 fn mingw_compiler_refptr_and_folded_sites_are_fixed_once() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA"]) else { return };
     let a = t.cc_flags("x86_64-w64-windows-gnu", "a.c", "extern int values; int a(void) { return values; }", &[]);
     let b = t.cc_flags("x86_64-w64-windows-gnu", "b.c", "extern int values; int b(void) { return values; }", &[]);
     let root = t.cc(
@@ -280,10 +279,7 @@ fn lazy_iat_provider_and_alias_chain_receive_runtime_fixups() {
 
 #[test]
 fn auto_imported_data_runs_after_v2_runtime_fixup() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA"]) else { return };
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).expect("kernel32 import library");
     let dll = t.cc("provider.c", "__declspec(dllexport) int values[2] = {7, 42};");
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
@@ -377,10 +373,7 @@ fn arm64_auto_import_supports_pointer_fields_and_rejects_split_instructions() {
 
 #[test]
 fn explicit_imports_need_no_runtime_and_image_relative_auto_imports_are_rejected() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA", "function"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA", "function"]) else { return };
     let direct = t.cc(
         "explicit.c",
         r"
@@ -418,10 +411,7 @@ fn explicit_imports_need_no_runtime_and_image_relative_auto_imports_are_rejected
 
 #[test]
 fn icf_does_not_adjust_the_same_instruction_twice() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA"]) else { return };
     let root = t.cc(
         "fold.s",
         r#"
@@ -457,10 +447,7 @@ fn icf_does_not_adjust_the_same_instruction_twice() {
 
 #[test]
 fn loader_auto_import_zeroes_descriptors_and_ilt_in_executable_rdata() {
-    let Some(t) = P::with_tools_quiet() else { return };
-    let Some(lib) = t.import_lib("provider", &["values DATA"]) else {
-        return;
-    };
+    let Some((t, lib)) = provider(&["values DATA"]) else { return };
     let object = t.cc(
         "trap-rdata.s",
         ".text\n.globl entry\nentry: ret\n.data\n.quad values\n.section .rdata,\"xr\"\n.byte 0x90\n",

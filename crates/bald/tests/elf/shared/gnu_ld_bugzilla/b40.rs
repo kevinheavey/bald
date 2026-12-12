@@ -327,7 +327,7 @@ fn pr_32659_arm_thumb_only_plt_under_lto() {
         if lto {
             command.arg("-flto");
         }
-        assert_success(&command.arg("-o").arg(&lib).output().unwrap());
+        command.arg("-o").arg(&lib).checked_output();
         let disassembly = tool_stdout("arm-linux-gnueabihf-objdump", &["-d"], &lib);
         let relocs = readelf_stdout(&["-rW"], &lib);
         let slot = relocs

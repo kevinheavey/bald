@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 #[test]
 fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
@@ -13,7 +12,7 @@ fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
     // shared-library audit rather than the positional demand check.
     let needed_obj = t.object("audit-needed.s", ".text\n.globl audit_unused\naudit_unused: ret\n");
     let needed = t.path("libaudit-needed.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["--no-fork", "-shared", "-soname", "libaudit-needed.so", "-o"])
         .arg(&needed)
         .arg(&needed_obj)
@@ -22,7 +21,7 @@ fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
     for index in 0..=16 {
         let name = format!("libaudit{index}.so");
         let path = t.path(&name);
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .env("BALD_CACHE", "0")
             .args(["--no-fork", "-shared", "-soname", &name, "-o"])
             .arg(&path)
@@ -100,16 +99,9 @@ fn forced_undefined_name_is_not_a_library_undefined_reference() {
     let lib_obj = t.obj("u-lib.s", ".text\n.globl lf\nlf: call s1@PLT\n ret\n", &["-fPIC"]);
     let main = t.object("u-main.s", ".globl _start\n_start: ret\n");
     let lib = t.path("libu.so");
-    Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&lib).arg(&lib_obj).checked_output();
+    bald_ld().args(["--no-fork", "-shared", "-o"]).arg(&lib).arg(&lib_obj).checked_output();
     let link = |extra: &[&str]| {
-        Command::new(bald_bfd_executable())
-            .args(["--no-fork", "-o"])
-            .arg(t.path("u-exe"))
-            .arg(&main)
-            .arg(&lib)
-            .args(extra)
-            .output()
-            .unwrap()
+        bald_ld().args(["--no-fork", "-o"]).arg(t.path("u-exe")).arg(&main).arg(&lib).args(extra).output().unwrap()
     };
     let forced = link(&["-u", "s1"]);
     assert!(forced.status.success(), "{forced:?}");

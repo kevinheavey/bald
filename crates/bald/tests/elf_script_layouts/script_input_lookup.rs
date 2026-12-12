@@ -63,8 +63,7 @@ fn explicit_input_lookup_replays_the_resolved_include_source() {
                         .arg("-L")
                         .arg(&sub)
                         .args(["-T", "layout.ld"])
-                        .arg("-o")
-                        .arg(&output)
+                        .output_file(&output)
                         .checked_as("link dialect-specific explicit INPUT");
                     assert_eq!(
                         symbol_value(&output),

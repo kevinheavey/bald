@@ -1,7 +1,7 @@
 //! Empty partial-link CFI records use the same relocation-aware pruning as final GNU links.
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
@@ -26,7 +26,7 @@ fn link(t: &TestDir, lld: bool, input: &Path, partial: bool, output: &Path) {
     } else {
         command.args(["-e", "_start", "--eh-frame-hdr"]);
     }
-    output_ok(command.arg(input).arg("-o").arg(output), "link partial CFI fixture");
+    command.arg(input).arg("-o").arg(output).checked_as("link partial CFI fixture");
 }
 fn records(image: &Path, kind: &str) -> usize {
     readelf_stdout(&["--debug-dump=frames"], image).lines().filter(|line| line.contains(kind)).count()

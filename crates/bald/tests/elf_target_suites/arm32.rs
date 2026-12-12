@@ -7,6 +7,7 @@ use bald_test_support_dynamic::elf_cross_dynamic::{
     cross_cxx_exceptions, cross_dso_polymorphism, interpose_intra_dso_call, nopie_dynamic_lazy_binding,
 };
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -1563,7 +1564,7 @@ fn architecture_profiles_merge_or_conflict_as_in_gnu_ld() {
         assert_eq!(code, [0x40, 0xf2], "{name}: thunk at {thunk:#x}");
     }
     for inputs in [[caller, v7a], [v7a, caller]] {
-        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        let output = bald_ld()
             .args(["--no-fork", "-T", script, "-o"])
             .arg(dir.path().join("mixed.elf"))
             .args(inputs)
@@ -1767,7 +1768,7 @@ fn a_wholly_deleted_unwind_input_is_not_copied() {
         elf_tools::clang_object(&dir.path().join("deleted.s"), DELETED_LAST_EXIDX, &["--target=armv7a-none-eabi"]);
     let image = dir.path().join("deleted.elf");
     let link = || {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["--no-fork", "-e", "_start", "-o"])
             .arg(&image)
             .arg(&object)

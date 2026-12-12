@@ -2,11 +2,11 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
-use std::process::Command;
 
 #[test]
 fn marker_queries_keep_distinct_lengths_siblings_and_missing_weak_bounds() {
@@ -40,12 +40,12 @@ fn marker_queries_keep_distinct_lengths_siblings_and_missing_weak_bounds() {
     for gc in [false, true] {
         for threads in ["--threads=1", "--threads=8"] {
             let output = t.path("lengths");
-            let mut command = Command::new(bald_bfd_executable());
+            let mut command = bald_ld();
             command.env("BALD_CACHE", "0").args(["--no-fork", threads, "-o"]).arg(&output).args(&t.objects);
             if gc {
                 command.args(["--gc-sections", "-z", "nostart-stop-gc"]);
             }
-            output_ok(&mut command, "link mixed-length section bounds");
+            command.checked_as("link mixed-length section bounds");
             assert_eq!(run(&output).status.code(), Some(42));
         }
     }
@@ -72,15 +72,14 @@ fn renamed_markers_become_undefined_when_their_section_is_collected() {
         for threads in ["--threads=1", "--threads=8"] {
             for mode in ["start-stop-gc", "nostart-stop-gc"] {
                 let output = t.path("out");
-                let mut command = Command::new(bald_bfd_executable());
+                let mut command = bald_ld();
                 command
                     .env("BALD_CACHE", "0")
                     .args(["--no-fork", "--gc-sections", "--start-stop", "-z", mode, threads])
-                    .arg("-o")
-                    .arg(&output)
+                    .output_file(&output)
                     .args(&t.objects);
                 if retained {
-                    output_ok(&mut command, "link retained renamed markers");
+                    command.checked_as("link retained renamed markers");
                     assert_eq!(run(&output).status.code(), Some(37));
                     let sections = readelf_stdout(&["-SW"], &output);
                     assert!(!sections.contains(" .unused "), "{sections}");
@@ -176,12 +175,12 @@ fn private_markers_need_live_references_in_shared_libraries() {
             let script = t.write("local.map", "{ global: get; local: *; };\n");
             for threads in ["--threads=1", "--threads=8"] {
                 let library = t.path("private.so");
-                let mut command = Command::new(bald_bfd_executable());
+                let mut command = bald_ld();
                 command.env("BALD_CACHE", "0").args(["--no-fork", "-shared", "--gc-sections", "-z", "defs", threads]);
                 if visibility == "version-local" {
                     command.arg(format!("--version-script={}", script.display()));
                 }
-                output_ok(command.arg("-o").arg(&library).args(&t.objects), "link private marker");
+                command.arg("-o").arg(&library).args(&t.objects).checked_as("link private marker");
                 let sections = readelf_stdout(&["-SW"], &library);
                 assert_eq!(sections.contains(" items "), retained, "{visibility}: {sections}");
                 let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &library);

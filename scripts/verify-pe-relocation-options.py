@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias
 
 
 GNU = ("--enable-reloc-section", "--disable-reloc-section", "--dynamicbase", "--disable-dynamicbase",
@@ -242,10 +243,7 @@ def survey(bald, bfd, work):
             reference = [bfd if driver == "gnu-pe" else reference_lld(driver)]
             alias = work / (("x86_64-w64-mingw32-ld.bfd" if driver == "gnu-pe" else driver) + EXE)
             if not alias.exists():
-                if os.name == "nt":
-                    shutil.copy2(bald, alias)
-                else:
-                    alias.symlink_to(bald)
+                linker_alias(bald, alias)
             if driver == "gnu-pe":
                 gnu_header_checks += gnu_header_switches(bald, alias, reference, work, obj, bits)
             if coff:

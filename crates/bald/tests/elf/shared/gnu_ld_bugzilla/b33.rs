@@ -116,10 +116,10 @@ fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
     let libb = t.path("libpr27311b.so");
     let mut link = driver(&t, "gcc");
     link.args(["-shared", "-fPIC", "a.c", "-Wl,--version-script=pr27311.ver", "-o"]).arg(&liba);
-    assert_success(&link.output().unwrap());
+    link.checked_output();
     let mut link = driver(&t, "gcc");
     link.args(["-shared", "-fPIC", "b.c", "-Wl,--no-as-needed"]).arg(&liba).arg("-o").arg(&libb);
-    assert_success(&link.output().unwrap());
+    link.checked_output();
     for (name, source) in [
         ("c.c", "void inlib1(void) {}\nint main()\n{\n  return 0;\n}\n"),
         ("d.c", "__attribute__((visibility(\"hidden\"))) void inlib1(void) {}\nint main()\n{\n  return 0;\n}\n"),
@@ -128,7 +128,7 @@ fn pr_27311_lto_definition_with_versioned_indirect_library_symbol() {
         let exe = t.path(&format!("{name}.out"));
         let mut link = driver(&t, "gcc");
         link.arg(&object).arg("-Wl,--no-as-needed,--rpath-link=.").arg(&libb).arg("-o").arg(&exe);
-        assert_success(&link.output().unwrap());
+        link.checked_output();
         let dynsyms = readelf_stdout(&["--dyn-syms", "--wide"], &exe);
         assert!(!dynsyms.contains("inlib1"), "{name}:\n{dynsyms}");
         let result = run_with_library_path(&exe, t.dir.path());
@@ -279,7 +279,7 @@ fn pr_27659_armhf_llvmgold_lto_links_and_runs() {
     let exe = t.path("foo");
     let mut link = driver(&t, "arm-linux-gnueabihf-gcc");
     link.arg(&object).arg(format!("-Wl,-plugin,{plugin}")).arg("-o").arg(&exe);
-    assert_success(&link.output().unwrap());
+    link.checked_output();
     let result = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "true");
     assert_eq!(result.status.code(), Some(0));

@@ -2,9 +2,8 @@
 use crate::support::write;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,12 +23,12 @@ fn driver_dir(t: &TestDir, dir: &str, name: &str, linker: &Path) -> PathBuf {
 
 fn compile(t: &TestDir, compiler: &str, source: &Path, object: &str, flags: &[&str]) -> PathBuf {
     let out = t.path(object);
-    output_ok(Command::new(compiler).args(flags).arg("-c").arg(source).arg("-o").arg(&out), compiler);
+    Command::new(compiler).args(flags).arg("-c").arg(source).arg("-o").arg(&out).checked_as(compiler);
     out
 }
 
 fn stdout(command: &mut Command, what: &str) -> String {
-    String::from_utf8_lossy(&output_ok(command, what).stdout).into_owned()
+    String::from_utf8_lossy(&command.checked_as(what).stdout).into_owned()
 }
 
 fn one_one_entries(image: &Path) -> usize {
@@ -54,15 +53,12 @@ fn gnu_debug_loc_tombstone_for_collected_function_is_zero() {
     let object = compile(&t, "gcc", &source, "loc.o", &["-g", "-gdwarf-4", "-O1", "-ffunction-sections"]);
     let link = |dir: &Path, out: &str| {
         let image = t.path(out);
-        output_ok(
-            uncached("gcc")
-                .arg(format!("-B{}/", dir.display()))
-                .arg(&object)
-                .arg("-Wl,--gc-sections")
-                .arg("-o")
-                .arg(&image),
-            out,
-        );
+        uncached("gcc")
+            .arg(format!("-B{}/", dir.display()))
+            .arg(&object)
+            .arg("-Wl,--gc-sections")
+            .output_file(&image)
+            .checked_as(out);
         image
     };
     if Path::new(GNU_LD_244).exists() {
@@ -103,15 +99,12 @@ fn lld_gdb_index_skips_custom_tombstone_low_pc_ranges() {
     let objects = [compile(&t, "gcc", &main, "main.o", &flags), compile(&t, "gcc", &dead, "dead.o", &flags)];
     let link = |prefix: &[String], out: &str| {
         let image = t.path(out);
-        output_ok(
-            uncached("gcc")
-                .args(prefix)
-                .args(&objects)
-                .args(["-Wl,--gdb-index", "-Wl,--gc-sections", "-Wl,-z,dead-reloc-in-nonalloc=.debug_*=0x1000"])
-                .arg("-o")
-                .arg(&image),
-            out,
-        );
+        uncached("gcc")
+            .args(prefix)
+            .args(&objects)
+            .args(["-Wl,--gdb-index", "-Wl,--gc-sections", "-Wl,-z,dead-reloc-in-nonalloc=.debug_*=0x1000"])
+            .output_file(&image)
+            .checked_as(out);
         gdb_index_addresses(&image)
     };
     let reference = link(&bald_test_support_lld::fuse_ld_lld(), "lld.out");
@@ -163,7 +156,7 @@ fn gnu_gc_sections_keeps_lto_early_debug_objects() {
         if gc {
             command.arg("-Wl,--gc-sections");
         }
-        output_ok(command.arg("-o").arg(&image), out);
+        command.arg("-o").arg(&image).checked_as(out);
         compile_units(&image)
     };
     let bald = driver_dir(&t, "bald", "ld", &bald_bfd_executable());

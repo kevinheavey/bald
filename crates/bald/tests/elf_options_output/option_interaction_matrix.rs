@@ -51,7 +51,6 @@ fn lld_symbol_ordering_warnings_classify_discarded_absolute_shared_and_undefined
     ] {
         assert!(stderr.contains(expected), "LLD 23 warns `{expected}`; bald printed:\n{stderr}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn entry_point(image: &Path) -> String {
@@ -92,7 +91,6 @@ fn relocatable_link_honours_an_explicit_entry() {
             "{personality} -r -e nosuch: GNU ld 2.44 and LLD 23 warn; bald printed: {stderr}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -181,7 +179,6 @@ fn lld_shared_link_warns_about_a_missing_script_entry() {
             "LLD 23 warns for {script:?}; bald printed: {stderr}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld 2.44 (`plugin.c` `get_symbols`: `is_visible_from_outside`
@@ -216,5 +213,4 @@ fn gnu_partial_lto_link_lets_llvm_localize_an_omittable_inline_copy() {
         |name: &str| nm.lines().find(|line| line.ends_with(name)).and_then(|line| line.split_whitespace().nth(1));
     assert_eq!(binding(" _Z4keepi"), Some("T"), "{nm}");
     assert_eq!(binding(" _Z3ilfi"), Some("t"), "GNU ld 2.44 lets LLVMgold localize the inline copy:\n{nm}");
-    let _ = std::fs::remove_dir_all(&dir);
 }

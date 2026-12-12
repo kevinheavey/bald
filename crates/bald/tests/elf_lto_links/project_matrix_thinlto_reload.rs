@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::project_matrix::{Case, GNU_LD, Probe};
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{skip_unless, works};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,8 +60,7 @@ fn gcc_link_and_run(dir: &Path, linker: &str, out: &str, args: &[&str]) -> Strin
     let link = uncached_in("gcc", dir)
         .arg(format!("-B{}/{linker}/", dir.display()))
         .args(args)
-        .arg("-o")
-        .arg(out)
+        .output_file(out)
         .output()
         .unwrap();
     if !link.status.success() {
@@ -82,8 +81,7 @@ fn gcc_link_and_run(dir: &Path, linker: &str, out: &str, args: &[&str]) -> Strin
 #[test]
 fn gnu_backward_archive_reference_only_from_garbage_collected_code_extracts_nothing() {
     skip_unless!(works("gcc", &["--version"]) && works("ar", &["--version"]), "skipping: gcc or ar unavailable");
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", PathBuf::from(GNU_LD))] {
         std::fs::create_dir(dir.join(name)).unwrap();
         bald_test_support_lld::stage_elf_linker(&linker, dir.join(name).join("ld")).unwrap();
@@ -106,8 +104,7 @@ fn gnu_backward_archive_reference_only_from_garbage_collected_code_extracts_noth
         &["ar", "rcs", "libB.a", "b.o"],
     ];
     for step in steps {
-        let out = Command::new(step[0]).args(&step[1..]).current_dir(dir).output().unwrap();
-        assert!(out.status.success(), "{step:?}: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new(step[0]).args(&step[1..]).current_dir(dir).checked_output();
     }
     let args = ["main.o", "-L.", "-lA", "-lB", "-Wl,--gc-sections"];
     let expected = "g 4\n";

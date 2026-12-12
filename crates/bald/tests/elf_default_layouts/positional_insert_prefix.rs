@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -39,8 +39,7 @@ fn positional_insert_prefixes_match_gnu_with_a_default_or_explicit_layout() {
             .all(|tool| Command::new(tool).arg("--version").output().is_ok_and(|o| o.status.success())),
         "skipping: llvm-mc, readelf or GNU ld missing"
     );
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &scratch_dir();
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
     for (name, source) in [
         ("base.ld", "SECTIONS { . = 0x100000; .text : { *(.text) } .data : { *(.data) } }"),

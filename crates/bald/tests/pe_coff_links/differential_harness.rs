@@ -1,5 +1,6 @@
 use crate::support::bald_as;
 use crate::support::{cc_for, lld_link};
+use bald_test_support_base::skip;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run, stderr};
@@ -14,6 +15,16 @@ fn exit_code(image: &Path) -> Option<Option<i32>> {
 
 const MSVC: &str = "x86_64-pc-windows-msvc";
 
+fn lld_inputs() -> Option<(P, PathBuf, PathBuf)> {
+    let lld = reference_lld_path(Flavor::LldLink);
+    if !lld.is_file() {
+        return skip("no reference LLD");
+    }
+    let t = P::new();
+    let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).or_else(|| skip("llvm-dlltool missing"))?;
+    Some((t, lld, kernel32))
+}
+
 /// LLD 23 (and LLD 18) link it: the bitcode `selectany` copy is not prevailing
 /// beside the native definition, which every reference binds to (the program
 /// exits 101), whether the native object comes before or after the bitcode one or
@@ -21,11 +32,7 @@ const MSVC: &str = "x86_64-pc-windows-msvc";
 #[test]
 fn lld_link_lto_selectany_data_yields_to_a_native_definition() {
     skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
-    let lld = reference_lld_path(Flavor::LldLink);
-    skip_unless!(lld.is_file(), "skipping: no reference LLD");
-    let t = P::new();
-    let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
-        eprintln!("skipping: llvm-dlltool missing");
+    let Some((t, lld, kernel32)) = lld_inputs() else {
         return;
     };
     let main = cc_for(
@@ -48,8 +55,7 @@ fn lld_link_lto_selectany_data_yields_to_a_native_definition() {
             &[&sections[..], &[lto]].concat(),
         );
         for (order, inputs) in [("native first", [&native, &bitcode]), ("bitcode first", [&bitcode, &native])] {
-            let mut codes = Vec::new();
-            for (linker, who) in [(&lld, "LLD"), (&bald, "bald")] {
+            let codes = [(&lld, "LLD"), (&bald, "bald")].map(|(linker, who)| {
                 let image = t.path(&format!("{who}{}{}.exe", lto.len(), order.len()));
                 let output = lld_link(linker, &image, &[], &[&main, inputs[0], inputs[1], &kernel32]);
                 assert!(
@@ -57,9 +63,9 @@ fn lld_link_lto_selectany_data_yields_to_a_native_definition() {
                     "{lto}, {order}: {who} links the bitcode selectany copy beside the native definition: {}",
                     stderr(&output)
                 );
-                codes.push(exit_code(&image));
-            }
-            if let [Some(reference), Some(actual)] = &codes[..] {
+                exit_code(&image)
+            });
+            if let [Some(reference), Some(actual)] = &codes {
                 assert_eq!(
                     *reference,
                     Some(if order == "native first" { 101 } else { 102 }),
@@ -79,11 +85,7 @@ fn lld_link_lto_selectany_data_yields_to_a_native_definition() {
 #[test]
 fn lld_lto_weak_data_definition_replaces_a_native_common() {
     skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
-    let lld = reference_lld_path(Flavor::LldLink);
-    skip_unless!(lld.is_file(), "skipping: no reference LLD");
-    let t = P::new();
-    let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
-        eprintln!("skipping: llvm-dlltool missing");
+    let Some((t, lld, kernel32)) = lld_inputs() else {
         return;
     };
     let main = cc_for(
@@ -101,14 +103,13 @@ fn lld_lto_weak_data_definition_replaces_a_native_common() {
         let weak =
             cc_for(&t, MSVC, &format!("weak{}.c", lto.len()), "__attribute__((weak)) int s[1] = {102};\n", &[lto]);
         for (order, inputs) in [("common first", [&common, &weak]), ("weak first", [&weak, &common])] {
-            let mut codes = Vec::new();
-            for (linker, who) in [(&lld, "LLD"), (&bald, "bald")] {
+            let codes = [(&lld, "LLD"), (&bald, "bald")].map(|(linker, who)| {
                 let image = t.path(&format!("w{who}{}{}.exe", lto.len(), order.len()));
                 let output = lld_link(linker, &image, &[], &[&main, inputs[0], inputs[1], &kernel32]);
                 assert!(output.status.success(), "{lto}, {order}: {who}: {}", stderr(&output));
-                codes.push(exit_code(&image));
-            }
-            let [Some(reference), Some(actual)] = &codes[..] else {
+                exit_code(&image)
+            });
+            let [Some(reference), Some(actual)] = &codes else {
                 eprintln!("skipping: wine unavailable");
                 return;
             };
@@ -119,6 +120,17 @@ fn lld_lto_weak_data_definition_replaces_a_native_common() {
         }
     }
     assert!(wrong.is_empty(), "bald keeps the native common instead of the bitcode weak definition: {wrong:?}");
+}
+
+fn import_exit_codes(t: &P, lld: &Path, inputs: &[&Path]) -> Option<[Option<i32>; 2]> {
+    let link = |linker: &Path, who: &str| {
+        let image = t.path(&format!("{who}.exe"));
+        let output = lld_link(linker, &image, &[], inputs);
+        assert!(output.status.success(), "{who}: {}", stderr(&output));
+        exit_code(&image).or_else(|| skip("wine unavailable"))
+    };
+    let bald = bald_as(t, "lld-link");
+    Some([link(lld, "LLD")?, link(&bald, "bald")?])
 }
 
 /// `lib.dll` (built by the reference lld-link, no entry point) exporting
@@ -142,11 +154,7 @@ fn dll_exporting_t(t: &P, lld: &Path) -> PathBuf {
 #[test]
 fn lld_weak_reference_binds_to_an_import_thunk_another_object_loads() {
     skip_unless!(has("clang") && has("llvm-dlltool"), "skipping: clang or llvm-dlltool missing");
-    let lld = reference_lld_path(Flavor::LldLink);
-    skip_unless!(lld.is_file(), "skipping: no reference LLD");
-    let t = P::new();
-    let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
-        eprintln!("skipping: llvm-dlltool missing");
+    let Some((t, lld, kernel32)) = lld_inputs() else {
         return;
     };
     let lib = dll_exporting_t(&t, &lld);
@@ -160,18 +168,9 @@ fn lld_weak_reference_binds_to_an_import_thunk_another_object_loads() {
         &[],
     );
     let user = cc_for(&t, MSVC, "use.c", "__declspec(dllimport) int t(void);\nint use_t(void) { return t(); }\n", &[]);
-    let bald = bald_as(&t, "lld-link");
-    let mut codes = Vec::new();
-    for (linker, who) in [(&lld, "LLD"), (&bald, "bald")] {
-        let image = t.path(&format!("{who}.exe"));
-        let output = lld_link(linker, &image, &[], &[&main, &lib, &user, &kernel32]);
-        assert!(output.status.success(), "{who}: {}", stderr(&output));
-        let Some(code) = exit_code(&image) else {
-            eprintln!("skipping: wine unavailable");
-            return;
-        };
-        codes.push(code);
-    }
+    let Some(codes) = import_exit_codes(&t, &lld, &[&main, &lib, &user, &kernel32]) else {
+        return;
+    };
     assert_eq!(codes[0], Some(7), "LLD binds the weak reference to the DLL's thunk");
     assert_eq!(codes[1], codes[0], "bald leaves the weak reference null although the import member defines `t`");
 }
@@ -186,11 +185,7 @@ fn lld_archive_weak_definition_does_not_replace_an_import_thunk() {
         has("clang") && has("llvm-dlltool") && has("llvm-ar"),
         "skipping: clang, llvm-ar or llvm-dlltool missing"
     );
-    let lld = reference_lld_path(Flavor::LldLink);
-    skip_unless!(lld.is_file(), "skipping: no reference LLD");
-    let t = P::new();
-    let Some(kernel32) = t.import_lib("kernel32", &["ExitProcess"]) else {
-        eprintln!("skipping: llvm-dlltool missing");
+    let Some((t, lld, kernel32)) = lld_inputs() else {
         return;
     };
     let lib = dll_exporting_t(&t, &lld);
@@ -207,18 +202,9 @@ fn lld_archive_weak_definition_does_not_replace_an_import_thunk() {
     let fallback = t.path("fallback.lib");
     run(Command::new("llvm-ar").arg("rcs").arg(&fallback).arg(&weak));
     let user = cc_for(&t, MSVC, "use.c", "int t(void);\nint use_t(void) { return t(); }\n", &[]);
-    let bald = bald_as(&t, "lld-link");
-    let mut codes = Vec::new();
-    for (linker, who) in [(&lld, "LLD"), (&bald, "bald")] {
-        let image = t.path(&format!("{who}.exe"));
-        let output = lld_link(linker, &image, &[], &[&main, &fallback, &lib, &user, &kernel32]);
-        assert!(output.status.success(), "{who}: {}", stderr(&output));
-        let Some(code) = exit_code(&image) else {
-            eprintln!("skipping: wine unavailable");
-            return;
-        };
-        codes.push(code);
-    }
+    let Some(codes) = import_exit_codes(&t, &lld, &[&main, &fallback, &lib, &user, &kernel32]) else {
+        return;
+    };
     assert_eq!(codes[0], Some(77), "LLD: every caller reaches the DLL's t");
     assert_eq!(codes[1], codes[0], "bald: the archive's weak default replaced the import thunk for plain callers");
 }

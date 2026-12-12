@@ -6,9 +6,7 @@ use bald_test_support_macho::image::{
     DylibCommand, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, dylib_commands, load_commands, macho_sections, section,
     section_size, segments, symbol_table,
 };
-use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, have_clangxx, nm, run,
-};
+use bald_test_support_macho::macho::{ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, nm, run};
 use std::collections::HashMap;
 use std::{
     path::{Path, PathBuf},
@@ -506,12 +504,7 @@ fn a_universal_binary_builds_and_both_slices_run() {
 /// and exceptions still work afterwards.
 #[test]
 fn unwind_info_is_sized_for_the_functions_that_survive() {
-    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_cxx_sdk() else { return };
     // Many unreachable functions, each with unwind info.
     let mut prog = String::from("#include <stdexcept>\n#include <string>\n");
     for i in 0..60 {

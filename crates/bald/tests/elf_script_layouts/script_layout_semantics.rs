@@ -1,7 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached_in;
-use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use std::process::Command;
 
 use bald_test_support_base::bald_bfd_executable;
@@ -24,14 +22,12 @@ impl Case {
 
     /// Link `a.o` with `-T t.ld` and `args`, run as `linker`.
     fn link(&self, linker: &str, args: &[&str]) {
-        let out = uncached_in(self.dir.join(linker), &self.dir)
+        uncached_in(self.dir.join(linker), &self.dir)
             .arg("--no-fork")
             .args(["a.o", "-T", "t.ld"])
             .args(args)
             .args(["-o", "out"])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{linker} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     fn readelf(&self, flag: &str) -> String {

@@ -17,7 +17,7 @@ fn terminal_relro_with_large_pages_can_be_loaded() {
     source.push_str("return x; }\n");
     t.write("lib.c", source);
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "-fPIC", "-O2", "lib.c", "-o", "lib.o"]));
-    checked(Command::new(bald_bfd_executable()).current_dir(t.dir.path()).args([
+    checked(bald_ld().current_dir(t.dir.path()).args([
         "--no-fork",
         "-shared",
         "--gc-sections",

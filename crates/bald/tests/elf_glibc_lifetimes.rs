@@ -1,7 +1,7 @@
 //! DSO dependency and reference-count checks from glibc's ELF suite.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::fmt::Write as _;
@@ -10,16 +10,13 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(
-        with_bald("cc", t)
-            .arg("-Wl,--no-as-needed")
-            .args(inputs)
-            .args(flags)
-            .args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"])
-            .arg("-o")
-            .arg(&image),
-        &format!("link DSO lifetime fixture {name}"),
-    );
+    with_bald("cc", t)
+        .arg("-Wl,--no-as-needed")
+        .args(inputs)
+        .args(flags)
+        .args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"])
+        .output_file(&image)
+        .checked_as(&format!("link DSO lifetime fixture {name}"));
     image
 }
 

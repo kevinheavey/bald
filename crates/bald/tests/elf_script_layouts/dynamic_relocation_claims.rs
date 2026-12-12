@@ -16,18 +16,6 @@ const RELASZ: u64 = 8;
 const RELACOUNT: u64 = 0x6fff_fff9;
 const RELR: u64 = 35;
 
-fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    Some(AsmLinks::new())
-}
-
 fn gnu_pair(t: &AsmLinks) -> [PathBuf; 2] {
     [gnu_ld(), t.bald("ld.bfd")]
 }
@@ -101,7 +89,7 @@ fn record(offset: u64, kind: u32, addend: u64) -> Record {
 
 #[test]
 fn claimed_rel_and_rela_records_tags_and_addends_match_gnu() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for i386 in [false, true] {
         let object = Fixture { i386, ..Fixture::default() }.build(&t);
         let script = script(&t, "*(.rel*.rt)", false);
@@ -136,7 +124,7 @@ fn claimed_rel_and_rela_records_tags_and_addends_match_gnu() {
 
 #[test]
 fn file_qualified_claims_follow_the_first_objects_dynamic_inputs() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let first = Fixture::default().build(&t);
     let second = t.obj("second", ".section .rt,\"aw\",@progbits\n.quad _start+9\n");
     let script = script(&t, "*dynamic.o(.rel*.rt)", false);
@@ -151,7 +139,7 @@ fn file_qualified_claims_follow_the_first_objects_dynamic_inputs() {
 
 #[test]
 fn claiming_or_discarding_every_record_matches_gnu() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture::default().build(&t);
     let script = script(&t, "*(.rel*.rt .rel*.data)", false);
     for image in images(&t, &gnu_pair(&t), &[&object], &script, &[]) {
@@ -169,7 +157,7 @@ fn claiming_or_discarding_every_record_matches_gnu() {
 
 #[test]
 fn symbolic_claim_keeps_the_default_pools_relative_prefix() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture { symbolic: true, ..Fixture::default() }.build(&t);
     let script = script(&t, "*(.rel*.rt)", true);
     for image in images(&t, &gnu_pair(&t), &[&object], &script, &["-shared"]) {
@@ -183,7 +171,7 @@ fn symbolic_claim_keeps_the_default_pools_relative_prefix() {
 
 #[test]
 fn packed_relative_relocations_leave_unaligned_claimed_records() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture { unaligned: true, ..Fixture::default() }.build(&t);
     let script = script(&t, "*(.rel*.rt)", false);
     for image in images(&t, &gnu_pair(&t), &[&object], &script, &["-z", "pack-relative-relocs"]) {
@@ -195,7 +183,7 @@ fn packed_relative_relocations_leave_unaligned_claimed_records() {
 
 #[test]
 fn claim_survives_a_discarded_pool_and_a_coalesced_output() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture::default().build(&t);
     for (tables, count) in
         [(".rt_rel : { *(.rela.rt) } /DISCARD/ : { *(.rela*) }", 2), (".rt_rel : { *(.rela.rt) *(.rela*) }", 3)]
@@ -211,7 +199,7 @@ fn claim_survives_a_discarded_pool_and_a_coalesced_output() {
 
 #[test]
 fn noload_claim_fails_as_gnu_does() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture::default().build(&t);
     let script = script(&t, "*(.rel*.rt)", false);
     let text = std::fs::read_to_string(t.path(&script)).unwrap();
@@ -257,7 +245,7 @@ fn claimed_records_on_other_architectures_and_byte_orders() {
 
 #[test]
 fn changed_claimed_addends_match_fresh_and_gnu() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture::default().build(&t);
     let script = script(&t, "*(.rel*.rt)", false);
     let args = ["-pie", "--no-dynamic-linker", "-z", "notext", "-T", &script, &object];
@@ -276,7 +264,7 @@ fn changed_claimed_addends_match_fresh_and_gnu() {
 
 #[test]
 fn emit_relocs_keeps_static_and_dynamic_records_apart() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture::default().build(&t);
     let script = script(&t, "*(.rel*.rt)", false);
     for image in images(&t, &gnu_pair(&t), &[&object], &script, &["--emit-relocs"]) {
@@ -288,7 +276,7 @@ fn emit_relocs_keeps_static_and_dynamic_records_apart() {
 
 #[test]
 fn lld_keeps_claimed_records_in_its_pool() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = Fixture::default().build(&t);
     let script = script(&t, "*(.rel*.rt)", false);
     let linkers = [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")];
@@ -300,7 +288,7 @@ fn lld_keeps_claimed_records_in_its_pool() {
 
 #[test]
 fn native_loader_applies_claimed_records() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
     skip_unless!(std::path::Path::new(interpreter).exists(), "skipping: native x86-64 loader unavailable");
     let object = t.obj(
@@ -322,7 +310,7 @@ fn offsets(image: &Image, name: &str) -> Vec<u64> {
 
 #[test]
 fn claim_inside_the_generic_pool_keeps_its_bounds_and_loader_range() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let script = sections(&t, "same.ld", ".rela.dyn : { begin = .; *(.rela.rt) end = .; *(.rela*) }");
     let source =
         ".text\n.globl _start\n_start: ret\n.section .rt,\"aw\",@progbits\n.quad _start\n.data\n.quad _start\n";
@@ -343,7 +331,7 @@ fn claim_inside_the_generic_pool_keeps_its_bounds_and_loader_range() {
 
 #[test]
 fn symbolic_claims_of_several_inputs_follow_edits_in_warm_links() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let input =
         |name: &str, addend: u64| t.obj(name, &format!(".section .rt,\"aw\",@progbits\n.quad external+{addend}\n"));
     let (first, second) = (input("first", 5), input("second", 7));
@@ -367,7 +355,7 @@ fn symbolic_claims_of_several_inputs_follow_edits_in_warm_links() {
 
 #[test]
 fn packed_relative_relocations_take_aligned_claimed_records() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj(
         "relr",
         ".text\n.globl _start\n_start: ret\n.section .rt,\"aw\",@progbits\n.balign 8\n.quad _start\n.data\n.balign 8\n.quad _start\n",
@@ -395,7 +383,7 @@ fn loaded_run_returns_42(t: &AsmLinks) -> bool {
 
 #[test]
 fn native_loader_applies_a_shared_objects_scripted_table() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     skip_unless!(have(&["cc"]));
     let script = sections(&t, "dynamic.ld", ".rt_rel : { *(.rela.rt) } .rela.dyn : { *(.rela*) }");
     let run = ".text\n.globl run\nrun: mov hp(%rip),%rax\nmov (%rax),%eax\nret\n";
@@ -415,7 +403,7 @@ fn native_loader_applies_a_shared_objects_scripted_table() {
 
 #[test]
 fn scripted_table_with_a_symbolic_first_record_advertises_no_relative_prefix() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     skip_unless!(have(&["cc"]));
     let script = sections(&t, "dynamic.ld", ".rt_rel : { *(.rela.rt) } .rela.dyn : { *(.rela*) }");
     let run = ".text\n.globl run\nrun: mov hp(%rip),%rax\nmov (%rax),%eax\nret\n";
@@ -432,7 +420,7 @@ fn scripted_table_with_a_symbolic_first_record_advertises_no_relative_prefix() {
 
 #[test]
 fn claim_among_thousands_of_inputs_keeps_its_one_record() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let parts: String = (0..4096).map(|i| format!(".section .data.part{i},\"aw\",@progbits\n.quad _start\n")).collect();
     let object = t.obj("large", &format!(".text\n.globl _start\n_start: ret\n{parts}"));
     let script =
@@ -467,7 +455,7 @@ fn retype_relocations(path: &std::path::Path, kind: u64) {
 
 #[test]
 fn claimed_authenticated_records_keep_their_input() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj_for(
         "auth",
         "aarch64-linux-gnu",
@@ -489,7 +477,7 @@ fn claimed_authenticated_records_keep_their_input() {
 
 #[test]
 fn file_qualified_claim_of_crel_inputs() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     skip_unless!(have(&["clang-22"]));
     let crel = |name: &str, source: &str| {
         t.write(&format!("{name}.s"), source);
@@ -510,7 +498,7 @@ fn file_qualified_claim_of_crel_inputs() {
 
 #[test]
 fn unapplied_claimed_relocations_leave_their_words_zero() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object =
         t.obj("unapplied", ".text\n.globl _start\n_start: ret\n.section .rt,\"aw\",@progbits\n.quad _start+7\n");
     let script = sections(&t, "dynamic.ld", ".rt_rel : { *(.rela.rt) } .rela.dyn : { *(.rela*) }");
@@ -521,7 +509,7 @@ fn unapplied_claimed_relocations_leave_their_words_zero() {
 
 #[test]
 fn scripted_generic_pool_counts_its_relative_prefix() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj("pool", ".text\n.globl _start\n_start: ret\n.data\n.quad _start\n");
     let script = sections(&t, "dynamic.ld", ".rela.dyn : { *(.rela*) }");
     for image in images(&t, &gnu_pair(&t), &[&object], &script, &[]) {
@@ -531,7 +519,7 @@ fn scripted_generic_pool_counts_its_relative_prefix() {
 
 #[test]
 fn embedded_binary_inputs_add_no_claimed_records() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let object = t.obj("binary", ".text\n.globl _start\n_start: ret\n.section .rt,\"aw\",@progbits\n.quad _start\n");
     t.write("payload.bin", "embedded payload");
     let script = sections(&t, "dynamic.ld", ".rt_rel : { *(.rela.rt) } .rela.dyn : { *(.rela*) }");

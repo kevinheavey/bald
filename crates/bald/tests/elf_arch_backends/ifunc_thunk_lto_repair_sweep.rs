@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
@@ -86,7 +85,7 @@ fn ifunc_word_and_got(target: &Target, flags: &[&str]) -> (String, bool) {
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = bald_dir(dir.path());
     std::fs::write(dir.path().join("main.c"), IFUNC_WORD_AND_GOT).expect("write main.c");
-    output_ok(target.gcc(dir.path(), &bin).args(["-O1", "-fPIC"]).args(flags).args(["main.c", "-o", "prog"]), "link");
+    target.gcc(dir.path(), &bin).args(["-O1", "-fPIC"]).args(flags).args(["main.c", "-o", "prog"]).checked_as("link");
     target.run(dir.path(), "prog")
 }
 
@@ -157,20 +156,10 @@ fn ppc64le_lld_pie_pcrel_got_load_of_ifunc_matches_its_data_word() {
          }\n",
     )
     .expect("write main.c");
-    output_ok(
-        PPC64LE.gcc(dir.path(), &bin).args([
-            "-O1",
-            "-mcpu=power10",
-            "-fPIE",
-            "-pie",
-            "-fuse-ld=lld",
-            "defs.c",
-            "main.c",
-            "-o",
-            "prog",
-        ]),
-        "link",
-    );
+    PPC64LE
+        .gcc(dir.path(), &bin)
+        .args(["-O1", "-mcpu=power10", "-fPIE", "-pie", "-fuse-ld=lld", "defs.c", "main.c", "-o", "prog"])
+        .checked_as("link");
     let out = command_in("qemu-ppc64le-static", dir.path())
         .args(["-cpu", "power10", "-L"])
         .arg(sysroot_path("/usr/powerpc64le-linux-gnu"))

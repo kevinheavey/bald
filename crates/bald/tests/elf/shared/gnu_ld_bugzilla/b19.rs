@@ -346,7 +346,7 @@ fn pr_18176_relro_alignment_does_not_pad_a_max_page() {
         .split_whitespace()
         .skip(1)
         .take(5)
-        .map(|f| u64::from_str_radix(f.trim_start_matches("0x"), 16).unwrap())
+        .map(parse_hex)
         .collect();
     assert_eq!((relro[1] + relro[4]) % 0x1000, 0, "{headers}");
     let size = std::fs::metadata(&lib).unwrap().len();

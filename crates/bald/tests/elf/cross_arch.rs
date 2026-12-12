@@ -11,7 +11,7 @@ use bald_test_support_dynamic::elf_cross_dynamic::{
     EXC_CPP, cross_cxx_exceptions, cross_dso_polymorphism, gc_keeps_definitions_dsos_reference,
     interpose_intra_dso_call, nopie_dynamic_lazy_binding, protected_function_pointer_in_writable_data,
 };
-use bald_test_support_elf::elf_harness::{driver, x86_64_host};
+use bald_test_support_elf::elf_harness::{bald_ld, driver, x86_64_host};
 
 /// A scenario's (toolchain prefix, qemu, sysroot); empty for the host.
 type Target = [&'static str; 3];
@@ -436,19 +436,12 @@ fn default_interpreter_follows_the_target() {
         };
         let lib = t.path("libf.so");
         output_ok(
-            std::process::Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["-shared", "-o"])
-                .arg(&lib)
-                .arg(compile(&lib_src, "lib.o")),
+            bald_ld().args(["-shared", "-o"]).arg(&lib).arg(compile(&lib_src, "lib.o")),
             &format!("{target} library"),
         );
         let exe = t.path("exe");
         output_ok(
-            std::process::Command::new(bald_test_support_base::bald_bfd_executable())
-                .arg("-o")
-                .arg(&exe)
-                .arg(compile(&main_src, "main.o"))
-                .arg(&lib),
+            bald_ld().arg("-o").arg(&exe).arg(compile(&main_src, "main.o")).arg(&lib),
             &format!("{target} executable"),
         );
         let headers = readelf_stdout(&["-lW"], &exe);
@@ -464,7 +457,7 @@ fn arm_merged_float_abi_preserves_explicit_and_static_interpreter_policy() {
     let main = clang_object(&t.path("arm-main.c"), "int f(void); int _start(void){return f();}", &flags);
     let provider = clang_object(&t.path("arm-provider.c"), "int f(void){return 1;}", &flags);
     let library = t.path("arm-provider.so");
-    std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["-flavor", "ld.bfd"])
         .args(["--no-fork", "-shared", "-o"])
         .arg(&library)
@@ -477,7 +470,7 @@ fn arm_merged_float_abi_preserves_explicit_and_static_interpreter_policy() {
         ("static", &["-static"], None, true),
     ] {
         let image = t.path(name);
-        std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", "ld.bfd"])
             .args(["--no-fork", "-e", "_start", "-o"])
             .arg(&image)

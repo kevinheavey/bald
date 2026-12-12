@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
 use crate::support::hex;
 use crate::support::llvm_mc;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, bald_bin, command_in, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, bald_bin, command_in, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -64,8 +63,7 @@ const WTAB: &str = "SECTIONS { .w : { KEEP(*(.wtab)) } } INSERT ";
 /// program may write into it.
 #[test]
 fn a34_insertrun3_01_gnu_sh4_insert_at_got_stays_writable() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let i386 = llvm_mc(
         &dir,
         "i386-linux-gnu",
@@ -102,8 +100,7 @@ fn a34_insertrun3_01_gnu_sh4_insert_at_got_stays_writable() {
 /// a program may write into it.
 #[test]
 fn a34_insertrun3_02_gnu_ppc64_insert_after_relro_end_stays_writable() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let triple = "powerpc64le-linux-gnu";
     let lib = llvm_mc(&dir, triple, "lib", ".abiversion 2\n.text\n.globl f\n.type f,@function\nf: blr\n");
     link(&dir, "ld", "libf.so", &["-shared", lib.to_str().unwrap(), "-soname", "libf.so"]).unwrap();
@@ -143,8 +140,7 @@ fn a34_insertrun3_02_gnu_ppc64_insert_after_relro_end_stays_writable() {
 /// qemu-ppc.
 #[test]
 fn a34_insertrun3_03_gnu_ppc32_insert_at_branch_lt_links() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "qemu-ppc-static"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "qemu-ppc-static"]) else { return };
     let obj = llvm_mc(
         &dir,
         "powerpc-linux-gnu",
@@ -180,8 +176,7 @@ fn a34_insertrun3_03_gnu_ppc32_insert_at_branch_lt_links() {
 /// magic through `__ehdr_start`, exits 0.
 #[test]
 fn a34_insertrun3_04_lld_addressed_insert_section_keeps_headers_mapped() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     let obj = llvm_mc(
         &dir,
         "x86_64-linux-gnu",
@@ -223,8 +218,7 @@ fn a34_insertrun3_04_lld_addressed_insert_section_keeps_headers_mapped() {
 /// `.w` at 0x80004000, RELRO ends 0x80004000, `-static`).
 #[test]
 fn a34_insertrun3_05_gnu_m68k_insert_after_got_stays_writable() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let obj = llvm_mc(
         &dir,
         "m68k-linux-gnu",
@@ -254,8 +248,7 @@ fn a34_insertrun3_05_gnu_m68k_insert_after_got_stays_writable() {
 /// refuses ("unable to insert .xx after .eh_frame_hdr").
 #[test]
 fn a34_insertrun3_06_lld_insert_at_eh_frame_hdr_without_eh_frame_links() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     let obj = llvm_mc(&dir, "x86_64-linux-gnu", "x", ".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n");
     let mut failures = Vec::new();
     for side in ["AFTER", "BEFORE"] {
@@ -290,8 +283,7 @@ fn a34_insertrun3_06_lld_insert_at_eh_frame_hdr_without_eh_frame_links() {
 /// under qemu-riscv64.
 #[test]
 fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "readelf"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     std::fs::write(dir.join("w.ld"), "SECTIONS { .w : { . = ALIGN(16); KEEP(*(.wtab)) } } INSERT BEFORE .data;\n")
         .unwrap();
     let obj = llvm_mc(
@@ -383,8 +375,7 @@ fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable()
 /// (the program reading `__ehdr_start`), and both programs exit 7.
 #[test]
 fn a34_insertrun3_08_gnu_insert_reflow_with_tbss_below_base_links() {
-    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["as"]) else { return };
     std::fs::write(dir.join("a.ld"), "SECTIONS { .w : { . = ALIGN(16); KEEP(*(.wtab)) } } INSERT AFTER .data;\n")
         .unwrap();
     let source = |name: &str, body: &str| {

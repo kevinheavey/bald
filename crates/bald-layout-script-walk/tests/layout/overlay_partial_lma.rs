@@ -1,6 +1,6 @@
+use crate::support::{self, WalkOptions};
 use bald_address_domains::Lma;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
 use bald_script_sections::Command;
 use std::num::NonZeroU32;
 
@@ -32,44 +32,13 @@ fn partial_overlay_load_addresses_follow_each_frontend_phase() {
                 }
             })
             .collect();
-        bald_layout_script_walk::one_pass(
+        support::walk(
             &mut outputs,
-            &mut [],
-            &PassInputs {
-                reserved_loads: 0,
-                empty_retention: Default::default(),
-                reuse: None,
-                layout: ScriptLayoutInputs {
-                    by_command: &[],
-                    early_defined: None,
-                    sections: &sections,
-                    order: &[OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)],
-                    script_dots: &[],
-                    object_symbols: &Default::default(),
-                    provided_symbols: &Default::default(),
-                    base: 0x400000,
-                    page: 4096,
-                    segments: bald_layout_placement::SegmentRules::gnu(false),
-                    headerless,
-                    load_headers: false,
-                    always_made: &[],
-                },
-                plans: &[],
-                anchors: &[0, 0],
-                dots: &Default::default(),
-                previous_sections: &Default::default(),
-                previous_relro_len: None,
-                previous_symbols: None,
-                headers_size: 64,
-                assign_addresses: true,
-                relocatable,
-                lld,
-                injected_tails: &[],
-                linker_made: &[],
-            },
-            bald_elf_types::Arch::X86_64,
-        )
-        .unwrap();
+            &sections,
+            &[OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)],
+            &[0, 0],
+            WalkOptions { relocatable, lld, base: 0x400000, headerless, ..WalkOptions::default() },
+        );
         assert_eq!(outputs[0].lma, Lma::new(if relocatable && lld { 0x500000 } else { 0x800000 }));
         assert_eq!(
             outputs[1].lma,

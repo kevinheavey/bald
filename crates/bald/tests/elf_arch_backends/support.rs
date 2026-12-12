@@ -3,19 +3,15 @@
 // helpers here go unused.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, llvm_mc_relative, uncached_in};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
 
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = write_fixture(dir.join(format!("{name}.s")), source);
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).input_output(&src, &obj).checked_output();
-    obj
+    llvm_mc_file(dir, triple, &[], name, source)
 }
 
 /// The big-endian ELFv1 cross compiler (Ubuntu ships it only versioned).
@@ -85,9 +81,7 @@ pub(crate) fn ppc32_gcc() -> Option<(&'static str, &'static [&'static str])> {
 }
 
 pub(crate) fn run(command: &mut Command, context: &str) -> Output {
-    let output = command.env("BALD_CACHE", "0").output().expect("spawn tool");
-    assert!(output.status.success(), "{context}: {}", String::from_utf8_lossy(&output.stderr));
-    output
+    command.env("BALD_CACHE", "0").checked_as(context)
 }
 
 /// Put an LA32 executable's loadable segments in an ELF64 container that
@@ -148,8 +142,7 @@ pub(crate) fn symbol(dir: &Path, image: &str, name: &str) -> u64 {
 }
 
 pub(crate) fn tool(name: &str, args: &[&str], image: &Path) -> String {
-    let out = Command::new(name).args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new(name).args(args).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -181,12 +174,7 @@ impl Case {
 
     /// Assemble `source` for `triple` with LLVM MC into `name`.o.
     pub(crate) fn asm(&self, triple: &str, name: &str, source: &str) -> String {
-        write_fixture(self.path(&format!("{name}.s")), source);
-        let obj = format!("{name}.o");
-        command_in("llvm-mc", &self.dir)
-            .args(["-filetype=obj", "-triple", triple, &format!("{name}.s"), "-o", &obj])
-            .checked_output();
-        obj
+        llvm_mc_relative(&self.dir, triple, &[], name, source)
     }
 
     pub(crate) fn run(&self, flavor: &str, args: &[&str]) -> Output {
@@ -210,16 +198,15 @@ impl Case {
 }
 
 pub(crate) fn bald_ok(dir: &Path, personality: &str, args: &[&str]) -> Output {
-    output_ok(
-        uncached_in(bald_test_support_base::bald_as(dir, personality), dir).args(args),
-        &format!("bald ({personality}) {args:?}"),
-    )
+    uncached_in(bald_test_support_base::bald_as(dir, personality), dir)
+        .args(args)
+        .checked_as(&format!("bald ({personality}) {args:?}"))
 }
 
 /// `(function, bl target label)` for every `bl` inside a `<call_*>` function
 /// of `objdump -d`.
 pub(crate) fn call_labels(objdump: &str, file: &Path) -> Vec<(String, String)> {
-    let out = output_ok(Command::new(objdump).arg("-d").arg(file), objdump);
+    let out = Command::new(objdump).arg("-d").arg(file).checked_as(objdump);
     let mut function = String::new();
     let mut calls = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {

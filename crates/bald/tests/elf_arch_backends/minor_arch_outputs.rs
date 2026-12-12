@@ -25,8 +25,7 @@ fn bald(args: &[&str], inputs: &[&Path], out: &Path) -> Output {
     uncached(bald_test_support_base::bald_bfd_executable())
         .args(args)
         .args(inputs)
-        .arg("-o")
-        .arg(out)
+        .output_file(out)
         .output()
         .expect("run bald")
 }

@@ -2,6 +2,7 @@
 
 use bald_test_support_base::cross::{Cross, Ld};
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 
 fn setup() -> Option<Cross> {
     Cross::glibc::<false>(
@@ -532,13 +533,7 @@ fn addr30_is_pc_relative_and_keeps_the_low_bits() {
     assert!(status.success());
     for flags in [&["-e", "_start"][..], &["-shared"]] {
         let image = dir.path().join("out");
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-m", "elf32ppc"])
-            .args(flags)
-            .input_output(&object, &image)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&out.stderr));
+        bald_ld().args(["--no-fork", "-m", "elf32ppc"]).args(flags).input_output(&object, &image).checked_output();
         // `target` is 8 bytes past `word`: 8 >> 2 in bits 31:2, and the
         // original low bits (3).
         let word = read_at_va(&image, sym_addr(&image, "word"), 4);

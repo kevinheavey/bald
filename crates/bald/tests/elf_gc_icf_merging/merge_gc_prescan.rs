@@ -1,12 +1,12 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use bald_test_support_drivers::scratch_dir;
 use bald_test_support_incremental::{checked, compile_asm};
 use std::process::Command;
 
 #[test]
 fn discarded_object_comments_do_not_shift_prescanned_merge_tables() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    let dir = &scratch_dir();
     compile_asm(
         dir,
         "x86_64-linux-gnu",

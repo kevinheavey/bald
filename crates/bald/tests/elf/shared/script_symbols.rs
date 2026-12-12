@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
 const SCRIPT: &str = "SECTIONS { .mydata : { PROVIDE_HIDDEN(ph_start = .); vis_sym = .;\n\

@@ -1,7 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached_in;
-use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
@@ -42,14 +40,12 @@ impl Case {
 
     /// Link `a.o` with bald run as `ld` or `ld.lld`, then return `nm` lines.
     fn link(&self, linker: &str, args: &[&str]) -> String {
-        let out = uncached_in(self.dir.join(linker), &self.dir)
+        uncached_in(self.dir.join(linker), &self.dir)
             .arg("--no-fork")
             .arg("a.o")
             .args(args)
             .args(["-o", "out"])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{linker} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         nm(&self.dir.join("out"))
     }
 }

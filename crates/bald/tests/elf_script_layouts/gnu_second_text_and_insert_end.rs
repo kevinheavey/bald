@@ -22,8 +22,7 @@ fn link(dir: &Path, script: &str, args: &[&str], object: &Path) -> PathBuf {
         .arg(object)
         .arg("-T")
         .arg(dir.join("t.ld"))
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .output()
         .unwrap();
     assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));

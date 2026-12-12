@@ -27,6 +27,9 @@ impl Target {
     fn object(&self, t: &P, name: &str, source: &str) -> PathBuf {
         t.cc_flags(self.0, name, source, &[])
     }
+    fn entry_object(&self, t: &P) -> PathBuf {
+        self.object(t, "entry.s", &(self.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"))
+    }
     fn word(&self) -> &'static str {
         if self.narrow() { ".long" } else { ".quad" }
     }
@@ -133,11 +136,7 @@ fn retained_comdat_pointers_cannot_keep_rewritten_private_data() {
         let target = Target(triple);
         for grow in [false, true] {
             let t = P::new();
-            let entry = target.object(
-                &t,
-                "entry.s",
-                &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
-            );
+            let entry = target.entry_object(&t);
             let pointer = format!(
                 ".section .rdata$pointer,\"dr\",discard,{}\n.globl {}\n{}: {} local\n",
                 target.name("pointer"),
@@ -179,11 +178,7 @@ fn duplicate_comdat_edits_keep_the_fresh_link_diagnostic() {
         let target = Target(triple);
         for (change_selection, moved) in [(false, false), (true, false), (true, true)] {
             let t = P::new();
-            let entry = target.object(
-                &t,
-                "entry.s",
-                &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
-            );
+            let entry = target.entry_object(&t);
             let original = target.function("other", 0, None)
                 + &if change_selection { target.function("foo", 41, Some("discard")) } else { String::new() };
             let edited = target.object(&t, "edited.s", &original);
@@ -354,11 +349,7 @@ fn renaming_a_shared_comdat_together_keeps_the_first_copy() {
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
-        let entry = target.object(
-            &t,
-            "entry.s",
-            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
-        );
+        let entry = target.entry_object(&t);
         // The first object also exports the copy's address, as data.
         let copy = |object: &str, name: &str, value| {
             let pointer = if object == "first" {
@@ -412,11 +403,7 @@ fn a_new_any_copy_of_a_largest_comdat_selects_as_a_full_link_does() {
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
-        let entry = target.object(
-            &t,
-            "entry.s",
-            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
-        );
+        let entry = target.entry_object(&t);
         let provider = target.object(&t, "provider.s", &target.function("foo", 41, Some("largest")));
         let edited = |extra: &str| target.object(&t, "edited.s", &(target.function("other", 0, None) + extra));
         // A copy padded past the provider's, which wins by size.
@@ -501,11 +488,7 @@ fn a_copy_of_a_comdat_an_earlier_patch_added_patches() {
     for &triple in TARGETS {
         let target = Target(triple);
         let t = P::new();
-        let entry = target.object(
-            &t,
-            "entry.s",
-            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
-        );
+        let entry = target.entry_object(&t);
         let literal = |object: &str| {
             format!(
                 ".section .rdata$v,\"dr\",discard,{v}\n.globl {v}\n{v}: .long 7\n.data\n.globl {p}\n{p}: {w} {v}\n",

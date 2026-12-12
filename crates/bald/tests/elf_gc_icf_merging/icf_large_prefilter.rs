@@ -1,9 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
-use std::process::Command;
 
 #[test]
 fn unique_callees_survive_large_icf_pruning_and_callers_keep_exact_identity() {
@@ -61,18 +61,14 @@ _start:
     }
     source.push_str(".data\n.globl probes\nprobes: .quad f,g,h,q1,q2,plus,minus,plus_twin\n.section .note.GNU-stack,\"\",@progbits\n");
     let object = t.add_source("large.s", &source);
-    for (name, mut command, folding) in [
-        ("plain", Command::new(bald_bfd_executable()), false),
-        ("folded", Command::new(bald_bfd_executable()), true),
-        ("reference", reference_lld(Flavor::LdLld), true),
-    ] {
+    for (name, mut command, folding) in
+        [("plain", bald_ld(), false), ("folded", bald_ld(), true), ("reference", reference_lld(Flavor::LdLld), true)]
+    {
         let image = t.path(name);
         command
             .args(["--threads=4", "--build-id=none", "-e", "_start"])
             .arg(if folding { "--icf=all" } else { "--icf=none" })
-            .arg(&object)
-            .arg("-o")
-            .arg(&image)
+            .input_output(&object, &image)
             .env("BALD_CACHE", "0");
         if name != "reference" {
             command.arg("--no-fork");

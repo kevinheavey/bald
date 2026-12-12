@@ -1,12 +1,11 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
-use std::process::Command;
 
 #[test]
 fn ifunc_calls_do_not_fold_with_calls_to_their_resolver() {
@@ -185,7 +184,7 @@ probes: .quad f,g,h
                 if revision == 2 {
                     std::fs::remove_file(&image).unwrap();
                 }
-                Command::new(bald_bfd_executable())
+                bald_ld()
                     .args(["--no-fork", "--threads=2", "--incremental", "--stats"])
                     .arg(format!("--icf={mode}"))
                     .input_output(&object, &image)

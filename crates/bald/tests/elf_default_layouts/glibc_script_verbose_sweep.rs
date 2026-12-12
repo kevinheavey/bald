@@ -1,7 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, command_in, driver_dir, uncached, uncached_in};
 use std::path::Path;
@@ -16,7 +15,7 @@ fn setup() -> Option<TestDir> {
 }
 
 fn stdout(command: &mut Command, what: &str) -> String {
-    String::from_utf8_lossy(&output_ok(command, what).stdout).into_owned()
+    String::from_utf8_lossy(&command.checked_as(what).stdout).into_owned()
 }
 
 /// glibc 2.37's `Makerules` recipe for `shlib.lds` (the script libc.so and

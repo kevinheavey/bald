@@ -39,8 +39,7 @@ fn run(t: &TestDir, inputs: &[&str], allowed: &[&str], fixed: Option<&str>) {
         command
             .arg("-flto")
             .args(inputs.iter().map(|name| t.path(name)))
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .env("BALD_CACHE", "0")
             .checked_output();
         let output = Command::new(image).checked_output();

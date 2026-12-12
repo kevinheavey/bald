@@ -15,7 +15,7 @@ fn b12_entry(image: &Path) -> u64 {
     let header = readelf_ok(&["-h"], image);
     let line = header.lines().find(|line| line.contains("Entry point address:")).unwrap();
     let value = line.split_whitespace().last().unwrap();
-    u64::from_str_radix(value.trim_start_matches("0x"), 16).unwrap()
+    parse_hex(value)
 }
 
 /// The value `nm` gives the defined symbol `name` in `image`, if any.

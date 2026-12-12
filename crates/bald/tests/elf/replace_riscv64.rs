@@ -5,7 +5,6 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_elf::elf_harness::assert_success;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::loader_view::assert_loads_like;
 use std::path::{Path, PathBuf};
@@ -161,7 +160,7 @@ fn a_pie_is_re_placed_as_a_full_link_lays_it_out() {
             let library = target.compile(&t, "lib.c", LIBRARY, &["-fPIC", "-O2"]);
             let mut shared = Command::new(target.gcc);
             shared.args(["-shared", "-Wl,-soname,libt.so", "-o"]).arg(t.path("libt.so")).arg(library);
-            assert_success(&shared.output().unwrap());
+            shared.checked_output();
             let inputs = [target.compile(&t, "main.c", MAIN, &flags), t.path("unit.o"), t.path("libt.so")];
             // A descriptor's access to a library's thread-local is a full link's.
             let pic = compiled.contains(&"-fPIC");
@@ -258,7 +257,7 @@ fn a_riscv64_shared_library_is_re_placed_for_the_program_that_uses_it() {
         let program = RV.compile(&t, "main.c", main, &["-fPIE", "-O2"]);
         let mut driver = Command::new(RV.gcc);
         driver.arg(program).arg(t.path("libu.so")).arg("-o").arg(t.path("prog"));
-        assert_success(&driver.output().unwrap());
+        driver.checked_output();
         assert_eq!(RV.run(&t, "prog"), (Some(0), "18 22 1 31\n".to_owned()));
         for edit in ["return 93;", "return 94;"] {
             RV.compile(&t, "unit.c", &library_unit(false).replace("return 93;", edit), &flags);
@@ -422,7 +421,7 @@ fn what_a_riscv64_patch_cannot_match_links_in_full() {
     let library = RV.compile(&t, "lib.c", LIBRARY, &["-fPIC", "-O2"]);
     let mut shared = Command::new(RV.gcc);
     shared.args(["-shared", "-Wl,-soname,libt.so", "-o"]).arg(t.path("libt.so")).arg(library);
-    assert_success(&shared.output().unwrap());
+    shared.checked_output();
     let inputs = [RV.compile(&t, "main.c", MAIN, &flags), t.path("unit.o"), t.path("libt.so")];
     RV.compile(&t, "unit.c", &unit(true), &flags);
     RV.link(&t, false, "out", &["-pie"], &inputs);
@@ -559,7 +558,7 @@ fn a_shared_library_code_reads_thread_locals_through_the_slots_its_link_made() {
         );
         let mut program = Command::new(target.gcc);
         program.arg("-o").arg(t.path("program")).arg(&main).arg("-ldl");
-        assert_success(&program.output().unwrap());
+        program.checked_output();
         let hidden = "__attribute__((visibility(\"hidden\")))";
         // The object that has the thread-locals: its data stays where it is
         // while it is of the same shape; of another, every thread's block is
@@ -691,7 +690,7 @@ fn an_export_that_overrides_a_librarys_definition_stands_through_an_edit() {
     );
     let mut shared = Command::new(RV.gcc);
     shared.args(["-shared", "-Wl,-soname,libd.so", "-o"]).arg(t.path("libd.so")).arg(library);
-    assert_success(&shared.output().unwrap());
+    shared.checked_output();
     let main = "#include <stdio.h>\nint twice(int x) { return x * 3; }\nint lib_use(int), user(int);\n\
         int main(void) { printf(\"%d %d\\n\", lib_use(2), user(2)); return 0; }\n";
     let flags = ["-fPIE", "-O2"];
@@ -721,7 +720,7 @@ fn a_member_a_patch_adds_to_still_loads_what_it_exports() {
         RV.compile(&t, "m.c", "int x = 4;\nint a(int v) { return v + x; }\nint b(int v) { return v * 3; }\n", &flags);
     let archive = t.path("libm.a");
     let mut ar = Command::new("riscv64-linux-gnu-ar");
-    assert_success(&ar.arg("rcs").arg(&archive).arg(member).output().unwrap());
+    ar.arg("rcs").arg(&archive).arg(member).checked_output();
     let main = "int f(int);\nint main(void) { return f(1); }\n";
     let inputs = [RV.compile(&t, "main.c", main, &flags), t.path("unit.o"), archive];
     let linked = ["-pie", "-Wl,--gc-sections", "-Wl,--no-relax"];

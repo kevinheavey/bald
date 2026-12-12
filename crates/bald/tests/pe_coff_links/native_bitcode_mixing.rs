@@ -1,8 +1,7 @@
-use crate::support::exit_code;
-use crate::support::lto_link_both;
+use crate::support::{assert_lto_exit, lto_link_both, lto_tools};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_pe::pe::{P, run, tools};
+use bald_test_support_pe::pe::{P, run};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -44,11 +43,6 @@ int pmain(void);
 void mainCRTStartup(void) { run(xc_a, xc_z); ExitProcess(pmain()); }
 "#;
 
-/// Whether clang++ and llvm-dlltool can be launched.
-fn super_tools() -> bool {
-    tools() && ["clang++", "llvm-dlltool"].iter().all(|tool| Command::new(tool).arg("--version").output().is_ok())
-}
-
 /// Compile `source` (C, or C++17 when `name` ends in `.cpp`) for
 /// `x86_64-pc-windows-msvc` into `<stem>.obj` with `flags`.
 fn msvc_cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
@@ -73,7 +67,7 @@ fn msvc_cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 /// kind).
 #[test]
 fn lld_lto_discarded_inline_thread_local_initializer_is_not_kept_as_used() {
-    skip_unless!(super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
+    skip_unless!(lto_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = msvc_cc(&t, "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -103,17 +97,13 @@ fn lld_lto_discarded_inline_thread_local_initializer_is_not_kept_as_used() {
             second_flags,
         );
         let inputs = [runtime.as_path(), main.as_path(), first.as_path(), second.as_path(), kernel32.as_path()];
-        let [(reference, expected), (bald, actual)] = lto_link_both(&t, label, &inputs);
-        assert!(reference.status.success(), "reference: {}", String::from_utf8_lossy(&reference.stderr));
-        assert!(
-            bald.status.success(),
-            "{label}: bald keeps the discarded TLS initializer copy alive: {}",
-            String::from_utf8_lossy(&bald.stderr)
+        let [expected, actual] = lto_link_both(
+            &t,
+            label,
+            &inputs,
+            format_args!("{label}: bald keeps the discarded TLS initializer copy alive"),
         );
-        if let Some(code) = exit_code(&expected) {
-            assert_eq!(code, 42, "reference run");
-            assert_eq!(exit_code(&actual), Some(42), "{label}: counter is initialized once");
-        }
+        assert_lto_exit(&expected, &actual, 42, format_args!("{label}: counter is initialized once"));
     }
 }
 
@@ -123,7 +113,7 @@ fn lld_lto_discarded_inline_thread_local_initializer_is_not_kept_as_used() {
 /// 40 + 2 = 42, in every input order and with either LTO kind.
 #[test]
 fn lld_lto_weak_default_and_strong_override_next_to_a_native_inline_copy_link() {
-    skip_unless!(super_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
+    skip_unless!(lto_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
     let t = P::new();
     let runtime = msvc_cc(&t, "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
@@ -161,16 +151,12 @@ fn lld_lto_weak_default_and_strong_override_next_to_a_native_inline_copy_link() 
             strong.as_path(),
             kernel32.as_path(),
         ];
-        let [(reference, expected), (bald, actual)] = lto_link_both(&t, label, &inputs);
-        assert!(reference.status.success(), "reference: {}", String::from_utf8_lossy(&reference.stderr));
-        assert!(
-            bald.status.success(),
-            "{mode}: bald refuses the weak default next to its strong override: {}",
-            String::from_utf8_lossy(&bald.stderr)
+        let [expected, actual] = lto_link_both(
+            &t,
+            label,
+            &inputs,
+            format_args!("{mode}: bald refuses the weak default next to its strong override"),
         );
-        if let Some(code) = exit_code(&expected) {
-            assert_eq!(code, 42, "reference run");
-            assert_eq!(exit_code(&actual), Some(42), "{mode}: the strong override prevails");
-        }
+        assert_lto_exit(&expected, &actual, 42, format_args!("{mode}: the strong override prevails"));
     }
 }

@@ -171,8 +171,7 @@ fn lld_nmagic_script_page_size_constants_are_one() {
             .args(["-T", "fw.ld"])
             .arg(&obj)
             .arg(magic)
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .output()
             .unwrap();
         assert!(result.status.success(), "bald ld.lld {magic}: {}", String::from_utf8_lossy(&result.stderr));

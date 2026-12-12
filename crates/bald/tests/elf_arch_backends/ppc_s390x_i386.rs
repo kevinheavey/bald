@@ -11,8 +11,7 @@ fn have(tool: &str, probe: &[&str]) -> bool {
 }
 
 fn run_ok(command: &mut Command, what: &str) -> String {
-    let out = command.env("BALD_CACHE", "0").output().unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = command.env("BALD_CACHE", "0").checked_as(what);
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -131,8 +130,7 @@ fn i386_gnu_shared_go_tls_gotie_with_stacked_gotpc_links() {
             .arg(&main)
             .arg(&lib)
             .arg(format!("-Wl,-rpath,{}", dir.display()))
-            .arg("-o")
-            .arg(&exe),
+            .output_file(&exe),
         "gcc -m32",
     );
     let mut program = match std::env::var_os("BALD_TEST_I386_RUNNER") {

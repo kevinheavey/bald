@@ -502,7 +502,7 @@ fn pr_11913_discarded_got_is_not_silently_misresolved() {
     let code = objdump(&["-d"], &exe);
     let line = code.lines().find(|line| line.contains("divq")).unwrap_or_else(|| panic!("{code}"));
     let target = line.split('#').nth(1).and_then(|rest| rest.split_whitespace().next()).unwrap();
-    let target = u64::from_str_radix(target.trim_start_matches("0x"), 16).unwrap();
+    let target = parse_hex(target);
     let slot = bytes_at(&exe, target, 8);
     assert_eq!(slot.len(), 8, "no 8-byte GOT slot at {target:#x}:\n{code}");
     let value = u64::from_le_bytes(slot.try_into().unwrap());

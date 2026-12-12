@@ -1,8 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
-use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_wasm_objects::wasm_link_output as wasm_link;
-use bald_test_support_wasm_reader::{export_names, import_names};
+use bald_test_support_wasm_reader::imports_exports;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -30,11 +29,7 @@ fn macho_sdk(t: &Md) -> PathBuf {
 /// The load commands naming `/usr/lib/liblog.dylib` in the image `linker`
 /// writes for `inputs` and `flags`.
 fn liblog_loads(linker: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&Path], flags: &[&str]) -> Vec<u32> {
-    uncached(linker)
-        .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
-        .arg(root)
-        .arg("-o")
-        .arg(out)
+    crate::support::macos11_command(linker, arch, root, out)
         .args(inputs)
         .args(["-llog", "-lSystem"])
         .args(flags)
@@ -160,12 +155,6 @@ fn wasm_compile(dir: &Path, target: &str, name: &str, source: &str, flags: &[&st
         .input_output(&c, &object)
         .checked_output();
     object
-}
-
-/// (imports as `module.name`, export names), in section order.
-fn imports_exports(module: &Path) -> (Vec<String>, Vec<String>) {
-    let bytes = std::fs::read(module).unwrap();
-    (import_names(&bytes, true), export_names(&bytes))
 }
 
 /// wasm-ld 23 merges symbol binding at resolution time: an undefined symbol stays strong once any input (native or bitcode) refers to

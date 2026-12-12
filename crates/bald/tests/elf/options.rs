@@ -6,6 +6,7 @@ use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::command_in;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_elf::elf_metadata::{link_order_table, static_symbol_names};
 use bald_test_support_elf::elf_script::{load_segments, section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::skip_unless;
@@ -24,18 +25,12 @@ fn section_names(image: &Path) -> Vec<String> {
 
 /// `bald --no-fork -r -o <output> <inputs>`, asserting success.
 fn bald_relocatable(output: &Path, inputs: &[PathBuf]) {
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["--no-fork", "-r", "-o"])
-        .arg(output)
-        .args(inputs)
-        .checked_output();
+    bald_ld().args(["--no-fork", "-r", "-o"]).arg(output).args(inputs).checked_output();
 }
 
 #[test]
 fn cli_errors_expose_stable_categories() {
-    let run = |args: &[&OsStr]| {
-        Command::new(bald_test_support_base::bald_bfd_executable()).arg("--no-fork").args(args).output().unwrap()
-    };
+    let run = |args: &[&OsStr]| bald_ld().arg("--no-fork").args(args).output().unwrap();
     let category = |output: &Output, expected: &str| {
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -65,7 +60,7 @@ fn cli_errors_expose_stable_categories() {
     category(&run(&[OsStr::new("-T"), target.as_os_str()]), "invalid-invocation");
 
     let malformed = t.write("malformed.o", b"not an object");
-    let invalid_workers = Command::new(bald_test_support_base::bald_bfd_executable())
+    let invalid_workers = bald_ld()
         .arg("--no-fork")
         .input_output(&malformed, &output)
         .env("BALD_THREADS", "not-a-number")
@@ -700,11 +695,7 @@ fn start_lib_objects_are_taken_only_when_needed() {
     }
     let pic = t.obj("pic.c", "int helper(void){ return 5; }\n", &["-fPIC"]);
     let library = t.path("libhelper.so");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["-shared", "-soname", "libhelper.so", "-o"])
-        .arg(&library)
-        .arg(&pic)
-        .checked_output();
+    bald_ld().args(["-shared", "-soname", "libhelper.so", "-o"]).arg(&library).arg(&pic).checked_output();
     let exe = t.link_ok(&["--start-lib", library.to_str().unwrap(), "--end-lib"]);
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(dynamic.contains("[libhelper.so]"), "{dynamic}");
@@ -1074,13 +1065,7 @@ fn mllvm_options_do_not_change_non_lto_elf_links() {
     let object = t.add_source("start.s", ".text\n.globl _start\n_start:\n xor %edi,%edi\n mov $60,%eax\n syscall\n");
     let output = t.path("out");
     let link = |options: &[&str]| {
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-o"])
-            .arg(&output)
-            .arg(&object)
-            .args(options)
-            .output()
-            .unwrap()
+        bald_ld().args(["--no-fork", "-o"]).arg(&output).arg(&object).args(options).output().unwrap()
     };
     assert!(link(&[]).status.success());
     let baseline = std::fs::read(&output).unwrap();
@@ -1189,7 +1174,7 @@ fn map_files_open_with_archive_members_like_gnu_ld() {
     let archive = t.path("libfn.a");
     Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();
     let map = t.path("out.map");
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .arg("-r")
         .arg("-o")
         .arg(t.path("out.o"))
@@ -1219,11 +1204,7 @@ fn omagic_links_no_relro_and_searches_only_archives() {
     let mut t = TestDir::new();
     let lib = t.object("v.s", ".text\n.globl val\nval: mov $7, %eax\nret\n");
     let so = t.path("libv.so");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["-shared", "-o"])
-        .arg(&so)
-        .arg(&lib)
-        .checked_output();
+    bald_ld().args(["-shared", "-o"]).arg(&so).arg(&lib).checked_output();
     t.add_source("m.s", ".globl _start\n.text\n_start: call val@PLT\nmov %eax, %edi\nmov $60, %eax\nsyscall\n");
     let dir = t.path("");
     let lib_dir = format!("-L{}", dir.display());

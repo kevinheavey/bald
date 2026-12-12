@@ -857,8 +857,8 @@ pub(crate) fn differential_linkers(wide: bool) -> Vec<Linker> {
 }
 
 /// The memory widths to run: wasm32, then memory64 where Node runs it.
-pub(crate) fn widths() -> Vec<bool> {
-    if node_runs_wasm64() { vec![false, true] } else { vec![false] }
+pub(crate) fn widths() -> impl Iterator<Item = bool> {
+    [false, true].into_iter().filter(|&wide| !wide || node_runs_wasm64())
 }
 
 /// The `-mwasm64` link flag for `wide`.

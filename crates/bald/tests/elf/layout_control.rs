@@ -2,12 +2,11 @@
 
 //! Expected layouts are what Mold 2.42 (and GNU ld, for its options) produce.
 
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_libc::link_via_gcc;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_elf::elf_harness::{driver, plain_with, x86_64_host};
+use bald_test_support_elf::elf_harness::{bald_ld, driver, plain_with, x86_64_host};
 use bald_test_support_pe::pe::stderr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -270,18 +269,14 @@ fn section_and_segment_addresses_are_hexadecimal() {
         assert_eq!(loads(&exe)[0].vaddr, 0x100_0000, "{args:?}");
     }
     let lld = t.path("lld-image-base");
-    Command::new(bald_bfd_executable())
-        .args(["-flavor", "gnu", "--image-base=16777216", "-o"])
-        .arg(&lld)
-        .arg(t.path("bare.o"))
-        .checked_output();
+    bald_ld().args(["-flavor", "gnu", "--image-base=16777216", "-o"]).arg(&lld).arg(t.path("bare.o")).checked_output();
     assert_eq!(loads(&lld)[0].vaddr, 0x100_0000);
     // GNU ld 2.44: "invalid hex number `0x'" (likewise `1g', `0x+1', `+').
     for bad in ["-Ttext=0x", "-Ttext=1g", "-Ttext=0x+1", "-Ttext=+"] {
         assert!(!t.link(&[bad]).1.status.success(), "{bad}");
     }
     for bad in ["-Ttext=+1000", "-Ttext=-1", "-Ttext=0x", "-Ttext=1g"] {
-        let out = Command::new(bald_bfd_executable())
+        let out = bald_ld()
             .args(["-flavor", "gnu", "-o"])
             .arg(t.path("lld-out"))
             .arg(bad)
@@ -846,14 +841,7 @@ fn large_rodata_follows_a_moved_text() {
         (&["-flavor", "gnu"], &["-Ttext=0x800000"]),
     ] {
         let exe = t.path("large-out");
-        let out = Command::new(bald_bfd_executable())
-            .args(flavor)
-            .args(args)
-            .arg("-o")
-            .arg(&exe)
-            .arg(t.path("large.o"))
-            .output()
-            .unwrap();
+        let out = bald_ld().args(flavor).args(args).arg("-o").arg(&exe).arg(t.path("large.o")).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", stderr(&out));
         assert_eq!(run(&exe).status.code(), Some(37), "{args:?}");
         let text = section(&exe, ".text").addr;
@@ -891,14 +879,7 @@ fn noseparate_code_folds_read_only_data_into_the_text_as_gnu_ld_does() {
         (&["-flavor", "gnu"], &["-z", "noseparate-code", "--no-rosegment"], true),
     ] {
         let exe = t.path("nosep-out");
-        let out = Command::new(bald_bfd_executable())
-            .args(flavor)
-            .args(args)
-            .arg("-o")
-            .arg(&exe)
-            .arg(t.path("bare.o"))
-            .output()
-            .unwrap();
+        let out = bald_ld().args(flavor).args(args).arg("-o").arg(&exe).arg(t.path("bare.o")).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", stderr(&out));
         assert_eq!(run(&exe).status.code(), Some(34), "{args:?}");
         let l = loads(&exe);
@@ -936,14 +917,7 @@ fn read_only_loads_without_code_stay_non_executable() {
         (&["-flavor", "gnu"], &["--no-rosegment", "-Ttext=0x800000"]),
     ] {
         let exe = t.path("noted-out");
-        let out = Command::new(bald_bfd_executable())
-            .args(flavor)
-            .args(args)
-            .arg("-o")
-            .arg(&exe)
-            .arg(t.path("noted.o"))
-            .output()
-            .unwrap();
+        let out = bald_ld().args(flavor).args(args).arg("-o").arg(&exe).arg(t.path("noted.o")).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", stderr(&out));
         assert_eq!(run(&exe).status.code(), Some(34), "{args:?}");
         let l = loads(&exe);
@@ -988,7 +962,7 @@ fn lld_no_rosegment_maps_the_headers_with_the_code() {
             let mut cmd = if lld {
                 bald_test_support_lld::reference_lld(bald_test_support_lld::Flavor::LdLld)
             } else {
-                let mut cmd = Command::new(bald_bfd_executable());
+                let mut cmd = bald_ld();
                 cmd.args(["-flavor", "gnu"]);
                 cmd
             };
@@ -1038,7 +1012,7 @@ fn lld_script_segments_follow_permissions_not_page_gaps() {
             let mut cmd = if lld {
                 bald_test_support_lld::reference_lld(bald_test_support_lld::Flavor::LdLld)
             } else {
-                let mut cmd = Command::new(bald_bfd_executable());
+                let mut cmd = bald_ld();
                 cmd.args(["-flavor", "gnu"]);
                 cmd
             };
@@ -1080,7 +1054,7 @@ fn lld_magic_layouts_leave_the_headers_unloaded() {
     assert_ne!(run(&lld_small_n).status.code(), Some(34), "LLD 23's -n output now runs");
     assert!(loads(&lld_small_n).len() > 1, "LLD 23 now writes one -n LOAD");
     for magic in ["-N", "-n"] {
-        let exe = link(&mut Command::new(bald_bfd_executable()), &["-flavor", "gnu"], magic, "bald-magic");
+        let exe = link(&mut bald_ld(), &["-flavor", "gnu"], magic, "bald-magic");
         assert_eq!(run(&exe).status.code(), Some(34), "{magic}");
         let l = loads(&exe);
         assert_eq!(l.len(), 1, "{magic}: {l:x?}");
@@ -1091,7 +1065,7 @@ fn lld_magic_layouts_leave_the_headers_unloaded() {
             assert_eq!(l[0].filesz, lld_n[0].filesz, "{l:x?} vs LLD {lld_n:x?}");
         }
     }
-    let exe = link(&mut Command::new(bald_bfd_executable()), &[], "-N", "gnu-N");
+    let exe = link(&mut bald_ld(), &[], "-N", "gnu-N");
     assert_eq!(run(&exe).status.code(), Some(34));
     let reference = link(&mut Command::new("ld"), &[], "-N", "reference-gnu-N");
     assert_eq!(loads(&exe)[0].offset, loads(&reference)[0].offset);

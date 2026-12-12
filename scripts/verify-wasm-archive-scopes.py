@@ -1,14 +1,12 @@
 """Check which definitions survive positional archive options in a relocatable Wasm output."""
-import argparse
 from itertools import product
 import os
 import re
 from pathlib import Path
-import shutil
 import subprocess
-import tempfile
 
 from reference_lld import reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 SWITCHES = ("--start-lib", "--end-lib", "--whole-archive", "--no-whole-archive")
@@ -101,10 +99,7 @@ def run(linker, work):
         if archive:
             command(["llvm-ar", "rcs", name + ".a", name + ".o"], check=True)
     named = work / ("wasm-ld.exe" if os.name == "nt" else "wasm-ld")
-    if os.name == "nt":
-        shutil.copy2(linker, named)
-    else:
-        named.symlink_to(linker)
+    linker_alias(linker, named)
     output = work / "linked.o"
     cases = []
     for words in histories():
@@ -142,9 +137,6 @@ def run(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, required=True, help="universal bald executable")
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        ok, errors = run(args.linker.resolve(strict=True), Path(directory))
+    with linker_survey(__doc__, "universal bald executable") as (linker, work):
+        ok, errors = run(linker, work)
     print(f"Verified {ok} relocatable symbol tables and {errors} rejected links.")

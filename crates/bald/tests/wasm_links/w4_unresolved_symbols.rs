@@ -340,7 +340,7 @@ fn warning_lto_partial_and_memory64() {
             continue;
         }
         let obj = t.obj("warning_modes", "extern int missing(void); int call(void){return missing();}", flags);
-        let width: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let width = crate::harness::wide_flag(wide);
         for inputs in [vec![obj.clone()], vec![t.partial(std::slice::from_ref(&obj), width, Linker::Bald)]] {
             let out = t.path("mode.wasm");
             let all = [width, &["--export=call", "--warn-unresolved-symbols"]].concat();

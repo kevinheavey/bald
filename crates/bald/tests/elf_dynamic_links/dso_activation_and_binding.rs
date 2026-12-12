@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::reference_lld_dir;
 use std::path::{Path, PathBuf};
@@ -14,8 +15,7 @@ impl Case {
         Self { dir: tmp.path().to_path_buf(), _tmp: tmp }
     }
     fn gcc(&self, args: &[&str]) {
-        let r = Command::new("gcc").env("BALD_CACHE", "0").args(args).current_dir(&self.dir).output().unwrap();
-        assert!(r.status.success(), "{args:?}: {}", String::from_utf8_lossy(&r.stderr));
+        Command::new("gcc").env("BALD_CACHE", "0").args(args).current_dir(&self.dir).checked_output();
     }
     fn cc(&self, name: &str, source: &str) {
         std::fs::write(self.dir.join(format!("{name}.c")), source).unwrap();
@@ -58,14 +58,12 @@ impl Case {
         let r = cmd
             .args(["-L.", "-Wl,-rpath,$ORIGIN"])
             .args(args)
-            .arg("-o")
-            .arg(&output)
+            .output_file(&output)
             .current_dir(&self.dir)
             .output()
             .unwrap();
         assert!(r.status.success(), "{label}: {}", String::from_utf8_lossy(&r.stderr));
-        let r = Command::new(&output).current_dir(&self.dir).output().unwrap();
-        assert!(r.status.success(), "{label}: {}", String::from_utf8_lossy(&r.stderr));
+        let r = Command::new(&output).current_dir(&self.dir).checked_as(label);
         let dynsym = Command::new("readelf").args(["-W", "--dyn-syms"]).arg(&output).output().unwrap();
         let dynamic = Command::new("readelf").args(["-W", "-d"]).arg(output).output().unwrap();
         assert!(dynsym.status.success() && dynamic.status.success());

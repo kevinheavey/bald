@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{command_in, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -22,8 +22,7 @@ fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_o
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let files = [
         ("c.c", "int var1;\n"),
         ("lib.c", "int var1 = 102;\n"),
@@ -69,8 +68,7 @@ fn gnu_later_hidden_reference_keeps_the_weak_definition_that_replaced_a_shared_o
                     .args(["-pie", "-L."])
                     .args(inputs)
                     .arg(&rpath)
-                    .arg("-o")
-                    .arg(&exe),
+                    .output_file(&exe),
                 &format!("{label} {side} link"),
             );
             let output = run_ok(&mut Command::new(&exe), &format!("{label} {side} run"));
@@ -86,8 +84,7 @@ fn gnu_positional_provide_with_an_ir_defined_operand_keeps_the_rescanned_member_
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let files = [
         (
             "main.c",
@@ -139,8 +136,7 @@ fn gnu_defined_conditional_provide_with_an_undefined_untaken_branch_leaves_an_as
         eprintln!("skipping: GNU ld 2.44 is not available");
         return;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     let files = [
         (
             "main.c",
@@ -241,8 +237,7 @@ fn gnu_positional_provide_predicates_keep_script_and_dso_chronology() {
                     .args(["-no-pie", "main.o", "-L."])
                     .args(&inputs)
                     .arg(format!("-Wl,-rpath,{}", dir.display()))
-                    .arg("-o")
-                    .arg(&exe),
+                    .output_file(&exe),
                 &format!("{label} {side} link"),
             );
             let output = run_ok(&mut Command::new(&exe), "run");

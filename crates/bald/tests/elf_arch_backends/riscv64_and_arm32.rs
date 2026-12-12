@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::bald;
+use bald_test_support_drivers::{CheckedCommand, bald};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -9,13 +8,13 @@ fn assemble(dir: &Path, assembler: &str, name: &str, source: &str, flags: &[&str
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(Command::new(assembler).args(flags).arg(&src).arg("-o").arg(&obj), assembler);
+    Command::new(assembler).args(flags).arg(&src).arg("-o").arg(&obj).checked_as(assembler);
     obj
 }
 
 /// `(address, size)` of section `name`, from `readelf -SW`.
 fn section(readelf: &str, file: &Path, name: &str) -> Option<(u64, u64)> {
-    let out = output_ok(Command::new(readelf).arg("-SW").arg(file), readelf);
+    let out = Command::new(readelf).arg("-SW").arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout).lines().find_map(|line| {
         let rest = line.split_once(']')?.1;
         let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -94,7 +93,7 @@ fn gnu_section_after_addressed_successor_of_overlay_resumes_after_it() {
 
     let reference = Path::new("/usr/bin/arm-linux-gnueabihf-ld");
     if reference.is_file() {
-        output_ok(Command::new(reference).current_dir(dir.path()).args(args).args(["-o", "ref"]), "GNU ld");
+        Command::new(reference).current_dir(dir.path()).args(args).args(["-o", "ref"]).checked_as("GNU ld");
         let (dynsym, size) = section(readelf, &dir.path().join("ref"), ".dynsym").expect("reference .dynsym");
         let (dynstr, _) = section(readelf, &dir.path().join("ref"), ".dynstr").expect("reference .dynstr");
         assert_eq!(dynstr, dynsym + size, "GNU ld reference");

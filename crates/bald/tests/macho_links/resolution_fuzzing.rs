@@ -17,8 +17,7 @@ fn write_stub(root: &Path, install: &str, symbols: &str, extra: &str) -> PathBuf
 
 /// A stand-in SDK root holding a libSystem stub.
 fn sdk(t: &Md) -> PathBuf {
-    let root = t.path("sdk");
-    write_stub(&root, "/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder", "");
+    let root = crate::support::puts_sdk(t);
     Tbd::new("/usr/lib/libobjc.A.dylib", "_objc_msgSend")
         .version("228")
         .tail("    objc-classes: [ NSObject ]\n")
@@ -27,16 +26,7 @@ fn sdk(t: &Md) -> PathBuf {
 }
 
 fn run_linker(program: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&Path]) -> Output {
-    Command::new(program)
-        .env("BALD_CACHE", "0")
-        .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
-        .arg(root)
-        .arg("-o")
-        .arg(out)
-        .args(inputs)
-        .arg("-lSystem")
-        .output()
-        .unwrap()
+    crate::support::macos11_command(program, arch, root, out).args(inputs).arg("-lSystem").output().unwrap()
 }
 
 /// `llvm-ar rcs` (GNU ar indexes only the bitcode members of a mixed archive).

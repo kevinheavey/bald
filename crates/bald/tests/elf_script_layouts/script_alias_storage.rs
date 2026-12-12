@@ -6,6 +6,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_elf::elf_script::{symbol_value, system_ld};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -37,11 +38,7 @@ fn fixture() -> Option<Fixture> {
          .data\n.globl dvar\n.type dvar,@object\n.size dvar,4\ndvar: .long 7\n",
     );
     let library = t.path("libd.so");
-    Command::new(bald_bfd_executable())
-        .args(["-shared", "-soname", "libd.so", "-o"])
-        .arg(&library)
-        .arg(&library_object)
-        .checked_as("library");
+    bald_ld().args(["-shared", "-soname", "libd.so", "-o"]).arg(&library).arg(&library_object).checked_as("library");
     let main = t.object(
         "main.s",
         ".globl _start\n.text\n_start:\nmov valias(%rip), %edi\ncall falias\n\
@@ -76,8 +73,7 @@ impl Fixture {
         let output = uncached(linker)
             .args(["-dynamic-linker", LOADER, "-rpath"])
             .arg(self.t.dir.path())
-            .arg("-o")
-            .arg(&out)
+            .output_file(&out)
             .args(flags)
             .args([&self.main, &self.library, extra])
             .output()

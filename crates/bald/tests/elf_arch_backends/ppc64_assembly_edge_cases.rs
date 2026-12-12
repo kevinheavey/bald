@@ -27,8 +27,7 @@ fn link(t: &TestDir, lld: bool, objects: &[&Path], flags: &[&str]) -> (PathBuf, 
         .args(["--no-fork", "--threads=1"])
         .args(flags)
         .args(objects)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .output()
         .unwrap();
     (image, output)

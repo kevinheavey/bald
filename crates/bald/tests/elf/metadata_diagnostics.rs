@@ -5,7 +5,7 @@ use bald_test_support_base::elf_libc::{GLIBC_DIR, gcc_dir};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_fixtures::PLAIN;
-use bald_test_support_elf::elf_harness::{assert_success, driver, x86_64_host};
+use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, x86_64_host};
 use bald_test_support_elf::elf_metadata::static_symbol_names;
 use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::skip_unless;
@@ -371,7 +371,7 @@ fn dead_reloc_in_nonalloc_chooses_the_tombstone() {
     ];
     for (args, want) in cases {
         let exe = t.path("out");
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", "gnu", "--gc-sections"])
             .args(args)
             .args(&t.objects)
@@ -420,12 +420,7 @@ fn discard_modes_choose_the_temporaries_symtab_keeps() {
     Command::new("as").arg("-L").arg("-o").arg(&object).arg(&src).checked_output();
     let exe = t.path("out");
     let symbols = |args: &[&str]| {
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(args)
-            .arg("-o")
-            .arg(&exe)
-            .arg(&object)
-            .checked_output();
+        bald_ld().args(args).arg("-o").arg(&exe).arg(&object).checked_output();
         let mut names: Vec<String> =
             static_symbol_names(&exe).into_iter().filter(|name| name.starts_with(".L")).collect();
         names.sort();
@@ -676,7 +671,7 @@ fn dependency_file_lists_scripts_and_names_the_output_as_given() {
     bald_test_support_lld::stage_elf_linker(t.path("real"), &link).unwrap();
     for output in [link.as_path(), Path::new("/dev/null")] {
         let dep = t.path("out.d");
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .arg("-o")
             .arg(output)
             .args(["-e", "main", "-T"])
@@ -697,7 +692,7 @@ fn reports_named_dash_go_to_standard_output() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("dmain.c", "int main(void){return 0;}\n");
     let dir = t.path("x").parent().unwrap().to_owned();
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    let out = bald_ld()
         .current_dir(&dir)
         .args(["-o", "out", "-e", "main", "--why-extract=-", "-Map=-"])
         .args(&t.objects)
@@ -729,7 +724,7 @@ void _start(void) {
         &["-ffreestanding", "-fno-pic", "-ffunction-sections", "-fno-asynchronous-unwind-tables"],
     );
     let exe = t.path("wl");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    let out = bald_ld()
         .args(["--gc-sections", "--why-live=middle", "--why-live=unused*", "-e", "_start", "-o"])
         .arg(&exe)
         .args(&t.objects)
@@ -768,7 +763,7 @@ fn dependent_libraries_are_added_to_the_link() {
         return;
     };
     let link = |extra: &[&str], out_name: &str| -> Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["--no-fork", "-o"])
             .arg(t.path(out_name))
             .arg(format!("{GLIBC_DIR}/Scrt1.o"))
@@ -832,7 +827,7 @@ fn dependent_libraries_are_added_on_the_two_stage_route() {
     let dep = assemble("dep", ".text\n.globl depfun\ndepfun:\n mov $42, %eax\n ret\n").unwrap();
     let filler = assemble("fill", ".data\n.byte 1\n").unwrap();
     Command::new("ar").arg("rcs").arg(t.path("libdep.a")).arg(&dep).checked_output();
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    let out = bald_ld()
         .env_remove("BALD_THREADS")
         .args(["--no-fork", "--stats", "-o"])
         .arg(t.path("out"))
@@ -879,8 +874,7 @@ fn no_documented_option_of_another_linker_is_an_unknown_flag() {
             if matches!(option, "-o" | "-h" | "--help" | "--version" | "-v" | "-V") {
                 continue;
             }
-            let out =
-                Command::new(bald_test_support_base::bald_bfd_executable()).arg(option).output().expect("run bald");
+            let out = bald_ld().arg(option).output().expect("run bald");
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(!stderr.contains("unknown flag"), "{linker} documents {option}, and bald calls it unknown");
             checked += 1;
@@ -943,7 +937,7 @@ fn lld_lto_option_values_are_checked_without_ir_inputs() {
 /// The general help documents how to use `-L` with `-l`.
 #[test]
 fn help_describes_the_library_search() {
-    let out = Command::new(bald_test_support_base::bald_bfd_executable()).arg("--help").output().expect("run bald");
+    let out = bald_ld().arg("--help").output().expect("run bald");
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.lines().any(|line| line.trim_start().starts_with("-L <dir>")), "{text}");
     assert!(text.lines().any(|line| line.trim_start().starts_with("-l <name>")), "{text}");
@@ -1138,7 +1132,7 @@ fn eh_frame_pointers_a_pic_output_cannot_hold_are_refused() {
                  \t.cfi_personality {personality}\n\tret\n\t.cfi_endproc\n"
             ),
         );
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
+        let out = bald_ld()
             .args(["-flavor", "gnu", mode, "-e", "foo"])
             .args(&t.objects)
             .arg("-o")

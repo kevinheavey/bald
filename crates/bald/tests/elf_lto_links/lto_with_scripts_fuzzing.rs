@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached, uncached_in};
+use bald_test_support_drivers::{
+    CheckedCommand, ScratchDir, clang_lld, command_in, scratch_dir, uncached, uncached_in,
+};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -27,13 +29,11 @@ impl Case {
     /// `clang -c -O2 <flags> name.c -o name.o`.
     fn cc(&self, name: &str, source: &str, flags: &[&str]) {
         self.dir.write(&format!("{name}.c"), source);
-        let out = command_in("clang", &self.dir)
+        command_in("clang", &self.dir)
             .args(["-c", "-O2"])
             .args(flags)
             .input_output(format!("{name}.c"), format!("{name}.o"))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     fn linker(&self, bald: bool) -> PathBuf {
@@ -42,14 +42,7 @@ impl Case {
 
     /// clang driving the reference LLD (`bald == false`) or bald as `ld.lld`.
     fn link(&self, bald: bool, out: &str, args: &[&str]) -> Output {
-        uncached_in("clang", &self.dir)
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", self.linker(bald).display()))
-            .arg("-o")
-            .arg(out)
-            .args(args)
-            .output()
-            .unwrap()
+        clang_lld(&self.dir, &self.linker(bald)).arg("-o").arg(out).args(args).output().unwrap()
     }
 
     /// `ld.lld args` run directly (reference or bald).

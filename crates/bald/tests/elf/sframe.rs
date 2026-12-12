@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr, sym_addr_opt};
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -229,13 +230,7 @@ fn a_relocatable_output_keeps_tables_a_final_link_merges() {
     let callee = compile(&mut t, "callee.c", CALLEE, &[]);
     let main = compile(&mut t, "main.c", MAIN, &[]);
     let partial = t.path("partial.o");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-r", "-o"])
-            .arg(&partial)
-            .args([&caller, &callee]),
-        "bald -r",
-    );
+    output_ok(bald_ld().args(["--no-fork", "-r", "-o"]).arg(&partial).args([&caller, &callee]), "bald -r");
     // One table, as GNU ld's `-r` writes (a reader sees only the first of
     // several), each FDE's start relocation moved with it.
     let (_, offset, size) = sframe_section(&partial).expect("no .sframe");
@@ -264,13 +259,7 @@ fn a_relocatable_output_keeps_tables_a_final_link_merges() {
     // A second partial link sees a single merged table, so every descriptor
     // relocation must retain its coordinate through another rewrite.
     let repacked = t.path("repacked.o");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-r", "-o"])
-            .arg(&repacked)
-            .arg(&partial),
-        "bald -r again",
-    );
+    output_ok(bald_ld().args(["--no-fork", "-r", "-o"]).arg(&repacked).arg(&partial), "bald -r again");
     let (_, again_offset, again_size) = sframe_section(&repacked).expect("no .sframe");
     let again = std::fs::read(&repacked).unwrap();
     assert_eq!(&again[again_offset..again_offset + again_size], table);
@@ -310,10 +299,7 @@ fn v3_partial_and_final_links_keep_rows_and_field_relative_starts() {
     }
     let partial = t.link_ok(&["-r"]);
     let output = t.path("final");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&output).arg(partial),
-        "link v3 partial",
-    );
+    output_ok(bald_ld().arg("-o").arg(&output).arg(partial), "link v3 partial");
     let (flags, entries) = descriptors(&output);
     assert_eq!(flags, 5);
     assert_eq!(entries.len(), 2);

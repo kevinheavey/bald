@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 const PROGRAM: &str = r#"
 #include <stdio.h>
@@ -103,11 +102,7 @@ fn i386_program_properties_use_the_elf32_layout() {
         .unwrap();
     bald_test_support_host_tools::skip_unless!(status.success(), "skipping: no 32-bit x86 compiler support");
     let exe = t.path("start");
-    Command::new(bald_bfd_executable())
-        .args(["-m", "elf_i386", "-z", "ibt", "-z", "x86-64-v2", "-o"])
-        .arg(&exe)
-        .arg(&object)
-        .checked_output();
+    bald_ld().args(["-m", "elf_i386", "-z", "ibt", "-z", "x86-64-v2", "-o"]).arg(&exe).arg(&object).checked_output();
     let text = notes(&exe);
     assert!(text.contains("x86 feature: IBT") && text.contains("x86-64-v2") && !text.contains("corrupt"), "{text}");
 }

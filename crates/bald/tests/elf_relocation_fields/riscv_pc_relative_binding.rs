@@ -1,6 +1,7 @@
 //! Direct PC-relative fields bind locally; CALL/CALL_PLT alone use the PLT.
 
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -24,7 +25,7 @@ fn compile(dir: &Path, arch: &str, name: &str, source: &str) -> bool {
 }
 
 fn link(dir: &Path, args: &[&str], objects: &[&str]) -> Output {
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["--no-fork", "--threads=1", "-e", "caller", "-o"])
         .arg(dir.join("out.elf"))
         .args(args)

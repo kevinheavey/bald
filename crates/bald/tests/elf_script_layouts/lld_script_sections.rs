@@ -67,8 +67,7 @@ fn lld_insert_inputless_section_inherits_write_flag() {
         .arg(&main)
         .arg(format!("-L{}", t.path("lld").display()))
         .arg("-larena")
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .checked_output();
     let run = |dir: &str| Command::new(&exe).env("LD_LIBRARY_PATH", t.path(dir)).output().unwrap();
     let lld = run("lld");

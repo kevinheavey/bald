@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::harness::{IMPORT_DYNAMIC, W, custom_sections, differential_linkers, execute_with, listing, payload, sleb};
 use bald_test_support_wasm_objects::LINKERS;
-use bald_test_support_wasm_objects::{Linker, blob, cat, name, node_runs_wasm64, parts, read_u, section, u, write};
+use bald_test_support_wasm_objects::{Linker, blob, cat, name, parts, read_u, section, u, write};
 use serde_json::json;
 
 const MAGIC: &[u8] = b"\0asm\x01\0\0\0";
@@ -15,13 +15,10 @@ const MAGIC: &[u8] = b"\0asm\x01\0\0\0";
 fn negative_memory_address_offsets() {
     let Some(t) = W::new() else { return };
     let source = "static int arr[400]={1,2,3}; int get(int i){return arr[i-300];} int *volatile q=arr-350; int via(int i){return q[i];}";
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let target: &[&str] = if wide { &["-O2", "--target=wasm64"] } else { &["-O2"] };
         let obj = t.obj("negative_offsets", source, target);
-        let width: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let width = crate::harness::wide_flag(wide);
         let flags = [&["--export=get", "--export=via"], width].concat();
         t.compare_on(
             &differential_linkers(wide),
@@ -239,10 +236,7 @@ fn compressed_function_offset_metadata() {
 #[test]
 fn retained_function_offset_signed_addends() {
     let Some(t) = W::new() else { return };
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let (width, kind) = if wide { (8, 22u8) } else { (4, 8u8) };
         let obj = t.path("signed_offsets.o");
         let body = b"\x00\x10\x81\x80\x80\x80\x00\x1a\x41\x2a\x0b";
@@ -265,7 +259,7 @@ fn retained_function_offset_signed_addends() {
             ]),
         )
         .unwrap();
-        let width_flag: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let width_flag = crate::harness::wide_flag(wide);
         for partial in [false, true] {
             let inputs = if partial {
                 vec![t.partial(std::slice::from_ref(&obj), width_flag, Linker::Bald)]
@@ -314,11 +308,8 @@ fn retained_function_offset_signed_addends() {
 #[test]
 fn retained_section_offset_negative_addend() {
     let Some(t) = W::new() else { return };
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
-        let target: &[&str] = if wide { &["--target=wasm64"] } else { &[] };
+    for wide in crate::harness::widths() {
+        let target = crate::harness::wide_target(wide);
         let main = t.obj("section_main", "int result(void){return 42;}", target);
         let prefix = cat(&[
             MAGIC,
@@ -344,7 +335,7 @@ fn retained_section_offset_negative_addend() {
                 &section(0, &cat(&[&name("reloc.anchor"), b"\x02\x01\x09\x00\x00\x7f"])),
             ]),
         );
-        let width: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let width = crate::harness::wide_flag(wide);
         for partial in [false, true] {
             for linker in [Linker::Lld, Linker::Bald] {
                 let objects = vec![main.clone(), pad.clone(), obj.clone()];

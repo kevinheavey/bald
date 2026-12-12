@@ -2,7 +2,6 @@
 //! orphans beside NOLOAD/INFO descriptions, PHDRS inheritance, address
 //! alignment and load addresses of empty backend sections.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -17,15 +16,7 @@ const START: &str = ".text\n.global _start\n_start: mov $60,%eax; mov $23,%edi; 
 const PT_LOAD: u32 = 1;
 
 fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], true)?;
     t.obj("start", START);
     Some(t)
 }

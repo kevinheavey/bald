@@ -1,7 +1,6 @@
 use bald_input_fingerprint::fingerprint;
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::fs;
-use std::process::Command;
 
 #[test]
 fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
@@ -38,31 +37,26 @@ fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
     assert_ne!(fingerprint(&fields).unwrap().secs[index].winhash, hash);
 
     let link = |cold| {
-        checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--incremental",
-                    "--stats",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "input.o",
-                    "-o",
-                    if cold { "fresh" } else { "out" },
-                ]),
-        )
+        checked(crate::support::relink_command(dir, cold).args([
+            "--no-fork",
+            "--threads=1",
+            "--incremental",
+            "--stats",
+            "--build-id=none",
+            "-e",
+            "entry",
+            "entry.o",
+            "input.o",
+            "-o",
+            if cold { "fresh" } else { "out" },
+        ]))
     };
     fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
     link(false);
     fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
     let patched = link(false);
     assert!(patched.contains("patch-link"), "{patched}");
-    let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let output = linked_output(dir);
     link(true);
     assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
     assert!(link(false).contains("null-link"));
@@ -72,7 +66,7 @@ fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
     fs::write(dir.join("input.o"), body).unwrap();
     let declined = link(false);
     assert!(!declined.contains("patch-link") && !declined.contains("null-link"), "{declined}");
-    let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let output = linked_output(dir);
     link(true);
     assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
 }

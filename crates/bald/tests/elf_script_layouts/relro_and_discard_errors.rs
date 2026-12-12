@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -14,8 +14,7 @@ fn link(t: &TestDir, objects: &[&Path], script: &str, flags: &[&str]) -> Output 
         .args(["--no-fork", "-T"])
         .arg(t.path("script.ld"))
         .args(objects)
-        .arg("-o")
-        .arg(t.path("image"))
+        .output_file(t.path("image"))
         .output()
         .unwrap()
 }

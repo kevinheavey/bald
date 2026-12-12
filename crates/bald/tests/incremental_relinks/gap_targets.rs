@@ -1,5 +1,6 @@
 use crate::support::success;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_incremental::linked_output;
 use std::path::Path;
 use std::process::Command;
 
@@ -59,11 +60,7 @@ fn additional_targets_patch_code_or_data_with_scratch_equivalence() {
             link(dir, pe, true);
             // PE timestamps are zero by default, so these in-place paths
             // have the same complete image, including base relocations.
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                std::fs::read(dir.join("scratch")).unwrap(),
-                "{triple}"
-            );
+            assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{triple}");
             assert!(link(dir, pe, false).contains("null-link:"), "{triple}");
         }
     }
@@ -111,10 +108,7 @@ fn writable_data_edits_preserve_elf_icf_but_candidate_edits_recompute_it() {
         let replaced = result.contains("replace-link:");
         link(true);
         if !replaced {
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                std::fs::read(dir.join("scratch")).unwrap()
-            );
+            assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap());
         }
         let symbols = Command::new("llvm-nm").arg(dir.join("out")).checked_output();
         let symbols = String::from_utf8(symbols.stdout).unwrap();
@@ -130,7 +124,7 @@ fn writable_data_edits_preserve_elf_icf_but_candidate_edits_recompute_it() {
         // Folded symbols can be omitted from the symtab. Observe both live
         // relocation results, which must resolve to the same address only
         // while the functions have identical bodies.
-        let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let bytes = linked_output(dir);
         let u64_at = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
         let u16_at = |at| u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
         let pointer = u64::from_str_radix(address("pointers"), 16).unwrap();

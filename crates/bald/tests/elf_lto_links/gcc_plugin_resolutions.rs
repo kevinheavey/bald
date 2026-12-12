@@ -43,8 +43,7 @@ impl Case {
     }
 
     fn gcc(&self, args: &[&str]) {
-        let out = uncached_in("gcc", &self.dir).arg(format!("-B{}/", self.dir.display())).args(args).output().unwrap();
-        assert!(out.status.success(), "gcc {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached_in("gcc", &self.dir).arg(format!("-B{}/", self.dir.display())).args(args).checked_output();
     }
 
     fn ar(&self, archive: &str, members: &[&str]) {
@@ -58,9 +57,7 @@ impl Case {
         all.extend_from_slice(args);
         all.extend_from_slice(&[rpath.as_str(), "-o", out]);
         self.gcc(&all);
-        let run = Command::new(self.dir.join(out)).current_dir(&self.dir).output().unwrap();
-        assert!(run.status.success(), "{out}: {}", String::from_utf8_lossy(&run.stderr));
-        String::from_utf8_lossy(&run.stdout).into_owned()
+        Command::new(self.dir.join(out)).current_dir(&self.dir).checked_stdout()
     }
 }
 

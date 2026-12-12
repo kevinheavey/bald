@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -14,8 +14,7 @@ use bald_test_support_base::bald_as;
 /// moves `handle_t` (long, cited once) to a.c's child.
 #[test]
 fn typedef_conflict_keeps_most_cited_definition_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O1",
@@ -45,8 +44,7 @@ fn typedef_conflict_keeps_most_cited_definition_shared() {
 /// color` into a.c's child.
 #[test]
 fn enumerator_clash_keeps_most_cited_enum_shared() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O1",
@@ -76,8 +74,7 @@ fn enumerator_clash_keeps_most_cited_enum_shared() {
 /// -> t * -> t -> struct s` (complete).
 #[test]
 fn losing_typedef_citer_keeps_its_units_concrete_struct() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     if !compile(
         d,
         "-O1",
@@ -113,8 +110,7 @@ fn gnu_i386_partial_link_ctf_archive_links_again() {
         gnu.exists() && have("gcc", "--version"),
         "skipping: GNU ld 2.44 or gcc not available"
     );
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     for (name, source) in [("a", "struct s { long a; } x;\n"), ("b", "struct s { int b; } y;\n"), ("c", "int z;\n")] {
         std::fs::write(d.join(format!("{name}.c")), source).unwrap();
         let out = run(command_in("gcc", d).args([

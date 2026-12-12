@@ -1,5 +1,4 @@
-use bald_test_support_incremental::{checked, x86_64_asm};
-use std::process::Command;
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 
 #[test]
 fn small_absolute_words_keep_current_bindings_without_result_publication() {
@@ -8,21 +7,11 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
         let dir = temp.path();
         x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
-            checked(
-                Command::new(env!("CARGO_BIN_EXE_bald"))
-                    .current_dir(dir)
-                    .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                    .args(bald_test_support_incremental::SERIAL_STATS)
-                    .args([
-                        "--build-id=none",
-                        "-e",
-                        "entry",
-                        "entry.o",
-                        "input.o",
-                        "-o",
-                        if cold { "cold-out" } else { "out" },
-                    ]),
-            )
+            checked(crate::support::entry_command(dir, cold).args([
+                "input.o",
+                "-o",
+                if cold { "cold-out" } else { "out" },
+            ]))
         };
         let mut previous = None;
         for addend in [0, 19, 0] {
@@ -31,7 +20,7 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
             link(false);
             // x86-64 applies every word directly, mixed or not.
             assert!(!dir.join("cache.elf-reuse").exists());
-            let actual = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let actual = linked_output(dir);
             link(true);
             assert_eq!(actual, std::fs::read(dir.join("cold-out")).unwrap());
             if let Some(old) = previous {
@@ -47,15 +36,7 @@ fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
-    let link = |cold: bool| {
-        checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args(bald_test_support_incremental::SERIAL_STATS)
-                .args(["--build-id=none", "-e", "entry", "entry.o", "input.o", "-o", "out"]),
-        )
-    };
+    let link = |cold: bool| checked(crate::support::entry_command(dir, cold).args(["input.o", "-o", "out"]));
     let stage = |size, value| {
         x86_64_asm(
             dir,
@@ -75,28 +56,28 @@ fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     stage(6 << 20, 1);
     let log = link(false);
     assert!(!log.contains("1 relocated"), "{log}");
-    let reused = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let reused = linked_output(dir);
     link(true);
-    assert_eq!(reused, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(reused, linked_output(dir));
     link(false);
     // A forced replan still copies all current plain bytes and applies words.
     stage(6 << 20, 99);
     std::fs::write(dir.join("out"), b"force structural relinking").unwrap();
     let log = link(false);
     assert!(!log.contains("1 relocated"), "{log}");
-    let refreshed = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let refreshed = linked_output(dir);
     link(true);
-    assert_eq!(refreshed, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(refreshed, linked_output(dir));
     assert_ne!(refreshed, reused);
     link(false);
     // A same-size patch must still copy new bytes, preserving relocated words.
     stage(6 << 20, 100);
     let log = link(false);
     assert!(log.contains("patch-link"), "{log}");
-    let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let patched = linked_output(dir);
     assert!(link(false).contains("null-link"));
     link(true);
-    assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(patched, linked_output(dir));
     assert_ne!(patched, reused);
     // The word's semantic dependencies remain authoritative.
     x86_64_asm(
@@ -109,9 +90,9 @@ fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     );
     let log = link(false);
     assert!(!log.contains("1 relocated"), "{log}");
-    let rebound = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let rebound = linked_output(dir);
     link(true);
-    assert_eq!(rebound, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+    assert_eq!(rebound, linked_output(dir));
     assert_ne!(rebound, patched);
 }
 
@@ -135,23 +116,18 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
         let dir = temp.path();
         x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
         let link = |cold| {
-            checked(
-                Command::new(env!("CARGO_BIN_EXE_bald"))
-                    .current_dir(dir)
-                    .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                    .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--build-id=none",
-                        "--stats",
-                        "-e",
-                        "entry",
-                        "entry.o",
-                        "input.o",
-                        "-o",
-                        "out",
-                    ]),
-            )
+            checked(crate::support::relink_command(dir, cold).args([
+                "--no-fork",
+                "--threads=1",
+                "--build-id=none",
+                "--stats",
+                "-e",
+                "entry",
+                "entry.o",
+                "input.o",
+                "-o",
+                "out",
+            ]))
         };
         let source = |generation, value| {
             format!(
@@ -172,9 +148,9 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
                 assert!(patch.contains("patch-link"), "sites={sites}, tail={tail}: {patch}");
                 assert!(link(false).contains("null-link"));
             }
-            let actual = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let actual = linked_output(dir);
             link(true);
-            assert_eq!(actual, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
+            assert_eq!(actual, linked_output(dir));
         }
     }
 }

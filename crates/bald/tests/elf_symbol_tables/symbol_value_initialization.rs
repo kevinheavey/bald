@@ -3,6 +3,7 @@
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -56,9 +57,7 @@ dead_local: .quad 42
                 .args(["--no-fork", "--gc-sections", "--build-id=none", "-e", "_start"])
                 .arg(format!("--threads={threads}"))
                 .env("BALD_CACHE", "0")
-                .arg(&object)
-                .arg("-o")
-                .arg(&output);
+                .input_output(&object, &output);
             if discard {
                 command.arg("--discard-all");
             }

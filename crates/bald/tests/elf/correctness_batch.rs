@@ -22,7 +22,7 @@ fn gnu_positional_sections_preserve_defaults_with_defsyms() {
             if !before {
                 cmd.arg("--defsym=option=3");
             }
-            assert_success(&cmd.arg("-o").arg(&image).output().unwrap());
+            cmd.arg("-o").arg(&image).checked_output();
             assert_eq!(sym(&image, "chosen"), 3);
             assert_eq!(sym(&image, "__ehdr_start"), 0x400000);
             if section == ".data" {
@@ -48,7 +48,7 @@ fn gnu_provide_observes_statement_and_input_order() {
         if !before {
             cmd.arg(&obj);
         }
-        assert_success(&cmd.arg("-o").arg(&image).output().unwrap());
+        cmd.arg("-o").arg(&image).checked_output();
         assert_eq!(sym(&image, "x"), if before { 16 } else { 5 });
         assert_eq!(sym(&image, "observed"), u64::from(before));
         assert_eq!((sym(&image, "p"), sym(&image, "y")), (32, 32));

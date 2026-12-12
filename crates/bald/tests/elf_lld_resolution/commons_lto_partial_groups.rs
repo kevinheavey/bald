@@ -1,12 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, clang_lld, command_in, link_with_origin, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 use crate::support::{archive, compile, shared};
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Size column of the `.symtab` entry called `name`.
@@ -25,8 +23,7 @@ fn symbol_size(path: &Path, name: &str) -> Option<String> {
 /// `fill()` writing `table[2..7]` overwrites the neighbouring `guard` array.
 #[test]
 fn lld_relocatable_thin_lto_commons_keep_the_largest_size() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-readelf"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-readelf"]) else { return };
     compile(
         &dir,
         "a",
@@ -49,20 +46,18 @@ fn lld_relocatable_thin_lto_commons_keep_the_largest_size() {
     let reference = reference_lld_path(Flavor::LdLld);
     let bald = bald_as(&dir, "ld.lld");
     for (linker, out) in [(&reference, "ref.o"), (&bald, "bald.o")] {
-        output_ok(uncached_in(linker, &dir).args(["-r", "a.o", "b.o", "-o", out]), out);
+        uncached_in(linker, &dir).args(["-r", "a.o", "b.o", "-o", out]).checked_as(out);
     }
     assert_eq!(symbol_size(&dir.join("ref.o"), "table").as_deref(), Some("32"), "reference COMMON size");
     let mut runs = Vec::new();
     for partial in ["ref.o", "bald.o"] {
         let exe = format!("{partial}.out");
-        output_ok(
-            command_in("clang", &dir)
-                .arg("-fuse-ld=lld")
-                .arg(format!("--ld-path={}", reference.display()))
-                .args(["-pie", "m.o", partial, "-o", &exe]),
-            &exe,
-        );
-        let ran = output_ok(&mut Command::new(dir.join(&exe)), &exe);
+        command_in("clang", &dir)
+            .arg("-fuse-ld=lld")
+            .arg(format!("--ld-path={}", reference.display()))
+            .args(["-pie", "m.o", partial, "-o", &exe])
+            .checked_as(&exe);
+        let ran = Command::new(dir.join(&exe)).checked_as(&exe);
         runs.push(String::from_utf8_lossy(&ran.stdout).into_owned());
     }
     assert_eq!(runs[0], "3 guard 0 0 0 0\n", "reference run");
@@ -73,26 +68,12 @@ fn lld_relocatable_thin_lto_commons_keep_the_largest_size() {
         runs[1]
     );
     assert_eq!(runs[1], runs[0]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Link a PIE with clang through `linker` and run it: `Ok(stdout)` or
 /// `Err(link diagnostics)`.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
-    let linked = uncached_in("clang", dir)
-        .arg("-fuse-ld=lld")
-        .arg(format!("--ld-path={}", linker.display()))
-        .args(["-pie", "-L."])
-        .args(args)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .arg("-o")
-        .arg(out)
-        .output()
-        .expect("spawn clang");
-    if !linked.status.success() {
-        return Err(String::from_utf8_lossy(&linked.stderr).into_owned());
-    }
-    let ran = output_ok(&mut Command::new(dir.join(out)), out);
+    let ran = link_with_origin(dir, linker, &["-pie", "-L."], args, out)?.checked_as(out);
     Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
 }
 
@@ -102,8 +83,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// program reads its own `varalt` and prints `778`.
 #[test]
 fn lld_provide_over_a_shared_definition_survives_a_lazy_bitcode_member_and_a_version_script() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     shared(&dir, "d", "int var1 = 171;\n");
     compile(&dir, "lz", "int var1 = 304;\n", &["-flto"]);
     archive(&dir, "liblz.a", &["lz.o"]);
@@ -130,7 +110,6 @@ fn lld_provide_over_a_shared_definition_survives_a_lazy_bitcode_member_and_a_ver
             "bald must let PROVIDE define var1 over libd.so's definition with {map}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `--defsym=var1=varalt` replaces the excluded member's definition, so LLD 23
@@ -139,8 +118,7 @@ fn lld_provide_over_a_shared_definition_survives_a_lazy_bitcode_member_and_a_ver
 /// the program's `varalt` and the program prints `778 778`.
 #[test]
 fn lld_defsym_over_an_excluded_archive_definition_stays_exported_with_an_insert_script() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     shared(&dir, "d", "__attribute__((weak)) int var1[1] = {152};\nint dfn(void) { return var1[0]; }\n");
     compile(&dir, "lib", "int var1[1] = {200};\nint lib_value(void) { return var1[0]; }\n", &[]);
     archive(&dir, "libl.a", &["lib.o"]);
@@ -161,7 +139,6 @@ fn lld_defsym_over_an_excluded_archive_definition_stays_exported_with_an_insert_
         Ok(expected),
         "bald must export the --defsym definition of var1 that libd.so also defines"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// LLD 23 inserts a default-version definition under its stem
@@ -172,8 +149,7 @@ fn lld_defsym_over_an_excluded_archive_definition_stays_exported_with_an_insert_
 /// is not extracted, the program prints `2`.
 #[test]
 fn lld_lto_default_version_definition_is_the_definition_of_its_plain_name() {
-    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang"]) else { return };
     std::fs::write(dir.join("v.map"), "V2 { global: api; };\n").unwrap();
     compile(&dir, "fallback", "__attribute__((weak)) int api(void) { return 5; }\n", &["-fPIC"]);
     compile(
@@ -189,16 +165,11 @@ fn lld_lto_default_version_definition_is_the_definition_of_its_plain_name() {
         compile(&dir, "api", source, &["-fPIC", lto]);
         let mut runs = Vec::new();
         for (linker, lib) in [(&reference, "ref"), (&bald, "bald")] {
-            output_ok(
-                uncached_in("clang", &dir)
-                    .arg("-fuse-ld=lld")
-                    .arg(format!("--ld-path={}", linker.display()))
-                    .args(["-shared", "api.o", "fallback.o", "-Wl,--version-script=v.map"])
-                    .arg(format!("-Wl,-soname,lib{lib}.so"))
-                    .arg("-o")
-                    .arg(format!("lib{lib}.so")),
-                lib,
-            );
+            clang_lld(&dir, linker)
+                .args(["-shared", "api.o", "fallback.o", "-Wl,--version-script=v.map"])
+                .arg(format!("-Wl,-soname,lib{lib}.so"))
+                .output_file(format!("lib{lib}.so"))
+                .checked_as(lib);
             let lib_flag = format!("-l{lib}");
             runs.push(
                 link_and_run(&dir, &reference, &["m.o", lib_flag.as_str()], &format!("{lib}.out"))
@@ -228,5 +199,4 @@ fn lld_lto_default_version_definition_is_the_definition_of_its_plain_name() {
             "bald must not extract libar.a(ar.o) for an api that the bitcode {stem} api@@V2 defines"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -234,10 +234,7 @@ fn partial_export_names_and_strip_debug() {
 fn partial_ignores_final_memory_layout_options() {
     let Some(w) = W::new() else { return };
     let lld_help = w.run_ok(LLD, &["--help"]).stdout;
-    for wide in [false, true] {
-        if wide && !node_runs_wasm64() {
-            continue;
-        }
+    for wide in crate::harness::widths() {
         let (link64, target64) = width(wide);
         let obj = w.obj("partial_layout", "int data=42; int result(void){return data;}", target64);
         let options = [

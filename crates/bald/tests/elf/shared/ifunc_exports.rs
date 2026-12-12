@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// A library that calls its own exported IFUNC leaves it preemptible, as GNU
 /// ld does: it calls through its PLT and exports the IFUNC, whose resolver

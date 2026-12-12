@@ -1,33 +1,12 @@
 // Mach-O patch links are recorded on Unix only (bald_macho_driver: record_patch).
 #![cfg(unix)]
-use bald_test_support_incremental::{cache, checked};
+use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
-use std::process::Command;
 fn link(dir: &Path, arm: bool, fresh: bool) -> String {
     checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
+        crate::dylib_command(arm, "/test/dic.dylib")
             .current_dir(dir)
-            .args([
-                "--no-fork",
-                "--threads=1",
-                "--incremental",
-                "--stats",
-                "-arch",
-                if arm { "arm64" } else { "x86_64" },
-                "-dylib",
-                "-platform_version",
-                "macos",
-                "11",
-                "11",
-                "-install_name",
-                "/test/dic.dylib",
-                "-e",
-                "_entry",
-                "fixed.o",
-                "input.o",
-                "-o",
-                if fresh { "scratch/out" } else { "out" },
-            ])
+            .args(["-e", "_entry", "fixed.o", "input.o", "-o", if fresh { "scratch/out" } else { "out" }])
             .env("BALD_CACHE", cache(dir, fresh)),
     )
 }
@@ -60,8 +39,8 @@ fn run(arm: bool) {
             assert!(log.contains("patch-link"), "arm={arm} step={step}: {log}");
         }
         link(dir, arm, true);
-        let warm = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
-        let fresh = bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap();
+        let warm = linked_output(dir);
+        let fresh = scratch_output(dir);
         let entries = |bytes: &[u8]| {
             data_in_code(bytes)
                 .as_chunks::<8>()
@@ -129,32 +108,15 @@ fn unchanged_readers_of_moved_text_data_read_the_data() {
             },
         );
         object("pad", if arm { ".text\n.globl _pad\n_pad: ret" } else { ".text\n.globl _pad\n_pad: retq" });
-        let link = |fresh: bool| {
-            let output = t.path(if fresh { "fresh.dylib" } else { "out.dylib" });
-            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--incremental",
-                    "--stats",
-                    "-arch",
-                    if arm { "arm64" } else { "x86_64" },
-                    "-dylib",
-                    "-platform_version",
-                    "macos",
-                    "11",
-                    "11",
-                    "-install_name",
-                    "/test/text-data.dylib",
-                ])
-                .args(["reader.o", "table.o", "pad.o"].map(|name| t.path(name)))
-                .arg("-o")
-                .arg(&output)
-                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            bald_test_support_macho::macho::assert_success(&result, "text data link");
-            (output, String::from_utf8_lossy(&result.stderr).into_owned())
+        let link = |fresh| {
+            crate::link_dylib(
+                &t,
+                arm,
+                "/test/text-data.dylib",
+                &["reader.o", "table.o", "pad.o"],
+                fresh,
+                "text data link",
+            )
         };
         for (step, tail) in ["", ".space 400"].into_iter().enumerate() {
             object("table", &format!(".text\n.globl _tbl\n.p2align 4\n_tbl:\n.long 10, 20, 30, 40\n{tail}"));

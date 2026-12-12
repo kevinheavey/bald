@@ -2,7 +2,7 @@
 //! LLD binds a weak reference once: when `--as-needed` then drops the
 //! library it bound to, the reference stays undefined.
 use bald_test_support_base::bald_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -22,7 +22,7 @@ fn a_weak_reference_to_a_dropped_library_stays_undefined() {
         if let Some(map) = extra {
             command.arg(format!("--version-script={}", map.display()));
         }
-        output_ok(command.arg(object).arg("-o").arg(t.path(name)), "bald -shared");
+        command.arg(object).arg("-o").arg(t.path(name)).checked_as("bald -shared");
     }
     let main = t.object("m.s", ".globl _start\n.weak foo\n_start:\n  call foo@PLT\n  ret\n");
     let exe = t.path("main");

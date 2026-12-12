@@ -1,27 +1,14 @@
 use crate::support::gnu_ld;
+use crate::support::have_mingw_tools;
 use crate::support::mingw_cc;
+use crate::support::{CONSTRUCTOR_RUNTIME, constructor_images, constructor_imports};
 use bald_test_support_base::bald_as;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::constructors::constructor_order;
-use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run};
+use bald_test_support_pe::pe::{P, pe_command, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// A tiny CRT: runs the `.CRT$XCU` constructors, then exits with `pmain()`.
-const RUNTIME: &str = r#"
-#pragma section(".CRT$XCA",read)
-#pragma section(".CRT$XCZ",read)
-typedef void (*fp)(void);
-__declspec(allocate(".CRT$XCA")) fp xc_a[1] = {0};
-__declspec(allocate(".CRT$XCZ")) fp xc_z[1] = {0};
-__declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);
-__declspec(dllimport) int __stdcall WriteFile(void*,const void*,unsigned long,unsigned long*,void*);
-__declspec(dllimport) void __stdcall ExitProcess(unsigned);
-void say(const char*s){unsigned long n=0,w;while(s[n])n++;WriteFile(GetStdHandle((unsigned long)-11),s,n,&w,0);WriteFile(GetStdHandle((unsigned long)-11),"\n",1,&w,0);}
-int pmain(void);
-void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*)xc_z;for(;a<z;a+=sizeof(fp)){fp f=*(fp*)a;if(f)f();}ExitProcess(pmain());}
-"#;
 
 /// Compile MSVC-target C `source` as `name` into `<stem>.obj` with `flags`.
 fn msvc_cc(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
@@ -64,8 +51,8 @@ fn lto_output_precedes_libcall_members_it_loads() {
     let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
     };
-    let runtime = msvc_cc(&t, "rt.c", RUNTIME, &[]);
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
+    let runtime = msvc_cc(&t, "rt.c", CONSTRUCTOR_RUNTIME, &[]);
+    let kernel32 = constructor_imports(&t);
     let native = msvc_cc(&t, "n.c", &(constructor("n") + "int impl_n(void) { return 1; }\n"), &[]);
     let libcalls = msvc_cc(
         &t,
@@ -87,24 +74,7 @@ fn lto_output_precedes_libcall_members_it_loads() {
                int pmain(void) { cp(&g1, &g2); return impl_n() + g1.b[3]; }\n"),
         &["-flto"],
     );
-    let mut bald = t.as_lld_link();
-    bald.env("BALD_CACHE", "0");
-    let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
-        let out = t.path(&format!("libcall.{who}.exe"));
-        let output = command
-            .current_dir(t.dir.path())
-            .args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib"])
-            .path_arg("/out", &out)
-            .arg(format!("/map:{}", out.with_extension("map").display()))
-            .arg(&runtime)
-            .arg(&main)
-            .arg(&library)
-            .arg(&kernel32)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{who}: {}", String::from_utf8_lossy(&output.stderr));
-        out
-    });
+    let images = constructor_images(&t, "libcall", &[&runtime, &main, &library, &kernel32]);
     for image in &images {
         assert_eq!(constructor_order(image), ["n", "lto", "memcpy"]);
     }
@@ -125,8 +95,8 @@ fn mingw_lld_optional_include_follows_input_references() {
     let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
     };
-    let runtime = msvc_cc(&t, "rt.c", RUNTIME, &[]);
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
+    let runtime = msvc_cc(&t, "rt.c", CONSTRUCTOR_RUNTIME, &[]);
+    let kernel32 = constructor_imports(&t);
     let members: Vec<PathBuf> = ["c", "g"]
         .iter()
         .map(|letter| {
@@ -174,14 +144,7 @@ fn mingw_lld_optional_include_follows_input_references() {
 /// `a2` from `liba.a(a2.o)`: GNU ld rescans the group and links.
 #[test]
 fn gnu_group_survives_command_line_symbol_objects() {
-    for tool in ["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"] {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return;
-        }
-    }
-    bald_test_support_host_tools::skip_unless!(gnu_ld().exists(), "skipping: {} missing", gnu_ld().display());
-    let t = P::new();
+    let Some(t) = have_mingw_tools(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]).then(P::new) else { return };
     let start = mingw_cc(&t, "s.c", "int a1(void);\nint start(void) { return a1(); }\n");
     let a = mingw_cc(&t, "a.c", "int b1(void);\nint a1(void) { return b1(); }\n");
     let a2 = mingw_cc(&t, "a2.c", "int a2(void) { return 5; }\n");

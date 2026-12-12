@@ -4,22 +4,19 @@ use super::*;
 
 /// `(offset, vaddr, paddr)` of each PT_LOAD in `readelf -lW` order.
 fn b30_load_segments(exe: &Path) -> Vec<(u64, u64, u64)> {
-    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
     readelf_stdout(&["-lW"], exe)
         .lines()
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.first() == Some(&"LOAD")).then(|| (hex(fields[1]), hex(fields[2]), hex(fields[3])))
+            (fields.first() == Some(&"LOAD"))
+                .then(|| (parse_hex(fields[1]), parse_hex(fields[2]), parse_hex(fields[3])))
         })
         .collect()
 }
 
 /// The value `nm` reports for `name` in `file`.
 fn b30_symbol(file: &Path, name: &str) -> Option<u64> {
-    nm(&[], file).lines().find_map(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        (fields.len() == 3 && fields[2] == name).then(|| u64::from_str_radix(fields[0], 16).unwrap())
-    })
+    find_nm_symbol(&nm(&[], file), name)
 }
 
 /// PR ld/25354: with a script that leaves no room for headers and exactly

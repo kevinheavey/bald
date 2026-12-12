@@ -617,13 +617,8 @@ fn relaxation_matches_mold() {
         run_ok(&ours, false);
     }
     let theirs = t.path("mold");
-    let result = Command::new(&mold)
-        .args(["-m", "elf32loongarch", "-static"])
-        .args(&exe)
-        .arg("-o")
-        .arg(&theirs)
-        .output()
-        .unwrap();
+    let result =
+        Command::new(&mold).args(["-m", "elf32loongarch", "-static"]).args(&exe).output_file(&theirs).output().unwrap();
     let stderr = String::from_utf8_lossy(&result.stderr);
     let errors: Vec<_> = stderr.lines().filter(|line| line.contains("error:")).collect();
     if !result.status.success()

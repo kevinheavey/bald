@@ -1,14 +1,13 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{command_in, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
 use std::process::Command;
 
 fn ok(command: &mut Command) {
-    let out = command.output().unwrap();
-    assert!(out.status.success(), "{command:?}: {}", String::from_utf8_lossy(&out.stderr));
+    command.checked_output();
 }
 
 /// Links `liba.so` (sel/cb from `libs.a`, listed first, then `a1.o`) and
@@ -36,8 +35,7 @@ fn link_and_run(dir: &Path, bald: bool) -> Option<i32> {
         .arg("m.o")
         .args([&liba, &libb])
         .arg(format!("-Wl,-rpath,{}", sub.display()))
-        .arg("-o")
-        .arg(&exe));
+        .output_file(&exe));
     Command::new(&exe).output().unwrap().status.code()
 }
 

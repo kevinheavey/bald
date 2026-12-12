@@ -22,8 +22,7 @@ fn mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
 fn link(t: &TestDir, linker: Option<&Path>, out: &str, args: &[&str], inputs: &[&Path]) -> PathBuf {
     let image = t.path(out);
     let program = linker.map_or_else(bald_bfd_executable, Path::to_path_buf);
-    let o = uncached(program).args(args).args(inputs).arg("-o").arg(&image).output().expect("run bald");
-    assert!(o.status.success(), "bald {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    uncached(program).args(args).args(inputs).arg("-o").arg(&image).checked_output();
     image
 }
 

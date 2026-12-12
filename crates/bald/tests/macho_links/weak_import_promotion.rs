@@ -1,7 +1,6 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
 use bald_test_support_macho::macho::{Md, have_tools};
@@ -42,11 +41,7 @@ fn original_strong_ir_reference_promotes_native_weak_import_after_optimization()
             }
             for (who, linker) in [("reference", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())] {
                 let image = t.path(&format!("{who}_{tag}"));
-                uncached(linker)
-                    .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
-                    .arg(&root)
-                    .arg("-o")
-                    .arg(&image)
+                crate::support::macos11_command(linker, arch, &root, &image)
                     .args(&inputs)
                     .arg(root.join("usr/lib/libnew.tbd"))
                     .arg("-lSystem")

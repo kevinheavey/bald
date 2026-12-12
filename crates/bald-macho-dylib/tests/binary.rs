@@ -73,25 +73,30 @@ fn binary_dylibs_must_match_the_requested_cpu() {
     assert!(parse_dylib_bytes("wrong-arch", &bytes, CPU_TYPE_X86_64, None).is_err());
 }
 
-#[test]
-fn absolute_definitions_are_exported_by_the_symbol_table_fallback() {
-    let mut bytes = header(24);
+/// Append a single absolute definition named `value`.
+fn append_value(bytes: &mut Vec<u8>, symoff: u32, n_desc: u16) {
     bytes.extend_from_slice(bytemuck::bytes_of(&SymtabCommand {
         cmd: LC_SYMTAB,
         cmdsize: 24,
-        symoff: 88,
+        symoff,
         nsyms: 1,
-        stroff: 104,
+        stroff: symoff + 16,
         strsize: 7,
     }));
     bytes.extend_from_slice(bytemuck::bytes_of(&Nlist64 {
         n_strx: 1,
         n_type: N_ABS | N_EXT,
         n_sect: 0,
-        n_desc: 0,
+        n_desc,
         n_value: 42,
     }));
     bytes.extend_from_slice(b"\0value\0");
+}
+
+#[test]
+fn absolute_definitions_are_exported_by_the_symbol_table_fallback() {
+    let mut bytes = header(24);
+    append_value(&mut bytes, 88, 0);
     assert_eq!(parse_dylib_bytes("absolute", &bytes, CPU_TYPE_ARM64, None).unwrap().exports, [b"value".to_vec()]);
 }
 
@@ -112,22 +117,8 @@ fn empty_export_commands_are_authoritative_over_the_symbol_table() {
             for word in words {
                 bytes.extend_from_slice(&word.to_le_bytes());
             }
-            bytes.extend_from_slice(bytemuck::bytes_of(&SymtabCommand {
-                cmd: LC_SYMTAB,
-                cmdsize: 24,
-                symoff: symbol_at,
-                nsyms: 1,
-                stroff: symbol_at + 16,
-                strsize: 7,
-            }));
-            bytes.extend_from_slice(bytemuck::bytes_of(&Nlist64 {
-                n_strx: 1,
-                n_type: N_ABS | N_EXT,
-                n_sect: 0,
-                n_desc: 0x80, // weak definition must not leak into weak exports either
-                n_value: 42,
-            }));
-            bytes.extend_from_slice(b"\0value\0");
+            // A weak definition must not leak into weak exports either.
+            append_value(&mut bytes, symbol_at, 0x80);
             bytes.extend_from_slice(blob);
             let library = parse_dylib_bytes("empty", &bytes, CPU_TYPE_ARM64, None).unwrap();
             assert!(library.exports.is_empty(), "{command:#x}: {blob:?}");

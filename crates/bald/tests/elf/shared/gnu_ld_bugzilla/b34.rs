@@ -6,7 +6,6 @@ use bald_test_support_drivers::command_in;
 /// The `(type, vaddr, memsz, align)` of each program header `readelf -lW`
 /// lists for `image`.
 fn b34_segments(image: &Path) -> Vec<(String, u64, u64, u64)> {
-    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
     readelf_stdout(&["-lW"], image)
         .lines()
         .filter_map(|line| {
@@ -14,7 +13,12 @@ fn b34_segments(image: &Path) -> Vec<(String, u64, u64, u64)> {
             if fields.len() < 7 || !fields[1].starts_with("0x") || !fields[2].starts_with("0x") {
                 return None;
             }
-            Some((fields[0].to_string(), hex(fields[2]), hex(fields[5]), hex(fields[fields.len() - 1])))
+            Some((
+                fields[0].to_string(),
+                parse_hex(fields[2]),
+                parse_hex(fields[5]),
+                parse_hex(fields[fields.len() - 1]),
+            ))
         })
         .collect()
 }

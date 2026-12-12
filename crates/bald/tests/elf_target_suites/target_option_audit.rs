@@ -4,7 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -45,8 +45,7 @@ fn loads(dir: &Path, name: &str) -> Vec<String> {
 #[test]
 fn gnu_elf32ppc_text_starts_at_0x1800000() {
     skip_unless!(have_tools());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "powerpc-linux-gnu", "p.o", ".globl _start\n_start: blr\n.data\n.long 1\n");
     let out = link(dir, "ld.bfd", &["-m", "elf32ppc", "p.o", "-o", "out"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -61,8 +60,7 @@ fn gnu_elf32ppc_text_starts_at_0x1800000() {
 #[test]
 fn gnu_common_page_size_raises_load_alignment_off_x86() {
     skip_unless!(have_tools());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     for (triple, emulation, source, size) in [
         ("aarch64-linux-gnu", "aarch64linux", ".globl _start\n_start: ret\n.data\n.word 1\n", "0x20000"),
         ("riscv64-linux-gnu", "elf64lriscv", ".globl _start\n_start: ret\n.data\n.word 1\n", "0x4000"),
@@ -82,8 +80,7 @@ fn gnu_common_page_size_raises_load_alignment_off_x86() {
 #[test]
 fn lld_zicfilp_func_sig_report_is_enforced() {
     skip_unless!(have_tools());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "riscv64-linux-gnu", "r.o", ".text\n.globl f\n.type f,@function\nf: ret\n");
     let out = link(dir, "ld.lld", &["-shared", "-z", "zicfilp-func-sig-report=error", "r.o", "-o", "out"]);
     assert!(!out.status.success(), "linked: {}", String::from_utf8_lossy(&out.stderr));
@@ -96,8 +93,7 @@ fn lld_zicfilp_func_sig_report_is_enforced() {
 #[test]
 fn gnu_aarch64_stack_size_writes_a_property_note() {
     skip_unless!(have_tools());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(dir, "aarch64-linux-gnu", "a.o", ".globl _start\n_start: ret\n");
     let out = link(dir, "ld.bfd", &["-m", "aarch64linux", "a.o", "-z", "stack-size=0x1000", "-o", "out"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

@@ -155,7 +155,7 @@ fn pr_113_weak_undefined_resolved_by_differently_sized_definition() {
     t.write("main.c", "extern void foo (void);\nint main (void) { foo (); return 0; }\n");
     let gcc = |args: &[&str]| {
         let mut command = driver(&t, "gcc");
-        assert_success(&command.arg("-Wl,--no-as-needed").args(args).output().unwrap());
+        command.arg("-Wl,--no-as-needed").args(args).checked_output();
     };
     let soname = "-Wl,--soname,libbar.so";
     gcc(&["-fPIC", "-O2", "-shared", "-o", "one/libbar.so", "bar.c", soname]);

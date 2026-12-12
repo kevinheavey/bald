@@ -1,18 +1,15 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_drivers::command_in;
-use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, bald_link, command_in, write_fixture};
 use std::process::Command;
 
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::bald_link;
 
 /// Two compiler-generated functions, the second 32-byte aligned, so the
 /// linker pads between their input sections (`-ffunction-sections`).
 const SOURCE: &str = "int first(void) { return 0; }\n__attribute__((aligned(32))) int second(void) { return 1; }\n";
 
 fn run_ok(command: &mut Command, what: &str) {
-    let out = command.output().unwrap_or_else(|e| panic!("run {what}: {e}"));
-    assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+    command.checked_as(what);
 }
 
 /// Compile `SOURCE` with `compiler` and `flags` into `name`.

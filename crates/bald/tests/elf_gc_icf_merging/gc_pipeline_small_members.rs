@@ -47,8 +47,7 @@ fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
                     .env("BALD_CACHE", cache)
                     .args(["--no-fork", "--gc-sections", threads, "--build-id=uuid"])
                     .args(&t.objects)
-                    .arg("-o")
-                    .arg(&image)
+                    .output_file(&image)
                     .checked_as("link small-member GC pipeline");
                 assert_eq!(run(&image).status.code(), Some(42));
                 let symbols = readelf_stdout(&["-sW"], &image);

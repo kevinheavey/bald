@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -71,8 +71,7 @@ fn each_target(
             continue;
         }
         ran = true;
-        let scratch = tempfile::tempdir().unwrap();
-        let dir = scratch.path();
+        let dir = &scratch_dir();
         for (name, text) in files {
             std::fs::write(dir.join(name), text).unwrap();
         }

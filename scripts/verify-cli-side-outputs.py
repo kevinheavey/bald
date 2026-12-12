@@ -13,6 +13,7 @@ import zlib
 
 from elf_facts import Elf
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias
 
 
 def run(command, flags, work):
@@ -227,10 +228,7 @@ def survey(bald, mold, top):
     aliases = {}
     for name in ("ld.lld", "ld64.lld", "lld-link", "wasm-ld", "bald", "ld.bfd"):
         alias = top / (name + EXE)
-        if os.name == "nt":
-            shutil.copy2(bald, alias)
-        else:
-            alias.symlink_to(bald)
+        linker_alias(bald, alias)
         aliases[name] = [alias, "--no-fork"]
     count = 0
     for mode, target, driver, flags in [

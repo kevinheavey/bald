@@ -1,7 +1,7 @@
 #![cfg(all(target_arch = "x86_64", target_os = "linux"))]
 
 use bald_input_cache_format::{CacheEntryRecord, CacheHeader};
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -53,10 +53,7 @@ fn unchanged_proof_hashes_preserve_checksums_and_still_refuse_corruption() {
         };
         let fresh_equal = |value| {
             link(true);
-            assert_eq!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-                fs::read(dir.join("fresh")).unwrap()
-            );
+            assert_eq!(linked_output(dir), fs::read(dir.join("fresh")).unwrap());
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(value));
         };
         stage(1);

@@ -5,7 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::{bald_as, bald_executable};
-use bald_test_support_drivers::{CheckedCommand, command_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::collections::HashMap;
 use std::path::Path;
@@ -73,8 +73,7 @@ fn entry(dir: &Path) -> u64 {
 #[test]
 fn gnu_second_implicit_sections_script_keeps_the_default_layout() {
     skip_unless!(have_tools());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "run.o",
@@ -102,8 +101,7 @@ fn gnu_second_implicit_sections_script_keeps_the_default_layout() {
 #[test]
 fn lld_implicit_script_entry_before_t_script_wins() {
     skip_unless!(have_tools());
-    let temporary = tempfile::tempdir().unwrap();
-    let dir = temporary.path();
+    let dir = &scratch_dir();
     assemble(
         dir,
         "a.o",

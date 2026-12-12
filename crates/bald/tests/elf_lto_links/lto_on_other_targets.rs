@@ -152,8 +152,7 @@ fn gnu_gcc_lto_common_overridden_by_an_initialized_library_definition_links_on_a
          int main(void) { lib_bump(); bump(); printf(\"%d\\n\", sum()); return 0; }\n",
     );
     let gcc_run = |args: &[&str]| {
-        let out = uncached_in(&gcc, &case.dir).arg(format!("-B{}/", case.dir.display())).args(args).output().unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached_in(&gcc, &case.dir).arg(format!("-B{}/", case.dir.display())).args(args).checked_output();
     };
     gcc_run(&["-O2", "-fPIC", "-shared", "lib.c", "-o", "libl.so"]);
     gcc_run(&["-O2", "-fPIE", "-fcommon", "-flto", "-c", "c.c", "m.c"]);

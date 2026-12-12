@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_drivers::{CheckedCommand, bald};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,14 +38,12 @@ fn ppc32_object(dir: &Path, gcc: (&str, &[&str]), flags: &[&str]) -> PathBuf {
     let src = dir.join("gd.c");
     std::fs::write(&src, PPC32_GD_PROGRAM).expect("write source");
     let obj = dir.join("gd.o");
-    output_ok(
-        Command::new(gcc.0)
-            .args(gcc.1)
-            .args(["-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c"])
-            .args(flags)
-            .input_output(&src, &obj),
-        gcc.0,
-    );
+    Command::new(gcc.0)
+        .args(gcc.1)
+        .args(["-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c"])
+        .args(flags)
+        .input_output(&src, &obj)
+        .checked_as(gcc.0);
     obj
 }
 

@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{fixture, fresh_equal, link, x86_64_asm};
+use bald_test_support_incremental::{fixture, fresh_equal, link, linked_output, x86_64_asm};
 
 #[test]
 fn editing_a_folded_comdat_rechecks_icf() {
@@ -42,7 +42,7 @@ fn editing_a_folded_comdat_rechecks_icf() {
             }
             link(dir, &args, false);
             if compressed {
-                let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+                let bytes = linked_output(dir);
                 let elf = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
                 let debug = elf.sections().find(|&s| elf.section_name(s) == Some(b".debug_extra".as_slice())).unwrap();
                 assert_ne!(debug.flags() & bald_elf_types::SHF_COMPRESSED, 0);

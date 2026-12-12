@@ -1,7 +1,7 @@
 //! Check glibc loader command modes and path searches with Bald-linked inputs.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
@@ -14,10 +14,12 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let target = t.path(name);
-    output_ok(
-        with_bald("cc", t).arg("-Wl,--no-as-needed").args(objects).args(flags).arg("-o").arg(&target),
-        &format!("link loader fixture {name}"),
-    );
+    with_bald("cc", t)
+        .arg("-Wl,--no-as-needed")
+        .args(objects)
+        .args(flags)
+        .output_file(&target)
+        .checked_as(&format!("link loader fixture {name}"));
     target
 }
 
@@ -253,7 +255,7 @@ int preload_value(int n) {
     } else {
         cmd.env("LD_PRELOAD", paths);
     }
-    let out = output_ok(cmd.arg(exe), "call through five preload layers");
+    let out = cmd.arg(exe).checked_as("call through five preload layers");
     assert_eq!(out.stdout, b"92\n");
 }
 
@@ -337,10 +339,11 @@ fn tst_non_directory_path() {
         "program:valid".to_owned(),
         "absent:program:valid".to_owned(),
     ] {
-        let out = output_ok(
-            command(&loader).current_dir(t.dir.path()).args(["--inhibit-cache", "--library-path", &search]).arg(&exe),
-            &format!("load with non-directory path entries ({search})"),
-        );
+        let out = command(&loader)
+            .current_dir(t.dir.path())
+            .args(["--inhibit-cache", "--library-path", &search])
+            .arg(&exe)
+            .checked_as(&format!("load with non-directory path entries ({search})"));
         assert_eq!(out.stdout, b"42\n");
     }
 }

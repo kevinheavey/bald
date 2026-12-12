@@ -85,8 +85,7 @@ impl Fixture {
             .args(flags)
             .args(["--no-fork", "--threads=1"])
             .args(inputs)
-            .arg("-o")
-            .arg(self.path(name))
+            .output_file(self.path(name))
             .output()
             .unwrap()
     }
@@ -257,9 +256,7 @@ fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
                     let out = t.link("got-bald", &[&input], &[&["-flavor", "gnu"][..], &flags[..]].concat());
                     let reference = reference_lld(Flavor::LdLld)
                         .args(flags)
-                        .arg(&input)
-                        .arg("-o")
-                        .arg(t.path("got-lld"))
+                        .input_output(&input, t.path("got-lld"))
                         .output()
                         .unwrap();
                     // LLD addresses GOT(S) + A, so an unaligned addend

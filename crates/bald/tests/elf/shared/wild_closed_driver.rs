@@ -134,7 +134,7 @@ fn wild_1405_write_error_on_stdout_does_not_panic() {
     skip_unless!(elf_x86_64_host() && Path::new("/dev/full").exists());
     for option in ["--version", "--help"] {
         let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
-        let out = Command::new(bald_bfd_executable()).arg(option).stdout(full).output().unwrap();
+        let out = bald_ld().arg(option).stdout(full).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(matches!(out.status.code(), Some(0 | 1)) && !stderr.contains("panicked"), "{option}: {stderr}");
     }
@@ -386,13 +386,7 @@ fn wild_3124_gc_keeps_patchable_function_entries_of_live_code() {
         let object =
             compile_with(&t, compiler, &["-O0", "-ffunction-sections", "-fpatchable-function-entry=2"], "p.c", source);
         let out = t.path("out");
-        checked(
-            Command::new(bald_bfd_executable())
-                .args(["-e", "_start", "--gc-sections"])
-                .arg(&object)
-                .arg("-o")
-                .arg(&out),
-        );
+        checked(bald_ld().args(["-e", "_start", "--gc-sections"]).arg(&object).arg("-o").arg(&out));
         let headers = readelf_ok(&["-SW"], &out);
         let line = headers
             .lines()
@@ -620,7 +614,7 @@ fn wild_2616_2578_overaligned_tbss_after_tdata() {
 fn wild_2579_copy_relocation_for_data_reference() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let provider = compile_with(&t, "cc", &[], "lib.s", ".data\n.globl v\n.type v,@object\n.size v, 4\nv:\n.long 7\n");
-    checked(Command::new(bald_bfd_executable()).arg("-shared").arg(&provider).arg("-o").arg(t.path("librepro.so")));
+    checked(bald_ld().arg("-shared").arg(&provider).arg("-o").arg(t.path("librepro.so")));
     let main = compile_with(
         &t,
         "cc",

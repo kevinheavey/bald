@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::skip_unless;
@@ -14,7 +13,7 @@ use bald_test_support_cross_tools::compile;
 /// Defined, non-section `.dynsym` names of `file`.
 fn exported(file: &Path) -> Vec<String> {
     let readelf = bald_test_support_base::elf_tools::readelf();
-    let out = output_ok(Command::new(readelf).args(["--dyn-syms", "-W"]).arg(file), readelf);
+    let out = Command::new(readelf).args(["--dyn-syms", "-W"]).arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -206,7 +205,7 @@ fn ppc64_elfv1_ifunc_address_is_the_same_from_code_and_data() {
         "prog",
     ];
     bald_ok(dir.path(), "ld", &args);
-    let run = output_ok(command_in(qemu, dir.path()).args(["-L", ELFV1_SYSROOT, "./prog"]), qemu);
+    let run = command_in(qemu, dir.path()).args(["-L", ELFV1_SYSROOT, "./prog"]).checked_as(qemu);
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
         "300 300 1\n",
@@ -218,7 +217,7 @@ fn ppc64_elfv1_ifunc_address_is_the_same_from_code_and_data() {
 /// `(variable, DW_OP_const8u operand)` of every thread-local variable's
 /// location in `objdump --dwarf=info` output.
 fn tls_debug_offsets(objdump: &str, file: &Path) -> Vec<(String, u64)> {
-    let out = output_ok(Command::new(objdump).arg("--dwarf=info").arg(file), objdump);
+    let out = Command::new(objdump).arg("--dwarf=info").arg(file).checked_as(objdump);
     let mut name = String::new();
     let mut found = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -238,7 +237,7 @@ fn tls_debug_offsets(objdump: &str, file: &Path) -> Vec<(String, u64)> {
 /// `(name, st_value)` of the `STT_TLS` symbols in `.symtab`.
 fn tls_symbol_offsets(file: &Path) -> Vec<(String, u64)> {
     let readelf = bald_test_support_base::elf_tools::readelf();
-    let out = output_ok(Command::new(readelf).args(["-sW"]).arg(file), readelf);
+    let out = Command::new(readelf).args(["-sW"]).arg(file).checked_as(readelf);
     let text = String::from_utf8_lossy(&out.stdout);
     let symtab = text.split("Symbol table '.symtab'").nth(1).unwrap_or_default();
     let mut found: Vec<(String, u64)> = symtab
@@ -336,15 +335,16 @@ fn s390x_gnu_bsymbolic_functions_keeps_exported_ifunc_preemptible() {
         let mut shared = Command::new(gcc);
         with(&mut shared);
         let library = format!("lib{name}.so");
-        output_ok(
-            shared.args(["-shared", "-Wl,-Bsymbolic-functions"]).arg(&lib).args(["-o", &library]),
-            "link library",
-        );
+        shared
+            .args(["-shared", "-Wl,-Bsymbolic-functions"])
+            .arg(&lib)
+            .args(["-o", &library])
+            .checked_as("link library");
         let mut program = Command::new(gcc);
         with(&mut program);
         let exe = format!("prog_{name}");
-        output_ok(program.arg("-no-pie").arg(&main).args([&library, "-Wl,-rpath,.", "-o", &exe]), "link program");
-        let out = output_ok(command_in(qemu, dir.path()).args(["-L", sysroot, &format!("./{exe}")]), qemu);
+        program.arg("-no-pie").arg(&main).args([&library, "-Wl,-rpath,.", "-o", &exe]).checked_as("link program");
+        let out = command_in(qemu, dir.path()).args(["-L", sysroot, &format!("./{exe}")]).checked_as(qemu);
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
     if available("s390x-linux-gnu-ld") {

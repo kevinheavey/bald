@@ -8,6 +8,11 @@ use crate::elf_libc::bald_as_ld;
 use crate::elf_tools::readelf;
 use bald_test_support_base::bald_bfd_executable;
 
+/// Start Bald with its GNU ld personality.
+pub fn bald_ld() -> Command {
+    Command::new(bald_bfd_executable())
+}
+
 /// [`elf_x86_64_host`], announcing the skip when the host cannot.
 pub fn x86_64_host() -> bool {
     let host = elf_x86_64_host();
@@ -23,9 +28,7 @@ pub fn plain_with(extra: &[&'static str]) -> Vec<&'static str> {
 }
 
 pub fn write_file(t: &TestDir, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, contents).unwrap();
-    path
+    t.write(name, contents)
 }
 
 /// A compiler driver (`gcc`, `g++`, `cc`) that links with bald as its `ld`.
@@ -39,15 +42,7 @@ pub fn driver(t: &TestDir, program: &str) -> Command {
 /// returning the image's bytes.
 pub fn link_image(t: &TestDir, name: &str, args: &[&str], envs: &[(&str, &str)]) -> Vec<u8> {
     let image = t.path(name);
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .envs(envs.iter().copied())
-            .args(args)
-            .arg("-o")
-            .arg(&image)
-            .args(&t.objects),
-        "bald",
-    );
+    output_ok(bald_ld().envs(envs.iter().copied()).args(args).arg("-o").arg(&image).args(&t.objects), "bald");
     std::fs::read(image).unwrap()
 }
 
@@ -74,7 +69,7 @@ pub fn touch_future(path: &Path) {
 /// Select the LLD ELF frontend before any output or input arguments.
 pub fn link_lld(t: &TestDir, arguments: &[&str]) -> (PathBuf, Output) {
     let image = t.path("out");
-    let result = Command::new(bald_bfd_executable())
+    let result = bald_ld()
         .args(["-flavor", "gnu", "--no-fork", "-o"])
         .arg(&image)
         .args(arguments)

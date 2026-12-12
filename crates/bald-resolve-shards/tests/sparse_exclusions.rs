@@ -1,9 +1,28 @@
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
-use bald_resolve_shards::{ResolvePolicy, resolve_mid, resolve_phase1};
+use bald_resolve_shards::{ResolveMid, ResolvePolicy, resolve_mid, resolve_phase1};
 use bald_resolve_types::Definition;
 use std::process::Command;
+
+const POLICY: ResolvePolicy<'static> = ResolvePolicy {
+    duplicate_warnings: None,
+    relocatable: false,
+    allow_multiple_def: false,
+    lld_duplicates: false,
+    demangle: false,
+    def_sections: false,
+};
+
+fn resolve_keyed<'link>(
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    discarded: &[Option<Vec<bool>>],
+    policy: ResolvePolicy<'_>,
+) -> ResolveMid<'link> {
+    let phase = bald_test_support_par::par(|par| resolve_phase1(par, storage, files, &[], false, true)).unwrap();
+    bald_test_support_par::par(|par| resolve_mid(par, storage, files, discarded, phase, policy))
+}
 
 fn object(source: &str) -> Vec<u8> {
     let root = tempfile::tempdir().unwrap();
@@ -33,24 +52,7 @@ fn empty_file_shards_preserve_dense_symbol_targets() {
         .map(|(name, data)| &*bald_test_support_par::par(|par| parse_object(par, &storage, name, data)).unwrap())
         .collect();
     files.insert(7, bald_test_support_par::par(|par| parse_object(par, &storage, "no-globals.o", &empty)).unwrap());
-    let phase = bald_test_support_par::par(|par| resolve_phase1(par, &storage, &files, &[], false, true)).unwrap();
-    let mid = bald_test_support_par::par(|par| {
-        resolve_mid(
-            par,
-            &storage,
-            &files,
-            &vec![None; files.len()],
-            phase,
-            ResolvePolicy {
-                duplicate_warnings: None,
-                relocatable: false,
-                allow_multiple_def: false,
-                lld_duplicates: false,
-                demangle: false,
-                def_sections: false,
-            },
-        )
-    });
+    let mid = resolve_keyed(&storage, &files, &vec![None; files.len()], POLICY);
     assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|shard| shard.errors.is_empty()));
     for i in 0..24 {
         let name = format!("sparse_{i}");
@@ -76,25 +78,12 @@ fn excluded_definitions_keep_frontend_and_partial_policy() {
                 let omitted =
                     &*bald_test_support_par::par(|par| parse_object(par, &storage, "excluded.o", &excluded)).unwrap();
                 let files = if excluded_first { [omitted, regular] } else { [regular, omitted] };
-                let phase =
-                    bald_test_support_par::par(|par| resolve_phase1(par, &storage, &files, &[], false, true)).unwrap();
-                let mid = bald_test_support_par::par(|par| {
-                    resolve_mid(
-                        par,
-                        &storage,
-                        &files,
-                        &[None, None],
-                        phase,
-                        ResolvePolicy {
-                            duplicate_warnings: None,
-                            relocatable: partial,
-                            allow_multiple_def: false,
-                            lld_duplicates: lld,
-                            demangle: false,
-                            def_sections: false,
-                        },
-                    )
-                });
+                let mid = resolve_keyed(
+                    &storage,
+                    &files,
+                    &[None, None],
+                    ResolvePolicy { relocatable: partial, lld_duplicates: lld, ..POLICY },
+                );
                 assert_eq!(mid.shard_out.iter().any(|shard| !shard.errors.is_empty()), partial);
                 if !partial {
                     let Definition::Section(symbol) = mid.lookup_def(b"foo").unwrap() else {
@@ -115,24 +104,7 @@ fn excluded_only_definition_retains_strong_discarded_demand() {
         let files =
             [bald_test_support_par::par(|par| parse_object(par, &storage, "excluded.o", &bytes)).unwrap()
                 as FileRef<'_>];
-        let phase = bald_test_support_par::par(|par| resolve_phase1(par, &storage, &files, &[], false, true)).unwrap();
-        let mid = bald_test_support_par::par(|par| {
-            resolve_mid(
-                par,
-                &storage,
-                &files,
-                &[None],
-                phase,
-                ResolvePolicy {
-                    duplicate_warnings: None,
-                    relocatable: false,
-                    allow_multiple_def: false,
-                    lld_duplicates: lld,
-                    demangle: false,
-                    def_sections: false,
-                },
-            )
-        });
+        let mid = resolve_keyed(&storage, &files, &[None], ResolvePolicy { lld_duplicates: lld, ..POLICY });
         let global = mid.globals.iter().find(|global| global.name() == b"foo").unwrap();
         assert!(global.lost_copy == bald_resolve_types::LostCopy::Strong);
         assert!(global.strong_reference().is_some());
@@ -159,21 +131,7 @@ fn colliding_routes_keep_the_first_strong_definition_and_report_the_second() {
         let files: Vec<FileRef<'_>> =
             names.iter().zip(&objects).map(|(name, data)| &*parse_object(par, &storage, name, data).unwrap()).collect();
         let phase = resolve_phase1(par, &storage, &files, &[], false, false).unwrap();
-        let mid = resolve_mid(
-            par,
-            &storage,
-            &files,
-            &[None, None, None],
-            phase,
-            ResolvePolicy {
-                duplicate_warnings: None,
-                relocatable: false,
-                allow_multiple_def: false,
-                lld_duplicates: false,
-                demangle: false,
-                def_sections: false,
-            },
-        );
+        let mid = resolve_mid(par, &storage, &files, &[None, None, None], phase, POLICY);
         assert!(mid.errors.is_empty());
         assert_eq!(mid.shard_out.iter().map(|s| s.errors.len()).sum::<usize>(), 1);
         for (name, expected) in [("winner", 1), (sibling.as_str(), 0)] {

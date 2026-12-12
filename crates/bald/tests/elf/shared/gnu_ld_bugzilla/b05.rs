@@ -431,10 +431,7 @@ fn pr_3314_empty_init_array_is_not_page_aligned() {
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<_>>())
         .find(|f| f.first() == Some(&"LOAD") && f.get(6) == Some(&"RW"))
-        .map(|f| {
-            let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
-            (hex(f[2]), hex(f[2]) + hex(f[5]))
-        })
+        .map(|f| (parse_hex(f[2]), parse_hex(f[2]) + parse_hex(f[5])))
         .unwrap_or_else(|| panic!("no RW LOAD in:\n{headers}"));
     let symbols = readelf_stdout(&["-sW"], &exe);
     let (value, _) = b05_symbol(&symbols, "__init_array_start");

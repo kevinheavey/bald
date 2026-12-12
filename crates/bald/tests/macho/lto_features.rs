@@ -4,8 +4,7 @@ use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{LC_ID_DYLIB, LC_LOAD_WEAK_DYLIB, load_commands, section_size};
 use bald_test_support_macho::macho::{
-    Md, Sdk, can_execute_macho, exit_code, fixups_text, have_clangxx, ld64, llvm_tool, nm, nm_has, nm_with, run,
-    sdk_path,
+    Md, Sdk, can_execute_macho, exit_code, fixups_text, ld64, llvm_tool, nm, nm_has, nm_with, run, sdk_path,
 };
 use std::{
     path::{Path, PathBuf},
@@ -108,12 +107,7 @@ fn lto_links_and_preserves_exactly_what_is_needed() {
 /// names it. This throws through frames that must still find their handlers.
 #[test]
 fn a_stripped_function_takes_its_exception_table_with_it() {
-    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_cxx_sdk() else { return };
     // Many unreachable throwers, each with a table of its own.
     let mut prog = String::from("#include <stdexcept>\n#include <string>\n");
     for i in 0..40 {
@@ -401,11 +395,7 @@ fn discard_all_omits_local_symbols() {
 /// oracle: if adding it changes what ld64 produces, it is not.
 #[test]
 fn ignored_flags_are_actually_inert() {
-    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "inert.c",
         "static int helper(int x){ return x*3; }\n\

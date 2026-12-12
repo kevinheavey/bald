@@ -11,56 +11,35 @@ pub struct Import {
     decl: &'static str,
     expr: &'static str,
 }
+
+const fn msvcrt(name: &'static str, decl: &'static str, expr: &'static str) -> Import {
+    Import { key: name, dll: "msvcrt", name, stdcall: None, decl, expr }
+}
+
+const fn kernel32(key: &'static str, name: &'static str, bytes: u32, decl: &'static str, expr: &'static str) -> Import {
+    Import { key, dll: "kernel32", name, stdcall: Some(bytes), decl, expr }
+}
+
 pub const IMPORTS: &[Import] = &[
-    Import { key: "abs", dll: "msvcrt", name: "abs", stdcall: None, decl: "int abs(int)", expr: "abs(-7)" },
-    Import {
-        key: "lstrlen",
-        dll: "kernel32",
-        name: "lstrlenA",
-        stdcall: Some(4),
-        decl: "int __stdcall lstrlenA(const char *)",
-        expr: "lstrlenA(\"import\")",
-    },
-    Import {
-        key: "pid",
-        dll: "kernel32",
-        name: "GetCurrentProcessId",
-        stdcall: Some(0),
-        decl: "unsigned __stdcall GetCurrentProcessId(void)",
-        expr: "(int)GetCurrentProcessId()",
-    },
-    Import {
-        key: "strcmp",
-        dll: "msvcrt",
-        name: "strcmp",
-        stdcall: None,
-        decl: "int strcmp(const char *, const char *)",
-        expr: "strcmp(\"ab\", \"ac\")",
-    },
-    Import {
-        key: "strlen",
-        dll: "msvcrt",
-        name: "strlen",
-        stdcall: None,
-        decl: "__SIZE_TYPE__ strlen(const char *)",
-        expr: "(int)strlen(\"abcde\")",
-    },
-    Import {
-        key: "tick",
-        dll: "kernel32",
-        name: "GetTickCount",
-        stdcall: Some(0),
-        decl: "unsigned __stdcall GetTickCount(void)",
-        expr: "(int)GetTickCount()",
-    },
-    Import {
-        key: "tid",
-        dll: "kernel32",
-        name: "GetCurrentThreadId",
-        stdcall: Some(0),
-        decl: "unsigned __stdcall GetCurrentThreadId(void)",
-        expr: "(int)GetCurrentThreadId()",
-    },
+    msvcrt("abs", "int abs(int)", "abs(-7)"),
+    kernel32("lstrlen", "lstrlenA", 4, "int __stdcall lstrlenA(const char *)", "lstrlenA(\"import\")"),
+    kernel32(
+        "pid",
+        "GetCurrentProcessId",
+        0,
+        "unsigned __stdcall GetCurrentProcessId(void)",
+        "(int)GetCurrentProcessId()",
+    ),
+    msvcrt("strcmp", "int strcmp(const char *, const char *)", "strcmp(\"ab\", \"ac\")"),
+    msvcrt("strlen", "__SIZE_TYPE__ strlen(const char *)", "(int)strlen(\"abcde\")"),
+    kernel32("tick", "GetTickCount", 0, "unsigned __stdcall GetTickCount(void)", "(int)GetTickCount()"),
+    kernel32(
+        "tid",
+        "GetCurrentThreadId",
+        0,
+        "unsigned __stdcall GetCurrentThreadId(void)",
+        "(int)GetCurrentThreadId()",
+    ),
 ];
 const WORDS: &[&str] = &["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "theta", "kappa", "lambda", "omega"];
 const KINDS: [(&str, &str); 3] = [("defines", "HDR"), ("inlines", "inl"), ("selectany", "sel")];

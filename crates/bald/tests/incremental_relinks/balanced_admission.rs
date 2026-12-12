@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::process::Command;
 
 #[test]
@@ -31,11 +31,7 @@ fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
             }
         };
         let link = |cold| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
-            if incremental {
-                command.arg("--incremental");
-            }
+            let mut command = crate::support::relink_mode(dir, cold, incremental);
             checked(
                 command
                     .arg(format!("--threads={threads}"))
@@ -53,7 +49,7 @@ fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
             )
         };
         let fresh_equal = |exit| {
-            let actual = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+            let actual = linked_output(dir);
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
             link(true);
             assert_eq!(actual, std::fs::read(dir.join("fresh")).unwrap());

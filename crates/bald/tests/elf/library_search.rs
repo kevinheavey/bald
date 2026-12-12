@@ -1,6 +1,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::{available, readelf};
 use bald_test_support_drivers::write_fixture;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use std::{path::Path, process::Command};
@@ -107,11 +108,7 @@ fn indirect_search_paths_and_dynamic_tags() {
     success(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(root));
     std::fs::rename(root.join("good"), root.join("original-good")).unwrap();
     std::fs::rename(&library, root.join("original-parent.so")).unwrap();
-    success(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .current_dir(root.join("repro"))
-            .arg("@response.txt"),
-    );
+    success(bald_ld().current_dir(root.join("repro")).arg("@response.txt"));
 }
 
 /// As in GNU ld, `-l` passes over a library built for another target (an
@@ -153,7 +150,7 @@ fn search_skips_incompatible_libraries() {
         (&main64, [&l32, &l64], "-l:libfoo.a", &["l32/libfoo.a"]),
         (&main32, [&l64, &l32], "-lfoo", &["l64/libfoo.a"]),
     ] {
-        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        let output = bald_ld()
             .args(["--no-fork", "-o"])
             .arg(root.join("out"))
             .arg(main)
@@ -189,7 +186,7 @@ fn bstatic_refuses_a_named_shared_library() {
     success(reference_lld(Flavor::LdLld).args(["-shared", "-o"]).arg(&library).arg(&foo));
     let script = write_fixture(root.join("foo.ld"), format!("INPUT({})\n", library.display()));
     let link = |flags: &[&str], input: &Path| {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["--no-fork", "-o"])
             .arg(root.join("out"))
             .arg(&main)
@@ -219,7 +216,7 @@ fn bstatic_refuses_a_named_shared_library() {
         let dynamic = success(Command::new(readelf()).arg("-dW").arg(root.join("out")));
         assert!(dynamic.contains("libfoo.so"), "{input:?}: {dynamic}");
         // Ahead of every input it makes the whole link static, as in GNU ld.
-        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        let output = bald_ld()
             .args(["--no-fork", "-o"])
             .arg(root.join("out"))
             .arg("-static")
@@ -252,7 +249,7 @@ fn script_library_follows_bstatic_and_records_its_name() {
     let script = write_fixture(root.join("real.ld"), "INPUT(-lreal)\n");
     for (flags, needed) in [(&[][..], Some("[libreal.so]")), (&["-Bstatic"], None)] {
         let out = root.join("out");
-        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        let output = bald_ld()
             .args(["--no-fork", "-o"])
             .arg(&out)
             .arg(&main)

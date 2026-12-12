@@ -1,7 +1,7 @@
 //! IFUNC relocation, lookup and visibility cases from glibc's elf suite.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
@@ -163,10 +163,12 @@ enum Layout {
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(
-        with_bald("cc", t).args(objects).args(flags).arg("-Wl,-rpath,$ORIGIN").arg("-o").arg(&image),
-        &format!("link {name}"),
-    );
+    with_bald("cc", t)
+        .args(objects)
+        .args(flags)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .output_file(&image)
+        .checked_as(&format!("link {name}"));
     image
 }
 

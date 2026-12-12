@@ -1,8 +1,9 @@
 //! Runtime symbol identity checks adapted from the glibc ELF suite.
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -10,16 +11,13 @@ use std::process::Command;
 
 fn link(t: &TestDir, name: &str, driver: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(
-        with_bald(driver, t)
-            .current_dir(t.dir.path())
-            .args(objects)
-            .args(flags)
-            .arg("-Wl,-rpath,$ORIGIN")
-            .arg("-o")
-            .arg(&image),
-        &format!("link runtime symbol fixture {name}"),
-    );
+    with_bald(driver, t)
+        .current_dir(t.dir.path())
+        .args(objects)
+        .args(flags)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .output_file(&image)
+        .checked_as(&format!("link runtime symbol fixture {name}"));
     image
 }
 
@@ -30,7 +28,7 @@ fn c_program(t: &mut TestDir, source: &str, deps: &[&Path]) -> PathBuf {
 }
 
 fn run(exe: &Path) -> String {
-    let output = output_ok(Command::new(exe).env_remove("LD_LIBRARY_PATH"), "run runtime symbol fixture");
+    let output = Command::new(exe).env_remove("LD_LIBRARY_PATH").checked_as("run runtime symbol fixture");
     String::from_utf8(output.stdout).unwrap()
 }
 

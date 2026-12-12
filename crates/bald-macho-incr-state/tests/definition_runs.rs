@@ -1,18 +1,10 @@
+mod fixture;
+
 use bald_id::NonMaxU32;
-use bald_macho_incr_state::{GlobalState, IncrState, ObjectState, StateView};
+use bald_macho_incr_state::{GlobalState, IncrState, StateView};
 #[test]
 fn definition_runs_keep_empty_objects_name_order_and_foreign_definers() {
     let state = IncrState {
-        optional_dylibs: Vec::new(),
-        uuid: [3; 16],
-        strings_used: 0,
-        object_bytes: 0,
-        has_weak_exports: false,
-        has_weak_dylib_exports: false,
-        sections: Vec::new(),
-        imports: Vec::new(),
-        local_got: Vec::new(),
-        local_symbol_slots: Default::default(),
         globals: [("_z", 3), ("_m", 1), ("_a", 3), ("_x", u32::MAX), ("_b", 1), ("_y", 100)]
             .into_iter()
             .map(|(name, definer)| GlobalState {
@@ -22,18 +14,8 @@ fn definition_runs_keep_empty_objects_name_order_and_foreign_definers() {
                 flags: 0,
             })
             .collect(),
-        objects: (0..5)
-            .map(|i| ObjectState {
-                name: format!("{i}.o"),
-                commons: 0,
-                atoms: Vec::new(),
-                refs: Vec::new(),
-                selector_refs: Default::default(),
-                dead_refs: Vec::new(),
-                weak_refs: Vec::new(),
-                weak_copies: Vec::new(),
-            })
-            .collect(),
+        objects: (0..5).map(|i| fixture::object(format!("{i}.o"))).collect(),
+        ..fixture::state([3; 16])
     };
     let bytes = bald_test_support_par::par(|par| state.encode(par));
     let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();

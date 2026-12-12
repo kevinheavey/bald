@@ -20,8 +20,7 @@ fn link(t: &TestDir, linker: &Path, options: &[&str]) -> PathBuf {
     uncached(linker)
         .args(["--no-fork", "-shared"])
         .args(options)
-        .arg("-o")
-        .arg(&library)
+        .output_file(&library)
         .args(&t.objects)
         .arg(t.path("symbols.ld"))
         .checked_as("cold script-symbol link");

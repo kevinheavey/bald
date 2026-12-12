@@ -1,7 +1,6 @@
 //! `SIZEOF` of the output section being described, queried from inside and
 //! after its body, compared with GNU ld 2.44 and LLD.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;
@@ -11,15 +10,7 @@ use std::path::{Path, PathBuf};
 const START: &str = ".text\n.global _start\n_start: mov $60,%eax; mov $23,%edi; syscall\n";
 
 fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    let t = AsmLinks::new();
+    let t = AsmLinks::ready(&[], true)?;
     t.obj("start", START);
     Some(t)
 }

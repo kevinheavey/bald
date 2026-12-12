@@ -2,7 +2,7 @@
 
 use crate::support::host;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
@@ -133,7 +133,7 @@ fn conditional_tls_types_ignore_condition_symbols_and_use_assignment_history() {
         std::fs::write(&script, assignments).unwrap();
         for linker in [PathBuf::from("ld"), bald_bfd_executable()] {
             link(&linker, &library, &[object.clone(), script.clone()], &["-shared"]);
-            output_ok(Command::new(&loader).arg(&library), assignments);
+            Command::new(&loader).arg(&library).checked_as(assignments);
         }
     }
 }

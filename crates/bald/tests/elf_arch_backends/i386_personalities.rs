@@ -1,13 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn run_ok(command: &mut Command, what: &str) -> String {
-    let out = command.env("BALD_CACHE", "0").output().unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = command.env("BALD_CACHE", "0").checked_as(what);
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -232,8 +231,7 @@ fn i386_gnu_script_keeps_got_slot_relocations_named_rel_got() {
             .args(["-m32", "-fpic", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-asynchronous-unwind-tables"])
             .arg(relax)
             .arg("-c")
-            .arg("-o")
-            .arg(&obj)
+            .output_file(&obj)
             .arg(&src)
             .output()
             .expect("cc");

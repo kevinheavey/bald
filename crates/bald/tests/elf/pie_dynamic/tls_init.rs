@@ -1,18 +1,16 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{run_with_library_path, with_bald};
-use bald_test_support_dynamic::prerequisites::glibc_host;
-use bald_test_support_host_tools::skip_unless;
+use bald_test_support_dynamic::prerequisites::glibc_fixture;
 use std::{path::PathBuf, process::Command};
 
 #[test]
 fn retained_numbered_preinit_array_runs_before_main() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     t.write(
         "preinit.c",
         "static int flag;\nstatic void before(void) { flag = 42; }\n\
@@ -42,8 +40,7 @@ fn retained_numbered_preinit_array_runs_before_main() {
 fn init_array_ordered_by_priority_across_objects() {
     // `.init_array.<N>` sections sort by priority across objects, with the
     // unprioritized `.init_array` last.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     // Input order (a.c then b.c) differs from priority order.
     t.write(
         "a.c",
@@ -82,8 +79,7 @@ int main(void){ puts("main"); return 0; }
 fn symver_defines_and_binds_multiple_versions() {
     // A library exports foo@LIBX_1.0 and foo@@LIBX_2.0 from `.symver`; an
     // unversioned client binds v2 and an explicit foo@LIBX_1.0 binds v1.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     t.write(
         "lib.c",
         r#"
@@ -141,8 +137,7 @@ int bar(void){ return 42; }
 fn imported_tls_from_shared_library() {
     // The executable reaches a library's __thread variable through a
     // TPOFF64-filled GOT slot, sharing its writes and its address.
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     let libsrc = t.write(
         "tlslib.c",
         r"

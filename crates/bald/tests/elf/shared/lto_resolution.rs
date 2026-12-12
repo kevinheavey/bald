@@ -1,15 +1,11 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_dynamic::prerequisites::glibc_fixture_or_skip;
 use bald_test_support_host_tools::skip_unless;
 
 #[test]
 fn lto_and_regular_objects_mix() {
     // An IR reference resolves to an ordinary object's definition.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let lto = ["-O2", "-flto"];
     let ir = compile_with(&t, "gcc", &lto, "ir.c", "extern int plain(void); int viair(void) { return plain() + 2; }\n");
     let plain = compile_with(&t, "gcc", &["-O2"], "plain.c", "int plain(void) { return 40; }\n");
@@ -57,11 +53,7 @@ fn lto_weak_definition_satisfies_ir_references() {
 fn lto_archive_member_dead_code_is_stripped() {
     // An LTO archive member is extracted to a real file for lto-wrapper, and
     // its dead function's reference to a missing symbol is stripped.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let mk_lto = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-g", "-flto"], name, src);
     let libo = mk_lto(
         "dead.c",

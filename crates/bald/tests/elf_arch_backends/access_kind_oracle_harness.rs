@@ -1,7 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached_in;
-use bald_test_support_drivers::{ScratchDir, scratch_dir};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,8 +25,7 @@ impl Case {
     }
 
     fn compile(&self, compiler: &str, flags: &[&str], source: &str) {
-        let out = Command::new(compiler).args(flags).args(["-c", source]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{compiler} {source}: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new(compiler).args(flags).args(["-c", source]).current_dir(&self.dir).checked_output();
     }
 
     /// `driver -B<linker>/ <args> -o <output>`: Ok, or the diagnostics.
@@ -169,9 +166,7 @@ fn gnu_arm_exported_executable_unique_tls_keeps_a_dynamic_tls_index() {
 }
 
 fn dynamic_relocation_dump(case: &Case, exe: &str) -> String {
-    let output = Command::new("readelf").args(["-Wr", exe]).current_dir(&case.dir).output().unwrap();
-    assert!(output.status.success(), "readelf {exe}: {}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    Command::new("readelf").args(["-Wr", exe]).current_dir(&case.dir).checked_stdout()
 }
 
 fn named_dynamic_relocations(case: &Case, exe: &str, symbol: &str) -> Vec<String> {

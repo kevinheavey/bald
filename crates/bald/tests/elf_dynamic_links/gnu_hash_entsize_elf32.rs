@@ -3,11 +3,12 @@
 //! in ELFCLASS64 ones (`arch_size == 64 ? 0 : 4` in bfd/elf.c); lld writes 0
 //! for both.
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 fn entsize(dir: &std::path::Path, personality: &str, emulation: &str, object: &str) -> String {
     let out = dir.join(format!("{personality}-{emulation}.so"));
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["-flavor", personality, "-m", emulation, "-shared", "-o"])
         .arg(&out)
         .arg(dir.join(object))

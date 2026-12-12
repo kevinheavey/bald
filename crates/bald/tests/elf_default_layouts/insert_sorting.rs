@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::sym_addr_opt;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_elf::elf_script::system_ld;
 use std::process::Command;
 
@@ -12,7 +13,7 @@ fn insert_preserves_default_input_sorting() {
     let object = t.object("sort.s", ".globl _start,z,a\n.text\n_start: ret\n.section .data.z,\"aw\"\nz: .byte 1\n.section .data.a,\"aw\"\na: .byte 2\n");
     let script = t.write("insert.ld", "SECTIONS { .ins : { BYTE(3) } } INSERT AFTER .text;");
     let image = t.path("image");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .arg("--sort-section=name")
         .arg("-T")
         .arg(script)
@@ -39,7 +40,7 @@ fn lld_partial_insert_defsym_keeps_argument_order() {
         if !before {
             cmd.args(["--defsym", "a=b"]);
         }
-        output_ok(cmd.arg(&object).arg("-o").arg(&image), "partial INSERT order");
+        cmd.arg(&object).arg("-o").arg(&image).checked_as("partial INSERT order");
         assert_eq!(sym_addr_opt(&image, "a").unwrap(), if before { 0 } else { 1 });
     }
 }
@@ -79,11 +80,7 @@ fn gnu_insert_keeps_remaining_data_protected() {
         "SECTIONS { .ins : { *(.mybs) } } INSERT AFTER .init_array;",
     ] {
         std::fs::write(&script, text).unwrap();
-        Command::new(bald_bfd_executable())
-            .arg("-T")
-            .arg(&script)
-            .input_output(&object, &image)
-            .checked_as("GNU INSERT RELRO");
+        bald_ld().arg("-T").arg(&script).input_output(&object, &image).checked_as("GNU INSERT RELRO");
         if text.contains("BEFORE .tdata") {
             let address = sym_addr_opt(&image, "ro_insert").unwrap();
             let bytes = std::fs::read(&image).unwrap();
@@ -122,7 +119,7 @@ fn gnu_trailing_insert_assignments_and_dot_definitions_follow_argument_order() {
     let image = t.path("image");
     std::fs::write(&script, "SECTIONS { .ins : { LONG(a) } } INSERT AFTER .text; a = 7;").unwrap();
     for before in [true, false] {
-        let mut cmd = Command::new(bald_bfd_executable());
+        let mut cmd = bald_ld();
         if before {
             cmd.args(["--defsym", "a=16"]);
         }
@@ -130,11 +127,11 @@ fn gnu_trailing_insert_assignments_and_dot_definitions_follow_argument_order() {
         if !before {
             cmd.args(["--defsym", "a=16"]);
         }
-        output_ok(cmd.arg(&object).arg("-o").arg(&image), "GNU trailing INSERT definition");
+        cmd.arg(&object).arg("-o").arg(&image).checked_as("GNU trailing INSERT definition");
         assert_eq!(sym_addr_opt(&image, "a"), Some(16));
     }
     std::fs::write(&script, "SECTIONS { .text 0x400000 : { *(.text) } }").unwrap();
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["--defsym", "v=.+_start"])
         .arg("-T")
         .arg(&script)
@@ -142,7 +139,7 @@ fn gnu_trailing_insert_assignments_and_dot_definitions_follow_argument_order() {
         .checked_as("GNU leading dot definition");
     assert_eq!(sym_addr_opt(&image, "v"), Some(0x400000));
     for (expr, expected) in [("v=.", 0x400001), ("v=ALIGN(32)", 0x400020)] {
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .arg("-T")
             .arg(&script)
             .args(["--defsym", expr])
@@ -189,11 +186,7 @@ fn gnu_default_bounds_follow_insert_dot_statements() {
             format!("SECTIONS {{ .ins : {{ BYTE(1) }} . = ALIGN(0x1000); after = .; }} INSERT AFTER {anchor};"),
         )
         .unwrap();
-        Command::new(bald_bfd_executable())
-            .arg("-T")
-            .arg(&script)
-            .input_output(&object, &image)
-            .checked_as("GNU INSERT bounds");
+        bald_ld().arg("-T").arg(&script).input_output(&object, &image).checked_as("GNU INSERT bounds");
         assert_eq!(sym_addr_opt(&image, bound), sym_addr_opt(&image, "after"));
     }
 }
@@ -247,14 +240,13 @@ fn gnu_insert_trailing_cli_dot_is_before_default_sections() {
     let script = t.write("insert.ld", "SECTIONS { .ins : { BYTE(1) } } INSERT AFTER .text;");
     for (expr, expected) in [("v=.", 0), ("v=ALIGN(32)", 0), ("v=.+0x10", 16)] {
         let image = t.path("image");
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .arg("-T")
             .arg(&script)
             .arg(&object)
             .arg("--defsym")
             .arg(expr)
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .checked_as("trailing CLI dot");
         assert_eq!(sym_addr_opt(&image, "v"), Some(expected), "{expr}");
     }
@@ -269,7 +261,7 @@ fn gnu_assignments_between_inserts_move_with_following_group() {
     );
     for rhs in ["a=0x10", "a=b"] {
         let image = t.path("image");
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .arg("-T")
             .arg(&script)
             .arg("--defsym")
@@ -287,12 +279,7 @@ fn gnu_writable_insert_before_rodata_keeps_relro() {
     let script = t.write("i.ld", "SECTIONS { .ins : { *(.custom) } } INSERT BEFORE .rodata;");
     for mode in ["-pie", "-shared", "-no-pie"] {
         let image = t.path("image");
-        Command::new(bald_bfd_executable())
-            .arg(mode)
-            .arg("-T")
-            .arg(&script)
-            .input_output(&object, &image)
-            .checked_as("before rodata link");
+        bald_ld().arg(mode).arg("-T").arg(&script).input_output(&object, &image).checked_as("before rodata link");
         assert!(sym_addr_opt(&image, "inserted").unwrap() < sym_addr_opt(&image, "ro").unwrap());
         let output = Command::new("readelf").arg("-lW").arg(&image).output().unwrap();
         let text = String::from_utf8(output.stdout).unwrap();
@@ -403,7 +390,7 @@ fn gnu_small_data_and_bss_bounds_follow_insert_statement_phases() {
                 let image = t.path("image");
                 std::fs::write(&script, format!("SECTIONS {{ .ins : {{ *(.custom) }} }} INSERT {direction} {anchor};"))
                     .unwrap();
-                Command::new(bald_bfd_executable())
+                bald_ld()
                     .args(["-m", emulation])
                     .arg("-T")
                     .arg(&script)
@@ -436,7 +423,7 @@ fn gnu_gc_empty_data_cursors_include_late_inserted_writable_sections() {
         let script = t.path("i.ld");
         let image = t.path("image");
         std::fs::write(&script, format!("SECTIONS {{ .foo : {{ KEEP(*(.foo)) }} }} INSERT {direction} .bss;")).unwrap();
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .arg("--gc-sections")
             .arg("-T")
             .arg(&script)
@@ -459,7 +446,7 @@ fn gnu_missing_sdata_assignment_keeps_its_statement_cursor() {
     let script = t.path("i.ld");
     let image = t.path("image");
     std::fs::write(&script, "SECTIONS { .ins : { *(.custom) } } INSERT AFTER .data;").unwrap();
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["-m", "elf64lriscv"])
         .arg("-T")
         .arg(&script)

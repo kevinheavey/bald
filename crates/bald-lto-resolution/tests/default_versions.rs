@@ -1,23 +1,13 @@
 mod support;
 
 use bald_input_types::LazySym;
-use bald_lto_abi::{
-    LDPK_DEF, LDPK_WEAKDEF, LDPR_PREEMPTED_IR, LDPR_PREEMPTED_REG, LDPR_PREVAILING_DEF_IRONLY, PluginSym,
-};
+use bald_lto_abi::{LDPK_DEF, LDPK_WEAKDEF, LDPR_PREEMPTED_IR, LDPR_PREEMPTED_REG, LDPR_PREVAILING_DEF_IRONLY};
 use bald_lto_comdat::Place;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, build_resolutions, strong_references};
-use support::options;
+use support::{claimed_file, options, symbol};
 
 fn file(handle: usize, name: &str, kind: u8) -> ClaimedFile<'_> {
-    ClaimedFile {
-        handle,
-        probed: false,
-        plugin: 0,
-        name: "IR",
-        position: Place::at(handle),
-        excluded: false,
-        symbols: vec![PluginSym { name: name.as_bytes().to_vec(), kind, visibility: 0, size: 0, has_comdat: false }],
-    }
+    claimed_file(handle, "IR", Place::at(handle), vec![symbol(name, kind)])
 }
 
 #[test]

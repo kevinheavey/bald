@@ -1,4 +1,6 @@
-use crate::support::{assert_exit_codes, cc, disassembly_has, exit_code, have, link_both, linked_images};
+use crate::support::{
+    assert_exit_codes, disassembly_has, exit_code, have, link_both, linked_images, weak_default_inputs,
+};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, run};
 use std::path::{Path, PathBuf};
@@ -14,20 +16,7 @@ use std::process::Command;
 #[test]
 fn archive_member_weak_default_keeps_an_earlier_library_out() {
     let Some(t) = have(&["llvm-lib", "llvm-dlltool", "llvm-objdump"]).then(P::new) else { return };
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
-    let m = cc(
-        &t,
-        "m.c",
-        "__declspec(dllimport) void __stdcall ExitProcess(unsigned);\n\
-         int f2(void);\nint f3(void);\n\
-         void start(void) { ExitProcess(f2() + f3()); }\n",
-        &[],
-    );
-    let s = cc(&t, "s.c", "int f0(void) { return 77; }\n", &[]);
-    let w = cc(&t, "w.c", "__attribute__((weak)) int f0(void) { return 2; }\nint f2(void) { return 6; }\n", &[]);
-    let w2 = cc(&t, "w2.c", "int f0(void);\nint f3(void) { return f0() * 10; }\n", &[]);
-    let s_lib = t.llvm_lib("s.lib", &[&s]);
-    let w_lib = t.llvm_lib("w.lib", &[&w, &w2]);
+    let [m, s_lib, w_lib, kernel32] = weak_default_inputs(&t, &[]);
     let args: [&Path; 7] = [
         &m,
         &s_lib,

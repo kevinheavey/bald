@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::{bald_as, ok, write};
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{command_in, scratch_dir};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -34,8 +34,7 @@ fn needed(path: &Path) -> Vec<String> {
 #[test]
 fn lld_exact_library_with_directory_is_needed_by_file_name() {
     bald_test_support_host_tools::skip_unless!(have(&["gcc", "readelf"]));
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path();
+    let dir = &scratch_dir();
     write(dir, "bar.c", "int bar(void) { return 1; }\n");
     write(dir, "main.c", "int bar(void);\nvoid _start(void) { bar(); }\n");
     std::fs::create_dir_all(dir.join("lib/sub")).unwrap();

@@ -1,17 +1,15 @@
+mod fixture;
+
 use bald_macho_incr_slots_state::objc_slots::ObjcSlot;
 use bald_macho_incr_state::ImportKind;
 use bald_macho_incr_state::{GlobalState, ImportState, IncrState, ObjectState, StateView};
 
 fn object(name: &str, refs: &[&str], weak: &[&str]) -> ObjectState {
     ObjectState {
-        name: name.into(),
-        commons: 0,
-        atoms: Vec::new(),
         refs: refs.iter().map(|s| (*s).into()).collect(),
-        selector_refs: Default::default(),
-        dead_refs: Vec::new(),
         weak_refs: weak.iter().map(|s| (*s).into()).collect(),
         weak_copies: vec![("_a".into(), true), ("_z".into(), false)],
+        ..fixture::object(name)
     }
 }
 fn import(name: &str) -> ImportState {
@@ -34,12 +32,8 @@ fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
     });
     let state = IncrState {
         optional_dylibs: vec![1],
-        uuid: [9; 16],
         strings_used: 7,
         object_bytes: 4096,
-        has_weak_exports: false,
-        has_weak_dylib_exports: false,
-        sections: Vec::new(),
         globals: [("_z", 0), ("_a", 1), ("_é", u32::MAX)]
             .into_iter()
             .map(|(name, definer)| GlobalState {
@@ -50,8 +44,6 @@ fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
             })
             .collect(),
         imports: vec![import("_weak"), selector, import("_strong")],
-        local_got: Vec::new(),
-        local_symbol_slots: Default::default(),
         objects: vec![
             object(
                 "mixed.o",
@@ -63,6 +55,7 @@ fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
             object("globals-é.o", &["_é", "_a"], &[]),
             object("missing.o", &["_absent", "_selector"], &["_selector"]),
         ],
+        ..fixture::state([9; 16])
     };
     let encoded = bald_test_support_par::par(|par| state.encode(par));
     // An independent oracle for the table layout.
@@ -88,18 +81,9 @@ fn dead_declarations_keep_strength_without_counting_as_live_users() {
     let mut dead = object("dead.o", &["_hook"], &[]);
     dead.dead_refs.push("_hook".into());
     let state = IncrState {
-        optional_dylibs: Vec::new(),
-        uuid: [1; 16],
-        strings_used: 0,
-        object_bytes: 0,
-        has_weak_exports: false,
-        has_weak_dylib_exports: false,
-        sections: Vec::new(),
-        globals: Vec::new(),
         imports: vec![import("_hook")],
-        local_got: Vec::new(),
-        local_symbol_slots: Default::default(),
         objects: vec![dead, object("weak.o", &["_hook"], &["_hook"])],
+        ..fixture::state([1; 16])
     };
     let bytes = bald_test_support_par::par(|par| state.encode(par));
     let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();

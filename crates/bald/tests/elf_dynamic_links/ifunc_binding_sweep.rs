@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
@@ -31,11 +30,11 @@ fn ppc64le_library_program(lib: &str, main: &str, flags: &[&str], map: Option<&s
         std::fs::write(dir.path().join("lib.map"), map).expect("write lib.map");
         link.arg("-Wl,--version-script=lib.map");
     }
-    output_ok(link.args(["lib.c", "-ldl", "-o", "libf.so"]), "link library");
-    output_ok(
-        PPC64LE.gcc(dir.path(), &bin).args(["-O2", "main.c", "./libf.so", "-Wl,-rpath,.", "-ldl", "-o", "prog"]),
-        "link program",
-    );
+    link.args(["lib.c", "-ldl", "-o", "libf.so"]).checked_as("link library");
+    PPC64LE
+        .gcc(dir.path(), &bin)
+        .args(["-O2", "main.c", "./libf.so", "-Wl,-rpath,.", "-ldl", "-o", "prog"])
+        .checked_as("link program");
     PPC64LE.run_status(dir.path(), "prog")
 }
 
@@ -58,7 +57,7 @@ fn arm_pie_ifunc_word_and_got(lld: bool) -> (String, bool) {
     if lld {
         link.arg("-fuse-ld=lld");
     }
-    output_ok(link.args(["-O2", "-fPIE", "-pie", "main.c", "-o", "prog"]), "link program");
+    link.args(["-O2", "-fPIE", "-pie", "main.c", "-o", "prog"]).checked_as("link program");
     ARM.run_status(dir.path(), "prog")
 }
 
@@ -111,11 +110,11 @@ fn x86_64_gnu_non_pie_called_ifunc_is_exported_at_its_plt_entry() {
          int main(void) { printf(\"%d %d\\n\", f(), lib_call() / 10); return 0; }\n",
     )
     .expect("write main.c");
-    output_ok(X86_64.gcc(dir.path(), &bin).args(["-O2", "-fPIC", "-shared", "l.c", "-o", "libl.so"]), "link library");
-    output_ok(
-        X86_64.gcc(dir.path(), &bin).args(["-O2", "-fno-pic", "-no-pie", "main.c", "./libl.so", "-o", "prog"]),
-        "link program",
-    );
+    X86_64.gcc(dir.path(), &bin).args(["-O2", "-fPIC", "-shared", "l.c", "-o", "libl.so"]).checked_as("link library");
+    X86_64
+        .gcc(dir.path(), &bin)
+        .args(["-O2", "-fno-pic", "-no-pie", "main.c", "./libl.so", "-o", "prog"])
+        .checked_as("link program");
     let (stdout, ok) = X86_64.run_status(dir.path(), "prog");
     assert!(
         ok && stdout == "1 1\n",
@@ -224,19 +223,10 @@ fn ppc64le_gnu_ifunc_slot_stays_in_relro_under_the_default_now_script() {
          int main(void) { printf(\"%d\\n\", f()); return 0; }\n",
     )
     .expect("write main.c");
-    output_ok(
-        PPC64LE.gcc(dir.path(), &bin).args([
-            "-O2",
-            "-fPIE",
-            "-pie",
-            "-Wl,-z,now",
-            "-Wl,-T,pie-now.ld",
-            "main.c",
-            "-o",
-            "prog",
-        ]),
-        "link program",
-    );
+    PPC64LE
+        .gcc(dir.path(), &bin)
+        .args(["-O2", "-fPIE", "-pie", "-Wl,-z,now", "-Wl,-T,pie-now.ld", "main.c", "-o", "prog"])
+        .checked_as("link program");
     assert_eq!(PPC64LE.run_status(dir.path(), "prog"), ("42\n".to_string(), true));
     let headers = Command::new("readelf").args(["-Wl", "prog"]).current_dir(dir.path()).checked_output();
     let headers = String::from_utf8_lossy(&headers.stdout);

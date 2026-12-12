@@ -26,7 +26,7 @@ fn wasm_link(reference: bool, args: &[&OsStr], out: &Path) -> Output {
 
 /// The module's imports as `module.name`, in section order.
 fn imports(module: &Path) -> Vec<String> {
-    import_names(&std::fs::read(module).unwrap(), true)
+    import_names(&std::fs::read(module).unwrap())
 }
 
 /// wasm-ld 23 tells LTO a definition is visible outside the IR only when a

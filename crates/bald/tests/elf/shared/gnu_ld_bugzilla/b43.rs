@@ -209,7 +209,7 @@ fn pr_33765_pack_relative_relocs_many_sections() {
     let start = std::time::Instant::now();
     let mut link = driver(&t, "gcc");
     link.args(["-pie", "-Wl,-z,pack-relative-relocs"]).arg(&main).arg(&table).arg("-o").arg(&exe);
-    assert_success(&link.output().unwrap());
+    link.checked_output();
     assert!(start.elapsed() < std::time::Duration::from_secs(60), "took {:?}", start.elapsed());
     assert!(readelf_stdout(&["-SW"], &exe).contains(".relr.dyn"), "relative relocations are packed");
     assert_eq!(run(&exe).status.code(), Some(0), "every function pointer is relocated");
@@ -539,14 +539,14 @@ fn pr_33673_base_symbol_resolves_unversioned_references() {
             if let Some(map) = extra {
                 link.arg(format!("-Wl,--version-script={}", map.display()));
             }
-            assert_success(&link.arg("-o").arg(dir.join("libpr33577.so")).output().unwrap());
+            link.arg("-o").arg(dir.join("libpr33577.so")).checked_output();
         }
         let exe_a = t.path(&format!("a-{style}"));
         let exe_b = t.path(&format!("b-{style}"));
         for (exe, source, dir) in [(&exe_a, &main_a, &dir_un), (&exe_b, &main_b, &dir_v)] {
             let mut link = driver(&t, "gcc");
             link.arg(&hash).arg(source).arg("-L").arg(dir).args(["-lpr33577", "-o"]).arg(exe);
-            assert_success(&link.output().unwrap());
+            link.checked_output();
         }
         for (exe, dir, what) in [
             (&exe_a, &dir_un, "old binary, old library"),

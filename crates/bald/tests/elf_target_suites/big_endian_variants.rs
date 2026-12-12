@@ -7,6 +7,7 @@
 //! ld's for ARM big-endian, which mold does not support).
 
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -529,15 +530,14 @@ impl T {
         self.cc(big, tag, START_C, &[model])
     }
     fn bald(&self, big: bool, args: &[&str], objs: &[PathBuf], out: &str) -> Output {
-        let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+        let mut command = bald_ld();
         let args = bald_test_support_lld::take_elf_flavor(&mut command, args);
         command
             .arg("--no-fork")
             .args(if big { self.v.args } else { &[] })
             .args(args)
             .args(objs)
-            .arg("-o")
-            .arg(self.path(out))
+            .output_file(self.path(out))
             .output()
             .expect("run bald")
     }
@@ -1095,11 +1095,10 @@ fn thunks_and_veneers_reach_their_targets() {
         for big in [true, false] {
             let objs = [t.program(big, false), vec![t.start(big, false)]].concat();
             let name = format!("veneer-{}", if big { "be" } else { "le" });
-            Command::new(bald_test_support_base::bald_bfd_executable())
+            bald_ld()
                 .args(["--no-fork", "-static", "-e", "_start"])
                 .args(&objs)
-                .arg("-o")
-                .arg(t.path(&name))
+                .output_file(t.path(&name))
                 .env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", "1000")
                 .checked_output();
             t.run_ok(big, &t.path(&name));
@@ -1189,13 +1188,8 @@ fn byte_order_options_and_mismatches() {
     if v.usable() {
         let t = T::new(v);
         let objs = [vec![t.start(true, false)], t.program(true, false)].concat();
-        let plain = Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-static"])
-            .args(&objs)
-            .arg("-o")
-            .arg(t.path("be32"))
-            .output()
-            .unwrap();
+        let plain =
+            bald_ld().args(["--no-fork", "-static"]).args(&objs).arg("-o").arg(t.path("be32")).output().unwrap();
         let err = String::from_utf8_lossy(&plain.stderr);
         assert!(!plain.status.success() && err.contains("--be8"), "{err}");
         let be32 = t.bald(true, &["--be32", "-static"], &objs, "be32");

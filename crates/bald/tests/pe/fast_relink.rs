@@ -3658,6 +3658,17 @@ fn a_new_weak_alias_over_an_archive_member_links_in_full() {
     assert_exit(&t, 43);
 }
 
+fn weak_alias_helper(t: &P, other: u32) -> PathBuf {
+    cv(
+        t,
+        "helper.c",
+        &format!(
+            "int other(void){{return {other};}}int pad{other}(void){{return 0;}}\
+                 __attribute__((weak)) int chosen(void){{return 41;}}"
+        ),
+    )
+}
+
 /// A weak alias the full link saw lose to an archive member (pulled in for
 /// another name it defines) is no reason to link in full: an edit beside it
 /// re-places, and the member keeps the name, as a fresh link resolves it.
@@ -3677,22 +3688,12 @@ fn a_weak_alias_an_archive_member_already_overrides_still_patches() {
          int chosen(void){return (int)(marker>>60);}int needed(void){return 30;}",
     );
     let archive = t.llvm_ar("chosen.lib", &[&member]);
-    let helper = |other: u32| {
-        cv(
-            &t,
-            "helper.c",
-            &format!(
-                "int other(void){{return {other};}}int pad{other}(void){{return 0;}}\
-                 __attribute__((weak)) int chosen(void){{return 41;}}"
-            ),
-        )
-    };
     let extra = [entry.to_str().unwrap(), archive.to_str().unwrap()];
-    let object = helper(1);
+    let object = weak_alias_helper(&t, 1);
     assert_full(&link_replacing(&t, &object, &extra), "first link");
     assert!(file_has_u64(&t.path("app.exe"), 0x5a17_e0c3_d2b1_f48e));
     for other in [2, 3] {
-        helper(other);
+        weak_alias_helper(&t, other);
         assert_patched(&link_replacing(&t, &object, &extra), "body edit");
         assert!(file_has_u64(&t.path("app.exe"), 0x5a17_e0c3_d2b1_f48e));
         assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix"), 35 + other as i32);
@@ -3710,27 +3711,17 @@ fn a_hard_link_to_the_linker_keeps_its_patch_stores() {
     let entry = cv(&t, "entry.c", "int chosen(void);int other(void);int entry(void){return chosen()+other();}");
     let member = cv(&t, "member.c", "int chosen(void){return 1;}");
     let archive = t.llvm_ar("chosen.lib", &[&member]);
-    let helper = |other: u32| {
-        cv(
-            &t,
-            "helper.c",
-            &format!(
-                "int other(void){{return {other};}}int pad{other}(void){{return 0;}}\
-                 __attribute__((weak)) int chosen(void){{return 41;}}"
-            ),
-        )
-    };
     let extra = [entry.to_str().unwrap(), archive.to_str().unwrap()];
-    let object = helper(1);
+    let object = weak_alias_helper(&t, 1);
     assert_full(&link_replacing(&t, &object, &extra), "first link");
     let peer = t.path("bald-peer");
     if fs::hard_link(bald_executable(), &peer).is_err() {
         return;
     }
-    helper(2);
+    weak_alias_helper(&t, 2);
     assert_patched(&link_replacing(&t, &object, &extra), "after a hard link was made");
     fs::remove_file(&peer).unwrap();
-    helper(3);
+    weak_alias_helper(&t, 3);
     assert_patched(&link_replacing(&t, &object, &extra), "after a hard link was removed");
 }
 

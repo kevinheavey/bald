@@ -3,7 +3,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_elf::elf_harness::{assert_success, x86_64_host};
+use bald_test_support_elf::elf_harness::{bald_ld, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
 use bald_test_support_host_tools::skip_unless;
@@ -236,7 +236,7 @@ fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(
                         if build_id {
                             c.arg("--build-id=0x01020304");
                         }
-                        assert_success(&c.output().unwrap());
+                        c.checked_output();
                         images.push(Elf::read(&output));
                     }
                     let context = format!("{elf32} {mode} {shape} {selector} partial={partial} build-id={build_id}");
@@ -296,7 +296,7 @@ fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(elf3
                     if action == "keep" {
                         c.arg("--gc-sections");
                     }
-                    assert_success(&c.output().unwrap());
+                    c.checked_output();
                     images.push(Elf::read(&output));
                 }
                 let context = format!("{elf32} {mode} {shape} {selector} {action}");
@@ -339,7 +339,7 @@ fn exclude_libs_matches_real_archive_basenames_without_search_aliases() {
                     } else {
                         c.args(["-pie", "--export-dynamic"]);
                     }
-                    assert_success(&c.output().unwrap());
+                    c.checked_output();
                     exports.push(Elf::read(&output).symbols(true).into_keys().collect::<BTreeSet<_>>());
                 }
                 assert_eq!(exports[1], exports[0], "{elf32} {mode} {shape} {exclusion} shared={shared}");
@@ -423,7 +423,7 @@ fn common_gc_marks_input_blocks_from_live_references_and_named_roots() {
                             if mode == "start-lib" && label == "bald" {
                                 c.arg("--end-lib");
                             }
-                            assert_success(&c.output().unwrap());
+                            c.checked_output();
                             symbols.push(
                                 Elf::read(&output)
                                     .symbols(false)
@@ -467,7 +467,7 @@ fn partial_script_header_order_preserves_section_symbol_relocations_when_relinke
             if elf32 {
                 c.args(["-m", "elf_i386"]);
             }
-            assert_success(&c.arg("-r").arg("-T").arg(&script).arg(&object).arg("-o").arg(&partial).output().unwrap());
+            c.arg("-r").arg("-T").arg(&script).arg(&object).arg("-o").arg(&partial).checked_output();
             partial_headers.push(Elf::read(&partial).selected());
             let image = t.path(&format!("header-order-{label}.out"));
             let mut c = Command::new(ld);
@@ -476,17 +476,14 @@ fn partial_script_header_order_preserves_section_symbol_relocations_when_relinke
             }
             let relink_script =
                 t.write("relink.ld", "SECTIONS { .pick 0x9000 : { *(.pick) } .rest 0x8000 : { *(.rest) } }");
-            assert_success(
-                &c.arg("-e")
-                    .arg("root_left")
-                    .arg("-T")
-                    .arg(&relink_script)
-                    .arg(&partial)
-                    .arg("-o")
-                    .arg(&image)
-                    .output()
-                    .unwrap(),
-            );
+            c.arg("-e")
+                .arg("root_left")
+                .arg("-T")
+                .arg(&relink_script)
+                .arg(&partial)
+                .arg("-o")
+                .arg(&image)
+                .checked_output();
             final_images.push(Elf::read(&image));
         }
         assert_eq!(final_images[1].selected(), final_images[0].selected(), "ELF32={elf32}");
@@ -517,9 +514,7 @@ fn unquoted_archive_qualifications_parse_in_file_sort_and_exclusion_positions() 
                 let mut images = Vec::new();
                 for (tool, label) in [(Path::new(ld), "gnu"), (&bald_bfd_executable(), "bald")] {
                     let output = t.path(&format!("unquoted-{label}"));
-                    assert_success(
-                        &f.command(tool, mode, elf32).arg("-T").arg(&script).arg("-o").arg(&output).output().unwrap(),
-                    );
+                    f.command(tool, mode, elf32).arg("-T").arg(&script).arg("-o").arg(&output).checked_output();
                     images.push(Elf::read(&output));
                 }
                 assert_eq!(images[1].selected(), images[0].selected(), "{elf32} {mode} {body}");
@@ -602,7 +597,7 @@ fn excluded_archive_visibility_survives_strong_weak_and_common_merges() {
                                 } else {
                                     c.arg(&object).arg("--whole-archive").arg(&archive);
                                 }
-                                assert_success(&c.output().unwrap());
+                                c.checked_output();
                                 let image = Elf::read(&output);
                                 snapshots.push((
                                     image.symbols(true).into_keys().collect::<BTreeSet<_>>(),
@@ -757,7 +752,7 @@ fn file_literals_and_archive_delimiters_follow_gnu_spelling() {
                             if supplied {
                                 c.arg(filename);
                             }
-                            assert_success(&c.arg("-o").arg(&output).output().unwrap());
+                            c.arg("-o").arg(&output).checked_output();
                             let image = Elf::read(&output);
                             results.push((image.selected(), image.symbols(false)));
                         }
@@ -801,7 +796,7 @@ fn thin_archive_members_of_nested_archives_are_their_members() {
         Command::new("ar").arg("rcsT").arg(&nest).arg(t.path("liba.a")).arg(t.path("libb.a")).status().unwrap();
     assert!(status.success());
     let exe = t.path("out");
-    Command::new(bald_bfd_executable()).arg("-o").arg(&exe).arg(&start).arg(&nest).checked_output();
+    bald_ld().arg("-o").arg(&exe).arg(&start).arg(&nest).checked_output();
     let ran = Command::new(&exe).status().unwrap();
     assert_eq!(ran.code(), Some(7));
 }

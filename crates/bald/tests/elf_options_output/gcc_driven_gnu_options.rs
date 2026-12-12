@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{driver_dir, uncached};
+use bald_test_support_drivers::{CheckedCommand, driver_dir, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -22,8 +22,7 @@ fn gcc_link(t: &TestDir, cc: &str, name: &str, source: &str, args: &[&str]) -> (
         .arg("-O2")
         .arg(&src)
         .args(args)
-        .arg("-o")
-        .arg(&image)
+        .output_file(&image)
         .output()
         .expect("run compiler driver");
     (image, out)

@@ -16,9 +16,7 @@ fn assemble(t: &TestDir, name: &str, source: &str) -> PathBuf {
 
 fn link(t: &TestDir, linker: &Path, flags: &[&str], objects: &[&Path]) -> PathBuf {
     let image = t.path("out");
-    let out =
-        Command::new(linker).env("BALD_CACHE", "0").args(flags).args(objects).arg("-o").arg(&image).output().unwrap();
-    assert!(out.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new(linker).env("BALD_CACHE", "0").args(flags).args(objects).arg("-o").arg(&image).checked_output();
     image
 }
 
@@ -244,8 +242,7 @@ fn header_size_cycles_converge_without_losing_runtime_metadata() {
                 .arg(t.dir.path())
                 .arg("-lcycle")
                 .arg(format!("-Wl,-rpath,{rpath}"))
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{label}, padding={padding}: {}", String::from_utf8_lossy(&out.stderr));

@@ -4,6 +4,7 @@ use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::assert_success;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,7 +16,7 @@ const START: &str = ".text\n.globl _start\n_start:\n call bar\n mov %eax, %edi\n
 const BAR: &str = ".text\n.globl bar\nbar:\n mov $7, %eax\n ret\n";
 
 fn bald(dir: &Path, args: &[&str]) -> Output {
-    Command::new(bald_test_support_base::bald_bfd_executable()).current_dir(dir).args(args).output().expect("run bald")
+    bald_ld().current_dir(dir).args(args).output().expect("run bald")
 }
 
 fn untar(tar: &Path, into: &Path) {
@@ -165,7 +166,7 @@ fn reproduce_replays_absolute_script_paths_from_the_tar() {
     // The replay reads the archive from the tar: the host's is gone.
     std::fs::rename(dir.join("lib"), dir.join("moved")).unwrap();
     let replay = dir.join("unpacked/bald");
-    assert_success(&Command::new(BALD).current_dir(&replay).arg("@response.txt").output().unwrap());
+    Command::new(BALD).current_dir(&replay).arg("@response.txt").checked_output();
     assert_eq!(std::fs::read(dir.join("bald.out")).unwrap(), std::fs::read(replay.join("prog")).unwrap());
     assert!(replay.join("prog.map").exists());
 }
@@ -184,13 +185,11 @@ fn repro_response_quoting_matches_the_replay() {
     first.extend(args);
     let reproduce = format!("--reproduce={}", tar.display());
     first.push(&reproduce);
-    assert_success(&Command::new(BALD).current_dir(&dir).args(&first).output().unwrap());
+    Command::new(BALD).current_dir(&dir).args(&first).checked_output();
     let unpacked = dir.join("unpacked");
     untar(&tar, &unpacked);
     let replay = unpacked.join("q");
-    assert_success(
-        &Command::new(BALD).current_dir(&replay).args(["@response.txt", "-o", "again.so"]).output().unwrap(),
-    );
+    Command::new(BALD).current_dir(&replay).args(["@response.txt", "-o", "again.so"]).checked_output();
     assert_eq!(
         std::fs::read(dir.join("first.so")).unwrap(),
         std::fs::read(replay.join("again.so")).unwrap(),
@@ -203,19 +202,16 @@ fn repro_records_the_explicit_gnu_driver() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let input = t.object("bar.s", BAR);
     let root = t.dir.path();
-    assert_success(
-        &command_in(BALD, root)
-            .args(["--flavor", "ld.bfd", "--no-incremental", "-e", "bar", "-o", "image", "--reproduce=run.tar"])
-            .arg(input)
-            .output()
-            .unwrap(),
-    );
+    command_in(BALD, root)
+        .args(["--flavor", "ld.bfd", "--no-incremental", "-e", "bar", "-o", "image", "--reproduce=run.tar"])
+        .arg(input)
+        .checked_output();
     let unpacked = root.join("unpacked");
     untar(&root.join("run.tar"), &unpacked);
     let replay = unpacked.join("run");
     let command = std::fs::read_to_string(replay.join("replay.txt")).unwrap();
     assert_eq!(command, "bald --flavor ld.bfd @response.txt\n");
-    assert_success(&Command::new(BALD).current_dir(&replay).args(command.split_whitespace().skip(1)).output().unwrap());
+    Command::new(BALD).current_dir(&replay).args(command.split_whitespace().skip(1)).checked_output();
     assert_eq!(std::fs::read(root.join("image")).unwrap(), std::fs::read(replay.join("image")).unwrap());
 }
 
@@ -414,7 +410,7 @@ fn symbolic_link_outputs_are_written_through() {
     let stdout = t.path("stdout");
     bald_test_support_lld::stage_elf_linker("/proc/self/fd/1", &stdout).unwrap();
     let captured = t.path("captured.bin");
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .arg("-o")
         .arg(&stdout)
         .args(&t.objects)

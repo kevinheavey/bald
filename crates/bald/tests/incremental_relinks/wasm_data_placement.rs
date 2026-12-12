@@ -1,5 +1,5 @@
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_incremental::{cache, checked};
+use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 
@@ -111,8 +111,7 @@ fn bss(wide: bool, shared: bool, extra: &[&str], relocated: bool) {
         }
         link(dir, wide, shared, true, extra);
         assert!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
+            linked_output(dir) == scratch_output(dir),
             "wide={wide}, shared={shared}, value={value}, flags={extra:?}: {log}"
         );
         assert!(link(dir, wide, shared, false, extra).contains("null-link"));
@@ -154,11 +153,7 @@ fn imported_bss_initializers_follow_raw_zero_transitions() {
             );
             let log = link(dir, wide, false, false, &["--import-memory"]);
             link(dir, wide, false, true, &["--import-memory"]);
-            assert!(
-                bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                    == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-                "wide={wide}, value={value}: {log}"
-            );
+            assert!(linked_output(dir) == scratch_output(dir), "wide={wide}, value={value}: {log}");
             if step == 1 {
                 assert!(log.contains("patch-link:"), "{log}");
             }

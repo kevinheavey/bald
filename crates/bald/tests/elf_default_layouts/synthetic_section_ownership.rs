@@ -23,8 +23,7 @@ fn positional_synthetic_names_preserve_runtime_tables() {
                 .arg(mode)
                 .arg(t.path("x.c"))
                 .arg(t.path("s.ld"))
-                .arg("-o")
-                .arg(t.path("out"))
+                .output_file(t.path("out"))
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));

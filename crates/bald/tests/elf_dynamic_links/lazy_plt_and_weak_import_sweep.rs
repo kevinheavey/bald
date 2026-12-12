@@ -12,8 +12,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn run_ok(command: &mut Command, what: &str) -> String {
-    let out = command.env("BALD_CACHE", "0").output().unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+    let out = command.env("BALD_CACHE", "0").checked_as(what);
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

@@ -5,7 +5,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, ok, works};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -92,8 +92,7 @@ pub(crate) fn gnu_and_bald(files: &[(&str, &str)], prepare: &[&[&str]], args: [&
         eprintln!("skipping: GNU ld 2.44 is not available");
         return None;
     };
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let dir = tmp.path();
+    let dir = &scratch_dir();
     for (name, text) in files {
         std::fs::write(dir.join(name), text).expect("write input");
         if let Some(stem) = name.strip_suffix(".c") {
@@ -123,8 +122,7 @@ pub(crate) fn gnu_and_bald(files: &[(&str, &str)], prepare: &[&[&str]], args: [&
         let link = uncached_in("gcc", dir)
             .arg(format!("-B{}", ld_dir.display()))
             .args(args)
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .output()
             .expect("spawn gcc");
         *slot = if link.status.success() {
@@ -169,9 +167,7 @@ pub(crate) fn reference_gnu_ld() -> Option<PathBuf> {
 }
 
 pub(crate) fn run_ok(command: &mut Command, what: &str) -> Output {
-    let out = command.env("BALD_CACHE", "0").output().expect("spawn tool");
-    assert!(out.status.success(), "{what} failed: {}", String::from_utf8_lossy(&out.stderr));
-    out
+    command.env("BALD_CACHE", "0").checked_as(what)
 }
 
 pub(crate) const GNU_LD: &str = "/opt/bald-test/binutils-2.44/bin/ld";
@@ -279,8 +275,7 @@ impl LtoCase {
     }
 
     pub(crate) fn run(&self, program: &str, args: &[&str]) {
-        let out = Command::new(program).args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new(program).args(args).current_dir(&self.dir).checked_output();
     }
 
     /// `<driver> -B<linker>/ <args> -o <out>` (see `Style`), then runs the

@@ -32,7 +32,7 @@ fn debug_locations_of_kept_and_collected_data_match_wasm_ld() {
     let cache = t.path("cache");
     for wide in [false, true] {
         let target = if wide { "--target=wasm64-unknown-unknown" } else { "--target=wasm32-unknown-unknown" };
-        let memory: &[&str] = if wide { &["-mwasm64"] } else { &[] };
+        let memory = crate::harness::wide_flag(wide);
         for value in [1, 7, 1] {
             let source = format!(
                 "__attribute__((section(\"grp\"))) int used_data={value};\n\

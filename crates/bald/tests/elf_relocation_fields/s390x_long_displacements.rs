@@ -1,4 +1,5 @@
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -32,13 +33,7 @@ impl Fixture {
     }
 
     fn link(&self, object: &Path, flags: &[&str]) -> Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "--threads=1", "-o"])
-            .arg(self.image())
-            .args(flags)
-            .arg(object)
-            .output()
-            .unwrap()
+        bald_ld().args(["--no-fork", "--threads=1", "-o"]).arg(self.image()).args(flags).arg(object).output().unwrap()
     }
 
     fn image(&self) -> PathBuf {

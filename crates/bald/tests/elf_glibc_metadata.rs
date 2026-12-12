@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -10,10 +11,12 @@ use std::process::Command;
 
 fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(file);
-    output_ok(
-        with_bald("cc", t).current_dir(t.dir.path()).args(inputs).args(flags).arg("-o").arg(&image),
-        &format!("link ELF metadata fixture {file}"),
-    );
+    with_bald("cc", t)
+        .current_dir(t.dir.path())
+        .args(inputs)
+        .args(flags)
+        .output_file(&image)
+        .checked_as(&format!("link ELF metadata fixture {file}"));
     image
 }
 
@@ -73,7 +76,7 @@ fn check_wx_segment() {
             assert!(!(flags.contains('W') && flags.contains('E')), "{load}");
         }
     }
-    output_ok(&mut Command::new(exe), "run default hardened load layout");
+    Command::new(exe).checked_as("run default hardened load layout");
 }
 
 #[test]
@@ -140,7 +143,7 @@ fn relr_module(dependency: Option<bool>) {
         &["-fPIE"],
     );
     let exe = link(&t, "packed-program", &[&main, &image], &["-pie", "-Wl,-rpath,$ORIGIN"]);
-    let result = output_ok(&mut Command::new(exe), "run RELR DSO with minimal dynamic metadata");
+    let result = Command::new(exe).checked_as("run RELR DSO with minimal dynamic metadata");
     assert_eq!(result.stdout, if dependency.is_some() { b"142\n".as_slice() } else { b"42\n".as_slice() });
 }
 
@@ -169,7 +172,7 @@ fn check_tst_relr_pie() {
     let libc = libc.split("File:").next().unwrap();
     assert!(libc.contains("GLIBC_ABI_DT_RELR"), "{versions}");
     assert!(readelf_stdout(&["-Wd"], &exe).contains("(RELR)"));
-    output_ok(&mut Command::new(exe), "run PIE with GLIBC_ABI_DT_RELR");
+    Command::new(exe).checked_as("run PIE with GLIBC_ABI_DT_RELR");
 }
 
 fn nolink_libc(explicit_loader_dependency: bool) {
@@ -193,7 +196,7 @@ fn nolink_libc(explicit_loader_dependency: bool) {
     let dynamic = readelf_stdout(&["-Wd"], &exe);
     assert!(!dynamic.contains("libc.so"), "{dynamic}");
     assert_eq!(dynamic.matches("(NEEDED)").count(), usize::from(explicit_loader_dependency), "{dynamic}");
-    output_ok(&mut Command::new(exe), "run dynamic process with no libc dependency");
+    Command::new(exe).checked_as("run dynamic process with no libc dependency");
 }
 
 #[test]
@@ -289,7 +292,7 @@ fn tst_nodeps2() {
 }
 
 fn installed_libc() -> PathBuf {
-    let output = output_ok(Command::new("cc").arg("-print-file-name=libc.so.6"), "locate glibc libc.so.6");
+    let output = Command::new("cc").arg("-print-file-name=libc.so.6").checked_as("locate glibc libc.so.6");
     PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
 }
 
@@ -332,7 +335,7 @@ fn check_abi_version_libc() {
     );
     let exe = link(&t, "relr", &[&obj], &["-pie", "-Wl,-z,pack-relative-relocs"]);
     version_definition(&exe, ABI, true);
-    output_ok(&mut Command::new(exe), "run a Bald-linked consumer of GLIBC_ABI_DT_RELR");
+    Command::new(exe).checked_as("run a Bald-linked consumer of GLIBC_ABI_DT_RELR");
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use bald_test_support_incremental::compile_asm as compile;
+use bald_test_support_incremental::{linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 fn checked(command: &mut Command) -> String {
@@ -19,11 +20,7 @@ fn link(dir: &Path, args: &[&str], scratch: bool) -> String {
 }
 fn fresh_equal(dir: &Path, args: &[&str]) {
     link(dir, args, true);
-    assert!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-            == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-        "cached output differs from fresh link"
-    );
+    assert!(linked_output(dir) == scratch_output(dir), "cached output differs from fresh link");
 }
 fn relocated(log: &str) -> usize {
     log.split(" bytes; ").nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse().ok()).unwrap_or(0)
@@ -76,8 +73,7 @@ fn chroot_rename_checks_the_actual_input_kind() {
         link(dir, &args, false);
         link(dir, &args, true);
         assert!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
+            linked_output(dir) == scratch_output(dir),
             "a renamed DSO must update DT_NEEDED through the current root"
         );
     }

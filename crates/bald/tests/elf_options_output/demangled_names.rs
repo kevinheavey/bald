@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -36,17 +36,11 @@ fn cref_demangles_versioned_aliases() {
         .args(["-fPIC", "-shared"])
         .arg(&lib)
         .arg(format!("-Wl,--version-script={}", map.display()))
-        .arg("-o")
-        .arg(&so));
+        .output_file(&so));
     let main = write(&dir, "m.cpp", "int foo(int);\nint main() { return foo(1); }\n");
     let obj = dir.join("m.o");
     ok(Command::new("g++").arg("-c").input_output(&main, &obj));
-    let out = run(Command::new(bald_bfd_executable())
-        .arg("-o")
-        .arg(dir.join("a.out"))
-        .arg(&obj)
-        .arg(&so)
-        .args(["--cref", "-e", "main"]));
+    let out = run(bald_ld().arg("-o").arg(dir.join("a.out")).arg(&obj).arg(&so).args(["--cref", "-e", "main"]));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("foo(int)@@V1") && text.contains("foo(int)@V1"), "cref:\n{text}");
     assert!(!text.contains("_Z3fooi@"), "cref kept mangled versioned names:\n{text}");
@@ -80,10 +74,7 @@ fn pe_gnu_undefined_references_are_demangled() {
         let cpp = write(&dir, "m.cpp", source);
         let obj = dir.join("m.o");
         ok(compile.arg("-c").arg(&cpp).arg("-o").arg(&obj));
-        let out = run(Command::new(bald_bfd_executable())
-            .args(["-m", emulation, "-e", entry, "-o"])
-            .arg(dir.join("a.exe"))
-            .arg(&obj));
+        let out = run(bald_ld().args(["-m", emulation, "-e", entry, "-o"]).arg(dir.join("a.exe")).arg(&obj));
         assert!(!out.status.success(), "{emulation}: an undefined symbol linked");
         let text = String::from_utf8_lossy(&out.stderr);
         assert!(text.contains("missing(int)"), "{emulation}: undefined C++ symbol not demangled:\n{text}");

@@ -25,9 +25,7 @@ impl Case {
 
     /// `<compiler> -c <flags> <src> -o <obj>` in the case directory.
     fn compile(&self, compiler: &str, src: &str, obj: &str, flags: &[&str]) {
-        let out =
-            Command::new(compiler).args(flags).args(["-c", src, "-o", obj]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{compiler} {src}: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new(compiler).args(flags).args(["-c", src, "-o", obj]).current_dir(&self.dir).checked_output();
     }
 
     /// Link with `driver -fuse-ld=lld --ld-path=<ld.lld>`, the reference LLD

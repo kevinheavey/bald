@@ -1,7 +1,6 @@
 //! Expected outputs are mold 2.42's on the same inputs.
 
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 /// Link through gcc with bald as its `ld`, returning the output.
 fn gcc_link(t: &TestDir, output: &str, args: &[&str]) -> PathBuf {
@@ -179,13 +178,7 @@ fn execstack_if_needed_follows_the_inputs_quietly() {
     let stack = |objects: &[&Path], flags: &[&str]| -> (String, String) {
         let t = TestDir::new();
         let exe = t.path("out");
-        let result = Command::new(bald_test_support_base::bald_bfd_executable())
-            .arg("-o")
-            .arg(&exe)
-            .args(["-e", "_start"])
-            .args(flags)
-            .args(objects)
-            .checked_output();
+        let result = bald_ld().arg("-o").arg(&exe).args(["-e", "_start"]).args(flags).args(objects).checked_output();
         let program_headers = text(&exe, "-l");
         let line = program_headers.lines().find(|line| line.contains("GNU_STACK")).unwrap();
         let flags = line.split_whitespace().nth(6).unwrap().to_string();
@@ -245,11 +238,7 @@ fn print_dependencies_matches_mold() {
         &flags,
     );
     let so = t.path("libs.so");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["-shared", "-o"])
-        .arg(&so)
-        .arg(&s)
-        .checked_output();
+    bald_ld().args(["-shared", "-o"]).arg(&so).arg(&s).checked_output();
     t.objects.push(so);
 
     let (_, result) = t.link(&["-e", "entry", "--print-dependencies"]);

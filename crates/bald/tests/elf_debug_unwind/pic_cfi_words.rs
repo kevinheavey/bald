@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 #[test]
@@ -25,10 +25,7 @@ fn gnu_pic_absolute_personality_words_have_loader_relocations() {
         let object = clang_object(&t.path("cfi.s"), &source, &[&format!("--target={target}")]);
         for mode in ["-pie", "-shared"] {
             let image = t.path("out");
-            output_ok(
-                Command::new(bald_bfd_executable()).args(["--no-fork", mode, "-o"]).arg(&image).arg(&object),
-                target,
-            );
+            bald_ld().args(["--no-fork", mode, "-o"]).arg(&image).arg(&object).checked_as(target);
             let records = readelf_stdout(&["-rW"], &image);
             assert!(records.matches(relocation).count() >= 2, "{target}: {records}");
             assert!(readelf_stdout(&["-dW"], &image).contains("TEXTREL"), "{target}");
@@ -53,12 +50,7 @@ fn i386_imported_personality_keeps_its_rel_addend_in_the_frame_word() {
         &["--target=i386-linux-gnu"],
     );
     let image = t.path("image");
-    Command::new(bald_bfd_executable())
-        .args(["--no-fork", "-pie", "-o"])
-        .arg(&image)
-        .arg(caller)
-        .arg(dso)
-        .checked_as("i386 PIE");
+    bald_ld().args(["--no-fork", "-pie", "-o"]).arg(&image).arg(caller).arg(dso).checked_as("i386 PIE");
     let relocations = readelf_stdout(&["-rW"], &image);
     let record = relocations.lines().find(|line| line.contains("R_386_32") && line.contains("personality")).unwrap();
     let address = u64::from_str_radix(record.split_whitespace().next().unwrap(), 16).unwrap();

@@ -1,4 +1,5 @@
 mod support;
+use support::{claimed_file, symbol};
 
 use bald_input_types::LazySym;
 use bald_lto_abi::{
@@ -12,18 +13,12 @@ fn options(lld: bool) -> ResolutionOptions<'static> {
     ResolutionOptions { lld, ..support::options() }
 }
 fn claim(kind: u8, visibility: u8) -> [ClaimedFile<'static>; 1] {
-    [ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
-        name: "common.o",
-        position: Place::at(1),
-        excluded: false,
-        symbols: [kind, LDPK_UNDEF]
-            .into_iter()
-            .map(|kind| PluginSym { name: b"cm".to_vec(), kind, visibility, size: 64, has_comdat: false })
-            .collect(),
-    }]
+    [claimed_file(
+        0,
+        "common.o",
+        Place::at(1),
+        [kind, LDPK_UNDEF].into_iter().map(|kind| PluginSym { visibility, size: 64, ..symbol("cm", kind) }).collect(),
+    )]
 }
 
 #[test]

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::uncached_in;
+use bald_test_support_drivers::{scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -43,8 +43,7 @@ fn lld_thinlto_index_only_suffix_replace_renames_archive_members() {
     skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang or llvm-ar not found");
     let reference = reference_lld_path(Flavor::LdLld);
     skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
-    let scratch = tempfile::tempdir().expect("temp dir");
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("main.c"), "int member(int);\nint main(int c, char **v) { return member(c); }\n")
         .expect("write main.c");
     std::fs::write(dir.join("member.c"), "int member(int x) { return x - 1; }\n").expect("write member.c");
@@ -136,8 +135,7 @@ fn lld_thinlto_empty_old_suffix_renames_each_object_once() {
     skip_unless!(available("clang") && available("llvm-ar"), "skipping: clang or llvm-ar not found");
     let reference = reference_lld_path(Flavor::LdLld);
     skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = scratch.path();
+    let dir = &scratch_dir();
     std::fs::write(dir.join("main.c"), "int member(void); int main(void) { return member(); }\n").unwrap();
     std::fs::write(dir.join("member.c"), "int member(void) { return 42; }\n").unwrap();
     std::fs::write(dir.join("unused.c"), "int unused(void) { return 17; }\n").unwrap();

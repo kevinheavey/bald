@@ -1,48 +1,5 @@
-use bald_test_support_incremental::{checked, compile_asm, x86_64_asm};
+use bald_test_support_incremental::{checked, compile_asm, linked_output, x86_64_asm};
 use std::fs;
-use std::process::Command;
-
-fn leb(bytes: &mut Vec<u8>, mut value: u64, signed: bool) {
-    loop {
-        let byte = (value & 127) as u8;
-        value >>= 7;
-        let done = value == 0 && (!signed || byte & 64 == 0);
-        bytes.push(byte | if done { 0 } else { 128 });
-        if done {
-            break;
-        }
-    }
-}
-
-fn compact(bytes: &mut Vec<u8>) {
-    let view = bald_elf64_view::Elf64View::parse(bytes).unwrap();
-    let headers = view.section_table_bytes().as_ptr() as usize - bytes.as_ptr() as usize;
-    let mut edits = Vec::new();
-    for i in 0..view.section_count() {
-        let section = view.section(i).unwrap();
-        if section.section_type() != bald_elf_types::SHT_RELA {
-            continue;
-        }
-        let record = &bytes[section.file_range(bytes.len()).unwrap()];
-        assert_eq!(record.len(), 24);
-        assert_eq!(&record[16..], &[0; 8]);
-        let offset = u64::from_le_bytes(record[..8].try_into().unwrap());
-        let info = u64::from_le_bytes(record[8..16].try_into().unwrap());
-        let mut encoded = vec![12]; // one record, explicit zero addend
-        leb(&mut encoded, (offset << 3) | 3, false);
-        leb(&mut encoded, info >> 32, true);
-        leb(&mut encoded, info & 0xffff_ffff, true);
-        edits.push((headers + i * 64, encoded));
-    }
-    for (header, encoded) in edits {
-        let offset = bytes.len();
-        bytes.extend_from_slice(&encoded);
-        bytes[header + 4..header + 8].copy_from_slice(&bald_elf_types::SHT_CREL.to_le_bytes());
-        bytes[header + 24..header + 32].copy_from_slice(&(offset as u64).to_le_bytes());
-        bytes[header + 32..header + 40].copy_from_slice(&(encoded.len() as u64).to_le_bytes());
-        bytes[header + 56..header + 64].copy_from_slice(&1u64.to_le_bytes());
-    }
-}
 
 #[test]
 fn retained_windows_match_rela_and_crel_proofs_without_changing_fingerprints() {
@@ -58,7 +15,7 @@ fn retained_windows_match_rela_and_crel_proofs_without_changing_fingerprints() {
         let mut bytes = fs::read(temp.path().join("input.o")).unwrap();
         for crel in [false, true] {
             if crel {
-                compact(&mut bytes);
+                bald_test_support_incremental::crel::compact_single_relocations(&mut bytes, true);
             }
             let normal = fingerprint(&bytes).unwrap_or_else(|| panic!("{target}, crel={crel}"));
             let cache = fingerprint_for_cache(&bytes, true, &|_| true, &[]).unwrap();
@@ -118,24 +75,19 @@ fn sampled_edits(input_count: usize, limit: usize) {
         }
     };
     let link = |cold| {
-        checked(
-            Command::new(env!("CARGO_BIN_EXE_bald"))
-                .current_dir(dir)
-                .env("BALD_CACHE", if cold { "0" } else { "cache" })
-                .args([
-                    "--no-fork",
-                    if input_count == limit { "--threads=4" } else { "--threads=1" },
-                    "--incremental",
-                    "--stats",
-                    "--build-id=none",
-                    "-e",
-                    "entry",
-                    "entry.o",
-                    "@inputs.rsp",
-                    "-o",
-                    if cold { "fresh" } else { "out" },
-                ]),
-        )
+        checked(crate::support::relink_command(dir, cold).args([
+            "--no-fork",
+            if input_count == limit { "--threads=4" } else { "--threads=1" },
+            "--incremental",
+            "--stats",
+            "--build-id=none",
+            "-e",
+            "entry",
+            "entry.o",
+            "@inputs.rsp",
+            "-o",
+            if cold { "fresh" } else { "out" },
+        ]))
     };
     for count in [0, 1, 8, 9, input_count] {
         // A new recording makes all changed timestamp candidates comparable.
@@ -157,14 +109,14 @@ fn sampled_edits(input_count: usize, limit: usize) {
             "patch-link"
         };
         assert!(log.contains(expected), "count={count}: {log}");
-        let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let output = linked_output(dir);
         link(true);
         assert_eq!(output, fs::read(dir.join("fresh")).unwrap(), "count={count}");
         assert!(link(false).contains("null-link"), "count={count}");
         fs::copy(dir.join("next.o"), dir.join(inputs.last().unwrap())).unwrap();
         let local = link(false);
         assert!(local.contains("patch-link"), "count={count}: {local}");
-        let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let output = linked_output(dir);
         link(true);
         assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
     }

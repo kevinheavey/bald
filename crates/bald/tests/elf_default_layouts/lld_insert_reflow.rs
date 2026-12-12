@@ -1,9 +1,8 @@
 #![cfg(target_os = "linux")]
 use crate::support::gcc_lld;
 use crate::support::{assemble, exit_code};
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::tools_available;
-use bald_test_support_drivers::{CheckedCommand, bald_bin, scratch_dir, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, bald_bin, scratch_dir, uncached_in, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,8 +28,7 @@ fn link(dir: &Path, out: &str, args: &[&str]) -> PathBuf {
 /// bit 0 alone, 1.
 #[test]
 fn a34_lldinsert_01_etext_ends_last_readonly_load_after_insert() {
-    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["as"]) else { return };
     let obj = assemble(
         &dir,
         "e",
@@ -123,8 +121,7 @@ fn a34_lldinsert_02_lld_overwrite_sections_noseparate_code_aligns_pt_tls() {
 /// program below exits 42 (`-static`, `-pie`).
 #[test]
 fn a34_lldinsert_03_lld_insert_fragments_naming_each_other_link() {
-    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["as"]) else { return };
     let obj = assemble(
         &dir,
         "c",
@@ -167,8 +164,7 @@ fn a34_lldinsert_03_lld_insert_fragments_naming_each_other_link() {
 /// qemu-riscv64.
 #[test]
 fn a34_lldinsert_04_riscv_insert_expression_reads_bss_start_as_symbol() {
-    let Some(scratch) = TestDir::with_tools(&["llvm-mc", "qemu-riscv64-static"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "qemu-riscv64-static"]) else { return };
     let src = write_fixture(
         dir.join("r.s"),
         ".globl _start\n.text\n_start:\n  li a0, 0\n  lla t0, __bss_start\n  lla t1, dcw\n  ld t1, 0(t1)\n\
@@ -189,8 +185,7 @@ fn a34_lldinsert_04_riscv_insert_expression_reads_bss_start_as_symbol() {
 
 #[test]
 fn lld_insert_etext_aliases_and_data_commands_end_readonly_not_writable_code() {
-    let Some(scratch) = TestDir::with_tools(&["as"]) else { return };
-    let dir = scratch.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["as"]) else { return };
     let object = assemble(
         &dir,
         "e",

@@ -1,14 +1,12 @@
 //! Capacity refusals must precede expensive proofs without losing reuse of
 //! large pinned contributions that need no room in the patch segments.
-use bald_test_support_incremental::{checked, x86_64_asm};
+use bald_test_support_incremental::{checked, linked_output, x86_64_asm};
 use std::path::Path;
 use std::process::Command;
 
 fn link(dir: &Path, cold: bool, inputs: &[&str]) -> String {
     checked(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .current_dir(dir)
-            .env("BALD_CACHE", if cold { "0" } else { "cache" })
+        crate::support::relink_command(dir, cold)
             .args([
                 "--no-fork",
                 "--threads=1",
@@ -65,19 +63,13 @@ fn broad_local_data(unwind: bool) {
         }
     }
     link(dir, true, &["entry.o", "@inputs.rsp"]);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("fresh")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh")).unwrap());
     assert!(link(dir, false, &["entry.o", "@inputs.rsp"]).contains("null-link"));
     std::fs::copy(dir.join("next.o"), dir.join(&inputs[0])).unwrap();
     let log = link(dir, false, &["entry.o", "@inputs.rsp"]);
     assert!(log.contains("patch-link"), "{log}");
     link(dir, true, &["entry.o", "@inputs.rsp"]);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("fresh")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh")).unwrap());
 }
 
 #[test]
@@ -121,10 +113,7 @@ fn localized_resize_without_unwind_tables(unwind: bool) {
             assert!(log.contains("patch-link"), "{log}");
         }
         link(dir, true, &inputs);
-        assert_eq!(
-            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-            std::fs::read(dir.join("fresh")).unwrap()
-        );
+        assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh")).unwrap());
         assert!(link(dir, false, &inputs).contains("null-link"));
     }
 }
@@ -167,10 +156,7 @@ fn localized_resize_without_unwind_declines_before_binding_scan() {
     assert!(!log.contains("replace-scan:"), "{log}");
     assert!(!log.contains("replace-plan:"), "{log}");
     link(dir, true, &["entry.o", "input.o"]);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("fresh")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh")).unwrap());
     assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(2));
 }
 
@@ -199,10 +185,7 @@ fn an_unselected_rlib_definition_can_change_without_unwind_tables() {
         }
     }
     link(dir, true, &["entry.o", "input.rlib"]);
-    assert_eq!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
-        std::fs::read(dir.join("fresh")).unwrap()
-    );
+    assert_eq!(linked_output(dir), std::fs::read(dir.join("fresh")).unwrap());
     for output in ["out", "fresh"] {
         assert_eq!(Command::new(dir.join(output)).status().unwrap().code(), Some(7));
     }

@@ -34,8 +34,8 @@ fn b15_section_ok(file: &Path, name: &str) -> B15Section {
 fn b15_segment(listing: &str, kind: &str) -> Option<(u64, u64)> {
     let line = listing.lines().find(|l| l.split_whitespace().next() == Some(kind))?;
     let words: Vec<&str> = line.split_whitespace().collect();
-    let hex = |word: &str| u64::from_str_radix(word.trim_start_matches("0x"), 16).unwrap();
-    Some((hex(words[2]), hex(words[5])))
+
+    Some((parse_hex(words[2]), parse_hex(words[5])))
 }
 
 /// The value of dynamic tag `tag` (e.g. `(JMPREL)`) from `readelf -dW`.

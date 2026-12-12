@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use std::process::Command;
 
 use crate::support::child_part;
@@ -33,8 +33,7 @@ fn tied_function_prototypes_prefer_the_type_seen_first_in_any_input() {
             return;
         }
     }
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     let sources = [
         (
             "a",

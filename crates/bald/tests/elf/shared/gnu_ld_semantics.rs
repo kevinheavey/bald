@@ -1,5 +1,4 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
@@ -624,12 +623,7 @@ fn pc_relative_reference_to_absolute_symbol_is_refused_in_pic_output() {
     let local_got =
         t.object("local_got.s", ".text\n.globl f\nf: movq abs1@GOTPCREL(%rip), %rax\nret\n.set abs1, 0x5000\n");
     let link = |mode: &str, object: &Path| {
-        Command::new(bald_bfd_executable())
-            .args([mode, "--no-undefined", "-e", "f", "-o"])
-            .arg(t.path("out"))
-            .arg(object)
-            .output()
-            .unwrap()
+        bald_ld().args([mode, "--no-undefined", "-e", "f", "-o"]).arg(t.path("out")).arg(object).output().unwrap()
     };
     for mode in ["-pie", "-shared"] {
         for object in [&direct, &local] {
@@ -666,7 +660,7 @@ fn call_to_absolute_symbol_is_refused_in_pic_output() {
     let gotoff = t.object("gotoff.s", &source("movabsq $abs1@GOTOFF, %rax", true));
     let defsym = t.object("defsym.s", ".text\n.globl f\nf: call abs1\nret\n");
     let link = |mode: &str, object: &Path, extra: &[&str]| {
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .args([mode, "--no-undefined", "-e", "f", "-o"])
             .arg(t.path("out"))
             .args(extra)
@@ -705,13 +699,7 @@ fn pc_relative_reference_to_preemptible_symbol_is_refused_in_shared_library() {
     let object =
         t.object("direct.s", ".text\n.globl f\nf: leaq dat(%rip), %rax\nret\n.data\n.globl dat\ndat: .quad 1\n");
     let link = |extra: &[&str]| {
-        Command::new(bald_bfd_executable())
-            .args(["-shared", "-o"])
-            .arg(t.path("libdirect.so"))
-            .arg(&object)
-            .args(extra)
-            .output()
-            .unwrap()
+        bald_ld().args(["-shared", "-o"]).arg(t.path("libdirect.so")).arg(&object).args(extra).output().unwrap()
     };
     let refused = link(&[]);
     let stderr = String::from_utf8_lossy(&refused.stderr);

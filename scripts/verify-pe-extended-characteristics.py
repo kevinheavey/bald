@@ -1,14 +1,13 @@
 """Check the COFF protection switches against the emitted extended DLL characteristics record."""
 
-import argparse
 from itertools import product
 from pathlib import Path
 import re
 import struct
-import tempfile
 
 from pe_cli_headers import drivers, entry_object, link
 from pe_verify import Checker, DEBUG, Image
+from linker_survey import linker_survey
 
 
 FLAGS = {"/cetcompat": 1, "/cetcompatstrict": 2, "/cetipvalidationrelaxed": 4,
@@ -112,9 +111,6 @@ def extended_characteristics_survey(bald, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as temporary:
-        count = extended_characteristics_survey(args.linker.resolve(strict=True), Path(temporary))
+    with linker_survey(__doc__) as (linker, work):
+        count = extended_characteristics_survey(linker, work)
     print(f"Checked the PE debug record or hot-patch diagnostic on {count} links.")

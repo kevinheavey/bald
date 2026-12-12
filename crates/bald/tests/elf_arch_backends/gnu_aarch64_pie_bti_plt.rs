@@ -3,6 +3,7 @@
 //! executables (`bfd_link_pde`); a BTI PIE, like a shared library, keeps
 //! 16-byte entries and only PLT0 starts with `bti c`.
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 const PROGRAM: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.word 4, 16, 5\n.asciz \"GNU\"\n\
@@ -32,12 +33,11 @@ fn pie_plt_entries_take_no_landing_pads() {
         assert!(status.success());
     }
     let bald = |args: &[&str], inputs: &[&str], out: &str| {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", "ld.bfd", "-m", "aarch64linux"])
             .args(args)
             .args(inputs.iter().map(|name| path(name)))
-            .arg("-o")
-            .arg(path(out))
+            .output_file(path(out))
             .checked_output();
         path(out)
     };

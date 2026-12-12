@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_elf::elf_harness::{assert_success, driver, x86_64_host};
+use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use std::path::Path;
 use std::process::Command;
@@ -118,7 +118,7 @@ fn icf_matches_unwind_rules_with_unsorted_relocations() {
             let cache = t.path(&format!("icf-{reversed}-{threads}.cache"));
             for cached in [false, true, true] {
                 let image = t.path("icf.out");
-                Command::new(bald_test_support_base::bald_bfd_executable())
+                bald_ld()
                     .env("BALD_CACHE", if cached { cache.as_path() } else { Path::new("0") })
                     .args([
                         "--no-fork",
@@ -145,7 +145,6 @@ fn icf_matches_unwind_rules_with_unsorted_relocations() {
 
 #[test]
 fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
-    use bald_test_support_base::bald_bfd_executable;
     use std::fmt::Write as _;
     bald_test_support_host_tools::skip_unless!(cfg!(target_os = "linux") && x86_64_host());
     let Some(reference_ld) = system_ld() else {
@@ -182,7 +181,7 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
                 assert_eq!(search_table(&image).len(), expected);
             }
             for (threads, cache) in [(1, false), (4, false), (4, true), (4, true)] {
-                Command::new(bald_bfd_executable())
+                bald_ld()
                     .env("BALD_CACHE", if cache { cache_path.as_path() } else { Path::new("0") })
                     .args([
                         "--no-fork",

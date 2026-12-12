@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, llvm_mc_file, scratch_dir, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -14,14 +14,7 @@ fn gas(dir: &Path, extra: &[&str], name: &str, source: &str) -> PathBuf {
 }
 
 fn llvm_mc(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let src =
-        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
-    let obj = dir.join(format!("{name}.o"));
-    Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
-        .input_output(&src, &obj)
-        .checked_output();
-    obj
+    llvm_mc_file(dir, "x86_64-linux-gnu", &[], name, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"))
 }
 
 fn archive(dir: &Path, name: &str, members: &[&Path]) -> PathBuf {

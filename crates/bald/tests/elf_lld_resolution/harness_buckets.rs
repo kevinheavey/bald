@@ -1,11 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, clang_lld, command_in};
 use std::path::Path;
 use std::process::Command;
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Write `source` to `<stem>.c` and compile it to `<stem>.o` with
@@ -13,10 +11,10 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 fn compile(dir: &Path, stem: &str, source: &str) {
     let file = format!("{stem}.c");
     std::fs::write(dir.join(&file), source).unwrap();
-    output_ok(
-        command_in("clang", dir).args(["-c", "-O1", "-fPIC", "-fcommon"]).input_output(&file, format!("{stem}.o")),
-        &file,
-    );
+    command_in("clang", dir)
+        .args(["-c", "-O1", "-fPIC", "-fcommon"])
+        .input_output(&file, format!("{stem}.o"))
+        .checked_as(&file);
 }
 
 fn archive(dir: &Path, name: &str, members: &[&str]) {
@@ -33,8 +31,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
         .arg(format!("--ld-path={}", reference.display()))
         .arg(format!("{stem}.o"))
         .arg(format!("-Wl,-soname,lib{stem}.so"))
-        .arg("-o")
-        .arg(format!("lib{stem}.so"))
+        .output_file(format!("lib{stem}.so"))
         .checked_as("shared library");
 }
 
@@ -42,21 +39,18 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 /// error text when the link fails.
 fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(dir.join(out));
-    let link = uncached_in("clang", dir)
-        .arg("-fuse-ld=lld")
-        .arg(format!("--ld-path={}", linker.display()))
+    let link = clang_lld(dir, linker)
         .arg("-pie")
         .args(args)
         .arg(format!("-Wl,-rpath,{}", dir.display()))
         .arg("-L.")
-        .arg("-o")
-        .arg(out)
+        .output_file(out)
         .output()
         .expect("spawn clang");
     if !link.status.success() {
         return Err(String::from_utf8_lossy(&link.stderr).into_owned());
     }
-    let ran = output_ok(&mut Command::new(dir.join(out)), out);
+    let ran = Command::new(dir.join(out)).checked_as(out);
     Ok(String::from_utf8_lossy(&ran.stdout).into_owned())
 }
 
@@ -70,8 +64,7 @@ const MAIN_PRINTS_S: &str =
 /// variable, and `main.o common.o compat.o` prints `0`.
 #[test]
 fn lld_common_is_not_combined_with_a_non_default_version_of_its_name() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     compile(&dir, "main", MAIN_PRINTS_S);
     compile(&dir, "common", "__attribute__((common)) int s[4];\nint *common_s(void) { return s; }\n");
     compile(&dir, "compat", "int s_v1[1] = {102};\n__asm__(\".symver s_v1, s@V1\");\n");
@@ -84,7 +77,6 @@ fn lld_common_is_not_combined_with_a_non_default_version_of_its_name() {
         expected,
         "bald binds references to the COMMON `s` to the non-default definition s@V1"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// LLD 23 folds `foo@v1` into plain `foo` when `foo`'s version (from the script) is `v1`,
@@ -95,8 +87,7 @@ fn lld_common_is_not_combined_with_a_non_default_version_of_its_name() {
 /// `101`.
 #[test]
 fn lld_excluded_archive_definition_is_not_combined_with_a_non_default_version_of_its_name() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     compile(&dir, "main", MAIN_PRINTS_S);
     compile(&dir, "a", "int s[1] = {101};\n");
     archive(&dir, "liba.a", &["a.o"]);
@@ -116,7 +107,6 @@ fn lld_excluded_archive_definition_is_not_combined_with_a_non_default_version_of
             "bald folds the excluded archive definition of s with s@V1 ({order:?})"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A hidden or protected undefined reference must be satisfied in the output
@@ -129,8 +119,7 @@ fn lld_excluded_archive_definition_is_not_combined_with_a_non_default_version_of
 /// prints `3 3`.
 #[test]
 fn lld_shared_definition_does_not_satisfy_a_hidden_reference_so_a_later_archive_member_is_extracted() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
     compile(
         &dir,
         "main",
@@ -159,5 +148,4 @@ fn lld_shared_definition_does_not_satisfy_a_hidden_reference_so_a_later_archive_
             "bald lets the shared definition satisfy a member's hidden reference ({order:?})"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

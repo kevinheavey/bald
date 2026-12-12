@@ -79,5 +79,4 @@ fn gnu_riscv64_ignores_nodynamic_undefined_weak() {
         "GNU ld 2.44 (riscv64) ignores -z nodynamic-undefined-weak, so the preloaded wf/wv bind; stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let _ = std::fs::remove_dir_all(dir);
 }

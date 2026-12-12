@@ -1,6 +1,7 @@
 //! Executable PC-relative imports need addresses supplied by the loader.
 
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -67,7 +68,7 @@ impl Fixture {
     }
 
     fn link(&self, objects: &[&Path], flags: &[&str]) -> Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", "gnu", "--no-fork", "--threads=1", "-e", "_start", "-o"])
             .arg(self.dir.path().join("out.elf"))
             .args(flags)

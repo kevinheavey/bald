@@ -9,33 +9,20 @@ use bald_lto_abi::{
 };
 use bald_lto_comdat::Place;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, build_resolutions, strong_references};
-use support::options;
+use support::{claimed_file, options};
 
 fn symbol(name: &str, kind: u8) -> PluginSym {
-    PluginSym { name: name.as_bytes().to_vec(), kind, visibility: 0, size: 8, has_comdat: false }
+    PluginSym { size: 8, ..support::symbol(name, kind) }
 }
 
 /// `m.o` (weak `s1`), native `n1.o` (COMMON `s0`), then the probed archive
 /// member `ai.o` (COMMON `s0`, strong `s1`).
 fn claimed() -> [ClaimedFile<'static>; 2] {
     [
+        claimed_file(0, "m.o", Place::at(0), vec![symbol("s1", LDPK_WEAKDEF)]),
         ClaimedFile {
-            handle: 0,
-            probed: false,
-            plugin: 0,
-            name: "m.o",
-            position: Place::at(0),
-            symbols: vec![symbol("s1", LDPK_WEAKDEF)],
-            excluded: false,
-        },
-        ClaimedFile {
-            handle: 1,
             probed: true,
-            plugin: 0,
-            name: "libA.a(ai.o)",
-            position: Place::at(2),
-            symbols: vec![symbol("s0", LDPK_COMMON), symbol("s1", LDPK_DEF)],
-            excluded: false,
+            ..claimed_file(1, "libA.a(ai.o)", Place::at(2), vec![symbol("s0", LDPK_COMMON), symbol("s1", LDPK_DEF)])
         },
     ]
 }

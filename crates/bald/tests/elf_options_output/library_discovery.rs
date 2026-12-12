@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
-use bald_test_support_drivers::scratch_dir;
+use bald_test_support_drivers::{CheckedCommand, scratch_dir};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -13,8 +13,7 @@ fn objects(dir: &Path) {
 }
 
 fn ar(dir: &Path, args: &[&str]) {
-    let out = Command::new("ar").current_dir(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "ar {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("ar").current_dir(dir).args(args).checked_output();
 }
 
 fn link(dir: &Path, personality: &str, args: &[&str]) -> Output {

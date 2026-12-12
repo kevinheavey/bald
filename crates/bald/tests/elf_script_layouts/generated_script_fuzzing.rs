@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
@@ -28,7 +27,7 @@ fn bald_gnu(t: &TestDir, args: &[&Path]) {
 }
 
 fn stdout(command: &mut Command, what: &str) -> String {
-    String::from_utf8_lossy(&output_ok(command, what).stdout).into_owned()
+    String::from_utf8_lossy(&command.checked_as(what).stdout).into_owned()
 }
 
 /// GNU ld defines `__preinit_array_*`, `__init_array_*` and `__fini_array_*`

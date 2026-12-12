@@ -1,12 +1,10 @@
 """Compare Wasm feature selection, ordered diagnostics and the emitted target_features section."""
-import argparse
 from itertools import product
-from pathlib import Path
 import re
 import subprocess
-import tempfile
 
 from reference_lld import reference_lld_dir
+from linker_survey import linker_survey
 from wasm_gc_support import name, section, vec
 
 
@@ -243,13 +241,8 @@ def verify_runtime_exports(work, drivers):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    args = parser.parse_args()
-    linker = args.linker.resolve(strict=True)
-    ref = reference_lld_dir() / "wasm-ld"
-    with tempfile.TemporaryDirectory() as temp:
-        work = Path(temp)
+    with linker_survey(__doc__) as (linker, work):
+        ref = reference_lld_dir() / "wasm-ld"
         write_object(work, "empty.o", [])
         for filename in ("first.o", "second.o"):
             write_object(work, filename, [("+", "atomics")])

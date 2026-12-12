@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 fn gcc_lto_host() -> bool {

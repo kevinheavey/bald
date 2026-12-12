@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, clang_lld, command_in, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -9,12 +9,10 @@ use std::process::Command;
 
 fn cc(dir: &Path, name: &str, source: &str) {
     std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
-    let out = command_in("clang", dir)
+    command_in("clang", dir)
         .args(["-c", "-O1", "-ffreestanding", "-fno-pic", "-fno-stack-protector"])
         .input_output(format!("{name}.c"), format!("{name}.o"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "clang {name}: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 }
 
 fn ar(dir: &Path, name: &str, members: &[&str]) {
@@ -23,14 +21,7 @@ fn ar(dir: &Path, name: &str, members: &[&str]) {
 }
 
 fn clang_link_and_run(dir: &Path, linker: &Path, out: &str, args: &[&str]) -> String {
-    let link = uncached_in("clang", dir)
-        .arg("-fuse-ld=lld")
-        .arg(format!("--ld-path={}", linker.display()))
-        .arg("-o")
-        .arg(out)
-        .args(args)
-        .output()
-        .unwrap();
+    let link = clang_lld(dir, linker).arg("-o").arg(out).args(args).output().unwrap();
     if !link.status.success() {
         return format!("link failed: {}", String::from_utf8_lossy(&link.stderr));
     }

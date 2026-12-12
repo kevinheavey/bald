@@ -1,12 +1,12 @@
 use crate::support::gnu_link_both;
 use crate::support::mingw_cc;
 use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
+use crate::support::{constructor_imports, constructor_library, constructor_runtime, execute, linkers};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, PeCommand, pe_command, run, stderr};
+use bald_test_support_pe::pe::{P, PeCommand, run, stderr};
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// Archive `members` into `name` with the MinGW `ar`.
@@ -63,9 +63,7 @@ fn noref_keeps_imports_resolved_by_bitcode_references() {
     let main = compile("m.c", "int start(void) { return 0; }\n", &[]);
     let user = compile("u.c", "int f1(void);\nint ref_o1_f1(void) { return f1(); }\n", &["-flto=thin"]);
     let dl = t.import_lib("dl", &["f1"]).unwrap();
-    let mut bald = t.as_lld_link();
-    bald.env("BALD_CACHE", "0");
-    let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+    let images = linkers(&t).map(|(mut command, who)| {
         let out = t.path(&format!("noref.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
@@ -87,49 +85,19 @@ fn noref_keeps_imports_resolved_by_bitcode_references() {
     );
 }
 
-/// A tiny CRT: runs the `.CRT$XCU` constructors, then exits with `pmain()`.
-const RUNTIME: &str = r#"
-#pragma section(".CRT$XCA",read)
-#pragma section(".CRT$XCZ",read)
-typedef void (*fp)(void);
-__declspec(allocate(".CRT$XCA")) fp xc_a[1] = {0};
-__declspec(allocate(".CRT$XCZ")) fp xc_z[1] = {0};
-__declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);
-__declspec(dllimport) int __stdcall WriteFile(void*,const void*,unsigned long,unsigned long*,void*);
-__declspec(dllimport) void __stdcall ExitProcess(unsigned);
-void say(const char*s){unsigned long n=0,w;while(s[n])n++;WriteFile(GetStdHandle((unsigned long)-11),s,n,&w,0);WriteFile(GetStdHandle((unsigned long)-11),"\n",1,&w,0);}
-int pmain(void);
-void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*)xc_z;for(;a<z;a+=sizeof(fp)){fp f=*(fp*)a;if(f)f();}ExitProcess(pmain());}
-"#;
-
 /// `rt.obj`, `kernel32.lib` and `impl.lib`: one member per letter (archived
 /// `f d b e a c`), each defining `impl_<letter>` and a `.CRT$XCU`
 /// constructor printing `ctor <letter>`.
 fn constructor_inputs(t: &P) -> Vec<PathBuf> {
-    let runtime = cc(t, "rt.c", RUNTIME, &[]);
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
-    let members: Vec<PathBuf> = ["f", "d", "b", "e", "a", "c"]
-        .iter()
-        .map(|letter| {
-            let source = format!(
-                "#pragma section(\".CRT$XCU\",read)\nvoid say(const char*);\n\
-                 int impl_{letter}(void) {{ return 1; }}\n\
-                 static void ctor(void) {{ say(\"ctor {letter}\"); }}\n\
-                 __declspec(allocate(\".CRT$XCU\")) __attribute__((used)) static void (*ctor_ptr)(void) = ctor;\n"
-            );
-            cc(t, &format!("{letter}.c"), &source, &[])
-        })
-        .collect();
-    let members: Vec<&Path> = members.iter().map(PathBuf::as_path).collect();
-    vec![runtime, kernel32, t.llvm_lib("impl.lib", &members)]
+    let runtime = constructor_runtime(t);
+    let kernel32 = constructor_imports(t);
+    vec![runtime, kernel32, constructor_library(t)]
 }
 
 /// Also run both images when a PE runner is available; returns `None` when
 /// there is no PE runner.
 fn lld_link_run(t: &P, stem: &str, args: &[&OsStr], order: &str) -> Option<[(i32, String); 2]> {
-    let mut bald = t.as_lld_link();
-    bald.env("BALD_CACHE", "0");
-    let images = [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {
+    let images = linkers(t).map(|(mut command, who)| {
         let out = t.path(&format!("{stem}.{who}.exe"));
         let output = command
             .current_dir(t.dir.path())
@@ -144,13 +112,7 @@ fn lld_link_run(t: &P, stem: &str, args: &[&OsStr], order: &str) -> Option<[(i32
     for image in &images {
         assert_eq!(constructor_order(image), order, "constructor pointers");
     }
-    let run_image = |image: &Path| {
-        pe_command(image).map(|mut command| {
-            let output = command.env("WINEDEBUG", "-all").output().unwrap();
-            (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).replace('\r', ""))
-        })
-    };
-    Some([run_image(&images[0])?, run_image(&images[1])?])
+    Some([execute(&images[0])?, execute(&images[1])?])
 }
 
 /// lld-link appends `.drectve` exports to its export list when the object is

@@ -9,13 +9,7 @@ fn b08_lines(args: &[&str], file: &Path, needle: &str) -> Vec<String> {
 
 /// The value `nm` reports for `name` in `file`.
 fn b08_symbol(file: &Path, name: &str) -> u64 {
-    nm(&[], file)
-        .lines()
-        .find_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.len() == 3 && fields[2] == name).then(|| u64::from_str_radix(fields[0], 16).unwrap())
-        })
-        .unwrap_or_else(|| panic!("no symbol {name} in {}", file.display()))
+    find_nm_symbol(&nm(&[], file), name).unwrap_or_else(|| panic!("no symbol {name} in {}", file.display()))
 }
 
 /// Link `args` with a gcc-like `compiler` through Bald and check it worked.

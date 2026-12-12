@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
@@ -45,9 +45,8 @@ fn collected_and_retained_markers_cover_the_64_name_boundary() {
                 .env("BALD_CACHE", "0")
                 .args(["--gc-sections", "-z", "start-stop-gc"])
                 .args(&t.objects)
-                .arg("-o")
-                .arg(&image);
-            output_ok(&mut command, "link marker liveness boundary");
+                .output_file(&image);
+            command.checked_as("link marker liveness boundary");
             assert_eq!(run(&image).status.code(), Some(42), "count={count}, linker={linker:?}");
         }
     }
@@ -87,8 +86,7 @@ fn markers_demanded_only_by_a_shared_library_cover_both_search_paths() {
                 .arg(&library)
                 .arg("-rpath")
                 .arg(t.dir.path())
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .checked_as("link DSO-demanded marker definitions");
             assert_eq!(run(&image).status.code(), Some(42), "count={count}, linker={linker:?}");
         }
@@ -114,8 +112,7 @@ fn collected_weak_markers_keep_shared_definitions() {
             // 31415) keeps `myset`, which then defines the markers.
             .arg("-Wl,--gc-sections,-z,start-stop-gc")
             .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .checked_as("link collected markers");
         assert_eq!(run(&image).status.code(), Some(0));
     }

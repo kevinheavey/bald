@@ -7,7 +7,7 @@ use crate::support::{records, success};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::uncached;
+use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -23,14 +23,7 @@ fn test_dir() -> Option<TestDir> {
 /// bald as `ld` (GNU personality) or, through a symlink, as `ld.lld`.
 fn link_as(t: &TestDir, lld: bool, image: &Path, objects: &[&Path], flags: &[&str]) -> Output {
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    uncached(program)
-        .args(["--no-fork", "--threads=1"])
-        .args(flags)
-        .args(objects)
-        .arg("-o")
-        .arg(image)
-        .output()
-        .unwrap()
+    uncached(program).args(["--no-fork", "--threads=1"]).args(flags).args(objects).output_file(image).output().unwrap()
 }
 
 fn refused(out: Output, what: &str) {

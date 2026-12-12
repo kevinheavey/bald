@@ -7,7 +7,9 @@
 use bald_test_support_elf::elf_harness::x86_64_host;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_incremental::{checked, compile_asm, fixture, fresh_equal, link, x86_64_asm};
+use bald_test_support_incremental::{
+    checked, compile_asm, fixture, fresh_equal, link, linked_output, scratch_output, x86_64_asm,
+};
 use std::path::Path;
 use std::process::Command;
 
@@ -28,11 +30,7 @@ fn warm(dir: &Path, inputs: &[&str], flags: &[&str], exit: Option<i32>, budget_d
     } else {
         assert!(null.contains("null-link:"), "{null}");
     }
-    assert!(
-        bald_test_support_incremental::read_output(dir.join("out")).unwrap()
-            == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
-        "{null}"
-    );
+    assert!(linked_output(dir) == scratch_output(dir), "{null}");
     Image::read(&dir.join("out"))
 }
 

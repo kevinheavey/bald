@@ -6,7 +6,7 @@ use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::command_in;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_elf::elf_fixtures::PLAIN;
-use bald_test_support_elf::elf_harness::{link_lld, link_lld_ok};
+use bald_test_support_elf::elf_harness::{bald_ld, link_lld, link_lld_ok};
 use bald_test_support_elf::elf_metadata::crc32;
 use bald_test_support_elf::elf_script::symbol_value;
 use bald_test_support_host_tools::skip_unless;
@@ -486,7 +486,7 @@ void _start(void) {
 
     // The same layout without the index, for gdb-add-index to index.
     let plain = t.path("plain");
-    Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&plain).args(&t.objects).checked_output();
+    bald_ld().arg("-o").arg(&plain).args(&t.objects).checked_output();
     let added = Command::new("gdb-add-index").arg(&plain).output();
     match added {
         Ok(out) if out.status.success() => {}
@@ -700,12 +700,8 @@ fn macro_imports_name_the_kept_copy_of_their_group() {
     let exe = t.link_ok(&[]);
     let partial = t.path("partial.o");
     let relinked = t.path("relinked");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["-r", "-o"])
-        .arg(&partial)
-        .args(&t.objects)
-        .checked_output();
-    Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&relinked).arg(&partial).checked_output();
+    bald_ld().args(["-r", "-o"]).arg(&partial).args(&t.objects).checked_output();
+    bald_ld().arg("-o").arg(&relinked).arg(&partial).checked_output();
     for file in [&exe, &relinked] {
         let dump = Command::new("llvm-dwarfdump").arg("--debug-macro").arg(file).checked_output();
         let dump = String::from_utf8_lossy(&dump.stdout);
@@ -1256,10 +1252,7 @@ fn clang_dwarf5_indexes_follow_big_endian_indexed_addresses_and_range_lists() {
         }
         let executable = t.path("indexed");
         let reference = t.path("reference");
-        for (mut linker, output) in [
-            (Command::new(bald_test_support_base::bald_bfd_executable()), &executable),
-            (reference_lld(Flavor::LdLld), &reference),
-        ] {
+        for (mut linker, output) in [(bald_ld(), &executable), (reference_lld(Flavor::LdLld), &reference)] {
             linker.args(["--gdb-index", "--compress-debug-sections=zlib", "-e", "one"]);
             if target.starts_with("armeb") {
                 linker.arg("--be8");
@@ -1327,7 +1320,7 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
         for split in [false, true] {
             let program = t.path("names");
             let symbols = t.path("names.debug");
-            let mut bald = Command::new(bald_test_support_base::bald_bfd_executable());
+            let mut bald = bald_ld();
             bald.args(["--debug-names", "--emit-relocs", "--build-id", compression])
                 .args(&objects)
                 .arg("-o")
@@ -1374,12 +1367,7 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
     }
     for flags in [["--debug-names", "--no-debug-names"], ["--no-debug-names", "--debug-names"]] {
         let output = t.path("last-option");
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(flags)
-            .args(&objects)
-            .arg("-o")
-            .arg(&output)
-            .checked_as("name index switch order");
+        bald_ld().args(flags).args(&objects).arg("-o").arg(&output).checked_as("name index switch order");
         let dump = Command::new("llvm-dwarfdump").arg("--debug-names").arg(output).checked_as("name index switch dump");
         let count = String::from_utf8_lossy(&dump.stdout).matches("Name Index @").count();
         assert_eq!(count, if flags[1] == "--debug-names" { 1 } else { 2 });
@@ -1404,7 +1392,7 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
             objects.push(copy);
         }
         let output = t.path("merged");
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["--debug-names", "--compress-debug-sections=zstd", "-e", "0"])
             .args(&objects)
             .arg("-o")
@@ -1440,11 +1428,8 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
                 "{target}: {found:?}"
             );
         }
-        let partial = Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-r", "--debug-names"])
-            .input_output(&object, t.path("partial.o"))
-            .output()
-            .unwrap();
+        let partial =
+            bald_ld().args(["-r", "--debug-names"]).input_output(&object, t.path("partial.o")).output().unwrap();
         assert!(!partial.status.success());
         assert!(String::from_utf8_lossy(&partial.stderr).contains("-r and --debug-names"));
     }
@@ -1467,7 +1452,7 @@ fn debug_names_keep_dwarf_lookup_when_gdb_index_would_be_partial() {
         for split in [false, true] {
             let output = t.path(if split { "combined-split" } else { "combined" });
             let symbols = t.path("combined.debug");
-            let mut link = Command::new(bald_test_support_base::bald_bfd_executable());
+            let mut link = bald_ld();
             link.args([
                 "--incremental",
                 "--debug-names",

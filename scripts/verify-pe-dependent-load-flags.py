@@ -1,16 +1,13 @@
 """Compare dependent DLL load flags, surrounding object bytes and diagnostics with pinned LLD."""
 
-import argparse
-import os
-import shutil
 from itertools import product
 from pathlib import Path
 import re
 import struct
 import subprocess
-import tempfile
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 def object_file(work, bits, declared, seed=0x4000):
@@ -79,10 +76,7 @@ def dependent_load_survey(bald, work):
     for coff, flavor in [(True, "lld-link"), (False, "ld.lld")]:
         reference = [reference_lld(flavor)]
         named = work / (flavor + EXE)
-        if os.name == "nt":
-            shutil.copy2(bald, named)
-        else:
-            named.symlink_to(bald)
+        linker_alias(bald, named)
         commands = [[named, "--no-fork"], [bald, "--no-fork"] if coff else [bald, "-flavor", flavor, "--no-fork"]]
         if coff:
             switches = [(("/dependentloadflag:0",), 0), (("/DependentLoadFlag:2048",), 2048),
@@ -177,10 +171,6 @@ def dependent_load_relinks(work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, required=True)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        work = Path(directory)
-        links = dependent_load_survey(args.linker.resolve(strict=True), work)
+    with linker_survey(__doc__) as (linker, work):
+        links = dependent_load_survey(linker, work)
         print(f"Verified {links} PE links and {dependent_load_relinks(work)} incremental links.")

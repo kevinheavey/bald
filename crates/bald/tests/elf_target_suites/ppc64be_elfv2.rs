@@ -1,8 +1,9 @@
 //! Big-endian ELFv2 uses direct entries like ppc64le and big-endian fields.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -27,10 +28,11 @@ fn compile(t: &TestDir, compiler: &str, name: &str, source: &str, flags: &[&str]
     if compiler.starts_with("clang") {
         command.arg("--target=powerpc64-linux-musl");
     }
-    output_ok(
-        command.args(["-mabi=elfv2", "-O2", "-c"]).args(flags).arg(src).arg("-o").arg(&object),
-        "PPC64 ELFv2 compiler",
-    );
+    command
+        .args(["-mabi=elfv2", "-O2", "-c"])
+        .args(flags)
+        .input_output(src, &object)
+        .checked_as("PPC64 ELFv2 compiler");
     object
 }
 fn run(image: &Path) {
@@ -87,7 +89,7 @@ long entry(void) { return pointer(second)==helper(second) ? pointer(second) : 1;
                     } else {
                         command.args([&main, &library]);
                     }
-                    output_ok(&mut command, "PPC64 ELFv2 link");
+                    command.checked_as("PPC64 ELFv2 link");
                     run(&image);
                 }
             }
@@ -104,7 +106,7 @@ fn abi_unspecified_inputs_do_not_override_an_explicit_elfv2_input() {
     std::fs::write(&start, data).unwrap();
     let main = compile(&t, "powerpc64-linux-gnu-gcc", "main.c", "long entry(void){return 42;}", &[]);
     let image = t.path("abi-zero");
-    Command::new(bald_bfd_executable()).arg("-o").arg(&image).args([start, main]).checked_as("ABI-zero then ELFv2");
+    bald_ld().arg("-o").arg(&image).args([start, main]).checked_as("ABI-zero then ELFv2");
     assert!(readelf_stdout(&["-h"], &image).contains("abiv2"));
     run(&image);
 }
@@ -137,7 +139,7 @@ __attribute__((noinline)) int shared_function(void) { return in_dso+shared_data+
             &flags,
         );
         let shared = t.path("libpayload.so");
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .args(["-shared", "-soname", "libpayload.so", "-o"])
             .arg(&shared)
             .arg(&library)
@@ -161,10 +163,9 @@ int main(void) { pthread_t thread; void *result; if(pthread_create(&thread,0,wor
         for mode in ["static", "static-pie", "dynamic"] {
             let dynamic = mode == "dynamic";
             let image = t.path("musl-program");
-            let mut command = Command::new(bald_bfd_executable());
+            let mut command = bald_ld();
             command
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .arg(root.join(if mode == "static-pie" { "lib/rcrt1.o" } else { "lib/crt1.o" }))
                 .arg(root.join("lib/crti.o"))
                 .arg(&main);
@@ -186,7 +187,7 @@ int main(void) { pthread_t thread; void *result; if(pthread_create(&thread,0,wor
                 command.env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", "16384");
             }
             command.arg(root.join("lib/crtn.o"));
-            output_ok(&mut command, "ELFv2 musl link");
+            command.checked_as("ELFv2 musl link");
             run(&image);
         }
     }
@@ -219,11 +220,7 @@ long entry(void) {
             flags,
         );
         let image = t.path("ifunc");
-        Command::new(bald_bfd_executable())
-            .args(["-static", "-o"])
-            .arg(&image)
-            .args([&start, &object])
-            .checked_as("ELFv2 IFUNC link");
+        bald_ld().args(["-static", "-o"]).arg(&image).args([&start, &object]).checked_as("ELFv2 IFUNC link");
         assert!(readelf_stdout(&["-r"], &image).contains("R_PPC64_IRELATIVE"));
         run(&image);
     }
@@ -244,11 +241,10 @@ fn llvm_lto_generates_big_endian_elfv2_objects() {
             &[mode, "--target=powerpc64-linux-musl"],
         );
         let image = t.path("lto");
-        Command::new(bald_bfd_executable())
+        bald_ld()
             .arg("-plugin")
             .arg(lib.with_file_name("LLVMgold.so"))
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .args([&start, &object])
             .checked_as("ELFv2 LTO link");
         assert!(readelf_stdout(&["-h"], &image).contains("abiv2"));

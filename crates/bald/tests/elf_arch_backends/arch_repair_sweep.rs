@@ -66,8 +66,7 @@ fn la32_tls_descriptor_pcadd_relocations_link() {
             let out = uncached(bald_as(dir.path(), personality))
                 .arg(&obj)
                 .args(kind)
-                .arg("-o")
-                .arg(&image)
+                .output_file(&image)
                 .args(extra)
                 .output()
                 .expect("run bald");

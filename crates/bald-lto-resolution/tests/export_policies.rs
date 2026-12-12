@@ -1,27 +1,15 @@
 mod support;
 
 use bald_lto_abi::{
-    LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP, PluginSym,
+    LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP,
 };
 use bald_lto_comdat::Place;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions};
-use support::options;
-
-fn symbol(name: &str, kind: u8) -> PluginSym {
-    PluginSym { name: name.as_bytes().to_vec(), kind, visibility: 0, size: 0, has_comdat: false }
-}
+use support::{claimed_file, options, symbol};
 
 #[test]
 fn lld_explicit_exports_require_regular_visibility_but_default_exports_do_not() {
-    let mut claimed = [ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
-        name: "ir.o",
-        position: Place::at(0),
-        symbols: vec![symbol("x", LDPK_WEAKDEF)],
-        excluded: false,
-    }];
+    let mut claimed = [claimed_file(0, "ir.o", Place::at(0), vec![symbol("x", LDPK_WEAKDEF)])];
     let native = NativeSymbols::default();
     let mut list = bald_version_script::DynamicList::default();
     list.add_str("x");
@@ -43,15 +31,8 @@ fn lld_explicit_exports_require_regular_visibility_but_default_exports_do_not() 
 
 #[test]
 fn excluded_archive_definitions_are_not_exported() {
-    let mut claimed = [ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
-        name: "lib.a(x.o)",
-        position: Place::at(0),
-        symbols: vec![symbol("x", LDPK_DEF)],
-        excluded: true,
-    }];
+    let mut claimed =
+        [ClaimedFile { excluded: true, ..claimed_file(0, "lib.a(x.o)", Place::at(0), vec![symbol("x", LDPK_DEF)]) }];
     let exports_all = ResolutionOptions { exports_all: true, ..options() };
     let mut native = NativeSymbols::default();
     native.dynamic.insert(b"x");
@@ -73,13 +54,8 @@ fn matching_version_globals_keep_excluded_ir_internal_for_each_export_request() 
             let script = bald_version_script::VersionScript::parse_with(text, lld).unwrap();
             for kind in [LDPK_DEF, bald_lto_abi::LDPK_COMMON] {
                 let claimed = [ClaimedFile {
-                    handle: 0,
-                    probed: false,
-                    plugin: 0,
-                    name: "lib.a(x.o)",
-                    position: Place::at(0),
-                    symbols: vec![symbol("x", kind)],
                     excluded: true,
+                    ..claimed_file(0, "lib.a(x.o)", Place::at(0), vec![symbol("x", kind)])
                 }];
                 let native = NativeSymbols::default();
                 let mut list = bald_version_script::DynamicList::default();

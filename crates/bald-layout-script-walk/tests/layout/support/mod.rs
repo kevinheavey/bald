@@ -1,7 +1,7 @@
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_state::{PassInputs, PassResult, ScriptLayoutInputs};
-use bald_layout_script_types::LinkerMade;
+use bald_layout_script_types::{LinkerMade, ScriptSecPlan};
 use bald_script_expr::AssignId;
 use bald_script_sections::{Command, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -27,6 +27,9 @@ pub fn script_section(
 pub struct WalkOptions<'a> {
     pub dots: Option<&'a FxHashMap<AssignId, u64>>,
     pub provided_symbols: Option<&'a FxHashSet<AssignId>>,
+    pub plans: &'a [ScriptSecPlan],
+    pub base: u64,
+    pub assign_addresses: bool,
     pub segments: SegmentRules,
     pub headerless: bool,
     pub headers_size: u64,
@@ -41,6 +44,9 @@ impl Default for WalkOptions<'_> {
         Self {
             dots: None,
             provided_symbols: None,
+            plans: &[],
+            base: 0,
+            assign_addresses: true,
             segments: SegmentRules::gnu(false),
             headerless: true,
             headers_size: 64,
@@ -74,6 +80,16 @@ pub fn walk(
     anchors: &[i64],
     options: WalkOptions<'_>,
 ) -> PassResult {
+    try_walk(outputs, script, order, anchors, options).unwrap()
+}
+
+pub fn try_walk(
+    outputs: &mut [OutputSection],
+    script: &Sections,
+    order: &[OutputSectionId],
+    anchors: &[i64],
+    options: WalkOptions<'_>,
+) -> anyhow::Result<PassResult> {
     bald_layout_script_walk::one_pass(
         outputs,
         &mut [],
@@ -89,21 +105,21 @@ pub fn walk(
                 script_dots: &[],
                 object_symbols: &Default::default(),
                 provided_symbols: options.provided_symbols.unwrap_or(&Default::default()),
-                base: 0,
+                base: options.base,
                 page: 4096,
                 segments: options.segments,
                 headerless: options.headerless,
                 load_headers: false,
                 always_made: options.always_made,
             },
-            plans: &[],
+            plans: options.plans,
             anchors,
             dots: options.dots.unwrap_or(&Default::default()),
             previous_sections: &Default::default(),
             previous_relro_len: None,
             previous_symbols: None,
             headers_size: options.headers_size,
-            assign_addresses: true,
+            assign_addresses: options.assign_addresses,
             relocatable: options.relocatable,
             lld: options.lld,
             injected_tails: &[],
@@ -111,6 +127,5 @@ pub fn walk(
         },
         bald_elf_types::Arch::X86_64,
     )
-    .unwrap()
-    .0
+    .map(|(pass, _)| pass)
 }

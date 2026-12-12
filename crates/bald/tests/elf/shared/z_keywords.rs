@@ -1,12 +1,11 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 
 fn cc(t: &TestDir, flags: &[&str], source: &str, object: &str) {
     Command::new("cc").current_dir(t.dir.path()).args(flags).args(["-c", source, "-o", object]).checked_output();
 }
 
 fn bald(t: &TestDir, args: &[&str]) -> Output {
-    Command::new(bald_bfd_executable()).current_dir(t.dir.path()).args(args).output().unwrap()
+    bald_ld().current_dir(t.dir.path()).args(args).output().unwrap()
 }
 
 fn bald_ok(t: &TestDir, args: &[&str]) -> Output {

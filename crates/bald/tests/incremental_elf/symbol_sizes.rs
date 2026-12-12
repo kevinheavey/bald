@@ -1,7 +1,7 @@
-use bald_test_support_incremental::{compile, fixture, fresh_equal, link, null_link};
+use bald_test_support_incremental::{compile, fixture, fresh_equal, link, linked_output, null_link};
 
 fn assert_sizes(dir: &std::path::Path, expected: &[(&str, u64)]) {
-    let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+    let bytes = linked_output(dir);
     let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
     for (name, size) in expected {
         let mut found = 0;

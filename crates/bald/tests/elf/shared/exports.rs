@@ -1,14 +1,12 @@
 use super::*;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_dynamic::prerequisites::glibc_host;
+use bald_test_support_dynamic::prerequisites::{glibc_fixture, glibc_host};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn shared_gc_keeps_exported_definitions_live() {
-    skip_unless!(glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     bald_shared_lib(
         &t,
         "libkeep.so",
@@ -205,12 +203,7 @@ fn a_dropped_as_needed_library_exports_nothing_under_gnu_ld() {
         let object = t.object(&format!("{name}.s"), source);
         let path = t.path(&format!("lib{name}.so"));
         let soname = format!("-soname=lib{name}.so");
-        Command::new(bald_bfd_executable())
-            .args(["-shared", &soname, "-o"])
-            .arg(&path)
-            .arg(object)
-            .args(extra)
-            .checked_output();
+        bald_ld().args(["-shared", &soname, "-o"]).arg(&path).arg(object).args(extra).checked_output();
         path.display().to_string()
     };
     // libl references cb; liba defines af and needs libl; libd defines

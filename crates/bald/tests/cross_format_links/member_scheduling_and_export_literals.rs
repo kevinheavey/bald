@@ -2,7 +2,7 @@ use bald_test_support_drivers::uncached;
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_wasm_objects::wasm_link_output as wasm_link;
-use bald_test_support_wasm_reader::export_names;
+use bald_test_support_wasm_reader::export_names_in as exports;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,11 +20,6 @@ fn wasm_compile(dir: &Path, name: &str, source: &str) -> PathBuf {
         .input_output(&c, &object)
         .checked_output();
     object
-}
-
-/// The module's export names, in section order.
-fn exports(module: &Path) -> Vec<String> {
-    export_names(&std::fs::read(module).unwrap())
 }
 
 /// Whether `wasm_allocate` returns another address than app's

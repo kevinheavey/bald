@@ -16,6 +16,11 @@ impl Project {
     fn new(arch: &'static str, chained: bool) -> Self {
         Self { t: Md::new(), arch, chained }
     }
+    fn with_entry(arch: &'static str, chained: bool, data: &str) -> Self {
+        let p = Self::new(arch, chained);
+        p.object("entry", &(p.function("entry", 0, false, false) + data));
+        p
+    }
     fn object(&self, name: &str, source: &str) {
         self.t.cc_for(
             &format!("{}-apple-macos14", self.arch),
@@ -82,8 +87,7 @@ fn new_weak_copies_obey_current_link_order() {
         for chained in [false, true] {
             for hidden in [false, true] {
                 for earlier in [false, true] {
-                    let p = Project::new(arch, chained);
-                    p.object("entry", &p.function("entry", 0, false, false));
+                    let p = Project::with_entry(arch, chained, "");
                     p.object("a", &p.function("other", 0, false, false));
                     p.object("b", &p.function("foo", 41, true, hidden));
                     let inputs = if earlier { ["entry.o", "a.o", "b.o"] } else { ["entry.o", "b.o", "a.o"] };
@@ -119,8 +123,7 @@ fn making_a_section_definition_absolute_updates_unchanged_consumers() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
-            let p = Project::new(arch, chained);
-            p.object("entry", &(p.function("entry", 0, false, false) + ".data\n.globl _ptr\n_ptr: .quad _foo\n"));
+            let p = Project::with_entry(arch, chained, ".data\n.globl _ptr\n_ptr: .quad _foo\n");
             p.object("a", &(p.function("other", 0, false, false) + ".data\n.globl _foo\n_foo: .quad 7\n"));
             let inputs = ["entry.o", "a.o"];
             p.link(&inputs, false);
@@ -141,8 +144,7 @@ fn existing_losing_weak_copies_keep_archive_body_edits_patchable() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
-            let p = Project::new(arch, chained);
-            p.object("entry", &(p.function("entry", 0, false, false) + ".data\n.quad _keep\n"));
+            let p = Project::with_entry(arch, chained, ".data\n.quad _keep\n");
             p.object("a", &(p.function("foo", 99, true, false) + &p.function("bar", 199, true, false)));
             p.object(
                 "b",
@@ -169,8 +171,7 @@ fn existing_losing_weak_copies_keep_archive_body_edits_patchable() {
 fn absolute_definitions_becoming_sections_record_future_rebases() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
-        let p = Project::new(arch, false);
-        p.object("entry", &(p.function("entry", 0, false, false) + ".data\n.space 64\n"));
+        let p = Project::with_entry(arch, false, ".data\n.space 64\n");
         p.object("a", &(p.function("other", 0, false, false) + ".globl _foo\n.set _foo,42\n"));
         p.object("b", ".data\n.globl _ptr\n_ptr: .quad 0\n");
         let inputs = ["entry.o", "a.o", "b.o"];
@@ -193,8 +194,7 @@ fn a_promoted_strong_definition_keeps_winning_without_full_links() {
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             for hidden in [false, true] {
-                let p = Project::new(arch, chained);
-                p.object("entry", &p.function("entry", 0, false, false));
+                let p = Project::with_entry(arch, chained, "");
                 p.object("a", &p.function("other", 0, false, false));
                 p.object("b", &p.function("foo", 41, true, hidden));
                 let inputs = ["entry.o", "a.o", "b.o"];
@@ -217,8 +217,7 @@ fn weak_copies_losing_to_absolute_definitions_keep_absolute_fixups() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for value in [0, 42] {
-            let p = Project::new(arch, false);
-            p.object("entry", &(p.function("entry", 0, false, false) + ".data\n.space 64\n"));
+            let p = Project::with_entry(arch, false, ".data\n.space 64\n");
             p.object("a", &p.function("other", 0, false, false));
             p.object("b", &format!(".globl _foo\n.set _foo,{value}\n"));
             let inputs = ["entry.o", "a.o", "b.o"];
@@ -245,11 +244,7 @@ fn strong_names_sharing_weak_addresses_keep_their_own_strength() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
-            let p = Project::new(arch, chained);
-            p.object(
-                "entry",
-                &(p.function("entry", 0, false, false) + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n"),
-            );
+            let p = Project::with_entry(arch, chained, ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n");
             p.object("a", ".data\n.globl _foo\n.private_extern _foo\n.weak_definition _foo\n_foo: .quad 41\n");
             let b = ".data\n.globl _foo,_alias\n.private_extern _foo,_alias\n.weak_definition _alias\n_foo:\n_alias: .quad ";
             p.object("b", &(b.to_owned() + "42\n"));
@@ -276,11 +271,7 @@ fn removing_the_last_common_definition_diagnoses_unchanged_users() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
-            let p = Project::new(arch, chained);
-            p.object(
-                "entry",
-                &(p.function("entry", 0, false, false) + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n"),
-            );
+            let p = Project::with_entry(arch, chained, ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n");
             p.object("a", &(p.function("other", 0, false, false) + ".comm _foo,8,3\n"));
             let inputs = ["entry.o", "a.o"];
             p.link(&inputs, false);
@@ -304,11 +295,7 @@ fn absolute_definitions_ignore_section_only_weak_attributes() {
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
             for order in [false, true] {
-                let p = Project::new(arch, chained);
-                p.object(
-                    "entry",
-                    &(p.function("entry", 0, false, false) + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n"),
-                );
+                let p = Project::with_entry(arch, chained, ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n");
                 p.object("a", &p.function("other", 0, false, false));
                 p.object("b", ".globl _foo\n.weak_definition _foo\n.set _foo,43\n");
                 let inputs = if order { ["entry.o", "b.o", "a.o"] } else { ["entry.o", "a.o", "b.o"] };
@@ -343,12 +330,8 @@ fn common_proofs_follow_other_patches_and_archive_retirement() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
-            let p = Project::new(arch, chained);
-            p.object(
-                "entry",
-                &(p.function("entry", 0, false, false)
-                    + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n.quad _keeper\n"),
-            );
+            let p =
+                Project::with_entry(arch, chained, ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n.quad _keeper\n");
             p.object("a", &p.function("other", 0, false, false));
             p.object("b", ".comm _foo,8,3\n");
             p.object("keep", &p.function("keeper", 0, false, false));
@@ -375,11 +358,7 @@ fn common_proofs_follow_other_patches_and_archive_retirement() {
 fn removing_suppressed_common_declarations_keeps_patching() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
-        let p = Project::new(arch, false);
-        p.object(
-            "entry",
-            &(p.function("entry", 0, false, false) + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n"),
-        );
+        let p = Project::with_entry(arch, false, ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n");
         p.object("a", &(p.function("other", 0, false, false) + ".comm _foo,8,3\n"));
         p.object("b", ".data\n.globl _foo\n_foo: .quad 42\n");
         let inputs = ["entry.o", "a.o", "b.o"];
@@ -397,11 +376,7 @@ fn absolute_weak_bits_do_not_export_private_definitions() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
         for chained in [false, true] {
-            let p = Project::new(arch, chained);
-            p.object(
-                "entry",
-                &(p.function("entry", 0, false, false) + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n"),
-            );
+            let p = Project::with_entry(arch, chained, ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n");
             p.object("a", &p.function("other", 0, false, false));
             p.object("b", ".globl _foo\n.private_extern _foo\n.weak_definition _foo\n.set _foo,43\n");
             let inputs = ["entry.o", "a.o", "b.o"];

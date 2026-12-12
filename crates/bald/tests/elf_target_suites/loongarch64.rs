@@ -1,4 +1,5 @@
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -44,12 +45,7 @@ impl La {
     }
 
     fn link_absolute(&self, args: &[&str], input: &Path) -> Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-e", "f"])
-            .args(args)
-            .input_output(input, self.path("out"))
-            .output()
-            .unwrap()
+        bald_ld().args(["-e", "f"]).args(args).input_output(input, self.path("out")).output().unwrap()
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
@@ -995,11 +991,7 @@ fn relocatable_emit_relocs_gc_and_icf() {
         })
         .collect();
     let combined = la.path("combined.o");
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["-m", "elf64loongarch", "-r", "-o"])
-        .arg(&combined)
-        .args(&objs)
-        .checked_output();
+    bald_ld().args(["-m", "elf64loongarch", "-r", "-o"]).arg(&combined).args(&objs).checked_output();
     assert!(readelf(&["-rW"], &combined).contains("R_LARCH_RELAX"));
     let exe = la.gcc("bald", "from_r", &["-static"], &[&combined]);
     la.check(&exe, "main fails=0");
@@ -1326,7 +1318,7 @@ fn text_at_the_image_base_keeps_what_precedes_it_mapped() {
     let obj = la.path("ttext.o");
     la.object(&src, &obj, &["-O2", "-fno-pic", "-mcmodel=extreme"]);
     let exe = la.path("ttext");
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .args(["-static", "-Ttext=0x120000000", "--section-start=.fard=0x300000000", "-o"])
         .arg(&exe)
         .arg(&obj)

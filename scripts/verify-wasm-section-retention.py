@@ -1,14 +1,11 @@
 """Check which custom sections and debug relocations survive Wasm strip and keep options."""
 
-import argparse
 from itertools import product
 import os
-from pathlib import Path
-import shutil
 import subprocess
-import tempfile
 
 from reference_lld import reference_lld
+from linker_survey import linker_alias, linker_survey
 from wasm_gc_support import name, section
 
 
@@ -113,10 +110,7 @@ def survey(linker, work):
     if ".debug_info" not in debug or "reloc..debug_info" not in relocs:
         raise ValueError("fixture must contain DWARF and its relocations")
     named = work / ("wasm-ld.exe" if os.name == "nt" else "wasm-ld")
-    if os.name == "nt":
-        shutil.copy2(linker, named)
-    else:
-        named.symlink_to(linker)
+    linker_alias(linker, named)
     drivers = ([reference_lld("wasm-ld")], [named, "--no-incremental"], [linker, "--no-incremental"])
     output = work / "image.wasm"
     checked = 0
@@ -152,9 +146,6 @@ def survey(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        direct, relinked = survey(args.linker.resolve(strict=True), Path(directory))
+    with linker_survey(__doc__) as (linker, work):
+        direct, relinked = survey(linker, work)
         print(f"Checked {direct} direct links and {relinked} relinked Wasm section tables.")

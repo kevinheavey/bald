@@ -5,6 +5,38 @@ use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{build_lazy_table, raise_definition_state};
 
+fn metadata(keys: &NameHashKeys, syms: &[LazySym<'_>]) -> Vec<GsymMeta> {
+    syms.iter()
+        .map(|symbol| {
+            let name = symbol.name();
+            GsymMeta { len: name.len() as u32, flags: 0, h: name_hash(name), c: name_confirm(keys, name) }
+        })
+        .collect()
+}
+
+fn lazy_member<'a>(name: &'a str, syms: &'a [LazySym<'a>], meta: &'a [GsymMeta]) -> MemberUnit<'a> {
+    MemberUnit {
+        grouped: false.into(),
+        has_deplibs: false,
+        name,
+        archive_name_len: 0,
+        rank: 0,
+        read_until: Default::default(),
+        data: &[],
+        syms: LazyRows::Ready(syms),
+        meta,
+    }
+}
+
+fn plain_resolver<'r, 'link, 'table>(
+    name_hash_keys: &'r NameHashKeys,
+    lazy_metadata: &'r [(&'link [GsymMeta], usize)],
+    lazy: &'table LazyTable,
+    shadows: &'r DsoShadows,
+) -> MemberResolver<'r, 'link, 'table> {
+    MemberResolver { name_hash_keys, lazy_metadata, lazy, rename: &|_| None, has_wrap: false, shadows }
+}
+
 /// The crate's eager resolution, from a test root.
 fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link> + Sync>(
     files: &[T],
@@ -28,46 +60,21 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     ];
     let second = [LazySym::Def(b"dup")];
     let third = [LazySym::StrongDef(b"many"), LazySym::StrongDef(b"common")];
-    let metadata = |names: &[&[u8]]| {
-        names
-            .iter()
-            .map(|name| GsymMeta { len: name.len() as u32, flags: 0, h: name_hash(name), c: name_confirm(keys, name) })
-            .collect::<Vec<_>>()
-    };
-    let a = metadata(&[b"unique", b"dup", b"many", b"common", b"dup", b"many"]);
-    let b = metadata(&[b"dup"]);
-    let c = metadata(&[b"many", b"common"]);
+    let a = metadata(keys, &first);
+    let b = metadata(keys, &second);
+    let c = metadata(keys, &third);
     let member = |name: &'static str, syms, meta| MemberUnit {
-        grouped: false.into(),
-        has_deplibs: false,
-        name,
         archive_name_len: 3,
         rank: if name.starts_with("a.") { 2 } else { 4 },
-        read_until: Default::default(),
-        data: &[],
-        syms,
-        meta,
+        ..lazy_member(name, syms, meta)
     };
-    let members = [
-        member("a.a(first)", LazyRows::Ready(&first[..]), &a[..]),
-        member("a.a(second)", LazyRows::Ready(&second[..]), &b[..]),
-        member("b.a(third)", LazyRows::Ready(&third[..]), &c[..]),
-    ];
+    let members =
+        [member("a.a(first)", &first, &a), member("a.a(second)", &second, &b), member("b.a(third)", &third, &c)];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&a[..], 4), (&b[..], 1), (&c[..], 2)];
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let shadows = DsoShadows::default();
-    let resolved = resolve_eagerly(
-        &files,
-        MemberResolver {
-            name_hash_keys: keys,
-            lazy_metadata: &lazy_metadata,
-            lazy: &table,
-            rename: &|_| None,
-            has_wrap: false,
-            shadows: &shadows,
-        },
-    );
+    let resolved = resolve_eagerly(&files, plain_resolver(keys, &lazy_metadata, &table, &shadows));
     let symbols = (first.as_slice(), a.as_slice(), resolved.member(0));
     let states =
         || resolved.member(0).iter().map(|entry| entry.map(|entry| entry.regular_state(&table))).collect::<Vec<_>>();
@@ -120,8 +127,6 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
 fn on_demand_member_resolution_matches_eager_across_state_reset() {
     let context = NameHashContext::default();
     let keys = context.keys();
-    let meta =
-        |name: &[u8]| GsymMeta { len: name.len() as u32, flags: 0, h: name_hash(name), c: name_confirm(keys, name) };
     let first_syms = [
         LazySym::StrongDef(b"alpha"),
         LazySym::StrongUndef(b"beta"),
@@ -129,46 +134,19 @@ fn on_demand_member_resolution_matches_eager_across_state_reset() {
         LazySym::StrongUndef(b"wrapped"),
     ];
     let second_syms = [LazySym::StrongDef(b"beta"), LazySym::Def(b"__wrap_wrapped")];
-    let first_meta: Vec<GsymMeta> =
-        [&b"alpha"[..], b"beta", b"gamma", b"wrapped"].iter().map(|name| meta(name)).collect();
-    let second_meta: Vec<GsymMeta> = [&b"beta"[..], b"__wrap_wrapped"].iter().map(|name| meta(name)).collect();
+    let first_meta = metadata(keys, &first_syms);
+    let second_meta = metadata(keys, &second_syms);
     let members = [
-        MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "a.a(first.o)",
-            archive_name_len: 0,
-            rank: 0,
-            read_until: Default::default(),
-            data: &[],
-            syms: LazyRows::Ready(&first_syms),
-            meta: &first_meta,
-        },
-        MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "a.a(second.o)",
-            archive_name_len: 0,
-            rank: 0,
-            read_until: Default::default(),
-            data: &[],
-            syms: LazyRows::Ready(&second_syms),
-            meta: &second_meta,
-        },
+        lazy_member("a.a(first.o)", &first_syms, &first_meta),
+        lazy_member("a.a(second.o)", &second_syms, &second_meta),
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&first_meta[..], 1), (&second_meta[..], 2)];
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
     let rename = |name: &[u8]| (name == b"wrapped").then_some(&b"__wrap_wrapped"[..]);
     let shadows = DsoShadows::default();
-    let resolver = || MemberResolver {
-        name_hash_keys: keys,
-        lazy_metadata: &lazy_metadata,
-        lazy: &table,
-        rename: &rename,
-        has_wrap: true,
-        shadows: &shadows,
-    };
+    let resolver =
+        || MemberResolver { rename: &rename, has_wrap: true, ..plain_resolver(keys, &lazy_metadata, &table, &shadows) };
     let eager = resolve_eagerly(&files, resolver());
     let on_demand = resolve_on_demand(&files, resolver());
     // A handful of symbols is the on-demand route's territory.
@@ -216,38 +194,9 @@ fn shared_shadows_filter_member_references_in_both_resolution_routes() {
         LazySym::StrongUndef(b"wrapped"),
         LazySym::Common(b"alpha"),
     ];
-    let metadata = |names: &[&[u8]]| {
-        names
-            .iter()
-            .map(|name| GsymMeta { len: name.len() as u32, flags: 0, h: name_hash(name), c: name_confirm(keys, name) })
-            .collect::<Vec<_>>()
-    };
-    let definitions = metadata(&[b"alpha", b"beta", b"__wrap_wrapped"]);
-    let references = metadata(&[b"alpha", b"beta", b"wrapped", b"alpha"]);
-    let members = [
-        MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "a.a",
-            archive_name_len: 0,
-            rank: 0,
-            read_until: Default::default(),
-            data: &[],
-            syms: LazyRows::Ready(&providers),
-            meta: &definitions,
-        },
-        MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "b.a",
-            archive_name_len: 0,
-            rank: 0,
-            read_until: Default::default(),
-            data: &[],
-            syms: LazyRows::Ready(&users),
-            meta: &references,
-        },
-    ];
+    let definitions = metadata(keys, &providers);
+    let references = metadata(keys, &users);
+    let members = [lazy_member("a.a", &providers, &definitions), lazy_member("b.a", &users, &references)];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&definitions[..], 3), (&references[..], 1)];
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
@@ -256,14 +205,8 @@ fn shared_shadows_filter_member_references_in_both_resolution_routes() {
         shadows.first.insert(table.entry_by_name(keys, name).unwrap().key(), 0);
     }
     let rename = |name: &[u8]| (name == b"wrapped").then_some(&b"__wrap_wrapped"[..]);
-    let resolver = || MemberResolver {
-        name_hash_keys: keys,
-        lazy_metadata: &lazy_metadata,
-        lazy: &table,
-        rename: &rename,
-        has_wrap: true,
-        shadows: &shadows,
-    };
+    let resolver =
+        || MemberResolver { rename: &rename, has_wrap: true, ..plain_resolver(keys, &lazy_metadata, &table, &shadows) };
     for resolved in [resolve_eagerly(&files, resolver()), resolve_on_demand(&files, resolver())] {
         // Definitions and COMMON upgrades remain in the table. Only the
         // later member's undefined references to shared providers disappear.
@@ -290,28 +233,8 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
     let first = [LazySym::StrongDef(names[1])];
     let second = [LazySym::StrongUndef(names[0]), LazySym::Def(names[1])];
     let members = [
-        MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "a.a(other.o)",
-            archive_name_len: 0,
-            rank: 0,
-            read_until: Default::default(),
-            data: &[],
-            syms: LazyRows::Ready(&first),
-            meta: &metadata[1..],
-        },
-        MemberUnit {
-            grouped: false.into(),
-            has_deplibs: false,
-            name: "b.a(self.o)",
-            archive_name_len: 0,
-            rank: 1,
-            read_until: Default::default(),
-            data: &[],
-            syms: LazyRows::Ready(&second),
-            meta: &metadata,
-        },
+        lazy_member("a.a(other.o)", &first, &metadata[1..]),
+        MemberUnit { rank: 1, ..lazy_member("b.a(self.o)", &second, &metadata) },
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&metadata[1..], 1), (&metadata[..], 1)];
@@ -321,14 +244,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
     let shadows = DsoShadows::default();
     let resolved = resolve_on_demand(
         &files,
-        MemberResolver {
-            name_hash_keys: keys,
-            lazy_metadata: &lazy_metadata,
-            lazy: &lazy,
-            rename: &rename,
-            has_wrap: true,
-            shadows: &shadows,
-        },
+        MemberResolver { rename: &rename, has_wrap: true, ..plain_resolver(keys, &lazy_metadata, &lazy, &shadows) },
     );
     let chosen = bald_resolve_extract_chosen::Chosen::default();
     let (mut queue, mut causes) = (Vec::new(), Vec::new());
@@ -367,24 +283,8 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
         LazySym::Common(b"common"),
         LazySym::WeakUndef(b"weak_only"),
     ]);
-    let metadata: Vec<_> = syms
-        .iter()
-        .map(|symbol| {
-            let name = symbol.name();
-            GsymMeta { len: name.len() as u32, h: name_hash(name), c: name_confirm(keys, name), flags: 0 }
-        })
-        .collect();
-    let member = MemberUnit {
-        grouped: false.into(),
-        has_deplibs: false,
-        name: "a.a(member)",
-        archive_name_len: 3,
-        rank: 1,
-        read_until: Default::default(),
-        data: &[],
-        syms: LazyRows::Ready(&syms),
-        meta: &metadata,
-    };
+    let metadata = metadata(keys, &syms);
+    let member = MemberUnit { archive_name_len: 3, rank: 1, ..lazy_member("a.a(member)", &syms, &metadata) };
     let files = [LoadedFile::Lazy(&member)];
     let lazy_metadata = [(metadata.as_slice(), 16_386)];
     let lazy = bald_test_support_par::par(|par| {
@@ -399,17 +299,7 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
     });
     assert!(lazy.filters_definitions());
     let shadows = DsoShadows::default();
-    let resolved = resolve_eagerly(
-        &files,
-        MemberResolver {
-            name_hash_keys: keys,
-            lazy_metadata: &lazy_metadata,
-            lazy: &lazy,
-            rename: &|_| None,
-            has_wrap: false,
-            shadows: &shadows,
-        },
-    );
+    let resolved = resolve_eagerly(&files, plain_resolver(keys, &lazy_metadata, &lazy, &shadows));
     assert!(resolved.member(0)[..16_384].iter().any(Option::is_none));
     let symbols = (syms.as_slice(), metadata.as_slice(), resolved.member(0));
     raise_definitions(&lazy, symbols).unwrap();
@@ -457,20 +347,13 @@ fn gnu_plugin_references_respect_the_original_archive_scan() {
             GsymMeta { flags: if ir { GsymMeta::PLUGIN_IR_SOURCE } else { 0 }, ..row },
         ];
         let member = |syms, meta| MemberUnit {
-            name: "lib.a(member)",
             archive_name_len: 5,
-            data: &[],
-            syms,
-            meta,
             rank: 2,
-            read_until: Default::default(),
             grouped: grouped.into(),
-            has_deplibs: false,
+            ..lazy_member("lib.a(member)", syms, meta)
         };
-        let mut members = [
-            member(LazyRows::Ready(&provider[..]), &defined[..]),
-            member(LazyRows::Ready(&reference[usize::from(mixed == 0)..]), &referenced[usize::from(mixed == 0)..]),
-        ];
+        let from = usize::from(mixed == 0);
+        let mut members = [member(&provider[..], &defined[..]), member(&reference[from..], &referenced[from..])];
         if forward {
             members.swap(0, 1);
         }
@@ -494,14 +377,7 @@ fn gnu_plugin_references_respect_the_original_archive_scan() {
         }
         let shadows = DsoShadows::default();
         for on_demand in [false, true] {
-            let resolver = MemberResolver {
-                name_hash_keys: keys,
-                lazy_metadata: &metadata,
-                lazy: &table,
-                rename: &|_| None,
-                has_wrap: false,
-                shadows: &shadows,
-            };
+            let resolver = plain_resolver(keys, &metadata, &table, &shadows);
             let resolved =
                 if on_demand { resolve_on_demand(&files, resolver) } else { resolve_eagerly(&files, resolver) };
             assert_eq!(

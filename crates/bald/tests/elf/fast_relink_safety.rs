@@ -3,7 +3,7 @@
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_cache::{FAST_A_ASM, FAST_START_ASM, assert_verdict, expect_link, relink_verdict};
-use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
+use bald_test_support_elf::elf_harness::{bald_ld, link_image, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_relink::coarse_mount::CoarseMount;
 use bald_test_support_verdict::Verdict;
@@ -73,7 +73,7 @@ fn relocatable_body_edits_patch_and_keep_build_ids_and_file_mode() {
                 edit_value(&t, old, value);
                 let cached = expect_link(t.link(&args), Verdict::Patch);
                 let final_image = t.path("final");
-                Command::new(bald_test_support_base::bald_bfd_executable())
+                bald_ld()
                     .args(["--no-fork", "-o"])
                     .arg(&final_image)
                     .arg(&cached)
@@ -661,7 +661,7 @@ fn output_edits_before_a_forked_teardown_relink() {
 /// (`BALD_INTERNAL_TEST_COMMIT_CRASH`), every other cache field written.
 fn crashed_relink(t: &TestDir) {
     use std::os::unix::process::ExitStatusExt as _;
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    let out = bald_ld()
         .env("BALD_INTERNAL_TEST_COMMIT_CRASH", "1")
         .args(["--no-fork", "--stats", "-o"])
         .arg(t.path("out"))

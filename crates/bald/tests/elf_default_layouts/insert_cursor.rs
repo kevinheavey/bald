@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr_opt};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 fn geometry(image: &std::path::Path, name: &str) -> (u64, u64) {
@@ -119,9 +120,7 @@ bss_value: .zero 3
                 .env("BALD_CACHE", "0")
                 .args(["--no-dynamic-linker", "-e", "_start", "-T"])
                 .arg(t.path("insert.ld"))
-                .arg(&object)
-                .arg("-o")
-                .arg(&image);
+                .input_output(&object, &image);
             if !mode.is_empty() {
                 command.arg(mode);
             }

@@ -1,6 +1,5 @@
 use bald_test_support_incremental::{cache, checked};
 use std::path::Path;
-use std::process::Command;
 fn link(dir: &Path, arm: bool, fresh: bool) -> String {
     checked(
         bald_test_support_macho::macho::link_command()
@@ -82,33 +81,7 @@ fn custom_section_reports_its_content_size(entry: impl Fn(u64) -> String) {
     bald_test_support_host_tools::skip_unless!(bald_test_support_macho::macho::have_tools());
     for arm in [true, false] {
         let t = bald_test_support_macho::macho::Md::new();
-        let link = |fresh: bool| {
-            let output = t.path(if fresh { "fresh.dylib" } else { "out.dylib" });
-            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
-                .args([
-                    "--no-fork",
-                    "--threads=1",
-                    "--incremental",
-                    "--stats",
-                    "-arch",
-                    if arm { "arm64" } else { "x86_64" },
-                    "-dylib",
-                    "-platform_version",
-                    "macos",
-                    "11",
-                    "11",
-                    "-install_name",
-                    "/test/regs.dylib",
-                ])
-                .arg(t.path("regs.o"))
-                .arg("-o")
-                .arg(&output)
-                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            bald_test_support_macho::macho::assert_success(&result, "custom section link");
-            (output, String::from_utf8_lossy(&result.stderr).into_owned())
-        };
+        let link = |fresh| crate::link_dylib(&t, arm, "/test/regs.dylib", &["regs.o"], fresh, "custom section link");
         for entries in [1, 2] {
             let ret = if arm { "ret" } else { "retq" };
             let source =

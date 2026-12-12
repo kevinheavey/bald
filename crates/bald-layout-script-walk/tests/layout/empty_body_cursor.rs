@@ -1,5 +1,4 @@
-use bald_elf_types::Arch;
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
+use crate::support::{self, WalkOptions};
 use bald_layout_script_types::OutSecs;
 use bald_output_section_bits::BackendMetadata;
 
@@ -32,44 +31,18 @@ fn empty_backend_orphans_preserve_an_addressed_bodys_assignment_cursor() {
         // The absent backend is between the removed description and any
         // following assignment; it must preserve both available cursors.
         let anchors = [0, tail_command as i64, 1];
-        let (pass, _) = bald_layout_script_walk::one_pass(
+        let pass = support::walk(
             &mut outputs.secs,
-            &mut [],
-            &PassInputs {
-                reserved_loads: 0,
-                empty_retention: Default::default(),
-                reuse: None,
-                layout: ScriptLayoutInputs {
-                    by_command: &[],
-                    sections: &script,
-                    early_defined: None,
-                    order: &order,
-                    script_dots: &[],
-                    object_symbols: &Default::default(),
-                    provided_symbols: &Default::default(),
-                    base: 0,
-                    page: 4096,
-                    segments: bald_layout_placement::SegmentRules::gnu(true),
-                    headerless: false,
-                    load_headers: false,
-                    always_made: &[(b".got", 3)],
-                },
-                plans: &[],
-                anchors: &anchors,
-                dots: &Default::default(),
-                previous_sections: &Default::default(),
-                previous_relro_len: None,
-                previous_symbols: None,
-                headers_size: 64,
-                assign_addresses: true,
-                relocatable: false,
-                lld: false,
-                injected_tails: &[],
-                linker_made: &[],
+            &script,
+            &order,
+            &anchors,
+            WalkOptions {
+                segments: bald_layout_placement::SegmentRules::gnu(true),
+                headerless: false,
+                always_made: &[(b".got", 3)],
+                ..WalkOptions::default()
             },
-            Arch::X86_64,
-        )
-        .unwrap();
+        );
         assert_eq!(outputs.secs[tail].addr, expected, "{separator}");
         assert_eq!(pass.symbols[b"body".as_slice()], 0x5000, "{separator}");
         if let Some(after) = after {

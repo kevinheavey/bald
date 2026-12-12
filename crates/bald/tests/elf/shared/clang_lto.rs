@@ -1,6 +1,5 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 #[test]
@@ -391,7 +390,7 @@ fn foreign_target_bitcode_is_refused_before_codegen() {
     std::fs::create_dir(&temporaries).unwrap();
     for target in ["aarch64-linux-gnu", "riscv64-linux-gnu"] {
         let foreign = clang_object(&t, target, "int f(void){return 1;}", &["-flto", &format!("--target={target}")]);
-        let output = Command::new(bald_bfd_executable())
+        let output = bald_ld()
             .env("TMPDIR", &temporaries)
             .arg(&main)
             .input_output(&foreign, t.path("foreign.out"))
@@ -446,7 +445,7 @@ fn foreign_target_bitcode_is_refused_once_extracted() {
         Command::new(compiler_archiver("clang")).arg("crs").arg(t.path(archive)).arg(member).checked_output();
     }
     let link = |args: &[&std::ffi::OsStr]| {
-        Command::new(bald_bfd_executable()).arg(&main).args(args).arg("-o").arg(t.path("foreign.out")).output().unwrap()
+        bald_ld().arg(&main).args(args).arg("-o").arg(t.path("foreign.out")).output().unwrap()
     };
     let archive = t.path("libga.a");
     for (args, name) in [

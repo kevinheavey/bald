@@ -141,8 +141,7 @@ impl BinCase {
     }
 
     pub(crate) fn tool(&self, tool: &str, args: &[&str]) -> String {
-        let out = Command::new(tool).args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let out = Command::new(tool).args(args).current_dir(&self.dir).checked_output();
         String::from_utf8(out.stdout).unwrap()
     }
 }

@@ -147,8 +147,18 @@ pub fn fresh_equal(dir: &Path, args: &[&str]) {
 }
 
 #[track_caller]
+pub fn linked_output(dir: &Path) -> Vec<u8> {
+    read_output(dir.join("out")).unwrap()
+}
+
+#[track_caller]
+pub fn scratch_output(dir: &Path) -> Vec<u8> {
+    read_output(dir.join("scratch/out")).unwrap()
+}
+
+#[track_caller]
 pub fn assert_scratch(dir: &Path) {
-    assert_eq!(read_output(dir.join("out")).unwrap(), read_output(dir.join("scratch/out")).unwrap());
+    assert_eq!(linked_output(dir), scratch_output(dir));
 }
 
 pub fn relocated(log: &str) -> usize {

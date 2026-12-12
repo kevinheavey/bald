@@ -18,9 +18,9 @@ fn b22_sections(image: &Path) -> Vec<(String, String, u64, u64, u64, String)> {
             Some((
                 fields[0].to_owned(),
                 fields[1].to_owned(),
-                parse_hex_field(fields[2]),
-                parse_hex_field(fields[3]),
-                parse_hex_field(fields[4]),
+                parse_hex(fields[2]),
+                parse_hex(fields[3]),
+                parse_hex(fields[4]),
                 flags,
             ))
         })
@@ -50,7 +50,7 @@ fn b22_instructions(disassembly: &str, function: &str) -> Vec<(u64, Vec<u8>)> {
         .take_while(|line| !line.trim().is_empty())
         .filter_map(|line| {
             let mut columns = line.split('\t');
-            let address = parse_hex_field(columns.next()?.trim().trim_end_matches(':'));
+            let address = parse_hex(columns.next()?.trim().trim_end_matches(':').trim_end());
             let bytes = columns.next()?.split_whitespace().map(|byte| u8::from_str_radix(byte, 16).unwrap()).collect();
             Some((address, bytes))
         })
@@ -548,7 +548,7 @@ fn pr_20636_arm_relocatable_link_exidx_relocations() {
                 let prel31 = table
                     .lines()
                     .filter(|line| line.contains("R_ARM_PREL31"))
-                    .any(|line| line.split_whitespace().next().map(parse_hex_field) == Some(entry));
+                    .any(|line| line.split_whitespace().next().map(parse_hex) == Some(entry));
                 assert!(prel31, "order {index}: {name}+{entry:#x} has no R_ARM_PREL31:\n{relocs}");
             }
         }

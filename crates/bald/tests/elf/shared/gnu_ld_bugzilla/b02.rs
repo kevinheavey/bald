@@ -277,8 +277,8 @@ fn pr_594_non_alloc_section_in_pt_note_segment() {
         .unwrap_or_else(|| panic!("{headers}"))
         .split_whitespace()
         .collect();
-    let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
-    assert_eq!((hex(note[1]), hex(note[4]), hex(note[5])), (offset, 3, 0), "{headers}");
+
+    assert_eq!((parse_hex(note[1]), parse_hex(note[4]), parse_hex(note[5])), (offset, 3, 0), "{headers}");
     let bytes = std::fs::read(&exe).unwrap();
     assert_eq!(&bytes[offset as usize..offset as usize + 3], &[0, 1, 42]);
 }

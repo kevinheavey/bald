@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 //! Reduced exact-script differential cases: GNU 2.44 and LLD 23.
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,10 +11,13 @@ fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path]) -> Path
     let driver = bald_as(t.dir.path(), personality);
     let script_path = t.write("layout.ld", script);
     let image = t.path("image");
-    output_ok(
-        Command::new(driver).env("BALD_CACHE", "0").arg("-T").arg(script_path).args(objects).arg("-o").arg(&image),
-        personality,
-    );
+    Command::new(driver)
+        .env("BALD_CACHE", "0")
+        .arg("-T")
+        .arg(script_path)
+        .args(objects)
+        .output_file(&image)
+        .checked_as(personality);
     image
 }
 

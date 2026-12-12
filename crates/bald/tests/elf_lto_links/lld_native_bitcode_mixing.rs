@@ -1,12 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, uncached_in};
 use std::path::Path;
 use std::process::Command;
 
 use crate::support::archive;
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Compile `source` (C or C++ by `file`'s extension) to `<stem>.o` with
@@ -15,29 +13,27 @@ fn compile(dir: &Path, file: &str, source: &str, flags: &[&str]) {
     std::fs::write(dir.join(file), source).unwrap();
     let (stem, ext) = file.rsplit_once('.').unwrap();
     let driver = if ext == "c" { "clang" } else { "clang++" };
-    output_ok(
-        command_in(driver, dir).args(["-c", "-O1", "-fPIC"]).args(flags).input_output(file, format!("{stem}.o")),
-        file,
-    );
+    command_in(driver, dir)
+        .args(["-c", "-O1", "-fPIC"])
+        .args(flags)
+        .input_output(file, format!("{stem}.o"))
+        .checked_as(file);
 }
 
 /// Link with clang++ through `linker` (`-fuse-ld=lld --ld-path=`), with
 /// `$ORIGIN` as the run path.
 fn link(dir: &Path, linker: &Path, args: &[&str], out: &str) {
-    output_ok(
-        uncached_in("clang++", dir)
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", linker.display()))
-            .args(args)
-            .arg("-Wl,-rpath,$ORIGIN")
-            .arg("-o")
-            .arg(out),
-        out,
-    );
+    uncached_in("clang++", dir)
+        .arg("-fuse-ld=lld")
+        .arg(format!("--ld-path={}", linker.display()))
+        .args(args)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .output_file(out)
+        .checked_as(out);
 }
 
 fn run(dir: &Path, exe: &str) -> String {
-    let out = output_ok(&mut Command::new(dir.join(exe)), exe);
+    let out = Command::new(dir.join(exe)).checked_as(exe);
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -49,8 +45,7 @@ fn run(dir: &Path, exe: &str) -> String {
 /// member and for the bitcode member without the version script).
 #[test]
 fn lld_exclude_libs_keeps_a_bitcode_member_definition_local_under_an_executable_version_script() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "clang++", "llvm-ar"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "clang++", "llvm-ar"]) else { return };
     compile(&dir, "d.c", "__attribute__((weak)) int shared_v = 3;\nint dso_get(void) { return shared_v; }\n", &[]);
     compile(
         &dir,
@@ -75,7 +70,6 @@ fn lld_exclude_libs_keeps_a_bitcode_member_definition_local_under_an_executable_
     let expected = run(&dir, "ref");
     assert_eq!(expected, "7 3\n", "LLD 23 keeps the excluded member's shared_v local");
     assert_eq!(run(&dir, "bald"), expected, "bald exports the excluded bitcode member's shared_v");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// LLD 23 inserts `foo@@V2` under its stem `foo` (`SymbolTable::insert`), so
@@ -84,8 +78,7 @@ fn lld_exclude_libs_keeps_a_bitcode_member_definition_local_under_an_executable_
 /// library's `foo@@V2` is "foo E", with `c.o` first it is "foo C".
 #[test]
 fn lld_default_version_definition_and_its_plain_name_resolve_in_input_order_across_bitcode() {
-    let Some(tmp) = TestDir::with_tools(&["clang", "clang++"]) else { return };
-    let dir = tmp.dir.path().to_path_buf();
+    let Some(dir) = ScratchDir::with_tools(&["clang", "clang++"]) else { return };
     compile(
         &dir,
         "c.c",
@@ -124,5 +117,4 @@ fn lld_default_version_definition_and_its_plain_name_resolve_in_input_order_acro
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

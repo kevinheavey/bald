@@ -1,16 +1,17 @@
 #![cfg(not(windows))]
 
 use crate::support::host;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn library(t: &TestDir, name: &str, source: &str) -> PathBuf {
     let src = t.write(&format!("{name}.c"), source);
     let library = t.path(&format!("lib{name}.so"));
-    output_ok(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(src), "compile reference DSO");
+    Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&library).arg(src).checked_as("compile reference DSO");
     library
 }
 
@@ -20,20 +21,18 @@ fn link(t: &TestDir, object: &Path, libraries: &[&Path], options: &[&str], refer
     if !reference {
         command.arg(format!("-B{}", bald_as_ld(t).display())).arg(format!("-Wl,--no-fork,--threads={threads}"));
     }
-    output_ok(
-        command
-            .env("BALD_CACHE", "0")
-            .args(options)
-            .arg(object)
-            .args(libraries)
-            .args(["-ldl", "-o"])
-            .arg(&exe)
-            .arg(format!("-Wl,-rpath,{}", t.dir.path().display())),
-        "cold COPY-alias link",
-    );
+    command
+        .env("BALD_CACHE", "0")
+        .args(options)
+        .arg(object)
+        .args(libraries)
+        .args(["-ldl", "-o"])
+        .arg(&exe)
+        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+        .checked_as("cold COPY-alias link");
     let relocations = readelf_stdout(&["-rW"], &exe);
     assert!(relocations.contains("R_X86_64_COPY"), "{relocations}");
-    output_ok(&mut Command::new(&exe), "run COPY-alias consumer");
+    Command::new(&exe).checked_as("run COPY-alias consumer");
     exe
 }
 

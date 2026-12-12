@@ -1,16 +1,14 @@
 """Check how command exports select archive destructors and dispatch constructors in linked Wasm."""
-import argparse
 from dataclasses import dataclass
 from enum import Enum
 from itertools import product
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
-import tempfile
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 CTORS = "__wasm_call_ctors"
@@ -71,10 +69,7 @@ for (const [path, wrapped, ctors, visible, hidden] of JSON.parse(fs.readFileSync
 def command_export_survey(work, linker):
     named, auto = (work / (name + EXE) for name in ("wasm-ld", "bald"))
     for alias in (named, auto):
-        if EXE:
-            shutil.copy2(linker, alias)
-        else:
-            alias.symlink_to(linker)
+        linker_alias(linker, alias)
     commands = [(reference_lld("wasm-ld"),), (named, "--no-fork"), (auto, "--no-fork")]
     modes = [(), ("--pie",), ("--shared",), ("-r",), ("-r", "--shared"), ("--pie", "--no-pie")]
     # Each entry records the effective entry and the explicit/wildcard export requests.
@@ -148,9 +143,6 @@ def command_export_survey(work, linker):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path)
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        links, executed = command_export_survey(Path(directory), args.linker.resolve(strict=True))
+    with linker_survey(__doc__) as (linker, work):
+        links, executed = command_export_survey(work, linker)
     print(f"Checked {links} Wasm links and ran {executed} command modules.")

@@ -407,12 +407,7 @@ fn icf_folds_identical_functions_to_one_address() {
 /// and LSDA with section-based relocations, which atom splitting renumbers.
 #[test]
 fn icf_preserves_exception_handling() {
-    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_cxx_sdk() else { return };
     // -isysroot: an explicit -target finds no SDK headers on its own.
     let cpp = |name: &str, src: &str| t.cxx_with(name, src, &["-isysroot", &sdk.path, "-O1"]);
     // A foldable pair alongside throwing code.
@@ -763,12 +758,7 @@ fn segment_file_ranges_follow_one_another() {
 /// an exception thrown across the boundary still unwinds.
 #[test]
 fn rpath_is_emitted_and_dyld_finds_the_dylib() {
-    skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
-    skip_unless!(have_clangxx(), "skipping: clang++ unavailable");
-    let Some(sdk) = Sdk::find() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_cxx_sdk() else { return };
     let cpp = |name: &str, src: &str| t.cxx_with(name, src, &["-isysroot", &sdk.path, "-O1"]);
     let lib = cpp(
         "rp_lib.cpp",

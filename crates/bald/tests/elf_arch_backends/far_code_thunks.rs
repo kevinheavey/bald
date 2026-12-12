@@ -2,7 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached};
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
@@ -18,8 +18,7 @@ const BTI_NOTE: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.word 4, 
 #[test]
 fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
     skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     let triple = "aarch64-linux-gnu";
     let note = assemble(d, triple, "note", BTI_NOTE);
     let lib = assemble(d, triple, "lib", ".text\n.globl ext\n.type ext,%function\next:\n bti c\n mov x0, #42\n ret\n");
@@ -72,8 +71,7 @@ fn aarch64_bti_veneer_to_a_far_plt_entry_links_and_runs() {
 #[test]
 fn lld_static_far_call_with_init_array_end_links_and_runs() {
     skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     let obj = assemble(
         d,
         "aarch64-linux-gnu",
@@ -102,8 +100,7 @@ fn lld_static_far_call_with_init_array_end_links_and_runs() {
 #[test]
 fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
     skip_unless!(available("llvm-mc") && available("llvm-objdump"), "skip: llvm-mc or llvm-objdump unavailable");
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    let d = &scratch_dir();
     let main = assemble(
         d,
         "aarch64-linux-gnu",

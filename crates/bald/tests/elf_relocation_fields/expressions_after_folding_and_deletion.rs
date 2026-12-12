@@ -1,10 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::Path;
-use std::process::Command;
 
 fn symbol_size(image: &Path, name: &str) -> u64 {
     let symbols = readelf_stdout(&["-sW"], image);
@@ -69,7 +68,7 @@ syscall
         for threads in ["--threads=1", "--threads=4"] {
             for stripped in [false, true] {
                 let image = t.path("sizes");
-                let mut command = Command::new(bald_bfd_executable());
+                let mut command = bald_ld();
                 command.env("BALD_CACHE", "0").args(["--no-fork", threads]);
                 if optimized {
                     command.arg("--optimize-bb-jumps");
@@ -140,7 +139,7 @@ gsize: .quad 0
         for discard in ["--discard-none", "--discard-all"] {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("records");
-                let mut command = Command::new(bald_bfd_executable());
+                let mut command = bald_ld();
                 command.env("BALD_CACHE", "0").args(["--no-fork", "--emit-relocs", discard, threads]);
                 if optimized {
                     command.arg("--optimize-bb-jumps");

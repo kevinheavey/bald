@@ -38,8 +38,7 @@ impl Case {
     }
 
     fn cc(&self, args: &[&str]) {
-        let out = Command::new("gcc").args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "gcc {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("gcc").args(args).current_dir(&self.dir).checked_output();
     }
 
     fn ar(&self, archive: &str, members: &[&str]) {
@@ -49,32 +48,26 @@ impl Case {
     /// Link with `gcc -B<dir>/bin/ -pie -L. <inputs>` through the linker
     /// under test and run the program.
     fn link_and_run(&self, out: &str, inputs: &[&str]) -> String {
-        let link = uncached_in("gcc", &self.dir)
+        uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/bin/", self.dir.display()))
             .args(["-pie", "-L."])
             .args(inputs)
             .arg(format!("-Wl,-rpath,{}", self.dir.display()))
             .args(["-o", out])
-            .output()
-            .unwrap();
-        assert!(link.status.success(), "link {out} {inputs:?}: {}", String::from_utf8_lossy(&link.stderr));
-        let run = Command::new(self.dir.join(out)).current_dir(&self.dir).output().unwrap();
-        assert!(run.status.success(), "{out}: {}", String::from_utf8_lossy(&run.stderr));
-        String::from_utf8_lossy(&run.stdout).into_owned()
+            .checked_output();
+        Command::new(self.dir.join(out)).current_dir(&self.dir).checked_stdout()
     }
 
     /// Like `link_and_run`, but report the program's exit status instead of
     /// asserting success.
     fn link_and_run_status(&self, out: &str, inputs: &[&str]) -> (std::process::ExitStatus, String) {
-        let link = uncached_in("gcc", &self.dir)
+        uncached_in("gcc", &self.dir)
             .arg(format!("-B{}/bin/", self.dir.display()))
             .args(["-pie", "-L."])
             .args(inputs)
             .arg(format!("-Wl,-rpath,{}", self.dir.display()))
             .args(["-o", out])
-            .output()
-            .unwrap();
-        assert!(link.status.success(), "link {out} {inputs:?}: {}", String::from_utf8_lossy(&link.stderr));
+            .checked_output();
         let run = Command::new(self.dir.join(out)).current_dir(&self.dir).output().unwrap();
         (run.status, String::from_utf8_lossy(&run.stdout).into_owned())
     }

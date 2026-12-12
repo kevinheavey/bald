@@ -1,16 +1,14 @@
 """Check ld64 archive membership, repeated path identity, and whole versus lazy input scopes."""
-import argparse
 import errno
 from collections import Counter
 from itertools import product
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 
 from reference_lld import reference_lld
+from linker_survey import linker_alias, linker_survey
 
 
 def occurrence(path, forced):
@@ -101,10 +99,8 @@ def survey(linker, work):
     (work / "dir").mkdir()
     named = work / ("ld64.lld.exe" if os.name == "nt" else "ld64.lld")
     native_names = False
-    if os.name == "nt":
-        shutil.copy2(linker, named)
-    else:
-        named.symlink_to(linker)
+    linker_alias(linker, named)
+    if os.name != "nt":
         (work / "alias.a").symlink_to("pear.a")
         try:
             for name in (os.fsdecode(b"pear\xff.a"), "-all_load", "--bald-internal-native-file=61ff"):
@@ -151,8 +147,5 @@ def survey(linker, work):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, required=True, help="universal Bald executable")
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        print(f"Verified {survey(args.linker.resolve(strict=True), Path(directory))} Mach-O archive links.")
+    with linker_survey(__doc__, "universal Bald executable") as (linker, work):
+        print(f"Verified {survey(linker, work)} Mach-O archive links.")

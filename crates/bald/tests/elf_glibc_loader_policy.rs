@@ -212,9 +212,7 @@ fn stack_policy(source: StackSource, static_link: bool, option: &str) {
         let path = t.path("request.so");
         with_bald("cc", &t)
             .args(["-shared", "-Wl,-z,execstack,-soname,request.so"])
-            .arg(object)
-            .arg("-o")
-            .arg(&path)
+            .input_output(object, &path)
             .checked_as("link DSO with an executable stack request");
         Some(path)
     } else {
@@ -387,7 +385,7 @@ fn map_32bit(tunable_mode: bool, alignment: bool) {
     if alignment {
         link.arg("-Wl,-z,max-page-size=0x200000");
     }
-    output_ok(link.arg("-o").arg(&library), "link executable mapping test DSO");
+    link.arg("-o").arg(&library).checked_as("link executable mapping test DSO");
     let image = program(
         &mut t,
         r#"
@@ -411,7 +409,7 @@ int main(void) {printf("%lu %lu\n", (unsigned long)(uintptr_t)&main, (unsigned l
     } else {
         child.env("LD_PREFER_MAP_32BIT_EXEC", "1");
     }
-    let output = output_ok(&mut child, "run with low executable mapping preference");
+    let output = child.checked_as("run with low executable mapping preference");
     let text = String::from_utf8(output.stdout).unwrap();
     let addresses: Vec<_> = text.split_whitespace().map(|value| value.parse::<u64>().unwrap()).collect();
     assert_eq!(addresses.len(), 2, "{text}");
@@ -568,9 +566,7 @@ fn tst_dlopen_sgid() {
     let dso = hold.join("libbald_secure_search.so");
     with_bald("cc", &t)
         .args(["-shared", "-Wl,-soname,libbald_secure_search.so"])
-        .arg(obj)
-        .arg("-o")
-        .arg(dso)
+        .input_output(obj, dso)
         .checked_as("link isolated secure-search fixture");
     let image = program(
         &mut t,

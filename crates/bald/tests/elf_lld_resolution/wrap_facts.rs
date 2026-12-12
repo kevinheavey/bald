@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld_work::{Linker, Work};
 use std::path::Path;
 use std::process::Command;
@@ -25,9 +26,7 @@ fn link(work: &Work, bald: bool, output: &str, args: &[&str]) {
 }
 
 fn tool_stdout(tool: &str, args: &[&str], file: &Path) -> String {
-    let out = Command::new(tool).args(args).arg(file).output().unwrap_or_else(|err| panic!("run {tool}: {err}"));
-    assert!(out.status.success(), "{tool} failed: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    Command::new(tool).args(args).arg(file).checked_stdout()
 }
 
 /// The well-known "pin an old glibc symbol version" trick (used by portable

@@ -29,8 +29,7 @@ fn link(t: &TestDir, lld: bool, objects: &[&Path], flags: &[&str]) -> PathBuf {
         .arg(format!("-B{}", driver(t, lld).display()))
         .args(objects)
         .args(flags)
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .checked_as("link regression");
     output
 }
@@ -296,8 +295,7 @@ fn warnings_do_not_prevent_a_shared_librarys_undefined_data_binding_at_runtime()
             .arg(&source)
             .arg(&library)
             .arg("-rdynamic")
-            .arg("-o")
-            .arg(&image)
+            .output_file(&image)
             .checked_as("link shared reference provider");
         Command::new(image).checked_as("run warned shared reference");
     }

@@ -102,7 +102,7 @@ fn pr_24389_riscv_binary_blob_links_into_double_float_program() {
     let blob = t.path("blob.o");
     let mut command = gnu();
     command.current_dir(t.dir.path()).args(["-m", "elf64lriscv", "-r", "-b", "binary", "data.bin", "-o"]).arg(&blob);
-    assert_success(&command.output().unwrap());
+    command.checked_output();
     let main = b28_file(
         &t,
         "m.c",
@@ -430,7 +430,7 @@ fn pr_24523_m68k_binary_input_relocatable_link() {
         let input = format!("{name}.bin");
         let mut command = gnu();
         command.current_dir(t.dir.path()).args(["-m", "m68kelf", "-r", "-b", "binary", &input, "-o"]).arg(&blob);
-        assert_success(&command.output().unwrap());
+        command.checked_output();
     }
     let main = b28_file(
         &t,

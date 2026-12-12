@@ -1,4 +1,5 @@
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,11 +61,10 @@ impl Ppc {
         self.bald_as("gnu", args, output, inputs)
     }
     fn bald_as(&self, personality: &str, args: &[&str], output: &Path, inputs: &[&Path]) -> std::process::Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
             .args(args)
-            .arg("-o")
-            .arg(output)
+            .output_file(output)
             .args(inputs)
             .output()
             .unwrap()
@@ -90,8 +90,7 @@ impl Ppc {
             .args(inputs)
             .args(args)
             .arg(format!("-L{}", self.t.dir.path().display()))
-            .arg("-o")
-            .arg(&exe)
+            .output_file(&exe)
             .output()
             .unwrap();
         assert!(

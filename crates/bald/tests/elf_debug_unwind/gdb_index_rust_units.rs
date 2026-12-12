@@ -2,7 +2,7 @@
 
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
@@ -39,7 +39,7 @@ fn debugger(image: &Path, renamed: bool, mixed: bool) {
         "-ex",
         "info address rust_fixture::rust_probe::OFFSET",
     ]);
-    let output = output_ok(&mut command, "read complete mixed Rust index in GDB");
+    let output = command.checked_as("read complete mixed Rust index in GDB");
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("value: u64"), "{text}");
     assert!(text.contains("rust_probe::compute") && text.contains("rust_probe::OFFSET"), "{text}");
@@ -70,7 +70,7 @@ fn link(t: &TestDir, object: &Path, c: Option<&Path>, cache: &Path, compressed: 
     if compressed {
         command.arg("--compress-debug-sections=zlib");
     }
-    output_ok(command.arg("-o").arg(&image), "link Rust DWARF with a complete name index");
+    command.arg("-o").arg(&image).checked_as("link Rust DWARF with a complete name index");
     assert!(readelf_stdout(&["-SW"], &image).contains(" .gdb_index "));
     image
 }

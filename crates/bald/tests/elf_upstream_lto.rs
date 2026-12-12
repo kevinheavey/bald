@@ -2,12 +2,13 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -76,8 +77,7 @@ fn gcc_lto_relocatable_link_merges_complete_and_incomplete_array_types() {
         .args(flags)
         .args(["-r", "-nostdlib", "-flinker-output=nolto-rel"])
         .args([provider, consumer])
-        .arg("-o")
-        .arg(&combined)
+        .output_file(&combined)
         .checked_as("GCC native relocatable LTO link");
     let listing = readelf_stdout(&["-hSW"], &combined);
     assert!(listing.contains("REL (Relocatable file)") && !listing.contains(".gnu.lto_"), "{listing}");
@@ -103,7 +103,7 @@ fn lto_object(t: &TestDir, name: &str, ir: &str) -> PathBuf {
 
 fn emit_llvm(t: &TestDir, plugin: &Path, inputs: &[&Path], options: &[&str]) -> String {
     let bitcode = t.path("linked.bc");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .arg("-plugin")
         .arg(plugin)
         .args(["--plugin-opt=emit-llvm", "-shared", "-o"])
@@ -206,7 +206,7 @@ define i32 @invoke() {
 "#,
     );
     let library = t.path("libcallbacks.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .arg("-plugin")
         .arg(plugin)
         .args(["--plugin-opt=thinlto", "-shared", "-soname", "libcallbacks.so", "-o"])
@@ -312,8 +312,7 @@ void submit(char value) {
     with_bald("gcc", &t)
         .args(["-flto", "-O2"])
         .args([ir, native])
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .checked_as("link LTO with an eliminated hidden reference");
     assert!(!readelf_stdout(&["-Ws"], &exe).contains("unavailable"));
     Command::new(exe).checked_as("run mixed native and LTO result");
@@ -365,8 +364,7 @@ int main(void) { return native_answer() != 17 || ir_answer() != 25; }
     with_bald("gcc", &t)
         .args(flags)
         .args([entry, archive, ir])
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .checked_as("link LTO with an interleaved native archive");
     Command::new(exe).checked_as("run mixed archive and LTO result");
 }
@@ -408,9 +406,7 @@ void set_result(void) { result = provider(); }
         .arg("-Wl,--whole-archive")
         .arg(archive)
         .arg("-Wl,--no-whole-archive")
-        .arg(late)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(late, &exe)
         .checked_as("link LTO with a whole archive before its consumer");
     Command::new(exe).checked_as("run result of whole-archive LTO");
 }
@@ -457,12 +453,7 @@ int main(void) { first(); second(); return seen != 12; }
 "#,
     );
     let exe = t.path("weakrefs");
-    with_bald("gcc", &t)
-        .args(flags)
-        .args([first, second, main])
-        .arg("-o")
-        .arg(&exe)
-        .checked_as("link private weakrefs");
+    with_bald("gcc", &t).args(flags).args([first, second, main]).output_file(&exe).checked_as("link private weakrefs");
     Command::new(exe).checked_as("run private weakrefs");
 }
 
@@ -615,7 +606,7 @@ define void @invoke() {
 "#,
     );
     let shared = t.path("weak.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .arg("-plugin")
         .arg(plugin)
         .args(["-shared", "-o"])

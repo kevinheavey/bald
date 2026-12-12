@@ -4,12 +4,12 @@ import argparse
 from itertools import product
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import tempfile
 
 from reference_lld import reference_lld
+from linker_survey import linker_alias
 
 
 NAMES = ("arge-address-aware", "eading-underscore", "to-library=provider",
@@ -76,10 +76,7 @@ def survey(linker, bfd, work):
             ref = reference_lld("ld.lld") if llvm else bfd
             named = work / (program + (".exe" if os.name == "nt" else ""))
             if not named.exists():
-                if os.name == "nt":
-                    shutil.copy2(linker, named)
-                else:
-                    named.symlink_to(linker)
+                linker_alias(linker, named)
             drivers = ([named], [linker, "-flavor", "ld.lld"] if llvm else [linker])
             base = ["-m", "i386pe" if bits == 32 else "i386pep", "-e", "_picked" if bits == 32 else "picked", "root.o"]
             for index, library in enumerate(NAMES):

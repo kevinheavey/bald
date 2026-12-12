@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, uncached_in};
 use bald_test_support_host_tools::skip_unless;
@@ -16,11 +15,11 @@ fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
 }
 
 fn bald_ok(dir: &Path, personality: &str, args: &[&str]) {
-    output_ok(uncached_in(bald_as(dir, personality), dir).args(args), personality);
+    uncached_in(bald_as(dir, personality), dir).args(args).checked_as(personality);
 }
 
 fn lld_ok(dir: &Path, args: &[&str]) {
-    output_ok(Command::new(reference_lld_path(Flavor::LdLld)).current_dir(dir).args(args), "reference ld.lld");
+    Command::new(reference_lld_path(Flavor::LdLld)).current_dir(dir).args(args).checked_as("reference ld.lld");
 }
 
 /// Compile or assemble `source` (named `name`) with clang for `target`.

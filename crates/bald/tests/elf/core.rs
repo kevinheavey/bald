@@ -4,7 +4,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PIC, PLAIN};
-use bald_test_support_elf::elf_harness::{plain_with, readelf_ok};
+use bald_test_support_elf::elf_harness::{bald_ld, plain_with, readelf_ok};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -277,13 +277,7 @@ fn gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address() {
     // 48 8b 05 is the GOT load; 48 c7 c0 the relaxed `mov $imm32`.
     for (flags, opcode) in [(&["-static"][..], 0xc7), (&["-pie"][..], 0x8b), (&["-shared"][..], 0x8b)] {
         let image = t.path("out");
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-e", "_start"])
-            .args(flags)
-            .arg("-o")
-            .arg(&image)
-            .args(&objects)
-            .checked_output();
+        bald_ld().args(["--no-fork", "-e", "_start"]).args(flags).arg("-o").arg(&image).args(&objects).checked_output();
         let start = sym_addr(&image, "_start");
         assert_eq!(read_at_va(&image, start + 1, 1)[0], opcode, "{flags:?}");
     }
@@ -876,7 +870,7 @@ fn sysroot_applies_to_absolute_inputs_in_nested_library_scripts() {
             {
                 std::fs::write(&outside, format!("GROUP ( {target} )")).unwrap();
                 output_ok(
-                    Command::new(bald_test_support_base::bald_bfd_executable())
+                    bald_ld()
                         .current_dir(t.dir.path())
                         .args(["--no-fork", "--sysroot", &sysroot, "-L=/usr/lib"])
                         .arg(&main)
@@ -943,7 +937,7 @@ fn narrow_absolute_fields_take_signed_or_unsigned_values() {
             ),
         );
         let image = t.path("out");
-        let out = Command::new(bald_test_support_base::bald_bfd_executable())
+        let out = bald_ld()
             .args(["--no-fork", "-static", "-e", "_start", "-o"])
             .arg(&image)
             .args([&user, &def])

@@ -1,6 +1,9 @@
+use crate::support::have_mingw_tools;
 use crate::support::linkers;
+use crate::support::weak_default_inputs;
 use crate::support::{cc, constructor_order, disassembly_has, gnu_ld, gnu_link_both, have, mingw_cc};
-use bald_test_support_pe::pe::{P, PeCommand, has, pe_command, run, stderr};
+use crate::support::{constructor_imports, constructor_library, constructor_runtime, execute, linked_images};
+use bald_test_support_pe::pe::{P, PeCommand, run, stderr};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -13,65 +16,8 @@ fn link_both(t: &P, stem: &str, args: &[&Path]) -> [(PathBuf, Output); 2] {
     })
 }
 
-/// Exit status and standard output of `image` under Wine (or natively).
-fn execute(image: &Path) -> Option<(i32, String)> {
-    pe_command(image).map(|mut command| {
-        let output = command.env("WINEDEBUG", "-all").output().unwrap();
-        (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).replace('\r', ""))
-    })
-}
-
-const KERNEL32: &[&str] = &["ExitProcess", "GetStdHandle", "WriteFile"];
-
-/// A tiny CRT: runs the `.CRT$XCU` constructors, then exits with `pmain()`.
-const RUNTIME: &str = r#"
-#pragma section(".CRT$XCA",read)
-#pragma section(".CRT$XCZ",read)
-typedef void (*fp)(void);
-__declspec(allocate(".CRT$XCA")) fp xc_a[1] = {0};
-__declspec(allocate(".CRT$XCZ")) fp xc_z[1] = {0};
-__declspec(dllimport) void* __stdcall GetStdHandle(unsigned long);
-__declspec(dllimport) int __stdcall WriteFile(void*,const void*,unsigned long,unsigned long*,void*);
-__declspec(dllimport) void __stdcall ExitProcess(unsigned);
-void say(const char*s){unsigned long n=0,w;while(s[n])n++;WriteFile(GetStdHandle((unsigned long)-11),s,n,&w,0);WriteFile(GetStdHandle((unsigned long)-11),"\n",1,&w,0);}
-int pmain(void);
-void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*)xc_z;for(;a<z;a+=sizeof(fp)){fp f=*(fp*)a;if(f)f();}ExitProcess(pmain());}
-"#;
-
-/// `impl.lib` with one member per letter (archived `f d b e a c`), each
-/// defining `impl_<letter>` and a constructor printing `ctor <letter>`.
-fn constructor_library(t: &P) -> PathBuf {
-    let members: Vec<PathBuf> = ["f", "d", "b", "e", "a", "c"]
-        .iter()
-        .map(|letter| {
-            let source = format!(
-                "#pragma section(\".CRT$XCU\",read)\nvoid say(const char*);\n\
-                 int impl_{letter}(void) {{ return 1; }}\n\
-                 static void ctor(void) {{ say(\"ctor {letter}\"); }}\n\
-                 __declspec(allocate(\".CRT$XCU\")) __attribute__((used)) static void (*ctor_ptr)(void) = ctor;\n"
-            );
-            cc(t, &format!("{letter}.c"), &source, &[])
-        })
-        .collect();
-    let members: Vec<&Path> = members.iter().map(PathBuf::as_path).collect();
-    t.llvm_lib("impl.lib", &members)
-}
-
 fn weak_default_link(t: &P, w_flags: &[&str], extra: &[&str]) -> [(PathBuf, Output); 2] {
-    let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
-    let m = cc(
-        t,
-        "m.c",
-        "__declspec(dllimport) void __stdcall ExitProcess(unsigned);\n\
-         int f2(void);\nint f3(void);\n\
-         void start(void) { ExitProcess(f2() + f3()); }\n",
-        &[],
-    );
-    let s = cc(t, "s.c", "int f0(void) { return 77; }\n", &[]);
-    let w = cc(t, "w.c", "__attribute__((weak)) int f0(void) { return 2; }\nint f2(void) { return 6; }\n", w_flags);
-    let w2 = cc(t, "w2.c", "int f0(void);\nint f3(void) { return f0() * 10; }\n", &[]);
-    let s_lib = t.llvm_lib("s.lib", &[&s]);
-    let w_lib = t.llvm_lib("w.lib", &[&w, &w2]);
+    let [m, s_lib, w_lib, kernel32] = weak_default_inputs(t, w_flags);
     let mut args: Vec<&Path> = vec![
         &m,
         &s_lib,
@@ -151,8 +97,8 @@ fn command_line_export_binds_to_the_definition_the_inputs_loaded() {
 
 fn member_load_order(stem: &str, directive: impl Fn(&str) -> String, result: &str, order: &str, exit: i32, what: &str) {
     let Some(t) = have(&["llvm-lib", "llvm-dlltool"]).then(P::new) else { return };
-    let kernel32 = t.import_lib("kernel32", KERNEL32).unwrap();
-    let rt = cc(&t, "rt.c", RUNTIME, &[]);
+    let kernel32 = constructor_imports(&t);
+    let rt = constructor_runtime(&t);
     let library = constructor_library(&t);
     let mut main = String::from("void say(const char*);\n");
     for letter in ["c", "a", "f", "b", "e", "d"] {
@@ -169,9 +115,7 @@ fn member_load_order(stem: &str, directive: impl Fn(&str) -> String, result: &st
         Path::new("/subsystem:console"),
         Path::new("/nodefaultlib"),
     ];
-    let [(reference, ref_out), (bald, bald_out)] = link_both(&t, stem, &args);
-    assert!(ref_out.status.success(), "reference: {}", stderr(&ref_out));
-    assert!(bald_out.status.success(), "bald: {}", stderr(&bald_out));
+    let [reference, bald] = linked_images(link_both(&t, stem, &args));
     assert_eq!(constructor_order(&reference), order, "reference constructor pointers");
     assert_eq!(constructor_order(&bald), order, "bald constructor pointers");
     if let (Some(expected), Some(actual)) = (execute(&reference), execute(&bald)) {
@@ -214,14 +158,7 @@ fn directive_exports_load_archive_members_in_directive_order() {
 
 #[test]
 fn gnu_auto_import_of_dll_data_loads_the_import_library_member() {
-    for tool in ["x86_64-w64-mingw32-gcc", "llvm-readobj"] {
-        if !has(tool) {
-            eprintln!("skipping: {tool} missing");
-            return;
-        }
-    }
-    bald_test_support_host_tools::skip_unless!(gnu_ld().exists(), "skipping: {} missing", gnu_ld().display());
-    let t = P::new();
+    let Some(t) = have_mingw_tools(&["x86_64-w64-mingw32-gcc", "llvm-readobj"]).then(P::new) else { return };
     let dll = mingw_cc(
         &t,
         "d.c",

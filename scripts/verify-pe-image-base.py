@@ -4,12 +4,12 @@ import argparse
 from itertools import product
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import tempfile
 
 from reference_lld import EXE, reference_lld
+from linker_survey import linker_alias
 
 
 ENABLE = "--enable-auto-image-base"
@@ -55,10 +55,7 @@ def survey(linker, reference, work):
         i386 = bits == 32
         target = "i686" if i386 else "x86_64"
         named = work / (target + "-w64-mingw32-ld.bfd" + (".exe" if os.name == "nt" else ""))
-        if os.name == "nt":
-            shutil.copy2(linker, named)
-        else:
-            named.symlink_to(linker)
+        linker_alias(linker, named)
         machine = "i386pe" if i386 else "i386pep"
         other = "i386pep" if i386 else "i386pe"
         obj = work / (target + ".obj")
@@ -106,10 +103,7 @@ def survey(linker, reference, work):
 def mingw_emulation_selection(linker, work):
     named = [work / (name + EXE) for name in ("ld.lld", "x86_64-w64-mingw32-ld.lld")]
     for path in named:
-        if os.name == "nt":
-            shutil.copy2(linker, path)
-        else:
-            path.symlink_to(linker)
+        linker_alias(linker, path)
     commands = [[reference_lld("ld.lld")], *([path, "--no-fork"] for path in named),
                 [linker, "--flavor", "ld.lld", "--no-fork"]]
     count = 0

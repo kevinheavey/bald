@@ -1,34 +1,16 @@
+mod fixture;
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_input::{archive::scan_archive_symbols, parse_bytes};
-use bald_macho_types::{
-    CPU_TYPE_ARM64, LC_DATA_IN_CODE, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC_64, MH_OBJECT, MachHeader64, N_ABS, N_EXT,
-    Nlist64, SegmentCommand64, SymtabCommand,
-};
+use bald_macho_types::{LC_DATA_IN_CODE, LC_SEGMENT_64, MH_OBJECT, N_ABS, N_EXT, Nlist64, SegmentCommand64};
 
 fn header(ncmds: u32, sizeofcmds: u32) -> Vec<u8> {
-    bytemuck::bytes_of(&MachHeader64 {
-        magic: MH_MAGIC_64,
-        cputype: CPU_TYPE_ARM64,
-        cpusubtype: 0,
-        filetype: MH_OBJECT,
-        ncmds,
-        sizeofcmds,
-        flags: 0,
-        reserved: 0,
-    })
-    .to_vec()
+    bytemuck::bytes_of(&fixture::arm64_header(MH_OBJECT, ncmds, sizeofcmds)).to_vec()
 }
 
 fn object_with_symbol() -> Vec<u8> {
     let mut bytes = header(1, 24);
-    bytes.extend_from_slice(bytemuck::bytes_of(&SymtabCommand {
-        cmd: LC_SYMTAB,
-        cmdsize: 24,
-        symoff: 56,
-        nsyms: 1,
-        stroff: 72,
-        strsize: 7,
-    }));
+    bytes.extend_from_slice(bytemuck::bytes_of(&fixture::symtab(56, 1, 7)));
     bytes.extend_from_slice(bytemuck::bytes_of(&Nlist64 {
         n_strx: 1,
         n_type: N_ABS | N_EXT,

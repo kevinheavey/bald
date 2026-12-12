@@ -3,9 +3,9 @@
 //! keeps `libb.so` on the group's second pass, once a member of `libc.a`
 //! references it, and a third pass extracts the member of `liba.a` that its
 //! references need.
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
 
 const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
@@ -24,13 +24,13 @@ fn a_library_kept_on_a_later_group_pass_extracts_from_an_earlier_archive() {
     Command::new("ar").arg("rcs").arg(&first).arg(&g4).checked_output();
     Command::new("ar").arg("rcs").arg(&last).arg(&g0).checked_output();
     let library = t.path("libb.so");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["-flavor", "ld.bfd", "-shared", "-soname", "libb.so", "-o"])
         .arg(&library)
         .arg(&g2)
         .checked_output();
     let exe = t.path("out");
-    Command::new(bald_bfd_executable())
+    bald_ld()
         .args(["-flavor", "ld.bfd", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o"])
         .arg(&exe)
         .arg(&start)

@@ -1,4 +1,5 @@
 mod group_demand_cache;
+mod lto;
 mod script_opening_fixture;
 use bald_input_materialize::materialize_raw;
 use bald_input_storage::LinkStorage;
@@ -33,12 +34,7 @@ fn select_scope(
         .zip(&images)
         .enumerate()
         .map(|(index, ((syms, lazy), data))| LtoUnit {
-            read_until: 0,
-            has_object_only: false,
             grouped: grouped.into(),
-            name: if *lazy { "a.a(member)" } else { "regular.o" },
-            archive_name_len: if *lazy { 3 } else { 0 },
-            archive_offset: None,
             rank: if !grouped {
                 0
             } else if index + 1 < inputs.len() {
@@ -46,10 +42,7 @@ fn select_scope(
             } else {
                 4
             },
-            data,
-            syms: Some(syms),
-            meta: &[],
-            lazy: *lazy,
+            ..lto::unit(if *lazy { "a.a(member)" } else { "regular.o" }, data, syms, &[], 0)
         })
         .collect();
     let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
@@ -248,22 +241,9 @@ fn native_backward_fallback_is_deferred_for_pre_codegen_ir_but_not_lld() {
     let definition = [LazySym::StrongDef(b"called")];
     let reference = [LazySym::StrongUndef(b"called")];
     let images = [script_opening_fixture::image(&definition), script_opening_fixture::image(&reference)];
-    let unit = |name, data, syms, meta, lazy| LtoUnit {
-        read_until: 0,
-        has_object_only: false,
-        name,
-        data,
-        syms: Some(syms),
-        meta,
-        lazy,
-        archive_name_len: if lazy { 5 } else { 0 },
-        archive_offset: None,
-        rank: 0,
-        grouped: false.into(),
-    };
     let native_units = [
-        unit("lib.a(member)", images[0].as_slice(), &definition[..], &[][..], true),
-        unit("caller.o", images[1].as_slice(), &reference[..], &[][..], false),
+        lto::unit("lib.a(member)", &images[0], &definition, &[], 0),
+        lto::unit("caller.o", &images[1], &reference, &[], 0),
     ];
     let native = bald_test_support_par::par(|par| {
         materialize_raw(par, &storage, native_units.iter().map(RawInput::Lto).collect(), false)
@@ -283,7 +263,7 @@ fn native_backward_fallback_is_deferred_for_pre_codegen_ir_but_not_lld() {
     }];
     // The extraction API consumes the plugin's summary, before any backend
     // object exists. The real GCC/LLVM integration regressions cover codegen.
-    let ir = unit("caller.bc", &[][..], &reference[..], &metadata[..], false);
+    let ir = lto::unit("caller.bc", &[], &reference, &metadata, 0);
     let backward = [RawInput::Member(member), RawInput::Lto(&ir)];
     let selected =
         bald_test_support_par::par(|par| select_raw(par, &storage, &backward, Roots::default())).unwrap().unwrap();
@@ -322,22 +302,13 @@ fn generated_native_demands_and_explicit_roots_are_distinct_from_original_ir_hin
                     let reference = [LazySym::StrongUndef(b"called")];
                     let generated = if actual_reference { &reference[..] } else { &[][..] };
                     let images = [script_opening_fixture::image(&definition), script_opening_fixture::image(generated)];
-                    let unit = |name, data, syms, lazy| LtoUnit {
-                        read_until: 0,
-                        has_object_only: false,
-                        name,
-                        data,
-                        syms: Some(syms),
-                        meta: &[],
-                        lazy,
-                        archive_name_len: if lazy { 5 } else { 0 },
-                        archive_offset: None,
-                        rank: if grouped { 2 } else { 0 },
+                    let unit = |name, data, syms| LtoUnit {
                         grouped: grouped.into(),
+                        ..lto::unit(name, data, syms, &[], if grouped { 2 } else { 0 })
                     };
                     let units = [
-                        unit("lib.a(member)", &images[0][..], &definition[..], true),
-                        unit("generated.o", &images[1][..], generated, false),
+                        unit("lib.a(member)", &images[0][..], &definition[..]),
+                        unit("generated.o", &images[1][..], generated),
                     ];
                     let mut raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
                     if forward {
@@ -398,23 +369,10 @@ fn completed_original_ir_demand_seeds_the_gnu_rescan_after_codegen_removes_its_r
     let storage = LinkStorage::new();
     let definition = [LazySym::StrongDef(b"called")];
     let images = [script_opening_fixture::image(&definition), script_opening_fixture::image(&[])];
-    let units: Vec<_> = images
-        .iter()
-        .enumerate()
-        .map(|(index, data)| LtoUnit {
-            read_until: 0,
-            has_object_only: false,
-            name: if index == 0 { "lib.a(member)" } else { "generated.o" },
-            data,
-            syms: Some(if index == 0 { &definition[..] } else { &[] }),
-            meta: &[],
-            lazy: index == 0,
-            archive_name_len: if index == 0 { 5 } else { 0 },
-            archive_offset: None,
-            rank: 0,
-            grouped: false.into(),
-        })
-        .collect();
+    let units = [
+        lto::unit("lib.a(member)", &images[0], &definition, &[], 0),
+        lto::unit("generated.o", &images[1], &[], &[], 0),
+    ];
     let native = bald_test_support_par::par(|par| {
         materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
     })
@@ -454,29 +412,11 @@ fn extern_replay_keeps_an_original_ir_definition_settled_after_codegen() {
                     script_opening_fixture::image(&definition),
                     script_opening_fixture::image(&[]),
                 ];
-                let units: Vec<_> = images
-                    .iter()
-                    .enumerate()
-                    .map(|(index, data)| LtoUnit {
-                        read_until: 0,
-                        has_object_only: false,
-                        name: if index == 1 { "libfallback.a(member)" } else { "generated.o" },
-                        data,
-                        syms: Some(if index == 0 {
-                            generated
-                        } else if index == 1 {
-                            &definition
-                        } else {
-                            &[]
-                        }),
-                        meta: &[],
-                        lazy: index == 1,
-                        archive_name_len: if index == 1 { 13 } else { 0 },
-                        archive_offset: None,
-                        rank: 0,
-                        grouped: false.into(),
-                    })
-                    .collect();
+                let units = [
+                    lto::unit("generated.o", &images[0], generated, &[], 0),
+                    lto::unit("libfallback.a(member)", &images[1], &definition, &[], 0),
+                    lto::unit("generated.o", &images[2], &[], &[], 0),
+                ];
                 let native = bald_test_support_par::par(|par| {
                     materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
                 })
@@ -527,19 +467,7 @@ fn only_opening_time_ready_provides_publish_a_settled_rescan_binding() {
         .iter()
         .zip(&images)
         .enumerate()
-        .map(|(index, (symbols, data))| LtoUnit {
-            read_until: 0,
-            has_object_only: false,
-            grouped: false.into(),
-            name: "input",
-            archive_name_len: 0,
-            archive_offset: None,
-            rank: 0,
-            data,
-            syms: Some(symbols),
-            meta: &[],
-            lazy: index == 2,
-        })
+        .map(|(index, (symbols, data))| LtoUnit { lazy: index == 2, ..lto::unit("input", data, symbols, &[], 0) })
         .collect();
     for at in [1, 2] {
         let native = bald_test_support_par::par(|par| {

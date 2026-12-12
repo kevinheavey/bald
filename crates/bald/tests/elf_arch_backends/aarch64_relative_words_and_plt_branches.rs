@@ -1,4 +1,5 @@
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ impl Fixture {
         )
     }
     fn link(&self, objects: &[&Path], flags: &[&str]) -> Output {
-        Command::new(bald_test_support_base::bald_bfd_executable())
+        bald_ld()
             .args(["-flavor", "gnu", "--no-fork", "--threads=1", "-z", "max-page-size=4096", "-e", "_start", "-o"])
             .arg(self.dir.path().join("out.elf"))
             .args(flags)
@@ -467,9 +468,7 @@ fn small_pic_ifunc_slots_remain_unsigned_reachable_across_multiple_pages() {
                     "-z",
                     "max-page-size=65536",
                 ])
-                .arg(&object)
-                .arg("-o")
-                .arg(t.dir.path().join("out.elf"))
+                .input_output(&object, t.dir.path().join("out.elf"))
                 .env("BALD_CACHE", t.dir.path().join(format!("cache-{binding}-{incremental}")));
             if incremental {
                 command.arg("--incremental");

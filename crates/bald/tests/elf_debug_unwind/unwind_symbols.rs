@@ -1,9 +1,10 @@
 //! Unwind labels retain byte offsets and section-relative loader semantics.
 #![cfg(not(windows))]
 
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
@@ -29,14 +30,11 @@ fn labels_inside_surviving_unwind_records_keep_their_byte_offsets() {
                 let mut command = if reference {
                     reference_lld(Flavor::LdLld)
                 } else {
-                    let mut command = Command::new(bald_bfd_executable());
+                    let mut command = bald_ld();
                     command.args(["--no-fork", &format!("--threads={threads}")]);
                     command
                 };
-                output_ok(
-                    command.env("BALD_CACHE", "0").arg(&object).arg("-o").arg(&image),
-                    "link interior unwind label",
-                );
+                command.env("BALD_CACHE", "0").input_output(&object, &image).checked_as("link interior unwind label");
                 assert_eq!(run(&image).status.code(), Some(0), "{binding}/{reference}");
             }
         }
@@ -75,21 +73,22 @@ int main(int argc, char **argv) {
 }
 "#,
     );
-    output_ok(Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&consumer), "compile dlopen consumer");
+    Command::new("cc").arg(&source).args(["-ldl", "-o"]).arg(&consumer).checked_as("compile dlopen consumer");
     for (reference, threads) in [(true, 1), (false, 1), (false, 4)] {
         let library = t.path("library.so");
         let mut command = if reference {
             reference_lld(Flavor::LdLld)
         } else {
-            let mut command = Command::new(bald_bfd_executable());
+            let mut command = bald_ld();
             command.args(["--no-fork", &format!("--threads={threads}")]);
             command
         };
-        output_ok(
-            command.env("BALD_CACHE", "0").args(["-shared", "--hash-style=both"]).arg(&object).arg("-o").arg(&library),
-            "link unwind exports",
-        );
-        output_ok(Command::new(&consumer).arg(&library), "load unwind exports");
+        command
+            .env("BALD_CACHE", "0")
+            .args(["-shared", "--hash-style=both"])
+            .input_output(&object, &library)
+            .checked_as("link unwind exports");
+        Command::new(&consumer).arg(&library).checked_as("load unwind exports");
         let dynamic = readelf_stdout(&["--dyn-syms", "-W"], &library);
         for name in ["eh_start", "eh_version"] {
             let row = dynamic.lines().find(|row| row.ends_with(name)).unwrap();

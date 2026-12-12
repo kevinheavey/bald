@@ -55,8 +55,7 @@ impl Fixture {
             .args(["--no-fork", "--threads=1"])
             .args(flags)
             .args(objects)
-            .arg("-o")
-            .arg(self.path(name))
+            .output_file(self.path(name))
             .output()
             .unwrap()
     }
@@ -66,8 +65,7 @@ impl Fixture {
             .args(["-flavor", "gnu", "--no-fork", "--threads=1"])
             .args(flags)
             .args(objects)
-            .arg("-o")
-            .arg(self.path(name))
+            .output_file(self.path(name))
             .output()
             .unwrap()
     }
@@ -211,9 +209,7 @@ fn loongarch_pcadd_pairs_reach_the_right_address_and_tls_slots() {
             reference_lld(Flavor::LdLld)
                 .args(flags)
                 .arg(&object)
-                .arg(&provider)
-                .arg("-o")
-                .arg(t.path("pcadd-lld"))
+                .input_output(&provider, t.path("pcadd-lld"))
                 .checked_output();
             for image in ["pcadd-bald", "pcadd-lld"] {
                 let slot = pcadd_target(&t, image).wrapping_sub(bias);

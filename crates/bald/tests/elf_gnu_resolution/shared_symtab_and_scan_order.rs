@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_drivers::{ScratchDir, scratch_dir, uncached, uncached_in, write_fixture};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir, uncached, uncached_in, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -25,8 +25,7 @@ impl Case {
     }
 
     fn gcc(&self, args: &[&str], what: &str) {
-        let out = uncached("gcc").args(args).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
+        uncached("gcc").args(args).current_dir(&self.dir).checked_as(what);
     }
 
     /// `gcc -c -O1 name.c`.

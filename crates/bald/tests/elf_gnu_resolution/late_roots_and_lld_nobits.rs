@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -16,12 +16,7 @@ fn late_gnu_roots_follow_transitive_metadata() {
             "SECTIONS { . = 0x400000; .text : { *(.text) } keepme : { KEEP(*(keepme)) } .data : { *(.data*) } }",
         );
         let mut command = Command::new(bald_bfd_executable());
-        command
-            .env("BALD_CACHE", "0")
-            .args(["--no-fork", "--gc-sections"])
-            .args(&t.objects)
-            .arg("-o")
-            .arg(t.path("out"));
+        command.env("BALD_CACHE", "0").args(["--no-fork", "--gc-sections"]).args(&t.objects).output_file(t.path("out"));
         match root {
             "symbol" => {
                 command.args(["-u", "kk"]);
@@ -34,7 +29,7 @@ fn late_gnu_roots_follow_transitive_metadata() {
             }
             _ => {}
         }
-        output_ok(&mut command, root);
+        command.checked_as(root);
     }
 }
 

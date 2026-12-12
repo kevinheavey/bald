@@ -2,7 +2,6 @@
 use crate::support::hex;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
 use bald_test_support_cross_tools::fde_ranges;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
@@ -52,7 +51,7 @@ fn lld_script_empty_plt_sec_description_does_not_split_the_code_segment() {
     let args = ["-shared", "-Tplt.lds", object.to_str().unwrap()];
     let link = |mut command: Command, out: &str| {
         let image = t.path(out);
-        output_ok(command.current_dir(t.path("")).args(args).arg("-o").arg(&image), out);
+        command.current_dir(t.path("")).args(args).arg("-o").arg(&image).checked_as(out);
         loads(&image).into_iter().filter(|(flags, _)| flags.contains('E')).collect::<Vec<_>>()
     };
     let reference = link(reference_lld(Flavor::LdLld), "lib.lld.so");
@@ -70,7 +69,7 @@ fn lld_script_empty_plt_sec_description_does_not_split_the_code_segment() {
 
 /// `(address, name)` of the local symbols whose name contains `needle`.
 fn symbols_containing(readelf: &str, file: &Path, needle: &str) -> Vec<(u64, String)> {
-    let out = output_ok(Command::new(readelf).arg("-sW").arg(file), readelf);
+    let out = Command::new(readelf).arg("-sW").arg(file).checked_as(readelf);
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -234,7 +233,7 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
         "-o",
     ];
     let link = |mut command: Command, out: &str| {
-        output_ok(command.current_dir(t.path("")).args(args).arg(out), out);
+        command.current_dir(t.path("")).args(args).arg(out).checked_as(out);
         function_order(&t.path(out), &functions)
     };
     let reference = link(reference_lld(Flavor::Ld64Lld), "ref");
@@ -304,8 +303,9 @@ fn ld64_lld_thinlto_index_only_suffix_replace_renames_archive_members() {
         for name in side_files() {
             std::fs::remove_file(t.path(&name)).unwrap();
         }
-        output_ok(
-            command.current_dir(t.path("")).args([
+        command
+            .current_dir(t.path(""))
+            .args([
                 "-arch",
                 "arm64",
                 "-platform_version",
@@ -322,9 +322,8 @@ fn ld64_lld_thinlto_index_only_suffix_replace_renames_archive_members() {
                 "libm.a",
                 "-o",
                 "out",
-            ]),
-            "ld64.lld",
-        );
+            ])
+            .checked_as("ld64.lld");
         let list = std::fs::read_to_string(t.path("list.txt")).unwrap();
         let imports = std::fs::read_to_string(t.path("main.native.o.imports")).unwrap_or_default();
         (list, imports, side_files())

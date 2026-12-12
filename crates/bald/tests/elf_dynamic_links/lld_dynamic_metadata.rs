@@ -7,7 +7,7 @@
 //! GNU ld and lld.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use std::path::PathBuf;
 
 struct Dir(PathBuf);
@@ -28,12 +28,10 @@ impl Dir {
     }
 
     fn link(&self, personality: &str, args: &[&str]) {
-        let out = uncached_in(bald_bfd_executable(), &self.0)
+        uncached_in(bald_bfd_executable(), &self.0)
             .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
             .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     fn readelf(&self, args: &[&str]) -> String {

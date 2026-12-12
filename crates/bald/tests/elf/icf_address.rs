@@ -2,7 +2,7 @@ use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
-use bald_test_support_elf::elf_harness::x86_64_host;
+use bald_test_support_elf::elf_harness::{bald_ld, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -36,13 +36,7 @@ fn clang(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 
 fn link(t: &TestDir, name: &str, args: &[&str], objects: &[&PathBuf]) -> PathBuf {
     let out = t.path(name);
-    Command::new(bald_test_support_base::bald_bfd_executable())
-        .arg("--no-fork")
-        .args(args)
-        .arg("-o")
-        .arg(&out)
-        .args(objects)
-        .checked_output();
+    bald_ld().arg("--no-fork").args(args).arg("-o").arg(&out).args(objects).checked_output();
     out
 }
 
@@ -325,11 +319,7 @@ fn safe_icf_ignores_an_addrsig_table_relinked_by_ld_r() {
     Command::new("ld").arg("-r").arg("-o").arg(&relinked).arg(&both).checked_as("ld -r");
     skip_unless!(readelf_stdout(&["-SW"], &relinked).contains("llvm_addrsig"), "skipping: ld -r dropped .llvm_addrsig");
     let out = t.path("out");
-    let output = Command::new(bald_test_support_base::bald_bfd_executable())
-        .args(["--no-fork", "--icf=safe", "-o"])
-        .arg(&out)
-        .arg(&relinked)
-        .checked_output();
+    let output = bald_ld().args(["--no-fork", "--icf=safe", "-o"]).arg(&out).arg(&relinked).checked_output();
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("--icf=safe conservatively ignores SHT_LLVM_ADDRSIG"),
         "{}",

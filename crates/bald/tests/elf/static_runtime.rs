@@ -8,16 +8,19 @@ use bald_test_support_base::elf_libc::{
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_dynamic::prerequisites::{glibc_fixture, glibc_fixture_or_skip};
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PLAIN};
+use bald_test_support_elf::elf_harness::bald_ld;
 use bald_test_support_host_tools::skip_unless;
 use std::{path::Path, process::Command};
 
+fn musl_host() -> bool {
+    bald_test_support_dynamic::prerequisites::runtime_host(musl_available, "skipping: musl not installed")
+}
+
 #[test]
 fn musl_libc_hello_world() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        musl_available,
-        "skipping: musl not installed"
-    ));
+    skip_unless!(musl_host());
     let t = TestDir::new();
     let obj = compile_musl(
         &t,
@@ -41,10 +44,7 @@ int main(void) {
 
 #[test]
 fn musl_libc_stress() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        musl_available,
-        "skipping: musl not installed"
-    ));
+    skip_unless!(musl_host());
     let t = TestDir::new();
     let obj = compile_musl(
         &t,
@@ -85,10 +85,7 @@ int main(void) {
 
 #[test]
 fn musl_libc_pthreads_tls() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        musl_available,
-        "skipping: musl not installed"
-    ));
+    skip_unless!(musl_host());
     let t = TestDir::new();
     let obj = compile_musl(
         &t,
@@ -127,10 +124,7 @@ int main(void) {
 fn musl_real_unwinder_walks_our_eh_frame() {
     // libgcc's unwinder walks bald's PT_GNU_EH_FRAME, .eh_frame_hdr, FDEs and
     // CIEs through several frames.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        musl_available,
-        "skipping: musl not installed"
-    ));
+    skip_unless!(musl_host());
     let Some(gcc) = gcc_dir().filter(|directory| directory.join("libgcc_eh.a").exists()) else {
         eprintln!("skipping: libgcc_eh.a not found");
         return;
@@ -188,7 +182,7 @@ int main(void) { level1(); return frames >= 4 ? 0 : 1; }
     Command::new("musl-gcc").args(["-c", "-fasynchronous-unwind-tables", "-o"]).arg(&obj).arg(&src).checked_output();
 
     let exe = t.path("out");
-    Command::new(bald_test_support_base::bald_bfd_executable())
+    bald_ld()
         .arg("-o")
         .arg(&exe)
         // Like ld, bald builds .eh_frame_hdr only when asked.
@@ -302,8 +296,7 @@ void _start(void) {{
 fn merge_strings_pie_data_pointers() {
     // In a PIE, the addend of an R_X86_64_RELATIVE pointing into a merged
     // string section is mapped through the deduplicated layout.
-    skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture() else { return };
     // Two TUs share strings, so dedup reorders output offsets vs each input.
     let a = t.write(
         "ma.c",
@@ -497,11 +490,7 @@ void _start(void) {{
 fn glibc_static_hello() {
     // glibc's static libc is the IFUNC gauntlet: memcpy/strlen/etc dispatch
     // through IRELATIVE relocations processed by its own startup code.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write(
         "hello.c",
         r#"
@@ -528,11 +517,7 @@ fn glibc_static_cxx_exceptions() {
     // The everything test: static libstdc++ + glibc, iostream, vector,
     // string, and a real throw/catch driven by libgcc's unwinder walking
     // bald's .eh_frame_hdr.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write(
         "exc.cpp",
         r#"
@@ -568,11 +553,7 @@ fn glibc_static_cxx_exceptions_without_eh_frame_hdr() {
     // crtbeginT registers: `mov $.eh_frame, %edi`, its empty .eh_frame's
     // section symbol, which must name the records linked after it. At zero
     // the unwinder found nothing and the throw aborted.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write(
         "exc.cpp",
         r#"
@@ -602,11 +583,7 @@ int main(int argc, char **) {
 
 #[test]
 fn gcc_driver_uses_bald_as_ld() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write("d.c", "#include <stdio.h>\nint main(void){puts(\"driver ok\");return 9;}\n");
     let exe = t.path("d.out");
     with_bald("gcc", &t).args(["-static", "-o"]).arg(&exe).arg(&src).checked_output();
@@ -686,11 +663,7 @@ fn assert_in_relro(exe: &Path, names: &[&str]) {
 #[test]
 fn static_executable_protects_its_relro_sections() {
     use std::os::unix::process::ExitStatusExt;
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write(
         "r.c",
         "extern void (*__init_array_start[])(void);\n\
@@ -715,11 +688,7 @@ fn static_executable_protects_its_relro_sections() {
 
 #[test]
 fn tls_template_lies_inside_relro() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc static not installed",
-    ));
-    let t = TestDir::new();
+    let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let src = t.write(
         "tl.c",
         "int g; __thread int t = 5; __thread int z;\n\

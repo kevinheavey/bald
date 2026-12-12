@@ -1,7 +1,6 @@
 //! `--gc-sections` over `SHF_MERGE` inputs, by both bald personalities, GNU
 //! ld 2.44 and LLD, with warm and fresh incremental bald links agreeing.
 
-use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::elf_symbols::Symbol;
@@ -11,18 +10,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 const GC: [&str; 3] = ["--gc-sections", "-e", "_start"];
-
-fn setup() -> Option<AsmLinks> {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 Linux ELF host");
-        return None;
-    }
-    if !gnu_ld().is_file() {
-        eprintln!("skipping: GNU ld 2.44 is not available");
-        return None;
-    }
-    Some(AsmLinks::new())
-}
 
 /// Each bald personality with its reference: GNU ld for `bald`, LLD for
 /// `ld.lld`.
@@ -44,7 +31,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn named_unreferenced_merge_inputs_are_collected() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let obj = t.obj(
         "merge",
         ".text\n.globl _start\n_start: leaq live_string(%rip), %rax\nmovl live_number(%rip), %edi\nmovl $60, %eax\n\
@@ -85,7 +72,7 @@ fn named_unreferenced_merge_inputs_are_collected() {
 /// debug relocation to the surviving section's start instead.
 #[test]
 fn live_merge_sections_keep_neighbours_but_dead_sections_are_collected() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     for value in ['A', 'B'] {
         let obj = t.obj(
             "same",
@@ -131,7 +118,7 @@ fn live_merge_sections_keep_neighbours_but_dead_sections_are_collected() {
 
 #[test]
 fn explicit_and_exported_merge_roots_survive() {
-    let Some(t) = setup() else { return };
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
     let obj = t.obj(
         "roots",
         ".text\n.globl _start\n_start: movl $7, %edi\nmovl $60, %eax\nsyscall\n\

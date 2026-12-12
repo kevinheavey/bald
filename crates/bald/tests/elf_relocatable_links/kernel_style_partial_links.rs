@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -20,7 +20,7 @@ fn bald_ok(t: &TestDir, personality: &str, args: &[&str]) {
 fn compile(t: &TestDir, compiler: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     let src = t.write(name, source);
     let obj = src.with_extension("o");
-    output_ok(Command::new(compiler).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj), compiler);
+    Command::new(compiler).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_as(compiler);
     obj
 }
 

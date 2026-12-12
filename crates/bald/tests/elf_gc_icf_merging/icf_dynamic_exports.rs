@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_drivers::CheckedCommand;
@@ -18,8 +18,7 @@ fn library(t: &TestDir, name: &str, source: &str, dependencies: &[&Path]) -> std
         .arg(input)
         .args(dependencies)
         .arg(format!("-Wl,-soname,{name}"))
-        .arg("-o")
-        .arg(&output)
+        .output_file(&output)
         .checked_as("build ICF provider");
     output
 }
@@ -76,13 +75,12 @@ int main(void) {
                         if gc {
                             cc.arg("-Wl,--gc-sections");
                         }
-                        let linked = output_ok(
-                            cc.arg(&object)
-                                .arg(if transitive { &wrapper } else { &provider })
-                                .args(["-ldl", "-o"])
-                                .arg(&image),
-                            "link ICF exports",
-                        );
+                        let linked = cc
+                            .arg(&object)
+                            .arg(if transitive { &wrapper } else { &provider })
+                            .args(["-ldl", "-o"])
+                            .arg(&image)
+                            .checked_as("link ICF exports");
                         Command::new(&image).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run ICF exports");
                         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &image);
                         for name in ["exported_one", "exported_two"] {
@@ -112,15 +110,13 @@ int main(void) {
         if let Some(driver) = reference {
             cc.arg(format!("-B{}", driver.display())).arg("-Wl,--icf=safe");
         }
-        output_ok(
-            cc.arg(format!("-Wl,-rpath-link,{}", t.dir.path().display()))
-                .arg(&object)
-                .arg("-Wl,--no-as-needed")
-                .arg(library)
-                .args(["-ldl", "-o"])
-                .arg(&image),
-            "link reference exports",
-        );
+        cc.arg(format!("-Wl,-rpath-link,{}", t.dir.path().display()))
+            .arg(&object)
+            .arg("-Wl,--no-as-needed")
+            .arg(library)
+            .args(["-ldl", "-o"])
+            .arg(&image)
+            .checked_as("link reference exports");
         Command::new(&image).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run reference exports");
     }
 }
@@ -156,7 +152,7 @@ int main(void) {
         if gc {
             cc.arg("-Wl,--gc-sections");
         }
-        output_ok(cc.arg(&object).arg(&provider).args(["-ldl", "-o"]).arg(&image), "link readonly exports");
+        cc.arg(&object).arg(&provider).args(["-ldl", "-o"]).arg(&image).checked_as("link readonly exports");
         Command::new(&image).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run readonly exports");
         assert_ne!(sym_addr(&image, "exported_one"), sym_addr(&image, "exported_two"));
     }

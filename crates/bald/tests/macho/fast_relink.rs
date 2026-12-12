@@ -73,6 +73,12 @@ impl Project {
         [self.object("main.c", MAIN), self.object("scale.c", &scale(1)), self.object("offset.c", &offset(2))]
     }
 
+    /// Simulate a rebuild with a fresh timestamp for the edited source.
+    fn rebuild(&self, name: &str, src: &str) -> PathBuf {
+        self.settle();
+        self.object(name, src)
+    }
+
     /// `ar` the objects, replacing any previous archive.
     fn archive(&self, name: &str, members: &[&Path]) -> PathBuf {
         let _ = std::fs::remove_file(self.t.path(name));
@@ -233,8 +239,7 @@ fn same_size_edits_patch_loose_objects_and_archive_members() {
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", &offset(2))]);
     // (1 + 40) * 3 + 1 - 2
     p.relink(&[&main, &scale_o, &lib], "122\n");
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(5));
+    let scale_o = p.rebuild("scale.c", &scale(5));
     let stats = p.relink(&[&main, &scale_o, &lib], "126\n");
     assert!(patched(&stats), "a same-size object edit should patch:\n{stats}");
     p.settle();
@@ -297,12 +302,10 @@ fn size_and_string_edits_link_in_full() {
     let Some(p) = Project::new() else { return };
     let [main, scale_o, offset_o] = p.original_objects();
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
-    p.settle();
-    let grown = p.object("scale.c", "int scale(int x) { return x * 3 + 1 + (x > 9 ? x / 7 : 0); }\n");
+    let grown = p.rebuild("scale.c", "int scale(int x) { return x * 3 + 1 + (x > 9 ? x / 7 : 0); }\n");
     let stats = p.relink(&[&main, &grown, &offset_o], "127\n");
     assert!(!patched(&stats), "a grown function must not patch:\n{stats}");
-    p.settle();
-    let main = p.object("main.c", &MAIN.replace("%d\\n", "%d!\\n"));
+    let main = p.rebuild("main.c", &MAIN.replace("%d\\n", "%d!\\n"));
     let stats = p.relink(&[&main, &grown, &offset_o], "127!\n");
     assert!(!patched(&stats), "a string edit must not patch:\n{stats}");
 }
@@ -344,13 +347,11 @@ fn a_missing_snapshot_links_in_full() {
     let [main, scale_o, offset_o] = p.original_objects();
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
     std::fs::remove_file(p.t.path("relink-cache.macho-patch")).unwrap();
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(5));
+    let scale_o = p.rebuild("scale.c", &scale(5));
     let stats = p.relink(&[&main, &scale_o, &offset_o], "126\n");
     assert!(!patched(&stats), "{stats}");
     // The full link records a new snapshot, so the next edit patches.
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(9));
+    let scale_o = p.rebuild("scale.c", &scale(9));
     let stats = p.relink(&[&main, &scale_o, &offset_o], "130\n");
     assert!(patched(&stats), "{stats}");
 }
@@ -540,8 +541,7 @@ fn incremental_state_survives_inputs_deleted_after_the_link() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(state.exists(), "no incremental state was recorded");
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(5));
+    let scale_o = p.rebuild("scale.c", &scale(5));
     let second = [
         unit(&main_o, "main", "0bbbbbb"),
         unit(&offset_o, "offset", "0bbbbbb"),
@@ -550,9 +550,7 @@ fn incremental_state_survives_inputs_deleted_after_the_link() {
     ];
     let stats = link(&second.each_ref().map(PathBuf::as_path), false);
     assert!(patched(&stats), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&p.t.path("app")).stdout), "126\n");
-    }
+    check_stdout(&p.t.path("app"), "126\n");
 }
 
 #[track_caller]
@@ -573,24 +571,21 @@ fn incremental_edits_patch(chained: bool) {
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", &offset(2))]);
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "122\n", false);
     // A function that grows past its old size, with a new local helper.
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "static int helper(int x) { return x * x + 7; }\n\
          int scale(int x) { return x * 3 + 1 + helper(x) + (x > 9 ? x / 7 : 0); }\n",
     );
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "1815\n", true);
     // A new string, and a new import to print it.
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "int printf(const char *, ...);\nint scale(int x) { printf(\"scaling %d\\n\", x); return x * 3 + 1; }\n",
     );
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "scaling 41\n122\n", true);
     // Imports the image never had: a call through a new stub, and a
     // function's address loaded through a new GOT entry.
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "int putchar(int);\nint puts(const char *);\n\
          int scale(int x) {\n\
@@ -610,14 +605,11 @@ fn incremental_edits_patch(chained: bool) {
     // sections the incremental image keeps even when no input had them.
     // Leaving puts and putchar unused links in full first, as a full link
     // drops their imports.
-    p.settle();
-    let scale_o = p.object("scale.c", "static int calls; int scale(int x) { calls += 2; return x + calls; }\n");
+    let scale_o = p.rebuild("scale.c", "static int calls; int scale(int x) { calls += 2; return x + calls; }\n");
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "43\n", false);
-    p.settle();
-    let scale_o = p.object("scale.c", "static int calls; int scale(int x) { calls += 3; return x + calls; }\n");
+    let scale_o = p.rebuild("scale.c", "static int calls; int scale(int x) { calls += 3; return x + calls; }\n");
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "44\n", true);
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "static int table[4] = {5, 6, 7, 8};\n\
          static const double k = 2.5;\n\
@@ -626,8 +618,7 @@ fn incremental_edits_patch(chained: bool) {
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "108\n", true);
     // Constant pointers: `__DATA,__const` input that the full link puts in
     // `__DATA_CONST,__const`, where the patch must find it too.
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "static int a = 1, b = 2;\n\
          static int *const table[2] = {&a, &b};\n\
@@ -645,16 +636,14 @@ fn incremental_thread_locals_patch(chained: bool) {
     let scale_o =
         p.object("scale.c", "static __thread int calls;\nint scale(int x) { calls += 1; return x + calls; }\n");
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "42\n", false);
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "static __thread int calls;\n\
          static __thread long total;\n\
          int scale(int x) { calls += 1; total += x; return (int)total * 3 + calls; }\n",
     );
     check_incremental(&p, &[&main, &scale_o, &lib], chained, "124\n", true);
-    p.settle();
-    let scale_o = p.object(
+    let scale_o = p.rebuild(
         "scale.c",
         "static __thread int calls;\n\
          static __thread int base = 7;\n\
@@ -689,19 +678,11 @@ fn incremental_moved_function_patch(chained: bool) {
     };
     let Some(p) = Project::new() else { return };
     let main = p.object("main.c", MAIN);
-    let check = |stats: &str, out: &Path, patch: bool| {
-        assert_eq!(patched(stats), patch, "{stats}");
-        if can_execute_macho() {
-            assert_eq!(String::from_utf8_lossy(&run(out).stdout), "124 124 1\n", "{stats}");
-        }
-    };
-    let (out, stats) = link_incremental(&p, &[&main, &p.object("scale.c", &scale(0))], chained);
-    check(&stats, &out, false);
+    let expected = "124 124 1\n";
+    check_incremental(&p, &[&main, &p.object("scale.c", &scale(0))], chained, expected, false);
     for steps in [80, 200, 1] {
-        p.settle();
-        let scale_o = p.object("scale.c", &scale(steps));
-        let (out, stats) = link_incremental(&p, &[&main, &scale_o], chained);
-        check(&stats, &out, true);
+        let scale_o = p.rebuild("scale.c", &scale(steps));
+        check_incremental(&p, &[&main, &scale_o], chained, expected, true);
     }
 }
 
@@ -904,8 +885,7 @@ fn incremental_gives_a_new_got_load_its_entry() {
     let a = p.object("a.c", "int counter = 5;\nint *counter_ptr(void) { return &counter; }\n");
     let (_, stats) = link_incremental(&p, &[&main, &a, &p.object("b.c", "int b(void) { return 1; }\n")], true);
     assert!(!patched(&stats), "{stats}");
-    p.settle();
-    let b = p.object("b.c", "extern int counter;\nint b(void) { return counter + 1; }\n");
+    let b = p.rebuild("b.c", "extern int counter;\nint b(void) { return counter + 1; }\n");
     let (out, stats) = link_incremental(&p, &[&main, &a, &b], true);
     assert!(patched(&stats), "{stats}");
     check_stdout(&out, "6\n");
@@ -923,15 +903,13 @@ fn incremental_patches_archives_gaining_and_losing_members() {
         link_incremental(&p, &[&main, &scale_o, &p.archive("liboffset.a", &[&p.object("offset.c", &offset(2))])], true);
     assert!(!patched(&stats), "{stats}");
     // A new member, which the changed one now calls.
-    p.settle();
-    let helper = p.object("helper.c", "int helper(int x) { return x - 7; }\n");
+    let helper = p.rebuild("helper.c", "int helper(int x) { return x - 7; }\n");
     let offset_o = p.object("offset.c", "int helper(int x);\nint offset(int x) { return helper(x); }\n");
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &p.archive("liboffset.a", &[&offset_o, &helper])], true);
     assert!(patched(&stats), "{stats}");
     check_stdout(&out, "117\n");
     // The member again gone, once nothing calls it.
-    p.settle();
-    let offset_o = p.object("offset.c", &offset(5));
+    let offset_o = p.rebuild("offset.c", &offset(5));
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &p.archive("liboffset.a", &[&offset_o])], true);
     assert!(patched(&stats), "{stats}");
     check_stdout(&out, "119\n");
@@ -1204,12 +1182,10 @@ fn a_full_link_refreshes_what_a_null_link_compares() {
     let offset_o = p.object("offset.c", &offset(2));
     let scale_o = p.object("scale.c", &scale(1));
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
-    p.settle();
-    let grown = p.object("scale.c", "int scale(int x) { return x * 3 + 1 + (x > 9 ? x / 7 : 0); }\n");
+    let grown = p.rebuild("scale.c", "int scale(int x) { return x * 3 + 1 + (x > 9 ? x / 7 : 0); }\n");
     let stats = p.relink(&[&main, &grown, &offset_o], "127\n");
     assert!(!patched(&stats), "{stats}");
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(1));
+    let scale_o = p.rebuild("scale.c", &scale(1));
     p.relink(&[&main, &scale_o, &offset_o], "122\n");
 }
 
@@ -1452,15 +1428,13 @@ fn incremental_patches_select_archive_members_as_a_full_link() {
     let x1 = |add: u32| p.object("x1.c", &format!("int f1(int x) {{ return x + {add}; }}\n"));
     let (_, stats) = link_incremental(&p, &[&main, &p.archive("libx.a", &[&x3, &x1(1)])], true);
     assert!(!patched(&stats), "{stats}");
-    p.settle();
-    let unneeded = p.object("x4.c", "int f4(int x) { return x * 4; }\n");
+    let unneeded = p.rebuild("x4.c", "int f4(int x) { return x * 4; }\n");
     let lib = p.archive("libx.a", &[&x3, &x1(2), &unneeded]);
     let (out, stats) = link_incremental(&p, &[&main, &lib], true);
     assert!(patched(&stats), "{stats}");
     let names = nm_with(&["-g", "--defined-only"], &out);
     assert!(!names.contains("_f4"), "an unneeded member was linked:\n{names}");
-    p.settle();
-    let x3 = p.object("x3.c", "int f3(int x) { return x + 3; }\nint f1(int x) { return x + 333; }\n");
+    let x3 = p.rebuild("x3.c", "int f3(int x) { return x + 3; }\nint f1(int x) { return x + 333; }\n");
     let lib = p.archive("libx.a", &[&x3, &x1(2), &unneeded]);
     let (_, stats) = link_incremental(&p, &[&main, &lib], true);
     assert!(!patched(&stats), "{stats}");
@@ -2806,8 +2780,7 @@ fn incremental_imports_apply_sdk_deployment_directives() {
     let padding = p.object("padding.c", "const char padding[65536] = {1};");
     let main = p.object("main.c", "int main(void) { return 0; }");
     link_incremental(&p, &[&main, &padding], true);
-    p.settle();
-    let main = p.object("main.c", "extern int new_api(void); int main(void) { return new_api(); }");
+    let main = p.rebuild("main.c", "extern int new_api(void); int main(void) { return new_api(); }");
     let (_, stats) = link_incremental(&p, &[&main, &padding], true);
     assert!(patched(&stats), "{stats}");
 }
@@ -2852,16 +2825,14 @@ fn a_crash_before_the_commit_marker_forces_a_full_link() {
     let lib = p.archive("liboffset.a", &[&p.object("offset.c", &offset(2))]);
     let scale_o = p.object("scale.c", &scale(1));
     p.relink(&[&main, &scale_o, &lib], "122\n");
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(5));
+    let scale_o = p.rebuild("scale.c", &scale(5));
     crashed_relink(&p, &[&main, &scale_o, &lib], false);
     let stats = p.relink(&[&main, &scale_o, &lib], "126\n");
     assert!(!patched(&stats) && !stats.contains("null-link"), "{stats}");
 
     let (_, stats) = link_incremental(&p, &[&main, &scale_o, &lib], false);
     assert!(!patched(&stats), "{stats}");
-    p.settle();
-    let scale_o = p.object("scale.c", &scale(9));
+    let scale_o = p.rebuild("scale.c", &scale(9));
     crashed_relink(&p, &[&main, &scale_o, &lib], true);
     let (out, stats) = link_incremental(&p, &[&main, &scale_o, &lib], false);
     assert!(!patched(&stats) && !stats.contains("null-link"), "{stats}");

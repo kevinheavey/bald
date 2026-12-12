@@ -63,8 +63,7 @@ fn check_instrumented_links(instrumentation: &str) {
         Command::new("clang")
             .args([instrumentation, &gc_flags])
             .args(&objects)
-            .arg("-o")
-            .arg(&reference)
+            .output_file(&reference)
             .checked_as("link reference executable with the profiling runtime");
         let expected = profile(&reference);
         for name in ["main", "pgo_branch"] {
@@ -82,8 +81,7 @@ fn check_instrumented_links(instrumentation: &str) {
                 .arg(format!("--ld-path={}", bald.display()))
                 .args([instrumentation, &gc_flags])
                 .args(inputs)
-                .arg("-o")
-                .arg(&executable)
+                .output_file(&executable)
                 .checked_as("link instrumented executable with Bald");
             assert_eq!(profile(&executable), expected, "profile from {name} link with {policy}");
         }

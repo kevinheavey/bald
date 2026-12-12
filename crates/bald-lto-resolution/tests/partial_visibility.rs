@@ -1,10 +1,11 @@
 mod support;
+use support::{claimed_file, symbol};
 
 use bald_input_name::NameHashContext;
 use bald_input_types::LazySym;
 use bald_lto_abi::{
     LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPR_PREEMPTED_REG, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY_EXP,
-    LDPR_RESOLVED_DYN, PluginSym,
+    LDPR_RESOLVED_DYN,
 };
 use bald_lto_comdat::{IrInput, Place, Selection};
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions};
@@ -13,18 +14,12 @@ fn options(lld: bool) -> ResolutionOptions<'static> {
     ResolutionOptions { lld, preserve_all: true, ..support::options() }
 }
 fn claims() -> [ClaimedFile<'static>; 1] {
-    [ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
-        name: "module.bc",
-        position: Place::at(1),
-        excluded: false,
-        symbols: vec![
-            PluginSym { name: b"inline_copy".to_vec(), kind: LDPK_WEAKDEF, visibility: 0, size: 0, has_comdat: false },
-            PluginSym { name: b"ordinary".to_vec(), kind: LDPK_DEF, visibility: 0, size: 0, has_comdat: false },
-        ],
-    }]
+    [claimed_file(
+        0,
+        "module.bc",
+        Place::at(1),
+        vec![symbol("inline_copy", LDPK_WEAKDEF), symbol("ordinary", LDPK_DEF)],
+    )]
 }
 #[test]
 fn partial_gnu_ir_can_omit_inline_copies_but_native_references_preserve_them() {
@@ -52,8 +47,7 @@ fn gnu_tls_placeholder_provenance_excludes_native_winners() {
 #[test]
 fn undefined_ir_symbol_reports_dynamic_resolution() {
     let mut claimed = claims();
-    claimed[0].symbols =
-        vec![PluginSym { name: b"from_dso".to_vec(), kind: LDPK_UNDEF, visibility: 0, size: 0, has_comdat: false }];
+    claimed[0].symbols = vec![symbol("from_dso", LDPK_UNDEF)];
     let mut native = NativeSymbols::default();
     native.dynamic.insert(b"from_dso");
     let resolutions =

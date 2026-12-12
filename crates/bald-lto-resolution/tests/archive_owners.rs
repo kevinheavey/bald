@@ -4,38 +4,17 @@ mod support;
 use bald_input_types::LazySym;
 use bald_lto_abi::{
     LDPK_COMMON, LDPK_WEAKDEF, LDPR_PREEMPTED_IR, LDPR_PREEMPTED_REG, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY,
-    PluginSym,
 };
 use bald_lto_comdat::Place;
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions};
-use support::options;
-
-fn symbol(name: &str, kind: u8) -> PluginSym {
-    PluginSym { name: name.as_bytes().to_vec(), kind, visibility: 0, size: 0, has_comdat: false }
-}
+use support::{claimed_file, options, symbol};
 
 #[test]
 fn equal_archive_definitions_go_to_the_first_extracted_member() {
     let member = |index, extracted| Place { index, extracted };
     let claimed = [
-        ClaimedFile {
-            handle: 0,
-            probed: false,
-            plugin: 0,
-            name: "lib.a(f0.o)",
-            position: member(1, 2),
-            symbols: vec![symbol("x", LDPK_WEAKDEF)],
-            excluded: false,
-        },
-        ClaimedFile {
-            handle: 1,
-            probed: false,
-            plugin: 0,
-            name: "lib.a(f1.o)",
-            position: member(2, 1),
-            symbols: vec![symbol("x", LDPK_WEAKDEF)],
-            excluded: false,
-        },
+        claimed_file(0, "lib.a(f0.o)", member(1, 2), vec![symbol("x", LDPK_WEAKDEF)]),
+        claimed_file(1, "lib.a(f1.o)", member(2, 1), vec![symbol("x", LDPK_WEAKDEF)]),
     ];
     let resolutions = build_resolutions(&claimed, &NativeSymbols::default(), options());
     let values = resolutions.unwrap().values;
@@ -54,13 +33,8 @@ fn equal_archive_definitions_go_to_the_first_extracted_member() {
 #[test]
 fn original_common_owner_controls_exportability_before_codegen() {
     let mut claimed = [ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
-        name: "lib.a(large.bc)",
-        position: Place::at(3),
-        symbols: vec![symbol("x", LDPK_COMMON)],
         excluded: true,
+        ..claimed_file(0, "lib.a(large.bc)", Place::at(3), vec![symbol("x", LDPK_COMMON)])
     }];
     let mut native = NativeSymbols::default();
     native.dynamic.insert(b"x");
