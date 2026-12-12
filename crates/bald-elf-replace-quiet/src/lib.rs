@@ -22,6 +22,22 @@ use bald_elf_types::{
     SHT_PROGBITS, SHT_REL, SHT_RELA,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RelocationTable {
+    Absent,
+    One(usize),
+    Multiple,
+}
+impl RelocationTable {
+    fn record(&mut self, index: usize) {
+        *self = match *self {
+            Self::Absent => Self::One(index),
+            Self::One(_) | Self::Multiple => Self::Multiple,
+        };
+    }
+}
+const _: () = assert!(size_of::<RelocationTable>() <= size_of::<Option<usize>>());
+
 /// An object's [`signature`].
 pub struct Signature {
     /// What a quiet edit leaves the same.
@@ -93,12 +109,10 @@ pub fn signature(data: &[u8]) -> Option<Signature> {
     let mut sections = Vec::new();
     // Each section's relocation records, if one table has them: an object
     // of inline functions has thousands of sections, each with its own.
-    let mut tables: Vec<Option<usize>> = vec![None; elf.sections.len()];
+    let mut tables = vec![RelocationTable::Absent; elf.sections.len()];
     for (table, section) in elf.sections.iter().enumerate() {
         if matches!(section.kind, SHT_RELA | SHT_REL | SHT_CREL) {
-            // (A second table for a section is told as one no patch reads.)
-            let of = tables.get_mut(section.info as usize)?;
-            *of = Some(if of.is_some() { usize::MAX } else { table });
+            tables.get_mut(section.info as usize)?.record(table);
         }
     }
     for (index, section) in elf.sections.iter().enumerate() {
@@ -115,11 +129,11 @@ pub fn signature(data: &[u8]) -> Option<Signature> {
         // whose records this cannot tell is hashed whole, as before.
         let debug = !copied && copied_debug(name, section.kind, section.flags);
         let debug_windows = || match tables[index] {
-            None => Some(Vec::new()),
-            Some(table) if elf.sections.get(table).is_some_and(|table| table.kind == SHT_RELA) => {
+            RelocationTable::Absent => Some(Vec::new()),
+            RelocationTable::One(table) if elf.sections[table].kind == SHT_RELA => {
                 bald_input_fingerprint::relocation_windows(arch, elf.bytes(table)?, bytes.len(), false)
             }
-            Some(_) => None,
+            RelocationTable::One(_) | RelocationTable::Multiple => None,
         };
         let windows = if debug {
             match debug_windows() {
@@ -135,11 +149,11 @@ pub fn signature(data: &[u8]) -> Option<Signature> {
         } else {
             // (The records themselves are a section, and hashed as one.)
             match tables[index] {
-                None => Vec::new(),
-                Some(table) if elf.sections.get(table).is_some_and(|table| table.kind == SHT_RELA) => {
+                RelocationTable::Absent => Vec::new(),
+                RelocationTable::One(table) if elf.sections[table].kind == SHT_RELA => {
                     bald_input_fingerprint::relocation_windows(arch, elf.bytes(table)?, bytes.len(), true)?
                 }
-                Some(_) => return None,
+                RelocationTable::One(_) | RelocationTable::Multiple => return None,
             }
         };
         hash = mix(hash, windows.len() as u64);
@@ -222,4 +236,14 @@ mod tests {
         let loc = |bytes| signature(&object_with(&text, (b".debug_loc", 0, bytes))).unwrap();
         assert_ne!(loc(b"abcd").hash, loc(b"abzd").hash);
     }
+}
+
+#[test]
+fn duplicate_tables_never_recover_uniqueness() {
+    let mut table = RelocationTable::Absent;
+    table.record(0);
+    assert_eq!(table, RelocationTable::One(0));
+    table.record(1);
+    table.record(2);
+    assert_eq!(table, RelocationTable::Multiple);
 }

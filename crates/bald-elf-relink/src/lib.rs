@@ -49,7 +49,7 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     {
         verdict = FastVerdict::Full(FastRelinkMiss::InputProofFailed);
     }
-    names::prepare(cache, &mut verdict);
+    verdict = names::prepare(cache, verdict);
     if let FastVerdict::Patch(plan) = &mut verdict
         && !args.elf.linking.ld_lld
         && bald_elf_ctf::relink::prepare(par, context, &mut plan.output).is_err()

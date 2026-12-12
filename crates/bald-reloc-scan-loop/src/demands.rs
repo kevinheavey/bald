@@ -120,12 +120,8 @@ impl Demands {
     /// The loader binds `global` for a reference of `kind`.
     #[inline(always)]
     pub fn import(&mut self, global: GlobalId, kind: ImportKind) {
-        if self.filter.on {
-            let key = ((global.get() as u64) << 4) | kind as u64;
-            let slot = (key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 57) as usize;
-            if self.filter.seen_or_insert(slot, key) {
-                return;
-            }
+        if self.filter.keys().is_some_and(|keys| keys.seen_or_insert(global, kind)) {
+            return;
         }
         self.imports.push((global, kind));
     }
@@ -275,7 +271,7 @@ impl Demands {
     /// An import's canonical PLT or copy address, in first-demand order.
     #[inline(always)]
     pub fn address_import(&mut self, global: GlobalId) {
-        if !self.filter.on {
+        if self.filter.keys().is_none() {
             self.filter_imports();
         }
         self.import(global, ImportKind::Direct);

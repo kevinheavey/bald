@@ -34,14 +34,23 @@ impl Global {
 /// Every table's globals and the tables whose symbols could not all be read.
 /// Selection alone needs first archive providers, not a sorted name index.
 pub struct Lookup {
-    pub globals: Vec<Vec<Global>>,
-    pub unreadable: Vec<usize>,
+    globals: Vec<Vec<Global>>,
+    unreadable: Vec<usize>,
     archives: Vec<bool>,
     index: OnceCell<Vec<(u64, u32, u32)>>,
     providers: OnceCell<FxHashMap<u64, usize>>,
 }
 
 impl Lookup {
+    #[inline]
+    pub fn globals(&self) -> &[Vec<Global>] {
+        &self.globals
+    }
+    #[inline]
+    pub fn unreadable(&self) -> &[usize] {
+        &self.unreadable
+    }
+
     pub fn new<'a>(tables: impl IndexedParallelIterator<Item = Symbols<'a>>) -> Self {
         let read: Vec<_> = tables.map(|table| (table.archive, indexed(&table))).collect();
         let mut globals = Vec::with_capacity(read.len());

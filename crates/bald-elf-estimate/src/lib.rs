@@ -47,25 +47,30 @@ impl PrimedSizes {
     /// The size kept for `inputs[index]`, if these sizes were primed for
     /// `inputs` and priced that one; never stats.
     pub fn priced(&self, inputs: &[Input], index: usize) -> Option<u64> {
-        (self.start == inputs.as_ptr() as usize)
+        (index < inputs.len() && self.start == inputs.as_ptr() as usize)
             .then(|| self.bytes.get(index).copied().filter(|&bytes| bytes != UNPRICED))?
     }
 
-    /// The size of `inputs[index]`, priced and kept on first use. `inputs`
-    /// must be the slice these sizes were primed for.
-    fn get_or_price(&mut self, inputs: &[Input], index: usize) -> u64 {
-        debug_assert_eq!(self.start, inputs.as_ptr() as usize);
-        if self.bytes.len() <= index {
-            self.bytes.resize(index + 1, UNPRICED);
+    /// Bind the pricing operation once, before any cached slot can be read.
+    fn pricing<'a>(&'a mut self, inputs: &'a [Input]) -> impl FnMut(usize) -> u64 + 'a {
+        let start = inputs.as_ptr() as usize;
+        if self.start != start {
+            self.bytes.clear();
+            self.start = start;
         }
-        if self.bytes[index] == UNPRICED {
-            self.bytes[index] = price(&inputs[index]);
+        move |index| {
+            if self.bytes.len() <= index {
+                self.bytes.resize(index + 1, UNPRICED);
+            }
+            if self.bytes[index] == UNPRICED {
+                self.bytes[index] = price(&inputs[index]);
+            }
+            self.bytes[index]
         }
-        self.bytes[index]
     }
 }
 
-/// A slot [`PrimedSizes::get_or_price`] has not priced yet. No input is this long.
+/// A slot [`PrimedSizes::pricing`] has not priced yet. No input is this long.
 const UNPRICED: u64 = u64::MAX;
 
 /// Price every input of a long command line once, in parallel, so later
@@ -300,7 +305,7 @@ pub fn input_bytes_estimate_recording(
     sizes: &mut Option<PrimedSizes>,
 ) -> InputEstimate {
     let sizes = sizes.get_or_insert_with(|| PrimedSizes { start: inputs.as_ptr() as usize, bytes: Vec::new() });
-    estimate_priced(inputs, allow_archive_rescue, |index| sizes.get_or_price(inputs, index))
+    estimate_priced(inputs, allow_archive_rescue, sizes.pricing(inputs))
 }
 
 fn estimate_priced(
@@ -414,6 +419,7 @@ mod tests {
         assert_eq!(primed.bytes[1], 7);
         assert!(primed.bytes.iter().enumerate().all(|(index, &bytes)| index == 1 || bytes == NOMINAL));
         assert_eq!(primed.priced(&inputs, 1), Some(7));
+        assert_eq!(primed.priced(&inputs[..1], 1), None);
         assert_eq!(primed.priced(&inputs, inputs.len()), None);
         assert_eq!(primed.priced(&inputs[1..], 0), None);
         // A sample of another slice is not taken for this one's.
@@ -426,6 +432,18 @@ mod tests {
         super::prime_remaining_sizes(&inputs[..8], &mut primed);
         assert_eq!(primed.unwrap().bytes, [NOMINAL; 8]);
         assert!(super::prime_input_sizes(&inputs[..8]).is_none());
+    }
+
+    #[test]
+    fn recording_rebinds_a_sample_from_a_different_input_slice() {
+        let inputs = [missing_input("first"), missing_input("second")];
+        let (mut old, _) = super::PrimedSizes::prefix::<1, { u64::MAX }>(&inputs[1..]);
+        old.bytes[0] = 7;
+        let mut sizes = Some(old);
+        let estimate = super::input_bytes_estimate_recording(&inputs, false, &mut sizes);
+        let nominal = ESTIMATE_POLICY.nominal_library_bytes();
+        assert_eq!(estimate.bytes, Some(2 * nominal));
+        assert_eq!(sizes.unwrap().priced(&inputs, 0), Some(nominal));
     }
 
     #[test]

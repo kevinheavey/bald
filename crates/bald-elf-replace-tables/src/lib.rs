@@ -193,10 +193,8 @@ fn rela_dyn(
     for record in records.iter_mut().filter(|_| renumbered.is_some()) {
         record.sym = bald_elf_replace_dynsym::renumbered(renumbered.unwrap_or_default(), record.sym)?;
     }
-    records.sort_by_key(|r| r.kind != kinds.relative);
-    let relative = (records.iter()).take_while(|r| r.kind == kinds.relative);
-    let relative = relative.count() as u64;
-    let bytes: Vec<u8> = records.iter().flat_map(|r| r.encode()).collect();
+    let ordered = Ordered::new(&mut records, kinds.relative);
+    let bytes: Vec<u8> = ordered.records.iter().flat_map(|r| r.encode()).collect();
     let size = bytes.len() as u64;
     if size > state.rela_dyn.capacity {
         return Err("the moved .rela.dyn is full".into());
@@ -206,7 +204,7 @@ fn rela_dyn(
     set(writes, DT_RELA, state.rela_dyn.vaddr)?;
     set(writes, DT_RELASZ, size)?;
     if dynamic.get(DT_RELACOUNT as u64).is_some() {
-        set(writes, DT_RELACOUNT, relative)?;
+        set(writes, DT_RELACOUNT, ordered.prefix().len() as u64)?;
     }
     Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr))
 }
@@ -259,4 +257,34 @@ fn in_place(
     let bytes: Vec<u8> = others.iter().flat_map(|record| record.encode()).collect();
     writes.put(area.offset + (relatives * SIZE) as u64, bytes);
     (size <= area.capacity).then_some((size, relatives as u64))
+}
+
+/// A stable partition and its split point. Only immutable projections escape.
+/// The in-place writer has a separate differential check against the old image.
+struct Ordered<'a> {
+    records: &'a [Rela],
+    split: usize,
+}
+impl<'a> Ordered<'a> {
+    fn new(records: &'a mut [Rela], relative: u32) -> Self {
+        records.sort_by_key(|r| r.kind != relative);
+        let split = records.partition_point(|r| r.kind == relative);
+        Self { records, split }
+    }
+    fn prefix(&self) -> &[Rela] {
+        &self.records[..self.split]
+    }
+}
+
+#[test]
+fn relative_prefix_matches_stable_wire_order() {
+    for (kinds, split, order) in
+        [(&[][..], 0, &[][..]), (&[2, 2], 2, &[0, 1]), (&[3, 1], 0, &[0, 1]), (&[3, 2, 2, 1, 2], 3, &[1, 2, 4, 0, 3])]
+    {
+        let mut records: Vec<_> =
+            kinds.iter().enumerate().map(|(n, &kind)| Rela { kind, offset: n as u64, sym: 0, addend: 0 }).collect();
+        let ordered = Ordered::new(&mut records, 2);
+        assert_eq!(ordered.prefix().len(), split);
+        assert_eq!(ordered.records.iter().map(|r| r.offset).collect::<Vec<_>>(), order);
+    }
 }

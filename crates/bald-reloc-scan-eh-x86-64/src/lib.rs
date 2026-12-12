@@ -8,7 +8,7 @@ use bald_elf_x86_64::rtype_name;
 use bald_error::implementation::message;
 use bald_reloc_scan::{GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK};
 use bald_reloc_scan_loop::demands::Demands;
-use bald_reloc_scan_loop::{EhField, FileCx, Site, eh_frame_relocation};
+use bald_reloc_scan_loop::{EhField, EhSection, FileCx, Site};
 
 // Preserve the batched local-symbol fast path. A GOT relocation, unlike a
 // direct FDE pointer, requires a slot even when its target is a local symbol.
@@ -19,9 +19,9 @@ pub fn scan(
     out: &mut Demands,
     placements: &[bald_layout_placement::Placement],
 ) -> Result<()> {
-    let relas = cx.obj.relas_for(shndx)?;
+    let mut section = EhSection::new(cx, shndx)?;
+    let relas = section.relas();
     let mut dead = None;
-    let mut relative_fields = None;
     let mut lld_dead = None;
     let first_global = cx.obj.first_global as u32;
     for first in (0..relas.len()).step_by(16) {
@@ -98,15 +98,7 @@ pub fn scan(
                 }
                 out.got_address(&Site { cx, shndx, relas, index, rela: &rela, alloc: true });
             } else if rela.sym() >= first_global || cx.common.pic && !cx.common.lld && rela.rtype() == R_X86_64_64 {
-                eh_frame_relocation(
-                    cx,
-                    shndx,
-                    relas,
-                    index,
-                    (field(rela.rtype()), &mut relative_fields),
-                    rtype_name,
-                    out,
-                )?;
+                section.relocation(index, field(rela.rtype()), rtype_name, out)?;
             }
         }
     }

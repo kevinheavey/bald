@@ -561,7 +561,6 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     let r = Reader { bytes, big_endian };
     let mut merged: Option<Table> = None;
     let mut single_table = true;
-    let mut ordered_fdes = true;
     let mut start = 0;
     while start < bytes.len() {
         let (table, end) = match table::<STRIDE>(&r, start, |_, fde| Ok(Some(fde))) {
@@ -571,19 +570,14 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
         };
         if let Some(merged) = &mut merged {
             single_table = false;
-            if table.abi != merged.abi {
+            let join = merged.fdes.last().zip(table.fdes.first());
+            if table.abi != merged.abi || join.is_some_and(|(a, b)| a.at + STRIDE > b.at) {
                 return Ok(false);
             }
             merged.frame_pointer &= table.frame_pointer;
-            ordered_fdes &= merged
-                .fdes
-                .last()
-                .zip(table.fdes.first())
-                .is_none_or(|(previous, next)| previous.at + STRIDE <= next.at);
             merged.fdes.extend(table.fdes);
         } else {
-            // Retain the first table's allocation. Later descriptor buffers
-            // are consumed and released as they join the accumulated table.
+            // Reuse the first table's allocation.
             merged = Some(table);
         }
         match next_table(bytes, end) {
@@ -595,25 +589,20 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     let Some(Table { abi, frame_pointer, fdes }) = merged else {
         return Ok(false);
     };
-    // Where each FDE moves, by its old offset (ascending: tables and their
-    // FDEs are in section order).
-    let moved = |offset: u64| {
-        if single_table {
-            // One table's descriptors are contiguous, even with an auxiliary
-            // header or a nonzero FDE offset. Every interior byte moves by
-            // the same delta; relocation order need not be sorted.
+    // Each parsed table is contiguous. Joins above preserve section order.
+    let ordered = SectionOrder::<STRIDE>(&fdes);
+    let new_offsets = if single_table {
+        // Interior bytes move by the same delta, even with an auxiliary header.
+        let moved = |&offset: &u64| {
             let first = fdes.first()?.at as u64;
             let end = fdes.last()?.at as u64 + STRIDE as u64;
-            return (first..end).contains(&offset).then(|| HEADER as u64 + (offset - first));
-        }
-        let k = fdes.partition_point(|fde| fde.at as u64 <= offset).checked_sub(1)?;
-        let within = offset - fdes[k].at as u64;
-        (within < STRIDE as u64).then_some((HEADER + k * STRIDE) as u64 + within)
-    };
-    let new_offsets = if ORDERED && !single_table && ordered_fdes {
-        ordered_offsets::<STRIDE>(&fdes, relocations)
+            (first..end).contains(&offset).then(|| HEADER as u64 + (offset - first))
+        };
+        relocations.iter().map(moved).collect()
+    } else if ORDERED {
+        ordered_offsets(ordered, relocations)
     } else {
-        relocations.iter().map(|&r| moved(r)).collect::<Option<Vec<_>>>()
+        relocations.iter().map(|&offset| ordered.moved(ordered.predecessor(offset)?, offset)).collect()
     };
     let Some(new_offsets) = new_offsets else {
         return Ok(false);
@@ -646,12 +635,22 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     relocations.copy_from_slice(&new_offsets);
     Ok(true)
 }
-// Sequential descriptors (including repeated interior fields) need no bisection.
-// Sparse jumps retain the predecessor lookup instead of walking skipped FDEs.
+struct SectionOrder<'a, const STRIDE: usize>(&'a [Fde]);
+impl<const STRIDE: usize> SectionOrder<'_, STRIDE> {
+    fn predecessor(&self, offset: u64) -> Option<usize> {
+        self.0.partition_point(|fde| fde.at as u64 <= offset).checked_sub(1)
+    }
+    fn moved(&self, k: usize, offset: u64) -> Option<u64> {
+        let within = offset - self.0[k].at as u64;
+        (within < STRIDE as u64).then_some((HEADER + k * STRIDE) as u64 + within)
+    }
+}
+// Repeated and adjacent fields avoid bisection, sparse jumps use the same directory.
 #[inline(never)]
-fn ordered_offsets<const STRIDE: usize>(fdes: &[Fde], relocations: &[u64]) -> Option<Vec<u64>> {
+fn ordered_offsets<const N: usize>(order: SectionOrder<'_, N>, relocations: &[u64]) -> Option<Vec<u64>> {
+    let fdes = order.0;
     let mut next = 0;
-    let contains = |fde: &Fde, offset: u64| offset >= fde.at as u64 && offset - (fde.at as u64) < STRIDE as u64;
+    let contains = |fde: &Fde, offset: u64| offset >= fde.at as u64 && offset - (fde.at as u64) < N as u64;
     relocations
         .iter()
         .map(|&offset| {
@@ -660,11 +659,10 @@ fn ordered_offsets<const STRIDE: usize>(fdes: &[Fde], relocations: &[u64]) -> Op
             } else if next != 0 && contains(&fdes[next - 1], offset) {
                 next - 1
             } else {
-                fdes.partition_point(|fde| fde.at as u64 <= offset).checked_sub(1)?
+                order.predecessor(offset)?
             };
             next = k + 1;
-            let within = offset - fdes[k].at as u64;
-            (within < STRIDE as u64).then_some((HEADER + k * STRIDE) as u64 + within)
+            order.moved(k, offset)
         })
         .collect()
 }

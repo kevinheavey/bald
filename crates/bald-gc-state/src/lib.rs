@@ -1,5 +1,5 @@
 mod debug;
-pub mod script_frames;
+mod script_frames;
 use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
 use bald_resolve_types::{Definition, GcParents};
@@ -192,9 +192,32 @@ pub fn kept_metadata_targets(
     roots
 }
 
+/// A replacement script discards unrooted frames before the debug ownership
+/// test. Inserted and default scripts retain the normal frame policy.
+#[derive(Clone, Copy)]
+pub enum FramePolicy {
+    Retain,
+    PruneUnrooted,
+}
+
+pub fn sweep_gnu(
+    par: &bald_par::Par,
+    pre: &GcPre,
+    live: &Live,
+    files: &[FileRef<'_>],
+    resolution: &bald_resolve_types::Resolution<'_>,
+    discarded: &mut [Option<Vec<bool>>],
+    policy: FramePolicy,
+) {
+    if matches!(policy, FramePolicy::PruneUnrooted) {
+        script_frames::sweep(live, files, discarded);
+    }
+    sweep_metadata(par, pre, live, files, resolution, discarded);
+}
+
 /// GNU drops ordinary metadata that refers into collected code. A COMDAT
 /// loss predating GC still diagnoses, and debug/unwind holders keep tombstones.
-pub fn sweep_metadata(
+fn sweep_metadata(
     par: &bald_par::Par,
     pre: &GcPre,
     live: &Live,
@@ -384,4 +407,12 @@ pub fn gnu_frame_roots(
             }
         }
     }
+}
+
+#[test]
+fn compact_ring_distinguishes_section_zero_from_no_successor() {
+    let ring = GroupRing(vec![1, 0, u32::MAX]);
+    assert_eq!(ring.next(SectionId::from_u32(1)), Some(SectionId::from_u32(0)));
+    assert_eq!(ring.next(SectionId::from_u32(2)), None);
+    assert_eq!(GroupRing(Vec::new()).next(SectionId::from_u32(0)), None);
 }

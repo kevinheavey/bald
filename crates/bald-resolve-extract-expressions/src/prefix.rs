@@ -13,7 +13,6 @@ pub fn observations<'link, T: ExtractionInput<'link>>(
     forced: &[Name],
     wanted: &[u8],
 ) -> Option<(bool, bool)> {
-    const EAGER: usize = usize::MAX;
     let mut owners = FxHashMap::with_capacity_and_hasher(files.len(), Default::default());
     let mut queue: Vec<_> = undefined.iter().chain(forced).map(Name::as_bytes).collect();
     let mut live = vec![false; files.len()];
@@ -35,7 +34,7 @@ pub fn observations<'link, T: ExtractionInput<'link>>(
                     if symbol.is_undef() {
                         reference |= name == wanted;
                         queue.push(name);
-                    } else if owners.insert(name, EAGER).is_some() {
+                    } else if owners.insert(name, index).is_some() {
                         return None;
                     }
                 }
@@ -72,7 +71,7 @@ pub fn observations<'link, T: ExtractionInput<'link>>(
         let Some(&member) = owners.get(name) else {
             continue;
         };
-        if member == EAGER || live[member] {
+        if live[member] {
             continue;
         }
         live[member] = true;
@@ -86,6 +85,6 @@ pub fn observations<'link, T: ExtractionInput<'link>>(
             }
         }
     }
-    let defined = owners.get(wanted).is_some_and(|&owner| owner == EAGER || live[owner]);
+    let defined = owners.get(wanted).is_some_and(|&owner| live[owner]);
     Some((reference, defined))
 }

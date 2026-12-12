@@ -58,7 +58,7 @@ impl BoundTarget {
 
     #[inline(always)]
     fn repair(self, old: Self, scalar: Scalar, field: &[u8], offset: u64) -> Option<Writes> {
-        let delta = TargetDelta::between(old.address, old.addend, self.address, self.addend);
+        let delta = TargetDelta::between(old, self);
         let (value, changed) = scalar.adjust(field, delta)?;
         Some(if changed {
             Writes::One(FieldWrite {

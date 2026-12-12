@@ -2,7 +2,7 @@ use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
-use bald_gc_state::{Live, definition_section, group_ring, sweep_pre};
+use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre};
 use bald_gc_unwind::{
     ArmedFdeGroup, ArmedFdes, Fde, append_link_order_edges, arm_fdes, expand_live_dependents, live_dependents,
 };
@@ -22,7 +22,7 @@ pub struct GcEarly<'link> {
     live: Live,
     worklist: Vec<InputSectionId>,
     targets: Vec<&'link [GcTarget]>,
-    rings: Vec<Vec<u32>>,
+    rings: Vec<GroupRing>,
     fdes: ArmedFdes,
     /// Each global's definition section, where a reference resolved it.
     cache: TargetCache<'link>,
@@ -56,11 +56,11 @@ const _: [(); 8] = [(); std::mem::size_of::<GcTarget>()];
 struct GcGraphView<'a, 'link> {
     files: &'a [GcFileEdges<'link>],
     targets: &'a [&'link [GcTarget]],
-    rings: &'a [Vec<u32>],
+    rings: &'a [GroupRing],
 }
 
 impl<'a, 'link> GcGraphView<'a, 'link> {
-    fn new(pre: &'a GcPre<'link>, targets: &'a [&'link [GcTarget]], rings: &'a [Vec<u32>], files: &[FileRef]) -> Self {
+    fn new(pre: &'a GcPre<'link>, targets: &'a [&'link [GcTarget]], rings: &'a [GroupRing], files: &[FileRef]) -> Self {
         assert_eq!(pre.per_file.len(), files.len());
         assert_eq!(targets.len(), files.len());
         for (graph, file) in pre.per_file.iter().zip(files) {
@@ -404,10 +404,8 @@ fn expand_pre(graph: GcGraphView<'_, '_>, live: &Live, section: InputSectionId, 
             out.push(t);
         }
     }
-    if let Some(&next) = graph.rings.get(file.index()).and_then(|r| r.get(section.section().index()))
-        && next != u32::MAX
-    {
-        let t = InputSectionId::new(file, SectionId::from_u32(next));
+    if let Some(next) = graph.rings.get(file.index()).and_then(|r| r.next(section.section())) {
+        let t = InputSectionId::new(file, next);
         if live.mark_from(t, section) {
             out.push(t);
         }
@@ -782,12 +780,13 @@ pub fn gc_finish<'link>(
         drain_pre(par, graph, &live, &mut worklist);
         fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
     }
-    // Discard unrooted frames before deciding which files still own live data.
-    if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
-        bald_gc_state::script_frames::sweep(&live, files, discarded);
-    }
     if !lld {
-        bald_gc_state::sweep_metadata(par, &pre, &live, files, resolution, discarded);
+        let policy = if script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
+            FramePolicy::PruneUnrooted
+        } else {
+            FramePolicy::Retain
+        };
+        bald_gc_state::sweep_gnu(par, &pre, &live, files, resolution, discarded, policy);
     }
     let (collectable, swept) = sweep_pre(par, &pre, &live, files, discarded);
     // The bits pay for their pass only where most sections died and most

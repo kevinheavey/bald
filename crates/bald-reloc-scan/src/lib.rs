@@ -18,8 +18,7 @@ pub fn target_of(gidx: Option<GlobalId>, target: InputSymbolId) -> GotTarget {
         None => GotTarget::local(target.file, target.sym),
     }
 }
-/// GNU PIE calls to hidden definitions: the global, the calling symbol, and
-/// whether the call was localized.
+/// GNU PIE calls to hidden definitions record the global, caller and localization flag.
 pub type HiddenCalls = Option<Box<Vec<(GlobalId, InputSymbolId, bool)>>>;
 
 /// Per-file demands discovered while streaming allocated relocations.
@@ -49,10 +48,8 @@ pub struct ScanResult {
     /// A GOT-base-relative field (ppc64 `R_PPC64_TOC16*`, s390x GOTOFF,
     /// PLTOFF, GOTPC; debug included) needs `.got` even with no slots.
     pub toc_base: bool,
-    /// Imports a relaxation consumed: the `__tls_get_addr` call an
-    /// executable's general- or local-dynamic TLS sequence drops. The live
-    /// section still references them, so they stay in `.dynsym` (LLD marks
-    /// them used before relaxing, and GNU ld keeps them too).
+    /// TLS relaxation can drop a call to `__tls_get_addr`. Keep its import in `.dynsym`
+    /// because the live section references it before relaxation, as in LLD and GNU ld.
     pub relaxed_imports: Vec<GlobalId>,
 }
 #[cfg(target_pointer_width = "64")]
@@ -70,8 +67,7 @@ impl ScanResult {
         dedup(&mut self.ifunc_targets);
         if let Some(targets) = &mut self.canonical_ifuncs
             && targets.len() > 8
-            // Equal demands already have the first-occurrence order and
-            // uniqueness proved by the IFUNC pass above.
+            // Equal demands already have the order and uniqueness established above.
             && targets.as_slice() != self.ifunc_targets.as_slice()
         {
             dedup(targets);
@@ -179,7 +175,7 @@ pub fn scan_eh_frame_absolute(
     (absolute, relative): (u32, u32),
     imports: &mut Vec<(GlobalId, ImportKind)>,
 ) -> Result<()> {
-    let mut relative_fields = None;
+    let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
     for rela in obj.relas_for(shndx)? {
         let si = SymbolId::from_u32(rela.sym()).index();
         let import = (si.checked_sub(obj.first_global))
@@ -193,14 +189,7 @@ pub fn scan_eh_frame_absolute(
         if pic
             && !relative
             && !common.lld
-            && bald_eh_frame_policy::converted_field(
-                obj,
-                shndx,
-                rela,
-                common.resolution,
-                common.resolution.file_globals[file_idx.index()],
-                &mut relative_fields,
-            )?
+            && relative_fields.contains(rela, common.resolution, common.resolution.file_globals[file_idx.index()])?
         {
             continue;
         }

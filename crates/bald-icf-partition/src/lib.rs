@@ -95,19 +95,19 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     drop(live);
     // Intrusive membership lists let a split rebuild only the classes visited
     // in this round. Every active class contains all its current members.
-    let mut heads = vec![u32::MAX; n];
-    let mut next_member = vec![u32::MAX; n];
+    let mut heads = vec![Member::END; n];
+    let mut next_member = vec![Member::END; n];
     for &node in active.iter().rev() {
         let class = classes[node] as usize;
         next_member[node] = heads[class];
-        heads[class] = node as u32;
+        heads[class] = Member::at(node);
     }
     let mut scheduled = vec![false; n];
     let mut changed = Vec::new();
     let mut next_active = Vec::new();
     // Only the classes whose members' targets the first pass changed can
     // split; the rest already agree with it.
-    let graph = Graph { dependents: &dependents, offsets: &offsets };
+    let graph = Graph::new(&dependents, &offsets, n);
     let mut active = Vec::new();
     graph.schedule(par, &first_changed, &classes, (&heads, &next_member), &mut scheduled, &mut active);
     while !active.is_empty() {
@@ -118,7 +118,7 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
             |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], &classes),
         );
         for &node in &active {
-            heads[classes[node] as usize] = u32::MAX;
+            heads[classes[node] as usize] = Member::END;
         }
         changed.clear();
         for (i, &node) in active.iter().enumerate() {
@@ -134,12 +134,35 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
         for &node in active.iter().rev() {
             let class = classes[node] as usize;
             next_member[node] = heads[class];
-            heads[class] = node as u32;
+            heads[class] = Member::at(node);
         }
         graph.schedule(par, &changed, &classes, (&heads, &next_member), &mut scheduled, &mut next_active);
         std::mem::swap(&mut active, &mut next_active);
     }
     classes
+}
+
+/// The node bound checked at refinement entry leaves the final u32 for
+/// an empty list. Only actual nodes may index the next-member column.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+struct Member(u32);
+impl Member {
+    const END: Self = Self(u32::MAX);
+    #[inline]
+    fn at(node: usize) -> Self {
+        debug_assert!(node < u32::MAX as usize);
+        Self(node as u32)
+    }
+    #[inline]
+    fn index(self) -> Option<usize> {
+        (self != Self::END).then_some(self.0 as usize)
+    }
+    #[inline]
+    fn shared_head(self, next: &[Self]) -> Option<usize> {
+        let head = self.index()?;
+        (next[head] != Self::END).then_some(head)
+    }
 }
 
 /// Each node's dependents, by reverse edge.
@@ -148,7 +171,17 @@ struct Graph<'a> {
     offsets: &'a [usize],
 }
 
-impl Graph<'_> {
+impl<'a> Graph<'a> {
+    fn new(dependents: &'a [u32], offsets: &'a [usize], nodes: usize) -> Self {
+        // The prefix sum supplies monotone offsets and the allocation length.
+        debug_assert_eq!(offsets.len(), nodes + 1);
+        debug_assert_eq!(offsets[nodes], dependents.len());
+        Self { dependents, offsets }
+    }
+    #[inline]
+    fn dependents_of(&self, target: usize) -> &[u32] {
+        &self.dependents[self.offsets[target]..self.offsets[target + 1]]
+    }
     /// Replace `out` with every member of each shared class a dependent of
     /// `changed` belongs to, in node order.
     fn schedule(
@@ -156,7 +189,7 @@ impl Graph<'_> {
         par: &bald_par::Par,
         changed: &[usize],
         classes: &[u32],
-        (heads, next_member): (&[u32], &[u32]),
+        (heads, next_member): (&[Member], &[Member]),
         scheduled: &mut [bool],
         out: &mut Vec<usize>,
     ) {
@@ -167,20 +200,17 @@ impl Graph<'_> {
             return;
         }
         for &target in changed {
-            for &dependent in &self.dependents[self.offsets[target]..self.offsets[target + 1]] {
+            for &dependent in self.dependents_of(target) {
                 let class = classes[dependent as usize] as usize;
                 if scheduled[class] {
                     continue;
                 }
-                let head = heads[class];
-                if head == u32::MAX || next_member[head as usize] == u32::MAX {
-                    continue;
-                }
+                let Some(head) = heads[class].shared_head(next_member) else { continue };
                 scheduled[class] = true;
-                let mut node = head;
-                while node != u32::MAX {
-                    out.push(node as usize);
-                    node = next_member[node as usize];
+                let mut node = Some(head);
+                while let Some(i) = node {
+                    out.push(i);
+                    node = next_member[i].index();
                 }
             }
         }
@@ -201,28 +231,25 @@ impl Graph<'_> {
         par: &bald_par::Par,
         changed: &[usize],
         classes: &[u32],
-        (heads, next_member): (&[u32], &[u32]),
+        (heads, next_member): (&[Member], &[Member]),
         out: &mut Vec<usize>,
     ) {
         let claimed: Vec<AtomicBool> = par.into_iter(0..classes.len()).map(|_| AtomicBool::new(false)).collect();
         let shared: Vec<u32> = par
             .iter(changed)
-            .flat_map_iter(|&target| self.dependents[self.offsets[target]..self.offsets[target + 1]].iter())
+            .flat_map_iter(|&target| self.dependents_of(target).iter())
             .filter_map(|&dependent| {
                 let class = classes[dependent as usize] as usize;
-                let head = heads[class];
-                let shared = head != u32::MAX && next_member[head as usize] != u32::MAX;
-                (shared && !claimed[class].load(Ordering::Relaxed) && !claimed[class].swap(true, Ordering::Relaxed))
-                    .then_some(head)
+                heads[class].shared_head(next_member)?;
+                (!claimed[class].load(Ordering::Relaxed) && !claimed[class].swap(true, Ordering::Relaxed))
+                    .then_some(heads[class].0)
             })
             .collect();
         *out = par
             .iter(&shared)
             .flat_map_iter(|&head| {
-                std::iter::successors(Some(head), |&node| {
-                    Some(next_member[node as usize]).filter(|&next| next != u32::MAX)
-                })
-                .map(|node| node as usize)
+                std::iter::successors(Some(head), |&node| next_member[node as usize].index().map(|index| index as u32))
+                    .map(|node| node as usize)
             })
             .collect();
         par.sort_unstable(out);
@@ -590,3 +617,15 @@ mod tests {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn empty_single_and_shared_classes() {
+    let links = [Member::at(1), Member::END];
+    assert_eq!(Member::END.shared_head(&links), None);
+    assert_eq!(Member::at(1).shared_head(&links), None);
+    assert_eq!(Member::at(0).shared_head(&links), Some(0));
+    assert_eq!(size_of::<Member>(), size_of::<u32>());
+    let graph = Graph::new(&[4, 5], &[0, 0, 2], 2);
+    assert!(graph.dependents_of(0).is_empty());
+    assert_eq!(graph.dependents_of(1), &[4, 5]);
+}

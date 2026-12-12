@@ -37,7 +37,7 @@ fn check<const W: usize, const RELA: bool>() {
     }
     let mut v = [0i64; 10];
     let mut at = 0;
-    super::fields(&raw[..2 * n * W], W, RELA, n * W, |x| {
+    super::fields(&raw[..2 * n * W], super::Format { wide: W == 8, rela: RELA }, |x| {
         v[at] = x;
         at += 1;
     });
@@ -81,7 +81,7 @@ fn short_encoded_group() {
     let (a, b, c) = (kani::any::<u8>() & 63, kani::any::<u8>() & 63, kani::any::<u8>() & 63);
     let raw = [a, 0, 0, 0, b, 0, 0, 0, c, 0, 0, 0];
     let mut bytes = Vec::with_capacity(7);
-    super::fields(&raw, 4, true, 12, |x| super::sleb(&mut bytes, x));
+    super::fields(&raw, super::Format { wide: false, rela: true }, |x| super::sleb(&mut bytes, x));
     assert_eq!(bytes.len(), 7);
     assert_eq!((bytes[0], bytes[1], bytes[2], bytes[3]), (1, 0, 1, 8));
     assert_eq!((bytes[4], bytes[5], bytes[6]), (a, b, c));

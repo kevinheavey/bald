@@ -39,8 +39,8 @@ pub fn ordinary<const PROPERTIES: bool>(par: &bald_par::Par, object: &Object<'_>
             let frames = object.elf.bytes(index).and_then(|bytes| bald_elf_replace_eh::parse(bytes).ok());
             let Some(frames) = frames else { return false };
             let relocs = object.relocations_of(par, index);
-            if relocs.len() != frames.fdes.len()
-                || !frames.fdes.iter().zip(relocs).all(|(fde, rela)| {
+            if relocs.len() != frames.fdes().len()
+                || !frames.fdes().iter().zip(relocs).all(|(fde, rela)| {
                     fde.lsda.is_none()
                         && rela.offset == fde.begin as u64
                         && rela.kind == R_X86_64_PC32

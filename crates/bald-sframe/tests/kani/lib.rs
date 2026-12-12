@@ -12,7 +12,7 @@ fn compare<const N: usize>() {
         addend: 0,
     });
     let offsets: [u64; 3] = kani::any();
-    let result = super::ordered_offsets::<N>(&fdes, &offsets);
+    let result = super::ordered_offsets::<N>(super::SectionOrder(&fdes), &offsets);
     let mut valid = true;
     for i in 0..3 {
         let mut found = false;

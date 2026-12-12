@@ -15,26 +15,20 @@ use bald_resolve_types::{
     TLS_PLAIN_REFERENCE, TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
 };
 use bald_version_script::VersionScript;
-
 // A file alone cannot order two spellings in the same object.
-mod position {
-    #[repr(transparent)]
-    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-    pub(super) struct SymbolPosition((usize, usize));
-    impl SymbolPosition {
-        pub(super) fn new(file: usize, symbol: usize) -> Self {
-            Self((file, symbol))
-        }
-        pub(super) fn same_file(self, other: Self) -> bool {
-            self.0.0 == other.0.0
-        }
-        pub(super) fn file_name<'a>(self, files: &[super::FileRef<'a>]) -> &'a str {
-            files[self.0.0].name
-        }
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct SymbolPosition(std::num::NonZeroUsize, usize);
+impl SymbolPosition {
+    fn new(file: usize, symbol: usize) -> Self {
+        Self(std::num::NonZeroUsize::new(file + 1).unwrap(), symbol)
     }
 }
-use position::SymbolPosition;
-
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Precedence {
+    File(SymbolPosition),
+    Common,
+}
+const _: () = assert!(size_of::<Precedence>() == size_of::<(usize, usize)>());
 const STV_HIDDEN: u8 = 2;
 
 pub struct SymverInputs<'a, 'link> {
@@ -168,8 +162,8 @@ pub fn fold_versions<'link>(
     };
     // Earlier weak definitions win. COMMON never ties with a versioned definition.
     let order = |def: Definition| match def {
-        Definition::Section(r) => Some(SymbolPosition::new(r.file.index(), r.sym.index())),
-        Definition::Common { .. } => Some(SymbolPosition::new(usize::MAX, usize::MAX)),
+        Definition::Section(r) => Some(Precedence::File(SymbolPosition::new(r.file.index(), r.sym.index()))),
+        Definition::Common { .. } => Some(Precedence::Common),
         Definition::LinkerDefined
         | Definition::Absolute { .. }
         | Definition::WeakUndef
@@ -193,7 +187,8 @@ pub fn fold_versions<'link>(
                 }
             }
         }
-        defaults.sort_by_key(|entry| occurrences.get(&entry.0).copied().or_else(|| order(entry.3)));
+        defaults
+            .sort_by_key(|entry| occurrences.get(&entry.0).copied().map(Precedence::File).or_else(|| order(entry.3)));
         let mut latest: FxHashMap<&[u8], usize> = FxHashMap::default();
         let mut merged: Vec<Versioned<'link>> = Vec::with_capacity(defaults.len());
         for mut entry in defaults {
@@ -218,7 +213,7 @@ pub fn fold_versions<'link>(
     }
     // GNU decides at the default symbol, before later strong definitions can replace a weak plain one.
     // In one object, as emits plain names before foo@@V.
-    let mut plain_positions: FxHashMap<GlobalId, SymbolPosition> = FxHashMap::default();
+    let mut plain_positions: FxHashMap<GlobalId, Precedence> = FxHashMap::default();
     if !lld_duplicates && version_script.is_some() && !defaults.is_empty() {
         for &(_, name, at, ..) in &defaults {
             if let Some(id) = lookup_gidx(shards, name_hash_keys, &name[..at])
@@ -231,7 +226,7 @@ pub fn fold_versions<'link>(
             if let PositionalHistory::WeakDefinition { global, file } = *event
                 && let Some(before) = plain_positions.get_mut(&global)
             {
-                *before = (*before).min(SymbolPosition::new(file.index(), 0));
+                *before = (*before).min(Precedence::File(SymbolPosition::new(file.index(), 0)));
             }
         }
     }
@@ -421,9 +416,7 @@ pub fn fold_versions<'link>(
                     && alias.len() == at
                     && let (Some(plain), Some(versioned)) = (order(global.def), order(def))
                 {
-                    if lld_duplicates
-                        && matches!(global.def, Definition::Section(_))
-                        && matches!(def, Definition::Section(_))
+                    if lld_duplicates && let (Precedence::File(plain), Precedence::File(versioned)) = (plain, versioned)
                     {
                         aliases.merge_definition(
                             [canonical, index],
@@ -434,7 +427,7 @@ pub fn fold_versions<'link>(
                             // checks no file against itself). Other plain
                             // versions resolve under the default's lookup key
                             // without that check.
-                            allow_multiple_definitions || plain.same_file(versioned) || !version_script.is_some_and(|script| {
+                            allow_multiple_definitions || plain.0 == versioned.0 || !version_script.is_some_and(|script| {
                                 matches!(script.classify(alias), Some(bald_version_script::ExportVersion::Node(node))
                                         if script.nodes()[node].name().is_some_and(|bound| bound == &name[at + 2..]))
                             }),
@@ -464,15 +457,19 @@ pub fn fold_versions<'link>(
                         (def, value, rank) = (global.def, values.get(canonical), global.rank);
                         continue;
                     }
-                    if global.rank == RANK_STRONG && rank == RANK_STRONG && !allow_multiple_definitions {
+                    if global.rank == RANK_STRONG
+                        && rank == RANK_STRONG
+                        && !allow_multiple_definitions
+                        && let (Precedence::File(plain), Precedence::File(versioned)) = (plain, versioned)
+                    {
                         bald_args_diagnostics::report_duplicate(
                             duplicate_warnings,
                             errors,
                             format!(
                                 "duplicate symbol: {} defined in both {} and {}",
                                 String::from_utf8_lossy(name),
-                                plain.file_name(files),
-                                versioned.file_name(files)
+                                files[plain.0.get() - 1].name,
+                                files[versioned.0.get() - 1].name
                             ),
                             lld_duplicates,
                         );
@@ -906,4 +903,10 @@ impl Aliases {
             }
         });
     }
+}
+
+#[test]
+fn common_sorts_after_every_real_symbol() {
+    let at = |f, s| Precedence::File(SymbolPosition::new(f, s));
+    assert!(at(0, 1) < at(0, 2) && at(0, 2) < at(1, 0) && at(1, 0) < Precedence::Common);
 }

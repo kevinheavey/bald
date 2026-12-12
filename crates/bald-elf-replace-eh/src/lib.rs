@@ -23,11 +23,25 @@ pub struct Fde {
 }
 
 /// Every CIE and FDE of a section, up to its terminator.
-pub struct Frames {
+pub struct Frames<'a> {
+    data: &'a [u8],
     cies: FxHashMap<usize, (usize, Cie)>,
-    pub fdes: Vec<Fde>,
+    fdes: Vec<Fde>,
     /// Where the records end: a terminator, or the section's end.
-    pub end: usize,
+    end: usize,
+}
+
+impl Frames<'_> {
+    pub fn fdes(&self) -> &[Fde] {
+        &self.fdes
+    }
+    pub fn end(&self) -> usize {
+        self.end
+    }
+    /// Finish all reads before editing the underlying records in place.
+    pub fn into_fdes(self) -> Vec<Fde> {
+        self.fdes
+    }
 }
 
 fn uleb(data: &[u8], at: &mut usize) -> Option<u64> {
@@ -93,10 +107,9 @@ fn parse_fde(data: &[u8], at: usize, end: usize, cie_at: usize, cie: Cie) -> Res
 }
 
 /// The records of `data`, an `.eh_frame` section.
-pub fn parse(data: &[u8]) -> Result<Frames, String> {
+pub fn parse(data: &[u8]) -> Result<Frames<'_>, String> {
     let mut cies = FxHashMap::default();
-    let mut last_cie_at = usize::MAX;
-    let mut last_cie = Cie::default();
+    let mut last_cie = None;
     // A debug image has half a million records: growing the list copied it
     // over and over.
     let mut fdes = Vec::with_capacity(data.len() / 16);
@@ -111,18 +124,22 @@ pub fn parse(data: &[u8]) -> Result<Frames, String> {
         if record.is_cie() {
             let cie = replacement_cie(record.bytes()).map_err(|_| "an unsupported CIE")?;
             cies.insert(at, (end, cie));
-            (last_cie_at, last_cie) = (at, cie);
+            last_cie = Some((at, cie));
         } else {
             let cie_at = record.id_offset().checked_sub(record.id() as usize).ok_or("an FDE names no CIE")?;
-            if cie_at != last_cie_at {
-                last_cie = cies.get(&cie_at).ok_or("an FDE precedes its CIE")?.1;
-                last_cie_at = cie_at;
-            }
-            fdes.push(parse_fde(data, at, end, cie_at, last_cie)?);
+            let cie = match last_cie {
+                Some((offset, cie)) if offset == cie_at => cie,
+                _ => {
+                    let cie = cies.get(&cie_at).ok_or("an FDE precedes its CIE")?.1;
+                    last_cie = Some((cie_at, cie));
+                    cie
+                }
+            };
+            fdes.push(parse_fde(data, at, end, cie_at, cie)?);
         }
         at = end;
     }
-    Ok(Frames { cies, fdes, end: at })
+    Ok(Frames { data, cies, fdes, end: at })
 }
 
 /// Where the records of `data`, an `.eh_frame` section, end: at their
@@ -152,11 +169,11 @@ pub fn fde_at(data: &[u8], at: usize) -> Option<Fde> {
     parse_fde(data, at, fde.end(), cie_at, replacement_cie(cie.bytes()).ok()?).ok()
 }
 
-/// `frames`' section `data` loaded at `to` instead of `from`: every
+/// The parsed section loaded at `to` instead of `from`: every
 /// PC-relative field adjusted so that it names what it did.
-pub fn moved(data: &[u8], frames: &Frames, from: u64, to: u64) -> Option<Vec<u8>> {
+pub fn moved(frames: &Frames<'_>, from: u64, to: u64) -> Option<Vec<u8>> {
     move_records(
-        data,
+        frames.data,
         frames.cies.iter().filter_map(|(&start, (_, cie))| cie.personality.map(|(offset, enc)| (start + offset, enc))),
         &frames.fdes,
         from,
@@ -351,12 +368,8 @@ fn select_fdes(
 
 /// Append the nonempty FDEs to a header being rebuilt or updated. Both
 /// callers discard the table if a record cannot be decoded.
-pub fn append_header_entries(
-    data: &[u8],
-    frames: &Frames,
-    frame_address: u64,
-    table: &mut Vec<(u64, u64)>,
-) -> Option<()> {
+pub fn append_header_entries(frames: &Frames<'_>, frame_address: u64, table: &mut Vec<(u64, u64)>) -> Option<()> {
+    let data = frames.data;
     for fde in &frames.fdes {
         if range_of(data, fde)? != 0 {
             let pc = initial_location(data, fde, frame_address)?;
@@ -368,9 +381,9 @@ pub fn append_header_entries(
 
 /// `.eh_frame_hdr` for `frames`, its section loaded at `frame_address`, the
 /// header itself at `address`: every FDE with a non-empty range, sorted.
-pub fn header(par: &bald_par::Par, data: &[u8], frames: &Frames, frame_address: u64, address: u64) -> Option<Vec<u8>> {
+pub fn header(par: &bald_par::Par, frames: &Frames<'_>, frame_address: u64, address: u64) -> Option<Vec<u8>> {
     let mut table = Vec::new();
-    append_header_entries(data, frames, frame_address, &mut table)?;
+    append_header_entries(frames, frame_address, &mut table)?;
     par.sort_unstable(table.as_mut_slice());
     encode_header(&table, frame_address, address)
 }

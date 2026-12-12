@@ -127,6 +127,22 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
         tls_candidates,
     })
 }
+/// A forced root affects extraction but is not itself a diagnostic site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DiagnosticOrigin {
+    File(FileId),
+    Expression,
+}
+impl DiagnosticOrigin {
+    fn from_reference(reference: StrongReference, live_file: Option<usize>) -> Option<Self> {
+        match reference {
+            StrongReference::Forced => live_file.map(|i| Self::File(FileId::from_usize_unchecked(i))),
+            StrongReference::File(file) => Some(Self::File(file)),
+            StrongReference::Expression => Some(Self::Expression),
+        }
+    }
+}
+
 /// Confirm unresolved candidates are actually relocation-referenced, then
 /// apply the requested ignore/warn/report/fail policy.
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -190,13 +206,10 @@ fn diagnose_undefined<'link>(
         // A plain -u only roots extraction and collection; ld and mold leave
         // an unsatisfied one undefined without complaint. A live reference
         // from an object is still one, as in ld and lld.
-        let reference = match (reference, referenced.get(&index)) {
-            (StrongReference::Forced, Some(&file)) => StrongReference::File(FileId::from_usize_unchecked(file)),
-            (StrongReference::Forced, None) => continue,
-            (reference, _) => reference,
-        };
-        if matches!(reference, StrongReference::File(_))
-            && !referenced.contains_key(&index)
+        let live_file = referenced.get(&index).copied();
+        let Some(reference) = DiagnosticOrigin::from_reference(reference, live_file) else { continue };
+        if matches!(reference, DiagnosticOrigin::File(_))
+            && live_file.is_none()
             && (visibility == 0 || inputs.ld_lld || inputs.gc_sections || discarded_references.contains(&index))
         {
             strong_dynamic_references.extend(matches!(global.def, Definition::WeakUndef).then_some(index));
@@ -208,7 +221,7 @@ fn diagnose_undefined<'link>(
             let (kind, name) = (visibility_name(visibility), diagnostics.symbol(global.name()));
             let text = if !inputs.ld_lld {
                 format!("{kind} symbol `{name}' isn't defined")
-            } else if let StrongReference::File(file) = reference {
+            } else if let DiagnosticOrigin::File(file) = reference {
                 format!("undefined {kind} symbol: {name}\n>>> referenced by {}", inputs.files[file.index()].name)
             } else {
                 format!("undefined {kind} symbol: {name}")
@@ -221,16 +234,15 @@ fn diagnose_undefined<'link>(
             continue;
         }
         let referenced_by = match reference {
-            StrongReference::Forced => unreachable!("an extraction root alone has no object reference"),
-            StrongReference::Expression => "linker script expression",
-            StrongReference::File(file) => inputs.files[file.index()].name,
+            DiagnosticOrigin::Expression => "linker script expression",
+            DiagnosticOrigin::File(file) => inputs.files[file.index()].name,
         };
         // A shared library cannot record an unprovided version requirement.
         let unwaivable = inputs.shared && bald_byte_search::find(b'@', global.name()).is_some();
         let ignored = match inputs.unresolved {
             Unresolved::IgnoreAll => true,
             Unresolved::IgnoreInObjectFiles => {
-                matches!(reference, StrongReference::File(_))
+                matches!(reference, DiagnosticOrigin::File(_))
             }
             Unresolved::Default | Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => false,
         } || inputs.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name());
@@ -238,14 +250,14 @@ fn diagnose_undefined<'link>(
             continue;
         }
         let text = match (inputs.ld_lld, reference, locations.get(&index)) {
-            (true, StrongReference::File(_), Some(sites)) => format!(
+            (true, DiagnosticOrigin::File(_), Some(sites)) => format!(
                 "undefined symbol: {}{}",
                 diagnostics.symbol(global.name()),
                 bald_undefined_references::lld_references(inputs.files, (sites, &lines), |name| {
                     diagnostics.symbol(name).into()
                 })
             ),
-            (false, StrongReference::File(_), Some(sites)) => {
+            (false, DiagnosticOrigin::File(_), Some(sites)) => {
                 let bucket = match inputs.undef_action {
                     _ if unwaivable => 0,
                     UndefAction::Fail => 0,

@@ -39,7 +39,7 @@ pub(super) fn dead_references<'link>(
     cache: CacheRecorder<'link>,
     object: &'link ObjectFile<'link>,
     input: usize,
-    external: &FxHashMap<&[u8], usize>,
+    external: &FxHashMap<&[u8], super::Referrers>,
     roots: &Roots<'_>,
 ) -> Option<(&'link ObjectFile<'link>, Vec<bool>)> {
     if object.versioned_globals
@@ -51,7 +51,7 @@ pub(super) fn dead_references<'link>(
         return None;
     }
     let foreign = |name: &[u8]| {
-        external.get(super::plain(name)).is_some_and(|&source| source != input)
+        external.get(super::plain(name)).is_some_and(|&source| source != super::Referrers::only(input))
             || roots.undefined.iter().chain(roots.forced).any(|root| super::plain(root.as_bytes()) == name)
             || name == b"_init"
             || name == b"_fini"

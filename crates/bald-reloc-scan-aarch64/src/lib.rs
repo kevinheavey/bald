@@ -107,7 +107,7 @@ struct Aarch64<'a> {
 
 struct Section<'a> {
     writable: bool,
-    source: Option<(&'a ObjectFile<'a>, usize)>,
+    source: (&'a ObjectFile<'a>, usize),
     bytes: Option<&'a [u8]>,
 }
 impl<'a> Section<'a> {
@@ -116,7 +116,7 @@ impl<'a> Section<'a> {
         if let Some(bytes) = self.bytes {
             return Ok(bytes);
         }
-        let (object, index) = self.source.expect("IE section bytes require a TLS proof");
+        let (object, index) = self.source;
         let bytes = object.section_bytes(index)?;
         self.bytes = Some(bytes);
         Ok(bytes)
@@ -134,7 +134,7 @@ impl RelocScan for Aarch64<'_> {
     fn section<'a>(&self, cx: &FileCx<'a>, shndx: usize, _: &'a Relocations<'a>) -> Result<Section<'a>> {
         Ok(Section {
             writable: cx.obj.sections[shndx].sh_flags & SHF_WRITE != 0 || cx.common.notext_words,
-            source: self.tls_ie.map(|_| (cx.obj, shndx)),
+            source: (cx.obj, shndx),
             bytes: None,
         })
     }

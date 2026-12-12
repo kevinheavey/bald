@@ -125,7 +125,7 @@ fn rebuild(
     let own = match image.elf.find(b".eh_frame").filter(|_| first) {
         Some(index) => {
             let bytes = image.elf.bytes(index).ok_or("the image's .eh_frame is malformed")?;
-            Some((image.elf.sections[index], bytes, parse(bytes)?))
+            Some((image.elf.sections[index], parse(bytes)?))
         }
         None => None,
     };
@@ -134,13 +134,13 @@ fn rebuild(
     if let Some(section) = original(image) {
         let bytes = span(image.elf.data, section.offset, section.size).ok_or("the original .eh_frame is malformed")?;
         let frames = match &own {
-            Some((own, _, frames)) if own.offset == section.offset && own.size == section.size => frames,
+            Some((own, frames)) if own.offset == section.offset && own.size == section.size => frames,
             _ => {
                 read = parse(bytes)?;
                 &read
             }
         };
-        for fde in &frames.fdes {
+        for fde in frames.fdes() {
             let begin = initial_location(bytes, fde, section.addr).ok_or("an original FDE is malformed")?;
             if old_code(begin) {
                 let mut record = bytes[fde.start..fde.end].to_vec();
@@ -152,24 +152,21 @@ fn rebuild(
     }
     // The records as they are, moved where they can grow on a first patch.
     let mut records = if first {
-        let (section, bytes, frames) = own.as_ref().ok_or("the image has no .eh_frame")?;
-        let mut moved =
-            moved(bytes, frames, section.addr, state.eh_frame.vaddr).ok_or("the image's .eh_frame cannot move")?;
-        moved.truncate(frames.end);
+        let (section, frames) = own.as_ref().ok_or("the image has no .eh_frame")?;
+        let mut moved = moved(frames, section.addr, state.eh_frame.vaddr).ok_or("the image's .eh_frame cannot move")?;
+        moved.truncate(frames.end());
         moved
     } else {
         let records = span(image.elf.data, state.eh_frame.offset, state.eh_frame.used);
         records.ok_or("the moved .eh_frame is gone")?.to_vec()
     };
-    let moved;
-    let frames = match &own {
-        Some((_, _, frames)) => frames,
-        None => {
-            moved = parse(&records)?;
-            &moved
-        }
+    // Movement adjusts fields without changing record positions. Consume the
+    // parsed view before zeroing any ranges, retaining only the row offsets.
+    let fdes = match own {
+        Some((_, frames)) => frames.into_fdes(),
+        None => parse(&records)?.into_fdes(),
     };
-    for fde in &frames.fdes {
+    for fde in &fdes {
         let begin = initial_location(&records, fde, state.eh_frame.vaddr).ok_or("an FDE is malformed")?;
         if old_code(begin) {
             empty(&mut records, fde).ok_or("an FDE is malformed")?;
@@ -187,7 +184,7 @@ fn rebuild(
         return Err("the moved .eh_frame is full".into());
     }
     let frames = parse(&records)?;
-    let header = header(par, &records, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr)
+    let header = header(par, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr)
         .ok_or("the .eh_frame_hdr table cannot be built")?;
     if header.len() as u64 > state.eh_frame_hdr.capacity {
         return Err("the moved .eh_frame_hdr is full".into());
@@ -255,7 +252,7 @@ fn update(
                 .and_then(|at| at.checked_add(tail.len() as u64))
                 .ok_or_else(malformed)?;
             let bytes = relocated(image, laid, selected, base)?;
-            append_header_entries(&bytes, &parse(&bytes)?, base, &mut added).ok_or("an FDE is malformed")?;
+            append_header_entries(&parse(&bytes)?, base, &mut added).ok_or("an FDE is malformed")?;
             tail.extend_from_slice(&bytes);
         }
     }

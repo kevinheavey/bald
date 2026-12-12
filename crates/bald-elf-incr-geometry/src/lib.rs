@@ -1,8 +1,8 @@
 pub mod groups;
 use bald_input_cache_fingerprint::decode_patch_blob;
 use bald_input_cache_patch::PatchFile;
-use bald_input_cache_state::{CacheRead, CacheRecorder};
-use bald_input_types::{CacheRecordId, SectionId};
+use bald_input_cache_state::CacheRead;
+use bald_input_types::SectionId;
 use bald_relink_reuse::Key;
 use rustc_hash::FxHashMap;
 
@@ -26,20 +26,6 @@ fn group(mut members: Vec<(&str, [u8; 16])>) -> [u8; 16] {
         key.bytes(&geometry);
     }
     key.finish()
-}
-fn recorded<'a>(
-    cache: CacheRecorder<'_>,
-    records: &[Option<CacheRecordId>],
-    members: impl Iterator<Item = &'a str>,
-) -> Option<[u8; 16]> {
-    let mut keys = Vec::with_capacity(records.len());
-    for (record, member) in records.iter().zip(members) {
-        let key = cache.with_record_jobs((*record)?, |jobs| {
-            object(jobs.iter().map(|job| (job.section.index(), job.output_offset)))
-        })?;
-        keys.push((member, key));
-    }
-    Some(group(keys))
 }
 pub struct Current {
     pub key: [u8; 16],

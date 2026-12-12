@@ -15,12 +15,24 @@ use std::cell::OnceCell;
 mod tests;
 /// Every object's symbol tables, read once for a patch, and an unreadable input.
 pub struct Tables<'a> {
-    pub tables: Vec<Table<'a>>,
+    tables: Vec<Table<'a>>,
     /// An input that could not be read, if one could not.
-    pub incomplete: Option<String>,
+    incomplete: Option<String>,
     lookup: OnceCell<Lookup>,
 }
 impl<'a> Tables<'a> {
+    #[inline]
+    pub fn tables(&self) -> &[Table<'a>] {
+        &self.tables
+    }
+    pub fn incomplete(&self) -> Option<&str> {
+        self.incomplete.as_deref()
+    }
+    /// Consume the table set before editing rows. Rebuilding starts with a fresh index.
+    pub fn into_parts(self) -> (Vec<Table<'a>>, Option<String>) {
+        (self.tables, self.incomplete)
+    }
+
     /// The tables of `tables`, with the input that could not be read, if any.
     pub fn new(tables: Vec<Table<'a>>, incomplete: Option<String>) -> Self {
         Self { tables, incomplete, lookup: OnceCell::new() }
@@ -63,7 +75,7 @@ impl<'a> Tables<'a> {
         }
         let mut used = FxHashSet::default();
         if let Some(lookup) = self.lookup.get() {
-            if lookup.unreadable.iter().any(|&k| !skip.contains(&(self.tables[k].member.data.as_ptr() as usize))) {
+            if lookup.unreadable().iter().any(|&k| !skip.contains(&(self.tables[k].member.data.as_ptr() as usize))) {
                 return None;
             }
             for name in names {

@@ -19,7 +19,7 @@ fn every_fixed_field_and_augmentation_stays_within_its_record() {
     data.extend_from_slice(&13u32.to_le_bytes());
     data.extend_from_slice(&((cie.len() + 4) as u32).to_le_bytes());
     data.extend_from_slice(&[0u8; 9]);
-    assert_eq!(parse(&data).unwrap().fdes.len(), 1);
+    assert_eq!(parse(&data).unwrap().fdes().len(), 1);
     let mut overlap = data.clone();
     Le::put_at::<u32>(&mut overlap, 0, cie.len() as u32);
     assert!(fde_at(&overlap, cie.len()).is_none());
@@ -44,11 +44,19 @@ fn interleaved_cie_references_keep_encodings_and_nonminimal_augmentations() {
         data.resize(start + 20, 0);
     }
     let frames = parse(&data).unwrap();
-    for &fde in &frames.fdes {
+    for &fde in frames.fdes() {
         assert_eq!(fde_at(&data, fde.start), Some(fde));
     }
     assert_eq!(
-        frames.fdes.iter().map(|fde| (fde.cie, fde.encoding)).collect::<Vec<_>>(),
+        frames.fdes().iter().map(|fde| (fde.cie, fde.encoding)).collect::<Vec<_>>(),
         [(0, 0x1b), (20, 0x03), (0, 0x1b)]
     );
+}
+
+#[test]
+fn a_leading_fde_cannot_reuse_a_default_cie() {
+    let mut bytes = [0u8; 20];
+    bytes[0] = 16;
+    bytes[4] = 4;
+    assert!(matches!(parse(&bytes),Err(e) if e == "an FDE precedes its CIE"));
 }

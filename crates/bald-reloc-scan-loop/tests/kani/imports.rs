@@ -1,27 +1,4 @@
-use super::{Demands, GlobalId, ImportFilter, ImportKind};
-
-// The caller packs a u32 global and at most four kind bits. This includes
-// the all-zero pair, but the empty-slot marker u64::MAX is unreachable.
-#[kani::proof]
-#[kani::unwind(4)]
-fn enabling_clears_every_import_slot() {
-    let mut filter = ImportFilter::off();
-    assert!(!filter.on);
-    let slot = usize::from(kani::any::<u8>() & 127);
-    let key = kani::any::<u64>() >> 28;
-    let other = kani::any::<u64>() >> 28;
-    kani::assume(key != other);
-    filter.enable();
-    assert!(filter.on);
-    assert!(!filter.seen_or_insert(slot, key));
-    assert!(filter.seen_or_insert(slot, key));
-    assert!(!filter.seen_or_insert(slot, other));
-    assert!(!filter.seen_or_insert(slot, key));
-    filter.enable();
-    assert!(!filter.seen_or_insert(slot, key));
-    kani::cover!(key == 0 && slot == 0, "zero pair is a real demand");
-    kani::cover!(key == (1 << 36) - 1 && slot == 127, "last slot is initialized");
-}
+use super::{Demands, GlobalId, ImportKind};
 
 // Both pairs in each branch hash to one slot (0 or 80). A collision
 // evicts the prior pair, so only consecutive repeats may be suppressed.

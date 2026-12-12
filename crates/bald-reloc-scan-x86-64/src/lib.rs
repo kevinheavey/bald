@@ -227,16 +227,17 @@ impl RelocScan for X86<'_> {
                     InputSymbolId::new(s.cx.file, SymbolId::from_usize_unchecked(s.si())),
                 ))
             });
+        let site = SectionRelocationId::from_usize_unchecked(s.shndx, s.index);
         if shared_ie || !s.shared() && matches!(s.rtype(), R_X86_64_TLSGD | R_X86_64_TLSLD) {
             // Only executable GD/LD rewrites consume the following call.
             // Keep their state and validation out of unrelated scan paths.
-            return scan_tls_call(s.cx, s.rela, section, s.relas.get(s.index + 1).as_ref(), out);
+            return scan_tls_call(s.cx, s.rela, section, s.relas.get(s.index + 1).as_ref(), out, site);
         }
         self.full(
             Full { cx: s.cx, rela: s.rela, rtype: s.rtype(), si: s.si(), gidx: s.gidx(), flags: s.flags() },
             section,
             out,
-            Some(SectionRelocationId::from_usize_unchecked(s.shndx, s.index)),
+            site,
         )
     }
 
@@ -292,7 +293,7 @@ fn record_interposable_import(
     section: &X86Section<'_>,
     global: GlobalId,
     out: &mut Demands,
-    site: Option<SectionRelocationId>,
+    site: SectionRelocationId,
 ) -> Result<()> {
     match s.rtype {
         _ if local_relative(s.flags, s.rtype) => {}
@@ -303,7 +304,7 @@ fn record_interposable_import(
                 && nocopy_object_word(s.cx.common, global) =>
         {
             out.has_pc_relative_imports = true;
-            out.absolute.push(site.expect("PC32 relocation has an input location"));
+            out.absolute.push(site);
             out.import(global, ImportKind::AbsRef);
             out.import(global, ImportKind::TextWord);
         }
@@ -317,7 +318,7 @@ fn record_interposable_import(
                 && (s.rtype == R_X86_64_PC64 || section.writable) =>
         {
             out.has_pc_relative_imports = true;
-            out.absolute.push(site.expect("PC32 relocation has an input location"));
+            out.absolute.push(site);
             out.import(global, ImportKind::AbsRef);
         }
         R_X86_64_GOTPCREL
@@ -386,6 +387,7 @@ fn scan_tls_call(
     section: &X86Section<'_>,
     next: Option<&Rela>,
     out: &mut Demands,
+    site: SectionRelocationId,
 ) -> Result<usize> {
     let si = rela.sym() as usize;
     let gidx = cx.global(si);
@@ -398,7 +400,7 @@ fn scan_tls_call(
         flags: gidx.map_or(0, |global| cx.global_flags[global.index()]),
     };
     if let Some(global) = s.interposable() {
-        record_interposable_import(s, section, global, out, None)?;
+        record_interposable_import(s, section, global, out, site)?;
     }
     let bytes = section.bytes;
     let (distance, large, indirect) = if s.rtype == R_X86_64_TLSGD {
@@ -500,7 +502,7 @@ impl X86<'_> {
         s: Full<'_>,
         section: &X86Section<'_>,
         out: &mut Demands,
-        site: Option<SectionRelocationId>,
+        site: SectionRelocationId,
     ) -> Result<usize> {
         if s.shared() && matches!(s.rtype, R_X86_64_TPOFF32 | R_X86_64_TPOFF64) {
             shared_local_exec(s.cx.obj, s.rela, s.cx.common.report_errors, s.cx.common.lld)?;
