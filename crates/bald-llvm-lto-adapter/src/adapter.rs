@@ -107,6 +107,8 @@ pub struct Options {
     pub index_only: bald_llvm_lto_types::index_only::IndexOnly,
     pub profiles: Option<Box<bald_llvm_lto_types::Profiles>>,
     pub native_object: Option<PathBuf>,
+    /// Preserve task zero for driver-managed object paths, even when indexing.
+    pub regular_object: bool,
     pub prefix_replace: Option<String>,
     pub suffix_replace: Option<String>,
     pub debug_pass_manager: bool,
@@ -366,6 +368,7 @@ fn compile_request<'a>(
         (request.cache.is_some() && opts.profiles.is_some(), request_data::CACHE_PROFILE_NAMESPACE),
         (opts.debug_pass_manager, request_data::DEBUG_PASS_MANAGER),
         (opts.index_only.enabled(), request_data::INDEX_ONLY),
+        (opts.regular_object, request_data::REGULAR_OBJECT),
         (opts.emit_indexes || opts.index_only.enabled(), request_data::EMIT_INDEXES),
         (opts.emit_imports, request_data::EMIT_IMPORTS),
         (opts.emit_llvm, request_data::EMIT_LLVM),

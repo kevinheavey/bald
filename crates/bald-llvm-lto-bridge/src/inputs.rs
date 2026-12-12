@@ -111,20 +111,24 @@ impl Inputs<'_> {
             ensure!(marker.objects.len() == 1, "missing LLVM skip index");
             Ok(marker.objects.pop().unwrap())
         })?;
-        Ok(if request.settings[0] & bald_lto_request::INDEX_ONLY != 0 {
-            vec![]
-        } else if request.settings[0] & bald_lto_request::EMIT_ASM != 0 {
-            // Each task's assembly after its module's name and a NUL, which
-            // assembly text never holds.
-            (output.tasks.into_iter())
-                .map(|(task, text)| {
-                    let name = output.names.get(&task).map_or(&[][..], Vec::as_slice);
-                    [name, b"\0", &text].concat()
-                })
-                .collect()
-        } else {
-            output.tasks.into_values().collect()
-        })
+        Ok(
+            if request.settings[0] & (bald_lto_request::INDEX_ONLY | bald_lto_request::REGULAR_OBJECT)
+                == bald_lto_request::INDEX_ONLY
+            {
+                vec![]
+            } else if request.settings[0] & bald_lto_request::EMIT_ASM != 0 {
+                // Each task's assembly after its module's name and a NUL, which
+                // assembly text never holds.
+                (output.tasks.into_iter())
+                    .map(|(task, text)| {
+                        let name = output.names.get(&task).map_or(&[][..], Vec::as_slice);
+                        [name, b"\0", &text].concat()
+                    })
+                    .collect()
+            } else {
+                output.tasks.into_values().collect()
+            },
+        )
     }
 }
 impl Drop for Inputs<'_> {

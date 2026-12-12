@@ -135,6 +135,7 @@ fn native_resolutions<const PROBE: bool>(request: &Request<'_>, files: &[native:
 fn probe_request<'a>(request: &'a Request<'a>, module: usize) -> Request<'a> {
     let mut settings = request.settings;
     settings[0] &= !(request_data::PROCESS_LIFETIME
+        | request_data::REGULAR_OBJECT
         | request_data::INDEX_ONLY
         | request_data::EMIT_INDEXES
         | request_data::EMIT_IMPORTS
