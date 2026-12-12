@@ -2,6 +2,7 @@
 
 use crate::Snapshot;
 use crate::{ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, MemberRecord, ObjectRecord, Place};
+use bald_binary_read::Cursor;
 use bald_input_fingerprint::probe_hash;
 use bald_wasm_incr_fingerprint::{
     code_relocations, content, definitions, direct_call_relocations, offsets, plain_code, structure_for,
@@ -345,53 +346,54 @@ struct Layout {
 
 impl Layout {
     fn read(image: &[u8]) -> Option<Self> {
-        let mut input = Cursor { bytes: image, at: 8 };
-        if image.get(..8)? != b"\0asm\x01\0\0\0" {
+        let mut input = Cursor::new(image);
+        if input.take(8)? != b"\0asm\x01\0\0\0" {
             return None;
         }
         let mut layout =
             Layout { bodies: Vec::new(), code_base: 0, customs: Vec::new(), data: Vec::new(), segments: Vec::new() };
-        while input.at < image.len() {
-            let id = input.byte()?;
-            let size = usize::try_from(input.uleb()?).ok()?;
-            let end = input.at.checked_add(size).filter(|&end| end <= image.len())?;
-            let mut section = Cursor { bytes: &image[..end], at: input.at };
+        while !input.is_done() {
+            let id = input.read_u8()?;
+            let size = usize::try_from(input.read_uleb128().ok()?).ok()?;
+            // Bound reads by the section end but keep file-relative offsets.
+            let start = input.position();
+            input.skip(size)?;
+            let mut section = Cursor::at(&image[..input.position()], start)?;
             match id {
                 0 => {
-                    let len = usize::try_from(section.uleb()?).ok()?;
-                    let name = image.get(section.at..section.at.checked_add(len)?)?;
-                    section.skip(len)?;
+                    let len = usize::try_from(section.read_uleb128().ok()?).ok()?;
+                    let name = section.take(len)?;
                     // Room for a re-placing patch holds no input's bytes.
                     if name != bald_wasm_room::NAME.as_bytes() {
-                        layout.customs.push((probe_hash(name), section.at as u64));
+                        layout.customs.push((probe_hash(name), section.position() as u64));
                     }
                 }
                 10 => {
-                    layout.code_base = section.at as u64;
-                    for _ in 0..section.uleb()? {
-                        let size = section.uleb()?;
-                        layout.bodies.push((section.at as u64, size));
+                    layout.code_base = section.position() as u64;
+                    for _ in 0..section.read_uleb128().ok()? {
+                        let size = section.read_uleb128().ok()?;
+                        layout.bodies.push((section.position() as u64, size));
                         section.skip(usize::try_from(size).ok()?)?;
                     }
                 }
                 11 => {
                     let mut relative = 0;
-                    for _ in 0..section.uleb()? {
-                        let flags = section.uleb()?;
+                    for _ in 0..section.read_uleb128().ok()? {
+                        let flags = section.read_uleb128().ok()?;
                         let address = match flags {
-                            0 => section.constant()?,
+                            0 => constant(&mut section)?,
                             1 => None,
                             2 => {
-                                section.uleb()?;
-                                section.constant()?
+                                section.read_uleb128().ok()?;
+                                constant(&mut section)?
                             }
                             _ => return None,
                         };
-                        let size = section.uleb()?;
-                        layout.data.push((section.at as u64, size));
+                        let size = section.read_uleb128().ok()?;
+                        layout.data.push((section.position() as u64, size));
                         if let Some(address) = address {
                             relative += u32::from(address.relative);
-                            layout.segments.push((address.value, section.at as u64, size));
+                            layout.segments.push((address.value, section.position() as u64, size));
                         }
                         section.skip(usize::try_from(size).ok()?)?;
                     }
@@ -402,7 +404,6 @@ impl Layout {
                 }
                 _ => {}
             }
-            input.at = end;
         }
         layout.customs.sort_unstable();
         if layout.customs.windows(2).any(|w| w[0].0 == w[1].0) {
@@ -472,50 +473,24 @@ impl Offset {
     }
 }
 
-struct Cursor<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl Cursor<'_> {
-    fn byte(&mut self) -> Option<u8> {
-        let byte = *self.bytes.get(self.at)?;
-        self.at += 1;
-        Some(byte)
-    }
-    fn skip(&mut self, count: usize) -> Option<()> {
-        self.at = self.at.checked_add(count).filter(|&at| at <= self.bytes.len())?;
-        Some(())
-    }
-    fn uleb(&mut self) -> Option<u64> {
-        bald_binary_read::leb128::read_uleb128(self.bytes, &mut self.at).ok()
-    }
-    fn sleb(&mut self) -> Option<i64> {
-        bald_binary_read::leb128::read_sleb128(self.bytes, &mut self.at).ok()
-    }
-    /// An `i32.const`/`i64.const` offset expression's value, or a lone
-    /// `global.get` as a relative 0; `None` for any other expression.
-    fn constant(&mut self) -> Option<Option<Offset>> {
-        let opcode = self.byte()?;
-        let offset = match opcode {
-            0x41 => Offset::absolute(self.sleb()? as u32 as u64),
-            0x42 => Offset::absolute(self.sleb()? as u64),
-            0x23 => {
-                self.uleb()?;
-                Offset { value: 0, relative: true }
-            }
-            _ => {
-                // Skip to the expression's end.
-                while self.byte()? != 0x0b {}
-                return Some(None);
-            }
-        };
-        if self.byte()? == 0x0b {
-            return Some(Some(offset));
+/// An `i32.const`/`i64.const` offset expression's value, or a lone
+/// `global.get` as a relative 0. Other expressions yield no known offset.
+fn constant(input: &mut Cursor<'_>) -> Option<Option<Offset>> {
+    let offset = match input.read_u8()? {
+        0x41 => Some(Offset::absolute(input.read_sleb128().ok()? as u32 as u64)),
+        0x42 => Some(Offset::absolute(input.read_sleb128().ok()? as u64)),
+        0x23 => {
+            input.read_uleb128().ok()?;
+            Some(Offset { value: 0, relative: true })
         }
-        while self.byte()? != 0x0b {}
-        Some(None)
+        _ => None,
+    };
+    if input.read_u8()? == 0x0b {
+        return Some(offset);
     }
+    // Skip to the expression's end.
+    while input.read_u8()? != 0x0b {}
+    Some(None)
 }
 
 #[cfg(test)]

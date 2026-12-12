@@ -13,6 +13,7 @@ bald-binary-read.workspace = true
 bald-relink-reuse.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-compress.workspace = true
+bald-wasm-const-expr.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-partial-types.workspace = true
 bald-wasm-values.workspace = true
@@ -24,7 +25,6 @@ workspace = true
 
 [dev-dependencies]
 bald-bumpalloc = { path = "../bald-bumpalloc" }
-bald-wasm-const-expr = { path = "../bald-wasm-const-expr" }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dev-dependencies]
 mold-mimalloc-sys = { version = "=0.1.49", features = ["override", "v2", "extended"] }

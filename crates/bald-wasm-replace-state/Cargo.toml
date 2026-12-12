@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-atomic-write.workspace = true
+bald-cache-codec.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
 bald-wasm-room.workspace = true

@@ -6,6 +6,8 @@
 //! Kept beside the relink cache as `<cache>.wasm-replace`, apart from the
 //! patch snapshot, which a rename rewrites.
 
+use bald_cache_codec::{Cursor, write_blob, write_u64 as word, write_usize};
+
 /// A defined function: its name, whether it is local, and its body's
 /// position among CODE's bodies.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,38 +75,6 @@ pub struct State {
 
 const MAGIC: &[u8; 8] = b"BWAREPL2";
 
-fn word(out: &mut Vec<u8>, value: u64) {
-    out.extend(value.to_le_bytes());
-}
-
-fn string(out: &mut Vec<u8>, value: &str) {
-    word(out, value.len() as u64);
-    out.extend(value.as_bytes());
-}
-
-struct Cursor<'a>(&'a [u8]);
-
-impl<'a> Cursor<'a> {
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let (head, rest) = (self.0.len() >= n).then(|| self.0.split_at(n))?;
-        self.0 = rest;
-        Some(head)
-    }
-    fn word(&mut self) -> Option<u64> {
-        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
-    }
-    fn string(&mut self) -> Option<String> {
-        let len = usize::try_from(self.word()?).ok()?;
-        String::from_utf8(self.take(len)?.to_vec()).ok()
-    }
-    /// A count of items each at least `MINIMUM` bytes long, checked against
-    /// what is left before anything is allocated for them.
-    fn count<const MINIMUM: usize>(&mut self) -> Option<usize> {
-        let count = usize::try_from(self.word()?).ok()?;
-        (count.checked_mul(MINIMUM)? <= self.0.len()).then_some(count)
-    }
-}
-
 impl State {
     fn encode(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
@@ -113,86 +83,75 @@ impl State {
         word(&mut out, self.memory.0);
         word(&mut out, self.memory.1);
         word(&mut out, u64::from(self.replaced));
-        word(&mut out, self.objects.len() as u64);
+        write_usize(&mut out, self.objects.len());
         for object in &self.objects {
-            string(&mut out, &object.name);
-            word(&mut out, object.functions.len() as u64);
+            write_blob(&mut out, object.name.as_bytes());
+            write_usize(&mut out, object.functions.len());
             for f in &object.functions {
-                string(&mut out, &f.name);
+                write_blob(&mut out, f.name.as_bytes());
                 word(&mut out, u64::from(f.local) | u64::from(f.weak) << 1 | u64::from(f.body) << 2);
             }
-            word(&mut out, object.data.len() as u64);
+            write_usize(&mut out, object.data.len());
             for d in &object.data {
-                string(&mut out, &d.name);
+                write_blob(&mut out, d.name.as_bytes());
                 word(&mut out, u64::from(d.local) | u64::from(d.read_only) << 1 | u64::from(d.weak) << 2);
                 word(&mut out, d.address);
                 word(&mut out, d.size);
             }
-            word(&mut out, object.customs.len() as u64);
+            write_usize(&mut out, object.customs.len());
             for c in &object.customs {
-                string(&mut out, &c.section);
+                write_blob(&mut out, c.section.as_bytes());
                 word(&mut out, c.offset);
                 word(&mut out, c.len);
             }
-            word(&mut out, object.dead.len() as u64);
+            write_usize(&mut out, object.dead.len());
             for name in &object.dead {
-                string(&mut out, name);
+                write_blob(&mut out, name.as_bytes());
             }
             for chunks in [&object.unplaced.0, &object.unplaced.1] {
-                word(&mut out, chunks.len() as u64);
+                write_usize(&mut out, chunks.len());
                 chunks.iter().for_each(|&c| word(&mut out, u64::from(c)));
             }
-            word(&mut out, object.interface.len() as u64);
+            write_usize(&mut out, object.interface.len());
             object.interface.iter().for_each(|&item| word(&mut out, item));
-            word(&mut out, object.uses.len() as u64);
-            object.uses.iter().for_each(|name| string(&mut out, name));
+            write_usize(&mut out, object.uses.len());
+            object.uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
         }
         out
     }
 
     /// `None` for anything but a complete state of this version.
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut input = Cursor(bytes.strip_prefix(MAGIC.as_slice())?);
+        let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
         let output = (input.word()?, input.word()?);
         let memory = (input.word()?, input.word()?);
         let replaced = input.word()? != 0;
-        let mut objects = Vec::with_capacity(input.count::<32>()?);
-        for _ in 0..objects.capacity() {
+        let objects = input.list::<32, _>(|input| {
             let name = input.string()?;
-            let mut functions = Vec::with_capacity(input.count::<16>()?);
-            for _ in 0..functions.capacity() {
+            let functions = input.list::<16, _>(|input| {
                 let name = input.string()?;
                 let flags = input.word()?;
                 let (local, weak, body) = (flags & 1 != 0, flags & 2 != 0, u32::try_from(flags >> 2).ok()?);
-                functions.push(Function { name, local, weak, body });
-            }
-            let mut data = Vec::with_capacity(input.count::<32>()?);
-            for _ in 0..data.capacity() {
+                Some(Function { name, local, weak, body })
+            })?;
+            let data = input.list::<32, _>(|input| {
                 let name = input.string()?;
                 let flags = input.word()?;
                 let (address, size) = (input.word()?, input.word()?);
                 let (local, read_only, weak) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
-                data.push(Data { name, local, read_only, weak, address, size });
-            }
-            let mut customs = Vec::with_capacity(input.count::<24>()?);
-            for _ in 0..customs.capacity() {
-                customs.push(Custom { section: input.string()?, offset: input.word()?, len: input.word()? });
-            }
-            let mut dead = Vec::with_capacity(input.count::<8>()?);
-            for _ in 0..dead.capacity() {
-                dead.push(input.string()?);
-            }
-            let mut unplaced = (Vec::new(), Vec::new());
-            for chunks in [&mut unplaced.0, &mut unplaced.1] {
-                for _ in 0..input.count::<8>()? {
-                    chunks.push(u32::try_from(input.word()?).ok()?);
-                }
-            }
-            let interface = (0..input.count::<8>()?).map(|_| input.word()).collect::<Option<_>>()?;
-            let uses = (0..input.count::<8>()?).map(|_| input.string()).collect::<Option<_>>()?;
-            objects.push(Object { name, functions, data, customs, dead, unplaced, interface, uses });
-        }
-        input.0.is_empty().then_some(Self { output, memory, replaced, objects })
+                Some(Data { name, local, read_only, weak, address, size })
+            })?;
+            let customs = input.list::<24, _>(|input| {
+                Some(Custom { section: input.string()?, offset: input.word()?, len: input.word()? })
+            })?;
+            let dead = input.list::<8, _>(Cursor::string)?;
+            let mut chunks = || input.list::<8, _>(|input| u32::try_from(input.word()?).ok());
+            let unplaced = (chunks()?, chunks()?);
+            let interface = input.list::<8, _>(Cursor::word)?;
+            let uses = input.list::<8, _>(Cursor::string)?;
+            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses })
+        })?;
+        input.is_done().then_some(Self { output, memory, replaced, objects })
     }
 
     /// Where the state of the link whose cache is at `cache` is kept.

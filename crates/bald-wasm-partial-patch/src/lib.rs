@@ -3,6 +3,7 @@ mod reuse;
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_compress::compress::Location;
+use bald_wasm_const_expr::global::GlobalRef;
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use bald_wasm_partial_types::Resolution;
 use bald_wasm_values::values::IndexedValues;
@@ -55,24 +56,7 @@ impl Patcher<'_, '_> {
                     if edits.iter().any(|(r, _)| r.offset == reference.start) {
                         continue;
                     }
-                    let index = if reference.kind == 6 {
-                        reference.index as usize
-                    } else {
-                        objects[oi].initializer_symbol(reference)?
-                    };
-                    edits.push((
-                        Reloc {
-                            kind: match reference.kind {
-                                0 => 0,
-                                6 => 6,
-                                _ => 7,
-                            },
-                            offset: reference.start,
-                            index: index.try_into()?,
-                            addend: 0,
-                        },
-                        reference.end - reference.start,
-                    ));
+                    edits.push(global_edit(&objects[oi], reference)?);
                 }
             }
         }
@@ -215,6 +199,18 @@ impl Patcher<'_, '_> {
 #[cfg(test)]
 mod tests;
 
+/// Type indices are encoded directly. Other initializer operands refer to
+/// the symbol table via function or global index relocations.
+#[inline]
+fn global_edit(object: &Object<'_>, reference: &GlobalRef) -> Result<(Reloc, usize)> {
+    let (kind, index) = match reference.kind {
+        6 => (6, reference.index),
+        kind => (if kind == 0 { 0 } else { 7 }, object.initializer_symbol(reference)?.try_into()?),
+    };
+    let reloc = Reloc { kind, offset: reference.start, index, addend: 0 };
+    Ok((reloc, reference.end - reference.start))
+}
+
 // Sorted references can only repeat the previous reference's start. Search the
 // immutable original edit prefix once; appended synthetic edits need no search.
 #[inline(never)]
@@ -233,21 +229,7 @@ fn ordered_global_edits(object: &Object<'_>, global: usize, edits: &mut Vec<(Rel
         if cursor < original && edits[cursor].0.offset == reference.start {
             continue;
         }
-        let index =
-            if reference.kind == 6 { reference.index as usize } else { object.initializer_symbol(reference)? };
-        edits.push((
-            Reloc {
-                kind: match reference.kind {
-                    0 => 0,
-                    6 => 6,
-                    _ => 7,
-                },
-                offset: reference.start,
-                index: index.try_into()?,
-                addend: 0,
-            },
-            reference.end - reference.start,
-        ));
+        edits.push(global_edit(object, reference)?);
     }
     Ok(())
 }
