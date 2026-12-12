@@ -104,14 +104,19 @@ impl OrderedRadix {
         self.last = Some((fragment, in_off));
     }
 
-    pub fn finish<'link>(mut self, storage: &'link LinkStorage) -> PreparedOffsetMap<'link> {
-        let Some((last, in_off)) = self.last else {
-            return PreparedOffsetMap::EMPTY;
-        };
+    #[inline(always)]
+    fn complete(&mut self, last: u32, in_off: u32) {
         // Buckets up to the last fragment's own, as the table builder does.
         while self.next_bucket <= (in_off >> FRAG_BUCKET_SHIFT) as usize {
             self.assign(last);
         }
+    }
+
+    pub fn finish<'link>(mut self, storage: &'link LinkStorage) -> PreparedOffsetMap<'link> {
+        let Some((last, in_off)) = self.last else {
+            return PreparedOffsetMap::EMPTY;
+        };
+        self.complete(last, in_off);
         if self.compact {
             let fine = storage.retain(self.fine).as_slice();
             let coarse = storage.retain(self.coarse).as_slice();
@@ -209,3 +214,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;

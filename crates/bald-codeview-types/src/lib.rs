@@ -350,8 +350,14 @@ impl Records {
         (0..self.len()).map(|i| self.get(i).unwrap())
     }
     pub fn push(&mut self, bytes: &[u8]) -> Result<()> {
-        let end = self.bytes.len().checked_add(bytes.len()).context("PDB type stream overflow")?;
-        ensure!(end <= u32::MAX as usize, "PDB type stream exceeds 4 GiB");
+        self.checked_push(bytes).map_err(anyhow::Error::msg)
+    }
+    #[inline]
+    pub fn checked_push(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let end = self.bytes.len().checked_add(bytes.len()).ok_or("PDB type stream overflow")?;
+        if end > u32::MAX as usize {
+            return Err("PDB type stream exceeds 4 GiB");
+        }
         self.offsets.push(self.bytes.len() as u32);
         self.bytes.extend_from_slice(bytes);
         Ok(())
