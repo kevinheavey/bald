@@ -63,7 +63,7 @@ fn test_gc_dwarf_s() {
 #[ignore = "Step 3: expected success, got exit status: 1; FileCheck ERRS at fixture line 6"]
 fn test_gfids_corrupt_s() {
     let Some(mut test) = Case::start("COFF/gfids-corrupt.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.check_link(
         &["%t.obj", "-opt:noref", "-guard:cf,nolongjmp", "-out:%t.exe", "-entry:main"],
         &["%s", "--check-prefix=ERRS"],
@@ -97,7 +97,7 @@ fn test_gfids_fallback_s() {
 #[test]
 fn test_gfids_gc_s() {
     let Some(mut test) = Case::start("COFF/gfids-gc.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.link(&["%t.obj", "-guard:cf,nolongjmp", "-out:%t.exe", "-opt:noref", "-entry:main"]);
     test.readobj(&["--file-headers", "--coff-load-config", "%t.exe"], &["%s", "--check-prefix=CHECK-NOGC"]);
     test.link(&["%t.obj", "-guard:cf,nolongjmp", "-out:%t.exe", "-opt:noref", "-entry:main", "-debug:dwarf"]);
@@ -109,7 +109,7 @@ fn test_gfids_gc_s() {
 #[test]
 fn test_gfids_icf_s() {
     let Some(mut test) = Case::start("COFF/gfids-icf.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.link(&["%t.obj", "-guard:cf,nolongjmp", "-out:%t.exe", "-opt:icf", "-entry:main"]);
     test.readobj(&["--file-headers", "--coff-load-config", "%t.exe"], &["%s", "--check-prefix=CHECK"]);
     test.readobj(&["--sections", "%t.exe"], &["%s", "--check-prefix", "NOGFIDSEC"]);
@@ -146,7 +146,7 @@ fn test_giats_s() {
         "/export:exportfn1",
         "/implib:%basename_t-exp.lib",
     ]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%basename_t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%basename_t.obj"]);
     test.link(&[
         "%basename_t.obj",
         "-guard:cf",
@@ -179,7 +179,7 @@ fn test_giats_s() {
 #[ignore = "Step 4: expected success, got exit status: 1; FileCheck DEFAULT-ERROR at fixture line 5"]
 fn test_gnu_weak_test() {
     let Some(mut test) = Case::start("COFF/gnu-weak.test", &[], &[]) else { return };
-    test.link(&["-lldmingw", "%S/Inputs/gnu-weak.o", "%S/Inputs/gnu-weak2.o", "-out:%t.exe"]);
+    test.link_mingw(&["%S/Inputs/gnu-weak.o", "%S/Inputs/gnu-weak2.o", "-out:%t.exe"]);
     test.link(&["-lld-allow-duplicate-weak", "%S/Inputs/gnu-weak.o", "%S/Inputs/gnu-weak2.o", "-out:%t.exe"]);
     test.reject_link(
         &["%S/Inputs/gnu-weak.o", "%S/Inputs/gnu-weak2.o", "-out:%t.exe"],
@@ -190,7 +190,7 @@ fn test_gnu_weak_test() {
 #[test]
 fn test_guard_ehcont_s() {
     let Some(mut test) = Case::start("COFF/guard-ehcont.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.link(&["%t.obj", "-guard:cf", "-guard:ehcont", "-out:%t.exe", "-entry:main"]);
     test.readobj(&["--file-headers", "--coff-load-config", "%t.exe"], &["%s"]);
 }
@@ -198,7 +198,7 @@ fn test_guard_ehcont_s() {
 #[test]
 fn test_guard_longjmp_s() {
     let Some(mut test) = Case::start("COFF/guard-longjmp.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.link(&["%t.obj", "-guard:cf", "-out:%t.exe", "-entry:main"]);
     test.readobj(&["--file-headers", "--coff-load-config", "%t.exe"], &["%s"]);
 }
@@ -216,19 +216,12 @@ fn test_guard_warnings_s() {
         "/implib:%basename_t-exp.lib",
     ]);
     test.exec(&["split-file", "%s", "%t"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "%t/main.s", "-filetype=obj", "-o", "%t/main.obj"]);
+    test.mc_x64(&["%t/main.s", "-filetype=obj", "-o", "%t/main.obj"]);
     test.check_link(
         &["%t/main.obj", "-guard:cf,longjmp,ehcont", "-out:%t-missing.exe", "-entry:main", "%basename_t-exp.lib"],
         &["%s", "--check-prefix=WARN_MISSING"],
     );
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "%t/loadcfg-invalid.s",
-        "-filetype=obj",
-        "-o",
-        "%t/loadcfg-invalid.obj",
-    ]);
+    test.mc_x64(&["%t/loadcfg-invalid.s", "-filetype=obj", "-o", "%t/loadcfg-invalid.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -240,14 +233,7 @@ fn test_guard_warnings_s() {
         ],
         &["%s", "--check-prefix=WARN_INVALID"],
     );
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "%t/loadcfg-small112.s",
-        "-filetype=obj",
-        "-o",
-        "%t/loadcfg-small112.obj",
-    ]);
+    test.mc_x64(&["%t/loadcfg-small112.s", "-filetype=obj", "-o", "%t/loadcfg-small112.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -259,14 +245,7 @@ fn test_guard_warnings_s() {
         ],
         &["%s", "--check-prefix=WARN_SMALL_112"],
     );
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "%t/loadcfg-small148.s",
-        "-filetype=obj",
-        "-o",
-        "%t/loadcfg-small148.obj",
-    ]);
+    test.mc_x64(&["%t/loadcfg-small148.s", "-filetype=obj", "-o", "%t/loadcfg-small148.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -278,14 +257,7 @@ fn test_guard_warnings_s() {
         ],
         &["%s", "--check-prefix=WARN_SMALL_148"],
     );
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "%t/loadcfg-small244.s",
-        "-filetype=obj",
-        "-o",
-        "%t/loadcfg-small244.obj",
-    ]);
+    test.mc_x64(&["%t/loadcfg-small244.s", "-filetype=obj", "-o", "%t/loadcfg-small244.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -297,14 +269,7 @@ fn test_guard_warnings_s() {
         ],
         &["%s", "--check-prefix=WARN_SMALL_244"],
     );
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "%t/loadcfg-misaligned1.s",
-        "-filetype=obj",
-        "-o",
-        "%t/loadcfg-misaligned1.obj",
-    ]);
+    test.mc_x64(&["%t/loadcfg-misaligned1.s", "-filetype=obj", "-o", "%t/loadcfg-misaligned1.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -316,14 +281,7 @@ fn test_guard_warnings_s() {
         ],
         &["%s", "--check-prefix=WARN_ALIGN1"],
     );
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "%t/loadcfg-misaligned2.s",
-        "-filetype=obj",
-        "-o",
-        "%t/loadcfg-misaligned2.obj",
-    ]);
+    test.mc_x64(&["%t/loadcfg-misaligned2.s", "-filetype=obj", "-o", "%t/loadcfg-misaligned2.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -335,7 +293,7 @@ fn test_guard_warnings_s() {
         ],
         &["%s", "--check-prefix=WARN_ALIGN2"],
     );
-    test.mc(&["-triple", "x86_64-windows-msvc", "%t/loadcfg-full.s", "-filetype=obj", "-o", "%t/loadcfg-full.obj"]);
+    test.mc_x64(&["%t/loadcfg-full.s", "-filetype=obj", "-o", "%t/loadcfg-full.obj"]);
     test.check_link(
         &[
             "%t/main.obj",
@@ -355,7 +313,7 @@ fn test_guard_warnings_s() {
 fn test_guardcf_align_s() {
     let Some(mut test) = Case::start("COFF/guardcf-align.s", &["x86"], &[]) else { return };
     test.exec(&["mkdir", "-p", "%t.dir"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"]);
+    test.mc_x64(&["-filetype=obj", "-o", "%t.obj", "%s"]);
     test.run(&[cmd(&["yaml2obj", "%p/Inputs/guardcf-align-foobar.yaml"]).output("%t.dir/guardcf-align-foobar.obj")]);
     test.link(&[
         "-out:%t.dir/guardcf-align.exe",
@@ -372,14 +330,7 @@ fn test_guardcf_lto_ll() {
     let Some(mut test) = Case::start("COFF/guardcf-lto.ll", &["x86"], &[]) else { return };
     test.run(&[cmd(&["echo", "-e", "LIBRARY library\\nEXPORTS\\n  do_indirect_call\\n"]).output("%t.def")]);
     test.link(&["-def:%t.def", "-out:%t.lib", "-machine:x64"]);
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "-filetype=obj",
-        "%S/Inputs/loadconfig-cfg-x64.s",
-        "-o",
-        "%t.ldcfg.obj",
-    ]);
+    test.mc_x64(&["-filetype=obj", "%S/Inputs/loadconfig-cfg-x64.s", "-o", "%t.ldcfg.obj"]);
     test.exec(&["llvm-as", "%s", "-o", "%t.bc"]);
     test.link(&["-entry:main", "-guard:cf", "-dll", "%t.bc", "%t.lib", "%t.ldcfg.obj", "-out:%t2.dll"]);
     test.readobj(&["--coff-load-config", "%t2.dll"], &["%s"]);

@@ -159,26 +159,22 @@ fn test_link_dll_arm64ec_s() {
     test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
     test.assemble("-triple=arm64ec-windows", "dll.s", "dll.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
-    test.arm64ec_dll(&[
+    test.arm64ec_load_config(
         "-out:import.dll",
-        "loadconfig-arm64ec.obj",
-        "dll.obj",
-        "-export:func",
-        "-export:func2=func",
-        "-export:func3=func",
-        "-export:func4=func",
-        "-export:data,DATA",
-        "-noimplib",
-    ]);
-    test.arm64ec_dll(&[
+        &[
+            "dll.obj",
+            "-export:func",
+            "-export:func2=func",
+            "-export:func3=func",
+            "-export:func4=func",
+            "-export:data,DATA",
+            "-noimplib",
+        ],
+    );
+    test.arm64ec_load_config(
         "-out:out.dll",
-        "loadconfig-arm64ec.obj",
-        "test.obj",
-        "import.dll",
-        "-lldmingw",
-        "-exclude-all-symbols",
-        "-auto-import:no",
-    ]);
+        &["test.obj", "import.dll", "-lldmingw", "-exclude-all-symbols", "-auto-import:no"],
+    );
     test.readobj(&["--coff-imports", "out.dll"], &["--check-prefix=IMPORTS", "%s"]);
 }
 
@@ -194,7 +190,7 @@ fn test_link_dll_arm64x_s() {
     test.assemble("-triple=aarch64-windows", "ref-native.s", "ref-native.obj");
     test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
     test.assemble("-triple=aarch64-windows", "%S/Inputs/loadconfig-arm64.s", "loadconfig-arm64.obj");
-    test.arm64x_dll(&[
+    test.arm64x_dll_noentry(&[
         "-out:import.dll",
         "sym-ec.obj",
         "sym-native.obj",
@@ -213,7 +209,7 @@ fn test_link_dll_arm64x_s() {
         "-auto-import:no",
     ]);
     test.readobj(&["--coff-imports", "out-arm64.dll"], &["--check-prefix=NATIVE", "%s"]);
-    test.arm64ec_dll(&[
+    test.arm64ec_dll_noentry(&[
         "-out:out-arm64ec.dll",
         "ref-ec.obj",
         "import.dll",
@@ -223,7 +219,7 @@ fn test_link_dll_arm64x_s() {
         "-auto-import:no",
     ]);
     test.readobj(&["--coff-imports", "out-arm64ec.dll"], &["--check-prefix=EC", "%s"]);
-    test.arm64x_dll(&[
+    test.arm64x_dll_noentry(&[
         "-out:out-arm64x.dll",
         "ref-ec.obj",
         "ref-native.obj",
@@ -709,18 +705,18 @@ fn test_locally_imported_arm64ec_test() {
     test.assemble("-triple=arm64ec-windows", "func-mangled.s", "func-mangled.obj");
     test.assemble("-triple=arm64ec-windows", "impsym.s", "impsym.obj");
     test.assemble("-triple=arm64ec-windows", "impauxsym.s", "impauxsym.obj");
-    test.arm64ec_dll(&["funcs.obj", "impsym.obj", "-out:impsym.dll"]);
+    test.arm64ec_dll_noentry(&["funcs.obj", "impsym.obj", "-out:impsym.dll"]);
     test.readobj(&["--coff-basereloc", "impsym.dll"], &["--check-prefix=RELOCS", "%s"]);
     test.readobj(&["--hex-dump=.test", "impsym.dll"], &["--check-prefix=TEST", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "impsym.dll"], &["--check-prefix=RDATA-DEMANGLED", "%s"]);
-    test.arm64ec_dll(&["funcs.obj", "impauxsym.obj", "-out:impauxsym.dll"]);
+    test.arm64ec_dll_noentry(&["funcs.obj", "impauxsym.obj", "-out:impauxsym.dll"]);
     test.readobj(&["--hex-dump=.test", "impauxsym.dll"], &["--check-prefix=TEST", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "impauxsym.dll"], &["--check-prefix=RDATA-DEMANGLED", "%s"]);
-    test.arm64ec_dll(&["func-mangled.obj", "impsym.obj", "-out:impsym-mangled.dll"]);
+    test.arm64ec_dll_noentry(&["func-mangled.obj", "impsym.obj", "-out:impsym-mangled.dll"]);
     test.readobj(&["--coff-basereloc", "impsym-mangled.dll"], &["--check-prefix=RELOCS", "%s"]);
     test.readobj(&["--hex-dump=.test", "impsym-mangled.dll"], &["--check-prefix=TEST", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "impsym-mangled.dll"], &["--check-prefix=RDATA-MANGLED", "%s"]);
-    test.arm64ec_dll(&["func-mangled.obj", "impauxsym.obj", "-out:impauxsym-mangled.dll"]);
+    test.arm64ec_dll_noentry(&["func-mangled.obj", "impauxsym.obj", "-out:impauxsym-mangled.dll"]);
     test.readobj(&["--hex-dump=.test", "impauxsym-mangled.dll"], &["--check-prefix=TEST", "%s"]);
     test.readobj(&["--hex-dump=.rdata", "impauxsym-mangled.dll"], &["--check-prefix=RDATA-MANGLED", "%s"]);
 }
@@ -996,130 +992,39 @@ fn test_lto_cache_ll() {
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "4"])]);
     test.exec(&["rm", "-rf", "%t.cache"]);
     test.exec(&["mkdir", "%t.cache"]);
-    test.link(&["/lldltocache:%t.cache", "/entry:main", "/out:%t3", "%t2.o", "%t.o"]);
+    test.link_lto_cache(&["%t.o"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "3"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "5"])]);
     test.exec(&["rm", "-rf", "%t.cache"]);
     test.exec(&["mkdir", "%t.cache"]);
-    test.link(&["/lldltocache:%t.cache", "/entry:main", "/out:%t3", "%t2.o", "%t.o"]);
+    test.link_lto_cache(&["%t.o"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "3"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "5"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-        "/mllvm:-max-devirt-iterations=1",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default", "/mllvm:-max-devirt-iterations=1"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "7"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-max-devirt-iterations=1",
-        "/mllvm:-enable-ml-inliner=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-max-devirt-iterations=1", "/mllvm:-enable-ml-inliner=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "9"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-        "/mllvm:-max-devirt-iterations=1",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default", "/mllvm:-max-devirt-iterations=1"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "9"])]);
     test.exec(&["rm", "-rf", "%t.cache"]);
     test.exec(&["mkdir", "%t.cache"]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-        "/mllvm:-max-devirt-iterations=2",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default", "/mllvm:-max-devirt-iterations=2"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "3"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-        "/mllvm:-max-devirt-iterations=1",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default", "/mllvm:-max-devirt-iterations=1"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "5"])]);
     test.exec(&["rm", "-rf", "%t.cache"]);
     test.exec(&["mkdir", "%t.cache"]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "3"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-emit-dwarf-unwind=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-emit-dwarf-unwind=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "5"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "5"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-enable-ml-inliner=default",
-        "/mllvm:-emit-dwarf-unwind=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-enable-ml-inliner=default", "/mllvm:-emit-dwarf-unwind=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "7"])]);
-    test.link(&[
-        "/lldltocache:%t.cache",
-        "/entry:main",
-        "/out:%t3",
-        "%t2.o",
-        "%t.o",
-        "/mllvm:-emit-dwarf-unwind=default",
-        "/mllvm:-enable-ml-inliner=default",
-    ]);
+    test.link_lto_cache(&["%t.o", "/mllvm:-emit-dwarf-unwind=default", "/mllvm:-enable-ml-inliner=default"]);
     test.run(&[cmd(&["ls", "%t.cache"]), cmd(&["count", "9"])]);
 }
 

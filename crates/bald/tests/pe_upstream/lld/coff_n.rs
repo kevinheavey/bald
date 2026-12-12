@@ -159,7 +159,7 @@ fn test_noentry_test() {
 fn test_noimplib_test() {
     let Some(mut test) = Case::start("COFF/noimplib.test", &["x86"], &[]) else { return };
     test.exec(&["mkdir", "-p", "%t-out"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t-out/object.obj", "%S/Inputs/object.s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t-out/object.obj", "%S/Inputs/object.s"]);
     test.exec(&["rm", "-f", "%t-out/library.lib"]);
     test.link(&[
         "-dll",
@@ -202,8 +202,8 @@ fn test_noimplib_test() {
 fn test_noseh_s() {
     let Some(mut test) = Case::start("COFF/noseh.s", &["x86"], &[]) else { return };
     test.mc(&["-triple", "i686-w64-mingw32", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "%t.obj", "-out:%t.exe", "-entry:main"]);
+    test.link_mingw(&["%t.obj", "-out:%t.exe", "-entry:main"]);
     test.readobj(&["--file-headers", "%t.exe"], &["%s", "--check-prefix=DEFAULT"]);
-    test.link(&["-lldmingw", "%t.obj", "-out:%t.noseh.exe", "-entry:main", "-noseh"]);
+    test.link_mingw(&["%t.obj", "-out:%t.noseh.exe", "-entry:main", "-noseh"]);
     test.readobj(&["--file-headers", "%t.noseh.exe"], &["%s", "--check-prefix=NOSEH"]);
 }

@@ -175,7 +175,7 @@ fn test_cl_gl_test() {
 #[test]
 fn test_code_merge_s() {
     let Some(mut test) = Case::start("COFF/code-merge.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.obj"]);
+    test.mc_x64(&["%s", "-filetype=obj", "-o", "%t.obj"]);
     test.link(&[
         "-machine:amd64",
         "-dll",
@@ -251,8 +251,8 @@ fn test_comdat_gcc_compatibility_size_test() {
     let Some(mut test) = Case::start("COFF/comdat-gcc-compatibility-size.test", &[], &[]) else { return };
     test.run(&[cmd(&["yaml2obj", "%p/Inputs/comdat-llvm.yaml"]).output("%t.llvm.o")]);
     test.run(&[cmd(&["yaml2obj", "%p/Inputs/comdat-binutils.yaml"]).output("%t.binutils.o")]);
-    test.link(&["-lldmingw", "-noentry", "-dll", "%t.llvm.o", "%t.binutils.o", "-out:%t.dll"]);
-    test.link(&["-lldmingw", "-noentry", "-dll", "%t.binutils.o", "%t.llvm.o", "-out:%t.dll"]);
+    test.link_mingw(&["-noentry", "-dll", "%t.llvm.o", "%t.binutils.o", "-out:%t.dll"]);
+    test.link_mingw(&["-noentry", "-dll", "%t.binutils.o", "%t.llvm.o", "-out:%t.dll"]);
     test.run(&[cmd(&["lld-link", "-noentry", "-dll", "%t.llvm.o", "%t.binutils.o", "-out:%t.dll"]).fails()]);
     test.run(&[cmd(&["lld-link", "-noentry", "-dll", "%t.binutils.o", "%t.llvm.o", "-out:%t.dll"]).fails()]);
 }
@@ -273,7 +273,7 @@ fn test_comdat_jumptable_s() {
     test.mc(&["-triple=x86_64-windows-gnu", "%S/Inputs/comdat-jumptable2.s", "-filetype=obj", "-o", "%t2.obj"]);
     test.objdump(&["-s", "%t1.obj"], &["--check-prefix=OBJ1", "%s"]);
     test.objdump(&["-s", "%t2.obj"], &["--check-prefix=OBJ2", "%s"]);
-    test.link(&["-lldmingw", "-entry:main", "%t1.obj", "%t2.obj", "-out:%t.exe"]);
+    test.link_mingw(&["-entry:main", "%t1.obj", "%t2.obj", "-out:%t.exe"]);
     test.objdump(&["-s", "%t.exe"], &["--check-prefix=EXE", "%s"]);
 }
 
@@ -462,7 +462,7 @@ fn test_comdat_selection_s() {
 #[test]
 fn test_comdat_weak_test() {
     let Some(mut test) = Case::start("COFF/comdat-weak.test", &[], &[]) else { return };
-    test.link(&["-lldmingw", "%S/Inputs/inline-weak.o", "%S/Inputs/inline-weak2.o", "-out:%t.exe"]);
+    test.link_mingw(&["%S/Inputs/inline-weak.o", "%S/Inputs/inline-weak2.o", "-out:%t.exe"]);
 }
 
 #[test]
@@ -619,7 +619,7 @@ fn test_crt_dyn_initializer_order_test() {
 fn test_ctors_dtors_priority_s() {
     let Some(mut test) = Case::start("COFF/ctors_dtors_priority.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "-filetype=obj", "-o", "%t.obj", "%s"]);
-    test.link(&["-lldmingw", "-entry:main", "%t.obj", "-out:%t.exe"]);
+    test.link_mingw(&["-entry:main", "%t.obj", "-out:%t.exe"]);
     test.objdump(&["-s", "%t.exe"], &["%s"]);
     test.link(&["-force:unresolved", "-entry:main", "%t.obj", "-out:%t.msvc.exe"]);
     test.readobj(&["--section-headers", "%t.msvc.exe"], &["%s", "--check-prefix=MSVC"]);
@@ -632,12 +632,12 @@ fn test_cygwin_symbols_s() {
     test.exec(&["split-file", "%s", "%t.dir"]);
     test.cd("%t.dir");
     test.mc(&["-triple=x86_64-windows-cygnus", "-filetype=obj", "-o", "data-no-bss.obj", "data-no-bss.s"]);
-    test.link(&["-lldmingw", "-entry:main", "data-no-bss.obj", "-out:data-no-bss.exe"]);
+    test.link_mingw(&["-entry:main", "data-no-bss.obj", "-out:data-no-bss.exe"]);
     test.objdump(&["-s", "data-no-bss.exe"], &["--check-prefix=DATANOBSS", "%s"]);
     test.mc(&["-triple=x86_64-windows-cygnus", "-filetype=obj", "-o", "bss-no-data.obj", "bss-no-data.s"]);
-    test.link(&["-lldmingw", "-entry:main", "bss-no-data.obj", "-out:bss-no-data.exe"]);
+    test.link_mingw(&["-entry:main", "bss-no-data.obj", "-out:bss-no-data.exe"]);
     test.objdump(&["-s", "bss-no-data.exe"], &["--check-prefix=BSSNODATA", "%s"]);
     test.mc(&["-triple=x86_64-windows-cygnus", "-filetype=obj", "-o", "data-and-bss.obj", "data-and-bss.s"]);
-    test.link(&["-lldmingw", "-entry:main", "data-and-bss.obj", "-out:data-and-bss.exe"]);
+    test.link_mingw(&["-entry:main", "data-and-bss.obj", "-out:data-and-bss.exe"]);
     test.objdump(&["-s", "data-and-bss.exe"], &["--check-prefix=DATAANDBSS", "%s"]);
 }

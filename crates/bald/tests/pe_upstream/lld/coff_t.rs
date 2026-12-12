@@ -517,6 +517,6 @@ fn test_tls_suffix_sorting_s() {
     let Some(mut test) = Case::start("COFF/tls_suffix_sorting.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=x86_64-windows-gnu", "%S/Inputs/tlssup.s", "-filetype=obj", "-o", "%t.tlssup.o"]);
     test.mc(&["-triple=x86_64-windows-gnu", "%s", "-filetype=obj", "-o", "%t.main.o"]);
-    test.link(&["-lldmingw", "-entry:main", "%t.main.o", "%t.tlssup.o", "-out:%t.exe"]);
+    test.link_mingw(&["-entry:main", "%t.main.o", "%t.tlssup.o", "-out:%t.exe"]);
     test.objdump(&["-s", "%t.exe"], &["%s"]);
 }

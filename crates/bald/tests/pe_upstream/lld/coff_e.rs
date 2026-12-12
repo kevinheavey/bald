@@ -22,7 +22,7 @@ fn test_eh_frame_suffix_sorting_s() {
     let Some(mut test) = Case::start("COFF/eh_frame_suffix_sorting.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i686-windows-gnu", "%s", "-filetype=obj", "-o", "%t.main.o"]);
     test.assemble("-triple=i686-windows-gnu", "%p/Inputs/eh_frame_terminator-crtend.s", "%t.crtend.o");
-    test.link(&["-lldmingw", "-entry:main", "%t.main.o", "%t.crtend.o", "-out:%t.exe"]);
+    test.link_mingw(&["-entry:main", "%t.main.o", "%t.crtend.o", "-out:%t.exe"]);
     test.objdump(&["-s", "%t.exe"], &["%s"]);
 }
 
@@ -34,7 +34,7 @@ fn test_eh_frame_terminator_s() {
     test.assemble("-triple=x86_64-windows-gnu", "%p/Inputs/eh_frame_terminator-crtend.s", "%t.crtend.o");
     test.exec(&["rm", "-f", "%t.otherfunc.lib"]);
     test.exec(&["llvm-ar", "rcs", "%t.otherfunc.lib", "%t.otherfunc.o"]);
-    test.link(&["-lldmingw", "%t.main.o", "%t.otherfunc.lib", "%t.crtend.o", "-out:%t.exe"]);
+    test.link_mingw(&["%t.main.o", "%t.otherfunc.lib", "%t.crtend.o", "-out:%t.exe"]);
     test.objdump(&["-s", "%t.exe"], &["%s"]);
 }
 
@@ -196,16 +196,8 @@ fn test_entry_weak_external_s() {
     let Some(mut test) = Case::start("COFF/entry-weak-external.s", &["x86"], &[]) else { return };
     test.exec(&["rm", "-rf", "%t"]);
     test.exec(&["split-file", "%s", "%t"]);
-    test.mc(&["-triple", "x86_64-windows-msvc", "-filetype", "obj", "-o", "%t/entry-weak.obj", "%t/entry-weak.s"]);
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "-filetype",
-        "obj",
-        "-o",
-        "%t/entry-mangled.obj",
-        "%t/entry-mangled.s",
-    ]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t/entry-weak.obj", "%t/entry-weak.s"]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t/entry-mangled.obj", "%t/entry-mangled.s"]);
     test.exec(&["llvm-lib", "-out:%t/entry-mangled.lib", "%t/entry-mangled.obj"]);
     test.link(&[
         "-subsystem:console",
@@ -215,15 +207,7 @@ fn test_entry_weak_external_s() {
         "%t/entry-mangled.lib",
     ]);
     test.readobj(&["--file-headers", "%t/entry-weak-external.exe"], &["%s"]);
-    test.mc(&[
-        "-triple",
-        "x86_64-windows-msvc",
-        "-filetype",
-        "obj",
-        "-o",
-        "%t/entry-weak-undefined.obj",
-        "%t/entry-weak-undefined.s",
-    ]);
+    test.mc_x64(&["-filetype", "obj", "-o", "%t/entry-weak-undefined.obj", "%t/entry-weak-undefined.s"]);
     test.link(&[
         "-subsystem:console",
         "-entry:entry",
@@ -349,7 +333,7 @@ fn test_error_limit_test() {
 fn test_exclude_all_s() {
     let Some(mut test) = Case::start("COFF/exclude-all.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i686-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-exclude-all-symbols", "-dll", "-out:%t.dll", "%t.obj"]);
+    test.link_mingw(&["-exclude-all-symbols", "-dll", "-out:%t.dll", "%t.obj"]);
     test.readobj(&["--coff-exports", "%t.dll"], &["%s", "-check-prefix=NO-EXPORTS"]);
     test.exec(&["yaml2obj", "%p/Inputs/export.yaml", "-o", "%t.obj"]);
     test.link(&[
@@ -369,7 +353,7 @@ fn test_exclude_all_s() {
 fn test_exclude_symbols_embedded_s() {
     let Some(mut test) = Case::start("COFF/exclude-symbols-embedded.s", &["x86"], &[]) else { return };
     test.assemble("-triple=i686-win32-gnu", "%s", "%t.o");
-    test.link(&["-lldmingw", "-dll", "-out:%t.dll", "%t.o", "-noentry"]);
+    test.link_mingw(&["-dll", "-out:%t.dll", "%t.o", "-noentry"]);
     test.readobj(&["--coff-exports", "%t.dll"], &["--implicit-check-not=Name:", "%s"]);
 }
 
@@ -377,8 +361,7 @@ fn test_exclude_symbols_embedded_s() {
 fn test_exclude_symbols_s() {
     let Some(mut test) = Case::start("COFF/exclude-symbols.s", &["x86"], &[]) else { return };
     test.assemble("-triple=i686-win32-gnu", "%s", "%t.o");
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-dll",
         "-out:%t.dll",
         "%t.o",
@@ -471,7 +454,7 @@ fn test_export_all_conflict_test() {
 fn test_export_all_lto_ll() {
     let Some(mut test) = Case::start("COFF/export-all-lto.ll", &["x86"], &[]) else { return };
     test.exec(&["llvm-as", "%s", "-o", "%t.bc"]);
-    test.link(&["-lldmingw", "-dll", "-out:%t.dll", "%t.bc", "-noentry", "-output-def:%t.def", "-implib:%t.lib"]);
+    test.link_mingw(&["-dll", "-out:%t.dll", "%t.bc", "-noentry", "-output-def:%t.def", "-implib:%t.lib"]);
     test.run(&[cmd(&["llvm-readobj", "--coff-exports", "%t.dll"]), cmd(&["grep", "Name:"]), cmd(&["FileCheck", "%s"])]);
     test.check(&["cat", "%t.def"], &["--check-prefix=IMPLIB", "%s"]);
     test.check(&["llvm-nm", "%t.lib"], &["--check-prefix=IMPLIB-SYMS", "%s"]);
@@ -481,7 +464,7 @@ fn test_export_all_lto_ll() {
 fn test_export_all_s() {
     let Some(mut test) = Case::start("COFF/export-all.s", &["x86"], &[]) else { return };
     test.mc(&["-triple=i686-windows-gnu", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-lldmingw", "-dll", "-out:%t.dll", "%t.obj", "-implib:%t.lib"]);
+    test.link_mingw(&["-dll", "-out:%t.dll", "%t.obj", "-implib:%t.lib"]);
     test.run(&[cmd(&["llvm-readobj", "--coff-exports", "%t.dll"]), cmd(&["grep", "Name:"]), cmd(&["FileCheck", "%s"])]);
     test.readobj(&["--coff-exports", "%t.dll"], &["%s", "--check-prefix=CHECK-RVA"]);
     test.readobj(&["%t.lib"], &["-check-prefix=IMPLIB", "%s"]);
@@ -551,8 +534,7 @@ fn test_export_all_s() {
     test.run(&[cmd(&["echo", "EOF"]).append("%t.def")]);
     test.check(&["cat", "%t.def"], &["-check-prefix=CHECK-WHOLEARCHIVE", "%s"]);
     test.exec(&["yaml2obj", "%p/Inputs/hello32.yaml", "-o", "%t.obj"]);
-    test.link(&[
-        "-lldmingw",
+    test.link_mingw(&[
         "-dll",
         "-out:%t.dll",
         "-entry:main@0",
@@ -617,7 +599,7 @@ fn test_export_limit_s() {
     test.run(&[cmd(&["%python", "%p/Inputs/def-many.py", "65535"]).output("%t-65535.def")]);
     test.run(&[cmd(&["%python", "%p/Inputs/def-many.py", "65536"]).output("%t-65536.def")]);
     test.mc(&["-triple", "x86_64-win32", "%s", "-filetype=obj", "-o", "%t.obj"]);
-    test.link(&["-dll", "-noentry", "%t.obj", "-out:%t.dll", "-def:%t-65535.def"]);
+    test.dll_noentry(&["%t.obj", "-out:%t.dll", "-def:%t-65535.def"]);
     test.reject_link_in_test(&["-dll", "-noentry", "%t.obj", "-out:%t.dll", "-def:%t-65536.def"], &["%s"]);
 }
 
@@ -674,7 +656,7 @@ fn test_export_tricky_names_s() {
 #[test]
 fn test_export_weak_alias_s() {
     let Some(mut test) = Case::start("COFF/export-weak-alias.s", &["x86"], &[]) else { return };
-    test.mc(&["-triple", "x86_64-windows-msvc", "%s", "-o", "%t.obj", "-filetype=obj"]);
+    test.mc_x64(&["%s", "-o", "%t.obj", "-filetype=obj"]);
     test.link(&["%t.obj", "-out:%t.dll", "-dll", "-nodefaultlib", "-noentry"]);
     test.check(&["llvm-nm", "%t.lib"], &["%s"]);
 }

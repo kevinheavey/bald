@@ -22,6 +22,28 @@ HEADER = (
     "use crate::run::{Case, cmd};\n"
 )
 
+# Exact RUN prefixes in lld/run.rs, most specific first. Never reorder arguments.
+COMMAND_PREFIXES = [
+    ("mc_x64", ["llvm-mc", "-triple", "x86_64-windows-msvc"]),
+    ("mc", ["llvm-mc"]),
+    ("link_main", ["lld-link", "/out:%t.exe", "/entry:main"]),
+    ("arm64ec_dll_noentry", ["lld-link", "-machine:arm64ec", "-dll", "-noentry"]),
+    ("arm64x_dll_noentry", ["lld-link", "-machine:arm64x", "-dll", "-noentry"]),
+    ("arm64ec_dll", ["lld-link", "-machine:arm64ec", "-dll"]),
+    ("arm64x_dll", ["lld-link", "-machine:arm64x", "-dll"]),
+    ("dll_noentry", ["lld-link", "-dll", "-noentry"]),
+    ("link_lto_cache", ["lld-link", "/lldltocache:%t.cache", "/entry:main", "/out:%t3", "%t2.o"]),
+    ("link_mingw_main", ["lld-link", "/lldmingw", "/out:%t.exe", "/entry:main"]),
+    ("link_mingw", ["lld-link", "-lldmingw"]),
+    ("link", ["lld-link"]),
+]
+TRACE_PREFIXES = [
+    ("trace_x64_input_first", ["ld.lld", "-###", "foo.o", "-m", "i386pep"]),
+    ("trace_x64_target_first", ["ld.lld", "-###", "-m", "i386pep", "foo.o"]),
+    ("trace_x86_target_first", ["ld.lld", "-###", "-m", "i386pe", "foo.o"]),
+    ("driver_trace", ["ld.lld", "-###"]),
+]
+
 
 def rust(value):
     # JSON string syntax is a subset of Rust for the arguments in this corpus.
@@ -100,31 +122,32 @@ def render_pipeline(steps):
         if flags == '.fails().output("%t.log").merge()':
             return f"reject_link_log({array(args[1:])})"
     if len(steps) == 1 and not flags:
-        if (
-            len(args) == 6
-            and args[:2] == ["llvm-mc", "-filetype=obj"]
-            and args[2].startswith("-triple=")
-            and args[4] == "-o"
-        ):
-            return f"assemble({rust(args[2])}, {rust(args[3])}, {rust(args[5])})"
-        if args[0] == "llvm-mc":
-            return f"mc({array(args[1:])})"
-        if args[:3] == ["lld-link", "/out:%t.exe", "/entry:main"]:
-            return f"link_main({array(args[3:])})"
-        if args[:4] == ["lld-link", "-machine:arm64ec", "-dll", "-noentry"]:
-            return f"arm64ec_dll({array(args[4:])})"
-        if args[:4] == ["lld-link", "-machine:arm64x", "-dll", "-noentry"]:
-            return f"arm64x_dll({array(args[4:])})"
-        if args[0] == "lld-link":
-            return f"link({array(args[1:])})"
+        match args:
+            case ["llvm-mc", "-filetype=obj", triple, source, "-o", obj] if triple.startswith("-triple="):
+                return f"assemble({rust(triple)}, {rust(source)}, {rust(obj)})"
+            case [
+                "lld-link", "-machine:arm64x", "-dll", "-noentry", output,
+                "loadconfig-arm64.obj", "loadconfig-arm64ec.obj", *rest,
+            ] if output.startswith("-out:"):
+                return f"arm64x_load_config({rust(output)}, {array(rest)})"
+            case [
+                "lld-link", "-machine:arm64ec", "-dll", "-noentry", output,
+                "loadconfig-arm64ec.obj", *rest,
+            ] if output.startswith("-out:"):
+                return f"arm64ec_load_config({rust(output)}, {array(rest)})"
+        for method, prefix in COMMAND_PREFIXES:
+            if args[: len(prefix)] == prefix:
+                return f"{method}({array(args[len(prefix) :])})"
         return f"exec({array(args)})"
     if len(steps) != 2:
         return None
     check, options = steps[1]
     if check[0] != "FileCheck" or options:
         return None
-    if args[:2] == ["ld.lld", "-###"] and flags == ".merge()":
-        return f"driver_trace({array(args[2:])}, {array(check[1:])})"
+    if flags == ".merge()":
+        for method, prefix in TRACE_PREFIXES:
+            if args[: len(prefix)] == prefix:
+                return f"{method}({array(args[len(prefix) :])}, {array(check[1:])})"
     method = {
         ("lld-link", ""): "check_link_stdout",
         ("lld-link", '.fails().env(&[("LLD_IN_TEST", "1")]).merge()'): "reject_link_in_test",
