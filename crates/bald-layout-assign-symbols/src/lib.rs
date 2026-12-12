@@ -147,50 +147,22 @@ where
 {
     const CCHUNK: usize = 4096;
     let len = if order.is_empty() { records.len() } else { order.len() };
-    let chunk = |c: usize| {
-        let positions = c * CCHUNK..((c + 1) * CCHUNK).min(len);
-        positions.filter_map(move |p| records[if order.is_empty() { p } else { order[p] }].as_ref())
-    };
-    let counts: Vec<(usize, usize)> = {
-        par.into_iter(0..len.div_ceil(CCHUNK))
-            .map(|c| {
-                chunk(c).fold((0, 0), |(present, locals), record| (present + 1, locals + usize::from(local(record))))
-            })
-            .collect()
-    };
-    let n_locals: usize = counts.iter().map(|&(_, locals)| locals).sum();
-    let mut starts: Vec<(usize, usize)> = Vec::with_capacity(counts.len());
-    let (mut local_at, mut global_at) = (0usize, n_locals);
-    for &(present, locals) in &counts {
-        starts.push((local_at, global_at));
-        local_at += locals;
-        global_at += present - locals;
-    }
-    let n_globals = global_at;
+    let chunks = SymbolChunks::<_, _, CCHUNK> { records, order, local };
+    let counts: Vec<_> = par.into_iter(0..len.div_ceil(CCHUNK)).map(|c| chunks.count(c)).collect();
+    let (starts, n_locals, n_globals) = symbol_starts(&counts);
     let mut syms = UninitVec::<NamedSymbol<'link>>::new(n_globals);
     let mut origins = UninitVec::<CachedSymbolOrigin>::new(if record_origins { n_globals } else { 0 });
     let sym_out = syms.writer();
     let origin_out = origins.writer();
-    par.iter(&starts).enumerate().for_each(|(c, &(mut local_at, mut global_at))| {
-        for entry in chunk(c) {
-            let is_local = local(entry);
-            let i = if is_local {
-                local_at += 1;
-                local_at - 1
-            } else {
-                global_at += 1;
-                global_at - 1
-            };
-            let (sym, origin) = split(*entry, is_local);
-            // SAFETY: i stays inside this chunk's reserved runs, and the
-            // runs are disjoint.
-            unsafe {
-                sym_out.write(i, sym);
-                if record_origins {
-                    origin_out.write(i, origin);
-                }
-            }
-        }
+    par.iter(&starts).enumerate().for_each(|(c, &start)| {
+        // SAFETY: each chunk owns two disjoint runs sized by the same walk.
+        chunks.scatter(
+            c,
+            start,
+            &split,
+            |i, sym| unsafe { sym_out.write(i, sym) },
+            record_origins.then_some(|i, origin| unsafe { origin_out.write(i, origin) }),
+        );
     });
     // SAFETY: every symbol slot was initialized exactly once above; origins
     // has the same property when enabled and is empty otherwise.
@@ -262,3 +234,62 @@ pub fn section_sym_value(
     );
     Ok(if obj.elf32 { value as u32 as u64 } else { value })
 }
+
+// Both passes must traverse exactly the same selected records.
+struct SymbolChunks<'a, T, L, const N: usize> {
+    records: &'a [Option<T>],
+    order: &'a [usize],
+    local: L,
+}
+
+impl<T: Copy, L: Fn(&T) -> bool, const N: usize> SymbolChunks<'_, T, L, N> {
+    #[inline(always)]
+    fn entries(&self, c: usize) -> impl Iterator<Item = &T> {
+        let len = if self.order.is_empty() { self.records.len() } else { self.order.len() };
+        (c * N..((c + 1) * N).min(len))
+            .filter_map(move |p| self.records[if self.order.is_empty() { p } else { self.order[p] }].as_ref())
+    }
+
+    #[inline(always)]
+    fn count(&self, c: usize) -> (usize, usize) {
+        self.entries(c).fold((0, 0), |(present, locals), row| (present + 1, locals + usize::from((self.local)(row))))
+    }
+
+    #[inline(always)]
+    fn scatter<S, O>(
+        &self,
+        c: usize,
+        (mut local_at, mut global_at): (usize, usize),
+        split: impl Fn(T, bool) -> (S, O),
+        mut symbol: impl FnMut(usize, S),
+        mut origin: Option<impl FnMut(usize, O)>,
+    ) {
+        for row in self.entries(c) {
+            let local = (self.local)(row);
+            let next = if local { &mut local_at } else { &mut global_at };
+            let i = *next;
+            *next += 1;
+            let (sym, source) = split(*row, local);
+            symbol(i, sym);
+            if let Some(write) = &mut origin {
+                write(i, source);
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn symbol_starts(counts: &[(usize, usize)]) -> (Vec<(usize, usize)>, usize, usize) {
+    let n_locals: usize = counts.iter().map(|&(_, locals)| locals).sum();
+    let mut starts = Vec::with_capacity(counts.len());
+    let (mut local_at, mut global_at) = (0usize, n_locals);
+    for &(present, locals) in counts {
+        starts.push((local_at, global_at));
+        local_at += locals;
+        global_at += present - locals;
+    }
+    (starts, n_locals, global_at)
+}
+
+#[cfg(kani)]
+mod proofs;

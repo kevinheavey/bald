@@ -55,6 +55,101 @@ pub enum Decision<T> {
     Invalid,
 }
 
+type Entry<'k, V> = Option<(&'k [u8], V)>;
+
+#[inline(always)]
+fn decode_rows<'k, V: Send>(
+    count: usize,
+    threads: usize,
+    decode: impl Fn(usize) -> Decision<(&'k [u8], V)> + Sync,
+) -> Option<(Vec<Entry<'k, V>>, Vec<u64>)> {
+    let mut entries: Vec<Option<(&'k [u8], V)>> = Vec::with_capacity(count);
+    let mut hashes = vec![0u64; count];
+    let per = count.div_ceil(threads).max(1);
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    {
+        let slots = &mut entries.spare_capacity_mut()[..count];
+        #[cfg(all(test, kani))]
+        let trace = proofs::Trace::new(slots);
+        #[cfg(all(test, kani))]
+        let written = &trace;
+        let decode = &decode;
+        let failed = &failed;
+        let fill = move |first: usize, slots: &mut [Unset<'k, V>], hashes: &mut [u64]| {
+            for (at, (slot, hash_slot)) in slots.iter_mut().zip(hashes.iter_mut()).enumerate() {
+                let entry = match decode(first + at) {
+                    Decision::Index(entry) => Some(entry),
+                    Decision::Skip => None,
+                    Decision::Invalid => {
+                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        None
+                    }
+                };
+                *hash_slot = entry.as_ref().map_or(0, |(path, _)| hash(path));
+                #[cfg(all(test, kani))]
+                written.record(slot);
+                slot.write(entry);
+            }
+        };
+        let mut pieces = slots.chunks_mut(per).zip(hashes.chunks_mut(per)).enumerate();
+        let first = pieces.next();
+        #[cfg(not(all(test, kani)))]
+        std::thread::scope(|scope| {
+            for (piece, (slots, hashes)) in pieces {
+                scope.spawn(move || fill(piece * per, slots, hashes));
+            }
+            if let Some((_, (slots, hashes))) = first {
+                fill(0, slots, hashes);
+            }
+        });
+        #[cfg(all(test, kani))]
+        {
+            // Visit the worker's chunk before the caller's. They have
+            // disjoint mutable slices and failure can only be set to true.
+            let (piece, (slots, hashes)) = pieces.next().unwrap();
+            assert!(pieces.next().is_none());
+            fill(piece * per, slots, hashes);
+            let (_, (slots, hashes)) = first.unwrap();
+            fill(0, slots, hashes);
+            written.check();
+        }
+    }
+    // SAFETY: every slot of the first `count` was written above, once.
+    unsafe { entries.set_len(count) };
+    if failed.into_inner() {
+        return None;
+    }
+    Some((entries, hashes))
+}
+
+// Keep the hashbrown walk in the worker closure. The proof supplies a
+// linear table with the same lookup interface, including the equality predicate.
+macro_rules! index_shard {
+    ($entries:ident, $hashes:ident, $shard:expr, $table:ident, $replaced:ident) => {{
+        // (Told apart by hash first: an entry is read only by its shard.)
+        for (at, &hash) in $hashes.iter().enumerate().filter(|&(_, &hash)| shard_of(hash) == $shard) {
+            let Some((path, _)) = $entries[at].as_ref() else { continue };
+            let same = |&(_, place): &(u64, u32)| $entries[place as usize].as_ref().is_some_and(|(p, _)| p == path);
+            let place = u32::try_from(at).ok()?;
+            match $table.find_mut(hash, same) {
+                Some(slot) => {
+                    $replaced.push((slot.1 as usize, at));
+                    slot.1 = place;
+                }
+                None => _ = $table.insert_unique(hash, (hash, place), |&(hash, _)| hash),
+            }
+        }
+    }};
+}
+
+#[inline(always)]
+fn replace<V>(entries: &mut [Entry<'_, V>], (earlier, later): (usize, usize), repeated: &impl Fn(&mut V)) {
+    entries[earlier] = None;
+    if let Some((_, value)) = entries[later].as_mut() {
+        repeated(value);
+    }
+}
+
 impl<'k, V: Send + Sync> Index<'k, V> {
     /// Index what `decode` gives for each of `0..count`. `decode` saying
     /// Invalid fails the whole, while Skip leaves the row out.
@@ -63,62 +158,12 @@ impl<'k, V: Send + Sync> Index<'k, V> {
         decode: impl Fn(usize) -> Decision<(&'k [u8], V)> + Sync,
         repeated: impl Fn(&mut V) + Sync,
     ) -> Option<Self> {
-        let mut entries: Vec<Option<(&'k [u8], V)>> = Vec::with_capacity(count);
-        let mut hashes = vec![0u64; count];
         let threads = threads(count);
-        let per = count.div_ceil(threads).max(1);
-        let failed = std::sync::atomic::AtomicBool::new(false);
-        {
-            let slots = &mut entries.spare_capacity_mut()[..count];
-            let decode = &decode;
-            let failed = &failed;
-            let fill = move |first: usize, slots: &mut [Unset<'k, V>], hashes: &mut [u64]| {
-                for (at, (slot, hash_slot)) in slots.iter_mut().zip(hashes.iter_mut()).enumerate() {
-                    let entry = match decode(first + at) {
-                        Decision::Index(entry) => Some(entry),
-                        Decision::Skip => None,
-                        Decision::Invalid => {
-                            failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                            None
-                        }
-                    };
-                    *hash_slot = entry.as_ref().map_or(0, |(path, _)| hash(path));
-                    slot.write(entry);
-                }
-            };
-            std::thread::scope(|scope| {
-                let mut pieces = slots.chunks_mut(per).zip(hashes.chunks_mut(per)).enumerate();
-                let first = pieces.next();
-                for (piece, (slots, hashes)) in pieces {
-                    scope.spawn(move || fill(piece * per, slots, hashes));
-                }
-                if let Some((_, (slots, hashes))) = first {
-                    fill(0, slots, hashes);
-                }
-            });
-        }
-        // SAFETY: every slot of the first `count` was written above, once.
-        unsafe { entries.set_len(count) };
-        if failed.into_inner() {
-            return None;
-        }
-        // Each shard's places, in the entries' order; and the earlier entry
-        // of a path seen twice, which the later one replaces.
+        let (mut entries, hashes) = decode_rows(count, threads, decode)?;
         let fill = |shard: usize| {
-            let (mut table, mut replaced) = (HashTable::new(), Vec::new());
-            // (Told apart by hash first: an entry is read only by its shard.)
-            for (at, &hash) in hashes.iter().enumerate().filter(|&(_, &hash)| shard_of(hash) == shard) {
-                let Some((path, _)) = entries[at].as_ref() else { continue };
-                let same = |&(_, place): &(u64, u32)| entries[place as usize].as_ref().is_some_and(|(p, _)| p == path);
-                let place = u32::try_from(at).ok()?;
-                match table.find_mut(hash, same) {
-                    Some(slot) => {
-                        replaced.push((slot.1 as usize, at));
-                        slot.1 = place;
-                    }
-                    None => _ = table.insert_unique(hash, (hash, place), |&(hash, _)| hash),
-                }
-            }
+            let mut table = HashTable::new();
+            let mut replaced = Vec::new();
+            index_shard!(entries, hashes, shard, table, replaced);
             Some((table, replaced))
         };
         let parts: Vec<Shard> = if threads > 1 {
@@ -150,12 +195,8 @@ impl<'k, V: Send + Sync> Index<'k, V> {
         if shards.len() != SHARDS {
             return None;
         }
-        // Rare: a path the cache lists twice keeps its later entry, adjusted.
-        for (earlier, later) in replaced {
-            entries[earlier] = None;
-            if let Some((_, value)) = entries[later].as_mut() {
-                repeated(value);
-            }
+        for pair in replaced {
+            replace(&mut entries, pair, &repeated);
         }
         let live = shards.iter().map(HashTable::len).sum();
         Some(Index { entries, shards, live })
@@ -264,3 +305,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, kani))]
+mod proofs;
