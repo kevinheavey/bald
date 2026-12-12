@@ -8,193 +8,83 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=X86", "%s"]),
-        ]);
+        test.driver_trace(&["foo.o", "-m", "i386pe"], &["-check-prefix=X86", "%s"]);
         test.run(&[cmd(&["echo", "-### foo.o -m i386pe"]).output("%t.rsp")]);
-        test.run(&[cmd(&["ld.lld", "@%t.rsp"]).merge(), cmd(&["FileCheck", "-check-prefix=X86", "%s"])]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=X64", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "thumb2pe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64pe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64ecpe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64EC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64xpe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64X", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "mipspe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MIPS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-shared"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SHARED", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--shared"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SHARED", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--dll"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SHARED", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-shared", "foo.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DEF1", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-shared", "FOO.DEF"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DEF2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64xpe", "-shared", "foo.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64XDEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64xpe", "-shared", "foo.def", "--native-def=bar.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64XDEF2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64xpe", "-shared", "foo.def", "--native-def="]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64XDEF3", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "arm64xpe", "-shared", "--native-def=foo.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ARM64XDEF4", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-obar.exe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=OUT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-o", "bar.exe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=OUT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--out-implib", "bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=IMPLIB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--out-implib=bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=IMPLIB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-out-implib", "bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=IMPLIB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-out-implib=bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=IMPLIB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-e", "bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-ebar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-entry", "bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--entry", "bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-entry=bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--entry=bar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-e", "bar", "-entry="]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NOENTRY", "--implicit-check-not=-entry", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-mllvm", "bar", "-mllvm", "baz"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MLLVM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-subsystem", "console"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--subsystem", "console"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-subsystem=console"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--subsystem=console"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--major-os-version", "7", "--minor-os-version", "8"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=OS_VERSION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--major-os-version=7", "--minor-os-version=8"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=OS_VERSION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "foo.o",
-                "-m",
-                "i386pep",
-                "--major-subsystem-version",
-                "7",
-                "--minor-subsystem-version",
-                "8",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_VERSION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "foo.o",
-                "-m",
-                "i386pep",
-                "--major-subsystem-version=7",
-                "--minor-subsystem-version=8",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_VERSION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--minor-subsystem-version", "8"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_DEFAULT_MAJOR", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--major-subsystem-version", "7"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_DEFAULT_MINOR", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+        test.check_step(cmd(&["ld.lld", "@%t.rsp"]).merge(), &["-check-prefix=X86", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep"], &["-check-prefix=X64", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "thumb2pe"], &["-check-prefix=ARM", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "arm64pe"], &["-check-prefix=ARM64", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "arm64ecpe"], &["-check-prefix=ARM64EC", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "arm64xpe"], &["-check-prefix=ARM64X", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "mipspe"], &["-check-prefix=MIPS", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-shared"], &["-check-prefix=SHARED", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--shared"], &["-check-prefix=SHARED", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--dll"], &["-check-prefix=SHARED", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-shared", "foo.def"], &["-check-prefix=DEF1", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-shared", "FOO.DEF"], &["-check-prefix=DEF2", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "arm64xpe", "-shared", "foo.def"], &["-check-prefix=ARM64XDEF", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "arm64xpe", "-shared", "foo.def", "--native-def=bar.def"],
+            &["-check-prefix=ARM64XDEF2", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "arm64xpe", "-shared", "foo.def", "--native-def="],
+            &["-check-prefix=ARM64XDEF3", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "arm64xpe", "-shared", "--native-def=foo.def"],
+            &["-check-prefix=ARM64XDEF4", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-obar.exe"], &["-check-prefix=OUT", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-o", "bar.exe"], &["-check-prefix=OUT", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--out-implib", "bar"], &["-check-prefix=IMPLIB", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--out-implib=bar"], &["-check-prefix=IMPLIB", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-out-implib", "bar"], &["-check-prefix=IMPLIB", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-out-implib=bar"], &["-check-prefix=IMPLIB", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-e", "bar"], &["-check-prefix=ENTRY", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-ebar"], &["-check-prefix=ENTRY", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-entry", "bar"], &["-check-prefix=ENTRY", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--entry", "bar"], &["-check-prefix=ENTRY", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-entry=bar"], &["-check-prefix=ENTRY", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--entry=bar"], &["-check-prefix=ENTRY", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "-e", "bar", "-entry="],
+            &["-check-prefix=NOENTRY", "--implicit-check-not=-entry", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "-mllvm", "bar", "-mllvm", "baz"],
+            &["-check-prefix=MLLVM", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-subsystem", "console"], &["-check-prefix=SUBSYSTEM", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--subsystem", "console"], &["-check-prefix=SUBSYSTEM", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-subsystem=console"], &["-check-prefix=SUBSYSTEM", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--subsystem=console"], &["-check-prefix=SUBSYSTEM", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--major-os-version", "7", "--minor-os-version", "8"],
+            &["-check-prefix=OS_VERSION", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--major-os-version=7", "--minor-os-version=8"],
+            &["-check-prefix=OS_VERSION", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--major-subsystem-version", "7", "--minor-subsystem-version", "8"],
+            &["-check-prefix=SUBSYSTEM_VERSION", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--major-subsystem-version=7", "--minor-subsystem-version=8"],
+            &["-check-prefix=SUBSYSTEM_VERSION", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--minor-subsystem-version", "8"],
+            &["-check-prefix=SUBSYSTEM_DEFAULT_MAJOR", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--major-subsystem-version", "7"],
+            &["-check-prefix=SUBSYSTEM_DEFAULT_MINOR", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -204,14 +94,11 @@ case!(
                 "7",
                 "--minor-subsystem-version",
                 "8",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            ],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -221,18 +108,15 @@ case!(
                 "8",
                 "--subsystem",
                 "windows",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--subsystem", "windows:7.8"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            ],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--subsystem", "windows:7.8"],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -242,18 +126,15 @@ case!(
                 "7",
                 "--minor-subsystem-version",
                 "8",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--subsystem", "windows:7.8"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            ],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--subsystem", "windows:7.8"],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -263,14 +144,11 @@ case!(
                 "3",
                 "--subsystem",
                 "windows:7.8",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            ],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -280,337 +158,189 @@ case!(
                 "8",
                 "--subsystem",
                 "windows:7",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=SUBSYSTEM_WINDOWS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-stack", "4194304,8192"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=STACK", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--stack", "4194304,8192"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=STACK", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--stack=4194304,8192"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=STACK", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-verbose"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--verbose"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=VERBOSE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-shared", "-m", "i386pe", "-e", "_DllMainCRTStartup@12", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "I386-ENTRY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "--whole-archive",
-                "bar.a",
-                "--no-whole-archive",
-                "baz.a",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "WHOLE-ARCHIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-whole-archive", "bar.a", "-no-whole-archive", "baz.a"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "WHOLE-ARCHIVE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "MINGW-FLAG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--exclude-all-symbols"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "EXCLUDE-ALL", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-exclude-all-symbols"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "EXCLUDE-ALL", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--export-all-symbols"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "EXPORT-ALL", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-export-all-symbols"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "EXPORT-ALL", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--output-def", "out.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "OUTPUT-DEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--output-def=out.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "OUTPUT-DEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-output-def", "out.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "OUTPUT-DEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-output-def=out.def"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "OUTPUT-DEF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-Xlink=-lldmap"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "XLINK", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DEBUG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-s"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "STRIP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--strip-all"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "STRIP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-S"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "STRIP-DEBUG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--strip-debug"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "STRIP-DEBUG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-pdb", "out.pdb"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "PDB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-pdb=out.pdb"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "PDB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-pdb="]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "PDB-DEFAULT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-pdb=", "-S"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "PDB-NODWARF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-pdb=", "-s"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "PDB-NODWARF-NOSYMTAB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--large-address-aware"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "LARGE-ADDRESS-AWARE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--dynamicbase", "--no-dynamicbase"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--dynamicbase", "--disable-dynamicbase"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "--disable-dynamicbase", "--dynamicbase", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-dynamicbase", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "thumb2pe", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "arm64pe", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "thumb2pe", "foo.o", "--no-dynamicbase"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "arm64pe", "foo.o", "--no-dynamicbase"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-high-entropy-va", "-disable-high-entropy-va"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-HIGH-ENTROPY-VA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--high-entropy-va", "--disable-high-entropy-va"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-HIGH-ENTROPY-VA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-disable-high-entropy-va", "-high-entropy-va"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-HIGH-ENTROPY-VA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--disable-high-entropy-va", "--high-entropy-va"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-HIGH-ENTROPY-VA", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-nxcompat", "-disable-nxcompat"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-NXCOMPAT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--nxcompat", "--disable-nxcompat"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-NXCOMPAT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-disable-nxcompat", "-nxcompat"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-NXCOMPAT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--disable-nxcompat", "--nxcompat"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-NXCOMPAT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-tsaware", "-disable-tsaware"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-TSAWARE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--tsaware", "--disable-tsaware"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-TSAWARE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-disable-tsaware", "-tsaware"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-TSAWARE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--disable-tsaware", "--tsaware"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-TSAWARE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-enable-reloc-section", "-disable-reloc-section"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-RELOC-SECTION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--enable-reloc-section", "--disable-reloc-section"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-RELOC-SECTION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-disable-reloc-section", "-enable-reloc-section"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-RELOC-SECTION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--disable-reloc-section", "--enable-reloc-section"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DISABLE-RELOC-SECTION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--image-base", "0x1230000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "IMAGE-BASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-image-base", "0x1230000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "IMAGE-BASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--image-base=0x1230000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "IMAGE-BASE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-GC-SECTIONS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--gc-sections", "--no-gc-sections"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-GC-SECTIONS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--gc-sections"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "GC-SECTIONS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-gc-sections"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "GC-SECTIONS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF-NONE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--icf=none"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF-NONE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-icf=none"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF-NONE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--icf=safe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF-SAFE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-icf=safe"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF-SAFE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--icf=all"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-icf=all"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--icf", "all"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ICF", "%s"]),
-        ]);
+            ],
+            &["-check-prefix=SUBSYSTEM_WINDOWS", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-stack", "4194304,8192"], &["-check-prefix=STACK", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--stack", "4194304,8192"], &["-check-prefix=STACK", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--stack=4194304,8192"], &["-check-prefix=STACK", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-verbose"], &["-check-prefix=VERBOSE", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--verbose"], &["-check-prefix=VERBOSE", "%s"]);
+        test.driver_trace(
+            &["-shared", "-m", "i386pe", "-e", "_DllMainCRTStartup@12", "foo.o"],
+            &["-check-prefix", "I386-ENTRY", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--whole-archive", "bar.a", "--no-whole-archive", "baz.a"],
+            &["-check-prefix", "WHOLE-ARCHIVE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-whole-archive", "bar.a", "-no-whole-archive", "baz.a"],
+            &["-check-prefix", "WHOLE-ARCHIVE", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "MINGW-FLAG", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--exclude-all-symbols"],
+            &["-check-prefix", "EXCLUDE-ALL", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-exclude-all-symbols"], &["-check-prefix", "EXCLUDE-ALL", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--export-all-symbols"], &["-check-prefix", "EXPORT-ALL", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-export-all-symbols"], &["-check-prefix", "EXPORT-ALL", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--output-def", "out.def"],
+            &["-check-prefix", "OUTPUT-DEF", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--output-def=out.def"], &["-check-prefix", "OUTPUT-DEF", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-output-def", "out.def"],
+            &["-check-prefix", "OUTPUT-DEF", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-output-def=out.def"], &["-check-prefix", "OUTPUT-DEF", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-Xlink=-lldmap"], &["-check-prefix", "XLINK", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "DEBUG", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-s"], &["-check-prefix", "STRIP", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--strip-all"], &["-check-prefix", "STRIP", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-S"], &["-check-prefix", "STRIP-DEBUG", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--strip-debug"], &["-check-prefix", "STRIP-DEBUG", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-pdb", "out.pdb"], &["-check-prefix", "PDB", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-pdb=out.pdb"], &["-check-prefix", "PDB", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-pdb="], &["-check-prefix", "PDB-DEFAULT", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-pdb=", "-S"], &["-check-prefix", "PDB-NODWARF", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-pdb=", "-s"], &["-check-prefix", "PDB-NODWARF-NOSYMTAB", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--large-address-aware"],
+            &["-check-prefix", "LARGE-ADDRESS-AWARE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--dynamicbase", "--no-dynamicbase"],
+            &["-check-prefix", "DISABLE-DYNAMICBASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--dynamicbase", "--disable-dynamicbase"],
+            &["-check-prefix", "DISABLE-DYNAMICBASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "--disable-dynamicbase", "--dynamicbase", "foo.o"],
+            &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "-dynamicbase", "foo.o"],
+            &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pe", "foo.o"], &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]);
+        test.driver_trace(&["-m", "thumb2pe", "foo.o"], &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]);
+        test.driver_trace(&["-m", "arm64pe", "foo.o"], &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"]);
+        test.driver_trace(
+            &["-m", "thumb2pe", "foo.o", "--no-dynamicbase"],
+            &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "arm64pe", "foo.o", "--no-dynamicbase"],
+            &["-check-prefix", "NO-DISABLE-DYNAMICBASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-high-entropy-va", "-disable-high-entropy-va"],
+            &["-check-prefix", "DISABLE-HIGH-ENTROPY-VA", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--high-entropy-va", "--disable-high-entropy-va"],
+            &["-check-prefix", "DISABLE-HIGH-ENTROPY-VA", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-disable-high-entropy-va", "-high-entropy-va"],
+            &["-check-prefix", "NO-DISABLE-HIGH-ENTROPY-VA", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--disable-high-entropy-va", "--high-entropy-va"],
+            &["-check-prefix", "NO-DISABLE-HIGH-ENTROPY-VA", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-nxcompat", "-disable-nxcompat"],
+            &["-check-prefix", "DISABLE-NXCOMPAT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--nxcompat", "--disable-nxcompat"],
+            &["-check-prefix", "DISABLE-NXCOMPAT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-disable-nxcompat", "-nxcompat"],
+            &["-check-prefix", "NO-DISABLE-NXCOMPAT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--disable-nxcompat", "--nxcompat"],
+            &["-check-prefix", "NO-DISABLE-NXCOMPAT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-tsaware", "-disable-tsaware"],
+            &["-check-prefix", "DISABLE-TSAWARE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--tsaware", "--disable-tsaware"],
+            &["-check-prefix", "DISABLE-TSAWARE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-disable-tsaware", "-tsaware"],
+            &["-check-prefix", "NO-DISABLE-TSAWARE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--disable-tsaware", "--tsaware"],
+            &["-check-prefix", "NO-DISABLE-TSAWARE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-enable-reloc-section", "-disable-reloc-section"],
+            &["-check-prefix", "DISABLE-RELOC-SECTION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--enable-reloc-section", "--disable-reloc-section"],
+            &["-check-prefix", "DISABLE-RELOC-SECTION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-disable-reloc-section", "-enable-reloc-section"],
+            &["-check-prefix", "NO-DISABLE-RELOC-SECTION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--disable-reloc-section", "--enable-reloc-section"],
+            &["-check-prefix", "NO-DISABLE-RELOC-SECTION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--image-base", "0x1230000"],
+            &["-check-prefix", "IMAGE-BASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-image-base", "0x1230000"],
+            &["-check-prefix", "IMAGE-BASE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--image-base=0x1230000"],
+            &["-check-prefix", "IMAGE-BASE", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "NO-GC-SECTIONS", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--gc-sections", "--no-gc-sections"],
+            &["-check-prefix", "NO-GC-SECTIONS", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--gc-sections"], &["-check-prefix", "GC-SECTIONS", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-gc-sections"], &["-check-prefix", "GC-SECTIONS", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "ICF-NONE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--icf=none"], &["-check-prefix", "ICF-NONE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-icf=none"], &["-check-prefix", "ICF-NONE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--icf=safe"], &["-check-prefix", "ICF-SAFE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-icf=safe"], &["-check-prefix", "ICF-SAFE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--icf=all"], &["-check-prefix", "ICF", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-icf=all"], &["-check-prefix", "ICF", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--icf", "all"], &["-check-prefix", "ICF", "%s"]);
         test.run(&[
             cmd(&["ld.lld", "-###", "-m", "i386pep", "--start-group", "foo.o", "--end-group"]).error("/dev/null")
         ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "-shared", "--kill-at"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=KILL-AT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "-shared", "-kill-at"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=KILL-AT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-Map", "bar.map"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--Map", "bar.map"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-Map=bar.map"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--Map=bar.map"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+        test.driver_trace(&["foo.o", "-m", "i386pe", "-shared", "--kill-at"], &["-check-prefix=KILL-AT", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pe", "-shared", "-kill-at"], &["-check-prefix=KILL-AT", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-Map", "bar.map"], &["-check-prefix=MAP", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--Map", "bar.map"], &["-check-prefix=MAP", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-Map=bar.map"], &["-check-prefix=MAP", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--Map=bar.map"], &["-check-prefix=MAP", "%s"]);
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pe",
@@ -620,14 +350,11 @@ case!(
                 "_bar",
                 "-require-defined=_baz",
                 "--require-defined=_foo2",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=REQUIRE-DEFINED", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            ],
+            &["-check-prefix=REQUIRE-DEFINED", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pe",
@@ -638,405 +365,238 @@ case!(
                 "-undefined=_baz",
                 "--undefined=_foo2",
                 "-u_foo3",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=UNDEFINED", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--undefined-glob=_foo*"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=UNDEFINED-GLOB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-Llibpath"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "LIBPATH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--reproduce=foo.tar"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "REPRO", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--no-insert-timestamp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NOTIMESTAMP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--insert-timestamp", "--no-insert-timestamp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NOTIMESTAMP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--no-insert-timestamp", "--insert-timestamp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "TIMESTAMP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-appcontainer"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "APPCONTAINER", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--appcontainer"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "APPCONTAINER", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-m", "i386pep", "--version"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=VERSION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-m", "i386pep", "-v"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=VERSION", "%s"]),
-        ]);
-        test.run(&[
+            ],
+            &["-check-prefix=UNDEFINED", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--undefined-glob=_foo*"],
+            &["-check-prefix=UNDEFINED-GLOB", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-Llibpath"], &["-check-prefix", "LIBPATH", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--reproduce=foo.tar"], &["-check-prefix", "REPRO", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--no-insert-timestamp"],
+            &["-check-prefix", "NOTIMESTAMP", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--insert-timestamp", "--no-insert-timestamp"],
+            &["-check-prefix", "NOTIMESTAMP", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--no-insert-timestamp", "--insert-timestamp"],
+            &["-check-prefix", "TIMESTAMP", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-appcontainer"], &["-check-prefix", "APPCONTAINER", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--appcontainer"], &["-check-prefix", "APPCONTAINER", "%s"]);
+        test.check_step(cmd(&["ld.lld", "-m", "i386pep", "--version"]).merge(), &["-check-prefix=VERSION", "%s"]);
+        test.check_step(cmd(&["ld.lld", "-m", "i386pep", "-v"]).merge(), &["-check-prefix=VERSION", "%s"]);
+        test.check_step(
             cmd(&["ld.lld", "-m", "i386pep", "-v", "xyz"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=VERSION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-m", "i386pep", "--help"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=HELP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "-delayload",
-                "user32.dll",
-                "--delayload",
-                "shell32.dll",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "DELAYLOAD", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-delayload=user32.dll", "--delayload=shell32.dll"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "DELAYLOAD", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=VERSION", "%s"],
+        );
+        test.check_step(cmd(&["ld.lld", "-m", "i386pep", "--help"]).merge(), &["-check-prefix=HELP", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-delayload", "user32.dll", "--delayload", "shell32.dll"],
+            &["-check-prefix", "DELAYLOAD", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-delayload=user32.dll", "--delayload=shell32.dll"],
+            &["-check-prefix", "DELAYLOAD", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-m", "i386pep", "-entry"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix", "MISSING_ARG", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix", "MISSING_ARG", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-m", "i386pep", "--foo"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix", "UNKNOWN_ARG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-m", "i386pep"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO_INPUT_FILES", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-m", "mipspe"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO_INPUT_FILES", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE_AUTO_IMPORT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--disable-auto-import", "--enable-auto-import"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE_AUTO_IMPORT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-enable-auto-import"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE_AUTO_IMPORT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--disable-auto-import"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE_AUTO_IMPORT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-disable-auto-import"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE_AUTO_IMPORT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE_RUNTIME_PSEUDO_RELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "--disable-runtime-pseudo-reloc",
-                "--enable-runtime-pseudo-reloc",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE_RUNTIME_PSEUDO_RELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-enable-runtime-pseudo-reloc"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE_RUNTIME_PSEUDO_RELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--disable-runtime-pseudo-reloc"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE_RUNTIME_PSEUDO_RELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-disable-runtime-pseudo-reloc"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE_RUNTIME_PSEUDO_RELOC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--file-alignment", "0x1000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FILEALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-file-alignment", "0x1000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FILEALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--file-alignment=0x1000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FILEALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-file-alignment=0x1000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FILEALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--section-alignment", "0x2000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-section-alignment", "0x2000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--section-alignment=0x2000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-section-alignment=0x2000"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "ALIGN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-disable-no-seh", "-no-seh"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NOSEH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--disable-no-seh", "--no-seh"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NOSEH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "-no-seh", "-disable-no-seh"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-NOSEH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pe", "foo.o", "--no-seh", "--disable-no-seh"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-NOSEH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "--no-allow-multiple-definition",
-                "--allow-multiple-definition",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "ALLOW_MULTIPLE_DEFINITION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "-no-allow-multiple-definition",
-                "-allow-multiple-definition",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "ALLOW_MULTIPLE_DEFINITION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "--allow-multiple-definition",
-                "--no-allow-multiple-definition",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO_ALLOW_MULTIPLE_DEFINITION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "-allow-multiple-definition",
-                "-no-allow-multiple-definition",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO_ALLOW_MULTIPLE_DEFINITION", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-wrap", "foo1", "--wrap", "foo2"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "WRAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-wrap=foo1", "--wrap=foo2"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "WRAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "-exclude-symbols",
-                "sym1,sym2",
-                "--exclude-symbols",
-                "sym3",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "EXCLUDE_SYMBOLS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-exclude-symbols=sym1,sym2", "--exclude-symbols=sym3"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "EXCLUDE_SYMBOLS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DEMANGLE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-demangle"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DEMANGLE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--demangle"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "DEMANGLE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-no-demangle"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DEMANGLE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--no-demangle"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-DEMANGLE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-fatal-warnings"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FATAL_WARNINGS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--fatal-warnings"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FATAL_WARNINGS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-FATAL_WARNINGS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "-no-fatal-warnings"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-FATAL_WARNINGS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--no-fatal-warnings"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-FATAL_WARNINGS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-FIXUP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--enable-stdcall-fixup", "--disable-stdcall-fixup"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "DISABLE-FIXUP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--disable-stdcall-fixup", "--enable-stdcall-fixup"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix", "ENABLE-FIXUP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-heap", "8388608,16384"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=HEAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--heap", "8388608,16384"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=HEAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--heap=8388608,16384"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=HEAP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--no-guard-cf"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NO_GUARD_CF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--no-guard-cf", "--no-guard-longjmp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NO_GUARD_CF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--guard-cf"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=GUARD_CF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--guard-cf", "--guard-longjmp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=GUARD_CF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--guard-cf", "--no-guard-longjmp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=GUARD_CF_NOLONGJMP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--guard-longjmp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=GUARD_LONGJMP_NO_CF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--no-guard-cf", "--guard-longjmp"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=GUARD_LONGJMP_NO_CF", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-cache-dir=_foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_CACHEDIR", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-cache-policy=_foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_CACHE_POLICY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-emit-imports-files"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_EMIT_IMPORTS_FILES", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-index-only"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_INDEX_ONLY", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-index-only=_foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_INDEX_ONLY_EQ", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--threads", "3", "--thinlto-jobs=4"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THREADS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--threads", "3", "-plugin-opt=jobs=4"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THREADS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-object-suffix-replace=_foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_OBJECT_SUFFIX_REPLACE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--thinlto-prefix-replace=_foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=THINLTO_PREFIX_REPLACE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            &["-check-prefix", "UNKNOWN_ARG", "%s"],
+        );
+        test.check_step(cmd(&["ld.lld", "-m", "i386pep"]).fails().merge(), &["-check-prefix", "NO_INPUT_FILES", "%s"]);
+        test.check_step(cmd(&["ld.lld", "-m", "mipspe"]).fails().merge(), &["-check-prefix", "NO_INPUT_FILES", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "ENABLE_AUTO_IMPORT", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--disable-auto-import", "--enable-auto-import"],
+            &["-check-prefix", "ENABLE_AUTO_IMPORT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-enable-auto-import"],
+            &["-check-prefix", "ENABLE_AUTO_IMPORT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--disable-auto-import"],
+            &["-check-prefix", "DISABLE_AUTO_IMPORT", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-disable-auto-import"],
+            &["-check-prefix", "DISABLE_AUTO_IMPORT", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "ENABLE_RUNTIME_PSEUDO_RELOC", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--disable-runtime-pseudo-reloc", "--enable-runtime-pseudo-reloc"],
+            &["-check-prefix", "ENABLE_RUNTIME_PSEUDO_RELOC", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-enable-runtime-pseudo-reloc"],
+            &["-check-prefix", "ENABLE_RUNTIME_PSEUDO_RELOC", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--disable-runtime-pseudo-reloc"],
+            &["-check-prefix", "DISABLE_RUNTIME_PSEUDO_RELOC", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-disable-runtime-pseudo-reloc"],
+            &["-check-prefix", "DISABLE_RUNTIME_PSEUDO_RELOC", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--file-alignment", "0x1000"],
+            &["-check-prefix", "FILEALIGN", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-file-alignment", "0x1000"],
+            &["-check-prefix", "FILEALIGN", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--file-alignment=0x1000"],
+            &["-check-prefix", "FILEALIGN", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-file-alignment=0x1000"], &["-check-prefix", "FILEALIGN", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--section-alignment", "0x2000"],
+            &["-check-prefix", "ALIGN", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-section-alignment", "0x2000"],
+            &["-check-prefix", "ALIGN", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--section-alignment=0x2000"], &["-check-prefix", "ALIGN", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-section-alignment=0x2000"], &["-check-prefix", "ALIGN", "%s"]);
+        test.driver_trace(&["-m", "i386pe", "foo.o", "-disable-no-seh", "-no-seh"], &["-check-prefix", "NOSEH", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--disable-no-seh", "--no-seh"],
+            &["-check-prefix", "NOSEH", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "-no-seh", "-disable-no-seh"],
+            &["-check-prefix", "DISABLE-NOSEH", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pe", "foo.o", "--no-seh", "--disable-no-seh"],
+            &["-check-prefix", "DISABLE-NOSEH", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--no-allow-multiple-definition", "--allow-multiple-definition"],
+            &["-check-prefix", "ALLOW_MULTIPLE_DEFINITION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-no-allow-multiple-definition", "-allow-multiple-definition"],
+            &["-check-prefix", "ALLOW_MULTIPLE_DEFINITION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--allow-multiple-definition", "--no-allow-multiple-definition"],
+            &["-check-prefix", "NO_ALLOW_MULTIPLE_DEFINITION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-allow-multiple-definition", "-no-allow-multiple-definition"],
+            &["-check-prefix", "NO_ALLOW_MULTIPLE_DEFINITION", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-wrap", "foo1", "--wrap", "foo2"],
+            &["-check-prefix", "WRAP", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-wrap=foo1", "--wrap=foo2"], &["-check-prefix", "WRAP", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-exclude-symbols", "sym1,sym2", "--exclude-symbols", "sym3"],
+            &["-check-prefix", "EXCLUDE_SYMBOLS", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-exclude-symbols=sym1,sym2", "--exclude-symbols=sym3"],
+            &["-check-prefix", "EXCLUDE_SYMBOLS", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "DEMANGLE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-demangle"], &["-check-prefix", "DEMANGLE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--demangle"], &["-check-prefix", "DEMANGLE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-no-demangle"], &["-check-prefix", "NO-DEMANGLE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--no-demangle"], &["-check-prefix", "NO-DEMANGLE", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "-fatal-warnings"], &["-check-prefix", "FATAL_WARNINGS", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o", "--fatal-warnings"], &["-check-prefix", "FATAL_WARNINGS", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "NO-FATAL_WARNINGS", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-no-fatal-warnings"],
+            &["-check-prefix", "NO-FATAL_WARNINGS", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--no-fatal-warnings"],
+            &["-check-prefix", "NO-FATAL_WARNINGS", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "NO-FIXUP", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--enable-stdcall-fixup", "--disable-stdcall-fixup"],
+            &["-check-prefix", "DISABLE-FIXUP", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--disable-stdcall-fixup", "--enable-stdcall-fixup"],
+            &["-check-prefix", "ENABLE-FIXUP", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-heap", "8388608,16384"], &["-check-prefix=HEAP", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--heap", "8388608,16384"], &["-check-prefix=HEAP", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--heap=8388608,16384"], &["-check-prefix=HEAP", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--no-guard-cf"], &["-check-prefix=NO_GUARD_CF", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--no-guard-cf", "--no-guard-longjmp"],
+            &["-check-prefix=NO_GUARD_CF", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--guard-cf"], &["-check-prefix=GUARD_CF", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--guard-cf", "--guard-longjmp"],
+            &["-check-prefix=GUARD_CF", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--guard-cf", "--no-guard-longjmp"],
+            &["-check-prefix=GUARD_CF_NOLONGJMP", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--guard-longjmp"], &["-check-prefix=GUARD_LONGJMP_NO_CF", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--no-guard-cf", "--guard-longjmp"],
+            &["-check-prefix=GUARD_LONGJMP_NO_CF", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-cache-dir=_foo"],
+            &["-check-prefix=THINLTO_CACHEDIR", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-cache-policy=_foo"],
+            &["-check-prefix=THINLTO_CACHE_POLICY", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-emit-imports-files"],
+            &["-check-prefix=THINLTO_EMIT_IMPORTS_FILES", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-index-only"],
+            &["-check-prefix=THINLTO_INDEX_ONLY", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-index-only=_foo"],
+            &["-check-prefix=THINLTO_INDEX_ONLY_EQ", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--threads", "3", "--thinlto-jobs=4"],
+            &["-check-prefix=THREADS", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--threads", "3", "-plugin-opt=jobs=4"],
+            &["-check-prefix=THREADS", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-object-suffix-replace=_foo"],
+            &["-check-prefix=THINLTO_OBJECT_SUFFIX_REPLACE", "%s"],
+        );
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--thinlto-prefix-replace=_foo"],
+            &["-check-prefix=THINLTO_PREFIX_REPLACE", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -1047,14 +607,11 @@ case!(
                 "-plugin-opt=dwo_dir=foo",
                 "-plugin-opt=cs-profile-generate",
                 "-plugin-opt=cs-profile-path=bar",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=LTO_OPTS", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
+            ],
+            &["-check-prefix=LTO_OPTS", "%s"],
+        );
+        test.driver_trace(
+            &[
                 "foo.o",
                 "-m",
                 "i386pep",
@@ -1062,26 +619,16 @@ case!(
                 "--lto-CGO1",
                 "--lto-cs-profile-generate",
                 "--lto-cs-profile-file=foo",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=LTO_OPTS2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "-plugin-opt=emit-asm"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LTO_EMIT_ASM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--lto-emit-asm"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LTO_EMIT_ASM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "-plugin-opt=emit-llvm"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LTO_EMIT_LLVM", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--lto-sample-profile=foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LTO_SAMPLE_PROFILE", "%s"]),
-        ]);
+            ],
+            &["-check-prefix=LTO_OPTS2", "%s"],
+        );
+        test.driver_trace(&["foo.o", "-m", "i386pe", "-plugin-opt=emit-asm"], &["-check-prefix=LTO_EMIT_ASM", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pe", "--lto-emit-asm"], &["-check-prefix=LTO_EMIT_ASM", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pe", "-plugin-opt=emit-llvm"], &["-check-prefix=LTO_EMIT_LLVM", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pep", "--lto-sample-profile=foo"],
+            &["-check-prefix=LTO_SAMPLE_PROFILE", "%s"],
+        );
         test.run(&[cmd(&[
             "ld.lld",
             "-###",
@@ -1108,114 +655,48 @@ case!(
             "-plugin-opt=-pass-through=-lmingw32",
         ])
         .error("/dev/null")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=BUILD_ID", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--build-id"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=BUILD_ID", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--build-id=fast"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=BUILD_ID_WARN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--functionpadmin="]).merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNCTIONPADMIN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--functionpadmin"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNCTIONPADMIN", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--functionpadmin=2"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=FUNCTIONPADMIN2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--build-id=none"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NO_BUILD_ID", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-s"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NO_BUILD_ID", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-S"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NO_BUILD_ID", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-rpath", "foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=WARN_RPATH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--rpath", "foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=WARN_RPATH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "-rpath=foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=WARN_RPATH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--rpath=foo"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=WARN_RPATH", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pe", "--dependent-load-flag=0x800"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DEPENDENT_LOAD_FLAG", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-FAT-LTO", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--fat-lto-objects", "--no-fat-lto-objects"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "NO-FAT-LTO", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "foo.o", "--no-fat-lto-objects", "--fat-lto-objects"]).merge(),
-            cmd(&["FileCheck", "-check-prefix", "FAT-LTO", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "--push-state",
-                "--whole-archive",
-                "bar.a",
-                "--pop-state",
-                "baz.a",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "PUSH-POP-STATE", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "ld.lld",
-                "-###",
-                "-m",
-                "i386pep",
-                "foo.o",
-                "-push-state",
-                "-whole-archive",
-                "bar.a",
-                "-pop-state",
-                "baz.a",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix", "PUSH-POP-STATE", "%s"]),
-        ]);
-        test.run(&[
+        test.driver_trace(&["foo.o", "-m", "i386pep"], &["-check-prefix=BUILD_ID", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--build-id"], &["-check-prefix=BUILD_ID", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--build-id=fast"], &["-check-prefix=BUILD_ID_WARN", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--functionpadmin="], &["-check-prefix=FUNCTIONPADMIN", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--functionpadmin"], &["-check-prefix=FUNCTIONPADMIN", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--functionpadmin=2"], &["-check-prefix=FUNCTIONPADMIN2", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--build-id=none"], &["-check-prefix=NO_BUILD_ID", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-s"], &["-check-prefix=NO_BUILD_ID", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-S"], &["-check-prefix=NO_BUILD_ID", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-rpath", "foo"], &["-check-prefix=WARN_RPATH", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--rpath", "foo"], &["-check-prefix=WARN_RPATH", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "-rpath=foo"], &["-check-prefix=WARN_RPATH", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--rpath=foo"], &["-check-prefix=WARN_RPATH", "%s"]);
+        test.driver_trace(
+            &["foo.o", "-m", "i386pe", "--dependent-load-flag=0x800"],
+            &["-check-prefix=DEPENDENT_LOAD_FLAG", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "foo.o"], &["-check-prefix", "NO-FAT-LTO", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--fat-lto-objects", "--no-fat-lto-objects"],
+            &["-check-prefix", "NO-FAT-LTO", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--no-fat-lto-objects", "--fat-lto-objects"],
+            &["-check-prefix", "FAT-LTO", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "--push-state", "--whole-archive", "bar.a", "--pop-state", "baz.a"],
+            &["-check-prefix", "PUSH-POP-STATE", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "foo.o", "-push-state", "-whole-archive", "bar.a", "-pop-state", "baz.a"],
+            &["-check-prefix", "PUSH-POP-STATE", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-m", "i386pep", "foo.o", "--pop-state"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix", "PUSH-POP-STATE-UNBALANCED", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix", "PUSH-POP-STATE-UNBALANCED", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-m", "i386pep", "foo.o", "--push-state", "--pop-state", "--pop-state"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix", "PUSH-POP-STATE-UNBALANCED", "%s"]),
-        ]);
+            &["-check-prefix", "PUSH-POP-STATE-UNBALANCED", "%s"],
+        );
     }
 );
 
@@ -1226,22 +707,13 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DEFAULT", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--error-limit=5"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=NUMERIC", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--error-limit=0"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=UNLIMITED", "%s"]),
-        ]);
-        test.run(&[
+        test.driver_trace(&["foo.o", "-m", "i386pep"], &["-check-prefix=DEFAULT", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--error-limit=5"], &["-check-prefix=NUMERIC", "%s"]);
+        test.driver_trace(&["foo.o", "-m", "i386pep", "--error-limit=0"], &["-check-prefix=UNLIMITED", "%s"]);
+        test.check_step(
             cmd(&["ld.lld", "-###", "foo.o", "-m", "i386pep", "--error-limit=XYZ"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=WRONG", "%s"]),
-        ]);
+            &["-check-prefix=WRONG", "%s"],
+        );
     }
 );
 
@@ -1252,112 +724,93 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t/lib"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t/lib"])]);
-        test.run(&[
+        test.exec(&["rm", "-rf", "%t/lib"]);
+        test.exec(&["mkdir", "-p", "%t/lib"]);
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-lfoo", "-L%t/lib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB1", "%s"]),
-        ]);
+            &["-check-prefix=LIB1", "%s"],
+        );
         test.run(&[cmd(&["echo"]).output("%t/lib/libfoo.dll.a")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-lfoo", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-lfoo", "--dll-search-prefix=cyg", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB2", "%s"]),
-        ]);
-        test.run(&[
+        test.driver_trace(&["-m", "i386pep", "-lfoo", "-L%t/lib"], &["-check-prefix=LIB2", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "-lfoo", "--dll-search-prefix=cyg", "-L%t/lib"],
+            &["-check-prefix=LIB2", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-l:barefilename", "-L%t/lib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB-LITERAL-FAIL", "%s"]),
-        ]);
+            &["-check-prefix=LIB-LITERAL-FAIL", "%s"],
+        );
         test.run(&[cmd(&["echo"]).output("%t/lib/barefilename")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-l:barefilename", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB-LITERAL", "%s"]),
-        ]);
-        test.run(&[
+        test.driver_trace(&["-m", "i386pep", "-l:barefilename", "-L%t/lib"], &["-check-prefix=LIB-LITERAL", "%s"]);
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-Bstatic", "-lfoo", "-L%t/lib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB3", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=LIB3", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-dn", "-lfoo", "-L%t/lib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB3", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=LIB3", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-static", "-lfoo", "-L%t/lib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB3", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=LIB3", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-non_shared", "-lfoo", "-L%t/lib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB3", "%s"]),
-        ]);
+            &["-check-prefix=LIB3", "%s"],
+        );
         test.run(&[cmd(&["echo"]).output("%t/lib/libfoo.a")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-Bstatic", "-lfoo", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB4", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-Bstatic", "-lfoo", "--dll-search-prefix=cyg", "-L%t/lib"])
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB4", "%s"]),
-        ]);
+        test.driver_trace(&["-m", "i386pep", "-Bstatic", "-lfoo", "-L%t/lib"], &["-check-prefix=LIB4", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "-Bstatic", "-lfoo", "--dll-search-prefix=cyg", "-L%t/lib"],
+            &["-check-prefix=LIB4", "%s"],
+        );
         test.run(&[cmd(&["echo"]).output("%t/lib/libbar.dll.a")]);
         test.run(&[cmd(&["echo"]).output("%t/lib/libbar.a")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-Bstatic", "-lfoo", "-Bdynamic", "-lbar", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB5", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-Bstatic", "-lfoo", "-dy", "-lbar", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB5", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-Bstatic", "-lfoo", "-call_shared", "-lbar", "-L%t/lib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=LIB5", "%s"]),
-        ]);
+        test.driver_trace(
+            &["-m", "i386pep", "-Bstatic", "-lfoo", "-Bdynamic", "-lbar", "-L%t/lib"],
+            &["-check-prefix=LIB5", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "-Bstatic", "-lfoo", "-dy", "-lbar", "-L%t/lib"],
+            &["-check-prefix=LIB5", "%s"],
+        );
+        test.driver_trace(
+            &["-m", "i386pep", "-Bstatic", "-lfoo", "-call_shared", "-lbar", "-L%t/lib"],
+            &["-check-prefix=LIB5", "%s"],
+        );
         test.run(&[cmd(&["echo"]).output("%t/lib/noprefix.dll.a")]);
         test.run(&[cmd(&["echo"]).output("%t/lib/msvcstyle.lib")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-lnoprefix", "-lmsvcstyle"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=OTHERSTYLES", "%s"]),
-        ]);
-        test.run(&[
+        test.driver_trace(
+            &["-m", "i386pep", "-L%t/lib", "-lnoprefix", "-lmsvcstyle"],
+            &["-check-prefix=OTHERSTYLES", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-static", "-lnoprefix"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=ERROR-NOPREFIX", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-static", "-lmsvcstyle"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=MSVCSTYLE", "%s"]),
-        ]);
+            &["-check-prefix=ERROR-NOPREFIX", "%s"],
+        );
+        test.driver_trace(&["-m", "i386pep", "-L%t/lib", "-static", "-lmsvcstyle"], &["-check-prefix=MSVCSTYLE", "%s"]);
         test.run(&[cmd(&["echo"]).output("%t/lib/libnoimplib.dll")]);
         test.run(&[cmd(&["echo"]).output("%t/lib/noprefix_noimplib.dll")]);
         test.run(&[cmd(&["echo"]).output("%t/lib/cygnoimplib2.dll")]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-lnoimplib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DLL1", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-lnoprefix_noimplib"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DLL2", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-lnoimplib2", "--dll-search-prefix=cyg"]).merge(),
-            cmd(&["FileCheck", "-check-prefix=DLL3", "%s"]),
-        ]);
-        test.run(&[
+        test.driver_trace(&["-m", "i386pep", "-L%t/lib", "-lnoimplib"], &["-check-prefix=DLL1", "%s"]);
+        test.driver_trace(&["-m", "i386pep", "-L%t/lib", "-lnoprefix_noimplib"], &["-check-prefix=DLL2", "%s"]);
+        test.driver_trace(
+            &["-m", "i386pep", "-L%t/lib", "-lnoimplib2", "--dll-search-prefix=cyg"],
+            &["-check-prefix=DLL3", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-static", "-lnoimplib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=ERROR-NOIMPLIB", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=ERROR-NOIMPLIB", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-static", "-lnoprefix_noimplib"]).fails().merge(),
-            cmd(&["FileCheck", "-check-prefix=ERROR-NOPREFIX-NOIMPLIB", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=ERROR-NOPREFIX-NOIMPLIB", "%s"],
+        );
+        test.check_step(
             cmd(&["ld.lld", "-###", "-m", "i386pep", "-L%t/lib", "-static", "-lnoimplib2", "--dll-search-prefix=cyg"])
                 .fails()
                 .merge(),
-            cmd(&["FileCheck", "-check-prefix=ERROR-CYG-NOIMPLIB", "%s"]),
-        ]);
+            &["-check-prefix=ERROR-CYG-NOIMPLIB", "%s"],
+        );
     }
 );

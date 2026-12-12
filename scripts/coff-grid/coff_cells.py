@@ -14,6 +14,7 @@ coffpatch.py (see `patches`).
 """
 
 import zlib
+from functools import lru_cache
 
 ABS_VALUE = 0x1234
 
@@ -223,13 +224,17 @@ def expr(name, a):
 SECTION_DIRECTIVE = {"text": ".text", "data": ".data", "rdata": '.section .rdata,"dr"'}
 
 
+def _x86_abi(m):
+    """C symbol prefix, pointer directive and constant return instruction."""
+    if m == "amd64":
+        return "", ".quad", lambda v: f"    movabs ${v:#x}, %rax"
+    return "_", ".long", lambda v: f"    movl ${v:#x}, %eax"
+
+
+@lru_cache(maxsize=2)
 def definitions(m):
     """Targets t.o defines itself, and the TLS/COMDAT ones."""
-    u = "_" if m == "i386" else ""
-    w = ".quad" if m == "amd64" else ".long"
-    ret = "ret"
-    mov = (lambda v: f"    movabs ${v:#x}, %rax") if m == "amd64" else \
-        (lambda v: f"    movl ${v:#x}, %eax")
+    u, w, mov = _x86_abi(m)
     d = []
     d.append(".data")
     d.append("    .p2align 4")
@@ -242,20 +247,17 @@ def definitions(m):
     d.append(f'.section .data$cd,"dw",discard,{u}cd_d\n.globl {u}cd_d\n'
              f"{u}cd_d: {w} {magic('cd_d', m):#x}\n    .zero 24")
     d.append(f'.section .text$cd,"xr",discard,{u}cd_f\n.globl {u}cd_f\n'
-             f"{u}cd_f:\n{mov(magic('cd_f', m))}\n    {ret}")
+             f"{u}cd_f:\n{mov(magic('cd_f', m))}\n    ret")
     d.append(f'.section .tls$B,"dw"\n    .p2align 4\n    .zero 16\n'
              f"tl_loc: {w} {magic('tl_loc', m):#x}\n    .zero 24")
     d.append(".text")
-    d.append(f"loc_f:\n{mov(magic('loc_f', m))}\n    {ret}")
-    d.append(f".globl {u}gs_f\n{u}gs_f:\n{mov(magic('gs_f', m))}\n    {ret}")
+    d.append(f"loc_f:\n{mov(magic('loc_f', m))}\n    ret")
+    d.append(f".globl {u}gs_f\n{u}gs_f:\n{mov(magic('gs_f', m))}\n    ret")
     return "\n".join(d) + "\n"
 
 
 def other_object(m):
-    u = "_" if m == "i386" else ""
-    w = ".quad" if m == "amd64" else ".long"
-    mov = (lambda v: f"    movabs ${v:#x}, %rax") if m == "amd64" else \
-        (lambda v: f"    movl ${v:#x}, %eax")
+    u, w, mov = _x86_abi(m)
     return f"""\
 .data
     .p2align 4
@@ -290,10 +292,7 @@ def other_object(m):
 
 
 def libdef(m):
-    u = "_" if m == "i386" else ""
-    w = ".quad" if m == "amd64" else ".long"
-    mov = (lambda v: f"    movabs ${v:#x}, %rax") if m == "amd64" else \
-        (lambda v: f"    movl ${v:#x}, %eax")
+    u, w, mov = _x86_abi(m)
     return f"""\
 .data
 .globl {u}dso_d
@@ -312,56 +311,42 @@ LIBDEF_DEF = "LIBRARY libdef.dll\nEXPORTS\n  dso_d DATA\n  dso_f\n"
 
 def tlssup(m):
     """_tls_used, _tls_index, the TLS template bounds and cg_tlsblock()."""
+    u, w, _ = _x86_abi(m)
     if m == "amd64":
-        return """\
-.data
-.globl _tls_index
-_tls_index: .long 0
-.section .tls,"dw"
-.globl _tls_start
-_tls_start: .byte 0
-.section .tls$ZZZ,"dw"
-.globl _tls_end
-_tls_end: .byte 0
-.section .rdata$T,"dr"
-    .p2align 3
-.globl _tls_used
-_tls_used:
-    .quad _tls_start, _tls_end, _tls_index, _tls_callbacks
-    .long 0, 0
-_tls_callbacks: .quad 0
-.text
-.globl cg_tlsblock
-cg_tlsblock:
+        align = 3
+        load = """\
     mov %gs:0x58, %rax
     mov _tls_index(%rip), %ecx
     mov (%rax,%rcx,8), %rax
-    ret
 """
-    return """\
-.data
-.globl __tls_index
-__tls_index: .long 0
-.section .tls,"dw"
-.globl __tls_start
-__tls_start: .byte 0
-.section .tls$ZZZ,"dw"
-.globl __tls_end
-__tls_end: .byte 0
-.section .rdata$T,"dr"
-    .p2align 2
-.globl __tls_used
-__tls_used:
-    .long __tls_start, __tls_end, __tls_index, __tls_callbacks
-    .long 0, 0
-__tls_callbacks: .long 0
-.text
-.globl _cg_tlsblock
-_cg_tlsblock:
+    else:
+        align = 2
+        load = """\
     mov %fs:0x2c, %eax
     mov __tls_index, %ecx
     mov (%eax,%ecx,4), %eax
-    ret
+"""
+    return f"""\
+.data
+.globl {u}_tls_index
+{u}_tls_index: .long 0
+.section .tls,"dw"
+.globl {u}_tls_start
+{u}_tls_start: .byte 0
+.section .tls$ZZZ,"dw"
+.globl {u}_tls_end
+{u}_tls_end: .byte 0
+.section .rdata$T,"dr"
+    .p2align {align}
+.globl {u}_tls_used
+{u}_tls_used:
+    {w} {u}_tls_start, {u}_tls_end, {u}_tls_index, {u}_tls_callbacks
+    .long 0, 0
+{u}_tls_callbacks: {w} 0
+.text
+.globl {u}cg_tlsblock
+{u}cg_tlsblock:
+{load}    ret
 """
 
 
@@ -413,39 +398,79 @@ def cell_source(c):
     m = c["arch"]
     if m == "arm64":
         return arm64_cell_source(c)
+    sym, a, t = c["sym"], c["addend"], c["rtype"]
+    name = sym_name(sym, m)
+    patches = []
     if m == "amd64":
-        body, patches = _body_amd64(c)
+        code = "    lea site(%rip), %rsi\n"
+        sub_a = f"    movabs ${a & mask(m):#x}, %rdx\n    sub %rdx, %rax\n" if a else ""
     else:
-        body, patches = _body_i386(c)
+        code = "    mov $site, %esi\n"
+        sub_a = f"    sub ${a & mask(m):#x}, %eax\n" if a else ""
+    fin = _fin_x86(m, sym)
+    if c["fam"] == "insn":
+        code += _insn_x86(c, name, sub_a, fin)
+        tail = "site: .byte 0\n"
+    else:
+        read = _read_amd64 if m == "amd64" else _read_i386
+        code += read(sym, t, name, sub_a, fin)
+        tail = _field_x86(c, name, a, patches)
     exp = expected_value(c)
-    u = "_" if m == "i386" else ""
+    u, _, mov = _x86_abi(m)
+    ret_e = mov((exp or 0) & mask(m)) + "\n    ret\n"
     if m == "amd64":
         pro = ("    push %rbx\n    push %rsi\n    push %rdi\n    sub $32, %rsp\n")
         epi = ("    add $32, %rsp\n    pop %rdi\n    pop %rsi\n    pop %rbx\n    ret\n")
-        ret_e = f"    movabs ${(exp or 0) & mask(m):#x}, %rax\n    ret\n"
     else:
         pro = "    push %ebx\n    push %esi\n    push %edi\n"
         epi = "    pop %edi\n    pop %esi\n    pop %ebx\n    ret\n"
-        ret_e = f"    movl ${(exp or 0) & mask(m):#x}, %eax\n    ret\n"
     src = (definitions(m) + "\n.text\n"
-           f".globl {u}observe\n{u}observe:\n{pro}{body['code']}{epi}"
+           f".globl {u}observe\n{u}observe:\n{pro}{code}{epi}"
            f".globl {u}cell_expected\n{u}cell_expected:\n{ret_e}"
-           + body.get("tail", ""))
+           + tail)
     return src, exp, patches
 
 
-def _fin_amd64(sym):
+def _fin_x86(m, sym):
+    ax, si = ("%rax", "%rsi") if m == "amd64" else ("%eax", "%esi")
+    load = f"    mov ({ax}), {ax}\n"
+    call = f"    call *{ax}\n"
     k = kind_of(sym)
     if k == "data":
-        return "    mov (%rax), %rax\n"
+        return load
     if k == "func":
-        return "    call *%rax\n"
+        return call
     if sym == "imp_d":
-        return "    mov (%rax), %rax\n    mov (%rax), %rax\n"
+        return load + load
     if sym == "imp_f":
-        return "    mov (%rax), %rax\n    call *%rax\n"
+        return load + call
     if sym == "site":
-        return "    sub %rsi, %rax\n"
+        return f"    sub {si}, {ax}\n"
+    return ""
+
+
+def _insn_x86(c, name, sub_a, fin):
+    form, sym = c["form"], c["sym"]
+    e = expr(name, c["addend"])
+    if form == "lea":
+        # For TLS, the template still holds the magic word.
+        return f"    lea {e}(%rip), %rax\n" + sub_a + fin
+    if form == "call":
+        return f"    call {name}\n"
+    if form == "jmp":
+        return f"    call 1f\n    jmp 2f\n1:\n    jmp {name}\n2:\n"
+    if form == "load":
+        addr, ax = (f"{name}(%rip)", "%rax") if c["arch"] == "amd64" else (name, "%eax")
+        if sym == "imp_f":
+            return f"    call *{addr}\n"
+        load = f"    mov {addr}, {ax}\n"
+        if sym == "imp_d":
+            load += f"    mov ({ax}), {ax}\n"
+        return load
+    if form == "movabs":
+        return f"    movabs ${e}, %rax\n" + sub_a + fin
+    if form in ("mov_imm", "mov_imm32"):
+        return f"    movl ${e}, %eax\n" + sub_a + fin
     return ""
 
 
@@ -460,33 +485,33 @@ CONTEXT_AMD64 = {
 }
 
 
-def _field_amd64(c, name, a, patches):
+def _field_x86(c, name, a, patches):
     """The field's directive (at label `site`) for a data-word cell."""
-    t = c["rtype"]
-    width, how = FIELD["amd64"][t]
+    m, t = c["arch"], c["rtype"]
+    width, how = FIELD[m][t]
     e = expr(name, a)
     pre = post = ""
-    if how == "abs":
-        d = f".quad {e}"
-    elif how == "abs32":
-        d = f".long {e}"
-    elif how == "rva":
+    if how == "rva":
         d = f".rva {e}"
     elif how == "secrel":
-        d, a2 = secrel_directive(name, a, patches)
+        d, _ = secrel_directive(name, a, patches)
     elif how == "section":
         d = f".secidx {name}"
-    elif how == "rel":
-        d = f".long {e}"
-        patches.append(("type", _fix_label(0), AMD64[t]))
-        if c["place"] == "text":
-            pre, post = CONTEXT_AMD64[t]
     else:
-        d = f".long {e}"
-        patches.append(("type", _fix_label(0), AMD64[t]))
+        directive = {8: ".quad", 4: ".long", 2: ".word"}[width]
+        d = f"{directive} {e}"
+        if how not in ("abs", "abs32"):
+            types = AMD64 if m == "amd64" else I386
+            patches.append(("type", _fix_label(0), types[t]))
+        if how == "rel" and c["place"] == "text":
+            if m == "amd64":
+                pre, post = CONTEXT_AMD64[t]
+            else:
+                pre = ".byte 0xe8"  # call rel32
     if c["sym"] == "sec_d":
         patches.append(("secsym", _fix_label(0), how != "section"))
-    lines = []
+    align = 3 if m == "amd64" else 2
+    lines = [SECTION_DIRECTIVE[c["place"]], f"    .p2align {align}"]
     if pre:
         lines.append("    " + pre)
     lines.append(f"site:\n{_fix_label(0)}:\n    {d}")
@@ -495,161 +520,69 @@ def _field_amd64(c, name, a, patches):
     return "\n".join(lines) + "\n"
 
 
-def _body_amd64(c):
-    sym, a, t = c["sym"], c["addend"], c["rtype"]
-    name = sym_name(sym, "amd64")
-    patches = []
-    fin = _fin_amd64(sym)
-    sub_a = f"    movabs ${a & mask('amd64'):#x}, %rdx\n    sub %rdx, %rax\n" if a else ""
-    if c["fam"] == "insn":
-        f = c["form"]
-        code = "    lea site(%rip), %rsi\n"
-        if f == "lea":
-            code += f"    lea {expr(name, a)}(%rip), %rax\n" + sub_a
-            if sym in TLS:  # the template, which still holds the magic word
-                pass
-            code += fin
-        elif f == "call":
-            code += f"    call {name}\n"
-        elif f == "jmp":
-            code += "    call 1f\n    jmp 2f\n1:\n" + f"    jmp {name}\n2:\n"
-        elif f == "load":
-            if sym == "imp_f":
-                code += f"    call *{name}(%rip)\n"
-            elif sym == "imp_d":
-                code += f"    mov {name}(%rip), %rax\n    mov (%rax), %rax\n"
-            else:
-                code += f"    mov {name}(%rip), %rax\n"
-        elif f == "movabs":
-            code += f"    movabs ${expr(name, a)}, %rax\n" + sub_a + fin
-        elif f == "mov_imm32":
-            code += f"    movl ${expr(name, a)}, %eax\n" + sub_a + fin
-        return {"code": code, "tail": "site: .byte 0\n"}, patches
-    width, how = FIELD["amd64"][t]
-    code = "    lea site(%rip), %rsi\n"
+def _read_amd64(sym, t, name, sub_a, fin):
+    _, how = FIELD["amd64"][t]
     if how == "abs":
-        code += "    mov (%rsi), %rax\n" + sub_a + fin
+        code = "    mov (%rsi), %rax\n" + sub_a + fin
     elif how == "abs32":
-        code += "    mov (%rsi), %eax\n" + sub_a + fin
+        code = "    mov (%rsi), %eax\n" + sub_a + fin
     elif how == "rva":
-        code += "    mov (%rsi), %eax\n" + sub_a + "    mov %rax, %rbx\n    call cg_base\n" \
+        code = "    mov (%rsi), %eax\n" + sub_a + "    mov %rax, %rbx\n    call cg_base\n" \
             "    add %rbx, %rax\n" + fin
     elif how == "rel":
         k = rel_extra(t)
-        code += f"    movslq (%rsi), %rax\n    lea {4 + k}(%rsi,%rax), %rax\n" + sub_a + fin
+        code = f"    movslq (%rsi), %rax\n    lea {4 + k}(%rsi,%rax), %rax\n" + sub_a + fin
     elif how == "secrel":
         if sym == "abs_sym":
-            code += "    mov (%rsi), %eax\n"
+            code = "    mov (%rsi), %eax\n"
         elif sym in TLS:
-            code += "    movslq (%rsi), %rbx\n    call cg_tlsblock\n    add %rbx, %rax\n" + sub_a + fin
+            code = "    movslq (%rsi), %rbx\n    call cg_tlsblock\n    add %rbx, %rax\n" + sub_a + fin
         else:
             # (sign-extended: S + A may lie before its section's start)
-            code += (f"    movslq (%rsi), %rbx\n    lea {name}(%rip), %rcx\n    call cg_secbase\n"
+            code = (f"    movslq (%rsi), %rbx\n    lea {name}(%rip), %rcx\n    call cg_secbase\n"
                      "    add %rbx, %rax\n" + sub_a + fin)
     elif how == "section":
         if sym == "abs_sym":
-            code += "    movzwl (%rsi), %eax\n"
+            code = "    movzwl (%rsi), %eax\n"
         else:
-            code += (f"    movzwl (%rsi), %ebx\n    lea {name}(%rip), %rcx\n    call cg_secidx\n"
+            code = (f"    movzwl (%rsi), %ebx\n    lea {name}(%rip), %rcx\n    call cg_secidx\n"
                      "    cmp %rax, %rbx\n    jne 1f\n"
                      f"    lea {name}(%rip), %rax\n" + fin +
                      "    jmp 2f\n1:\n    mov $0xbad00000, %eax\n    or %rbx, %rax\n2:\n")
     else:  # raw / unsup
-        code += "    mov (%rsi), %eax\n"
-    sec = SECTION_DIRECTIVE[c["place"]]
-    tail = f"{sec}\n    .p2align 3\n" + _field_amd64(c, name, a, patches)
-    return {"code": code, "tail": tail}, patches
+        code = "    mov (%rsi), %eax\n"
+    return code
 
 
-def _fin_i386(sym):
-    k = kind_of(sym)
-    if k == "data":
-        return "    mov (%eax), %eax\n"
-    if k == "func":
-        return "    call *%eax\n"
-    if sym == "imp_d":
-        return "    mov (%eax), %eax\n    mov (%eax), %eax\n"
-    if sym == "imp_f":
-        return "    mov (%eax), %eax\n    call *%eax\n"
-    if sym == "site":
-        return "    sub %esi, %eax\n"
-    return ""
-
-
-def _body_i386(c):
-    sym, a, t = c["sym"], c["addend"], c["rtype"]
-    name = sym_name(sym, "i386")
-    patches = []
-    fin = _fin_i386(sym)
-    sub_a = f"    sub ${a & 0xFFFFFFFF:#x}, %eax\n" if a else ""
-    if c["fam"] == "insn":
-        f = c["form"]
-        code = "    mov $site, %esi\n"
-        if f == "mov_imm":
-            code += f"    movl ${expr(name, a)}, %eax\n" + sub_a + fin
-        elif f == "call":
-            code += f"    call {name}\n"
-        elif f == "jmp":
-            code += "    call 1f\n    jmp 2f\n1:\n" + f"    jmp {name}\n2:\n"
-        elif f == "load":
-            if sym == "imp_f":
-                code += f"    call *{name}\n"
-            elif sym == "imp_d":
-                code += f"    mov {name}, %eax\n    mov (%eax), %eax\n"
-            else:
-                code += f"    mov {name}, %eax\n"
-        return {"code": code, "tail": "site: .byte 0\n"}, patches
+def _read_i386(sym, t, name, sub_a, fin):
     width, how = FIELD["i386"][t]
-    code = "    mov $site, %esi\n"
     call = lambda f, arg: f"    push {arg}\n    call _{f}\n    add $4, %esp\n"  # noqa: E731
     if how == "abs":
-        code += "    mov (%esi), %eax\n" + sub_a + fin
+        code = "    mov (%esi), %eax\n" + sub_a + fin
     elif how == "rva":
-        code += "    mov (%esi), %ebx\n" + call("cg_base", "%ebx") + "    add %ebx, %eax\n" \
+        code = "    mov (%esi), %ebx\n" + call("cg_base", "%ebx") + "    add %ebx, %eax\n" \
             + sub_a + fin
     elif how == "rel":
-        code += "    mov (%esi), %eax\n    lea 4(%esi,%eax), %eax\n" + sub_a + fin
+        code = "    mov (%esi), %eax\n    lea 4(%esi,%eax), %eax\n" + sub_a + fin
     elif how == "secrel":
         if sym == "abs_sym":
-            code += "    mov (%esi), %eax\n"
+            code = "    mov (%esi), %eax\n"
         elif sym in TLS:
-            code += "    mov (%esi), %ebx\n    call _cg_tlsblock\n    add %ebx, %eax\n" + sub_a + fin
+            code = "    mov (%esi), %ebx\n    call _cg_tlsblock\n    add %ebx, %eax\n" + sub_a + fin
         else:
-            code += (f"    mov (%esi), %ebx\n" + call("cg_secbase", f"${name}") +
+            code = (f"    mov (%esi), %ebx\n" + call("cg_secbase", f"${name}") +
                      "    add %ebx, %eax\n" + sub_a + fin)
     elif how == "section":
         if sym == "abs_sym":
-            code += "    movzwl (%esi), %eax\n"
+            code = "    movzwl (%esi), %eax\n"
         else:
-            code += ("    movzwl (%esi), %ebx\n" + call("cg_secidx", f"${name}") +
+            code = ("    movzwl (%esi), %ebx\n" + call("cg_secidx", f"${name}") +
                      "    cmp %eax, %ebx\n    jne 1f\n"
                      f"    mov ${name}, %eax\n" + fin +
                      "    jmp 2f\n1:\n    mov $0xbad00000, %eax\n    or %ebx, %eax\n2:\n")
     else:
-        code += "    mov (%esi), %eax\n" if width == 4 else "    movzwl (%esi), %eax\n"
-    sec = SECTION_DIRECTIVE[c["place"]]
-    e = expr(name, a)
-    if how == "abs":
-        d = f".long {e}"
-    elif how == "rva":
-        d = f".rva {e}"
-    elif how == "secrel":
-        d, _ = secrel_directive(name, a, patches)
-    elif how == "section":
-        d = f".secidx {name}"
-    elif how == "rel":
-        d = f".long {e}"
-        patches.append(("type", _fix_label(0), I386[t]))
-    else:
-        d = f".long {e}" if width == 4 else f".word {e}"
-        patches.append(("type", _fix_label(0), I386[t]))
-    if sym == "sec_d":
-        patches.append(("secsym", _fix_label(0), how != "section"))
-    pre = ""
-    if how == "rel" and c["place"] == "text":
-        pre = "    .byte 0xe8\n"  # call rel32
-    tail = f"{sec}\n    .p2align 2\n{pre}site:\n{_fix_label(0)}:\n    {d}\n"
-    return {"code": code, "tail": tail}, patches
+        code = "    mov (%esi), %eax\n" if width == 4 else "    movzwl (%esi), %eax\n"
+    return code
 
 
 # Structural only: nothing runs. Each cell puts a signature, an ADDR64 word

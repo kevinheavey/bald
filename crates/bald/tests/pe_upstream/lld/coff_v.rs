@@ -2,15 +2,15 @@
 use crate::run::cmd;
 
 case!(test_version_test, "COFF/version.test", &[], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=DEFAULT", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "%t.obj", "/version:11"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK1", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "%t.obj", "/version:11.22"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK2", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:main", "%t.obj", "/version:8.09"])]);
-    test.run(&[cmd(&["llvm-readobj", "--file-headers", "%t.exe"]), cmd(&["FileCheck", "-check-prefix=CHECK3", "%s"])]);
+    test.exec(&["yaml2obj", "%p/Inputs/ret42.yaml", "-o", "%t.obj"]);
+    test.link_main(&["%t.obj"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=DEFAULT", "%s"]);
+    test.link_main(&["%t.obj", "/version:11"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK1", "%s"]);
+    test.link_main(&["%t.obj", "/version:11.22"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK2", "%s"]);
+    test.link_main(&["%t.obj", "/version:8.09"]);
+    test.readobj(&["--file-headers", "%t.exe"], &["-check-prefix=CHECK3", "%s"]);
 });
 
 case!(
@@ -20,48 +20,41 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["split-file", "%s", "%t"])]);
-        test.run(&[cmd(&["cp", "%p/Inputs/std64.lib", "%t/std64.lib"])]);
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["split-file", "%s", "%t"]);
+        test.exec(&["cp", "%p/Inputs/std64.lib", "%t/std64.lib"]);
         test.run(&[cmd(&["sed", "-e", "s|REPLACE|%/t/std64.lib|g", "%t/overlay.yaml.in"]).output("%t/overlay.yaml")]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.link(&[
             "%S/Inputs/hello64.obj",
             "/libpath:/noexist",
             "/out:%t.exe",
             "/entry:main",
             "/defaultlib:notstd64",
             "/vfsoverlay:%t/overlay.yaml",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        ]);
+        test.reject_link(
+            &[
                 "%S/Inputs/hello64.obj",
                 "/libpath:/noexist",
                 "/out:%t.exe",
                 "/entry:main",
                 "/defaultlib:notstd64",
                 "/vfsoverlay:noexist",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+            ],
+            &["%s"],
+        );
         test.run(&[cmd(&["echo", "invalid yaml"]).output("%t/badoverlay.yaml")]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.reject_link(
+            &[
                 "%S/Inputs/hello64.obj",
                 "/libpath:/noexist",
                 "/out:%t.exe",
                 "/entry:main",
                 "/defaultlib:notstd64",
                 "/vfsoverlay:%t/badoverlay.yaml",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "%s", "--check-prefix=BAD-OVERLAY"]),
-        ]);
+            ],
+            &["%s", "--check-prefix=BAD-OVERLAY"],
+        );
     }
 );
 
@@ -72,13 +65,12 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["rm", "-rf", "%t"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t"])]);
-        test.run(&[cmd(&["cp", "%S/Inputs/hello64.obj", "%t"])]);
-        test.run(&[cmd(&["cp", "%S/Inputs/std64.lib", "%t/STD64.lib"])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
+        test.exec(&["rm", "-rf", "%t"]);
+        test.exec(&["mkdir", "-p", "%t"]);
+        test.exec(&["cp", "%S/Inputs/hello64.obj", "%t"]);
+        test.exec(&["cp", "%S/Inputs/std64.lib", "%t/STD64.lib"]);
+        test.check_link(
+            &[
                 "%t/STD64.lib",
                 "/out:%t.exe",
                 "/entry:main",
@@ -86,9 +78,8 @@ case!(
                 "%t/hello64.obj",
                 "/defaultlib:STD64.lib",
                 "/verbose",
-            ])
-            .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+            ],
+            &["%s"],
+        );
     }
 );

@@ -8,117 +8,39 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "chain-bad.s", "-o", "chain-bad.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "chain-bad2.s",
-            "-o",
-            "chain-bad2.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "globals-bad.s",
-            "-o",
-            "globals-bad.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "chain-good.s",
-            "-o",
-            "chain-good.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "chain-good2.s",
-            "-o",
-            "chain-good2.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-windows",
-            "globals-good.s",
-            "-o",
-            "globals-good.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:amd64",
-            "-dll",
-            "-noentry",
-            "-out:test.dll",
-            "chain-good.obj",
-            "globals-good.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:amd64",
-            "-dll",
-            "-noentry",
-            "-out:test.dll",
-            "chain-good2.obj",
-            "globals-good.obj",
-        ])]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:amd64",
-                "-dll",
-                "-noentry",
-                "-out:test.dll",
-                "chain-bad.obj",
-                "globals-bad.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=ANTIDEP", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&[
-                "lld-link",
-                "-machine:amd64",
-                "-dll",
-                "-noentry",
-                "-out:test.dll",
-                "chain-bad2.obj",
-                "globals-bad.obj",
-            ])
-            .fails()
-            .merge(),
-            cmd(&["FileCheck", "-check-prefix=ANTIDEP", "%s"]),
-        ]);
+        test.assemble("-triple=x86_64-windows", "chain-bad.s", "chain-bad.obj");
+        test.assemble("-triple=x86_64-windows", "chain-bad2.s", "chain-bad2.obj");
+        test.assemble("-triple=x86_64-windows", "globals-bad.s", "globals-bad.obj");
+        test.assemble("-triple=x86_64-windows", "chain-good.s", "chain-good.obj");
+        test.assemble("-triple=x86_64-windows", "chain-good2.s", "chain-good2.obj");
+        test.assemble("-triple=x86_64-windows", "globals-good.s", "globals-good.obj");
+        test.link(&["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "chain-good.obj", "globals-good.obj"]);
+        test.link(&["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "chain-good2.obj", "globals-good.obj"]);
+        test.reject_link(
+            &["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "chain-bad.obj", "globals-bad.obj"],
+            &["-check-prefix=ANTIDEP", "%s"],
+        );
+        test.reject_link(
+            &["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "chain-bad2.obj", "globals-bad.obj"],
+            &["-check-prefix=ANTIDEP", "%s"],
+        );
     }
 );
 
 case!(test_weak_antidep_test, "COFF/weak-antidep.test", &["x86"], &[], |test| {
-    test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+    test.exec(&["split-file", "%s", "%t.dir"]);
     test.cd("%t.dir");
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "antidep.s", "-o", "antidep.obj"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "antidep2.s", "-o", "antidep2.obj"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "weak.s", "-o", "weak.obj"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "test.s", "-o", "test.obj"])]);
-    test.run(&[cmd(&["lld-link", "-dll", "-noentry", "-out:out1.dll", "antidep.obj", "weak.obj", "test.obj"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--hex-dump=.test", "out1.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK2", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "-dll", "-noentry", "-out:out2.dll", "weak.obj", "antidep.obj", "test.obj"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--hex-dump=.test", "out2.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK2", "%s"]),
-    ]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.assemble("-triple=x86_64-windows", "antidep.s", "antidep.obj");
+    test.assemble("-triple=x86_64-windows", "antidep2.s", "antidep2.obj");
+    test.assemble("-triple=x86_64-windows", "weak.s", "weak.obj");
+    test.assemble("-triple=x86_64-windows", "test.s", "test.obj");
+    test.link(&["-dll", "-noentry", "-out:out1.dll", "antidep.obj", "weak.obj", "test.obj"]);
+    test.readobj(&["--hex-dump=.test", "out1.dll"], &["--check-prefix=CHECK2", "%s"]);
+    test.link(&["-dll", "-noentry", "-out:out2.dll", "weak.obj", "antidep.obj", "test.obj"]);
+    test.readobj(&["--hex-dump=.test", "out2.dll"], &["--check-prefix=CHECK2", "%s"]);
+    test.link(&[
         "-dll",
         "-noentry",
         "-out:out3.dll",
@@ -126,13 +48,9 @@ case!(test_weak_antidep_test, "COFF/weak-antidep.test", &["x86"], &[], |test| {
         "weak.obj",
         "test.obj",
         "-lld-allow-duplicate-weak",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--hex-dump=.test", "out3.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK2", "%s"]),
     ]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.readobj(&["--hex-dump=.test", "out3.dll"], &["--check-prefix=CHECK2", "%s"]);
+    test.link(&[
         "-dll",
         "-noentry",
         "-out:out4.dll",
@@ -140,21 +58,12 @@ case!(test_weak_antidep_test, "COFF/weak-antidep.test", &["x86"], &[], |test| {
         "antidep.obj",
         "test.obj",
         "-lld-allow-duplicate-weak",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--hex-dump=.test", "out4.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK2", "%s"]),
     ]);
-    test.run(&[cmd(&["lld-link", "-dll", "-noentry", "-out:out5.dll", "antidep.obj", "antidep2.obj", "test.obj"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--hex-dump=.test", "out5.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK1", "%s"]),
-    ]);
-    test.run(&[cmd(&["lld-link", "-dll", "-noentry", "-out:out6.dll", "antidep2.obj", "antidep.obj", "test.obj"])]);
-    test.run(&[
-        cmd(&["llvm-readobj", "--hex-dump=.test", "out6.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK2", "%s"]),
-    ]);
+    test.readobj(&["--hex-dump=.test", "out4.dll"], &["--check-prefix=CHECK2", "%s"]);
+    test.link(&["-dll", "-noentry", "-out:out5.dll", "antidep.obj", "antidep2.obj", "test.obj"]);
+    test.readobj(&["--hex-dump=.test", "out5.dll"], &["--check-prefix=CHECK1", "%s"]);
+    test.link(&["-dll", "-noentry", "-out:out6.dll", "antidep2.obj", "antidep.obj", "test.obj"]);
+    test.readobj(&["--hex-dump=.test", "out6.dll"], &["--check-prefix=CHECK2", "%s"]);
 });
 
 case!(
@@ -164,47 +73,18 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "test.s", "-o", "test.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "sym2.s", "-o", "sym2.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "def.s", "-o", "def.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-machine:amd64", "-dll", "-noentry", "-out:test.dll", "test.obj", "sym2.obj"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=ERR", "%s"]),
-        ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:amd64",
-            "-dll",
-            "-noentry",
-            "-out:test.dll",
-            "test.obj",
-            "sym2.obj",
-            "def.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:amd64",
-            "-dll",
-            "-noentry",
-            "-out:test.dll",
-            "test.obj",
-            "def.obj",
-            "sym2.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-machine:amd64",
-            "-dll",
-            "-noentry",
-            "-out:test.dll",
-            "def.obj",
-            "test.obj",
-            "sym2.obj",
-        ])]);
+        test.assemble("-triple=x86_64-windows", "test.s", "test.obj");
+        test.assemble("-triple=x86_64-windows", "sym2.s", "sym2.obj");
+        test.assemble("-triple=x86_64-windows", "def.s", "def.obj");
+        test.reject_link(
+            &["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "test.obj", "sym2.obj"],
+            &["-check-prefix=ERR", "%s"],
+        );
+        test.link(&["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "test.obj", "sym2.obj", "def.obj"]);
+        test.link(&["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "test.obj", "def.obj", "sym2.obj"]);
+        test.link(&["-machine:amd64", "-dll", "-noentry", "-out:test.dll", "def.obj", "test.obj", "sym2.obj"]);
     }
 );
 
@@ -215,26 +95,18 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["llvm-as", "-o", "%t.lto.obj", "%S/Inputs/weak-external.ll"])]);
-        test.run(&[cmd(&["lld-link", "/out:%t1.exe", "/entry:g", "/subsystem:console", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/out:%t2.exe",
-            "/entry:g",
-            "/subsystem:console",
-            "/lldmap:%t2.map",
-            "%t.obj",
-            "%t.lto.obj",
-        ])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.exec(&["llvm-as", "-o", "%t.lto.obj", "%S/Inputs/weak-external.ll"]);
+        test.link(&["/out:%t1.exe", "/entry:g", "/subsystem:console", "%t.obj"]);
+        test.link(&["/out:%t2.exe", "/entry:g", "/subsystem:console", "/lldmap:%t2.map", "%t.obj", "%t.lto.obj"]);
         test.run(&[cmd(&["FileCheck", "%s"]).input("%t2.map")]);
     }
 );
 
 case!(test_weak_external2_test, "COFF/weak-external2.test", &["x86"], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-as", "-o", "%t.lto.obj", "%S/Inputs/weak-external2.ll"])]);
-    test.run(&[cmd(&["lld-link", "/out:%t.exe", "/entry:g", "/subsystem:console", "%t.obj", "%t.lto.obj"])]);
+    test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+    test.exec(&["llvm-as", "-o", "%t.lto.obj", "%S/Inputs/weak-external2.ll"]);
+    test.link(&["/out:%t.exe", "/entry:g", "/subsystem:console", "%t.obj", "%t.lto.obj"]);
 });
 
 case!(
@@ -244,35 +116,19 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["llvm-as", "-o", "%t.lto.obj", "%S/Inputs/weak-external3.ll"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/out:%t1.exe",
-            "/entry:f",
-            "/subsystem:console",
-            "/lldmap:%t1.map",
-            "%t.lto.obj",
-        ])]);
+        test.exec(&["yaml2obj", "%s", "-o", "%t.obj"]);
+        test.exec(&["llvm-as", "-o", "%t.lto.obj", "%S/Inputs/weak-external3.ll"]);
+        test.link(&["/out:%t1.exe", "/entry:f", "/subsystem:console", "/lldmap:%t1.map", "%t.lto.obj"]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=CHECK1", "%s"]).input("%t1.map")]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "/out:%t2.exe",
-            "/entry:f",
-            "/subsystem:console",
-            "/lldmap:%t2.map",
-            "%t.obj",
-            "%t.lto.obj",
-        ])]);
+        test.link(&["/out:%t2.exe", "/entry:f", "/subsystem:console", "/lldmap:%t2.map", "%t.obj", "%t.lto.obj"]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=CHECK2", "%s"]).input("%t2.map")]);
     }
 );
 
 case!(test_weak_lazy_s, "COFF/weak-lazy.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=i686-windows", "%s", "-o", "%t.obj"])]);
-    test.run(&[cmd(&["llvm-lib", "-machine:x86", "-out:%t-func.lib", "%t.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.assemble("-triple=i686-windows", "%s", "%t.obj");
+    test.exec(&["llvm-lib", "-machine:x86", "-out:%t-func.lib", "%t.obj"]);
+    test.link(&[
         "-dll",
         "-noentry",
         "-machine:x86",
@@ -280,28 +136,19 @@ case!(test_weak_lazy_s, "COFF/weak-lazy.s", &["x86"], &[], |test| {
         "%t-func.lib",
         "-export:func",
         "-export:func2=func",
-    ])]);
+    ]);
 });
 
 case!(test_weak_override_ll, "COFF/weak-override.ll", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-as", "-o", "%t-weak.obj", "%S/Inputs/weak-def.ll"])]);
-    test.run(&[cmd(&["llvm-as", "-o", "%t-strong.obj", "%S/Inputs/strong-def.ll"])]);
-    test.run(&[cmd(&["llvm-as", "-o", "%t.obj", "%s"])]);
-    test.run(&[cmd(&["lld-link", "/dll", "/out:%t-weak-first.dll", "%t.obj", "%t-weak.obj", "%t-strong.obj"])]);
-    test.run(&[cmd(&["lld-link", "/dll", "/out:%t-strong-first.dll", "%t.obj", "%t-strong.obj", "%t-weak.obj"])]);
-    test.run(&[cmd(&["lld-link", "/dll", "/out:%t-weak-only.dll", "%t.obj", "%t-weak.obj"])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t-weak-first.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK-STRONG", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t-strong-first.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK-STRONG", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["llvm-objdump", "--no-print-imm-hex", "-d", "%t-weak-only.dll"]),
-        cmd(&["FileCheck", "--check-prefix=CHECK-WEAK", "%s"]),
-    ]);
+    test.exec(&["llvm-as", "-o", "%t-weak.obj", "%S/Inputs/weak-def.ll"]);
+    test.exec(&["llvm-as", "-o", "%t-strong.obj", "%S/Inputs/strong-def.ll"]);
+    test.exec(&["llvm-as", "-o", "%t.obj", "%s"]);
+    test.link(&["/dll", "/out:%t-weak-first.dll", "%t.obj", "%t-weak.obj", "%t-strong.obj"]);
+    test.link(&["/dll", "/out:%t-strong-first.dll", "%t.obj", "%t-strong.obj", "%t-weak.obj"]);
+    test.link(&["/dll", "/out:%t-weak-only.dll", "%t.obj", "%t-weak.obj"]);
+    test.objdump(&["--no-print-imm-hex", "-d", "%t-weak-first.dll"], &["--check-prefix=CHECK-STRONG", "%s"]);
+    test.objdump(&["--no-print-imm-hex", "-d", "%t-strong-first.dll"], &["--check-prefix=CHECK-STRONG", "%s"]);
+    test.objdump(&["--no-print-imm-hex", "-d", "%t-weak-only.dll"], &["--check-prefix=CHECK-WEAK", "%s"]);
 });
 
 case!(
@@ -311,37 +158,35 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
         test.cd("%t.dir");
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "weak-ref.s", "-o", "weak-ref.obj"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "weak-def.s", "-o", "weak-def.obj"])]);
-        test.run(&[
+        test.assemble("-triple=x86_64-windows", "weak-ref.s", "weak-ref.obj");
+        test.assemble("-triple=x86_64-windows", "weak-def.s", "weak-def.obj");
+        test.check_step(
             cmd(&["lld-link", "-entry:entry", "-subsystem:console", "-out:test.exe", "weak-ref.obj", "weak-def.obj"])
                 .fails()
                 .env(&[("LLD_IN_TEST", "1")])
                 .merge(),
-            cmd(&["FileCheck", "-check-prefix=ERR", "%s"]),
+            &["-check-prefix=ERR", "%s"],
+        );
+        test.link(&[
+            "-lld-allow-duplicate-weak",
+            "-entry:entry",
+            "-subsystem:console",
+            "-out:test.exe",
+            "weak-def.obj",
+            "weak-ref.obj",
         ]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-lld-allow-duplicate-weak",
-            "-entry:entry",
-            "-subsystem:console",
-            "-out:test.exe",
-            "weak-def.obj",
-            "weak-ref.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "test.exe"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.objdump(&["-s", "test.exe"], &["%s"]);
+        test.link(&[
             "-lld-allow-duplicate-weak",
             "-entry:entry",
             "-subsystem:console",
             "-out:test.exe",
             "weak-ref.obj",
             "weak-def.obj",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "test.exe"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.objdump(&["-s", "test.exe"], &["%s"]);
     }
 );
 
@@ -352,38 +197,22 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-        test.run(&[cmd(&["llvm-lib", "-machine:amd64", "-out:%t.lib", "-def:%t.dir/lib.def"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-windows", "%t.dir/main.s", "-o", "%t.main.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-out:%t.exe",
-            "%t.main.obj",
-            "-wholearchive:%t.lib",
-            "-entry:entry",
-            "-subsystem:console",
-        ])]);
-        test.run(&[cmd(&["llvm-readobj", "--coff-imports", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+        test.exec(&["split-file", "%s", "%t.dir"]);
+        test.exec(&["llvm-lib", "-machine:amd64", "-out:%t.lib", "-def:%t.dir/lib.def"]);
+        test.assemble("-triple=x86_64-windows", "%t.dir/main.s", "%t.main.obj");
+        test.link(&["-out:%t.exe", "%t.main.obj", "-wholearchive:%t.lib", "-entry:entry", "-subsystem:console"]);
+        test.readobj(&["--coff-imports", "%t.exe"], &["%s"]);
     }
 );
 
 case!(test_wholearchive_s, "COFF/wholearchive.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["yaml2obj", "%p/Inputs/export.yaml", "-o", "%t.archive.obj"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.archive.lib"])]);
-    test.run(&[cmd(&["llvm-ar", "rcs", "%t.archive.lib", "%t.archive.obj"])]);
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.main.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-dll",
-        "-out:%t.dll",
-        "-entry:main",
-        "%t.main.obj",
-        "-wholearchive:%t.archive.lib",
-        "-implib:%t.lib",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "%t.lib"]), cmd(&["FileCheck", "%s", "-check-prefix", "CHECK-IMPLIB"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["yaml2obj", "%p/Inputs/export.yaml", "-o", "%t.archive.obj"]);
+    test.exec(&["rm", "-f", "%t.archive.lib"]);
+    test.exec(&["llvm-ar", "rcs", "%t.archive.lib", "%t.archive.obj"]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-msvc", "%s", "-filetype=obj", "-o", "%t.main.obj"]);
+    test.link(&["-dll", "-out:%t.dll", "-entry:main", "%t.main.obj", "-wholearchive:%t.archive.lib", "-implib:%t.lib"]);
+    test.readobj(&["%t.lib"], &["%s", "-check-prefix", "CHECK-IMPLIB"]);
+    test.link(&[
         "-dll",
         "-out:%t.dll",
         "-entry:main",
@@ -391,10 +220,9 @@ case!(test_wholearchive_s, "COFF/wholearchive.s", &["x86"], &[], |test| {
         "-wholearchive",
         "%t.archive.lib",
         "-implib:%t.lib",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "%t.lib"]), cmd(&["FileCheck", "%s", "-check-prefix", "CHECK-IMPLIB"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    ]);
+    test.readobj(&["%t.lib"], &["%s", "-check-prefix", "CHECK-IMPLIB"]);
+    test.link(&[
         "-dll",
         "-out:%t.dll",
         "-entry:main",
@@ -402,21 +230,13 @@ case!(test_wholearchive_s, "COFF/wholearchive.s", &["x86"], &[], |test| {
         "%t.archive.lib",
         "-wholearchive:%t.archive.lib",
         "-implib:%t.lib",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "%t.lib"]), cmd(&["FileCheck", "%s", "-check-prefix", "CHECK-IMPLIB"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-dll",
-        "-out:%t.dll",
-        "-noentry",
-        "-wholearchive:%t.archive.lib",
-        "-implib:%t.lib",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "%t.lib"]), cmd(&["FileCheck", "%s", "-check-prefix", "CHECK-IMPLIB"])]);
-    test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
-    test.run(&[cmd(&["cp", "%t.archive.lib", "%t.dir/foo.lib"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    ]);
+    test.readobj(&["%t.lib"], &["%s", "-check-prefix", "CHECK-IMPLIB"]);
+    test.link(&["-dll", "-out:%t.dll", "-noentry", "-wholearchive:%t.archive.lib", "-implib:%t.lib"]);
+    test.readobj(&["%t.lib"], &["%s", "-check-prefix", "CHECK-IMPLIB"]);
+    test.exec(&["mkdir", "-p", "%t.dir"]);
+    test.exec(&["cp", "%t.archive.lib", "%t.dir/foo.lib"]);
+    test.link(&[
         "-dll",
         "-out:%t.dll",
         "-entry:main",
@@ -425,8 +245,8 @@ case!(test_wholearchive_s, "COFF/wholearchive.s", &["x86"], &[], |test| {
         "%t.dir/./foo.lib",
         "-wholearchive:foo.lib",
         "-implib:%t.lib",
-    ])]);
-    test.run(&[cmd(&["llvm-readobj", "%t.lib"]), cmd(&["FileCheck", "%s", "-check-prefix", "CHECK-IMPLIB"])]);
+    ]);
+    test.readobj(&["%t.lib"], &["%s", "-check-prefix", "CHECK-IMPLIB"]);
 });
 
 case!(
@@ -436,146 +256,90 @@ case!(
     &[],
     &[],
     |test| {
-        test.run(&[cmd(&["yaml2obj", "%p/Inputs/hello32.yaml", "-o", "%t.obj"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86"])]);
-        test.run(&[cmd(&["mkdir", "-p", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x64"])]);
-        test.run(&[cmd(&["cp", "%p/Inputs/std32.lib", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86"])]);
-        test.run(&[cmd(&["cp", "%p/Inputs/std64.lib", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x64"])]);
-        test.run(&[cmd(&["lld-link", "%t.obj", "/winsysroot:%t.dir/sysroot", "/defaultlib:std32", "/entry:main@0"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%p/Inputs/hello64.obj",
-            "/winsysroot:%t.dir/sysroot",
-            "/defaultlib:std64",
-            "/entry:main",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%p/Inputs/hello64.obj",
-            "/winsysroot:%t.dir/sysroot",
-            "/machine:x64",
-            "std64.lib",
-            "/entry:main",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%t.obj",
-            "/winsysroot:%t.dir/sysroot",
-            "/machine:x86",
-            "std32.lib",
-            "/entry:main",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%p/Inputs/hello64.obj",
-            "/winsysroot:%t.dir/sysroot",
-            "std64.lib",
-            "/entry:main",
-        ])]);
-        test.run(&[cmd(&["lld-link", "%t.obj", "/winsysroot:%t.dir/sysroot", "std32.lib", "/entry:main"])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "%p/Inputs/hello64.obj",
-            "/winsysroot:%t.dir/sysroot",
-            "std64.lib",
-            "std64.lib",
-            "/entry:main",
-        ])]);
-        test.run(&[
-            cmd(&["lld-link", "%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "notfound.lib", "/entry:main"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "--check-prefix=UNKNOWNLIB", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "std64.lib", "%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "/entry:main"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "--check-prefix=NO64", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "%t.obj", "/winsysroot:%t.dir/sysroot", "std64.lib", "/entry:main"]).fails().merge(),
-            cmd(&["FileCheck", "--check-prefix=NO64", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "std32.lib", "/entry:main"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "--check-prefix=NO32", "%s"]),
-        ]);
-        test.run(&[
+        test.exec(&["yaml2obj", "%p/Inputs/hello32.yaml", "-o", "%t.obj"]);
+        test.exec(&["mkdir", "-p", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86"]);
+        test.exec(&["mkdir", "-p", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x64"]);
+        test.exec(&["cp", "%p/Inputs/std32.lib", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86"]);
+        test.exec(&["cp", "%p/Inputs/std64.lib", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x64"]);
+        test.link(&["%t.obj", "/winsysroot:%t.dir/sysroot", "/defaultlib:std32", "/entry:main@0"]);
+        test.link(&["%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "/defaultlib:std64", "/entry:main"]);
+        test.link(&["%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "/machine:x64", "std64.lib", "/entry:main"]);
+        test.link(&["%t.obj", "/winsysroot:%t.dir/sysroot", "/machine:x86", "std32.lib", "/entry:main"]);
+        test.link(&["%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "std64.lib", "/entry:main"]);
+        test.link(&["%t.obj", "/winsysroot:%t.dir/sysroot", "std32.lib", "/entry:main"]);
+        test.link(&["%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "std64.lib", "std64.lib", "/entry:main"]);
+        test.reject_link(
+            &["%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "notfound.lib", "/entry:main"],
+            &["--check-prefix=UNKNOWNLIB", "%s"],
+        );
+        test.reject_link(
+            &["std64.lib", "%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "/entry:main"],
+            &["--check-prefix=NO64", "%s"],
+        );
+        test.reject_link(
+            &["%t.obj", "/winsysroot:%t.dir/sysroot", "std64.lib", "/entry:main"],
+            &["--check-prefix=NO64", "%s"],
+        );
+        test.reject_link(
+            &["%p/Inputs/hello64.obj", "/winsysroot:%t.dir/sysroot", "std32.lib", "/entry:main"],
+            &["--check-prefix=NO32", "%s"],
+        );
+        test.check_step(
             cmd(&["lld-link", "%t.obj", "/winsysroot:%t.dir/doesnotexist", "/defaultlib:std32"])
                 .fails()
                 .env(&[("LIB", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86")])
                 .merge(),
-            cmd(&["FileCheck", "-check-prefix=LIBIGNORED", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=LIBIGNORED", "%s"],
+        );
+        test.check_step(
             cmd(&["lld-link", "-lldmingw", "%t.obj", "/defaultlib:std32"])
                 .fails()
                 .env(&[("LIB", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86")])
                 .merge(),
-            cmd(&["FileCheck", "-check-prefix=LIBIGNORED_MINGW", "%s"]),
-        ]);
-        test.run(&[
-            cmd(&["lld-link", "-lldmingw", "%t.obj", "/defaultlib:std32", "/winsysroot:%t.dir/sysroot"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "-check-prefix=IGNORED_ARG", "%s"]),
-        ]);
-        test.run(&[
+            &["-check-prefix=LIBIGNORED_MINGW", "%s"],
+        );
+        test.reject_link(
+            &["-lldmingw", "%t.obj", "/defaultlib:std32", "/winsysroot:%t.dir/sysroot"],
+            &["-check-prefix=IGNORED_ARG", "%s"],
+        );
+        test.check_step(
             cmd(&["lld-link", "%t.obj", "/winsdkversion:99.99.9999.9", "/defaultlib:std32"])
                 .fails()
                 .env(&[("LIB", "%t.dir/sysroot/VC/Tools/MSVC/1.1.1.1/lib/x86")])
                 .merge(),
-            cmd(&["FileCheck", "-check-prefix=WINSDKVERSION", "%s"]),
-        ]);
+            &["-check-prefix=WINSDKVERSION", "%s"],
+        );
     }
 );
 
-case!(
-    test_wrap_dllimport_s,
-    "COFF/wrap-dllimport.s",
-    &["x86"],
-    &[],
-    |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=i686-win32-gnu", "%t.dir/main.s", "-o", "%t.main.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=i686-win32-gnu",
-            "%t.dir/other.s",
-            "-o",
-            "%t.other.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-dll",
-            "-out:%t.dll",
-            "%t.other.obj",
-            "-noentry",
-            "-safeseh:no",
-            "-export:foo",
-            "-export:bar",
-            "-implib:%t.lib",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
-            "-out:%t.exe",
-            "%t.main.obj",
-            "%t.lib",
-            "-entry:entry",
-            "-subsystem:console",
-            "-debug:symtab",
-            "-safeseh:no",
-            "-wrap:foo",
-            "-wrap:bar",
-            "-lldmap:%t.map",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-s", "-d", "--print-imm-hex", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
-    }
-);
+case!(test_wrap_dllimport_s, "COFF/wrap-dllimport.s", &["x86"], &[], |test| {
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.assemble("-triple=i686-win32-gnu", "%t.dir/main.s", "%t.main.obj");
+    test.assemble("-triple=i686-win32-gnu", "%t.dir/other.s", "%t.other.obj");
+    test.link(&[
+        "-dll",
+        "-out:%t.dll",
+        "%t.other.obj",
+        "-noentry",
+        "-safeseh:no",
+        "-export:foo",
+        "-export:bar",
+        "-implib:%t.lib",
+    ]);
+    test.link(&[
+        "-out:%t.exe",
+        "%t.main.obj",
+        "%t.lib",
+        "-entry:entry",
+        "-subsystem:console",
+        "-debug:symtab",
+        "-safeseh:no",
+        "-wrap:foo",
+        "-wrap:bar",
+        "-lldmap:%t.map",
+    ]);
+    test.objdump(&["-s", "-d", "--print-imm-hex", "%t.exe"], &["%s"]);
+});
 
 case!(
     #[ignore = "FileCheck step 10: SYM3-NOT at fixture line 33"]
@@ -584,18 +348,10 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=i686-win32-gnu", "%t.dir/main.s", "-o", "%t.main.obj"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=i686-win32-gnu",
-            "%t.dir/other.s",
-            "-o",
-            "%t.other.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["split-file", "%s", "%t.dir"]);
+        test.assemble("-triple=i686-win32-gnu", "%t.dir/main.s", "%t.main.obj");
+        test.assemble("-triple=i686-win32-gnu", "%t.dir/other.s", "%t.other.obj");
+        test.link(&[
             "-out:%t.exe",
             "%t.main.obj",
             "%t.other.obj",
@@ -605,8 +361,8 @@ case!(
             "-safeseh:no",
             "-wrap:foo",
             "-wrap:nosuchsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "--print-imm-hex", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.objdump(&["-d", "--print-imm-hex", "%t.exe"], &["%s"]);
         test.run(&[cmd(&["llvm-readobj", "--symbols", "%t.exe"]).output("%t.dump")]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=SYM1", "%s"]).input("%t.dump")]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=SYM2", "%s"]).input("%t.dump")]);
@@ -615,37 +371,13 @@ case!(
 );
 
 case!(test_wrap_import_ll, "COFF/wrap-import.ll", &["x86"], &[], |test| {
-    test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-    test.run(&[cmd(&["llc", "%t.dir/main.ll", "-o", "%t.main.obj", "--filetype=obj"])]);
-    test.run(&[cmd(&["llvm-as", "%t.dir/main.ll", "-o", "%t.main.bc"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-win32-gnu", "%t.dir/lib.s", "-o", "%t.lib.obj"])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-dll",
-        "-out:%t.lib.dll",
-        "%t.lib.obj",
-        "-noentry",
-        "-export:func",
-        "-implib:%t.lib.lib",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-out:%t.exe",
-        "%t.main.obj",
-        "%t.lib.lib",
-        "-entry:entry",
-        "-subsystem:console",
-        "-wrap:func",
-    ])]);
-    test.run(&[cmd(&[
-        "lld-link",
-        "-out:%t.exe",
-        "%t.main.bc",
-        "%t.lib.lib",
-        "-entry:entry",
-        "-subsystem:console",
-        "-wrap:func",
-    ])]);
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.exec(&["llc", "%t.dir/main.ll", "-o", "%t.main.obj", "--filetype=obj"]);
+    test.exec(&["llvm-as", "%t.dir/main.ll", "-o", "%t.main.bc"]);
+    test.assemble("-triple=x86_64-win32-gnu", "%t.dir/lib.s", "%t.lib.obj");
+    test.link(&["-dll", "-out:%t.lib.dll", "%t.lib.obj", "-noentry", "-export:func", "-implib:%t.lib.lib"]);
+    test.link(&["-out:%t.exe", "%t.main.obj", "%t.lib.lib", "-entry:entry", "-subsystem:console", "-wrap:func"]);
+    test.link(&["-out:%t.exe", "%t.main.bc", "%t.lib.lib", "-entry:entry", "-subsystem:console", "-wrap:func"]);
 });
 
 case!(
@@ -655,9 +387,8 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-as", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["llvm-as", "%s", "-o", "%t.obj"]);
+        test.link(&[
             "-out:%t.exe",
             "%t.obj",
             "-entry:entry",
@@ -665,11 +396,10 @@ case!(
             "-wrap:bar",
             "-debug:symtab",
             "-lldsavetemps",
-        ])]);
-        test.run(&[cmd(&["cat", "%t.exe.resolution.txt"]), cmd(&["FileCheck", "-check-prefix=RESOLS", "%s"])]);
-        test.run(&[cmd(&["opt", "-module-summary", "%s", "-o", "%t.obj"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.check(&["cat", "%t.exe.resolution.txt"], &["-check-prefix=RESOLS", "%s"]);
+        test.exec(&["opt", "-module-summary", "%s", "-o", "%t.obj"]);
+        test.link(&[
             "-out:%t.exe",
             "%t.obj",
             "-entry:entry",
@@ -677,31 +407,30 @@ case!(
             "-wrap:bar",
             "-debug:symtab",
             "-lldsavetemps",
-        ])]);
-        test.run(&[cmd(&["cat", "%t.exe.resolution.txt"]), cmd(&["FileCheck", "-check-prefix=RESOLS", "%s"])]);
+        ]);
+        test.check(&["cat", "%t.exe.resolution.txt"], &["-check-prefix=RESOLS", "%s"]);
     }
 );
 
 case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
-    test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-    test.run(&[cmd(&["llvm-as", "%t.dir/main.ll", "-o", "%t.main.bc"])]);
-    test.run(&[cmd(&["llvm-as", "%t.dir/wrap.ll", "-o", "%t.wrap.bc"])]);
-    test.run(&[cmd(&["llvm-as", "%t.dir/other.ll", "-o", "%t.other.bc"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.bc.lib"])]);
-    test.run(&[cmd(&["llvm-ar", "rcs", "%t.bc.lib", "%t.wrap.bc", "%t.other.bc"])]);
-    test.run(&[cmd(&["opt", "-module-summary", "%t.dir/main.ll", "-o", "%t.main.thin"])]);
-    test.run(&[cmd(&["opt", "-module-summary", "%t.dir/wrap.ll", "-o", "%t.wrap.thin"])]);
-    test.run(&[cmd(&["opt", "-module-summary", "%t.dir/other.ll", "-o", "%t.other.thin"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.thin.lib"])]);
-    test.run(&[cmd(&["llvm-ar", "rcs", "%t.thin.lib", "%t.wrap.thin", "%t.other.thin"])]);
-    test.run(&[cmd(&["llc", "%t.dir/main.ll", "-o", "%t.main.obj", "--filetype=obj"])]);
-    test.run(&[cmd(&["llc", "%t.dir/wrap.ll", "-o", "%t.wrap.obj", "--filetype=obj"])]);
-    test.run(&[cmd(&["llc", "%t.dir/other.ll", "-o", "%t.other.obj", "--filetype=obj"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.obj.lib"])]);
-    test.run(&[cmd(&["llvm-ar", "rcs", "%t.obj.lib", "%t.wrap.obj", "%t.other.obj"])]);
-    test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.exec(&["llvm-as", "%t.dir/main.ll", "-o", "%t.main.bc"]);
+    test.exec(&["llvm-as", "%t.dir/wrap.ll", "-o", "%t.wrap.bc"]);
+    test.exec(&["llvm-as", "%t.dir/other.ll", "-o", "%t.other.bc"]);
+    test.exec(&["rm", "-f", "%t.bc.lib"]);
+    test.exec(&["llvm-ar", "rcs", "%t.bc.lib", "%t.wrap.bc", "%t.other.bc"]);
+    test.exec(&["opt", "-module-summary", "%t.dir/main.ll", "-o", "%t.main.thin"]);
+    test.exec(&["opt", "-module-summary", "%t.dir/wrap.ll", "-o", "%t.wrap.thin"]);
+    test.exec(&["opt", "-module-summary", "%t.dir/other.ll", "-o", "%t.other.thin"]);
+    test.exec(&["rm", "-f", "%t.thin.lib"]);
+    test.exec(&["llvm-ar", "rcs", "%t.thin.lib", "%t.wrap.thin", "%t.other.thin"]);
+    test.exec(&["llc", "%t.dir/main.ll", "-o", "%t.main.obj", "--filetype=obj"]);
+    test.exec(&["llc", "%t.dir/wrap.ll", "-o", "%t.wrap.obj", "--filetype=obj"]);
+    test.exec(&["llc", "%t.dir/other.ll", "-o", "%t.other.obj", "--filetype=obj"]);
+    test.exec(&["rm", "-f", "%t.obj.lib"]);
+    test.exec(&["llvm-ar", "rcs", "%t.obj.lib", "%t.wrap.obj", "%t.other.obj"]);
+    test.exec(&["mkdir", "-p", "%t.dir"]);
+    test.link(&[
         "-out:%t.bc-bc.exe",
         "%t.main.bc",
         "-libpath:%t.dir",
@@ -711,10 +440,9 @@ case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
         "-wrap:bar",
         "-debug:symtab",
         "-lldsavetemps",
-    ])]);
-    test.run(&[cmd(&["llvm-objdump", "-d", "%t.bc-bc.exe"]), cmd(&["FileCheck", "%s", "--check-prefixes=CHECK,JMP"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    ]);
+    test.objdump(&["-d", "%t.bc-bc.exe"], &["%s", "--check-prefixes=CHECK,JMP"]);
+    test.link(&[
         "-out:%t.bc-obj.exe",
         "%t.main.bc",
         "-libpath:%t.dir",
@@ -724,10 +452,9 @@ case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
         "-wrap:bar",
         "-debug:symtab",
         "-lldsavetemps",
-    ])]);
-    test.run(&[cmd(&["llvm-objdump", "-d", "%t.bc-obj.exe"]), cmd(&["FileCheck", "%s", "--check-prefixes=CHECK,JMP"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    ]);
+    test.objdump(&["-d", "%t.bc-obj.exe"], &["%s", "--check-prefixes=CHECK,JMP"]);
+    test.link(&[
         "-out:%t.obj-bc.exe",
         "%t.main.obj",
         "-libpath:%t.dir",
@@ -737,13 +464,9 @@ case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
         "-wrap:bar",
         "-debug:symtab",
         "-lldsavetemps",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "-d", "%t.obj-bc.exe"]),
-        cmd(&["FileCheck", "%s", "--check-prefixes=CHECK,CALL"]),
     ]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.objdump(&["-d", "%t.obj-bc.exe"], &["%s", "--check-prefixes=CHECK,CALL"]);
+    test.link(&[
         "-out:%t.thin-thin.exe",
         "%t.main.thin",
         "-libpath:%t.dir",
@@ -753,13 +476,9 @@ case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
         "-wrap:bar",
         "-debug:symtab",
         "-lldsavetemps",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "-d", "%t.thin-thin.exe"]),
-        cmd(&["FileCheck", "%s", "--check-prefixes=CHECK,JMP"]),
     ]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.objdump(&["-d", "%t.thin-thin.exe"], &["%s", "--check-prefixes=CHECK,JMP"]);
+    test.link(&[
         "-out:%t.thin-obj.exe",
         "%t.main.thin",
         "-libpath:%t.dir",
@@ -769,13 +488,9 @@ case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
         "-wrap:bar",
         "-debug:symtab",
         "-lldsavetemps",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "-d", "%t.thin-obj.exe"]),
-        cmd(&["FileCheck", "%s", "--check-prefixes=CHECK,JMP"]),
     ]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.objdump(&["-d", "%t.thin-obj.exe"], &["%s", "--check-prefixes=CHECK,JMP"]);
+    test.link(&[
         "-out:%t.obj-thin.exe",
         "%t.main.obj",
         "-libpath:%t.dir",
@@ -785,11 +500,8 @@ case!(test_wrap_lto_2_ll, "COFF/wrap-lto-2.ll", &["x86"], &[], |test| {
         "-wrap:bar",
         "-debug:symtab",
         "-lldsavetemps",
-    ])]);
-    test.run(&[
-        cmd(&["llvm-objdump", "-d", "%t.obj-thin.exe"]),
-        cmd(&["FileCheck", "%s", "--check-prefixes=CHECK,CALL"]),
     ]);
+    test.objdump(&["-d", "%t.obj-thin.exe"], &["%s", "--check-prefixes=CHECK,CALL"]);
 });
 
 case!(
@@ -799,26 +511,23 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-win32-gnu", "%s", "-o", "%t.obj"])]);
-        test.run(&[
-            cmd(&["lld-link", "-lldmingw", "-out:%t.exe", "%t.obj", "-entry:entry", "-subsystem:console", "-wrap:foo"])
-                .fails()
-                .merge(),
-            cmd(&["FileCheck", "%s"]),
-        ]);
+        test.assemble("-triple=x86_64-win32-gnu", "%s", "%t.obj");
+        test.reject_link(
+            &["-lldmingw", "-out:%t.exe", "%t.obj", "-entry:entry", "-subsystem:console", "-wrap:foo"],
+            &["%s"],
+        );
     }
 );
 
 case!(test_wrap_with_archive_s, "COFF/wrap-with-archive.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-win32-gnu", "%t.dir/main.s", "-o", "%t.main.obj"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-win32-gnu", "%t.dir/wrap.s", "-o", "%t.wrap.obj"])]);
-    test.run(&[cmd(&["llvm-mc", "-filetype=obj", "-triple=x86_64-win32-gnu", "%t.dir/other.s", "-o", "%t.other.obj"])]);
-    test.run(&[cmd(&["rm", "-f", "%t.lib"])]);
-    test.run(&[cmd(&["llvm-ar", "rcs", "%t.lib", "%t.wrap.obj", "%t.other.obj"])]);
-    test.run(&[cmd(&["mkdir", "-p", "%t.dir"])]);
-    test.run(&[cmd(&[
-        "lld-link",
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.assemble("-triple=x86_64-win32-gnu", "%t.dir/main.s", "%t.main.obj");
+    test.assemble("-triple=x86_64-win32-gnu", "%t.dir/wrap.s", "%t.wrap.obj");
+    test.assemble("-triple=x86_64-win32-gnu", "%t.dir/other.s", "%t.other.obj");
+    test.exec(&["rm", "-f", "%t.lib"]);
+    test.exec(&["llvm-ar", "rcs", "%t.lib", "%t.wrap.obj", "%t.other.obj"]);
+    test.exec(&["mkdir", "-p", "%t.dir"]);
+    test.link(&[
         "-out:%t.exe",
         "%t.main.obj",
         "-libpath:%t.dir",
@@ -826,7 +535,7 @@ case!(test_wrap_with_archive_s, "COFF/wrap-with-archive.s", &["x86"], &[], |test
         "-entry:entry",
         "-subsystem:console",
         "-wrap:foo",
-    ])]);
+    ]);
 });
 
 case!(
@@ -836,25 +545,10 @@ case!(
     &["x86"],
     &[],
     |test| {
-        test.run(&[cmd(&["split-file", "%s", "%t.dir"])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-win32-gnu",
-            "%t.dir/main.s",
-            "-o",
-            "%t.main.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "llvm-mc",
-            "-filetype=obj",
-            "-triple=x86_64-win32-gnu",
-            "%t.dir/other.s",
-            "-o",
-            "%t.other.obj",
-        ])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        test.exec(&["split-file", "%s", "%t.dir"]);
+        test.assemble("-triple=x86_64-win32-gnu", "%t.dir/main.s", "%t.main.obj");
+        test.assemble("-triple=x86_64-win32-gnu", "%t.dir/other.s", "%t.other.obj");
+        test.link(&[
             "-out:%t.exe",
             "%t.main.obj",
             "%t.other.obj",
@@ -863,10 +557,9 @@ case!(
             "-debug:symtab",
             "-wrap:foo",
             "-wrap:nosuchsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "--print-imm-hex", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
-        test.run(&[cmd(&[
-            "lld-link",
+        ]);
+        test.objdump(&["-d", "--print-imm-hex", "%t.exe"], &["%s"]);
+        test.link(&[
             "-out:%t.exe",
             "%t.main.obj",
             "%t.other.obj",
@@ -876,8 +569,8 @@ case!(
             "-wrap:foo",
             "-wrap:foo",
             "-wrap:nosuchsym",
-        ])]);
-        test.run(&[cmd(&["llvm-objdump", "-d", "--print-imm-hex", "%t.exe"]), cmd(&["FileCheck", "%s"])]);
+        ]);
+        test.objdump(&["-d", "--print-imm-hex", "%t.exe"], &["%s"]);
         test.run(&[cmd(&["llvm-readobj", "--symbols", "%t.exe"]).output("%t.dump")]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=SYM1", "%s"]).input("%t.dump")]);
         test.run(&[cmd(&["FileCheck", "--check-prefix=SYM2", "%s"]).input("%t.dump")]);
@@ -886,17 +579,17 @@ case!(
 );
 
 case!(test_wx_s, "COFF/wx.s", &["x86"], &[], |test| {
-    test.run(&[cmd(&["llvm-mc", "-triple=x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"])]);
-    test.run(&[
-        cmd(&["lld-link", "/out:%t.exe", "/entry:main", "-notarealopt=ion", "/WX", "%t.obj"]).fails().merge(),
-        cmd(&["FileCheck", "-check-prefix=ERROR", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["lld-link", "/out:%t.exe", "/entry:main", "-notarealopt=ion", "/WX:NO", "/WX", "%t.obj"]).fails().merge(),
-        cmd(&["FileCheck", "-check-prefix=ERROR", "%s"]),
-    ]);
-    test.run(&[
-        cmd(&["lld-link", "/out:%t.exe", "/entry:main", "-notarealopt=ion", "/WX", "/WX:NO", "%t.obj"]).merge(),
-        cmd(&["FileCheck", "-check-prefix=WARNING", "%s"]),
-    ]);
+    test.exec(&["llvm-mc", "-triple=x86_64-windows-msvc", "-filetype=obj", "-o", "%t.obj", "%s"]);
+    test.reject_link(
+        &["/out:%t.exe", "/entry:main", "-notarealopt=ion", "/WX", "%t.obj"],
+        &["-check-prefix=ERROR", "%s"],
+    );
+    test.reject_link(
+        &["/out:%t.exe", "/entry:main", "-notarealopt=ion", "/WX:NO", "/WX", "%t.obj"],
+        &["-check-prefix=ERROR", "%s"],
+    );
+    test.check_link(
+        &["/out:%t.exe", "/entry:main", "-notarealopt=ion", "/WX", "/WX:NO", "%t.obj"],
+        &["-check-prefix=WARNING", "%s"],
+    );
 });
