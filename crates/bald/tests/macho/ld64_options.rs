@@ -2363,3 +2363,59 @@ fn index_only_writes_the_full_lto_object() {
     assert_success(&out, "ld64.lld --thinlto-index-only");
     assert!(t.path("op").exists(), "nothing written at the -object_path_lto path");
 }
+
+/// `-framework Name,suffix` takes the real path of `Name.framework/Name`
+/// and appends the suffix, as ld64 and ld64.lld do, so the usual
+/// `Versions/A/Name_debug` (which has no top-level link) is found. Bald
+/// probed only `Name.framework/Name_debug` and silently linked `Name`.
+#[test]
+fn framework_suffix_follows_the_versioned_binary() {
+    let Some(sdk) = tools_and_sdk() else {
+        return;
+    };
+    let t = Md::new();
+    let main = t.cc("main.c", "extern int ext(void);\nint main(void) { return ext(); }");
+    let ext = t.cc("ext.c", "int ext(void) { return 3; }");
+    let versions = t.path("fw/Baz.framework/Versions");
+    std::fs::create_dir_all(versions.join("A")).unwrap();
+    for name in ["Baz", "Baz_debug"] {
+        let install = format!("/F/{name}");
+        let flags = [&base(&sdk)[..], &["-dylib", "-install_name", &install]].concat();
+        t.link_to_ok(&format!("fw/Baz.framework/Versions/A/{name}"), &[&ext], &flags);
+    }
+    std::os::unix::fs::symlink("A", versions.join("Current")).unwrap();
+    std::os::unix::fs::symlink("Versions/Current/Baz", t.path("fw/Baz.framework/Baz")).unwrap();
+    let fw = t.path("fw");
+    let flags = [&base(&sdk)[..], &["-F", fw.to_str().unwrap(), "-framework", "Baz,_debug"]].concat();
+    let exe = t.link_to_ok("a.out", &[&main], &flags);
+    let headers = private_headers(&exe);
+    assert!(headers.contains("/F/Baz_debug"), "{headers}");
+}
+
+/// With `-o -`, ld64.lld names a dylib `-` by default (its install name and
+/// code-signature identifier). Bald used the temporary file it wrote before
+/// copying to standard output (`/tmp/bald-output-PID-NANOS`), which also
+/// made the output differ from run to run.
+#[test]
+fn standard_output_dylib_does_not_name_a_temporary_file() {
+    let Some(sdk) = tools_and_sdk() else {
+        return;
+    };
+    let t = Md::new();
+    let object = t.cc("foo.c", "int foo(void) { return 1; }");
+    let out = Command::new(bald_test_support_base::bald_as(&t.path(""), "ld64.lld"))
+        .args(base(&sdk))
+        .args(["-platform_version", "macos", "11", "11", "-dylib", "-o", "-"])
+        .arg(&object)
+        .output()
+        .unwrap();
+    assert_success(&out, "ld64.lld -o -");
+    std::fs::write(t.path("std.dylib"), &out.stdout).unwrap();
+    let image = String::from_utf8_lossy(&out.stdout);
+    assert!(!image.contains("bald-output"), "temporary name in the image");
+    assert!(
+        private_headers(&t.path("std.dylib")).contains("name - (offset"),
+        "{}",
+        private_headers(&t.path("std.dylib"))
+    );
+}
