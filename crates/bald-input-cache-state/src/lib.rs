@@ -413,6 +413,12 @@ impl<'link> CacheSession<'link> {
         arguments: ArgumentIdentity,
         incremental: bool,
     ) -> Self {
+        let digests = OutputDigests::default();
+        // A build renaming its .tmp output changes ctime, removing the
+        // usual proof against a rewrite with a restored modification time.
+        if cfg!(unix) && output_path.extension().is_some_and(|ext| ext == "tmp") {
+            digests.require();
+        }
         Self {
             configuration: CacheConfiguration::new(
                 cache_path,
@@ -446,7 +452,7 @@ impl<'link> CacheSession<'link> {
                 settled_output: std::sync::OnceLock::new(),
                 output_restored: AtomicBool::new(false),
                 published_seal: Mutex::new(None),
-                digests: OutputDigests::default(),
+                digests,
             },
         }
     }

@@ -10,6 +10,8 @@
 //! full. `<name>` is then missing while the link runs; a link that fails
 //! puts it back, unless the patch had begun to write it ([`put_back`]).
 
+#[cfg(target_os = "linux")]
+mod interrupt;
 use bald_input_name::MetadataIdentity;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -51,6 +53,21 @@ fn single_link(_: &std::fs::Metadata) -> bool {
     false
 }
 
+/// Rename changes ctime, so the file identity alone cannot rule out a
+/// same-size rewrite. Keep verified chunks for the patch to update.
+pub fn checked(
+    output: &Path,
+    recorded: bald_input_cache_format::CacheOutputIdentity,
+    digests: Option<&bald_input_cache_io::output_digest::OutputDigests>,
+) -> bool {
+    let expected = recorded.identity();
+    previous_identity(output) == Some(expected)
+        && recorded.digest().zip(previous(output)).is_some_and(|(digest, path)| {
+            bald_input_cache_io::output_digest::holds(&path, expected.size, digest, digests)
+        })
+        && restore(output, expected)
+}
+
 /// Put the renamed last output back at `output`, which must be gone, if it
 /// is exactly `expected` (size, modification time, inode and device: the
 /// same file, renamed): a copy of a small one, the file itself otherwise.
@@ -76,10 +93,14 @@ pub fn restore(output: &Path, expected: MetadataIdentity) -> bool {
 /// Move `previous` to `output`, noting it for [`put_back`].
 fn moved(previous: &Path, output: &Path, expected: MetadataIdentity) -> bool {
     let mut noted = MOVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(target_os = "linux")]
+    let Ok(_change) = bald_output_stage::cleanup::WorkingFileGuard::new() else { return false };
     // Linux refuses to replace an existing `output`; elsewhere it was checked gone.
     if !rename_new(previous, output) {
         return false;
     }
+    #[cfg(target_os = "linux")]
+    interrupt::remember(output, previous);
     *noted = Some((output.to_owned(), previous.to_owned(), expected));
     true
 }

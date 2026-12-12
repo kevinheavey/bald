@@ -9,8 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-cache-format.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
+bald-output-stage.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
