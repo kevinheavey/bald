@@ -425,7 +425,7 @@ pub fn prepare(
         }
     }
     if split.dead_strip {
-        bald_macho_incr_live::imports::retain_live(&mut imports, &objects, &names, &object_names, &live, required);
+        bald_macho_incr_import_strength::retain_live(&mut imports, &objects, &names, &object_names, &live, required);
         weak_imports.retain(|name| imports.names.contains(name));
     }
     let mut out_secs: Vec<OutSec> = (0..state.section_count())

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-import-strength.workspace = true
 bald-id.workspace = true
 bald-macho-incr-slots-state.workspace = true
 bald-macho-incr-refs.workspace = true

@@ -86,7 +86,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             });
         }
         let mut seen = FxHashSet::default();
-        let (mut refs, mut weak_refs) = bald_macho_incr_live::imports::references::<false>(object, |symbol_index| {
+        let (mut refs, mut weak_refs) = bald_macho_incr_import_strength::references::<false>(object, |symbol_index| {
             let name = link.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
             allocated(&mut cursor, link, name, &object.symbols[symbol_index]);
             if link.imports.objc_stub.contains_key(&name) {
@@ -106,7 +106,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             object_index,
         );
         let mut dead_refs = if link.dead_strip {
-            bald_macho_incr_live::imports::dead_references(
+            bald_macho_incr_import_strength::dead_references(
                 object,
                 &refs,
                 |atom| {

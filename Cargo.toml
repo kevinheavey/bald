@@ -730,6 +730,7 @@ bald-macho-incr-clear = { path = "crates/bald-macho-incr-clear", version = "1.0.
 bald-macho-incr-data = { path = "crates/bald-macho-incr-data", version = "2.0.0" }
 bald-macho-incr-exports = { path = "crates/bald-macho-incr-exports", version = "1.0.0" }
 bald-macho-incr-image = { path = "crates/bald-macho-incr-image", version = "1.0.0" }
+bald-macho-incr-import-strength = { path = "crates/bald-macho-incr-import-strength", version = "1.0.0" }
 bald-macho-incr-imports = { path = "crates/bald-macho-incr-imports", version = "1.0.0" }
 bald-macho-incr-linkedit = { path = "crates/bald-macho-incr-linkedit", version = "1.0.0" }
 bald-macho-incr-live = { path = "crates/bald-macho-incr-live", version = "1.0.0" }
