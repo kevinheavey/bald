@@ -23395,9 +23395,12 @@ dependencies = [
 name = "bald-wasm-replace-old"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-replace-check",
  "bald-wasm-replace-image",
  "bald-wasm-replace-state",
+ "bald-wasm-room",
  "hashbrown 0.15.5",
 ]
 
