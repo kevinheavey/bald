@@ -2,39 +2,22 @@
 
 use crate::support::archive;
 use crate::support::have_gcc_lto;
-use bald_test_support_base::bald_bfd_executable;
+use crate::support::{compile_gcc, driver_dir, run_with_bald};
 use bald_test_support_base::elf_tools::compiler_archiver;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit14-gnuresolve-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("bin")).unwrap();
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld")).unwrap();
-    // clang -fuse-ld=bfd looks for ld.bfd.
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld.bfd")).unwrap();
-    dir
-}
-
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
-    std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    command_in("gcc", dir)
-        .args(["-O1", "-fPIC"])
-        .args(flags)
-        .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-        .checked_output();
+    compile_gcc(dir, stem, &["-O1", "-fPIC"], flags, source).checked_output();
 }
 
 /// Link `args` with `gcc -flto` driving bald's GNU personality and run the
 /// program.
 fn link_and_run(dir: &Path, args: &[&str]) -> String {
-    let bin = format!("-B{}", dir.join("bin").display());
-    uncached_in("gcc", dir).arg(&bin).arg("-flto").args(args).args(["-o", "prog"]).checked_output();
-    Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).checked_stdout()
+    run_with_bald(dir, &["-flto"], args)
 }
 
 /// GNU ld extracts an archive member for a name a `--defsym` (or script
@@ -46,7 +29,7 @@ fn link_and_run(dir: &Path, args: &[&str]) -> String {
 #[test]
 fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("defsym-weak");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     cc(
         &dir,
         "main",
@@ -64,7 +47,6 @@ fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
         .checked_output();
     let run = Command::new(dir.join("prog")).checked_as("program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "default\n", "GNU ld 2.44 keeps the earlier weak definition and extracts nothing");
 }
 
@@ -81,7 +63,7 @@ fn defsym_read_of_a_weakly_defined_name_extracts_no_member() {
 #[test]
 fn lto_reference_extracts_the_first_weak_member_before_a_strong_ir_member() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("weak-member-first");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     cc(
         &dir,
         "main",
@@ -100,7 +82,6 @@ fn lto_reference_extracts_the_first_weak_member_before_a_strong_ir_member() {
     cc(&dir, "s", &["-flto"], "int v0 = 195;\nint t0 = 195;\n");
     archive(&dir, "liba.a", &["w", "s"]);
     let stdout = link_and_run(&dir, &["main.o", "liba.a"]);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "ctor w\nt0=195\n", "GNU ld 2.44 extracts the weak member first");
 }
 
@@ -115,7 +96,7 @@ fn lto_reference_extracts_the_first_weak_member_before_a_strong_ir_member() {
 #[test]
 fn post_plugin_rescan_does_not_extract_for_a_name_a_later_object_defines() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("rescan-defined");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     cc(
         &dir,
         "main",
@@ -135,7 +116,6 @@ fn post_plugin_rescan_does_not_extract_for_a_name_a_later_object_defines() {
     archive(&dir, "libw.a", &["w"]);
     archive(&dir, "liba.a", &["a00"]);
     let stdout = link_and_run(&dir, &["o0.o", "libw.a", "main.o", "liba.a"]);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "41\n", "GNU ld 2.44 finds v0 defined on its rescan");
 }
 
@@ -155,7 +135,7 @@ fn post_plugin_rescan_does_not_extract_for_a_name_a_later_object_defines() {
 #[test]
 fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("defsym-rescan");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     cc(&dir, "main", &[], "#include <stdio.h>\nextern int v1;\nint main(void) { printf(\"%d\\n\", v1); return 0; }\n");
     cc(&dir, "a00", &["-flto"], "int v1 = 1;\n");
     cc(
@@ -179,7 +159,6 @@ fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
         .checked_as("bald -shared link");
     let nm = Command::new("nm").args(["-D", "--defined-only", "libu.so"]).current_dir(&dir).checked_output();
     let defines_f2 = String::from_utf8_lossy(&nm.stdout).lines().any(|line| line.ends_with(" f2"));
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "ctor a01\n1\n", "GNU ld 2.44 extracts a01.o for the --defsym read");
     assert!(defines_f2, "GNU ld 2.44 extracts libf.a(a01.o) for user.o's f2 on the rescan");
 }
@@ -187,7 +166,7 @@ fn post_plugin_rescan_extracts_for_names_read_after_the_archive() {
 #[test]
 fn lenient_backward_extraction_ignores_references_lto_removes() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("dead-backref");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     cc(
         &dir,
         "main",
@@ -198,7 +177,6 @@ fn lenient_backward_extraction_ignores_references_lto_removes() {
     cc(&dir, "a11", &[], "int v0 = 195;\nlong m_a11(void) { return 1; }\n");
     archive(&dir, "lib.a", &["a11"]);
     let stdout = link_and_run(&dir, &["main.o", "lib.a", "o0.o"]);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "v0=421\n", "GNU ld 2.44 extracts nothing: no reference survives LTO");
 }
 
@@ -215,7 +193,7 @@ fn lenient_backward_extraction_ignores_references_lto_removes() {
 #[test]
 fn lto_objects_for_an_archive_member_follow_the_last_object_before_its_archive() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("lto-position");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     cc(
         &dir,
         "main",
@@ -240,7 +218,6 @@ fn lto_objects_for_an_archive_member_follow_the_last_object_before_its_archive()
     archive(&dir, "l1.a", &["a01"]);
     archive(&dir, "l2.a", &["a03"]);
     let stdout = link_and_run(&dir, &["main.o", "l1.a", "l2.a"]);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "ctor ir\nctor native\n7\n", "GNU ld 2.44 places the LTO output after main.o");
 }
 
@@ -259,7 +236,7 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
                 && Path::new(String::from_utf8_lossy(&output.stdout).trim()).join("LLVMgold.so").is_file()
         });
     skip_unless!(have(&["clang", "ar"]) && llvm_gold, "skipping: needs clang with LLVMgold");
-    let dir = scratch("bitcode-common");
+    let dir = driver_dir(&["ld", "ld.bfd"]);
     let clang = |stem: &str, flags: &[&str], source: &str| {
         std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
         command_in("clang", &dir)
@@ -285,6 +262,5 @@ fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
     uncached_in("clang", &dir).args(["-fuse-ld=bfd", &bin, "-flto", "main.o", "lib.a", "-o", "prog"]).checked_output();
     let run = Command::new(dir.join("prog")).checked_as("program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(stdout, "0\n", "the bitcode member is not linked, as a native one is not");
 }

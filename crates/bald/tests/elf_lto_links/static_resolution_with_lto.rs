@@ -1,31 +1,12 @@
 #![cfg(target_os = "linux")]
-use crate::support::cc;
+use crate::support::{cc, paired_linkers, run_ok};
+use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
-use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
-use bald_test_support_host_tools::skip_unless;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
+use bald_test_support_host_tools::{gnu_ld, skip_unless};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-
-fn gnu_ld() -> PathBuf {
-    std::env::var_os("BALD_REFERENCE_GNU_LD")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld"))
-}
-
-/// A scratch directory with `bald/ld` (bald's GNU personality) and `ref/ld`
-/// (GNU ld 2.44) for `gcc -B`.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit34-lto-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    for sub in ["bald", "ref"] {
-        std::fs::create_dir_all(dir.join(sub)).unwrap();
-    }
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bald/ld")).unwrap();
-    bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref/ld")).unwrap();
-    dir
-}
 
 fn archive(dir: &Path, name: &str, members: &[&str]) {
     let status = Command::new("gcc-ar").arg("rcs").arg(name).args(members).current_dir(dir).status().unwrap();
@@ -61,7 +42,7 @@ fn gcc_link_run(dir: &Path, linker: &str, args: &[&str]) -> (Output, Option<i32>
 #[test]
 fn gnu_gcc_ir_member_with_weak_definition_of_a_common_is_not_loaded() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("common-probe");
+    let dir = paired_linkers(&gnu_ld());
     skip_unless!(
         cc(&dir, "w", &["-flto"], "__attribute__((weak)) int s3 = 4;\nint s0 = 1;\n")
             && cc(
@@ -109,11 +90,6 @@ fn gnu_gcc_ir_member_with_weak_definition_of_a_common_is_not_loaded() {
         let (output, code) = gcc_link_run(&dir, linker, &args);
         assert_eq!(code, Some(4), "{linker}: {}", String::from_utf8_lossy(&output.stderr));
     }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn run_ok(command: &mut Command, what: &str) -> Output {
-    command.env("BALD_CACHE", "0").checked_as(what)
 }
 
 /// Compile C `source` to `<stem>.o` (or, with `-shared` in `flags`, to the
@@ -141,9 +117,7 @@ fn dynsym_names(dir: &Path, exe: &str) -> Vec<String> {
 fn lld_undefined_glob_imports_a_matching_shared_library_symbol() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(available("clang") && lld.is_file(), "skipping: clang or the pinned ld.lld missing");
-    let dir = std::env::temp_dir().join(format!("bald-audit34-lto-glob-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch_dir();
     clang(
         &dir,
         "q",
@@ -209,7 +183,6 @@ fn lld_undefined_glob_imports_a_matching_shared_library_symbol() {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Files `linker` leaves in a fresh directory after `-shared a.o b.o -o o`
@@ -233,6 +206,15 @@ fn lto_side_files(linker: &Path, dir: &Path, mode: &str, extra: &[&str]) -> Vec<
     files
 }
 
+/// Check each saved stage in a clean directory with the same linker setup.
+fn staged_lld() -> (ScratchDir, PathBuf) {
+    let root = scratch_dir();
+    let bald_dir = root.join("bald");
+    std::fs::create_dir_all(&bald_dir).unwrap();
+    let bald = bald_as(&bald_dir, "ld.lld");
+    (root, bald)
+}
+
 /// LLD's `--save-temps=<stage>` saves only the named stages (LLVM's
 /// `Config::addSaveTemps(path, ..., SaveTempsArgs)`; `prelink` is LLD's own
 /// native `o.lto.o`): LLD 23 leaves only `o.resolution.txt` for `resolution`,
@@ -241,10 +223,7 @@ fn lto_side_files(linker: &Path, dir: &Path, mode: &str, extra: &[&str]) -> Vec<
 fn lld_save_temps_stage_selector_limits_the_saved_stages() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(available("clang") && lld.is_file(), "skipping: clang or the pinned ld.lld missing");
-    let root = std::env::temp_dir().join(format!("bald-audit34-lto-stages-{}", std::process::id()));
-    let bald_dir = root.join("bald");
-    std::fs::create_dir_all(&bald_dir).unwrap();
-    let bald = bald_as(&bald_dir, "ld.lld");
+    let (root, bald) = staged_lld();
     for (stage, expected) in [("resolution", "o.resolution.txt"), ("opt", "o.0.4.opt.bc"), ("prelink", "o.lto.o")] {
         let flag = format!("--save-temps={stage}");
         let reference = lto_side_files(&lld, &root.join("ref"), "full", &[&flag]);
@@ -253,7 +232,6 @@ fn lld_save_temps_stage_selector_limits_the_saved_stages() {
         let ours: Vec<_> = ours.into_iter().filter(|name| !name.contains("bald-cache")).collect();
         assert_eq!(ours, reference, "bald {flag}");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// LLD 23 (and 18) save the full-LTO partitions as `o.lto.o` and `o.lto.1.o`
@@ -262,10 +240,7 @@ fn lld_save_temps_stage_selector_limits_the_saved_stages() {
 fn lld_save_temps_writes_no_gold_named_task_objects() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(available("clang") && lld.is_file(), "skipping: clang or the pinned ld.lld missing");
-    let root = std::env::temp_dir().join(format!("bald-audit34-lto-tasks-{}", std::process::id()));
-    let bald_dir = root.join("bald");
-    std::fs::create_dir_all(&bald_dir).unwrap();
-    let bald = bald_as(&bald_dir, "ld.lld");
+    let (root, bald) = staged_lld();
     for (mode, extra) in [("thin", &["--save-temps"][..]), ("full", &["--save-temps", "--lto-partitions=2"][..])] {
         let reference = lto_side_files(&lld, &root.join("ref"), mode, extra);
         assert!(
@@ -276,7 +251,6 @@ fn lld_save_temps_writes_no_gold_named_task_objects() {
         let stray: Vec<_> = ours.iter().filter(|name| name.starts_with("o.lto.o") && *name != "o.lto.o").collect();
         assert!(stray.is_empty(), "bald {mode} {extra:?} leaves {stray:?} (LLD: {reference:?})");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Assemble `source` into `dir/<stem>.o` with the host `as`.
@@ -308,7 +282,7 @@ fn symtab_globals(dir: &Path, file: &str) -> Vec<String> {
 fn plain_reference_to_a_default_version_definition_is_one_symtab_global() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(lld.is_file() && gnu_ld().is_file(), "skipping: the pinned ld.lld or GNU ld 2.44 missing");
-    let dir = scratch("symver-symtab");
+    let dir = paired_linkers(&gnu_ld());
     assemble(&dir, "m", ".globl _start\n_start: call foo\n");
     assemble(&dir, "f", ".globl foo_impl\nfoo_impl: ret\n.symver foo_impl, foo@@V1\n");
     std::fs::write(dir.join("v.map"), "V1 { global: *; };\n").unwrap();
@@ -325,7 +299,6 @@ fn plain_reference_to_a_default_version_definition_is_one_symtab_global() {
     assert!(!gnu_names.iter().any(|name| name == "foo"), "GNU ld: {gnu_names:?}");
     let ours = link(&dir.join("bald/ld"), "bald-gnu.so");
     assert_eq!(ours, gnu_names, "bald GNU personality");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The `.dynsym` names (with versions) of `file` defining `prefix*`.
@@ -342,6 +315,13 @@ fn dynsym_versions(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
     names
 }
 
+fn lld_versions(dir: &Path, lld: &Path, bald: &Path, inputs: &[&str], prefix: &str) -> [Vec<String>; 2] {
+    [(lld, "lld.so"), (bald, "bald.so")].map(|(linker, out)| {
+        run_ok(command_in(linker, dir).args(["-shared", "--version-script=v.map"]).args(inputs).args(["-o", out]), out);
+        dynsym_versions(dir, out, prefix)
+    })
+}
+
 /// LLD's `SymbolTable::insert` keys `foo@@V1` under its stem `foo` and, when
 /// the stem is already present (or arrives later), renames the one `foo` symbol
 /// to `foo@@V1` (`sym->setName(name)`); it does so for every symbol table
@@ -354,25 +334,17 @@ fn dynsym_versions(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
 fn lld_lazy_default_version_spelling_versions_the_plain_definition() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
-    let dir = scratch("lazy-symver");
+    let dir = paired_linkers(&gnu_ld());
     assemble(&dir, "p", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
     assemble(&dir, "x", ".text\n.globl foo_1\n.type foo_1,@function\nfoo_1: ret\n.symver foo_1, foo@@V1\n");
     run_ok(command_in("ar", &dir).args(["rc", "x.a", "x.o"]), "ar");
     std::fs::write(dir.join("v.map"), "V1 { };\nV2 { global: *; } V1;\n").unwrap();
     let bald = bald_as(&dir, "ld.lld");
     for inputs in [["p.o", "x.a"], ["x.a", "p.o"]] {
-        let mut found = Vec::new();
-        for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
-            run_ok(
-                command_in(linker, &dir).args(["-shared", "--version-script=v.map"]).args(inputs).args(["-o", out]),
-                out,
-            );
-            found.push(dynsym_versions(&dir, out, "foo"));
-        }
+        let found = lld_versions(&dir, &lld, &bald, &inputs, "foo");
         assert_eq!(found[0], ["foo@@V1"], "LLD {inputs:?}");
         assert_eq!(found[1], found[0], "bald {inputs:?}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// In LLD both definitions land on the one symbol `bar`, and LLD reports a
@@ -385,7 +357,7 @@ fn lld_lazy_default_version_spelling_versions_the_plain_definition() {
 fn lld_plain_and_default_version_definitions_in_one_object_are_not_duplicates() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
-    let dir = scratch("same-file-symver");
+    let dir = paired_linkers(&gnu_ld());
     assemble(
         &dir,
         "d2",
@@ -393,14 +365,9 @@ fn lld_plain_and_default_version_definitions_in_one_object_are_not_duplicates() 
     );
     std::fs::write(dir.join("v.map"), "V1 { global: *; };\nV2 { } V1;\n").unwrap();
     let bald = bald_as(&dir, "ld.lld");
-    let mut found = Vec::new();
-    for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
-        run_ok(command_in(linker, &dir).args(["-shared", "--version-script=v.map", "d2.o", "-o", out]), out);
-        found.push(dynsym_versions(&dir, out, "bar"));
-    }
+    let found = lld_versions(&dir, &lld, &bald, &["d2.o"], "bar");
     assert_eq!(found[0], ["bar@@V2"], "LLD");
     assert_eq!(found[1], found[0], "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Link `-shared --version-script=v.map <inputs> -o <out>` with GNU ld 2.44
@@ -433,7 +400,7 @@ fn gnu_shared_pair(dir: &Path, inputs: &[&str], prefix: &str) -> [Result<Vec<Str
 #[test]
 fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_plain_one() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("split-symver");
+    let dir = paired_linkers(&gnu_ld());
     assemble(&dir, "w", ".text\n.weak bar\n.type bar,@function\nbar: ret\n");
     assemble(&dir, "v", ".text\n.globl bi\n.type bi,@function\nbi: nop\nnop\nret\n.symver bi, bar@@V2\n");
     assemble(&dir, "s", ".text\n.globl bar\n.type bar,@function\nbar: nop\nret\n");
@@ -441,7 +408,6 @@ fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_
     let [reference, ours] = gnu_shared_pair(&dir, &["w.o", "v.o", "s.o"], "bar");
     assert_eq!(reference, Ok(vec!["bar@@V1".to_owned(), "bar@@V2".to_owned()]), "GNU ld 2.44");
     assert_eq!(ours, Ok(vec!["bar@@V2".to_owned(), "bar@V1".to_owned()]), "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// For an armap entry `foo@@V1`, GNU ld's `elf_link_add_archive_symbols` looks
@@ -452,7 +418,7 @@ fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_
 #[test]
 fn gnu_default_version_archive_entry_stops_at_a_defined_nondefault_version() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("armap-symver");
+    let dir = paired_linkers(&gnu_ld());
     assemble(
         &dir,
         "o0",
@@ -464,7 +430,6 @@ fn gnu_default_version_archive_entry_stops_at_a_defined_nondefault_version() {
     let [reference, ours] = gnu_shared_pair(&dir, &["o0.o", "o1.a"], "foo");
     assert_eq!(reference, Ok(vec!["foo@V1".to_owned()]), "GNU ld 2.44");
     assert_eq!(ours, reference, "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// After parsing, LLD's `redirectSymbols` combines each non-default `foo@v1`
@@ -477,7 +442,7 @@ fn gnu_default_version_archive_entry_stops_at_a_defined_nondefault_version() {
 fn lld_nondefault_version_absorbs_the_plain_definition_the_script_gives_that_version() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
-    let dir = scratch("plain-into-nondefault");
+    let dir = paired_linkers(&gnu_ld());
     assemble(
         &dir,
         "c",
@@ -498,7 +463,6 @@ fn lld_nondefault_version_absorbs_the_plain_definition_the_script_gives_that_ver
     }
     assert_eq!(found[0], (vec!["foo@V2".to_owned()], Some("foo@V2".to_owned())), "LLD");
     assert_eq!(found[1], found[0], "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld ties `foo@@V1` to the plain `foo` (the script gives it V1 too) but
@@ -509,7 +473,7 @@ fn lld_nondefault_version_absorbs_the_plain_definition_the_script_gives_that_ver
 #[test]
 fn gnu_two_default_versions_are_allowed_when_the_plain_definition_splits_them() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("two-defaults");
+    let dir = paired_linkers(&gnu_ld());
     assemble(&dir, "wp", ".text\n.weak foo\n.type foo,@function\nfoo: nop\nret\n");
     assemble(&dir, "a1", ".text\n.globl f1\n.type f1,@function\nf1: ret\n.symver f1, foo@@V1\n");
     assemble(&dir, "a2", ".text\n.globl f2\n.type f2,@function\nf2: nop\nnop\nret\n.symver f2, foo@@V2\n");
@@ -517,7 +481,6 @@ fn gnu_two_default_versions_are_allowed_when_the_plain_definition_splits_them() 
     let [reference, ours] = gnu_shared_pair(&dir, &["wp.o", "a1.o", "a2.o"], "foo");
     assert_eq!(reference, Ok(vec!["foo@@V1".to_owned(), "foo@@V2".to_owned()]), "GNU ld 2.44");
     assert_eq!(ours, reference, "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld 2.44 exports `bar@V2` (nv.o), `bar@@V1` (d1.o) and the plain `bar` as
@@ -528,7 +491,7 @@ fn gnu_two_default_versions_are_allowed_when_the_plain_definition_splits_them() 
 #[test]
 fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("split-nondefault");
+    let dir = paired_linkers(&gnu_ld());
     assemble(&dir, "nv", ".text\n.globl b2\n.type b2,@function\nb2: ret\n.symver b2, bar@V2\n");
     assemble(&dir, "pl", ".text\n.globl bar\n.type bar,@function\nbar: nop\nret\n");
     assemble(&dir, "d1", ".text\n.globl b1\n.type b1,@function\nb1: nop\nnop\nret\n.symver b1, bar@@V1\n");
@@ -536,7 +499,6 @@ fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin(
     let [reference, ours] = gnu_shared_pair(&dir, &["nv.o", "pl.o", "d1.o"], "bar");
     assert_eq!(reference, Ok(vec!["bar@@V1".to_owned(), "bar@@V2".to_owned(), "bar@V2".to_owned()]), "GNU ld 2.44");
     assert_eq!(ours, Ok(vec!["bar@@V1".to_owned(), "bar@V2".to_owned()]), "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// LLD combines a defined `bar@V1` with `bar@@V1` and reports a duplicate when
@@ -549,17 +511,12 @@ fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin(
 fn lld_localized_nondefault_version_does_not_collide_with_the_default() {
     let lld = reference_lld_path(Flavor::LdLld);
     skip_unless!(lld.is_file(), "skipping: the pinned ld.lld missing");
-    let dir = scratch("local-nondefault");
+    let dir = paired_linkers(&gnu_ld());
     assemble(&dir, "n1", ".text\n.globl x1\n.type x1,@function\nx1: ret\n.symver x1, bar@V1\n");
     assemble(&dir, "dd1", ".text\n.globl x2\n.type x2,@function\nx2: nop\nret\n.symver x2, bar@@V1\n");
     std::fs::write(dir.join("v.map"), "V1 { local: *; };\n").unwrap();
     let bald = bald_as(&dir, "ld.lld");
-    let mut found = Vec::new();
-    for (linker, out) in [(lld.as_path(), "lld.so"), (bald.as_path(), "bald.so")] {
-        run_ok(command_in(linker, &dir).args(["-shared", "--version-script=v.map", "n1.o", "dd1.o", "-o", out]), out);
-        found.push(dynsym_versions(&dir, out, "bar"));
-    }
+    let found = lld_versions(&dir, &lld, &bald, &["n1.o", "dd1.o"], "bar");
     assert_eq!(found[0], ["bar@@V1"], "LLD");
     assert_eq!(found[1], found[0], "bald");
-    let _ = std::fs::remove_dir_all(&dir);
 }

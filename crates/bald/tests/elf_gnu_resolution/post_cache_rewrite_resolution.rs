@@ -3,23 +3,18 @@
 use crate::support::MAIN_CALLS_HOOK_ALIAS;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{ScratchDir, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn have_gcc_lto() -> bool {
     static PROBE: bald_par::Once<bool> = bald_par::Once::new();
     let ok = *PROBE.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("bald-audit19-gnu-probe-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        std::fs::write(dir.join("p.c"), "int main(void) { return 0; }\n").unwrap();
-        let ok = command_in("gcc", &dir)
-            .args(["-flto", "-c", "p.c", "-o", "p.o"])
-            .output()
-            .is_ok_and(|out| out.status.success());
-        let _ = std::fs::remove_dir_all(&dir);
-        ok
+        let dir = scratch_dir();
+        dir.write("p.c", "int main(void) { return 0; }\n");
+        command_in("gcc", &dir).args(["-flto", "-c", "p.c", "-o", "p.o"]).output().is_ok_and(|out| out.status.success())
     });
     if !ok {
         eprintln!("skipping: gcc -flto unavailable");
@@ -29,9 +24,8 @@ fn have_gcc_lto() -> bool {
 
 /// A scratch directory with `bald/ld` (bald's GNU personality) and, when
 /// GNU ld 2.44 is installed, `ref/ld`, for `gcc -B` (and `ld.bfd` for clang).
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit19-gnu-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn scratch() -> ScratchDir {
+    let dir = scratch_dir();
     std::fs::create_dir_all(dir.join("bald")).unwrap();
     // `clang -fuse-ld=bfd` looks for `ld.bfd`, `gcc` for `ld`.
     for name in ["ld", "ld.bfd"] {
@@ -45,12 +39,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
-    std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    command_in("gcc", dir)
-        .arg("-O2")
-        .args(flags)
-        .args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-        .checked_output();
+    crate::support::compile_gcc(dir, stem, &["-O2"], flags, source).checked_output();
 }
 
 /// Link `args` with `gcc -B<dir>/<linker>` into `<linker>.out`; on success
@@ -84,7 +73,7 @@ fn driver_link_and_run(dir: &Path, driver: &str, linker: &str, args: &[&str]) ->
 #[test]
 fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("rescan-preempted");
+    let dir = scratch();
     cc(
         &dir,
         "main",
@@ -100,7 +89,6 @@ fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("3\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("3\n"), "liblog.a(log.o) must not be extracted on the rescan");
 }
 
@@ -111,7 +99,7 @@ fn post_plugin_rescan_ignores_preempted_ir_definition_overridden_later() {
 #[test]
 fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("script-after-referrer");
+    let dir = scratch();
     cc(&dir, "main", &[], MAIN_CALLS_HOOK_ALIAS);
     cc(&dir, "shared", &["-fPIC"], "const char *hook(void) { return \"shared\"; }\n");
     cc(&dir, "member", &[], "const char *hook(void) { return \"archive\"; }\n");
@@ -123,7 +111,6 @@ fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("archive\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("archive\n"), "the dropped libhook.so must not settle `hook`");
 }
 
@@ -134,7 +121,7 @@ fn script_read_after_its_referrer_extracts_past_a_dropped_as_needed_library() {
 #[test]
 fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
     skip_unless!(have(&["gcc", "clang", "ar"]) && have_gcc_lto());
-    let dir = scratch("clang-gcc-fat");
+    let dir = scratch();
     std::fs::write(
         dir.join("main.c"),
         "#include <stdio.h>\nextern const char *g0(void);\nint main(void) { printf(\"g0=%s\\n\", g0()); return 0; }\n",
@@ -143,7 +130,6 @@ fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
     let clang = Command::new("clang").args(["-O2", "-flto", "-c", "main.c", "-o", "main.o"]).current_dir(&dir).output();
     if !clang.is_ok_and(|out| out.status.success()) {
         eprintln!("skipping: clang -flto unavailable");
-        let _ = std::fs::remove_dir_all(&dir);
         return;
     }
     cc(&dir, "g", &["-flto", "-ffat-lto-objects"], "const char *g0(void) { return \"fat\"; }\n");
@@ -153,7 +139,6 @@ fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
         assert_eq!(driver_link_and_run(&dir, "clang", "ref", &args).as_deref(), Ok("g0=fat\n"), "GNU ld 2.44");
     }
     let bald = driver_link_and_run(&dir, "clang", "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("g0=fat\n"), "libg.a(g.o) must link from its machine code");
 }
 
@@ -165,7 +150,7 @@ fn clang_lto_links_a_gcc_fat_archive_member_from_machine_code() {
 #[test]
 fn ir_common_does_not_extract_a_tentative_archive_member() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("ir-common-tentative");
+    let dir = scratch();
     cc(
         &dir,
         "main",
@@ -185,7 +170,6 @@ fn ir_common_does_not_extract_a_tentative_archive_member() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("v0=195\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("v0=195\n"), "lib.a(a00.o) must not be extracted for the IR common");
 }
 
@@ -195,7 +179,7 @@ fn ir_common_does_not_extract_a_tentative_archive_member() {
 #[test]
 fn post_plugin_rescan_loads_a_fat_member_after_an_earlier_weak_reference() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("rescan-fat-weak");
+    let dir = scratch();
     cc(
         &dir,
         "main",
@@ -216,7 +200,6 @@ fn post_plugin_rescan_loads_a_fat_member_after_an_earlier_weak_reference() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("7\nuse 7\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("7\nuse 7\n"), "the rescan must load libfat.a(fat.o)");
 }
 
@@ -233,7 +216,7 @@ fn post_plugin_rescan_loads_a_fat_member_after_an_earlier_weak_reference() {
 #[test]
 fn earlier_defsym_definition_leaves_an_as_needed_library_unneeded() {
     skip_unless!(have(&["gcc", "readelf"]));
-    let dir = scratch("defsym-asneeded");
+    let dir = scratch();
     cc(
         &dir,
         "main",
@@ -260,7 +243,6 @@ fn earlier_defsym_definition_leaves_an_as_needed_library_unneeded() {
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
     let bald_needed = bald.is_ok() && needed("bald");
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("impl\n"), "libapi.so must not be loaded");
     assert!(!bald_needed, "libapi.so must not be NEEDED");
 }
@@ -271,7 +253,7 @@ fn earlier_defsym_definition_leaves_an_as_needed_library_unneeded() {
 #[test]
 fn excluded_archive_common_beside_ir_common_and_dso_definition_stays_defined() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("exclude-libs-common");
+    let dir = scratch();
     cc(
         &dir,
         "main",
@@ -288,7 +270,6 @@ fn excluded_archive_common_beside_ir_common_and_dso_definition_stays_defined() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("v1=7 archive\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("v1=7 archive\n"), "v1 must stay the executable's own definition");
 }
 
@@ -298,7 +279,7 @@ fn excluded_archive_common_beside_ir_common_and_dso_definition_stays_defined() {
 #[test]
 fn ir_reference_binds_a_later_shared_library_not_an_earlier_archive() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("ir-backward");
+    let dir = scratch();
     cc(
         &dir,
         "main",
@@ -314,6 +295,5 @@ fn ir_reference_binds_a_later_shared_library_not_an_earlier_archive() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("f3=shared\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("f3=shared\n"), "f3 must bind to libfoo.so");
 }

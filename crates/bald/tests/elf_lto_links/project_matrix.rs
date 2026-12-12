@@ -54,15 +54,7 @@ impl Case {
 
     /// Whether `gcc -flto` objects can be built here.
     fn gcc_lto(&self) -> bool {
-        self.dir.write("probe.c", "int probe(void) { return 0; }\n");
-        let ok = command_in("gcc", &self.dir)
-            .args(["-flto", "-c", "probe.c", "-o", "probe_ir.o"])
-            .output()
-            .is_ok_and(|out| out.status.success());
-        if !ok {
-            eprintln!("skipping: gcc -flto unavailable");
-        }
-        ok
+        crate::support::probe_object(&self.dir, "probe_ir.o")
     }
 
     fn build(&self, program: &str, args: &[&str]) {

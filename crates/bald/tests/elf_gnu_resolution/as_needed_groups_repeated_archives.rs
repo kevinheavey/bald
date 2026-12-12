@@ -1,26 +1,15 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::archive;
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use crate::support::{compile_gcc, driver_dir, run_with_bald};
+use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit9-groups-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("bin")).unwrap();
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld")).unwrap();
-    dir
-}
-
 fn cc(dir: &Path, stem: &str, source: &str) {
-    std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    command_in("gcc", dir)
-        .args(["-fPIC", "-O1", "-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-        .checked_output();
+    compile_gcc(dir, stem, &["-fPIC", "-O1"], &[], source).checked_output();
 }
 
 fn shared(dir: &Path, name: &str, source: &str) {
@@ -33,15 +22,13 @@ fn shared(dir: &Path, name: &str, source: &str) {
 
 /// Link `args` with gcc driving bald's GNU personality and run the program.
 fn link_and_run(dir: &Path, args: &[&str]) -> String {
-    let bin = format!("-B{}", dir.join("bin").display());
-    uncached_in("gcc", dir).arg(&bin).args(args).args(["-o", "prog"]).checked_output();
-    Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).checked_stdout()
+    run_with_bald(dir, &[], args)
 }
 
 #[test]
 fn unneeded_as_needed_library_shadowed_by_an_earlier_needed_one_extracts_nothing() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("shadowed-as-needed");
+    let dir = driver_dir(&["ld"]);
     cc(&dir, "main", "#include <stdio.h>\nint foo(void);\nint main(void){ printf(\"foo=%d\\n\", foo()); return 0; }\n");
     shared(&dir, "first", "int foo(void){ return 1; }\n");
     shared(&dir, "second", "int helper(void);\nint foo(void){ return helper(); }\n");
@@ -58,13 +45,12 @@ fn unneeded_as_needed_library_shadowed_by_an_earlier_needed_one_extracts_nothing
     );
     // GNU ld 2.44 prints only "foo=1".
     assert_eq!(out, "foo=1\n", "an unneeded --as-needed library's reference extracted an archive member");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn needed_as_needed_library_reference_extracts_a_member_that_overrides_it() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("override-member");
+    let dir = driver_dir(&["ld"]);
     cc(&dir, "main", "#include <stdio.h>\nint s1(void);\nint main(void){ printf(\"%d\\n\", s1()); return 0; }\n");
     cc(&dir, "early", "int s3(void){ return 10; }\n");
     cc(&dir, "late", "int s3(void){ return 20; }\nint s1(void){ return 21; }\n");
@@ -78,13 +64,12 @@ fn needed_as_needed_library_reference_extracts_a_member_that_overrides_it() {
     );
     // GNU ld 2.44: late.o is extracted for libd.so's s3 and its s1 wins.
     assert_eq!(out, "21\n", "the --as-needed library's reference did not extract late.o");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn repeated_archive_does_not_extract_an_lto_member_with_a_common_twice() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("lto-common-twice");
+    let dir = driver_dir(&["ld"]);
     std::fs::write(
         dir.join("main.c"),
         "#include <stdio.h>\nint foo(void);\nint main(void){ printf(\"%d\\n\", foo()); return 0; }\n",
@@ -96,13 +81,12 @@ fn repeated_archive_does_not_extract_an_lto_member_with_a_common_twice() {
     archive(&dir, "libfoo.a", &["foo"]);
     let out = link_and_run(&dir, &["main.o", "libfoo.a", "libfoo.a"]);
     assert_eq!(out, "41\n");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn undefined_root_extracts_the_archive_member_before_a_later_as_needed_definer() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("root-before-as-needed");
+    let dir = driver_dir(&["ld"]);
     cc(&dir, "main", "#include <stdio.h>\nint s1(void);\nint main(void){ printf(\"%d\\n\", s1()); return 0; }\n");
     cc(&dir, "m", "int s5(void){ return 305; }\n");
     archive(&dir, "liba.a", &["m"]);
@@ -114,13 +98,12 @@ fn undefined_root_extracts_the_archive_member_before_a_later_as_needed_definer()
     );
     // GNU ld 2.44: m.o is extracted for the -u root and libd0.so dropped.
     assert_eq!(out, "305\n");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn wrapped_real_reference_to_a_name_the_program_defines_does_not_need_the_library() {
     skip_unless!(have(&["gcc"]));
-    let dir = scratch("wrap-real-defined");
+    let dir = driver_dir(&["ld"]);
     cc(&dir, "main", "#include <stdio.h>\nint s6(void){ return 1; }\nint main(void){ puts(\"main\"); return 0; }\n");
     shared(
         &dir,
@@ -132,5 +115,4 @@ fn wrapped_real_reference_to_a_name_the_program_defines_does_not_need_the_librar
     let out = link_and_run(&dir, &["main.o", "-Wl,--wrap=s6", "-Wl,--as-needed", "libd.so", "-Wl,--no-as-needed"]);
     // GNU ld 2.44 drops libd.so: its constructor never runs.
     assert_eq!(out, "main\n");
-    let _ = std::fs::remove_dir_all(&dir);
 }

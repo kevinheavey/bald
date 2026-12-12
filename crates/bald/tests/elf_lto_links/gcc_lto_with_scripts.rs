@@ -1,31 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
-use std::path::{Path, PathBuf};
+use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in};
+use std::path::Path;
 use std::process::Command;
-
-fn have_gcc_lto() -> bool {
-    let dir = std::env::temp_dir().join(format!("bald-audit18-probe-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    std::fs::write(dir.join("p.c"), "int main(void) { return 0; }\n").unwrap();
-    let ok = command_in("gcc", &dir)
-        .args(["-flto", "-c", "p.c", "-o", "p.o"])
-        .output()
-        .is_ok_and(|out| out.status.success());
-    let _ = std::fs::remove_dir_all(&dir);
-    if !ok {
-        eprintln!("skipping: gcc -flto unavailable");
-    }
-    ok
-}
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit18-gccltoscripts-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("bin")).unwrap();
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld")).unwrap();
-    dir
-}
 
 fn run(dir: &Path, program: &str) -> String {
     let out = Command::new(dir.join(program)).current_dir(dir).output().unwrap();
@@ -42,8 +19,15 @@ fn run(dir: &Path, program: &str) -> String {
 /// linkers keep the entries.
 #[test]
 fn static_export_dynamic_keeps_lto_definitions_like_gnu_ld() {
-    bald_test_support_host_tools::skip_unless!(have_gcc_lto());
-    let dir = scratch("static-e");
+    bald_test_support_host_tools::skip_unless!(crate::support::gcc_lto_probe(
+        &scratch_dir(),
+        "p.c",
+        "int main(void) { return 0; }\n",
+        "p.o"
+    ));
+    let dir = scratch_dir();
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bin/ld")).unwrap();
     std::fs::write(
         dir.join("r.c"),
         "#include <stdio.h>\n\
@@ -69,13 +53,11 @@ fn static_export_dynamic_keeps_lto_definitions_like_gnu_ld() {
         let stderr = String::from_utf8_lossy(&link.stderr);
         if stderr.contains("cannot find -lc") {
             eprintln!("skipping: no static libc");
-            let _ = std::fs::remove_dir_all(&dir);
             return;
         }
         panic!("bald static LTO link failed: {stderr}");
     }
     let stdout = run(&dir, "r.out");
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(
         stdout, "test alpha\ntest beta\n2 tests\n",
         "GNU ld 2.44 reports the exported IR definitions as visible from outside under -static -E"

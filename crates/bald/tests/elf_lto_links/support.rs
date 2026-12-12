@@ -4,11 +4,26 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::{gnu_ld, ok};
 use std::path::Path;
-use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
+
+/// A scratch directory with `bald/ld` (bald's GNU personality) and `ref/ld`
+/// (GNU ld 2.44) for `gcc -B`.
+pub(crate) fn paired_linkers(reference: &Path) -> ScratchDir {
+    let dir = scratch_dir();
+    for sub in ["bald", "ref"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bald/ld")).unwrap();
+    bald_test_support_lld::stage_elf_linker(reference, dir.join("ref/ld")).unwrap();
+    dir
+}
+
+pub(crate) fn run_ok(command: &mut Command, what: &str) -> Output {
+    command.env("BALD_CACHE", "0").checked_as(what)
+}
 
 pub(crate) fn archive(dir: &Path, name: &str, members: &[&str]) {
     let _ = std::fs::remove_file(dir.join(name));
@@ -28,11 +43,17 @@ pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) -> bool {
 }
 
 pub(crate) fn have_gcc_lto(dir: &Path) -> bool {
-    std::fs::write(dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
-    let ok = command_in("gcc", dir)
-        .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-        .output()
-        .is_ok_and(|out| out.status.success());
+    probe_object(dir, "probe.o")
+}
+
+pub(crate) fn probe_object(dir: &Path, object: &str) -> bool {
+    gcc_lto_probe(dir, "probe.c", "int probe(void) { return 0; }\n", object)
+}
+
+pub(crate) fn gcc_lto_probe(dir: &Path, file: &str, source: &str, object: &str) -> bool {
+    std::fs::write(dir.join(file), source).unwrap();
+    let ok =
+        command_in("gcc", dir).args(["-flto", "-c", file, "-o", object]).output().is_ok_and(|out| out.status.success());
     if !ok {
         eprintln!("skipping: gcc -flto unavailable");
     }
@@ -42,8 +63,7 @@ pub(crate) fn have_gcc_lto(dir: &Path) -> bool {
 /// A scratch directory with `bald/ld` and, when installed, `ref/ld` (GNU ld
 /// 2.44), for `gcc -B<dir>/`.
 pub(crate) struct GnuCase {
-    _tmp: tempfile::TempDir,
-    pub(crate) dir: PathBuf,
+    pub(crate) dir: ScratchDir,
     cflags: &'static [&'static str],
 }
 
@@ -65,8 +85,7 @@ impl GnuCase {
     }
 
     fn with_cflags(cflags: &'static [&'static str]) -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for sub in ["bald", "ref"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
@@ -74,7 +93,7 @@ impl GnuCase {
         if gnu_ld().is_file() {
             bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref").join("ld")).unwrap();
         }
-        Self { _tmp: tmp, dir, cflags }
+        Self { dir, cflags }
     }
 
     pub(crate) fn write(&self, file: &str, text: &str) {

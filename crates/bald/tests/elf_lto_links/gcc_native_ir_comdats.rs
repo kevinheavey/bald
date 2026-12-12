@@ -1,10 +1,9 @@
 #![cfg(target_os = "linux")]
-use crate::support::cc;
-use bald_test_support_base::bald_bfd_executable;
+use crate::support::{cc, paired_linkers, run_ok as ok};
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Command;
 
 fn gnu_ld() -> PathBuf {
     // The oracle is pinned to GNU 2.44, but its installation prefix is not.
@@ -25,23 +24,6 @@ fn gnu_ld() -> PathBuf {
         .unwrap_or(fallback)
 }
 
-fn ok(command: &mut Command, what: &str) -> Output {
-    command.env("BALD_CACHE", "0").checked_as(what)
-}
-
-/// A scratch directory with `bald/ld` (bald's GNU personality) and `ref/ld`
-/// (GNU ld 2.44) for `gcc -B`.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit33-gccmix-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    for sub in ["bald", "ref"] {
-        std::fs::create_dir_all(dir.join(sub)).unwrap();
-    }
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bald/ld")).unwrap();
-    bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref/ld")).unwrap();
-    dir
-}
-
 /// GNU ld reads the `--as-needed` library while the IR's reference to its
 /// default-version definition `use@@V1` is pending, so the library's own
 /// undefined reference to `idn` is visible to the plugin: GNU ld 2.44 answers
@@ -52,7 +34,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("versioned-callback");
+    let dir = paired_linkers(&gnu_ld());
     skip_unless!(
         cc(&dir, "l", &["-fPIC"], "extern void idn(const char *);\nvoid use(void) { idn(\"lib\"); }\n")
             && cc(
@@ -90,7 +72,6 @@ fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition(
     }
     assert_eq!(outputs[0], "idn lib\n", "GNU ld 2.44 reference output");
     assert_eq!(outputs[1], outputs[0], "bald output");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// For an IR definition whose name an `--as-needed` shared library also
@@ -103,7 +84,7 @@ fn gnu_deferred_versioned_as_needed_library_reference_exports_the_ir_definition(
 #[test]
 fn gnu_ir_comdat_also_defined_by_an_as_needed_library_is_not_forced_global() {
     skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
-    let dir = scratch("as-needed-comdat");
+    let dir = paired_linkers(&gnu_ld());
     let header = "inline __attribute__((noinline)) const char *which() { return SIDE; }\n";
     std::fs::write(dir.join("h.hpp"), header).unwrap();
     std::fs::write(dir.join("l.cpp"), "#include \"h.hpp\"\nconst char *g() { return which(); }\n").unwrap();
@@ -159,5 +140,4 @@ fn gnu_ir_comdat_also_defined_by_an_as_needed_library_is_not_forced_global() {
     }
     assert_eq!(results[0], ("prog lib\n".to_owned(), false), "GNU ld 2.44 reference");
     assert_eq!(results[1], results[0], "bald: (output, exports _Z5whichv)");
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::{CheckedCommand, ScratchDir, scratch_dir};
 use bald_test_support_host_tools::skip_unless;
 use std::path::PathBuf;
 use std::process::Command;
@@ -25,8 +25,7 @@ const RISCV64: Target = Target {
 };
 
 struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
+    dir: ScratchDir,
     target: &'static Target,
     sysroot: Option<PathBuf>,
 }
@@ -70,15 +69,10 @@ impl Case {
         } else {
             bald_bfd_executable()
         };
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         std::fs::create_dir(dir.join("bin")).unwrap();
         bald_test_support_lld::stage_elf_linker(linker, dir.join("bin/ld")).unwrap();
-        Some(Self { _tmp: tmp, dir, target, sysroot })
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join(name), text).unwrap();
+        Some(Self { dir, target, sysroot })
     }
 
     fn cc(&self, args: &[&str]) {
@@ -137,9 +131,9 @@ impl Case {
 fn gnu_weak_shared_definition_needs_a_copy_site_to_displace_a_later_common_on_aarch64_and_riscv64() {
     for target in [&AARCH64, &RISCV64] {
         let Some(case) = Case::new(target) else { continue };
-        case.write("dw.c", "__attribute__((weak)) int var1[2] = {150};\n");
-        case.write("c.c", "__attribute__((common)) int var1[4];\nint get(void) { return var1[0]; }\n");
-        case.write(
+        case.dir.write("dw.c", "__attribute__((weak)) int var1[2] = {150};\n");
+        case.dir.write("c.c", "__attribute__((common)) int var1[4];\nint get(void) { return var1[0]; }\n");
+        case.dir.write(
             "m.c",
             "#include <stdio.h>\nextern int var1[];\nint get(void);\n\
              int main(void) { printf(\"%d %d\\n\", var1[0], get()); return 0; }\n",
@@ -169,13 +163,13 @@ fn gnu_weak_shared_definition_needs_a_copy_site_to_displace_a_later_common_on_aa
 #[test]
 fn gnu_hidden_reference_after_a_shared_override_of_a_common_extracts_a_weak_archive_definition() {
     let Some(case) = Case::new(&X86_64) else { return };
-    case.write("c.c", "int var1;\n");
-    case.write("lib.c", "int var1 = 102;\n");
-    case.write("w.c", "__attribute__((weak)) int var1 = 200;\n");
+    case.dir.write("c.c", "int var1;\n");
+    case.dir.write("lib.c", "int var1 = 102;\n");
+    case.dir.write("w.c", "__attribute__((weak)) int var1 = 200;\n");
     for (name, visibility) in [("mh.c", "hidden"), ("mp.c", "protected")] {
-        case.write(
+        case.dir.write(
             name,
-            &format!(
+            format!(
                 "#include <stdio.h>\nextern int var1 __attribute__((visibility(\"{visibility}\")));\n\
                  int main(void) {{ printf(\"var1=%d\\n\", var1); return 0; }}\n"
             ),
@@ -207,15 +201,15 @@ fn gnu_hidden_reference_after_a_shared_override_of_a_common_extracts_a_weak_arch
 fn gnu_lto_ir_weak_definition_before_a_shared_definition_keeps_a_later_common() {
     let Some(case) = Case::new(&X86_64) else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint get_w(void); int get_c(void);\n\
          int main(void) { printf(\"%d %d %d\\n\", var1[0], get_w(), get_c()); return 0; }\n",
     );
-    case.write("w.c", "__attribute__((weak)) int var1[1] = {200};\nint get_w(void) { return var1[0]; }\n");
-    case.write("c.c", "__attribute__((common)) int var1[1];\nint get_c(void) { return var1[0]; }\n");
-    case.write("d.c", "int var1[1] = {161};\n");
-    case.write("dw.c", "__attribute__((weak)) int var1[1] = {151};\n");
+    case.dir.write("w.c", "__attribute__((weak)) int var1[1] = {200};\nint get_w(void) { return var1[0]; }\n");
+    case.dir.write("c.c", "__attribute__((common)) int var1[1];\nint get_c(void) { return var1[0]; }\n");
+    case.dir.write("d.c", "int var1[1] = {161};\n");
+    case.dir.write("dw.c", "__attribute__((weak)) int var1[1] = {151};\n");
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.cc(&["-O1", "-fPIC", "-shared", "dw.c", "-o", "libdw.so"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-c", "m.c", "c.c"]);
@@ -240,15 +234,15 @@ fn gnu_lto_ir_weak_definition_before_a_shared_definition_keeps_a_later_common() 
 fn gnu_lto_as_needed_weak_shared_definition_after_a_common_is_not_needed() {
     let Some(case) = Case::new(&X86_64) else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint w_fn(void) __attribute__((weak));\n\
          int main(void) { printf(\"%d %d\\n\", var1[0], w_fn ? w_fn() : -1); return 0; }\n",
     );
-    case.write("c.c", "__attribute__((common)) int var1[1];\n");
-    case.write("w.c", "__attribute__((weak)) int var1[1] = {153};\nint w_fn(void) { return 3; }\n");
-    case.write("s.c", "int var1[1] = {174};\n");
-    case.write("u.c", "int unrelated(void) { return 1; }\n");
+    case.dir.write("c.c", "__attribute__((common)) int var1[1];\n");
+    case.dir.write("w.c", "__attribute__((weak)) int var1[1] = {153};\nint w_fn(void) { return 3; }\n");
+    case.dir.write("s.c", "int var1[1] = {174};\n");
+    case.dir.write("u.c", "int unrelated(void) { return 1; }\n");
     case.cc(&["-O1", "-fPIC", "-shared", "w.c", "-o", "libw.so"]);
     case.cc(&["-O1", "-fPIC", "-shared", "s.c", "-o", "libs.so"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-c", "m.c", "c.c"]);
@@ -269,10 +263,11 @@ fn gnu_lto_as_needed_weak_shared_definition_after_a_common_is_not_needed() {
 fn gnu_lto_rescan_does_not_extract_an_archive_before_the_ir_for_a_versioned_as_needed_definition() {
     let Some(case) = Case::new(&X86_64) else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write("a.c", "int foo(void) { return 1; }\n");
-    case.write("d.c", "int foo(void) { return 2; }\n");
-    case.write("v.map", "V1 { global: *; };\n");
-    case.write("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
+    case.dir.write("a.c", "int foo(void) { return 1; }\n");
+    case.dir.write("d.c", "int foo(void) { return 2; }\n");
+    case.dir.write("v.map", "V1 { global: *; };\n");
+    case.dir
+        .write("m.c", "#include <stdio.h>\nint foo(void);\nint main(void) { printf(\"%d\\n\", foo()); return 0; }\n");
     case.cc(&["-O1", "-fPIE", "-c", "a.c"]);
     case.ar("liba.a", &["a.o"]);
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-Wl,--version-script=v.map", "-o", "libd.so"]);
@@ -303,14 +298,14 @@ fn gnu_lto_rescan_does_not_extract_an_archive_before_the_ir_for_a_versioned_as_n
 fn gnu_lto_settles_ir_commons_and_weak_definitions_against_libraries_in_input_order() {
     let Some(case) = Case::new(&X86_64) else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint gw(void); int gc(void);\n\
          int main(void) { printf(\"%d %d %d\\n\", var1[0], gw(), gc()); return 0; }\n",
     );
-    case.write("w.c", "__attribute__((weak)) int var1[1] = {200};\nint gw(void) { return var1[0]; }\n");
-    case.write("c.c", "__attribute__((common)) int var1[1];\nint gc(void) { return var1[0]; }\n");
-    case.write("d.c", "int var1[1] = {101};\n");
+    case.dir.write("w.c", "__attribute__((weak)) int var1[1] = {200};\nint gw(void) { return var1[0]; }\n");
+    case.dir.write("c.c", "__attribute__((common)) int var1[1];\nint gc(void) { return var1[0]; }\n");
+    case.dir.write("d.c", "int var1[1] = {101};\n");
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-c", "m.c", "w.c", "c.c"]);
     case.cc(&["-O1", "-fPIE", "-fcommon", "-flto", "-c", "w.c", "-o", "w_ir.o"]);
@@ -336,16 +331,17 @@ fn gnu_lto_settles_ir_commons_and_weak_definitions_against_libraries_in_input_or
 fn gnu_lto_ir_hidden_reference_extracts_an_archive_definition_before_a_later_weak_one() {
     let Some(case) = Case::new(&X86_64) else { return };
     skip_unless!(works("gcc", "-print-file-name=liblto_plugin.so"), "skipping: no GCC LTO plugin");
-    case.write("r.c", "extern int var1[] __attribute__((visibility(\"hidden\")));\nint gr(void) { return var1[0]; }\n");
-    case.write(
+    case.dir
+        .write("r.c", "extern int var1[] __attribute__((visibility(\"hidden\")));\nint gr(void) { return var1[0]; }\n");
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint gr(void);\n\
          int main(void) { printf(\"%d %d\\n\", var1[0], gr()); return 0; }\n",
     );
-    case.write("w.c", "__attribute__((weak)) int var1[1] = {203};\n");
-    case.write("w5.c", "__attribute__((weak)) int var1[1] = {205};\n");
-    case.write("d.c", "int var1[1] = {101};\n");
-    case.write("v.map", "V1 { global: *; };\n");
+    case.dir.write("w.c", "__attribute__((weak)) int var1[1] = {203};\n");
+    case.dir.write("w5.c", "__attribute__((weak)) int var1[1] = {205};\n");
+    case.dir.write("d.c", "int var1[1] = {101};\n");
+    case.dir.write("v.map", "V1 { global: *; };\n");
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.cc(&["-O1", "-fPIC", "-shared", "d.c", "-Wl,--version-script=v.map", "-o", "libdv.so"]);
     case.cc(&["-O1", "-fPIE", "-c", "m.c", "w.c", "w5.c"]);
@@ -371,18 +367,18 @@ fn gnu_lto_ir_hidden_reference_extracts_an_archive_definition_before_a_later_wea
 #[test]
 fn gnu_later_hidden_definition_does_not_let_an_archive_upgrade_a_common_a_library_displaced() {
     let Some(case) = Case::new(&X86_64) else { return };
-    case.write(
+    case.dir.write(
         "m.c",
         "#include <stdio.h>\nextern int var1[];\nint gs(void) __attribute__((weak));\n\
          int main(void) { printf(\"%d %d\\n\", var1[0], gs ? gs() : -1); return 0; }\n",
     );
-    case.write("c.c", "int var1[1];\n");
-    case.write("lib.c", "int var1[1] = {102};\n");
-    case.write("s.c", "int var1[1] = {302};\nint gs(void) { return var1[0]; }\n");
+    case.dir.write("c.c", "int var1[1];\n");
+    case.dir.write("lib.c", "int var1[1] = {102};\n");
+    case.dir.write("s.c", "int var1[1] = {302};\nint gs(void) { return var1[0]; }\n");
     let mut objects = Vec::new();
     for visibility in ["hidden", "internal", "protected"] {
         let name = format!("w_{visibility}.c");
-        case.write(&name, &format!("__attribute__((weak, visibility(\"{visibility}\"))) int var1[1] = {{203}};\n"));
+        case.dir.write(&name, format!("__attribute__((weak, visibility(\"{visibility}\"))) int var1[1] = {{203}};\n"));
         objects.push(format!("w_{visibility}.o"));
     }
     case.cc(&["-O1", "-fPIC", "-shared", "lib.c", "-o", "libL.so"]);
