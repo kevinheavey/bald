@@ -47,6 +47,7 @@ pub fn dynamic(machine: Machine, address: u64, value: Dynamic) -> Rela {
 
 #[allow(clippy::too_many_arguments)]
 pub fn apply(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &State,
     objects: &[(&Object<'_>, &Old)],
@@ -123,7 +124,7 @@ pub fn apply(
             // Zero-filled data is zero where it goes: an image's own or a
             // patch segment's space no patch used before.
             if section.kind == SHT_NOBITS {
-                if !bald_par::temp_root(|par| object.relocations_of(par, i)).is_empty() {
+                if !object.relocations_of(par, i).is_empty() {
                     return Err("zero-filled data has relocations".into());
                 }
                 // Fresh patch storage and the image's memory-only BSS are
@@ -146,7 +147,7 @@ pub fn apply(
             let executable = section.flags & SHF_EXECINSTR != 0;
             written.push((address, section.size));
             let relocated = dynamics.len();
-            let relocations = bald_par::temp_root(|par| object.applied_relocations_of(par, i));
+            let relocations = object.applied_relocations_of(par, i);
             let resolve = |rela: &Rela| {
                 rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
             };
@@ -172,11 +173,8 @@ pub fn apply(
                     let offset = image.elf.offset_of(address)?;
                     bald_elf_replace_elf::span(image.elf.data, offset, length as u64)
                 };
-                let folded = at(address, bytes.len()).is_some_and(|there| {
-                    bald_par::temp_root(|par| {
-                        object.still_folded(par, i, (&bytes, there), &|home| laid.address[home], &at)
-                    })
-                });
+                let folded = at(address, bytes.len())
+                    .is_some_and(|there| object.still_folded(par, i, (&bytes, there), &|home| laid.address[home], &at));
                 if !folded {
                     unfolded.push((k, i));
                 }

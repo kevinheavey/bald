@@ -207,7 +207,7 @@ fn write_dynamic_in<'link>(
     }
     relocs::write_iplt(out, relocation_layout, relocation_info)?;
     if let Some(groups) = &sections.input_relocations {
-        bald_layout_dyn_claims::write::emit(out, files, resolution, relocation_layout, relocation_info, groups)?;
+        bald_layout_dyn_claims::write::emit(par, out, files, resolution, relocation_layout, relocation_info, groups)?;
     } else {
         bald_par::temp_root(|par| {
             relocs::write_dynamic(par, out, files, resolution, relocation_layout, relocation_info)

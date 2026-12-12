@@ -23,19 +23,25 @@ fn mingw_lld_rejects_gnu_options_and_ignores_group_brackets() {
         "--add-stdcall-alias",
         "--plugin-opt=foo",
     ] {
-        let result = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["-m", "i386pep", flag, "input.o"].into_iter(),
-            Some(OsStr::new("ld.lld")),
-        );
+        let result = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["-m", "i386pep", flag, "input.o"].into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+        });
         assert!(result.is_err(), "{flag}");
     }
     for flag in ["--end-group", "--start-group", "--full-shutdown", "--no-dynamicbase"] {
-        let result = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["-m", "i386pep", flag, "input.o"].into_iter(),
-            Some(OsStr::new("ld.lld")),
-        );
+        let result = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["-m", "i386pep", flag, "input.o"].into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+        });
         assert!(result.is_ok(), "{flag}");
     }
 }
@@ -43,12 +49,15 @@ fn mingw_lld_rejects_gnu_options_and_ignores_group_brackets() {
 #[test]
 fn xlink_accepts_input_files_and_llvm_options() {
     let diagnostics = Diagnostics::default();
-    let std::ops::ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &diagnostics,
-        ["-m", "i386pep", "main.o", "--Xlink=extra.o", "--Xlink=/build/extra.o", "--Xlink=-mllvm:-time-passes"]
-            .into_iter(),
-        Some(OsStr::new("ld.lld")),
-    )
+    let std::ops::ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &diagnostics,
+            ["-m", "i386pep", "main.o", "--Xlink=extra.o", "--Xlink=/build/extra.o", "--Xlink=-mllvm:-time-passes"]
+                .into_iter(),
+            Some(OsStr::new("ld.lld")),
+        )
+    })
     .unwrap() else {
         panic!("unexpected informational option")
     };
@@ -68,9 +77,10 @@ fn pe_lto_optimization_uses_the_last_spelling() {
     ] {
         let args = ["input.o"].into_iter();
         let args = ["-m", "i386pep"].into_iter().take(if program == "ld.lld" { 2 } else { 0 }).chain(flags).chain(args);
-        let std::ops::ControlFlow::Continue(args) =
-            parse_with_diagnostics_and_program(&Diagnostics::default(), args, Some(OsStr::new(program))).unwrap()
-        else {
+        let std::ops::ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(par, &Diagnostics::default(), args, Some(OsStr::new(program)))
+        })
+        .unwrap() else {
             panic!("unexpected informational option")
         };
         assert_eq!(args.pe.lto_tuning.backend.last().map(String::as_str), Some(expected), "{program} {flags:?}");

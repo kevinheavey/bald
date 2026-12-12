@@ -243,20 +243,23 @@ pub fn run<'link>(
         }
         default_bounds(resolve.script, &mut result, resolve.relocatable);
         if let Some(policy) = resolve.archive_visibility.filter(|_| !resolve.symbols.ld_lld || !resolve.relocatable) {
-            bald_elf_common_policy::hide_excluded(
-                files,
-                &mut result,
-                policy.libraries,
-                &discarded,
-                policy.lto_symbols,
-                resolve.symbols.ld_lld,
-                bald_elf_common_policy::CommonOwners {
-                    dsos,
-                    file_positions: file_indices,
-                    dso_positions: dso_indices,
-                    original: resolve.lto_ir.map_or(&[], |ir| ir.common_exclusions.as_slice()),
-                },
-            );
+            bald_par::temp_root(|par| {
+                bald_elf_common_policy::hide_excluded(
+                    par,
+                    files,
+                    &mut result,
+                    policy.libraries,
+                    &discarded,
+                    policy.lto_symbols,
+                    resolve.symbols.ld_lld,
+                    bald_elf_common_policy::CommonOwners {
+                        dsos,
+                        file_positions: file_indices,
+                        dso_positions: dso_indices,
+                        original: resolve.lto_ir.map_or(&[], |ir| ir.common_exclusions.as_slice()),
+                    },
+                )
+            });
         }
         if !dsos.is_empty() && !resolve.relocatable {
             let warning = |text: &str| diag.warn(format_args!("{text}"));
@@ -437,8 +440,16 @@ pub fn run<'link>(
         );
         let undefined = with_roots.as_deref().unwrap_or(undefined);
         timer.phase("resolve");
-        exports =
-            bald_elf_common_policy::gc_exports::roots(gc.dynamic_exports, files, dsos, &resolution, gc.keep_exported)?;
+        exports = bald_par::temp_root(|par| {
+            bald_elf_common_policy::gc_exports::roots(
+                par,
+                gc.dynamic_exports,
+                files,
+                dsos,
+                &resolution,
+                gc.keep_exported,
+            )
+        })?;
         let dynamic_globals = bald_par::temp_root(|par| {
             bald_gc_start_stop::dynamic_globals(
                 par,
@@ -509,21 +520,24 @@ pub fn run<'link>(
     let common_owners = (gc.print_collected_sections && gc.enabled && resolution.has_common)
         .then(|| bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, &resolution)));
     if gc.enabled && resolution.has_common {
-        bald_elf_common_policy::collect(
-            files,
-            &discarded,
-            &mut resolution,
-            bald_elf_common_policy::Roots {
-                lld: resolve.symbols.ld_lld,
-                entry: gc.entry,
-                undefined,
-                header_roots: gc.roots,
-                keep_exported: exports.keep_exported,
-                dynamic_list: exports.dynamic_list,
-                script: gc.script,
-                version_script: gc.version_script,
-            },
-        )?;
+        bald_par::temp_root(|par| {
+            bald_elf_common_policy::collect(
+                par,
+                files,
+                &discarded,
+                &mut resolution,
+                bald_elf_common_policy::Roots {
+                    lld: resolve.symbols.ld_lld,
+                    entry: gc.entry,
+                    undefined,
+                    header_roots: gc.roots,
+                    keep_exported: exports.keep_exported,
+                    dynamic_list: exports.dynamic_list,
+                    script: gc.script,
+                    version_script: gc.version_script,
+                },
+            )
+        })?;
     }
     if late_constraints && let Some(script) = resolve.script {
         bald_par::temp_root(|par| {
@@ -639,14 +653,17 @@ pub fn run<'link>(
             bald_script_symbol_types::script_symbols(script, files, &mut resolution, resolve.symbols.ld_lld);
     }
     bald_elf_absolute_assignments::numeric_assignments(resolve.defsyms, &mut resolution, resolve.symbols.ld_lld);
-    bald_elf_common_policy::warnings::warn_common(
-        diag,
-        files,
-        &resolution,
-        dsos,
-        resolve.symbols.ld_lld,
-        resolve.warn_common,
-    );
+    bald_par::temp_root(|par| {
+        bald_elf_common_policy::warnings::warn_common(
+            par,
+            diag,
+            files,
+            &resolution,
+            dsos,
+            resolve.symbols.ld_lld,
+            resolve.warn_common,
+        )
+    });
     Ok(ResolutionOutput { discarded, resolution, pre_core })
 }
 

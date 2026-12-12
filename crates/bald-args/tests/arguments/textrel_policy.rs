@@ -11,7 +11,10 @@ fn textrel_default_stays_unresolved_until_the_input_architecture_is_known() {
         (vec!["--no-warn-textrel", "--warn-textrel"], Some(true)),
     ] {
         let args = options.iter().copied().chain(["input.o"]);
-        let ControlFlow::Continue(parsed) = bald_args::parse(args).unwrap() else { panic!("expected link") };
+        let ControlFlow::Continue(parsed) = bald_test_support_par::par(|par| bald_args::parse(par, args)).unwrap()
+        else {
+            panic!("expected link")
+        };
         assert_eq!(parsed.elf.diagnostics.warn_textrel, expected, "{options:?}");
     }
 }

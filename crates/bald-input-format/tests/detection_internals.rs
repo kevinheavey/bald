@@ -78,7 +78,10 @@ mod detector {
             let data = if archived { ar_with_member(&header) } else { header.to_vec() };
             std::fs::write(&path, data).unwrap();
             let path_arg = path.display().to_string();
-            let args = bald_args::parse([path_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
+            let args = bald_test_support_par::par(|par| bald_args::parse(par, [path_arg.as_str()].into_iter()))
+                .unwrap()
+                .continue_value()
+                .unwrap();
             let (detection, arch) =
                 bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &args.common.inputs, &[]));
             assert!(matches!(detection, Detection::Recognized(InputFormat::Elf)));
@@ -92,7 +95,10 @@ mod detector {
         let raw = dir.path().join("blob");
         std::fs::write(&raw, macho::MH_MAGIC_64.to_le_bytes()).unwrap();
         let name = raw.to_str().unwrap();
-        let args = bald_args::parse(["-b", "binary", name].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, ["-b", "binary", name].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
         assert!(matches!(detect(&args.common.inputs, &[]), Detection::Unknown { path: None }));
         // Include the parallel-header tail: the unreadable logical name may
         // be valid after the loader applies a remap during reproduction.
@@ -106,7 +112,10 @@ mod detector {
         assert!(headers.iter().all(Option::is_none));
         let native = dir.path().join("native.o");
         std::fs::write(&native, bald_elf_types::ELF_MAGIC).unwrap();
-        let args = bald_args::parse([native.to_str().unwrap()].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, [native.to_str().unwrap()].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
         inputs.extend(args.common.inputs);
         assert!(matches!(detect(&inputs, &[]), Detection::Recognized(InputFormat::Elf)));
     }
@@ -173,8 +182,12 @@ mod detector {
         std::fs::write(&library, ar_with_member(&bald_elf_types::ELF_MAGIC)).unwrap();
         let paths = [stub.as_path(), library.as_path()];
         assert_eq!(bald_test_support_par::par(|par| detect_paths(par, paths.into_iter())), Some(InputFormat::Elf));
-        let args =
-            bald_args::parse(paths.map(|path| path.to_str().unwrap()).into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| {
+            bald_args::parse(par, paths.map(|path| path.to_str().unwrap()).into_iter())
+        })
+        .unwrap()
+        .continue_value()
+        .unwrap();
         assert!(matches!(detect(&args.common.inputs, &[]), Detection::Recognized(InputFormat::Elf)));
     }
 
@@ -196,7 +209,10 @@ mod detector {
         let definition = dir.path().join("exports.DEF");
         std::fs::write(&definition, "EXPORTS forwarded=KERNEL32.Sleep\n").unwrap();
         let def_arg = definition.display().to_string();
-        let args = bald_args::parse([def_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, [def_arg.as_str()].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
         assert!(matches!(detect(&args.common.inputs, &args.pe.definitions), Detection::Recognized(InputFormat::Coff)));
 
         let object = dir.path().join("input.obj");
@@ -204,8 +220,12 @@ mod detector {
         Le::put_at::<u16>(&mut coff_header, 0, bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
         std::fs::write(&object, coff_header).unwrap();
         let object_arg = object.display().to_string();
-        let args =
-            bald_args::parse([def_arg.as_str(), object_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| {
+            bald_args::parse(par, [def_arg.as_str(), object_arg.as_str()].into_iter())
+        })
+        .unwrap()
+        .continue_value()
+        .unwrap();
         assert!(matches!(detect(&args.common.inputs, &args.pe.definitions), Detection::Recognized(InputFormat::Coff)));
     }
 
@@ -215,7 +235,10 @@ mod detector {
         let unknown = dir.path().join("script.ld");
         std::fs::write(&unknown, "SECTIONS {}\n").unwrap();
         let unknown_arg = unknown.display().to_string();
-        let args = bald_args::parse([unknown_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, [unknown_arg.as_str()].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
         assert!(matches!(
             detect(&args.common.inputs, &[]),
             Detection::Unknown { path: Some(path) } if path == unknown
@@ -224,7 +247,10 @@ mod detector {
         let bitcode = dir.path().join("input.bc");
         std::fs::write(&bitcode, b"BC\xc0\xde").unwrap();
         let bitcode_arg = bitcode.display().to_string();
-        let args = bald_args::parse([bitcode_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, [bitcode_arg.as_str()].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
         assert!(matches!(
             detect(&args.common.inputs, &[]),
             Detection::AmbiguousBitcode { path } if path == bitcode
@@ -232,7 +258,10 @@ mod detector {
 
         let missing = dir.path().join("missing.o");
         let missing_arg = missing.display().to_string();
-        let args = bald_args::parse([missing_arg.as_str()].into_iter()).unwrap().continue_value().unwrap();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, [missing_arg.as_str()].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
         assert!(matches!(
             detect(&args.common.inputs, &[]),
             Detection::Unreadable(error) if error.path == missing

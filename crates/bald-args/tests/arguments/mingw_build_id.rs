@@ -5,11 +5,14 @@ use std::{ffi::OsStr, ops::ControlFlow};
 
 fn parse_as<'a>(program: &str, options: &'a [&'a str]) -> (Args<'a>, u64) {
     let diagnostics = Diagnostics::default();
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &diagnostics,
-        options.iter().copied().chain(["a.o"]),
-        Some(OsStr::new(program)),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &diagnostics,
+            options.iter().copied().chain(["a.o"]),
+            Some(OsStr::new(program)),
+        )
+    })
     .unwrap() else {
         panic!("unexpected informational option");
     };

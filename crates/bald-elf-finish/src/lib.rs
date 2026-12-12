@@ -488,7 +488,9 @@ pub fn finish_link_expanded<'link>(
     if args.elf.output_kind.is_relocatable() {
         if !dsos.is_empty()
             && (dsos.iter().any(|dso| dso.archive_mode.is_none())
-                || bald_elf_common_policy::gc_exports::has_needed_libraries(&opts, &files, &dsos, &resolution)?)
+                || bald_par::temp_root(|par| {
+                    bald_elf_common_policy::gc_exports::has_needed_libraries(par, &opts, &files, &dsos, &resolution)
+                })?)
         {
             return Err(bald_error::invalid_invocation("shared libraries cannot appear in a relocatable (-r) link"));
         }

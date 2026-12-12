@@ -10,10 +10,10 @@ fn another_explicit_insert_does_not_reopen_earlier_providers() {
     std::fs::write(&first, "SECTIONS { PROVIDE(xa = 0x1234); } INSERT AFTER .text;").unwrap();
     std::fs::write(&second, "SECTIONS { other = 7; } INSERT BEFORE .text;").unwrap();
     let argv = ["-T", first.to_str().unwrap(), "user.o", "-T", second.to_str().unwrap(), "lib.a"];
-    let ControlFlow::Continue(args) =
-        parse_with_diagnostics_and_program(&Diagnostics::default(), argv.into_iter(), Some(OsStr::new("ld.bfd")))
-            .unwrap()
-    else {
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv.into_iter(), Some(OsStr::new("ld.bfd")))
+    })
+    .unwrap() else {
         panic!("expected a link");
     };
     let named: Vec<_> = args
@@ -34,10 +34,10 @@ fn duplicate_providers_keep_each_scripts_input_boundary() {
     std::fs::write(&first, "SECTIONS { PROVIDE(p = 16); PROVIDE(p = 32); } INSERT AFTER .text;").unwrap();
     std::fs::write(&second, "SECTIONS { PROVIDE(p = 48); } INSERT BEFORE .text;").unwrap();
     let argv = ["-T", first.to_str().unwrap(), "user.o", "-T", second.to_str().unwrap(), "lib.a"];
-    let ControlFlow::Continue(args) =
-        parse_with_diagnostics_and_program(&Diagnostics::default(), argv.into_iter(), Some(OsStr::new("ld.bfd")))
-            .unwrap()
-    else {
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(par, &Diagnostics::default(), argv.into_iter(), Some(OsStr::new("ld.bfd")))
+    })
+    .unwrap() else {
         panic!("expected a link");
     };
     let records: Vec<_> = args

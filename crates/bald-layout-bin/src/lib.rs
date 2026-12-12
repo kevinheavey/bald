@@ -350,20 +350,26 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             merge_inputs: &merge_inputs,
         };
         (many_merge_frags, merge_writes) = match pd {
-            PreDedup::Small(pd) => finish_merge_dedup::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
-                pd,
-                context,
-                &mut outsecs,
-                &mut placements,
-                &mut merge,
-            )?,
-            PreDedup::Large(pd) => finish_merge_dedup::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
-                pd,
-                context,
-                &mut outsecs,
-                &mut placements,
-                &mut merge,
-            )?,
+            PreDedup::Small(pd) => bald_par::temp_root(|par| {
+                finish_merge_dedup::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
+                    par,
+                    pd,
+                    context,
+                    &mut outsecs,
+                    &mut placements,
+                    &mut merge,
+                )
+            })?,
+            PreDedup::Large(pd) => bald_par::temp_root(|par| {
+                finish_merge_dedup::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+                    par,
+                    pd,
+                    context,
+                    &mut outsecs,
+                    &mut placements,
+                    &mut merge,
+                )
+            })?,
         };
     }
     let mut common_offsets: Vec<(GlobalId, u64)> = Vec::new();

@@ -3,7 +3,9 @@ use bald_elf_link_options::{LinkOptionsInputs, build};
 use bald_elf_types::Arch;
 
 fn target(lld: bool, formats: &[&str], emulation: Option<Arch>) -> anyhow::Result<Arch> {
-    let std::ops::ControlFlow::Continue(mut parsed) = bald_args::parse(["empty.a"].into_iter()).unwrap() else {
+    let std::ops::ControlFlow::Continue(mut parsed) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["empty.a"].into_iter())).unwrap()
+    else {
         panic!("expected link arguments")
     };
     parsed.elf.linking.ld_lld = lld;

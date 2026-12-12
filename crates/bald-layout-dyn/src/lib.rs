@@ -609,28 +609,31 @@ pub fn build_dynamic_shape(
             let tls = tls - info.layout.tlsdesc.as_ref().map_or(0, |plan| plan.count);
             (relative + got.import_slot_count(&info.metadata.glob_dat) as u64 + tls + ifunc_symbolic, relative)
         };
-        bald_layout_dyn_claims::configure(
-            opts.script,
-            files,
-            access.get(),
-            outsecs,
-            script_plans,
-            info,
-            bald_layout_dyn_claims::Context {
-                arch: opts.output.arch,
-                lld: opts.output.lld,
-                pic,
-                relr_word: relr.enabled.then(|| opts.output.arch.word_size()),
-                placements,
-                sites: &abs64_sites,
-                auth: auth_data_sites.as_deref(),
-                global_flags: &global_flags,
-                iplt: &iplt,
-                deletions,
-                got_counts,
-                addresses: absolute_hint,
-            },
-        )?;
+        bald_par::temp_root(|par| {
+            bald_layout_dyn_claims::configure(
+                par,
+                opts.script,
+                files,
+                access.get(),
+                outsecs,
+                script_plans,
+                info,
+                bald_layout_dyn_claims::Context {
+                    arch: opts.output.arch,
+                    lld: opts.output.lld,
+                    pic,
+                    relr_word: relr.enabled.then(|| opts.output.arch.word_size()),
+                    placements,
+                    sites: &abs64_sites,
+                    auth: auth_data_sites.as_deref(),
+                    global_flags: &global_flags,
+                    iplt: &iplt,
+                    deletions,
+                    got_counts,
+                    addresses: absolute_hint,
+                },
+            )
+        })?;
     }
     if deferred_discard && let Some(info) = dyn_info.as_mut() {
         bald_layout_dynamic_discard::apply(opts.script, &mut outsecs.secs, &mut info.layout);

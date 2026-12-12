@@ -75,7 +75,7 @@ pub fn prepare<'link>(
                 (None, diagnostics),
                 files,
                 resolution,
-                bin.duplicate(storage),
+                bald_par::temp_root(|par| bin.duplicate(par, storage)),
                 shape.duplicate(),
                 options,
                 (deletions, folded),

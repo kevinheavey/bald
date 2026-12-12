@@ -9,6 +9,7 @@ use bald_subprocess as subprocess;
 /// release the waiting parent. Any error leaves the generation abandoned.
 #[expect(clippy::too_many_arguments, reason = "completion consumes independent reporting and transaction capabilities")]
 pub fn complete_link(
+    par: &bald_par::Par,
     cache_commit: bald_input_cache_state::CacheCommit<'_>,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
@@ -24,31 +25,27 @@ pub fn complete_link(
     use bald_error::ResultExt as _;
 
     bald_input_cache_state::validate_recording(cache_commit).with_kind(ErrorKind::InternalInvariant)?;
-    bald_par::temp_root(|par| {
-        bald_driver_reports::write_side_reports(
-            par,
-            diagnostics,
-            output_transaction,
-            args,
-            command,
-            dependencies,
-            phases,
-            elf,
-        )
-    })
+    bald_driver_reports::write_side_reports(
+        par,
+        diagnostics,
+        output_transaction,
+        args,
+        command,
+        dependencies,
+        phases,
+        elf,
+    )
     .with_kind(ErrorKind::Environment)?;
     // Written before the caller is released so the build sees it on completion.
     if let Some(path) = &args.common.dependency_file {
-        bald_par::temp_root(|par| {
-            bald_driver_reports::write_dependency_file(
-                par,
-                path,
-                named_output,
-                dependencies,
-                &args.common.aux_files,
-                output_transaction,
-            )
-        })
+        bald_driver_reports::write_dependency_file(
+            par,
+            path,
+            named_output,
+            dependencies,
+            &args.common.aux_files,
+            output_transaction,
+        )
         .with_kind(ErrorKind::Environment)?;
     }
     if bald_args_diagnostics::warnings_block_output(
@@ -60,13 +57,11 @@ pub fn complete_link(
     }
     // Rename the finished outputs into place before anything reads them by
     // name, and before the build system is told the link is done.
-    bald_par::temp_root(|par| output_transaction.publish(par)).with_kind(ErrorKind::Environment)?;
+    output_transaction.publish(par).with_kind(ErrorKind::Environment)?;
     if let Some(redirect) = redirect {
         redirect.finish(!args.common.relocatable).with_kind(ErrorKind::Environment)?;
     }
-    bald_par::temp_root(|par| {
-        bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some())
-    });
+    bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some());
     let snapshot = if elf
         && bald_output_retain::driven_by_rustc(args.common.inputs.iter().filter_map(|input| {
             match (&input.kind, input.direct) {

@@ -8,11 +8,14 @@ use std::path::Path;
 fn parse<'a>(program: &str, flags: &[&'a str]) -> Args<'a> {
     let mut flags = flags.to_vec();
     flags.push("dir/input.obj");
-    let parsed: ParseOutcome<'a> = bald_args::parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        flags.iter().copied(),
-        Some(OsStr::new(program)),
-    )
+    let parsed: ParseOutcome<'a> = bald_test_support_par::par(|par| {
+        bald_args::parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            flags.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    })
     .unwrap();
     let ControlFlow::Continue(args) = parsed else { panic!("unexpected help") };
     args

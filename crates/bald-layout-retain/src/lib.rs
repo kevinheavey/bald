@@ -28,7 +28,11 @@ impl<'link> Prepared<'link> {
         copy
     }
     pub fn duplicate(&self, storage: &'link LinkStorage) -> Self {
-        Self { bin: self.bin.duplicate(storage), shape: self.shape.duplicate(), jump_sites: self.jump_sites.clone() }
+        Self {
+            bin: bald_par::temp_root(|par| self.bin.duplicate(par, storage)),
+            shape: self.shape.duplicate(),
+            jump_sites: self.jump_sites.clone(),
+        }
     }
 }
 

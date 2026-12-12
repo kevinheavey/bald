@@ -28,7 +28,9 @@ pub struct Context<'a, 'link> {
 }
 
 #[cold]
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn configure<'link>(
+    par: &bald_par::Par,
     script: Option<&Sections>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -96,24 +98,22 @@ pub fn configure<'link>(
         let mut subset = vec![Vec::new(); files.len()];
         subset[source.file().index()]
             .extend(cx.sites[source.file().index()].iter().copied().filter(|s| s.section() == source.section()));
-        let counts = bald_par::temp_root(|par| {
-            count_relocations(
-                par,
-                files,
-                resolution,
-                true,
-                &info.metadata.preemptible,
-                (cx.global_flags, cx.iplt),
-                &subset,
-                cx.pic,
-                cx.relr_word,
-                (&outsecs.secs, cx.placements),
-                (cx.arch, false),
-                cx.deletions,
-                tags,
-                cx.addresses,
-            )
-        })?;
+        let counts = count_relocations(
+            par,
+            files,
+            resolution,
+            true,
+            &info.metadata.preemptible,
+            (cx.global_flags, cx.iplt),
+            &subset,
+            cx.pic,
+            cx.relr_word,
+            (&outsecs.secs, cx.placements),
+            (cx.arch, false),
+            cx.deletions,
+            tags,
+            cx.addresses,
+        )?;
         let relative = if cx.relr_word.is_some() { counts.relative_unpackable } else { counts.relative };
         let mut count = relative + counts.symbolic;
         if let Some(auth) = cx.auth {

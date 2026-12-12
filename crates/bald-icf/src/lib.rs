@@ -83,7 +83,7 @@ fn compute_in(
     // `--icf=all --ignore-data-address-equality` lets every address be
     // shared, so the significance walk would decide nothing.
     let significant = (mode == IcfMode::Safe || !policy.ignore_data_address_equality)
-        .then(|| AddressSignificance::new(files, resolution, policy.exported));
+        .then(|| AddressSignificance::new(par, files, resolution, policy.exported));
     if mode == IcfMode::Safe
         && let Some(significant) = &significant
     {
@@ -96,6 +96,7 @@ fn compute_in(
         }
     }
     let locations = collect_candidates(
+        par,
         files,
         discarded,
         mode,

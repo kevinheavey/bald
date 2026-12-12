@@ -6,5 +6,5 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let arguments = text.split('\0');
-    let _ = bald_args::parse(arguments);
+    let _ = bald_test_support_par::par(|par| bald_args::parse(par, arguments));
 });

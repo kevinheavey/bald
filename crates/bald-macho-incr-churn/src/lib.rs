@@ -35,7 +35,7 @@ pub fn churned(
     if !matches!(verdict, ForeignVerdict::Full(FastRelinkMiss::CommandChanged | FastRelinkMiss::ManifestRejected)) {
         return verdict;
     }
-    match bald_elf_replace_churn::churned(cache, previous, inputs) {
+    match bald_par::temp_root(|par| bald_elf_replace_churn::churned(par, cache, previous, inputs)) {
         Ok(changes) => ForeignVerdict::Changed(changes),
         Err(why) => {
             if stats {

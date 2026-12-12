@@ -8,11 +8,14 @@ use std::sync::Arc;
 #[test]
 fn phdr_and_guarded_roots_follow_frontend_phase_without_unused_provides() {
     for lld in [false, true] {
-        let ControlFlow::Continue(mut args) = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            ["a.o"].into_iter(),
-            Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
-        )
+        let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                ["a.o"].into_iter(),
+                Some(OsStr::new(if lld { "ld.lld" } else { "ld" })),
+            )
+        })
         .unwrap() else {
             panic!("unexpected informational result")
         };
@@ -39,11 +42,14 @@ fn guarded_reads_freeze_only_preceding_unconditional_script_definitions() {
     for (before, after, known) in [("flag = 0;", "", true), ("", "flag = 1;", false), ("PROVIDE(flag = 1);", "", false)]
     {
         for condition in ["DEFINED(flag)", "!!DEFINED(flag)", "(DEFINED(flag) || 0)"] {
-            let ControlFlow::Continue(mut args) = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                ["a.o"].into_iter(),
-                Some(OsStr::new("ld.bfd")),
-            )
+            let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    ["a.o"].into_iter(),
+                    Some(OsStr::new("ld.bfd")),
+                )
+            })
             .unwrap() else {
                 panic!("informational parse")
             };

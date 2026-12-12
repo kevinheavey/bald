@@ -14,18 +14,21 @@ fn byte_auxiliary_files_change_exact_selection_and_original_content_hashes() {
         for name in [b"chosen\xff".as_slice(), b"chosen\xc3"] {
             std::fs::write(&version, [b"VER { global: \"".as_slice(), name, b"\"; local: *; };"].concat()).unwrap();
             std::fs::write(&dynamic, [b"{ \"".as_slice(), name, b"\"; };"].concat()).unwrap();
-            let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                [
-                    "--version-script",
-                    version.to_str().unwrap(),
-                    "--export-dynamic-symbol-list",
-                    dynamic.to_str().unwrap(),
-                    "a.o",
-                ]
-                .into_iter(),
-                Some(OsStr::new(program)),
-            )
+            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    [
+                        "--version-script",
+                        version.to_str().unwrap(),
+                        "--export-dynamic-symbol-list",
+                        dynamic.to_str().unwrap(),
+                        "a.o",
+                    ]
+                    .into_iter(),
+                    Some(OsStr::new(program)),
+                )
+            })
             .unwrap() else {
                 panic!("informational option");
             };

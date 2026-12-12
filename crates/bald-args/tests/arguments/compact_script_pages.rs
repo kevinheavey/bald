@@ -21,11 +21,14 @@ fn compact_lld_common_page_size_is_finalized_after_script_option_ordering() {
                     words.push(magic);
                 }
                 words.push("input.o");
-                let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-                    &Diagnostics::default(),
-                    words.into_iter(),
-                    Some(OsStr::new(program)),
-                )
+                let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                    parse_with_diagnostics_and_program(
+                        par,
+                        &Diagnostics::default(),
+                        words.into_iter(),
+                        Some(OsStr::new(program)),
+                    )
+                })
                 .unwrap() else {
                     panic!("expected arguments")
                 };

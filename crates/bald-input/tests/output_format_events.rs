@@ -13,11 +13,14 @@ fn targets(program: &str, options: &[String]) -> anyhow::Result<Vec<String>> {
     std::fs::write(&empty, "")?;
     let mut options = options.to_vec();
     options.push(empty.to_str().unwrap().to_owned());
-    let mut args = match parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        options.iter().map(String::as_str),
-        Some(OsStr::new(program)),
-    )? {
+    let mut args = match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            options.iter().map(String::as_str),
+            Some(OsStr::new(program)),
+        )
+    })? {
         ControlFlow::Continue(args) => args,
         ControlFlow::Break(_) => panic!("unexpected informational option"),
     };

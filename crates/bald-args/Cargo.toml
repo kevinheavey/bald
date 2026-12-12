@@ -50,6 +50,7 @@ bald-llvm-glob.workspace = true
 bald-args-spelling.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-version-script.workspace = true
 bald-args-elf-formats.workspace = true
 bald-args-targets = { path = "../bald-args-targets" }

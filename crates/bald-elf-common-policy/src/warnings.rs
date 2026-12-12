@@ -6,6 +6,7 @@ use bald_resolve_types::{Definition, Resolution};
 /// Warn, as ld does, where a common symbol met another common symbol or was
 /// overridden by a real definition. GNU also warns about incompatible metadata.
 pub fn warn_common(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
@@ -18,7 +19,7 @@ pub fn warn_common(
     }
     let mut messages = Vec::new();
     if requested {
-        let commons: Vec<GlobalId> = bald_par::temp_root(|par| {
+        let commons: Vec<GlobalId> = {
             let mut commons: Vec<GlobalId> = par
                 .iter(files)
                 .enumerate()
@@ -34,7 +35,7 @@ pub fn warn_common(
                 .collect();
             par.sort_unstable(&mut commons);
             commons
-        });
+        };
         let weak_definitions: rustc_hash::FxHashSet<GlobalId> = if lld {
             files
                 .iter()
