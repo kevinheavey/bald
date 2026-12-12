@@ -1595,6 +1595,7 @@ What paid:
 | Outputs written in 8 MiB pieces (595e6d0d07) | One 462 MB WriteFile took 314-682 ms, 1-16 MiB pieces 110-130; Clang 0.846, LLD 0.897 |
 | Images of any size written beside the PDB (211dd69221) | chrome.dll ends 5-45 ms after its PDB instead of 117-158 |
 | 16 bootstrap workers for links of over 128 inputs (debcc974e9) | uv 0.955 (its 545 inputs loaded 33 ms slower on 8), O3DE 0.981 |
+| Type merge joined when the PDB takes the types, not when planning ends (0c5e1cec64) | uv 0.960 (its wait 109 -> 57 ms); others within noise |
 
 Measured and not kept:
 
@@ -1610,6 +1611,10 @@ Measured and not kept:
 | Public-symbol plan of the PDB index built in parallel | 2.5-5 ms serially on Clang, Godot and O3DE, 8-13 ms in parallel; chrome.dll's 85 ms is its buffers' allocation |
 | Background merge pool sized to the hardware threads the link's pool leaves idle | Clang's merge wait 34 -> 28 ms, links 0.99-1.01 |
 | A huge large-page buffer committed as placeholder pieces in parallel | VirtualAlloc2 refuses MEM_LARGE_PAGES with MEM_REPLACE_PLACEHOLDER (error 87) |
+| Full-width (24) bootstrap for links of over 128 inputs | uv 1.001, Blender 1.025 against 16 |
+| Merge pool at a third or half of the link's pool, now that it is joined late | Blender 0.956-0.978, Clang 0.966, LLD 0.96-0.98, but uv 1.054-1.074: its merge stays on the critical path |
+| GUID hash pool on the idle hardware threads | Clang's wait for it 25-70 -> 17-38 ms, links not clearly faster: it first-touches every input page |
+| Parallel per-round loops of ICF refinement | Only 6-24 ms of Godot's, Blender's, O3DE's and Clang's refinement is in its 5-8 rounds |
 
 O3DE's extraction (200 ms at about five CPUs) is one speculation round of
 1,647 members, depth 33: about 1 CPU-second of parsing, bounded by its
