@@ -238,15 +238,18 @@ pub fn build_dynamic_shape(
             &opts.scan.prepare,
             (&selection.used_dsos, placements),
         )?;
-        bald_layout_dyn_scan::drop_unneeded_exports(
-            (files, dsos),
-            access.get(),
-            &opts.scan.prepare,
-            &selection.used_dsos,
-            (&mut exports, library_exports),
-            &mut explicit_ver,
-            (&mut preemptible, &mut global_flags, &mut import_order),
-        );
+        bald_par::temp_root(|par| {
+            bald_layout_dyn_scan::drop_unneeded_exports(
+                par,
+                (files, dsos),
+                access.get(),
+                &opts.scan.prepare,
+                &selection.used_dsos,
+                (&mut exports, library_exports),
+                &mut explicit_ver,
+                (&mut preemptible, &mut global_flags, &mut import_order),
+            )
+        });
         access.finish(
             files,
             bald_layout_dyn_version_nodes::NodeTables {

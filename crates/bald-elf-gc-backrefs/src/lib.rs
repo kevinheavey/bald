@@ -152,7 +152,7 @@ fn object<'link>(
             if data.starts_with(b"\x7fELF") && !file.is_plugin_input() =>
         {
             pre.remember_globals(index, meta);
-            pre.fill(storage, index, name, data, (file.archive_name_len(), file.rank()))
+            bald_par::temp_root(|par| pre.fill(par, storage, index, name, data, (file.archive_name_len(), file.rank())))
         }
         ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
     }

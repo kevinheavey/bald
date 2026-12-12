@@ -260,7 +260,7 @@ pub fn preserve<'link, 'keys>(
     if missing.is_empty() {
         return Ok(0);
     }
-    let holder = bald_lto_comdat::object::holder(storage, &missing)?;
+    let holder = bald_par::temp_root(|par| bald_lto_comdat::object::holder(par, storage, &missing))?;
     raw.insert(generated.start, RawInput::Object(holder));
     Ok(1)
 }

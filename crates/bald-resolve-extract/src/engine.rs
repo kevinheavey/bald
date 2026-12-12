@@ -819,8 +819,9 @@ where
                         .is_ok()
                 {
                     spawned.set(true);
-                    scope.spawn(move |_, _| {
+                    scope.spawn(move |par, _| {
                         if let Some(object) = parsed.fill(
+                            par,
                             storage,
                             member,
                             name,

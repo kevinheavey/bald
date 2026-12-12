@@ -493,12 +493,15 @@ pub fn prepare_link_expanded<'link>(
             layout_prepopulate,
         )?
     } else {
-        let (loaded, unclaimed_ir) = input_materialize::materialize_partial(
-            input_context.storage(),
-            raw,
-            args.elf.linking.ld_lld,
-            args.elf.output_kind.is_relocatable() && !args.elf.linking.ld_lld,
-        )?;
+        let (loaded, unclaimed_ir) = bald_par::temp_root(|par| {
+            input_materialize::materialize_partial(
+                par,
+                input_context.storage(),
+                raw,
+                args.elf.linking.ld_lld,
+                args.elf.output_kind.is_relocatable() && !args.elf.linking.ld_lld,
+            )
+        })?;
         timer.phase("parse");
         let mut prepared = bald_elf_archive_prepare::prepare_loaded(
             input_context.storage(),

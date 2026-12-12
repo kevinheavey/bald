@@ -4,7 +4,7 @@ use bald_lto_comdat::object::{bytes, holder};
 #[test]
 fn ownership_has_no_global_symbols_or_allocated_sections() {
     let storage = LinkStorage::new();
-    let file = holder(&storage, &[b"sig", b"foo"]).unwrap();
+    let file = bald_test_support_par::par(|par| holder(par, &storage, &[b"sig", b"foo"])).unwrap();
     assert_eq!(file.comdat_groups.len(), 2);
     assert!(file.comdat_groups.iter().all(|g| g.comdat && g.members.is_empty()));
     assert_eq!(file.symbols.len(), file.first_global);
@@ -16,7 +16,7 @@ fn extended_section_numbers_preserve_every_owner() {
     let storage = LinkStorage::new();
     let names: Vec<_> = (0..65_280).map(|i| format!("group{i}")).collect();
     let keys: Vec<_> = names.iter().map(|name| name.as_bytes()).collect();
-    let file = holder(&storage, &keys).unwrap();
+    let file = bald_test_support_par::par(|par| holder(par, &storage, &keys)).unwrap();
     assert_eq!(file.comdat_groups.len(), keys.len());
 }
 
@@ -30,7 +30,7 @@ fn anchors_exist_only_for_missing_ir_winners_with_native_contenders() {
     use bald_lto_abi::{LDPK_WEAKDEF, PluginSym};
     use bald_lto_comdat::{IrInput, NativeInput, Place, Selection};
     let storage = LinkStorage::new();
-    let native = holder(&storage, &[b"group"]).unwrap();
+    let native = bald_test_support_par::par(|par| holder(par, &storage, &[b"group"])).unwrap();
     let symbols = [PluginSym { name: b"foo".to_vec(), kind: LDPK_WEAKDEF, visibility: 0, size: 4, has_comdat: true }];
     let keys = [(0, b"group".to_vec())];
     let ir = [IrInput { position: Place::at(1), symbols: &symbols, keys: &keys }];
@@ -53,7 +53,7 @@ fn anchors_exist_only_for_missing_ir_winners_with_native_contenders() {
 fn plugin_added_native_group_is_outside_original_ir_selection() {
     let storage = LinkStorage::new();
     let selected = bald_lto_comdat::Selection::new(storage.name_hash().keys(), &[], &[], true).unwrap();
-    let added = holder(&storage, &[b"late-plugin-native-group"]).unwrap();
+    let added = bald_test_support_par::par(|par| holder(par, &storage, &[b"late-plugin-native-group"])).unwrap();
     assert!(selected.native_ir_mask(added).is_none());
 }
 
@@ -94,7 +94,7 @@ fn gnu_group_load_order_is_independent_of_symbol_positions_and_mask_identity() {
     use bald_lto_abi::{LDPK_WEAKDEF, PluginSym};
     use bald_lto_comdat::{IrInput, NativeInput, Place, Selection};
     let storage = LinkStorage::new();
-    let object = holder(&storage, &[b"group"]).unwrap();
+    let object = bald_test_support_par::par(|par| holder(par, &storage, &[b"group"])).unwrap();
     let symbols = [PluginSym { name: b"foo".to_vec(), kind: LDPK_WEAKDEF, visibility: 0, size: 4, has_comdat: true }];
     let keys = [(0, b"group".to_vec())];
     let native = [NativeInput { position: Place::at(2), object }];

@@ -331,6 +331,7 @@ pub fn collect_call_graph(
 /// `--symbol-ordering-file` reads, so a build can measure once and reuse the
 /// answer.
 pub fn write_symbol_order(
+    par: &bald_par::Par,
     path: &std::path::Path,
     output_transaction: &bald_output_io::OutputTransaction,
     order: &[InputSectionId],
@@ -354,7 +355,7 @@ pub fn write_symbol_order(
         }
     }
     let mut out = std::io::BufWriter::new(
-        bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
+        bald_output_io::create_artifact(par, path, output_transaction)
             .map_err(|e| anyhow::anyhow!("cannot write --print-symbol-order {}: {e}", path.display()))?,
     );
     for sec in order {

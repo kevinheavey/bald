@@ -57,7 +57,7 @@ fn relocated_ir_shared_history_still_obeys_archive_order_and_surviving_codegen_d
                 if archive == 0 {
                     raw.swap(0, 1);
                 }
-                let native = materialize_raw(&storage, raw, false).unwrap();
+                let native = bald_test_support_par::par(|par| materialize_raw(par, &storage, raw, false)).unwrap();
                 if archive > generated {
                     let bald_input_types::LoadedFile::Lazy(member) = &native[archive] else {
                         panic!("archive expected")

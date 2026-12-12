@@ -190,7 +190,7 @@ fn open_groups<'arg: 'link, 'link>(
         };
         if input.binary {
             input_context.note_dependency_order(input.path.as_path(), context.dependency_group);
-            return binary_input(input_context, input.path, input.rank, index);
+            return bald_par::temp_root(|par| binary_input(par, input_context, input.path, input.rank, index));
         }
         expand_path(input, &context, 0, &mut { input.rank })
     };
@@ -904,7 +904,7 @@ fn expand_path<'link>(
         return Ok(RawGroup::Many(Vec::new(), 0));
     };
     if input.binary {
-        return binary_input(context.input, path, rank, context.remap_position);
+        return bald_par::temp_root(|par| binary_input(par, context.input, path, rank, context.remap_position));
     }
     let named = depth == 0 && dso_name.is_none();
     if gnu_remap {
@@ -922,17 +922,24 @@ fn expand_path<'link>(
     }
     let kind = detect_kind(data);
     match kind {
-        Kind::Object | Kind::Bitcode if lazy => lazy_object(context.input.storage(), path, data, rank),
-        Kind::Object => expand_object(context.input, path, data, time, rank, !file_path.native()),
-        Kind::Archive | Kind::ThinArchive => bald_input_expansion_units::archive::expand(
-            context.input,
-            path,
-            data,
-            matches!(kind, Kind::ThinArchive),
-            (whole_archive, as_needed, copy_needed, context.static_mode),
-            (rank, grouped),
-            (file_path.as_path(), context.remap_position),
-        ),
+        Kind::Object | Kind::Bitcode if lazy => {
+            bald_par::temp_root(|par| lazy_object(par, context.input.storage(), path, data, rank))
+        }
+        Kind::Object => {
+            bald_par::temp_root(|par| expand_object(par, context.input, path, data, time, rank, !file_path.native()))
+        }
+        Kind::Archive | Kind::ThinArchive => bald_par::temp_root(|par| {
+            bald_input_expansion_units::archive::expand(
+                par,
+                context.input,
+                path,
+                data,
+                matches!(kind, Kind::ThinArchive),
+                (whole_archive, as_needed, copy_needed, context.static_mode),
+                (rank, grouped),
+                (file_path.as_path(), context.remap_position),
+            )
+        }),
         Kind::SharedObject => bald_par::temp_root(|par| {
             expand_shared_object(
                 par,

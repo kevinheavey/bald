@@ -60,7 +60,7 @@ fn collect_in(
             let views: Vec<(usize, usize)> =
                 placements.iter().map(|placement| (placement.as_ptr() as usize, placement.len())).collect();
             let flags: Vec<u64> = outsecs.secs.iter().map(|section| section.flags).collect();
-            scan_pre(files, dsos, resolution, &views, &flags, scan_options, None)?
+            scan_pre(par, files, dsos, resolution, &views, &flags, scan_options, None)?
         }
     };
     let ScanPre {

@@ -153,7 +153,7 @@ fn compute_in(
             })
         })
         .collect();
-    let mut classes = refine_classes(files, &fde_indexes, &candidates, arch, &target_context);
+    let mut classes = refine_classes(par, files, &fde_indexes, &candidates, arch, &target_context);
     if policy.script.is_some() {
         separate_outputs(
             files,
@@ -162,7 +162,7 @@ fn compute_in(
             policy.prescan,
             (&locations.order, &locations.counts),
             (&mut candidates, &mut classes),
-            |candidates| refine_classes(files, &fde_indexes, candidates, arch, &target_context),
+            |candidates| refine_classes(par, files, &fde_indexes, candidates, arch, &target_context),
         );
     }
     // Millions of candidate records own small vectors. Freeing them, even in
