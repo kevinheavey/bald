@@ -1,0 +1,1 @@
+SECTIONS { .text 0x1000 : { *(.text) } .a : { *(.a) } a_end = .; . = . + 0x100; .b : { *(.b) } }

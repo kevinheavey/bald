@@ -1,0 +1,12 @@
+SECTIONS
+{
+	.tools :
+	{
+		tool_entries = .;
+		KEEP(*(.tools))
+		QUAD(0)
+		QUAD(0)
+	}
+}
+\
+         INSERT AFTER .data;

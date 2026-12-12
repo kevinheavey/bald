@@ -1,0 +1,1 @@
+VERSION { A { global: first; }; } VERSION { B { global: "raw\xff"; } A; }

@@ -1,0 +1,1 @@
+SECTIONS { .payload (READONLY TYPE = SHT_NOTE) : { *(.payload) } }

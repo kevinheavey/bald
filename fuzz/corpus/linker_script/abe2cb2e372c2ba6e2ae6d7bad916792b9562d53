@@ -1,0 +1,9 @@
+PHDRS { text PT_LOAD FILEHDR PHDRS AT(0x1000000); data PT_LOAD AT(0x2000000);
+\
+         note PT_NOTE; tls PT_TLS; }
+\
+         SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } :text
+\
+         .note : { *(.note.*) } :text :note . = ALIGN(0x1000);
+\
+         .tdata : { *(.tdata) } :data :tls .data : { *(.data) } :data }

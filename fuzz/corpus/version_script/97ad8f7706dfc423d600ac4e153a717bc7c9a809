@@ -1,0 +1,11 @@
+.data
+.globl _start
+.type _start,@object
+_start:
+.byte 0,0
+.reloc ., R_390_PC24DBL, local
+\
+                  .byte 0
+local:
+.byte 0,0,0,0,0
+.size _start, .-_start

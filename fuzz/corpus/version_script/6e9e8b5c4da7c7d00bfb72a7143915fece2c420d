@@ -1,0 +1,1 @@
+V1 { global: lib_func; lib_data; local: *; }; V2 { } V1;

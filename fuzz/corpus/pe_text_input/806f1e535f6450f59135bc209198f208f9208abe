@@ -1,0 +1,9 @@
+LIBRARY t
+EXPORTS
+  std@4
+  @fast@8
+  foo
+  @7
+  bar DATA
+  \
+                      qux @fast@8=@fast@8

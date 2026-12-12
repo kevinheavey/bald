@@ -1,0 +1,1 @@
+SECTIONS { . = 0x1000; .text : { *(.text) } .x : ONLY_IF_RW { *(.c) . += 0x10; } .c : { *(.c) } }

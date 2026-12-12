@@ -1,0 +1,1 @@
+MEMORY { INCLUDE regions.ld ; }

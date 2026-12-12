@@ -1,0 +1,5 @@
+SECTIONS { . = 0x10000; .text : { *(.text*) } . = 0x400000;
+\
+             .data : { *(.sdata*) *(.data*) } .bss : { *(.sbss*) *(.bss*) }
+\
+             __global_pointer$ = ADDR(.data) + 0x100; }

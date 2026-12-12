@@ -1,0 +1,11 @@
+PHDRS { text PT_LOAD; }
+SECTIONS
+{
+ . = 0x400000;
+ .text : { *(.text*) } :text =0x90909090
+ \
+         /DISCARD/ : {
+  *(.discard)
+  *(.discard.*)
+ }
+}

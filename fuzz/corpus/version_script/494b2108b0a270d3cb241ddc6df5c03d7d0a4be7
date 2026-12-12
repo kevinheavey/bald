@@ -1,0 +1,1 @@
+PROVIDER_1 { global: extra; local: *; };

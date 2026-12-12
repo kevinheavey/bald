@@ -1,0 +1,3 @@
+PRIVATE { local: *; };
+VER_1 { global: sym_ver1; };
+VER_2 { global: sym_ver2; } VER_1;

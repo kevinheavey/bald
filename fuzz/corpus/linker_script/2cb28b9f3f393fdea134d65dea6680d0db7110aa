@@ -1,0 +1,1 @@
+SECTIONS { .text 0x400000 : { *(.text) } >missing } MEMORY { missing : ORIGIN = 0x400000, LENGTH = 4096 }

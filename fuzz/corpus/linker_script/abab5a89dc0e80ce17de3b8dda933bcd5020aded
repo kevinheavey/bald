@@ -1,0 +1,5 @@
+SECTIONS { . = 0x400000; .text : { *(.text) }
+\
+         .bad : ONLY_IF_RO { *(.data) *(COMMON) }
+\
+         .storage : { *(.data) . = ALIGN(8); begin = .; *(COMMON) end = .; } }

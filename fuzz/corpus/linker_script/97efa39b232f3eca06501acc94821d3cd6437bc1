@@ -1,0 +1,8 @@
+SECTIONS {
+  .out.big : AT(0x8000) { *(.big) }
+  OVERLAY 0x1000 : AT ( 0x4000 ) {
+    \
+         .out.empty { *(.empty) }
+    .out.small { *(.small) }
+  }
+}

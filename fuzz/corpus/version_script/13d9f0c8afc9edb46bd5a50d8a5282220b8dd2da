@@ -1,0 +1,11 @@
+# leading comment
+SECTIONS {
+  # inside
+  .text : { *(.text) } # trailing
+}
+# meow
+\
+         VERSION {
+# meow
+V1 { global: foo; local: *; };
+}

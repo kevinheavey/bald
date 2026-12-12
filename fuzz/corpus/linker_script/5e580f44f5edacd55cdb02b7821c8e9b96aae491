@@ -1,0 +1,1 @@
+SECTIONS { .first : { before = .; BYTE(1); *(.first) } }

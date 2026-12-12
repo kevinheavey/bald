@@ -1,0 +1,2 @@
+PHDRS { text PT_LOAD; data PT_LOAD; }
+SECTIONS { .text 0x10000 : { *(.text) } :text

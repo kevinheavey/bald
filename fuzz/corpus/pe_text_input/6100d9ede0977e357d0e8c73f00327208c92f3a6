@@ -1,0 +1,5 @@
+LIBRARY d.dll
+EXPORTS
+ f1
+ fwd = kernel32.Sleep
+ fwd2 = kernel32.#5

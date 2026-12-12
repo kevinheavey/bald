@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .data : { *(.data) alias = borrowed; } } alias = f; next = alias;

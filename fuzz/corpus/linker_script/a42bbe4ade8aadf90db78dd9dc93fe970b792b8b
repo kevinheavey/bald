@@ -1,0 +1,2 @@
+SECTIONS { . = 0x400000; .text : { *(.text) } .eh_frame_hdr : { *(.eh_frame_hdr) } \
+         .eh_frame : { *(.eh_frame) } . = 0x900000000; .far : { *(.text.far) } }

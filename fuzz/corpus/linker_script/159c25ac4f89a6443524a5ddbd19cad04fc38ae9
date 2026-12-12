@@ -1,0 +1,1 @@
+SEARCH_DIR(poison) EXTERN(xa) ENTRY(xa) INPUT(missing.o)

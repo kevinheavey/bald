@@ -1,0 +1,14 @@
+MEMORY
+{
+	ram :	ORIGIN = 0x40300000,	LENGTH = 0x14000
+}
+
+SECTIONS
+{
+\
+         	.text : {
+			hw.o 
+			*(.text)
+	} > ram
+
+}

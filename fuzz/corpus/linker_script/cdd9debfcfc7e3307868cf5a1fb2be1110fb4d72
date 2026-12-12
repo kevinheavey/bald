@@ -1,0 +1,2 @@
+SECTIONS { .a : { *(.a) } } INSERT AFTER .data;
+SECTIONS { .data : { *(.data) } } INSERT AFTER .a;

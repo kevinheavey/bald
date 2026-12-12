@@ -1,0 +1,1 @@
+SECTIONS { .text 0x401000 : { *(.text) } ENTRY : { *(.data) } }

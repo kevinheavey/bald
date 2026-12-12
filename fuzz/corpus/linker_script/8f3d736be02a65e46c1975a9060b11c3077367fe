@@ -1,0 +1,5 @@
+SECTIONS { absolute = 0x12345678; .storage 0x2000 : {
+\
+         begin = .; *(.data) end = .; LONG(end - begin); LONG(item - begin);
+\
+         QUAD(ABSOLUTE(item)); LONG(absolute); LONG(. - begin); } }

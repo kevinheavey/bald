@@ -1,0 +1,11 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos, arm64-macos ]
+install-name:    '/usr/lib/libfuzz.dylib'
+current-version: 1.2.3
+exports:
+  - targets:         [ x86_64-macos, arm64-macos ]
+    symbols:         [ _helper, _table ]
+    weak-symbols:    [ _weak_function ]
+    objc-classes:    [ Widget ]
+...

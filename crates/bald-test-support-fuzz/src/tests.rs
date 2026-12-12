@@ -61,6 +61,8 @@ fn zero_budget_runs_once_and_preserves_only_unsuccessful_cases() {
             budget: Duration::ZERO,
             seed: 123,
             bald: std::env::current_exe().unwrap(),
+            jobs: 1,
+            flags: Vec::new(),
         };
         let mut dir = PathBuf::new();
         let result = execute("test", &[], Selection::Sequential, opts, |c, _| {
@@ -97,6 +99,8 @@ fn wasm_campaigns_use_sequential_seeds_on_their_one_target() {
             budget: Duration::ZERO,
             seed,
             bald: std::env::current_exe().unwrap(),
+            jobs: 1,
+            flags: Vec::new(),
         };
         execute("test", &[], Selection::Wasm, opts, |c, rng| {
             seen.push((c.target.name, c.mode, c.seed, rng.bits(64)));
@@ -108,4 +112,38 @@ fn wasm_campaigns_use_sequential_seeds_on_their_one_target() {
     assert_eq!(seen[0].2 + 1, seen[1].2);
     assert_eq!(seen[1].3, Rng::new(8).bits(64));
     assert!(seen.iter().all(|&(target, mode, ..)| target == "wasm32" && mode == "lld"));
+}
+
+#[cfg(unix)]
+#[test]
+fn findings_continue_deduplicated_with_their_commands() {
+    let opts = Options {
+        targets: vec![TARGETS[0]],
+        modes: vec!["gnu"],
+        budget: Duration::from_millis(300),
+        seed: 5,
+        bald: std::env::current_exe().unwrap(),
+        jobs: 1,
+        flags: Vec::new(),
+    };
+    let mut dirs = Vec::new();
+    let result = execute("test", &[], Selection::Sequential, opts, |c, _| {
+        dirs.push(c.dir.clone());
+        crate::run(std::process::Command::new("true").arg(format!("case-{}", c.index)), 5)?;
+        match c.index {
+            // Numbers differ, the divergence does not: one finding.
+            0..=2 => Err(finding(format!("divergence at {:#x}", 0x1000 + c.index))),
+            3 => Err(finding("another divergence")),
+            _ => Ok(()),
+        }
+    });
+    let error = result.unwrap_err();
+    assert!(is_finding(&error));
+    assert!(format!("{error:#}").starts_with("2 distinct finding(s)"));
+    assert!(dirs.len() > 4, "the campaign continued after its findings");
+    let kept: Vec<_> = dirs.iter().filter(|d| d.exists()).collect();
+    assert_eq!(kept, [&dirs[0], &dirs[3]]);
+    let commands = fs::read_to_string(dirs[3].join("COMMANDS.txt")).unwrap();
+    assert!(commands.contains("\"case-3\"") && !commands.contains("\"case-2\""));
+    fs::remove_dir_all(dirs[0].parent().unwrap()).unwrap();
 }

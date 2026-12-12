@@ -1,0 +1,5 @@
+LIBRARY constant
+EXPORTS
+ value CONSTANT
+ get @5
+ both CONSTANT DATA

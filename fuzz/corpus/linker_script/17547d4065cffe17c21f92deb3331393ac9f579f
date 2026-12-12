@@ -1,0 +1,1 @@
+SECTIONS { .merged : { *(.s1) *(.s2) } }

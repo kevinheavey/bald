@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } . = DATA_SEGMENT_RELRO_END(0, .); }

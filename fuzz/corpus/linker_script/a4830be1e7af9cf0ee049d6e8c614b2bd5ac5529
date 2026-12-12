@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } x = DEFINED(_start) ? LOADADDR(.gone) : 4; }

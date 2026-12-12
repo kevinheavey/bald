@@ -1,0 +1,9 @@
+SECTIONS {
+  . = 0x10000000;
+  .text : { *(.text .text.startup .text.unlikely) }
+  .toc : { *(.toc) }
+  .got : { *(.got) }
+  .data : { *(.data*) }
+  . = 0x30000000;
+  .fartext : { *(.text.far) }
+}

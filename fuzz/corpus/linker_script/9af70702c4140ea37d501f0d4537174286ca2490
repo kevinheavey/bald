@@ -1,0 +1,5 @@
+SECTIONS { . = 0x10000; . += 1;
+\
+        .text ABSOLUTE(.) : { text_start = .; *(.text) }
+\
+        .rodata ALIGN(16) : { ro_start = .; . += 9; } }

@@ -1,0 +1,15 @@
+SECTIONS {
+ .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) } .dynsym : { *(.dynsym) } \
+         .dynstr : { *(.dynstr) }
+ .rela.dyn : { *(.rela.*) }
+ .text : { *(.text*) *(.plt) *(.plt.*) *(.iplt) }
+\
+         .eh_frame : { *(.eh_frame) }
+ .dynamic : { *(.dynamic) }
+ .got : { *(.got) *(.got.plt) *(.igot*) }
+\
+         .data : { *(.data*) }
+ .bss : { *(.bss*) *(.dynbss) }
+\
+         /DISCARD/ : { *(.note.*) *(.comment) *(.gnu.version*) *(.interp) }
+}

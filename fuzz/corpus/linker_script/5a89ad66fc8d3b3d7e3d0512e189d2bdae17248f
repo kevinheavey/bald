@@ -1,0 +1,1 @@
+ENTRY("name_\xff") EXTERN("name_\xc3" "name_\xff")

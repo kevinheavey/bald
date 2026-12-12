@@ -1,0 +1,6 @@
+LIBRARY "e.dll" BASE=0x180000000
+EXPORTS
+    f1 @5 PRIVATE NONAME
+    f2 @3
+    \
+         fwd = kernel32.Sleep @4

@@ -35,7 +35,8 @@
 #              the same architectures; fails when a test in
 #              scripts/expectations/wild-testsuite/bald-passes.txt stops passing
 #   fuzz       every Rust example and scripts/fuzz-*.py for $BALD_FUZZ_SECONDS (default 300)
-#              each, seed $BALD_FUZZ_SEED (default the day of the year);
+#              each, BALD_FUZZ_JOBS at once (default the core count), seed
+#              $BALD_FUZZ_SEED (default a million times the days since 1970);
 #              fuzz-relocations only with BALD_FUZZ_CONTROL, a baseline bald
 #
 # The verify and relink stages run every link in a child process; a few tests
@@ -81,7 +82,9 @@ skip_llvm22=()
 for name in "${llvm22_tests[@]}"; do skip_llvm22+=(--skip "$name"); done
 cargo_test=(cargo test --locked --profile ci-test -p bald -p bald-macho --no-fail-fast)
 fuzz_seconds=${BALD_FUZZ_SECONDS:-300}
-fuzz_seed=${BALD_FUZZ_SEED:-$(date +%j)}
+# A million seeds per day: campaigns that use seed, seed+1, ... for their
+# cases cover new ones each night instead of shifting the previous night's by one.
+fuzz_seed=${BALD_FUZZ_SEED:-$(( $(date -u +%s) / 86400 * 1000000 ))}
 
 stage_build() {
   # The ci-test bald reads the BALD_INTERNAL_* test hooks; release does not.
@@ -222,6 +225,7 @@ stage_wild() {
 stage_fuzz() {
   local failed=0 lld fuzzer name
   local -a runner arguments
+  FUZZ_JOBS=${BALD_FUZZ_JOBS:-${FUZZ_JOBS:-}}
   source scripts/fuzz-runners.sh
   build_fuzz_runners || return 1
   lld=$(python3 scripts/reference_lld.py ld.lld)
@@ -258,14 +262,21 @@ stage_fuzz() {
           arguments+=(--gnu-ld "${BALD_REFERENCE_GNU_LD:-ld}" --lld "$lld")
         fi ;;
     esac
-    echo "== $name"
-    if ! timeout $((fuzz_seconds * 3 + 600)) "${runner[@]}" \
-        "${arguments[@]}" > "$out/$name.log" 2>&1; then
-      echo "   FAILED: see $out/$name.log"
-      failed=1
-    fi
+    fuzz_start "$name" timeout $((fuzz_seconds * 3 + 600)) "${runner[@]}" "${arguments[@]}"
   done
+  fuzz_finish || failed=1
   return $failed
+}
+
+# Called in start order once the stage's fuzzers have all finished.
+fuzz_report() {
+  local name=$1 log=$2 status=$3
+  echo "== $name"
+  cp "$log" "$out/$name.log"
+  if [ "$status" != 0 ]; then
+    echo "   FAILED: see $out/$name.log"
+    return 1
+  fi
 }
 
 status=0

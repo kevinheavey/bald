@@ -1,0 +1,1 @@
+SECTIONS { board_init = DEFINED(board_init) ? board_init : generic_init; } INSERT AFTER .text;

@@ -1,0 +1,2 @@
+VERSION { /* raw\xff } */ V1 { global: plain; # raw\xc3 }
+ local:*; }; }

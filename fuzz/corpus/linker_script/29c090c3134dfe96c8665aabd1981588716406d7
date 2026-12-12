@@ -1,0 +1,4 @@
+SECTIONS
+{
+  .my_eh_frame : { *(.eh_frame_hdr) *(.eh_frame) }
+}

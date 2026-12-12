@@ -1,0 +1,1 @@
+PHDRS { p PT_LOAD PHDRS; } SECTIONS { .text SIZEOF_HEADERS : { *(.text) } :p }

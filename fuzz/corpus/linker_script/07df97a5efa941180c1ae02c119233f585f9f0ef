@@ -1,0 +1,7 @@
+SECTIONS
+{
+  __stack_size = DEFINED(__stack_size) ? __stack_size : 0x4000;
+  \
+         .stack (NOLOAD) : { . = ALIGN(16); . += __stack_size; }
+}
+INSERT AFTER .bss;

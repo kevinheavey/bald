@@ -1,0 +1,1 @@
+V1 { global: a\*b; fo\o; }; V2 { global: a*; fo*; } V1;

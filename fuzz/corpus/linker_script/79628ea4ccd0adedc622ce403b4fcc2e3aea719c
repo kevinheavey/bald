@@ -1,0 +1,3 @@
+PHDRS { t PT_LOAD FILEHDR PHDRS; d PT_LOAD; }
+\
+         SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :t .d : { BYTE(1) } :d }

@@ -1,0 +1,34 @@
+LIBRARY t
+EXPORTS
+  baz=_std@4
+  b2=std
+  b3=@fast@8
+  b4=fast
+  b5=vec@@8
+  \
+             b6=vec
+  b7=foo
+  b8=?cpp@@YAXXZ
+  b9=cpp
+  _b10@4=_std@4
+  @b11@8=@fast@8
+  \
+             _std@4
+  vec@@8
+  bar
+  b12=_std@4 DATA
+  b13=_std@4 @20
+  \
+             b14=_std@4 @21 NONAME
+  b15=_std@4 PRIVATE
+  b16=_std@4 == zz
+  \
+             b17=_std@4 == bar
+  b18=_std@4 EXPORTAS e18
+  b19=std == b19
+  _b20@4=foo
+  \
+             @b21@8=std
+  _b22=vec@@8
+  _b23=@fast@8
+  b24=_std@4 == b24

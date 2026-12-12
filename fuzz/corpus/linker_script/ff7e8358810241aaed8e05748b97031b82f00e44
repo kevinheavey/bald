@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .data : { *(.data) } .edata : { *(.edata) . = . + 16; } .reloc : { *(.reloc) . = . + 16; } }

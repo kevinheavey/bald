@@ -1,0 +1,1 @@
+SECTIONS { "a_\xff" : { *(SORT_BY_NAME(".input_\xff*")) }"a_\xc3" : { BYTE(3) } chosen = LOADADDR("a_\xff") + ALIGNOF("a_\xc3"); }

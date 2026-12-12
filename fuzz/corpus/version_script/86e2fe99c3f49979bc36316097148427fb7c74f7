@@ -1,0 +1,1 @@
+V { global: extern "C++" { main; "c_api"; plain_*; }; local: *; };

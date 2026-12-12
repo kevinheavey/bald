@@ -1,0 +1,29 @@
+
+OUTPUT_ARCH(powerpc:common64)
+ENTRY(_stext)
+jiffies = jiffies_64;
+SECTIONS
+{
+ . = 0xc000000000000000;
+ .text : { _text = .; _stext = .; *(.text.head) *(.text .text.*) *(.sfpr) *(.branch_lt) }
+ _etext = .;
+ . = ALIGN(0x10000);
+ .rodata : { __start_rodata = .; *(.rodata) *(.rodata.*) }
+ .notes : { __start_notes = .; KEEP(*(.note.*)) __stop_notes = .; }
+ . = ALIGN(0x10000);
+ _sdata = .;
+ .data : { *(.data .data.*) *(.sdata) *(.sdata2) }
+ .opd : { KEEP(*(.opd)) }
+ .got : ALIGN(256) { __toc_start = .; *(.got .toc) }
+ _edata = .;
+ . = ALIGN(0x10000);
+ __bss_start = .;
+ .sbss : { *(.sbss) } .bss : { *(.bss) *(COMMON) }
+ __bss_stop = .;
+ _end = .;
+ .comment 0 : { *(.comment) }
+ /DISCARD/ : {
+  *(*.EMB.apuinfo) *(.glink .iplt .plt .comment) *(.gnu.version*) *(.gnu.attributes)
+  *(.eh_frame) *(.rela*) *(.note.GNU-stack)
+ }
+}

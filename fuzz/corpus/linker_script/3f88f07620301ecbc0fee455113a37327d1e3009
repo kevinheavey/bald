@@ -1,0 +1,1 @@
+SECTIONS { . = __image_base__ + 0x2000; .text : { *(.text) } .data ALIGN(0x1000) : { *(.data) } .packed ALIGN(0x1000) : { begin = .; LONG(0x11223344) . = ALIGN(16); *(SORT_BY_NAME(.mydata*)) end = .; QUAD(end - begin) QUAD(begin) SHORT(0x5566) BYTE(0x77) } }

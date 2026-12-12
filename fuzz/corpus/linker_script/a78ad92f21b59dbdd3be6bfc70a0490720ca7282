@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } PROVIDE(foo = 16); PROVIDE(x = __real_foo); PROVIDE(foo = 32); y = x; }

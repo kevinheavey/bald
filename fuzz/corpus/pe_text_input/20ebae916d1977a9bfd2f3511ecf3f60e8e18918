@@ -1,0 +1,4 @@
+LIBRARY relink
+EXPORTS
+  foo EXPORTAS zed
+  baz == qux

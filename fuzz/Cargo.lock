@@ -325,6 +325,7 @@ version = "14.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-state",
+ "bald-chroot",
  "bald-debug-probe",
  "bald-env",
  "bald-gcc-options",
@@ -1813,6 +1814,7 @@ dependencies = [
  "bald-input-parse",
  "bald-input-scan",
  "bald-input-storage",
+ "bald-input-types",
  "bald-itanium-demangle",
  "bald-llvm-yaml",
  "bald-macho-dylib",

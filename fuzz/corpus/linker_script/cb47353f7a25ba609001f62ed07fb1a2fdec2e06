@@ -1,0 +1,10 @@
+SECTIONS {
+  . = 0x400000 + SIZEOF_HEADERS;
+  .text : { *(.text) }
+\
+         OVERLAY 0x800000 : AT (0x900000)
+  {
+    .ov1 { *(.ov1) }
+    .ov2 { *(.ov2) }
+  }
+}

@@ -1334,6 +1334,7 @@ bald-test-support-base = { path = "crates/bald-test-support-base", version = "1.
 bald-test-support-par = { path = "crates/bald-test-support-par" }
 bald-test-support-python = { path = "crates/bald-test-support-python", version = "1.0.0" }
 bald-test-support-lld = { path = "crates/bald-test-support-lld", version = "1.0.0" }
+bald-test-support-fuzz-jobs = { path = "crates/bald-test-support-fuzz-jobs", version = "1.0.0" }
 bald-test-support-relink = { path = "crates/bald-test-support-relink", version = "1.0.0" }
 bald-test-support-relink-program = { path = "crates/bald-test-support-relink-program", version = "1.0.0" }
 bald-test-support-pe-run = { path = "crates/bald-test-support-pe-run", version = "1.0.0" }

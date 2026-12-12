@@ -1,0 +1,1 @@
+V1 { global: extern "C++" { CellBorder::*; std::*; }; local: *; };

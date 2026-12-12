@@ -1,0 +1,12 @@
+SECTIONS {
+  .init : { KEEP (*(SORT_NONE(.init))) }
+  .plt : { *(.plt) *(.iplt) }
+\
+         .plt.got : { *(.plt.got) }
+  .plt.sec : { *(.plt.sec) }
+  .text : { *(.text .text.*) }
+\
+         .fini : { KEEP (*(SORT_NONE(.fini))) }
+  etext = .;
+  .data : { *(.data .data.*) }
+}

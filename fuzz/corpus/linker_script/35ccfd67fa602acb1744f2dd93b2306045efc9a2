@@ -1,0 +1,13 @@
+LIBRARY "e.dll" BASE=0x180000000
+DESCRIPTION "a b;c"
+VERSION 4.0
+
+HEAPSIZE 0x2000,0x100
+
+\
+                    SECTIONS
+
+    .data READ WRITE SHARED
+    .text READ EXECUTE
+EXPORTS
+    f1 @1

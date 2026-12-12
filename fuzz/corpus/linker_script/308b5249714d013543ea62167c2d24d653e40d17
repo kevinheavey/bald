@@ -1,0 +1,1 @@
+PHDRS { text PT_LOAD AT(physical) FLAGS(permission); } PROVIDE(unused = dormant); guarded = DEFINED(optional) ? optional : 0; alias = guarded; SECTIONS { .text : { LONG(ordinary) } :text }

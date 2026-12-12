@@ -1,0 +1,2 @@
+OUTPUT_ARCH(armv7e-m)
+SECTIONS { .text : { *(.text*) } .data : { *(.data*) } .bss : { *(.bss*) } }

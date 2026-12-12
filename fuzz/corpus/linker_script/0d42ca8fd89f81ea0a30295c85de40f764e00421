@@ -1,0 +1,4 @@
+PHDRS { header PT_PHDR PHDRS; interp PT_INTERP; load PT_LOAD FILEHDR PHDRS; \
+                            dynamic PT_DYNAMIC; } SECTIONS { . = SIZEOF_HEADERS; .interp : { *(.interp) } :load :interp \
+                            .text : { *(.text*) } :load .data : { *(.data*) } :load \
+                            .dynamic : { *(.dynamic) } :load :dynamic .bss : { *(.bss*) } :load }

@@ -1,0 +1,1 @@
+V { global: extern "C++" { *vector[[]4[]]*; }; local: *; };

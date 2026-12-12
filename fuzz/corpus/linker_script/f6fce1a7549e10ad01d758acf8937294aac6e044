@@ -1,0 +1,3 @@
+SECTIONS { /DISCARD/ : { *(.text .data .bss) }
+\
+         .storage 0x400000 : { begin = .; BYTE(0x11); . += 3; LONG(0x12345678); end = .; } }

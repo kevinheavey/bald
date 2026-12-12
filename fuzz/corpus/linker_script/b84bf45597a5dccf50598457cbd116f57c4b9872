@@ -1,0 +1,1 @@
+PHDRS { load PT_LOAD AT(p); } SECTIONS { .text : { *(.text) } :load PROVIDE(p = 16); PROVIDE(p = 32); }

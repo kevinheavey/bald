@@ -1,0 +1,1 @@
+SECTIONS { x = sizeof_headers; y = SIZEOF_HEADERS; }

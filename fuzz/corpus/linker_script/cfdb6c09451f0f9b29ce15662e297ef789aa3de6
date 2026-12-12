@@ -1,0 +1,1 @@
+SECTIONS { .data : { SORT_BY_NAME("a\xff.o")(.data) } }

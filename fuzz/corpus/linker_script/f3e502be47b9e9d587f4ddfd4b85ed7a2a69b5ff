@@ -1,0 +1,1 @@
+SECTIONS { .data : { QUAD(0 ? LENGTH(missing) : 0) } }

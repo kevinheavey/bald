@@ -1,0 +1,5 @@
+SECTIONS {
+  lib : { lib.a:(*.text) }
+  app : { :app.o(*.text) }
+  all : { *(.text) }
+}

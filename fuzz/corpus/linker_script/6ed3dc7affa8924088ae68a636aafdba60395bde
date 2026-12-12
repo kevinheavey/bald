@@ -1,0 +1,8 @@
+SECTIONS { . = 0x400000 + SIZEOF_HEADERS;
+\
+         .note.gnu.build-id : { *(.note.gnu.build-id) }
+.text : { *(.text*) }
+\
+         .rodata : { KEEP(*(.rodata.qa*)) KEEP(*(.rodata.str*)) KEEP(*(.rodata.qc*)) }
+\
+         .data : { KEEP(*(.data*)) } }

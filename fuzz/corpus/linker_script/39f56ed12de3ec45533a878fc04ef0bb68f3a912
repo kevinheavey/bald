@@ -1,0 +1,1 @@
+SECTIONS { .text : { CLASS(c) } .again : { CLASS(c) } }

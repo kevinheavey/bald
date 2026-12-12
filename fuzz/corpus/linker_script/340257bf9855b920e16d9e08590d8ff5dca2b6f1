@@ -1,0 +1,3 @@
+MEMORY { RAM (rwx) : ORIGIN = 0x8000, LENGTH = 0x1000 } SECTIONS { \
+        .text : { *(.text) } > RAM OVERLAY : AT(0x9000) { .o1 { *(.myw) *(.data) } .o2 { *(.myx) } } > RAM \
+        .after : { *(.myr) } > RAM }

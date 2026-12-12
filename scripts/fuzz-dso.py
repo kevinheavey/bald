@@ -9,7 +9,7 @@ Usage:  uv run --script scripts/fuzz-dso.py [seconds] [random-seed]
 
 import os, sys, random, struct, subprocess, tempfile, time, shutil
 
-from fuzz_support import finish_mutations, mutation_settings, run_mutation
+from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
@@ -30,7 +30,7 @@ def build_corpus():
     cpp = os.path.join(WORK, "cpp.cpp")
     open(cpp, "w").write(CPP)
     o = os.path.join(WORK, "cpp.o")
-    if subprocess.run(["c++", "-O1", "-c", cpp, "-o", o], capture_output=True).returncode == 0:
+    if subprocess.run(["c++", "-O1", "-fpic", "-c", cpp, "-o", o], capture_output=True).returncode == 0:
         seeds["cpp.o"] = open(o, "rb").read()
     # Versioned DSO (verdef).
     vc = os.path.join(WORK, "v.c")
@@ -47,6 +47,8 @@ def build_corpus():
                           capture_output=True, text=True).stdout.strip()
     if libc and os.path.exists(libc):
         seeds["libc.so"] = open(libc, "rb").read()
+        PARTNERS["libv.so"] = libc
+    PARTNERS["libc.so"] = so
     # A user object referencing the DSOs so they are actually parsed.
     open(os.path.join(WORK, "m.c"), "w").write(
         "extern int pub(int);\nint puts(const char*);\n"
@@ -85,12 +87,21 @@ def mutate(data):
     return bytes(b)
 
 
+# m.o imports from both DSOs; an executable links each with the other.
+PARTNERS = {}
+
+
 def modes(path, name, mo):
+    """Every unmutated seed links in each of these (checked at startup)."""
     if name.endswith(".so"):
-        return [[BALD, "--no-fork", "-o", "@OUT@", mo, path],
+        executable = [mo, path, PARTNERS[name]] if PARTNERS.get(name) else [
+            "--unresolved-symbols=ignore-all", mo, path]
+        return [[BALD, "--no-fork", "-o", "@OUT@", *executable],
                 [BALD, "--no-fork", "-shared", "-o", "@OUT@", mo, path]]
     return [[BALD, "--no-fork", "-shared", "-o", "@OUT@", path],
-            [BALD, "--no-fork", "-e", "run", "-o", "@OUT@", path]]
+            [BALD, "--no-fork", "-shared", "--gc-sections", "--icf=all", "-o", "@OUT@", path],
+            # No C++ runtime here: the executable leaves its imports unresolved.
+            [BALD, "--no-fork", "-e", "_Z3runv", "--unresolved-symbols=ignore-all", "-o", "@OUT@", path]]
 
 
 def main():
@@ -100,15 +111,22 @@ def main():
         print("skipping: no corpus could be built")
         shutil.rmtree(WORK, ignore_errors=True)
         return
+    # check_seeds supplies the program, --no-fork and -o itself.
+    per_seed = {name: [[a for a in command[2:] if a not in ("-o", "@OUT@")] for command in modes("@IN@", name, mo)]
+                for name in seeds}
+    if check_seeds(seeds, BALD, per_seed, WORK):
+        print("harness error: fix the seeds or modes above")
+        sys.exit(2)
     names = list(seeds)
-    t0 = time.time(); n = 0; seen = {}
+    t0 = time.time(); n = linked = 0; seen = {}
     while time.time() - t0 < budget:
         name = random.choice(names)
         m = mutate(seeds[name])
         command = random.choice(modes("@IN@", name, mo))
-        run_mutation(WORK, seen, command, m, suffix=os.path.splitext(name)[1], encoded_signals=False)
+        linked += bool(run_mutation(WORK, seen, command, m, suffix=os.path.splitext(name)[1],
+                                    encoded_signals=False))
         n += 1
-    sys.exit(finish_mutations(n, seen, WORK))
+    sys.exit(finish_mutations(n, seen, WORK, linked=linked))
 
 
 if __name__ == "__main__":

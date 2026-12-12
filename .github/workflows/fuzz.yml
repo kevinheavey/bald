@@ -1,13 +1,15 @@
 name: Coverage-guided fuzzing
 
 on:
+  schedule:
+    - cron: '23 2 * * 6' # Saturdays, 06:23 in Asia/Dubai
   workflow_dispatch:
     inputs:
       seconds:
         description: Seconds to run each fuzz target
         required: false
         type: number
-        default: 60
+        default: 300
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -44,40 +46,106 @@ jobs:
           - shard: debug-and-text
             targets: coff_structured pe_text_input pdb_codeview native_ctf native_ctf_legacy native_ctf_structured llvm_yaml version_script
     env:
-      FUZZ_SECONDS: ${{ inputs.seconds || 60 }}
+      FUZZ_SECONDS: ${{ inputs.seconds || 300 }}
+      # Inputs found by earlier runs. The committed corpus stays read-only.
+      GROWN: ${{ github.workspace }}/fuzz/grown
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
       - name: Install nightly and cargo-fuzz
+        id: nightly
         run: |
           rustup toolchain install nightly --profile minimal
           cargo +nightly install cargo-fuzz --version 0.13.2 --locked
+          echo "rustc=$(rustc +nightly -V | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Check the fuzz lockfile
+        # cargo fuzz has no --locked; a stale lockfile also breaks test-all.sh.
+        run: cargo +nightly metadata --manifest-path fuzz/Cargo.toml --locked --format-version 1 > /dev/null
+      - name: Restore fuzz build
+        id: build-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: fuzz/target
+          key: fuzz-target-v1-${{ steps.nightly.outputs.rustc }}-${{ hashFiles('fuzz/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            fuzz-target-v1-${{ steps.nightly.outputs.rustc }}-${{ hashFiles('fuzz/Cargo.lock') }}-
+            fuzz-target-v1-${{ steps.nightly.outputs.rustc }}-
+      - name: Restore grown corpus
+        id: corpus-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: fuzz/grown
+          key: fuzz-grown-v1-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-grown-v1-${{ matrix.shard }}-
       - name: Build fuzz targets
         run: |
           for target in ${{ matrix.targets }}
           do
             cargo +nightly fuzz build "$target" --target x86_64-unknown-linux-gnu
           done
+      - name: Save fuzz build
+        # Every shard compiles the same dependency graph; one save suffices.
+        if: matrix.shard == 'object-inputs' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: fuzz/target
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
       - name: Run bounded fuzz targets
         run: |
-          # libFuzzer's max_total_time starts after corpus initialization, so
-          # keep a hard wall-clock bound too.
-          wall_seconds=$((FUZZ_SECONDS + 120))
-          failed=0
+          # One target per core. libFuzzer's max_total_time starts after corpus
+          # initialization, so keep a hard wall-clock bound too.
+          mkdir -p fuzz/logs
+          fuzz_one() {
+            local target=$1 dict=()
+            mkdir -p "$GROWN/$target" "fuzz/corpus/$target"
+            [ -f "fuzz/dictionaries/$target.dict" ] && dict=("-dict=fuzz/dictionaries/$target.dict")
+            if timeout --signal=INT --kill-after=15s "$((FUZZ_SECONDS + 120))s" \
+                cargo +nightly fuzz run "$target" "$GROWN/$target" "fuzz/corpus/$target" \
+                  --target x86_64-unknown-linux-gnu -- "${dict[@]}" -max_total_time="$FUZZ_SECONDS" \
+                  -timeout=10 -rss_limit_mb=4096 -print_funcs=0 > "fuzz/logs/$target.log" 2>&1
+            then
+              echo "== $target: $(grep -a -m1 -o 'DONE.*' "fuzz/logs/$target.log" | cut -c1-100)"
+            else
+              echo "== $target: FAILED"
+              tail -n 60 "fuzz/logs/$target.log"
+              return 1
+            fi
+          }
+          export -f fuzz_one
+          printf '%s\n' ${{ matrix.targets }} | xargs -P "$(nproc)" -I{} bash -c 'fuzz_one {}'
+      - name: Minimize grown corpus
+        if: always()
+        run: |
+          # Keep only inputs that add coverage beyond the committed corpus: merge
+          # into a copy of it, then drop the committed files again.
+          bin=fuzz/target/x86_64-unknown-linux-gnu/release
           for target in ${{ matrix.targets }}
           do
-            echo "== $target (${FUZZ_SECONDS}s) =="
-            timeout --signal=INT --kill-after=15s "${wall_seconds}s" \
-              cargo +nightly fuzz run "$target" --target x86_64-unknown-linux-gnu -- \
-                -max_total_time="$FUZZ_SECONDS" -timeout=10 -rss_limit_mb=4096 \
-                -print_funcs=0 || failed=1
+            [ -x "$bin/$target" ] && [ -d "$GROWN/$target" ] || continue
+            rm -rf "fuzz/minimized/$target"
+            mkdir -p "fuzz/minimized"
+            cp -r "fuzz/corpus/$target" "fuzz/minimized/$target"
+            timeout 300 "$bin/$target" -merge=1 -rss_limit_mb=4096 -timeout=10 \
+              "fuzz/minimized/$target" "$GROWN/$target" > /dev/null 2>&1 || continue
+            (cd "fuzz/corpus/$target" && ls -A) | (cd "fuzz/minimized/$target" && xargs -r rm -f --)
+            rm -rf "$GROWN/$target"
+            mv "fuzz/minimized/$target" "$GROWN/$target"
+            echo "$target: $(ls "$GROWN/$target" | wc -l) grown inputs"
           done
-          exit "$failed"
-      - name: Upload crash artifacts
+      - name: Save grown corpus
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: fuzz/grown
+          key: ${{ steps.corpus-cache.outputs.cache-primary-key }}
+      - name: Upload crash artifacts and grown corpus
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-artifacts-${{ matrix.shard }}
-          path: fuzz/artifacts
+          path: |
+            fuzz/artifacts
+            fuzz/logs
           if-no-files-found: ignore
           retention-days: 14

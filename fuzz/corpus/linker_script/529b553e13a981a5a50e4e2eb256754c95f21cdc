@@ -1,0 +1,7 @@
+__efistub_stext_offset = stext - _text;
+SECTIONS {
+  .text : {
+    _text = .;
+    *(.text)
+  }
+}

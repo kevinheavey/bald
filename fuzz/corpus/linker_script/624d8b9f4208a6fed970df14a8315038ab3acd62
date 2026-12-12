@@ -1,0 +1,15 @@
+ENTRY(rvx_boot)
+MEMORY { RVX_TCM (wx) : ORIGIN = 0x00000000, LENGTH = 32K }
+SECTIONS
+{
+\
+         .text : { *(.init.rvx_boot) *(.init.rvx_trap_vector) *(.text*) } > RVX_TCM
+\
+         .data : ALIGN(4) { *(.data*) . = ALIGN(8); PROVIDE(__global_pointer$ = . + 0x800); *(.sdata*) } > RVX_TCM
+\
+         .bss (NOLOAD) : ALIGN(4) { PROVIDE(__bss_start = .); *(.sbss*) *(.bss*) PROVIDE(__bss_end = .); } \
+         > RVX_TCM
+/DISCARD/ : { *(.riscv.attributes) }
+}
+\
+         PROVIDE(__stack_top = ORIGIN(RVX_TCM) + LENGTH(RVX_TCM));

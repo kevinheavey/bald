@@ -1,0 +1,33 @@
+MEMORY
+{
+ mem : ORIGIN = 0x01000000, LENGTH = 0x01000000
+}
+PHDRS
+{
+ ph_rom PT_LOAD ;
+ ph_ram PT_LOAD ;
+}
+\
+         SECTIONS
+{
+ .text :
+ {
+  *(.text)
+  *(.text.*)
+ } > mem :ph_rom = 0
+
+\
+         \x20.data ALIGN(0x10000) :
+ {
+  *(.data)
+  *(.data.*)
+ } > mem :ph_ram
+
+\
+         \x20.bss :
+ {
+  *(.bss)
+  *(.bss.*)
+  *(COMMON)
+ } > mem :ph_ram
+}

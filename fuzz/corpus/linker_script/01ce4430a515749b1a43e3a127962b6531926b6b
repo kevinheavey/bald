@@ -1,0 +1,1 @@
+SECTIONS { .custom : AT(0x800000) { *(.text .text.* .unusual) } }

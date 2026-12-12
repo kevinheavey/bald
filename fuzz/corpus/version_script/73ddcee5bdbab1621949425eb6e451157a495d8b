@@ -1,0 +1,6 @@
+VER_0 {
+  global: foo;
+  local: old*; new*;
+};
+VER_1 {
+} VER_0;

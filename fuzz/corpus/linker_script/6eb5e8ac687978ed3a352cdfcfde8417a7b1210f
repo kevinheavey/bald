@@ -1,0 +1,1 @@
+SECTIONS { .picked : { *libmembers.a:*(.ta) } } INSERT AFTER .text;

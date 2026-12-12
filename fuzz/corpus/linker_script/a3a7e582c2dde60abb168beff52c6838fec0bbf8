@@ -1,0 +1,22 @@
+SECTIONS
+{
+  . = 0 + SIZEOF_HEADERS;
+  .hash : { *(.hash) }
+  .gnu.hash : { *(.gnu.hash) }
+\
+           .dynsym : { *(.dynsym) }
+  .dynstr : { *(.dynstr) }
+  .plt : { *(.plt) }
+\
+           .text : { *(.text .stub .text.* .gnu.linkonce.t.*) }
+  .dynamic : { *(.dynamic) }
+\
+           .got : { *(.got) }
+  .got.plt : { *(.got.plt) }
+  .data : { *(.data .data.*) }
+\
+           . = ALIGN (0x10000);
+  .bss : { *(.dynbss) *(.bss .bss.*) *(COMMON) }
+\
+           /DISCARD/ : { *(.*) }
+}

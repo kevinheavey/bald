@@ -1,0 +1,3 @@
+MEMORY { rom : ORIGIN = 0x1000, LENGTH = 4K  ram : ORIGIN = 0x8004, LENGTH = 4K }
+\
+         SECTIONS { .text : { *(.text) } >rom .data : AT(0x1000) { *(.data) } >ram }

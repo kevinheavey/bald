@@ -1,0 +1,2 @@
+SECTIONS { .text : { *(.text) } . = DATA_SEGMENT_RELRO_END(0, .); \
+             . = DATA_SEGMENT_ALIGN(0x1000, 0x1000); .got : { *(.got) } }

@@ -1,0 +1,7 @@
+SECTIONS {
+ . = 0x400000 + SIZEOF_HEADERS;
+\
+                 .text : { *(.text._start) *(.text.f1) }
+\
+                 .other ALIGN(0x1000) : { *(.text.f2) }
+}

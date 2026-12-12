@@ -1,0 +1,7 @@
+jiffies_64 = jiffies;
+SECTIONS {
+ .text : { *(.text*); }
+ .data : { *(.data*); }
+\
+         jiffies = LOADADDR (.data);
+}

@@ -1,0 +1,5 @@
+SECTIONS { .mydata : { PROVIDE_HIDDEN(ph_start = .); vis_sym = .;
+\
+     PROVIDE(pv_sym = .); KEEP(*(.mydata)) } }
+INSERT AFTER .data;
+fixed = 0x1234;

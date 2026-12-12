@@ -1,0 +1,1 @@
+SECTIONS { .data : { BYTE(1) SQUAD("\xff)") BYTE(2) } }

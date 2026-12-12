@@ -1,0 +1,1 @@
+SECTIONS { . = 0x10000; .text : { *(.text) } .init_array : { *(SORT_BY_INIT_PRIORITY(.init_array*)) } }

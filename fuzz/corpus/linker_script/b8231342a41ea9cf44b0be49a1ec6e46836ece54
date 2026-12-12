@@ -1,0 +1,2 @@
+FORCE_GROUP_ALLOCATION
+SECTIONS { .text : { *(.text .text.*) } }

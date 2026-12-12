@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .data : { *(.data) } s1 = SEGMENT_START("data", 0x777); }

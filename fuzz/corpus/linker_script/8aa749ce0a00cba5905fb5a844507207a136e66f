@@ -1,0 +1,2 @@
+SECTIONS { . = 0x10000; .text : { *(.text) . = ALIGN(16); *(.text.b) \
+        . = ALIGN(8); BYTE(0xaa) } }

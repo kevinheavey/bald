@@ -1,0 +1,11 @@
+SECTIONS
+{
+  . = 0x400000 + SIZEOF_HEADERS;
+  .text : { *(.text) }
+  . = ALIGN(4096);
+\
+           .data : { *(.data) }
+  __ksymtab : { KEEP(*(__ksymtab)) }
+\
+           .bss : { *(.bss) *(.bss_page_aligned) }
+}

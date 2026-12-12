@@ -1,0 +1,11 @@
+SECTIONS {
+  .text : { *(.text) }
+  .foo : {
+    PROVIDE (__foo_start = .);
+    \
+                              *(.foo.foo.*)
+    PROVIDE (__foo_end = .);
+    \
+                              PROVIDE (__foo_size = __foo_end - __foo_start);
+  }
+}

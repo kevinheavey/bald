@@ -1,0 +1,1 @@
+SECTIONS { PROVIDE(p = 16); PROVIDE(p = 32); } INSERT AFTER .text;

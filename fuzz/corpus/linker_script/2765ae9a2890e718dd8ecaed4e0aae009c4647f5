@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) INCLUDE body.ld } } SEARCH_DIR(first)

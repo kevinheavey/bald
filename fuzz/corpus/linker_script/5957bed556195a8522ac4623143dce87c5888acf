@@ -1,0 +1,1 @@
+SECTIONS { .x : { *(.a EXCLUDE_FILE(*aa.o) .b) } }

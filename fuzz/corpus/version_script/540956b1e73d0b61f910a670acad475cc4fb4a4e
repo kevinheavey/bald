@@ -1,0 +1,15 @@
+	.section .far,"aw",@progbits
+	.hidden foo
+	.globl foo
+foo:
+	.byte 20
+local:
+	.byte 20
+\
+         	.text
+	.globl bar
+	.type bar, @function
+bar:
+	movq foo@GOTPCREL(%rip), %rax
+\
+         	movq local@GOTPCREL(%rip), %rax

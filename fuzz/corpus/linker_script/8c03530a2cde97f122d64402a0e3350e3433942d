@@ -1,0 +1,3 @@
+SECTIONS { .dc : { dcw = .; QUAD(etext - tail_end) QUAD(_etext - tail_end) }
+\
+         .ins : { *(.ins) } .tail : { BYTE(7) tail_end = .; } .rwcode : { *(.rwcode) } } INSERT AFTER .data;

@@ -1,0 +1,3 @@
+PHDRS { a PT_LOAD; }
+SECTIONS { . = 0x1000; .text : { *(.text) } :a .rodata : { *(.rodata) } :a \
+         .data : { *(.data) } :NONE .bss : { *(.bss) } :a }

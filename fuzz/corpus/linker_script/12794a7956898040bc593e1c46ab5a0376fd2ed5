@@ -1,0 +1,4 @@
+SECTIONS { .text (0x8000 + SIZEOF_HEADERS) : { *(.text) } \
+                 .interp : { *(.interp) } \
+                 .attrs 0x9001 (NOLOAD) : { *(.riscv.attributes) *(.ro_payload) } \
+                 .tail : { BYTE(0x5a); } }

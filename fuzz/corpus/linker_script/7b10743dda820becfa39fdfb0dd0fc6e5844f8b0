@@ -1,0 +1,2 @@
+SECTIONS { . = 0x1000; .text : { *(.text) } _etext = .; . = ALIGN(0x100); \
+         .rodata : { *(.rodata) } .data : { *(.data) } _edata = .; .bss : { *(.bss) } _end = .; }

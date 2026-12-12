@@ -1,0 +1,1 @@
+SECTIONS { .text 0xffffffffffffffff : ALIGN(16) { *(.text) } }

@@ -1,0 +1,5 @@
+SECTIONS { . = 0x400000; .text : { *(.text) }
+\
+             .storage : { begin = .; *(COMMON) end = .; }
+\
+             ASSERT(end - begin == 8, "COMMON span") result = datum; }

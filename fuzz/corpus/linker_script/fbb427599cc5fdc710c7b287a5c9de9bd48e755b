@@ -1,0 +1,7 @@
+SECTIONS
+{
+  .empty (0x200001) : {
+    __empty_segment = .;
+    . = . + 4;
+  }
+}

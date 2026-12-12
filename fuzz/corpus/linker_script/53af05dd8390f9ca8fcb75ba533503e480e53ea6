@@ -1,0 +1,9 @@
+SECTIONS {
+  .text : { *(.text .stub .text.* .gnu.linkonce.t.*) }
+\
+         .rodata : { *(.rodata .rodata.* .gnu.linkonce.r.*) }
+\
+         .data : { *(.data .data.* .got* .gnu.linkonce.d.*) }
+\
+         .bss : { *(.bss .bss.* .gnu.linkonce.b.*) }
+}

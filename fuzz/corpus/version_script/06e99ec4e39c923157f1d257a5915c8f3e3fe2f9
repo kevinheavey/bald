@@ -1,0 +1,2 @@
+A { global: x*; abcdefghijklmnopqrstuvwxyz; local: hidden; };
+         B { global: xy*; local: *; } A;

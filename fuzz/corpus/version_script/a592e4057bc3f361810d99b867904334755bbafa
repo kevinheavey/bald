@@ -1,0 +1,10 @@
+.abiversion 2
+.text
+.globl _start
+_start: blr
+.data
+.balign 2
+.short 0
+.globl pointer
+pointer: .quad local
+local: .quad 9

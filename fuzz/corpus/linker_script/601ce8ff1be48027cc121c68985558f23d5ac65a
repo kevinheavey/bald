@@ -1,0 +1,1 @@
+SECTIONS { . = 0x200000000; .text : { *(.text) } . = ALIGN(0x10000); .got : { *(.got*) } .data : { *(.data) } .bss : { *(.bss) } }

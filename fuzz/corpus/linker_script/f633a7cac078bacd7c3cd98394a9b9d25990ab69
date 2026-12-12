@@ -1,0 +1,1 @@
+MEMORY { r (rz) : ORIGIN = 0, LENGTH = 1K }

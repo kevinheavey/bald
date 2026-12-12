@@ -1,0 +1,2 @@
+PHDRS { h PT_PHDR PHDRS; t PT_LOAD FILEHDR PHDRS FLAGS(5); d PT_LOAD FLAGS(6); } \
+         SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } :t .data : { *(.data) } :d }

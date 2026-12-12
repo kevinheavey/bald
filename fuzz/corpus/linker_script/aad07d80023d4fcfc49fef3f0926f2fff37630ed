@@ -1,0 +1,1 @@
+LD_FEATURE("sane_expr") LD_FEATURE(" 	") SECTIONS { chosen = 1; }

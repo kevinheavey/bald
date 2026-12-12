@@ -14,11 +14,17 @@ from pathlib import Path
 
 def run_crash_command(command, *, cleanup=(), cwd=None, encoded_signals=True):
     """Run a mutation case and classify it, cleaning scratch files on every exit."""
+    verdict, stderr, _ = run_classified(command, cleanup=cleanup, cwd=cwd, encoded_signals=encoded_signals)
+    return verdict, stderr
+
+
+def run_classified(command, *, cleanup=(), cwd=None, encoded_signals=True):
+    """run_crash_command's verdict and diagnostic, plus the exit status (None on a hang)."""
     try:
         result = subprocess.run(command, capture_output=True, timeout=10, cwd=cwd)
         return_code, stderr = result.returncode, result.stderr
     except subprocess.TimeoutExpired as exc:
-        return "HANG", exc.stderr or b""
+        return "HANG", exc.stderr or b"", None
     finally:
         for path in cleanup:
             try:
@@ -26,14 +32,14 @@ def run_crash_command(command, *, cleanup=(), cwd=None, encoded_signals=True):
             except OSError:
                 pass
     if return_code == 101 or b"panicked" in stderr:
-        return "PANIC", stderr
+        return "PANIC", stderr, return_code
     if return_code < 0:
-        return f"SIGNAL{-return_code}", stderr
+        return f"SIGNAL{-return_code}", stderr, return_code
     if os.name == "nt" and return_code >= 0xC0000000:
-        return f"EXCEPTION{return_code:#x}", stderr
+        return f"EXCEPTION{return_code:#x}", stderr, return_code
     if encoded_signals and return_code > 128:
-        return f"SIGNAL{return_code - 128}", stderr
-    return None, stderr
+        return f"SIGNAL{return_code - 128}", stderr, return_code
+    return None, stderr, return_code
 
 
 def mutate_bytes(data, structured, *, min_size=64, cutoffs=(0.30, 0.45, 0.55),
@@ -58,22 +64,25 @@ def mutate_bytes(data, structured, *, min_size=64, cutoffs=(0.30, 0.45, 0.55),
 
 
 def run_mutation(work, seen, command, data, *, suffix=".o", cwd=None, encoded_signals=True, key_bytes=80):
-    """Run one case. Retain its inputs and exact invocation only on a new finding."""
+    """Run one case. Retain its inputs and exact invocation only on a new finding.
+
+    Returns whether the link succeeded, so drivers can report how many
+    mutants get past input rejection."""
     output = os.path.join(work, "out.exe" if suffix in (".obj", ".lib") else "out.bin")
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False, dir=work) as source:
         source.write(data)
     args = [arg.replace("@IN@", source.name) if arg != "@OUT@" else output for arg in command]
-    verdict, err = run_crash_command(args, cleanup=(source.name, output), cwd=cwd,
-                                     encoded_signals=encoded_signals)
+    verdict, err, status = run_classified(args, cleanup=(source.name, output), cwd=cwd,
+                                          encoded_signals=encoded_signals)
     if not verdict:
-        return
+        return status == 0
     directory = Path(work, "crashes")
     directory.mkdir(exist_ok=True)
     diagnostic = err.replace(os.fsencode(source.name), b"@IN@")
     digest = record_crash(seen, verdict, diagnostic, data=data, directory=directory,
                           key_bytes=key_bytes, mode=tuple(command), suffix=suffix)
     if digest is None:
-        return
+        return False
     stem = directory / f"{verdict}_{digest}"
     saved = str(stem.with_suffix(suffix))
     replay = [arg.replace(source.name, saved) for arg in args]
@@ -82,20 +91,91 @@ def run_mutation(work, seen, command, data, *, suffix=".o", cwd=None, encoded_si
     script.write_text(f"import subprocess\nraise SystemExit(subprocess.call({replay!r}, "
                       f"cwd={str(cwd or os.getcwd())!r}, timeout=10))\n", encoding="utf-8")
     print(f"{verdict}: replay with python {script}\n     {err[:120]!r}")
+    return False
+
+
+MACHO_PLATFORM = ["-platform_version", "macos", "11.0", "11.0"]
+
+
+def macho_companions(work, source, exports=()):
+    """Mach-O link companions for Linux hosts, which have no SDK.
+
+    Writes a libSystem text stub (with `exports`, which the seeds import) and
+    compiles `source` (which must define main and the seeds' other imports) for
+    each architecture. Returns (libSystem path, {arch: companion object})."""
+    stub = os.path.join(work, "libSystem.tbd")
+    symbols = ", ".join(["dyld_stub_binder", "__tlv_bootstrap", *exports])
+    with open(stub, "w") as f:
+        f.write("--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\n"
+                "install-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1351\n"
+                f"exports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ {symbols} ]\n...\n")
+    path = os.path.join(work, "companion.c")
+    with open(path, "w") as f:
+        f.write(source)
+    objects = {}
+    for arch in ("arm64", "x86_64"):
+        out = os.path.join(work, f"companion_{arch}.o")
+        if subprocess.run(["clang", "-target", f"{arch}-apple-macos11", "-O1", "-c", path, "-o", out],
+                          capture_output=True).returncode == 0:
+            objects[arch] = out
+    return stub, objects
+
+
+def seed_modes(modes, name):
+    """A driver's modes: one list for every seed, or a dict keyed by seed name."""
+    return modes[name] if isinstance(modes, dict) else modes
+
+
+def check_seeds(seeds, bald, modes, work, *, good=None, suffix_of=None, rejected=()):
+    """Link every unmutated seed in each of its modes.
+
+    A mode the unmutated seed cannot link stops every mutant at the same
+    diagnostic (an undefined or duplicate symbol, a missing emulation), so the
+    paths after symbol resolution are never reached. Seeds named in `rejected`
+    deliberately exercise a rejection and are not checked. Returns the failures."""
+    failures = []
+    seeds = {name: data for name, data in seeds.items() if name not in rejected}
+    for name, data in seeds.items():
+        suffix = suffix_of(name) if suffix_of else os.path.splitext(name)[1] or ".o"
+        source = os.path.join(work, f"seed-check{suffix}")
+        output = os.path.join(work, "seed-check.out")
+        for mode in seed_modes(modes, name):
+            with open(source, "wb") as f:
+                f.write(data)
+            args = [bald, "--no-fork", "-o", output,
+                    *[good if a == "@GOOD@" else a.replace("@IN@", source) for a in mode]]
+            verdict, err, status = run_classified(args, cleanup=(source, output), cwd=work)
+            if status != 0 or verdict:
+                lines = err.decode(errors="replace").replace(source, "@IN@").strip().splitlines()
+                errors = [line for line in lines if "error" in line] or lines
+                failures.append((name, mode, verdict or (errors[0] if errors else f"exit {status}")))
+    total = sum(len(seed_modes(modes, name)) for name in seeds)
+    print(f"seeds: {total - len(failures)} of {total} seed/mode pairs link unmutated")
+    for name, mode, why in failures:
+        print(f"  {name} {' '.join(mode)}: {why[:160]}")
+    return failures
 
 
 def run_mutations(seeds, mutate, bald, modes, work, budget, *, good=None, key_bytes=80):
-    """Drive object mutators, keeping companion files available for replay."""
+    """Drive object mutators, keeping companion files available for replay.
+
+    `modes` is one list of argument lists for every seed, or a dict keyed by
+    seed name. Every unmutated seed must link in each of its modes."""
+    if check_seeds(seeds, bald, modes, work, good=good):
+        print("harness error: fix the seeds or modes above")
+        return 2
     names = list(seeds)
     seen = {}
     deadline = time.monotonic() + budget
-    cases = 0
+    cases = linked = 0
     while time.monotonic() < deadline:
-        data = mutate(seeds[random.choice(names)])
-        mode = [good if arg == "@GOOD@" else arg for arg in random.choice(modes)]
-        run_mutation(work, seen, [bald, "--no-fork", "-o", "@OUT@", *mode], data, key_bytes=key_bytes)
+        name = random.choice(names)
+        data = mutate(seeds[name])
+        mode = [good if arg == "@GOOD@" else arg for arg in random.choice(seed_modes(modes, name))]
+        linked += bool(run_mutation(work, seen, [bald, "--no-fork", "-o", "@OUT@", *mode], data,
+                                    suffix=os.path.splitext(name)[1] or ".o", key_bytes=key_bytes))
         cases += 1
-    return finish_mutations(cases, seen, work)
+    return finish_mutations(cases, seen, work, linked=linked)
 
 
 def mutation_settings(bald, argv):
@@ -124,8 +204,9 @@ def record_crash(seen, verdict, stderr, *, data=None, directory=None, key_bytes=
     return digest
 
 
-def finish_mutations(cases, seen, work):
-    print(f"\n{cases} runs, {len(seen)} findings" + (" — clean" if not seen else ""))
+def finish_mutations(cases, seen, work, *, linked=None):
+    share = f" ({100 * linked / cases:.0f}% linked)" if linked is not None and cases else ""
+    print(f"\n{cases} runs{share}, {len(seen)} findings" + (" — clean" if not seen else ""))
     if seen:
         print(f"preserved at {work}")
         return 1

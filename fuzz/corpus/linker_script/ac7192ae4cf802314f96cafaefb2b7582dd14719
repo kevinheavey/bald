@@ -1,0 +1,45 @@
+
+OUTPUT_ARCH(powerpc:common)
+ENTRY(_stext)
+SECTIONS
+{
+	. = 0xc0000000;
+	_text = .;
+	.text : {
+		_stext = .;
+		*(.text .text.*)
+		*(.sfpr)
+		*(.got1)
+		*(.fixup)
+	}
+	_etext = .;
+	.rodata : { *(.rodata .rodata.*) }
+	.data : {
+		*(.data .data.*)
+		*(.data.rel*)
+		*(.sdata .sdata.*)
+		*(.sdata2)
+		*(.got.plt) *(.got)
+		*(.plt)
+		*(.branch_lt)
+	}
+	.got2 : { *(.got2) }
+	.dynamic : { *(.dynamic) }
+	.hash : { *(.hash) }
+	.gnu.hash : { *(.gnu.hash) }
+	.interp : { *(.interp) }
+	.dynsym : { *(.dynsym) }
+	.dynstr : { *(.dynstr) }
+	.rela.dyn : { __rela_dyn_start = .; *(.rela*) }
+	.sbss : { *(.sbss .sbss.*) }
+	.bss : { *(.bss .bss.*) *(COMMON) }
+	_end = .;
+	/DISCARD/ : {
+		*(*.EMB.apuinfo)
+		*(.glink .iplt .plt .rela.glink .rela.iplt)
+		*(.gnu.version*)
+		*(.gnu.attributes)
+		*(.eh_frame)
+		*(.comment) *(.note.GNU-stack)
+	}
+}

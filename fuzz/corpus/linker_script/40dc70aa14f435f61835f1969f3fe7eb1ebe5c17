@@ -1,0 +1,2 @@
+INPUT(/lib/bald-sysroot-start.o)
+SECTIONS { .text : { *(.text) } }

@@ -1,0 +1,11 @@
+SECTIONS {
+  startup_code (0x10000000 +64) : { KEEP (*(.*.startup_code)); }
+\
+         \x20 startup_code_entry 0x10000000 : { KEEP (*(.*.startup_code_entry)); }
+\
+         \x20 .traphandler : { *(.text.traphandler); __HEAP_END = .;} > int_dram
+}
+\
+         MEMORY { int_main (r): org = 0x10000000, len = 0x00100000 }
+\
+         MEMORY { int_dram (w): org = 0x20000000, len = 0x00100000 }

@@ -1,0 +1,7 @@
+LIBRARY vv
+SECTIONS
+ ".text" READ
+ ".rdata" READ WRITE
+ ".data" READ WRITE SHARED
+EXPORTS
+ fexp

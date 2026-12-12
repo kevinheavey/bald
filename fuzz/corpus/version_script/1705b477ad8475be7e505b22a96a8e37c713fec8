@@ -1,0 +1,1 @@
+{ global: main; _edata; _end; __bss_start; local: *; };

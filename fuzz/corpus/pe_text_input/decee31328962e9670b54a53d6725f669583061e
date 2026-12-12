@@ -1,0 +1,11 @@
+LIBRARY declared.dll BASE=6979321856
+\
+         STACKSIZE 3145728,0
+\
+         HEAPSIZE 0,36864
+\
+         VERSION 0.5
+\
+         EXPORTS public_answer=definition_answer @9
+\
+                 process_id=KERNEL32.GetCurrentProcessId

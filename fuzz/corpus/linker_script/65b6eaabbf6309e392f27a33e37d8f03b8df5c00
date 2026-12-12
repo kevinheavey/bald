@@ -1,0 +1,2 @@
+PHDRS { p0 PT_LOAD FILEHDR; p1 PT_LOAD; }
+SECTIONS { . = 0x1000; .text : { *(.text) } :p1 }

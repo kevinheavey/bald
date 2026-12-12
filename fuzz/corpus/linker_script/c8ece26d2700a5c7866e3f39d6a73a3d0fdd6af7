@@ -1,0 +1,1 @@
+PHDRS { all PT_LOAD; lock PT_GNU_RELRO; } SECTIONS { .text 0x400000 : { *(.text) } :all . = DATA_SEGMENT_ALIGN(0x1000,0x1000); .protected : { *(.data.rel.ro) } :all . = DATA_SEGMENT_RELRO_END(0,.); .data : { *(.data) } :all :lock . = DATA_SEGMENT_END(.); }

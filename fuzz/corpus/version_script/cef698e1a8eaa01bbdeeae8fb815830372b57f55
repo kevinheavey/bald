@@ -1,0 +1,1 @@
+A { global: foo; }; B { global: foo; };

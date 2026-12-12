@@ -1,0 +1,7 @@
+SECTIONS {
+  .text : { *(.text .text.*) }
+  .data : { *(.data) }
+  .bss : { *(.bss) }
+\
+         .comment 0 : { *(.comment) }
+}

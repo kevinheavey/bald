@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } >ram } value = ORIGIN(ram);

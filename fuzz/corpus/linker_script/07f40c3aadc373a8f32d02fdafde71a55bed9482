@@ -1,0 +1,1 @@
+MEMORY { R0 : ORIGIN = 1, LENGTH = 16 

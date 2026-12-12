@@ -1,0 +1,1 @@
+SECTIONS { PROVIDE(__start_foo_set = .); foo_set : { KEEP(*(foo_set)) } PROVIDE(__stop_foo_set = .); } INSERT AFTER .data;

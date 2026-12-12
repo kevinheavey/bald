@@ -1,0 +1,1 @@
+LIBAPI_1 { global: api_*; local: *; };

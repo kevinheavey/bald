@@ -1,0 +1,8 @@
+.text
+.globl start, f, absolute
+.byte 0
+start: nop
+local: nop
+f: ret
+absolute = 0x789
+.comm common,64,16

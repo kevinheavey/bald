@@ -1,0 +1,2 @@
+GLIBC_2.2.5 { global: puts; local: *; };
+GLIBC_ABI_DT_RELR { } GLIBC_2.2.5;

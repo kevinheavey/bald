@@ -1,0 +1,1 @@
+SECTIONS { .data : { *(.data) SORT(CONSTRUCTORS) CONSTRUCTORS b.o(.data) } }

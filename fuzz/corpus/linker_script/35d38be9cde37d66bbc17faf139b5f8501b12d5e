@@ -1,0 +1,16 @@
+SECTIONS
+{
+  . = SEGMENT_START("text-segment", 0) + SIZEOF_HEADERS;
+  .text : { *(.text .text.*) }
+  .rodata : { *(.rodata .rodata.*) }
+  . = DATA_SEGMENT_ALIGN (CONSTANT (MAXPAGESIZE), CONSTANT (COMMONPAGESIZE));
+  . = ALIGN(CONSTANT (MAXPAGESIZE));
+  .data.rel.ro : { *(.data.rel.ro.local* .data.rel.ro .data.rel.ro.*) }
+  .dynamic : { *(.dynamic) }
+  .got : { *(.got) *(.igot) }
+  . = DATA_SEGMENT_RELRO_END (SIZEOF (.got.plt) >= 24 ? 24 : 0, .);
+  .got.plt : { *(.got.plt) *(.igot.plt) }
+  .data : { *(.data .data.*) }
+  .bss : { *(.dynbss) *(.bss .bss.*) *(COMMON) }
+  . = DATA_SEGMENT_END (.);
+}
