@@ -7,15 +7,14 @@ mutations fail at parse. Flags panic/signal/hang.
 
 Usage:  uv run --script scripts/fuzz-semantic.py [seconds] [random-seed]
 """
-import os, sys, random, struct, subprocess, tempfile, time, shutil
+import os, sys, random, struct, subprocess, tempfile, shutil
 
-from fuzz_support import finish_mutations, mutation_settings, record_crash
-from fuzz_support import make_crash_classifier
+
+from fuzz_support import run_mutations, mutation_settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-semfuzz-")
-CR = os.path.join(WORK, "crashes"); os.makedirs(CR, exist_ok=True)
 
 # A TU rich in relocation kinds: TLS (TLSGD/GOTTPOFF), GOT (REX_GOTPCRELX),
 # PLT calls (PLT32), absolute (R_X86_64_64), and a merge string.
@@ -122,9 +121,6 @@ MODES = [["-shared", "@IN@"], ["@IN@", "@GOOD@"], ["-shared", "@IN@", "@GOOD@"],
          ["-pie", "@IN@"], ["@IN@"]]
 
 
-classify = make_crash_classifier(BALD, WORK)
-
-
 def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds, good = build_corpus()
@@ -132,17 +128,7 @@ def main():
         print("skipping: no corpus could be built")
         shutil.rmtree(WORK, ignore_errors=True)
         return
-    names = list(seeds)
-    t0 = time.time(); n = 0; seen = {}
-    while time.time() - t0 < budget:
-        m = mutate(seeds[random.choice(names)])
-        v, err = classify(random.choice(MODES), m, good)
-        n += 1
-        sig = record_crash(seen, v, err, data=m, directory=CR, key_bytes=90)
-        if sig is not None:
-            fn = os.path.join(CR, f"{v}_{sig}.bin")
-            print(f"[{n}] {v}: {fn}\n     {err[:120]!r}")
-    sys.exit(finish_mutations(n, seen, WORK))
+    sys.exit(run_mutations(seeds, mutate, BALD, MODES, WORK, budget, good=good, key_bytes=90))
 
 
 if __name__ == "__main__":
