@@ -8,7 +8,7 @@ use anyhow::Result;
 use bald_input_parse::parse_object;
 use bald_input_scan::scan_member_retained;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{FileRef, MemberUnit, RawInput};
 use bald_lto_wrap::constrain_visibility;
 use bald_resolve_types::merge_visibility;
 use rustc_hash::FxHashMap;
@@ -31,9 +31,9 @@ pub fn apply_bindings<'link>(
         return Ok(());
     }
     for unit in raw {
-        let (name, data) = match unit {
-            RawInput::Object(object) => (object.name, object.data),
-            RawInput::Member(member) => (member.name, member.data),
+        let data = match unit {
+            RawInput::Object(object) => object.data,
+            RawInput::Member(member) => member.data,
             RawInput::Lto(_) | RawInput::Dso(_) => continue,
         };
         let mut rewritten = if visibility.is_empty() {
@@ -52,42 +52,62 @@ pub fn apply_bindings<'link>(
             rewritten = Some(strengthened);
         }
         let Some(data) = rewritten else { continue };
-        let data = storage.retain(data).as_slice();
-        *unit = match unit {
-            RawInput::Object(original) => {
-                let parsed = parse_object(par, storage, name, data)?;
-                bald_input_parse_object_only::preserve_native_payload(parsed, original);
-                storage.with_arena(|arena| {
-                    // SAFETY: all borrowed metadata belongs to link storage.
-                    RawInput::Object(unsafe {
-                        arena.boxed_borrowed(ObjectFile { origin: original.origin, ..parsed.clone() })
-                    })
-                })
-            }
-            RawInput::Member(original) => {
-                let summary = scan_member_retained(par, storage, name, data)?;
-                let (symbols, metadata) = retained_catalog(storage, original, summary.symbols, summary.metadata);
-                storage.with_arena(|arena| {
-                    // SAFETY: member bytes and summary belong to link storage.
-                    RawInput::Member(unsafe {
-                        arena.boxed_borrowed(MemberUnit {
-                            grouped: original.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
-                            has_deplibs: summary.has_deplibs,
-                            name,
-                            data,
-                            syms: symbols,
-                            meta: metadata,
-                            archive_name_len: original.archive_name_len,
-                            rank: original.rank,
-                            read_until: original.read_until.load(Ordering::Relaxed).into(),
-                        })
-                    })
-                })
-            }
-            RawInput::Lto(_) | RawInput::Dso(_) => unreachable!(),
-        };
+        *unit = rewritten_native(par, storage, unit, data)?;
     }
     Ok(())
+}
+
+fn rewritten_native<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    unit: &RawInput<'link>,
+    data: Vec<u8>,
+) -> Result<RawInput<'link>> {
+    match unit {
+        RawInput::Object(object) => rewritten_object(par, storage, object, data),
+        RawInput::Member(member) => rewritten_member(par, storage, member, data, None),
+        RawInput::Lto(_) | RawInput::Dso(_) => unreachable!(),
+    }
+}
+
+fn rewritten_object<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    original: FileRef<'link>,
+    data: Vec<u8>,
+) -> Result<RawInput<'link>> {
+    // The parser returns a fresh link-owned object. Restore the original
+    // origin before sharing it, without copying its metadata into the arena again.
+    let parsed = parse_object(par, storage, original.name, storage.retain(data))?;
+    bald_input_parse_object_only::preserve_native_payload(parsed, original);
+    parsed.origin = original.origin;
+    Ok(RawInput::Object(parsed))
+}
+
+fn rewritten_member<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    original: &MemberUnit<'link>,
+    data: Vec<u8>,
+    has_deplibs: Option<bool>,
+) -> Result<RawInput<'link>> {
+    let data = storage.retain(data).as_slice();
+    let summary = scan_member_retained(par, storage, original.name, data)?;
+    let (syms, meta) = retained_catalog(storage, original, summary.symbols, summary.metadata);
+    Ok(storage.with_arena(|arena| {
+        // SAFETY: member bytes, name and symbol views belong to link storage.
+        RawInput::Member(unsafe {
+            arena.boxed_borrowed(MemberUnit {
+                data,
+                syms,
+                meta,
+                grouped: original.grouped.load(Ordering::Relaxed).into(),
+                read_until: original.read_until.load(Ordering::Relaxed).into(),
+                has_deplibs: has_deplibs.unwrap_or(summary.has_deplibs),
+                ..*original
+            })
+        })
+    }))
 }
 
 /// Byte rewrites must retain the pre-codegen lazy catalog's settled-name

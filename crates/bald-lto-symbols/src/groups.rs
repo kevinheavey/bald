@@ -213,22 +213,8 @@ pub fn preserve<'link, 'keys>(
             if let Some(bytes) = bald_lto_wrap::suppress_groups(member.data, |name: &[u8]| {
                 selection.ir_signature(storage.name_hash().keys(), name)
             }) {
-                let bytes = storage.retain(bytes).as_slice();
-                let summary = bald_input_scan::scan_member_retained(par, storage, member.name, bytes)?;
-                let (syms, meta) = crate::retained_catalog(storage, member, summary.symbols, summary.metadata);
-                *unit = storage.with_arena(|arena| {
-                    // SAFETY: all symbol views and bytes belong to link storage.
-                    RawInput::Member(unsafe {
-                        arena.boxed_borrowed(bald_input_types::MemberUnit {
-                            data: bytes,
-                            syms,
-                            meta,
-                            grouped: member.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
-                            read_until: member.read_until.load(std::sync::atomic::Ordering::Relaxed).into(),
-                            ..**member
-                        })
-                    })
-                });
+                // Group suppression preserves the original dependent-library flag.
+                *unit = crate::rewritten_member(par, storage, member, bytes, Some(member.has_deplibs))?;
             }
             continue;
         }
@@ -241,14 +227,7 @@ pub fn preserve<'link, 'keys>(
         let Some(bytes) = bald_lto_wrap::discard_groups(object.data, &mask) else {
             continue;
         };
-        let bytes = storage.retain(bytes);
-        let parsed = parse_object(par, storage, object.name, bytes)?;
-        bald_input_parse_object_only::preserve_native_payload(parsed, object);
-        let origin = object.origin;
-        *unit = storage.with_arena(|arena| {
-            // SAFETY: both parsed metadata and original origin are link-owned.
-            RawInput::Object(unsafe { arena.boxed_borrowed(bald_input_types::ObjectFile { origin, ..parsed.clone() }) })
-        });
+        *unit = crate::rewritten_object(par, storage, object, bytes)?;
     }
     let objects: Vec<_> = raw[generated.clone()]
         .iter()
