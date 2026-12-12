@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
-use bald_parallel_write::SharedMut;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
+use bald_parallel_write::SharedMut;
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};

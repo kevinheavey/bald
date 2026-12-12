@@ -2368,6 +2368,7 @@ fn index_only_writes_the_full_lto_object() {
 /// and appends the suffix, as ld64 and ld64.lld do, so the usual
 /// `Versions/A/Name_debug` (which has no top-level link) is found. Bald
 /// probed only `Name.framework/Name_debug` and silently linked `Name`.
+#[cfg(unix)]
 #[test]
 #[cfg(unix)] // Symbolic links, as ld64 frameworks use.
 fn framework_suffix_follows_the_versioned_binary() {
