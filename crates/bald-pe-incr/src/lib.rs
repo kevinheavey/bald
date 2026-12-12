@@ -167,7 +167,12 @@ fn once<'d, D: AsRef<[u8]>>(
         .filter(|(path, data)| expand::compiler_pdb(&state, path, data.as_ref()))
         .map(|(path, data)| (path.as_str(), data.as_ref()))
         .collect();
-    if !servers.is_empty() && found.is_empty() {
+    // With nothing of this link's changed (below), a grown compiler PDB is
+    // another link's: the image's PDB holds copies of the types its objects
+    // name, not references. Godot's MSVC build shares one `vc140.pdb`
+    // among all its objects, and its console wrapper, which selects none of
+    // an edited library's changed members, linked in full after every edit.
+    if !servers.is_empty() && found.is_empty() && !(removed.is_empty() && gone.is_empty()) {
         return Err(format!("{} changed, but none of its objects", servers[0].0).into());
     }
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
