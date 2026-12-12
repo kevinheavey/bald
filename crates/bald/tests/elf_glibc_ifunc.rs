@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::link_image;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -162,14 +163,9 @@ enum Layout {
 }
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t)
-        .args(objects)
-        .args(flags)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .output_file(&image)
-        .checked_as(&format!("link {name}"));
-    image
+    let mut command = with_bald("cc", t);
+    command.args(objects).args(flags).arg("-Wl,-rpath,$ORIGIN");
+    link_image(t, name, &mut command, &format!("link {name}"))
 }
 
 fn run(exe: &Path) -> String {

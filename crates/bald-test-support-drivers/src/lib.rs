@@ -9,6 +9,7 @@ use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 pub mod gcc;
+pub mod glibc;
 
 /// Run test tools that must succeed, preserving their diagnostics at the call site.
 pub trait CheckedCommand {

@@ -6,19 +6,18 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::{link_image, program_interpreter};
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
     let mut command = with_bald("cc", t);
     command.current_dir(t.dir.path()).args(inputs).args(flags);
     if !flags.contains(&"-static-pie") {
         command.arg("-Wl,-rpath,$ORIGIN");
     }
-    command.arg("-o").arg(&image).checked_as(&format!("link {name}"));
-    image
+    link_image(t, name, &mut command, &format!("link {name}"))
 }
 
 fn run(exe: &Path) -> Output {
@@ -27,11 +26,7 @@ fn run(exe: &Path) -> Output {
 
 fn interpreter(exe: &Path) -> PathBuf {
     let headers = readelf_stdout(&["-Wl"], exe);
-    headers
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("missing PT_INTERP from {}", exe.display()))
+    program_interpreter(&headers).unwrap_or_else(|| panic!("missing PT_INTERP from {}", exe.display()))
 }
 
 #[test]

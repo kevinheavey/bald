@@ -5,17 +5,15 @@ use bald_par::Once;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::glibc::cc_image;
 use bald_test_support_drivers::{CheckedCommand, command_in};
-use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&image).checked_as(&format!("link TLS fixture {name}"));
-    image
+    cc_image(t, name, inputs, flags, &format!("link TLS fixture {name}"))
 }
 
 fn shared(t: &mut TestDir, name: &str, source: &str, deps: &[&Path]) -> PathBuf {

@@ -3,27 +3,26 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::{link_image, loader_module};
 use bald_test_support_dynamic::driver::with_bald;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+fn finish(t: &TestDir, name: &str, mut command: Command) -> PathBuf {
+    command.args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"]);
+    link_image(t, name, &mut command, &format!("link DSO lifetime fixture {name}"))
+}
+
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t)
-        .arg("-Wl,--no-as-needed")
-        .args(inputs)
-        .args(flags)
-        .args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"])
-        .output_file(&image)
-        .checked_as(&format!("link DSO lifetime fixture {name}"));
-    image
+    let mut command = with_bald("cc", t);
+    command.arg("-Wl,--no-as-needed").args(inputs).args(flags);
+    finish(t, name, command)
 }
 
 fn dso(t: &mut TestDir, name: &str, source: &str, references: &[&Path]) -> PathBuf {
     let object = t.obj(&format!("{name}.c"), source, &["-fPIC"]);
-    let inputs = std::iter::once(object.as_path()).chain(references.iter().copied()).collect::<Vec<_>>();
-    link(t, name, &inputs, &["-shared", &format!("-Wl,-soname,{name}")])
+    finish(t, name, loader_module(t, &object, references, name, &[]))
 }
 
 const COMMON: &str = r#"

@@ -4,19 +4,13 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_drivers::glibc::cc_image;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let output = t.path(name);
-    with_bald("cc", t)
-        .args(inputs)
-        .args(flags)
-        .output_file(&output)
-        .checked_as(&format!("link glibc process state fixture {name}"));
-    output
+    cc_image(t, name, inputs, flags, &format!("link glibc process state fixture {name}"))
 }
 
 fn module(t: &mut TestDir, name: &str, source: &str) -> PathBuf {

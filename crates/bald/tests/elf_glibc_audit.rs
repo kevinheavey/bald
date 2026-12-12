@@ -4,21 +4,13 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_drivers::glibc::{link_image, loader_module, loader_program};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(file);
-    with_bald("cc", t)
-        .current_dir(t.dir.path())
-        .arg("-Wl,--no-as-needed")
-        .args(inputs)
-        .args(flags)
-        .arg("-Wl,-rpath,$ORIGIN")
-        .output_file(&image)
-        .checked_as(&format!("link audit fixture {file}"));
-    image
+fn finish(t: &TestDir, file: &str, mut command: Command) -> PathBuf {
+    command.current_dir(t.dir.path()).arg("-Wl,-rpath,$ORIGIN");
+    link_image(t, file, &mut command, &format!("link audit fixture {file}"))
 }
 
 fn module(t: &mut TestDir, file: &str, source: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
@@ -41,19 +33,12 @@ fn module_cc(
     let options: Vec<_> =
         ["-D_GNU_SOURCE", "-fPIC", "-fno-stack-protector"].into_iter().chain(compile_flags.iter().copied()).collect();
     let object = t.obj(&format!("{file}.c"), &source, &options);
-    let mut objects = vec![object.as_path()];
-    objects.extend_from_slice(inputs);
-    let soname = format!("-Wl,-soname,{file}");
-    let args = ["-shared", soname.as_str()].into_iter().chain(flags.iter().copied()).collect::<Vec<_>>();
-    link(t, file, &objects, &args)
+    finish(t, file, loader_module(t, &object, inputs, file, flags))
 }
 
 fn program(t: &mut TestDir, source: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let object = t.obj("program.c", source, &["-fPIE", "-fno-builtin"]);
-    let mut objects = vec![object.as_path()];
-    objects.extend_from_slice(inputs);
-    let args = ["-pie", "-ldl"].into_iter().chain(flags.iter().copied()).collect::<Vec<_>>();
-    link(t, "program", &objects, &args)
+    finish(t, "program", loader_program(t, &object, inputs, flags))
 }
 
 fn run(t: &TestDir, exe: &Path, auditor: Option<&Path>, bind_now: bool) -> Output {

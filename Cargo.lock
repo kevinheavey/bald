@@ -21557,6 +21557,7 @@ name = "bald-test-support-drivers"
 version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
+ "bald-test-support-dynamic",
  "libc",
  "shlex",
  "tempfile",

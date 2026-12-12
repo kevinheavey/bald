@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{objdump_mnemonics, readelf_stdout};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::link_image;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,14 +36,9 @@ impl Cet {
 }
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], cet: Cet, flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t)
-        .args(inputs)
-        .args(flags)
-        .args(cet.ld())
-        .output_file(&image)
-        .checked_as(&format!("link CET fixture {name}"));
-    image
+    let mut command = with_bald("cc", t);
+    command.args(inputs).args(flags).args(cet.ld());
+    link_image(t, name, &mut command, &format!("link CET fixture {name}"))
 }
 
 fn dso(t: &mut TestDir, name: &str, source: &str, cet: Cet, dep: Option<&Path>, pinned: bool) -> PathBuf {

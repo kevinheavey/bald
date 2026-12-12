@@ -5,16 +5,14 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_drivers::glibc::{cc_image, program_interpreter};
 use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t).args(inputs).args(flags).output_file(&image).checked_as(&format!("link native fixture {name}"));
-    image
+    cc_image(t, name, inputs, flags, &format!("link native fixture {name}"))
 }
 
 fn app(t: &mut TestDir, source: &str, dsos: &[&Path], flags: &[&str]) -> PathBuf {
@@ -637,10 +635,7 @@ int main(int argc, char **argv) {
 
 fn interpreter(exe: &Path) -> PathBuf {
     let headers = readelf_stdout(&["-Wl"], exe);
-    let path = headers
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'));
-    PathBuf::from(path.unwrap_or_else(|| panic!("no PT_INTERP: {headers}")))
+    program_interpreter(&headers).unwrap_or_else(|| panic!("no PT_INTERP: {headers}"))
 }
 
 #[test]
