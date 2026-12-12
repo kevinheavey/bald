@@ -784,7 +784,7 @@ bald-macho-section-name = { path = "crates/bald-macho-section-name", version = "
 bald-macho-section-renames = { path = "crates/bald-macho-section-renames", version = "1.0.0" }
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "2.0.0" }
 bald-macho-sign-reuse = { path = "crates/bald-macho-sign-reuse", version = "4.0.0" }
-bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "3.0.0" }
+bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "3.1.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "1.0.0" }
 bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "1.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "4.0.0" }
@@ -1327,7 +1327,7 @@ bald-symbol-insertion-names = { path = "crates/bald-symbol-insertion-names", ver
 bald-symbol-order = { path = "crates/bald-symbol-order", version = "7.0.0" }
 bald-symbol-order-warnings = { path = "crates/bald-symbol-order-warnings", version = "8.0.0" }
 bald-symbol-pattern = { path = "crates/bald-symbol-pattern", version = "1.0.0" }
-bald-teardown-marker = { path = "crates/bald-teardown-marker", version = "1.0.0" }
+bald-teardown-marker = { path = "crates/bald-teardown-marker", version = "2.0.0" }
 bald-temporal-profile = { path = "crates/bald-temporal-profile", version = "1.0.0" }
 bald-temporal-text = { path = "crates/bald-temporal-text", version = "1.0.0" }
 bald-test-support-base = { path = "crates/bald-test-support-base", version = "1.0.0" }
