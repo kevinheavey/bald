@@ -869,13 +869,13 @@ impl Sections {
     /// Each INSERT moves only commands preceding that statement.
     pub fn insert_groups(&self) -> impl Iterator<Item = (&Insert, std::ops::Range<usize>)> {
         self.inserts.iter().map(|insert| {
-            let end = insert.end.min(self.commands.len());
-            (insert, insert.start.min(end)..end)
+            let end = insert.commands.end.min(self.commands.len());
+            (insert, insert.commands.start.min(end)..end)
         })
     }
     /// Commands following the final INSERT stay before the default script.
     pub fn insert_trailing(&self) -> std::ops::Range<usize> {
-        self.inserts.last().map_or(self.commands.len(), |insert| insert.end)..self.commands.len()
+        self.inserts.last().map_or(self.commands.len(), |insert| insert.commands.end)..self.commands.len()
     }
 
     pub fn regions(&self) -> &[MemoryRegion] {

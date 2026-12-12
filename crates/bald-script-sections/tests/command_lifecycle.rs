@@ -174,7 +174,7 @@ fn lld_insert_discards_linker_generated_inputs() {
     let mut script = Sections::from_parsed(
         vec![Command::Discard(vec![spec(0, "*", ".eh_frame*")].into())],
         vec![],
-        vec![bald_script_decls::Insert { start: 0, end: 1, after: true, section: ".text".into() }],
+        vec![bald_script_decls::Insert::relative(0..1, true, ".text".into()).unwrap()],
         vec![],
         vec![],
         vec![],

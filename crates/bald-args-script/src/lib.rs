@@ -264,7 +264,7 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
     state.aux_files.extend(included_files.borrow().values().map(|path| path.to_path_buf()));
     *state.aux_hash = include_hash.get();
     let inserting =
-        |sections: &bald_script_sections::Sections| sections.insert().is_some_and(|insert| !insert.section.is_empty());
+        |sections: &bald_script_sections::Sections| sections.insert().is_some_and(|insert| insert.anchor().is_some());
     let mut text = text;
     let full = script.sections.as_ref().is_some_and(|new| new.inserts.is_empty())
         || state.sections.as_ref().is_some_and(|old| old.inserts.is_empty() || old.pending_inserts);
@@ -703,8 +703,8 @@ pub fn apply_implicit_scripts(
             bald_args_defsym_order::append_to(layout, aliases);
             if layout.lld && defsyms_only {
                 let end = layout.commands().len();
-                for insert in layout.inserts.iter_mut().filter(|insert| insert.section.is_empty()) {
-                    insert.end = end;
+                for insert in layout.inserts.iter_mut().filter(|insert| insert.anchor().is_none()) {
+                    insert.commands.end = end;
                 }
             }
             layout.default_bounds_provided = shared;
@@ -722,7 +722,7 @@ pub fn apply_implicit_scripts(
     }
     if let Some(layout) = elf.script.script_sections.as_mut().map(std::sync::Arc::make_mut) {
         // Argument-order replay must finish before these ranges move.
-        if !layout.lld && layout.default_precedes && layout.inserts.iter().any(|i| !i.section.is_empty()) {
+        if !layout.lld && layout.default_precedes && layout.inserts.iter().any(|i| i.anchor().is_some()) {
             bald_script_inserts::default_prefix::apply(layout)?;
         } else if layout.pending_inserts {
             bald_script_inserts::apply(layout)?;
@@ -759,13 +759,13 @@ fn replace_layout(
                     .iter()
                     .all(|command| matches!(command, Command::Assign(assign) if !assign.is_dot()))
             {
-                previous.inserts.retain(|insert| !insert.section.is_empty());
+                previous.inserts.retain(|insert| insert.anchor().is_some());
             }
             let full = previous.insert().is_none() || layout.insert().is_none();
             let gnu_prefix = !elf.linking.ld_lld && previous.inserts.is_empty();
             layout = bald_script_append::append(previous, layout);
             if gnu_prefix && let Some(first) = layout.inserts.first_mut() {
-                first.start = 0;
+                first.commands.start = 0;
             }
             // Appending another implicit GNU script must keep the empty
             // insert that anchors all of them after the built-in layout.
@@ -790,12 +790,7 @@ fn replace_layout(
         layout.common_before_default = elf.output_kind.is_relocatable();
     }
     if !elf.linking.ld_lld && layout.inserts.is_empty() && layout.default_precedes {
-        layout.inserts.push(bald_script_decls::Insert {
-            start: 0,
-            after: true,
-            section: Default::default(),
-            end: layout.commands().len(),
-        });
+        layout.inserts.push(bald_script_decls::Insert::after_last(0..layout.commands().len()));
     }
     if elf.linking.orphan_handling == bald_args_elf::OrphanHandling::Discard {
         layout.set_discard_orphans();
@@ -839,9 +834,9 @@ pub fn apply_address_overrides(state: &mut bald_args_state::ParseState<'_>) {
         if state.common.mode.lld() && state.script.defsyms_only {
             let end = sections.commands().len();
             if let [insert] = sections.inserts.as_mut_slice()
-                && insert.section.is_empty()
+                && insert.anchor().is_none()
             {
-                insert.end = end;
+                insert.commands.end = end;
             }
         }
         configured::apply_parsed(sections, &state.elf_link, &state.elf_layout, &state.common);

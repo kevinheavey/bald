@@ -40,9 +40,9 @@ pub fn events(
     } else {
         std::iter::once(0..commands.len()).collect()
     };
-    let prefix = sections.inserts.first().filter(|insert| insert.start != 0).map(|insert| {
+    let prefix = sections.inserts.first().filter(|insert| insert.commands.start != 0).map(|insert| {
         let group = groups.len();
-        groups.push(0..insert.start);
+        groups.push(0..insert.commands.start);
         group
     });
     let trailing = sections.insert_trailing();
@@ -68,8 +68,8 @@ pub fn events(
                         arch,
                         outsecs,
                         order,
-                        insert.section.as_bytes(),
-                        insert.after,
+                        insert.anchor_bytes(),
+                        insert.after(),
                     )
                 })
         })

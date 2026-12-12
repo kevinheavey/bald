@@ -9,7 +9,7 @@ fn script(anchor: &str, after: bool, lld: bool) -> Sections {
     let mut script = Sections::from_parsed(
         vec![Command::Output(Box::new(OutputSection { name: ".mytab".into(), ..Default::default() }))],
         vec![],
-        vec![Insert { start: 0, end: 1, after, section: anchor.into() }],
+        vec![Insert::relative(0..1, after, anchor.into()).unwrap()],
         vec![],
         vec![],
         vec![],
@@ -92,8 +92,8 @@ fn canonical_anchor_owned_by_another_insert_keeps_gnu_orphans() {
                 .into(),
             vec![],
             vec![
-                Insert { start: 0, end: 1, after: true, section: ".text".into() },
-                Insert { start: 1, end: 2, after, section: ".data".into() },
+                Insert::relative(0..1, true, ".text".into()).unwrap(),
+                Insert::relative(1..2, after, ".data".into()).unwrap(),
             ],
             vec![],
             vec![],

@@ -52,12 +52,12 @@ fn an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_
     state.set_lld(lld, Vec::new());
     state.script.search_dirs.1 = replaces;
     state.script.script_entry = Some("file".into());
-    state.script.script_sections.get_or_insert_with(Default::default).inserts.push(bald_script_decls::Insert {
-        after: kani::any(),
-        section: ".text".into(),
-        start: 0,
-        end: 1,
-    });
+    state
+        .script
+        .script_sections
+        .get_or_insert_with(Default::default)
+        .inserts
+        .push(bald_script_decls::Insert::relative(0..1, kani::any(), ".text".into()).unwrap());
     if cli {
         state.common.entry.set_cli("cli", lld);
     }

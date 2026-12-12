@@ -406,7 +406,7 @@ fn cursor_owners(
     outputs: &[OutputSection],
     order: &[OutputSectionId],
 ) -> Vec<bool> {
-    let text_prefix = script.insert_groups().any(|(i, _)| !i.after && i.section.as_bytes() == b".text");
+    let text_prefix = script.insert_groups().any(|(i, _)| !i.after() && i.anchor_bytes() == b".text");
     let mut owned = vec![false; outputs.len()];
     let mut previous = None;
     for id in order {

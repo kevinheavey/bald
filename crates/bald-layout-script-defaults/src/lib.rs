@@ -45,7 +45,7 @@ impl DefaultCursor {
             .iter()
             .enumerate()
             .map(|(index, command)| {
-                if script.insert_groups().any(|(insert, range)| !insert.section.is_empty() && range.contains(&index)) {
+                if script.insert_groups().any(|(insert, range)| insert.anchor().is_some() && range.contains(&index)) {
                     return EntryCommand::Insert;
                 }
                 match command {

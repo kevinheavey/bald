@@ -588,12 +588,7 @@ impl ParseState<'_> {
             // GNU reads its built-in ENTRY after a command script that only augments the layout.
             if !self.common.mode.lld()
                 && !self.script.search_dirs.1
-                && self
-                    .script
-                    .script_sections
-                    .as_ref()
-                    .and_then(|sc| sc.insert())
-                    .is_some_and(|i| !i.section.is_empty())
+                && self.script.script_sections.as_ref().and_then(|sc| sc.insert()).is_some_and(|i| i.anchor().is_some())
             {
                 return;
             }

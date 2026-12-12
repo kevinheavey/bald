@@ -26,7 +26,7 @@ fn header_plan_uses_the_same_insert_relro_context_as_address_assignment() {
                 ..Default::default()
             }))],
             vec![],
-            vec![Insert { start: 0, end: 1, section: anchor.into(), after }],
+            vec![Insert::relative(0..1, after, anchor.into()).unwrap()],
             vec![],
             vec![],
             vec![],
@@ -50,7 +50,7 @@ fn tls_nobits_does_not_create_insert_relro_but_tls_data_does() {
                 ..Default::default()
             }))],
             vec![],
-            vec![Insert { start: 0, end: 1, section: ".text".into(), after }],
+            vec![Insert::relative(0..1, after, ".text".into()).unwrap()],
             vec![],
             vec![],
             vec![],
@@ -102,7 +102,7 @@ fn gnu_insert_relro_matches_target_default_script_boundaries() {
                 ..Default::default()
             }))],
             vec![],
-            vec![Insert { start: 0, end: 1, section: anchor.into(), after }],
+            vec![Insert::relative(0..1, after, anchor.into()).unwrap()],
             vec![],
             vec![],
             vec![],
@@ -126,7 +126,7 @@ fn eager_flags_keep_ppc64_and_sh4_lazy_slots_outside_insert_relro() {
             ..Default::default()
         }))],
         vec![],
-        vec![Insert { start: 0, end: 1, section: ".data.rel.ro".into(), after: true }],
+        vec![Insert::relative(0..1, true, ".data.rel.ro".into()).unwrap()],
         vec![],
         vec![],
         vec![],
@@ -148,7 +148,7 @@ fn eager_ppc64_default_slot_storage_is_relro_but_explicit_data_placement_is_not(
             let mut script = Sections::from_parsed(
                 vec![],
                 vec![],
-                vec![Insert { start: 0, end: 0, section: ".text".into(), after: true }],
+                vec![Insert::relative(0..0, true, ".text".into()).unwrap()],
                 vec![],
                 vec![],
                 vec![],
@@ -159,7 +159,7 @@ fn eager_ppc64_default_slot_storage_is_relro_but_explicit_data_placement_is_not(
                 name: ".plt".into(),
                 ..Default::default()
             }))]);
-            script.inserts = vec![Insert { start: 0, end: 1, section: ".data".into(), after: true }];
+            script.inserts = vec![Insert::relative(0..1, true, ".data".into()).unwrap()];
             outputs[1].script_command = NonZeroU32::new(1);
             assert!(!has_relro(&outputs, &order, now, (false, Some(&script), arch)));
         }
@@ -200,12 +200,14 @@ fn ppc64_address_assignment_preserves_eager_binding_until_insert_relro_classific
                         vec![]
                     },
                     vec![],
-                    vec![Insert {
-                        start: 0,
-                        end: usize::from(explicit),
-                        section: if placement == "after-data" { ".data" } else { ".plt" }.into(),
-                        after: placement == "after-data",
-                    }],
+                    vec![
+                        Insert::relative(
+                            0..usize::from(explicit),
+                            placement == "after-data",
+                            if placement == "after-data" { ".data" } else { ".plt" }.into(),
+                        )
+                        .unwrap(),
+                    ],
                     vec![],
                     vec![],
                     vec![],
