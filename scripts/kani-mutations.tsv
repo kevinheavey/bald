@@ -14,6 +14,7 @@ INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	a
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!filter.seen_or_insert(slot, key)
 INIT23.caller	reloc-scan-loop/demands.rs	colliding_imports_reach_the_demand_list	let key = ((global.get() as u64) << 4) | kind as u64;	let key = ((global.get() as u64) << 3) | kind as u64;	demands.imports.len() == count
+INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY3	layout-script-regions/checks.rs	relaxed_placements_use_only_final_extents	r.used > r.length	r.used >= r.length	result.is_ok() == (end <= limit)
@@ -39,6 +40,7 @@ PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
 PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branches[i] == section.rva
+PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected
 PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && end <= b	a <= start && start < b	result.is_ok() == valid && (OVERLAPS || !conflict)
@@ -54,6 +56,7 @@ PUB5.fields	input-cache-format	selected_record_matches_every_field	patch_len: rd
 PUB5.path	input-cache-format	cache_path_matches_wide_endpoint	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> { let offset = offset.saturating_add(1);	path.is_some() == (end <= 32)
 RES1	resolve-shards	ordinary_shards_preserve_file_order_and_winner	($fg + i) as u32	(i + 1 + $fg) as u32	row.sym as usize == i + 1
 RES1.local	resolve-occ	ordinary_shards_preserve_file_order_and_winner	(self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32	self.identity_or_wrapped.load(Ordering::Relaxed) as u32	actual == first_strong.or(first_weak)
+RES2	resolve-comdat/discard.rs	competing_groups_charge_each_copied_section_once	if !mask[si] && obj.sec_class.get(si).is_some_and(|class| class.copied())	if obj.sec_class.get(si).is_some_and(|class| class.copied())	result.dropped_bytes[1] == known.then_some(total)
 RES3	gc-state/ring.rs	generated_ring_visits_just_the_roots_group	members[(index + 1) % members.len()].get()	members[index % members.len()].get()	seen == expected
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
