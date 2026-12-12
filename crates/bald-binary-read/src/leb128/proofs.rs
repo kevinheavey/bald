@@ -78,7 +78,7 @@ fn short_reader_preserves_the_fallback_cursor() {
         &mut r,
         |r| (r.bytes, &mut r.pos),
         |r| {
-            assert_eq!(r.pos, 1);
+            assert!(r.pos == 1);
             r.fallback = true;
             Err(())
         },
