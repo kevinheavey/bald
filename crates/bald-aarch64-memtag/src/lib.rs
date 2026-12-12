@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 pub mod relocations;
 use anyhow::{Result, ensure};
 use bald_input_types::{FileRef, SymbolValue};
