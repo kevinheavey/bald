@@ -282,26 +282,36 @@ pub fn apply_unresolved_relative(file: &mut [u8], input: RelocInput) -> Result<b
 /// relocation's byte range after a load/store scale is applied.
 fn apply_arm64_imm12(mut output: Field<'_, 4>, imm: u64, range_limit: u32) {
     let orig = output.read_le();
+    output.write_le(imm12_word(orig, imm, range_limit));
+}
+#[inline(always)]
+fn imm12_word(orig: u32, imm: u64, range_limit: u32) -> u32 {
     let encoded = imm.wrapping_add(((orig >> 10) & 0xfff) as u64);
     let mask = 0xfff >> range_limit;
-    output.write_le(bald_aarch64_encoding::patch_field(orig, 10, 12, (encoded as u32) & mask));
+    bald_aarch64_encoding::patch_field(orig, 10, 12, (encoded as u32) & mask)
 }
 
 /// Patch an ARM64 unsigned-immediate load/store. Scalar accesses encode
 /// log2(size) in bits 31:30; a 128-bit SIMD/FP access uses an additional pair
 /// of opcode bits and therefore has scale 4 despite size bits 00.
 fn apply_arm64_ldr_offset(file: &mut [u8], field: usize, byte_offset: u64) -> Result<()> {
-    let output = output_field::<4>(file, field)?;
-    let orig = output.read_le();
+    let mut output = output_field::<4>(file, field)?;
+    let Some(word) = load_word(output.read_le(), byte_offset) else {
+        bail!("misaligned ARM64 load/store relocation offset {byte_offset:#x}");
+    };
+    output.write_le(word);
+    Ok(())
+}
+#[inline(always)]
+fn load_word(orig: u32, byte_offset: u64) -> Option<u32> {
     let mut scale = orig >> 30;
     if orig & 0x0480_0000 == 0x0480_0000 {
         scale += 4;
     }
     if byte_offset & ((1u64 << scale) - 1) != 0 {
-        bail!("misaligned ARM64 load/store relocation offset {byte_offset:#x}");
+        return None;
     }
-    apply_arm64_imm12(output, byte_offset >> scale, scale);
-    Ok(())
+    Some(imm12_word(orig, byte_offset >> scale, scale))
 }
 
 /// Patch ADR/ADRP while preserving the signed implicit addend already encoded
@@ -355,16 +365,6 @@ pub fn arm64_branch_addend(instruction: u32, bits: u32) -> i64 {
 
 pub fn arm64_branch_offset_fits(delta: i64, bits: u32) -> bool {
     delta & 3 == 0 && fits_signed(delta, bits)
-}
-
-fn check_arm64_branch_offset(delta: i64, bits: u32, name: &str) -> Result<()> {
-    if delta & 3 != 0 {
-        bail!("ARM64 {name} relocation has misaligned offset {delta:#x}");
-    }
-    if !fits_signed(delta, bits) {
-        bail!("ARM64 {name} relocation offset {delta:#x} is out of range");
-    }
-    Ok(())
 }
 
 /// `adrp x16,target; add x16,x16,#pageoff; br x16`. IP0/x16 is the platform
@@ -581,16 +581,26 @@ fn apply_arm64_branch<const BITS: u32, const LSB: u32>(
 ) -> Result<()> {
     let mut output = output_field::<4>(file, field)?;
     let orig = output.read_le();
+    let word = branch_word::<BITS, LSB>(orig, target_rva, site_rva).map_err(|delta| match i64::try_from(delta) {
+        Err(error) => int_context_message(error, format!("ARM64 {name} relocation offset exceeds i64")),
+        Ok(d) if d & 3 != 0 => anyhow::anyhow!("ARM64 {name} relocation has misaligned offset {d:#x}"),
+        Ok(d) => anyhow::anyhow!("ARM64 {name} relocation offset {d:#x} is out of range"),
+    })?;
+    output.write_le(word);
+    Ok(())
+}
+
+#[inline(always)]
+fn branch_word<const BITS: u32, const LSB: u32>(orig: u32, target_rva: u64, site_rva: u64) -> Result<u32, i128> {
     let effective = target_rva.wrapping_add_signed(arm64_branch_addend(orig, BITS));
     let delta = i128::from(effective) - i128::from(site_rva);
-    let delta = i64::try_from(delta).map_err(|conversion_error| {
-        int_context_message(conversion_error, format!("ARM64 {name} relocation offset exceeds i64"))
-    })?;
-    check_arm64_branch_offset(delta, BITS, name)?;
+    let d = i64::try_from(delta).map_err(|_| delta)?;
+    if !arm64_branch_offset_fits(d, BITS) {
+        return Err(delta);
+    }
     let width = BITS - 2;
-    let imm = ((delta >> 2) & ((1 << width) - 1)) as u32;
-    output.write_le(bald_aarch64_encoding::patch_field(orig, LSB, width, imm));
-    Ok(())
+    let imm = ((d >> 2) & ((1 << width) - 1)) as u32;
+    Ok(bald_aarch64_encoding::patch_field(orig, LSB, width, imm))
 }
 
 /// Apply an ARM64 COFF relocation to a non-absolute target. Page-relative
@@ -689,32 +699,18 @@ pub fn build_reloc(par: &bald_par::Par, sites: &[(u64, u16)]) -> Result<Vec<u8>>
     let mut sorted = sites.to_vec();
     // Stable, like sort_by_key.
     par.sort_by_key(&mut sorted, |&(rva, _)| rva);
+    let mut i = 0;
     let mut out = Vec::new();
-    let (mut i, mut entries) = (0, Vec::<u16>::new());
+    let mut entries = Vec::new();
     while i < sorted.len() {
-        let page = sorted[i].0 & !0xFFF;
         entries.clear();
-        while i < sorted.len() && (sorted[i].0 & !0xFFF) == page {
-            let (rva, kind) = sorted[i];
-            if kind > 0xf {
-                bail!("PE base relocation kind {kind:#x} exceeds four bits");
-            }
-            let offset = u16::try_from(rva - page)
-                .map_err(|error| int_context(error, "PE base relocation page offset exceeds 12 bits"))?;
-            entries.push((kind << 12) | offset);
-            i += 1;
-        }
-        if entries.len() % 2 == 1 {
-            entries.push(IMAGE_REL_BASED_ABSOLUTE << 12); // pad to 4-byte
-        }
-        let block_size = entries
-            .len()
-            .checked_mul(2)
-            .and_then(|size| size.checked_add(8))
-            .context("PE base-relocation block size exceeds usize")?;
-        let page = u32::try_from(page).map_err(|e| int_context(e, "PE base-relocation RVA exceeds u32"))?;
-        let block_size =
-            u32::try_from(block_size).map_err(|e| int_context(e, "PE base-relocation block size exceeds u32"))?;
+        let (page, block_size) = next_block(&sorted, &mut i, |e| entries.push(e)).map_err(|error| match error {
+            BlockError::Kind(kind) => anyhow::anyhow!("PE base relocation kind {kind:#x} exceeds four bits"),
+            BlockError::Offset(e) => int_context(e, "PE base relocation page offset exceeds 12 bits"),
+            BlockError::Size => anyhow::anyhow!("PE base-relocation block size exceeds usize"),
+            BlockError::Page(e) => int_context(e, "PE base-relocation RVA exceeds u32"),
+            BlockError::Length(e) => int_context(e, "PE base-relocation block size exceeds u32"),
+        })?;
         out.extend_from_slice(&page.to_le_bytes());
         out.extend_from_slice(&block_size.to_le_bytes());
         for &e in &entries {
@@ -722,4 +718,42 @@ pub fn build_reloc(par: &bald_par::Par, sites: &[(u64, u16)]) -> Result<Vec<u8>>
         }
     }
     Ok(out)
+}
+
+enum BlockError {
+    Kind(u16),
+    Offset(std::num::TryFromIntError),
+    Size,
+    Page(std::num::TryFromIntError),
+    Length(std::num::TryFromIntError),
+}
+
+#[inline(always)]
+fn next_block(sorted: &[(u64, u16)], cursor: &mut usize, mut emit: impl FnMut(u16)) -> Result<(u32, u32), BlockError> {
+    let mut i = *cursor;
+    let page = sorted[i].0 & !0xFFF;
+    while i < sorted.len() && (sorted[i].0 & !0xFFF) == page {
+        let (rva, kind) = sorted[i];
+        if kind > 0xf {
+            return Err(BlockError::Kind(kind));
+        }
+        let offset = u16::try_from(rva - page).map_err(BlockError::Offset)?;
+        emit((kind << 12) | offset);
+        i += 1;
+    }
+    let mut count = i - *cursor;
+    if count % 2 == 1 {
+        count += 1;
+        emit(IMAGE_REL_BASED_ABSOLUTE << 12); // pad to 4-byte
+    }
+    let block_size = count.checked_mul(2).and_then(|size| size.checked_add(8)).ok_or(BlockError::Size)?;
+    let page = u32::try_from(page).map_err(BlockError::Page)?;
+    let block_size = u32::try_from(block_size).map_err(BlockError::Length)?;
+    *cursor = i;
+    Ok((page, block_size))
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/lib.rs");
 }

@@ -372,19 +372,30 @@ fn partition_serial(
     for i in 0..n {
         let value = hashes.as_ref().map_or_else(|| hash(i), |values| values[i]);
         let head = buckets.entry(value).or_insert(u32::MAX);
-        let mut representative = *head;
-        while representative != u32::MAX && !equal(i, representative as usize) {
-            representative = next[representative as usize];
-        }
-        if representative == u32::MAX {
-            representative = i as u32;
-            next[i] = *head;
-            *head = representative;
-            count += 1;
-        }
-        classes[i] = representative;
+        classes[i] = representative(i, head, &mut next, &mut count, &equal);
     }
     (classes, count)
+}
+
+#[inline(always)]
+fn representative(
+    i: usize,
+    head: &mut u32,
+    next: &mut [u32],
+    count: &mut usize,
+    equal: &impl Fn(usize, usize) -> bool,
+) -> u32 {
+    let mut representative = *head;
+    while representative != u32::MAX && !equal(i, representative as usize) {
+        representative = next[representative as usize];
+    }
+    if representative == u32::MAX {
+        representative = i as u32;
+        next[i] = *head;
+        *head = representative;
+        *count += 1;
+    }
+    representative
 }
 
 #[cfg(test)]
@@ -576,3 +587,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -1,5 +1,5 @@
 name: Validate prebuilt release binaries
-description: Assemble the Linux release artifacts and run the full binary checks
+description: Assemble the release artifacts and run the full binary checks
 inputs:
   local-group:
     description: Release group already present in the artifact directory on this runner
@@ -16,8 +16,16 @@ runs:
       shell: bash
       run: uv python install
     - name: Native LTO build prerequisites
-      if: inputs.local-group == ''
+      if: runner.os == 'Linux' && inputs.local-group == ''
       uses: ./.github/actions/linux-llvm
+    - name: Check macOS toolchain
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        uname -m
+        rustup show active-toolchain
+        "$(uv run --managed-python --script scripts/reference_lld.py ld64.lld)" --version
+        llvm-config --version
     - uses: actions/setup-node@v6
       with:
         node-version: '24.19.0'
@@ -33,4 +41,9 @@ runs:
         for group in universal elf macho-pe-wasm; do
           zstd -dc "$RUNNER_TEMP/release-binaries/$group.tar.zst" | tar -xf - -C target/release
         done
-        scripts/test-all.sh --release-checks prebuilt "$RUNNER_TEMP/release-binaries"
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          # The ELF builder also checked dependencies and provided the Linux helper.
+          scripts/test-all.sh --release-checks prebuilt "$RUNNER_TEMP/release-binaries"
+        else
+          scripts/test-all.sh --release-checks prebuilt
+        fi

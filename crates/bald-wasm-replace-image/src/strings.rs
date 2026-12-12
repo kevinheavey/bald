@@ -3,6 +3,11 @@
 //! out within a few edits.
 use hashbrown::HashMap;
 
+#[inline(always)]
+fn find_zero(bytes: &[u8]) -> Option<usize> {
+    memchr::memchr(0, bytes)
+}
+
 /// The strings a patch may refer to, by their bytes (without the NUL).
 pub struct Strings<'x> {
     known: HashMap<&'x [u8], u64>,
@@ -30,18 +35,32 @@ impl<'x> Strings<'x> {
     /// The offset of the string at `at` in `chunk` (up to its NUL), one the
     /// image holds or else appended to `tail`.
     pub fn place(&mut self, chunk: &'x [u8], at: usize, tail: &mut Vec<u8>) -> Option<u64> {
-        let rest = chunk.get(at..)?;
-        let string = &rest[..memchr::memchr(0, rest)?];
-        if let Some(&offset) = self.known.get(string) {
-            return Some(offset);
+        let (offset, new) = locate(chunk, at, tail, &mut self.appended, |s| self.known.get(s).copied())?;
+        if let Some(string) = new {
+            self.known.insert(string, offset);
         }
-        let offset = self.appended.0 + self.appended.1;
-        tail.extend_from_slice(string);
-        tail.push(0);
-        self.appended.1 += string.len() as u64 + 1;
-        self.known.insert(string, offset);
         Some(offset)
     }
+}
+
+#[inline(always)]
+fn locate<'x>(
+    chunk: &'x [u8],
+    at: usize,
+    tail: &mut Vec<u8>,
+    appended: &mut (u64, u64),
+    known: impl FnOnce(&[u8]) -> Option<u64>,
+) -> Option<(u64, Option<&'x [u8]>)> {
+    let rest = chunk.get(at..)?;
+    let string = &rest[..find_zero(rest)?];
+    if let Some(offset) = known(string) {
+        return Some((offset, None));
+    }
+    let offset = appended.0 + appended.1;
+    tail.extend_from_slice(string);
+    tail.push(0);
+    appended.1 += string.len() as u64 + 1;
+    Some((offset, Some(string)))
 }
 
 #[cfg(test)]
@@ -63,4 +82,9 @@ mod tests {
         // "skip" lies outside the ranges given.
         assert_eq!(strings.place(contents, 0, &mut tail), Some(17));
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/strings.rs");
 }

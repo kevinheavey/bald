@@ -89,3 +89,8 @@ mod tests {
         super::unit(4, 4, 0, len).unwrap()
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/filler.rs");
+}
