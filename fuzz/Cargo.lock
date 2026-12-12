@@ -4891,6 +4891,8 @@ dependencies = [
  "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-sections",
+ "bald-wasm-types",
+ "bald-wasm-value-types",
  "hashbrown 0.15.5",
 ]
 
