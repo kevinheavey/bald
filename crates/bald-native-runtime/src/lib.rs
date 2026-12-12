@@ -809,14 +809,17 @@ fn run(
                         });
                     }
                 }
-                if let Err(error) = strategy.finish(
-                    cache_handles.commit(),
-                    &input_context,
-                    || direct_input_paths(&parsed.common.inputs).collect(),
-                    dependencies,
-                    done_fd.is_none(),
-                    retain,
-                ) {
+                if let Err(error) = bald_par::temp_root(|par| {
+                    strategy.finish(
+                        par,
+                        cache_handles.commit(),
+                        &input_context,
+                        || direct_input_paths(&parsed.common.inputs).collect(),
+                        dependencies,
+                        done_fd.is_none(),
+                        retain,
+                    )
+                }) {
                     bald_link_outcome::report_boundary_error(color, ErrorKind::InternalInvariant, error);
                 }
                 drop(tearing_down);

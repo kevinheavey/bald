@@ -66,8 +66,9 @@ pub fn link<'a>(
     } else {
         None
     };
-    let mut linked =
-        bald_wasm_output::output::Linked::new(bald_wasm_partial_emit::emit(opts, objects, active, roots, plan)?);
+    let mut linked = bald_wasm_output::output::Linked::new(bald_par::temp_root(|par| {
+        bald_wasm_partial_emit::emit(par, opts, objects, active, roots, plan)
+    })?);
     linked.placed = placed;
     Ok(linked)
 }

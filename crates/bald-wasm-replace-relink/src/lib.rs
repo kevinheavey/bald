@@ -9,6 +9,7 @@ use hashbrown::HashSet;
 /// them alone; whether it did. Every `--incremental` link leaves its churn
 /// record (`bald_elf_replace_churn`) for the next.
 pub fn after_churn<'a>(
+    par: &bald_par::Par,
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     verdict: &bald_fast_relink_plan::ForeignVerdict,
@@ -20,9 +21,8 @@ pub fn after_churn<'a>(
     if !churned || !opts.incremental {
         return false;
     }
-    let replaced =
-        bald_par::temp_root(|par| bald_elf_replace_churn::churned_paths(par, cache.read(), previous, current()))
-            .and_then(|changes| relink(cache, opts, &changes, (false, current)));
+    let replaced = bald_elf_replace_churn::churned_paths(par, cache.read(), previous, current())
+        .and_then(|changes| relink(par, cache, opts, &changes, (false, current)));
     report(opts, replaced)
 }
 
@@ -31,6 +31,7 @@ pub fn after_churn<'a>(
 /// another can follow. Other edits to an image a full link wrote take the
 /// byte-identical paths. Whether it did.
 pub fn after_decline<'a>(
+    par: &bald_par::Par,
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
@@ -39,7 +40,7 @@ pub fn after_decline<'a>(
     // rustc's codegen units alone take a layout of their own, as when they
     // churn; anything else keeps an image a full link wrote byte-identical.
     let units = changes.files.iter().all(|f| f.path.ends_with(".rcgu.o"));
-    opts.incremental && report(opts, relink(cache, opts, changes, (!units, current)))
+    opts.incremental && report(opts, relink(par, cache, opts, changes, (!units, current)))
 }
 
 fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool {
@@ -83,6 +84,7 @@ pub fn record(
 /// `current` gives the link's direct inputs, which a patch may pull unused
 /// definitions from. Nothing is written unless the whole patch is planned.
 fn relink<'a>(
+    par: &bald_par::Par,
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
@@ -123,11 +125,11 @@ fn relink<'a>(
         bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &inputs::Pulls(&link_inputs))?;
     drop(image);
     // Staged and stamped as an in-place patch is.
-    bald_par::temp_root(|par| bald_wasm_incr::write_staged(par, &opts.output, file, &planned.writes, planned.size))?;
+    bald_wasm_incr::write_staged(par, &opts.output, file, &planned.writes, planned.size)?;
     let dirty: Vec<_> = (planned.writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     match &changes.churn {
-        Some(churn) => bald_par::temp_root(|par| bald_elf_replace_churn::commit(par, cache, changes, churn, &dirty)),
-        None => bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty)),
+        Some(churn) => bald_elf_replace_churn::commit(par, cache, changes, churn, &dirty),
+        None => bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty),
     }
     // The in-place patch's snapshot describes the image before this one.
     let _ = std::fs::remove_file(bald_wasm_incr_snapshot::path_beside(cache_path));

@@ -7,7 +7,9 @@ use rustc_hash::FxHashMap;
 pub(crate) type Source<'a, 'link> =
     (&'a bald_input_load::InputContext<'link>, &'a crate::DylibSearch<'a>, &'a FxHashMap<String, i64>);
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn rewrite(
+    par: &bald_par::Par,
     source: Source<'_, '_>,
     image: &OutputImage,
     state: &StateView<'_>,
@@ -63,7 +65,7 @@ pub fn rewrite(
         strong_names.sort_unstable();
         strong_names.dedup();
         if !strong_names.is_empty() {
-            for ordinal in crate::providers(source.0, image, source.1, &strong_names)?.values() {
+            for ordinal in crate::providers(par, source.0, image, source.1, &strong_names)?.values() {
                 if let Some(usage) = optional.get_mut(ordinal) {
                     usage.1 = true;
                 }
@@ -84,7 +86,7 @@ pub fn rewrite(
             }
         }
         if !names.is_empty() {
-            let providers = crate::providers(source.0, image, source.1, &names)?;
+            let providers = crate::providers(par, source.0, image, source.1, &names)?;
             for (name, weak) in declarations {
                 if let Some(usage) = providers.get(&name).and_then(|ordinal| optional.get_mut(ordinal)) {
                     usage.0 = true;

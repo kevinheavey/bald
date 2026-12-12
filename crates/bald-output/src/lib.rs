@@ -240,50 +240,53 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
             thunk_targets.sort_unstable();
             thunk_targets.dedup();
         }
-        let addends = write_dynamic(
-            cache,
-            out,
-            files,
-            resolution,
-            DynamicLayout {
-                compare_reused,
-                thunk_targets: &thunk_targets,
-                cet: reuse
-                    .filter(|_| image_edits.rewrite_endbr && layout.image.slots)
-                    .map(|reuse| reuse.session.as_ref()),
-                common_sec: layout.sections.common_sec,
-                eh_sec: layout.synthetic.eh_sec,
-                eh: &layout.synthetic.eh,
-                arch: layout.target.arch,
-                outsecs: &layout.sections.outsecs,
-                order: &layout.sections.order,
-                placements: &layout.sections.placements,
-                merge: &layout.sections.merge,
-                got: &layout.synthetic.got,
-                got_addr: layout.synthetic.got_addr,
-                ppc64_toc: layout.synthetic.ppc64_toc,
-                got_sec: layout.synthetic.got_sec,
-                interp_sec: layout.synthetic.interp_phdr,
-                ifuncs: (&layout.synthetic.iplt, &layout.synthetic.iplt_resolvers),
-                ifunc_sections: layout.synthetic.ifunc_sections,
-                abs64_sites: &layout.relocations.abs64_sites,
-                auth_data_sites: layout.relocations.auth_data_sites.as_deref(),
-                global_flags: &layout.relocations.global_flags,
-                values: &layout.symbols.values,
-                tls_vaddr: layout.synthetic.tls.map(|tls| tls.vaddr).unwrap_or(0),
-                pie: layout.image.pie,
-                lld: layout.target.lld,
-                shared: layout.dynamic.shared,
-                gnu_unique: layout.dynamic.gnu_unique,
-                android_relr_tags: layout.dynamic.android_relr_tags,
-                mark_plt: layout.dynamic.mark_plt,
-                ppc64_power10_stubs: layout.target.ppc64_power10_stubs,
-                dynamic: layout.dynamic.info.as_deref(),
-                deletions: &layout.relocations.deletions,
-                relr: layout.relocations.relr.as_deref(),
-            },
-            interp_path,
-        )?;
+        let addends = bald_par::temp_root(|par| {
+            write_dynamic(
+                par,
+                cache,
+                out,
+                files,
+                resolution,
+                DynamicLayout {
+                    compare_reused,
+                    thunk_targets: &thunk_targets,
+                    cet: reuse
+                        .filter(|_| image_edits.rewrite_endbr && layout.image.slots)
+                        .map(|reuse| reuse.session.as_ref()),
+                    common_sec: layout.sections.common_sec,
+                    eh_sec: layout.synthetic.eh_sec,
+                    eh: &layout.synthetic.eh,
+                    arch: layout.target.arch,
+                    outsecs: &layout.sections.outsecs,
+                    order: &layout.sections.order,
+                    placements: &layout.sections.placements,
+                    merge: &layout.sections.merge,
+                    got: &layout.synthetic.got,
+                    got_addr: layout.synthetic.got_addr,
+                    ppc64_toc: layout.synthetic.ppc64_toc,
+                    got_sec: layout.synthetic.got_sec,
+                    interp_sec: layout.synthetic.interp_phdr,
+                    ifuncs: (&layout.synthetic.iplt, &layout.synthetic.iplt_resolvers),
+                    ifunc_sections: layout.synthetic.ifunc_sections,
+                    abs64_sites: &layout.relocations.abs64_sites,
+                    auth_data_sites: layout.relocations.auth_data_sites.as_deref(),
+                    global_flags: &layout.relocations.global_flags,
+                    values: &layout.symbols.values,
+                    tls_vaddr: layout.synthetic.tls.map(|tls| tls.vaddr).unwrap_or(0),
+                    pie: layout.image.pie,
+                    lld: layout.target.lld,
+                    shared: layout.dynamic.shared,
+                    gnu_unique: layout.dynamic.gnu_unique,
+                    android_relr_tags: layout.dynamic.android_relr_tags,
+                    mark_plt: layout.dynamic.mark_plt,
+                    ppc64_power10_stubs: layout.target.ppc64_power10_stubs,
+                    dynamic: layout.dynamic.info.as_deref(),
+                    deletions: &layout.relocations.deletions,
+                    relr: layout.relocations.relr.as_deref(),
+                },
+                interp_path,
+            )
+        })?;
         Ok(addends)
     };
     // The unwind tables are disjoint from the dynamic sections, and on a

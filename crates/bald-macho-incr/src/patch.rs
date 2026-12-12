@@ -313,7 +313,9 @@ pub fn patch(
                     }
                     selected_first(&snapshot, &archives, &candidate.defines, &imports)?;
                     let dylibs = (request.context, &image, &request.dylibs);
-                    bald_macho_incr_imports::unexported(dylibs, &candidate.defines, &imports)?;
+                    bald_par::temp_root(|par| {
+                        bald_macho_incr_imports::unexported(par, dylibs, &candidate.defines, &imports)
+                    })?;
                     imports.retain(|name| !candidate.defines.contains(name));
                     let index = state.object_count()
                         + (changed.iter()).filter(|object| object.index >= state.object_count()).count();
@@ -346,13 +348,16 @@ pub fn patch(
                     } else {
                         Vec::new()
                     };
-                    let resolved = bald_macho_incr_imports::resolve(
-                        request.context,
-                        &image,
-                        &request.dylibs,
-                        &imports,
-                        &optional,
-                    )?;
+                    let resolved = bald_par::temp_root(|par| {
+                        bald_macho_incr_imports::resolve(
+                            par,
+                            request.context,
+                            &image,
+                            &request.dylibs,
+                            &imports,
+                            &optional,
+                        )
+                    })?;
                     new_imports.extend(resolved.imports);
                     flat_providers.extend(resolved.providers);
                 }
@@ -434,27 +439,33 @@ pub fn patch(
             )
         })?;
     }
-    let strengths = bald_macho_incr_imports::strength::update(
-        (request.context, &request.dylibs, &flat_providers),
-        request.no_weak_imports,
-        &image,
-        &state,
-        &mut mini,
-        &uses,
-        &mut added_optional,
-    )?;
+    let strengths = bald_par::temp_root(|par| {
+        bald_macho_incr_imports::strength::update(
+            par,
+            (request.context, &request.dylibs, &flat_providers),
+            request.no_weak_imports,
+            &image,
+            &state,
+            &mut mini,
+            &uses,
+            &mut added_optional,
+        )
+    })?;
     let mut slots = bald_macho_incr_slots::allocate(&mut mini, &state, &|name| {
         std::str::from_utf8(name).is_ok_and(|name| state.import(name).is_some())
     })?;
-    bald_macho_incr_imports::validate_types(
-        request.context,
-        &image,
-        &request.dylibs,
-        &slots,
-        &state,
-        &new_imports,
-        &flat_providers,
-    )?;
+    bald_par::temp_root(|par| {
+        bald_macho_incr_imports::validate_types(
+            par,
+            request.context,
+            &image,
+            &request.dylibs,
+            &slots,
+            &state,
+            &new_imports,
+            &flat_providers,
+        )
+    })?;
     let selector_delta = bald_macho_incr_next::selector_deltas(&mini, &state);
     if selector_delta.values().any(|&delta| delta < 0) {
         for selector in state.objc_slots() {
@@ -579,13 +590,16 @@ pub fn patch(
         overlay.write(run_at, &run).ok_or("a new atom lies outside the file")?;
     }
     let weak_imports = if state.has_weak_dylib_exports {
-        bald_macho_incr_imports::imported_weak(
-            request.context,
-            &image,
-            &request.dylibs,
-            &relocated.fixups,
-            &flat_providers,
-        )?
+        bald_par::temp_root(|par| {
+            bald_macho_incr_imports::imported_weak(
+                par,
+                request.context,
+                &image,
+                &request.dylibs,
+                &relocated.fixups,
+                &flat_providers,
+            )
+        })?
     } else {
         rustc_hash::FxHashSet::default()
     };
@@ -701,7 +715,9 @@ pub fn patch(
     let has_weak_exports = if let Some(exports) = &exports {
         let weak = bald_macho_incr_exports::has_weak(exports)?;
         let overrides = if state.has_weak_dylib_exports {
-            let names = bald_macho_incr_imports::weak_exports(request.context, &image, &request.dylibs)?;
+            let names = bald_par::temp_root(|par| {
+                bald_macho_incr_imports::weak_exports(par, request.context, &image, &request.dylibs)
+            })?;
             let strong = bald_macho_incr_exports::strong_overrides(exports, &names)?;
             // Classic images name their strong overrides in the weak-bind
             // stream, as a full link does from its exports.
@@ -727,32 +743,38 @@ pub fn patch(
     if has_weak_exports {
         overlay.write(24, &(flags | 0x1_0000).to_le_bytes()).ok_or("weak export header flags cannot be updated")?;
     }
-    let added_optional = bald_macho_incr_imports::policy::rewrite(
-        (request.context, &request.dylibs, &flat_providers),
-        &image,
-        &state,
-        &mini,
-        &uses,
-        &mut overlay,
-        &added_optional,
-    )?;
+    let added_optional = bald_par::temp_root(|par| {
+        bald_macho_incr_imports::policy::rewrite(
+            par,
+            (request.context, &request.dylibs, &flat_providers),
+            &image,
+            &state,
+            &mini,
+            &uses,
+            &mut overlay,
+            &added_optional,
+        )
+    })?;
     phase("patch-tables");
-    let tail = bald_macho_incr_linkedit::linkedit::rebuild(
-        &file,
-        &image,
-        &mut overlay,
-        &mini,
-        &state,
-        &renamed,
-        &dyld,
-        request.symbols,
-        &slots,
-        exports.as_deref(),
-        &strengths,
-        &weak_imports,
-        &flat_providers,
-        &uses,
-    )?;
+    let tail = bald_par::temp_root(|par| {
+        bald_macho_incr_linkedit::linkedit::rebuild(
+            par,
+            &file,
+            &image,
+            &mut overlay,
+            &mini,
+            &state,
+            &renamed,
+            &dyld,
+            request.symbols,
+            &slots,
+            exports.as_deref(),
+            &strengths,
+            &weak_imports,
+            &flat_providers,
+            &uses,
+        )
+    })?;
     phase("patch-linkedit");
     let signature = bald_macho_incr_sign::sign(&file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)?;
     phase("patch-sign");

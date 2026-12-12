@@ -111,6 +111,7 @@ fn decode_uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
 
 #[expect(clippy::too_many_arguments)]
 pub fn rebuild(
+    par: &bald_par::Par,
     file: &File,
     image: &OutputImage,
     overlay: &mut Overlay<'_, '_>,
@@ -126,25 +127,23 @@ pub fn rebuild(
     providers: &FxHashMap<String, i64>,
     uses: &FxHashMap<usize, (i64, i64)>,
 ) -> Result<Tail, String> {
-    bald_par::temp_root(|par| {
-        rebuild_in(
-            par,
-            file,
-            image,
-            overlay,
-            mini,
-            state,
-            renamed,
-            dyld,
-            options,
-            slots,
-            new_exports,
-            strengths,
-            weak_def_imports,
-            providers,
-            uses,
-        )
-    })
+    rebuild_in(
+        par,
+        file,
+        image,
+        overlay,
+        mini,
+        state,
+        renamed,
+        dyld,
+        options,
+        slots,
+        new_exports,
+        strengths,
+        weak_def_imports,
+        providers,
+        uses,
+    )
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -253,14 +252,12 @@ fn rebuild_in(
     // there is one per object, and each is a separate read of the file.
     let oso: Vec<usize> =
         (1..nlocal).filter(|&index| symbols[index].n_type == N_OSO && symbols[index - 1].n_type == N_SO).collect();
-    let oso_paths: FxHashMap<usize, Vec<u8>> = {
-        (par.iter(&oso))
-            .map(|&index| {
-                let path = old_string(symbols[index].n_strx).ok_or("a debug-map path cannot be read")?;
-                Ok((index, path))
-            })
-            .collect::<Result<_, String>>()?
-    };
+    let oso_paths: FxHashMap<usize, Vec<u8>> = (par.iter(&oso))
+        .map(|&index| {
+            let path = old_string(symbols[index].n_strx).ok_or("a debug-map path cannot be read")?;
+            Ok((index, path))
+        })
+        .collect::<Result<_, String>>()?;
     // Absolute definitions and public thunks can lie outside their object's
     // physical atom ranges. Replace their old symbols by name as well.
     let mut absolute: FxHashSet<&[u8]> = (mini.old.iter().chain(&mini.removed))
@@ -394,12 +391,11 @@ fn rebuild_in(
     let (mut new_maps, mut new_locals, mut new_defined) = (Vec::new(), Vec::new(), Vec::new());
     // An alias of a changed object's name is defined where that name is.
     let mut alias_targets: FxHashMap<Vec<u8>, Nlist64> = FxHashMap::default();
-    let built: Vec<bald_macho_write::ObjectSymbols> = {
-        par.into_iter(0..mini.objects.len())
-            .map(|object| bald_macho_write::object_symbols(&input, ObjectId::from_usize_unchecked(object)))
-            .collect::<Result<_, _>>()
-            .map_err(|error| error.to_string())?
-    };
+    let built: Vec<bald_macho_write::ObjectSymbols> = par
+        .into_iter(0..mini.objects.len())
+        .map(|object| bald_macho_write::object_symbols(&input, ObjectId::from_usize_unchecked(object)))
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
     let public = bald_macho_incr_refs::public_entries(
         &mini.names,
         mini.thunks.iter().map(|thunk| (thunk.name, thunk.at)),
