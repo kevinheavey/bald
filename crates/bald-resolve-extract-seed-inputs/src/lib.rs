@@ -376,57 +376,38 @@ pub fn collect_summary_seed<'link, 'table, R>(
             let state = if matches!(symbol, LazySym::Def(_)) { Definition::Weak } else { Definition::Real };
             define(lazy, file_index, target, state, seed);
         }
-        if has_wrap
-            && let LazySym::StrongUndef(name) = *symbol
+        if !seed.track_weak && matches!(symbol, LazySym::WeakUndef(_)) {
+            continue;
+        }
+        let mut name = symbol.name();
+        let target = if has_wrap
+            && matches!(symbol, LazySym::StrongUndef(_))
             && let Some(renamed) = rename(name)
         {
-            let (hash, confirm) = (name_hash(renamed), name_confirm(name_hash_keys, renamed));
-            if let Some(entry) = lazy.entry(hash, confirm, renamed.len()) {
-                let mut queued = QueueEntry::reference_from(lazy, entry, file_index);
-                queued.local = meta.flags & GsymMeta::LOCAL_REFERENCE != 0;
+            name = renamed;
+            lazy.entry_by_name(name_hash_keys, name)
+        } else {
+            lazy.entry(meta.h, meta.c, name.len())
+        };
+        let Some(target) = target else { continue };
+        let local = meta.flags & GsymMeta::LOCAL_REFERENCE != 0;
+        // Definitions raise state; references and upgradeable COMMON queue lookups.
+        match symbol {
+            LazySym::Common(_) => common(lazy, file_index, target, name, want_why, seed),
+            LazySym::Def(_) => define(lazy, file_index, target, Definition::Weak, seed),
+            LazySym::StrongDef(_) => define(lazy, file_index, target, Definition::Real, seed),
+            LazySym::WeakUndef(_) => weak_reference(lazy, file_index, target, local, seed),
+            LazySym::StrongUndef(_) => {
+                let mut queued = QueueEntry::reference_from(lazy, target, file_index);
+                queued.local = local;
                 if queued.local && seed.track_weak && lazy.order().is_lld() {
-                    seed.local_undefined.get_or_insert_with(Default::default).push(entry);
+                    seed.local_undefined.get_or_insert_with(Default::default).push(target);
                 }
                 queued.blocked |= plugin && lazy.order().common_backward(queued.target(), file_index);
                 seed.queue.push(queued);
                 if want_why {
-                    seed.names.push(renamed);
+                    seed.names.push(name);
                 }
-            }
-            continue;
-        }
-        let (name, state, upgrade) = match *symbol {
-            LazySym::StrongUndef(name) => (name, Definition::None, false),
-            LazySym::WeakUndef(name) => {
-                if seed.track_weak
-                    && let Some(target) = lazy.entry(meta.h, meta.c, name.len())
-                {
-                    weak_reference(lazy, file_index, target, meta.flags & GsymMeta::LOCAL_REFERENCE != 0, seed);
-                }
-                continue;
-            }
-            LazySym::Common(name) => (name, Definition::Common, true),
-            LazySym::Def(name) => (name, Definition::Weak, false),
-            LazySym::StrongDef(name) => (name, Definition::Real, false),
-        };
-        let Some(target) = lazy.entry(meta.h, meta.c, name.len()) else {
-            continue;
-        };
-        // Definitions raise state; references and upgradeable COMMON queue lookups.
-        if upgrade {
-            common(lazy, file_index, target, name, want_why, seed);
-        } else if state != Definition::None {
-            define(lazy, file_index, target, state, seed);
-        } else {
-            let mut queued = QueueEntry::reference_from(lazy, target, file_index);
-            queued.local = meta.flags & GsymMeta::LOCAL_REFERENCE != 0;
-            if queued.local && seed.track_weak && lazy.order().is_lld() {
-                seed.local_undefined.get_or_insert_with(Default::default).push(target);
-            }
-            queued.blocked |= plugin && lazy.order().common_backward(queued.target(), file_index);
-            seed.queue.push(queued);
-            if want_why {
-                seed.names.push(name);
             }
         }
     }

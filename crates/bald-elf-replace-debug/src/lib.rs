@@ -149,25 +149,15 @@ pub(crate) fn relocate(
         }
         match kind {
             R_X86_64_NONE => {}
-            R_X86_64_DTPOFF32 => {
-                let value = i32::try_from(value as i64).map_err(|_| "a TLS offset is out of range")?;
-                bytes
-                    .get_mut(at..at + 4)
-                    .ok_or("a debug relocation is outside its section")?
-                    .copy_from_slice(&value.to_le_bytes());
+            R_X86_64_DTPOFF32 | R_X86_64_32 => {
+                let field = if thread_local {
+                    i32::try_from(value as i64).map_err(|_| "a TLS offset is out of range")?.to_le_bytes()
+                } else {
+                    u32::try_from(value).map_err(|_| "a debug offset is out of range")?.to_le_bytes()
+                };
+                bytes.get_mut(at..at + 4).ok_or("a debug relocation is outside its section")?.copy_from_slice(&field);
             }
-            R_X86_64_DTPOFF64 => bytes
-                .get_mut(at..at + 8)
-                .ok_or("a debug relocation is outside its section")?
-                .copy_from_slice(&value.to_le_bytes()),
-            R_X86_64_32 => {
-                let value = u32::try_from(value).map_err(|_| "a debug offset is out of range")?;
-                bytes
-                    .get_mut(at..at + 4)
-                    .ok_or("a debug relocation is outside its section")?
-                    .copy_from_slice(&value.to_le_bytes());
-            }
-            R_X86_64_64 => bytes
+            R_X86_64_DTPOFF64 | R_X86_64_64 => bytes
                 .get_mut(at..at + 8)
                 .ok_or("a debug relocation is outside its section")?
                 .copy_from_slice(&value.to_le_bytes()),
@@ -195,109 +185,91 @@ pub(crate) fn relocate(
 /// unit with no attributes and no children.
 pub(crate) const EMPTY_ABBREVIATIONS: [u8; 6] = [1, 0x11, 0, 0, 0, 0];
 
+/// Visit each DWARF32 record, including its four-byte length field. The
+/// encoded length and `minimum` both exclude that field. Keep the contribution
+/// offset for range sets whose tuples are aligned relative to the section.
+fn edit_records(
+    bytes: &mut [u8],
+    minimum: usize,
+    overrun: &str,
+    mut edit: impl FnMut(&mut [u8], usize) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut at = 0;
+    while let Some(length) = u32_at(bytes, at) {
+        if length == u32::MAX {
+            return Err("64-bit DWARF is not re-placed".into());
+        }
+        let length = length as usize;
+        let end = at + 4 + length;
+        if length < minimum || end > bytes.len() {
+            return Err(overrun.into());
+        }
+        edit(&mut bytes[at..end], at)?;
+        at = end;
+    }
+    Ok(())
+}
+
 /// Empty every unit of `info`, a contribution to `.debug_info`: each keeps
 /// its length and version, names the table at `abbreviations`, and holds
 /// one childless compile-unit entry followed by padding.
 pub(crate) fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), String> {
-    let mut at = 0;
-    while at + 4 <= info.len() {
-        let length = u32_at(info, at).ok_or("a unit is truncated")? as usize;
-        if length == 0xffff_ffff {
-            return Err("64-bit DWARF is not re-placed".into());
-        }
-        let end = at + 4 + length;
-        if end > info.len() || length < 8 {
-            return Err("a unit overruns its contribution".into());
-        }
-        let version = u16_at(info, at + 4).ok_or("a unit is truncated")?;
+    edit_records(info, 8, "a unit overruns its contribution", |unit, _| {
+        let version = u16_at(unit, 4).ok_or("a unit is truncated")?;
         let (abbrev_at, entries) = match version {
-            2..=4 => (at + 6, at + 11),
+            2..=4 => (6, 11),
             5 => {
-                if !matches!(info[at + 6], 1 | 3) {
+                if !matches!(unit[6], 1 | 3) {
                     return Err("split and type units are not re-placed".into());
                 }
-                (at + 8, at + 12)
+                (8, 12)
             }
             _ => return Err("an unknown DWARF version".into()),
         };
-        if entries >= end {
+        if entries >= unit.len() {
             return Err("a unit is truncated".into());
         }
-        Le::put_at::<u32>(info, abbrev_at, abbreviations);
-        info[entries] = 1;
-        info[entries + 1..end].fill(0);
-        at = end;
-    }
-    Ok(())
+        Le::put_at::<u32>(unit, abbrev_at, abbreviations);
+        unit[entries] = 1;
+        unit[entries + 1..].fill(0);
+        Ok(())
+    })
 }
 
 /// Empty every address-range set of `aranges`, a contribution to
 /// `.debug_aranges`: each set's first tuple becomes its terminator.
 pub(crate) fn empty_ranges(aranges: &mut [u8]) -> Result<(), String> {
-    let mut at = 0;
-    while at + 4 <= aranges.len() {
-        let length = u32_at(aranges, at).ok_or("a range set is truncated")? as usize;
-        if length == 0xffff_ffff {
-            return Err("64-bit DWARF is not re-placed".into());
-        }
-        let end = at + 4 + length;
-        if end > aranges.len() || length < 8 {
-            return Err("a range set overruns its contribution".into());
-        }
-        let tuple = 2 * usize::from(aranges[at + 10]).max(1);
-        let first = (at + 12).div_ceil(tuple) * tuple;
-        aranges[first.min(end)..end].fill(0);
-        at = end;
-    }
-    Ok(())
+    edit_records(aranges, 8, "a range set overruns its contribution", |set, at| {
+        let tuple = 2 * usize::from(set[10]).max(1);
+        let first = (at + 12).div_ceil(tuple) * tuple - at;
+        let start = first.min(set.len());
+        set[start..].fill(0);
+        Ok(())
+    })
 }
 
 /// Give every frame description of a contribution to `.debug_frame` an
 /// empty address range: the code it described went or moved.
 pub(crate) fn empty_frames(frames: &mut [u8]) -> Result<(), String> {
-    let mut at = 0;
-    while at + 4 <= frames.len() {
-        let length = u32_at(frames, at).ok_or("a frame entry is truncated")? as usize;
-        if length == 0xffff_ffff {
-            return Err("64-bit DWARF is not re-placed".into());
-        }
-        let end = at + 4 + length;
-        if end > frames.len() || length < 4 {
-            return Err("a frame entry overruns its contribution".into());
-        }
+    edit_records(frames, 4, "a frame entry overruns its contribution", |frame, _| {
         // A common information entry's identifier is all ones; a frame
         // description has its entry's offset there, then where its code
         // starts and how long it is.
-        if u32_at(frames, at + 4) != Some(u32::MAX) {
-            frames
-                .get_mut(at + 16..at + 24)
-                .filter(|_| at + 24 <= end)
-                .ok_or("a frame description is truncated")?
-                .fill(0);
+        if u32_at(frame, 4) != Some(u32::MAX) {
+            frame.get_mut(16..24).ok_or("a frame description is truncated")?.fill(0);
         }
-        at = end;
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Empty every name set of a contribution to `.debug_pubnames` and its
 /// kin: what follows a set's header becomes its terminator, so that no
 /// name leads to a unit the patch emptied.
 pub(crate) fn empty_names(names: &mut [u8]) -> Result<(), String> {
-    let mut at = 0;
-    while at + 4 <= names.len() {
-        let length = u32_at(names, at).ok_or("a name set is truncated")? as usize;
-        if length == 0xffff_ffff {
-            return Err("64-bit DWARF is not re-placed".into());
-        }
-        let end = at + 4 + length;
-        if end > names.len() || length < 10 {
-            return Err("a name set overruns its contribution".into());
-        }
-        names[at + 14..end].fill(0);
-        at = end;
-    }
-    Ok(())
+    edit_records(names, 10, "a name set overruns its contribution", |set, _| {
+        set[14..].fill(0);
+        Ok(())
+    })
 }
 
 #[cfg(test)]

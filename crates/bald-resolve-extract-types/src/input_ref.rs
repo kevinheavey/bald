@@ -99,20 +99,8 @@ impl<'a, 'link> InputRef<'a, 'link> {
     pub fn view(self) -> ExtractionView<'a, 'link> {
         match self {
             InputRef::Object(object) => ExtractionView::Object(object),
-            InputRef::Lto(unit) => ExtractionView::Summary {
-                name: unit.name,
-                data: unit.data,
-                syms: unit.syms.map_or(LazyRows::EMPTY, LazyRows::Ready),
-                meta: unit.meta,
-                lazy: unit.lazy,
-            },
-            InputRef::Member(unit) => ExtractionView::Summary {
-                name: unit.name,
-                data: unit.data,
-                syms: unit.syms,
-                meta: unit.meta,
-                lazy: true,
-            },
+            InputRef::Lto(unit) => ExtractionView::lto(unit),
+            InputRef::Member(unit) => ExtractionView::member(unit),
             InputRef::Dso(dso) => ExtractionView::Dso(dso),
             InputRef::Summary(summary) => ExtractionView::Summary {
                 name: summary.name,
