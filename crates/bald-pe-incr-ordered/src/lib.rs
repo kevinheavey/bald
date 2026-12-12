@@ -181,7 +181,7 @@ pub fn affected(
     // Unchanged owners of CRT entries only keep out of the patch, their
     // entries moved (`moved`), once their names' users are in it.
     let movable =
-        match MovableOwners::prove(active, &previous, missing, |rows, owners| moved::users(state, rows, owners)) {
+        match MovableOwners::prove(active, &previous, missing, |rows, owners| moved::users(par, state, rows, owners)) {
             Ok(proof) => proof,
             Err(replay) => return Ok(replay),
         };
@@ -475,7 +475,7 @@ pub fn project(
         .filter(|(id, _)| active.contains(*id))
         .flat_map(|(_, rows)| rows)
         .collect();
-    moved::commit(state)?;
+    moved::commit(par, state)?;
     Ok(updated)
 }
 

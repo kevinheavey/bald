@@ -296,6 +296,7 @@ fn check_tls_symbols(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "the report's inputs and the Par it runs on")]
 fn report_requested_symbol_uses(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
