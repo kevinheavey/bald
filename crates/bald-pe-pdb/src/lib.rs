@@ -153,9 +153,9 @@ impl Incremental<'_> {
     /// The use-count tables: what re-placing patches retire by, for every
     /// incremental link, even one that records no module's type map
     /// (precompiled types, or no object recorded in detail).
-    pub fn uses(&self) -> [Vec<u8>; 2] {
+    pub fn uses(&self) -> bald_pdb_uses::uses::UseTables<Vec<u8>> {
         let types = bald_pdb_uses::uses::count_types(&self.maps, self.lens[0]);
-        bald_pdb_uses::uses::encode(self.guid, &types, &self.module_refs, self.names_ascii)
+        bald_pdb_uses::uses::encode_tables(self.guid, &types, &self.module_refs, self.names_ascii)
     }
 }
 

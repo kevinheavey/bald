@@ -77,6 +77,28 @@ fn header_with_capacity(magic: &[u8; 8], guid: &[u8; 16], len: usize, capacity: 
 /// modules' global-reference lists; `names_ascii` if every name in the
 /// globals and publics hashes is ASCII.
 pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>], names_ascii: bool) -> [Vec<u8>; 2] {
+    encode_tables(guid, types, references, names_ascii).into_wire()
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UseTables<T>([T; 2]);
+impl<T> UseTables<T> {
+    pub fn from_wire(rows: [T; 2]) -> Self {
+        Self(rows)
+    }
+    pub fn as_wire(&self) -> &[T; 2] {
+        &self.0
+    }
+    pub fn into_wire(self) -> [T; 2] {
+        self.0
+    }
+    pub fn types(&self) -> &T {
+        &self.0[0]
+    }
+    pub fn globals(&self) -> &T {
+        &self.0[1]
+    }
+}
+pub fn encode_tables(guid: [u8; 16], types: &[u16], references: &[Vec<u32>], names_ascii: bool) -> UseTables<Vec<u8>> {
     let mut offsets: Vec<u32> = references.iter().flatten().copied().collect();
     // Debug links reference millions of globals.
     offsets.par_sort_unstable();
@@ -110,7 +132,7 @@ pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>], names_asci
     drop(offsets);
     let mut type_file = header(MAGIC, &guid, types.len());
     type_file.extend(types.iter().flat_map(|count| count.to_le_bytes()));
-    [type_file, global_file]
+    UseTables([type_file, global_file])
 }
 
 fn globals_magic(names_ascii: bool) -> &'static [u8; 8] {
@@ -279,6 +301,9 @@ impl<'a> Uses<'a> {
     /// the PDB whose GUID is now `guid`: the headers, runs of the entries
     /// changed below the tables' ends, and the entries past them.
     pub fn writes(&mut self, guid: [u8; 16]) -> [FileWrites; 2] {
+        self.table_writes(guid).into_wire()
+    }
+    pub fn table_writes(&mut self, guid: [u8; 16]) -> UseTables<FileWrites> {
         self.guid = guid;
         let types = runs(
             (MAGIC, &self.guid),
@@ -295,7 +320,7 @@ impl<'a> Uses<'a> {
                 (u64::from(offset) | (u64::from(count) << 32)).to_le_bytes()
             },
         );
-        [types, globals]
+        UseTables([types, globals])
     }
 }
 

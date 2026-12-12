@@ -24,7 +24,7 @@ fn native(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, oi: usize, id: Sy
     let symbol = object.symbols.get(id.index())?;
     let section = usize::try_from(symbol.section_number.checked_sub(1)?).ok()?;
     let placement = prepared.placements.get(oi)?.get(section)?;
-    if placement.dropped
+    if placement.dropped()
         || placement.local_only
             && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && prepared.comdats[oi][section].is_some_and(|role| role.replaces_name(object.symbol_name(symbol)))
@@ -82,7 +82,7 @@ pub(super) fn direct<'a, 'p: 'a>(
                     let displaced = placement.local_only
                         && prepared.comdats[*oi][section]
                             .is_some_and(|role| role.replaces_name(object.symbol_name(symbol)));
-                    if !placement.dropped && !displaced {
+                    if !placement.dropped() && !displaced {
                         return None;
                     }
                 }

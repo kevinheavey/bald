@@ -81,7 +81,10 @@ pub fn apply<'a>(
                             })
                         {
                             claimed[oi][si] = true;
-                            plan.placements[oi][si].dropped = true;
+                            let placement = &mut plan.placements[oi][si];
+                            if !placement.collected() {
+                                placement.disposition = bald_pe_write_plan::Disposition::Discarded;
+                            }
                         }
                     }
                 }
@@ -142,7 +145,7 @@ pub fn apply<'a>(
                             let mut matched = Vec::new();
                             for (oi, object) in objects.iter().enumerate() {
                                 for si in 0..object.sections.len() {
-                                    if !old[oi][si].dropped
+                                    if !old[oi][si].dropped()
                                         && !claimed[oi][si]
                                         && spec.matches(
                                             object.origin.source(&object.name),
@@ -207,7 +210,7 @@ pub fn apply<'a>(
     for &(input, _, _) in &plan.contribution_order {
         let oi = input.object().index();
         let si = input.section().index();
-        if claimed[oi][si] || old[oi][si].dropped {
+        if claimed[oi][si] || old[oi][si].dropped() {
             continue;
         }
         let header = &objects[oi].sections[si];
@@ -242,7 +245,7 @@ pub fn apply<'a>(
         for (oi, object) in objects.iter().enumerate() {
             for (si, header) in object.sections.iter().enumerate() {
                 let p = plan.placements[oi][si];
-                if p.dropped || p.out != id {
+                if p.dropped() || p.out != id {
                     continue;
                 }
                 let end = p.off + u64::from(header.size_of_raw_data);

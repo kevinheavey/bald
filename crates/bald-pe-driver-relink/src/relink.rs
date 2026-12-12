@@ -841,7 +841,9 @@ fn replace(
         file: Some(file),
         page_size: c.request.options.pdb_page_size,
         code_publics: !c.request.options.lld_link,
-        uses: packed_uses.or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]]))),
+        uses: packed_uses
+            .or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]])))
+            .map(bald_pdb_uses::uses::UseTables::from_wire),
         source_path: source_path.as_deref(),
         fixed_guid: !c.request.options.lld_link && c.request.gnu_build_id.and_then(GnuBuildId::guid).is_some(),
         servers: &[],
@@ -917,7 +919,7 @@ fn replace(
     let prefix = packed
         .as_ref()
         .map(|p| {
-            p.update(next_snapshot.as_deref(), patched.pdb.as_ref().and_then(|p| p.uses.as_ref()))
+            p.update(next_snapshot.as_deref(), patched.pdb.as_ref().and_then(|p| p.uses.as_ref().map(|t| t.as_wire())))
                 .ok_or("packed state update exceeds its proof")
         })
         .transpose()?;
@@ -943,7 +945,7 @@ fn replace(
             unmapping = bald_background_drop::BackgroundDrop::start(map);
         }
         let paths = uses_paths.into_iter().flatten();
-        let written = writes.uses.into_iter().flatten();
+        let written = writes.uses.into_iter().flat_map(|t| t.into_wire());
         if packed_uses.is_none() {
             c.tails.extend(paths.zip(written));
         }

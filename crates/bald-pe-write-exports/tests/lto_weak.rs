@@ -49,7 +49,14 @@ fn only_lld_codegen_weak_definitions_are_auto_exported_with_the_fallback_type() 
                     };
                     let result = plan(
                         &[object],
-                        &[vec![Placement { dropped, ..Default::default() }]],
+                        &[vec![Placement {
+                            disposition: if dropped {
+                                bald_pe_write_plan::Disposition::Discarded
+                            } else {
+                                Default::default()
+                            },
+                            ..Default::default()
+                        }]],
                         &FxHashMap::default(),
                         options,
                         false,

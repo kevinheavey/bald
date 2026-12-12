@@ -1,7 +1,15 @@
 use bald_pe_incr_pseudo_state::{Site, Table, View, record, runtime_table};
 use std::collections::BTreeMap;
 fn site(import: u128, rva: u32, bits: u32) -> Site {
-    Site { import, source: import + 100, section: 17, offset: 8, bits, rva, ordinal: 2 }
+    Site {
+        import: bald_pe_incr_pseudo_state::IatKey(import),
+        source: bald_pe_incr_pseudo_state::SourceKey(import + 100),
+        section: bald_pe_incr_pseudo_state::SectionKey(17),
+        offset: 8,
+        bits: bald_pe_incr_pseudo_state::Width::new(bits).expect("supported pseudo-relocation width"),
+        rva,
+        ordinal: 2,
+    }
 }
 fn table(used: u32) -> Table {
     Table { output: 3, rva: 0x3000, used, capacity: used + 9 }
@@ -21,14 +29,13 @@ fn runtime_wire_matches_the_published_v2_header_and_triples() {
         [0u32, 0, 1].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()
     );
     assert!(runtime_table(&rows, |_| None).is_none());
-    let invalid = Site { bits: 16, ..rows[0] };
-    assert!(runtime_table(&[invalid], |_| Some(0)).is_none());
+    assert!(bald_pe_incr_pseudo_state::Width::new(16).is_none());
 }
 
 #[test]
 fn owners_with_identical_numeric_bindings_retain_distinct_source_identity() {
     let one = site(4, 0x1000, 32);
-    let two = Site { source: one.source + 1, ..one };
+    let two = Site { source: bald_pe_incr_pseudo_state::SourceKey(one.source.0 + 1), ..one };
     let owners = BTreeMap::from([(3, vec![one]), (2049, vec![two, one]), (9000, vec![])]);
     let bytes = record(table(3), [22, 23], 127, &owners).unwrap();
     let view = View::parse(&bytes).unwrap();

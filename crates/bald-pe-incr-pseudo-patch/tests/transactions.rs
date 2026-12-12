@@ -5,7 +5,15 @@ use bald_pe_incr_pseudo_patch::{Miss, Plan, Update, prepare};
 use bald_pe_incr_pseudo_state::{Site, Table, View, record};
 use std::collections::BTreeMap;
 fn site(source: u128, rva: u32, bits: u32) -> Site {
-    Site { import: 71, source, section: 17, offset: 8, bits, rva, ordinal: 1 }
+    Site {
+        import: bald_pe_incr_pseudo_state::IatKey(71),
+        source: bald_pe_incr_pseudo_state::SourceKey(source),
+        section: bald_pe_incr_pseudo_state::SectionKey(17),
+        offset: 8,
+        bits: bald_pe_incr_pseudo_state::Width::new(bits).expect("supported pseudo-relocation width"),
+        rva,
+        ordinal: 1,
+    }
 }
 fn table(used: u32, capacity: u32) -> Table {
     Table { output: 2, rva: 0x3000, used, capacity }

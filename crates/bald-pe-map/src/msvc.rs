@@ -100,7 +100,7 @@ pub(crate) fn write(
             {
                 let rva = symbols.local_rvas[index][local];
                 let placement = prepared.placements[index].get(symbol.section_number as usize - 1);
-                let Some(placement) = placement.filter(|p| !p.dropped && rva != NO_RVA) else {
+                let Some(placement) = placement.filter(|p| !p.dropped() && rva != NO_RVA) else {
                     continue;
                 };
                 let (section, offset) = section_of(placement.out.index(), rva);
@@ -304,7 +304,7 @@ fn section_table(text: &mut String, objects: &[CoffObject<'_>], prepared: &Prepa
     for (object, placements) in objects.iter().zip(&prepared.placements) {
         for (section, (placement, header)) in placements.iter().zip(&object.sections).enumerate() {
             let at = number.get(placement.out.index()).copied().unwrap_or(0);
-            if placement.dropped || placement.folded || at == 0 {
+            if placement.dropped() || placement.folded || at == 0 {
                 continue;
             }
             let chars = header.characteristics;

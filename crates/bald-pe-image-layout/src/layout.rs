@@ -44,7 +44,7 @@ pub fn debug_tail(prepared: &Prepared<'_>, objects: &[bald_coff::CoffObject<'_>]
     // An explicit /MERGE can put loaded data in a debug-named section. Keep that user-directed geometry; it is not a deferred DWARF tail.
     for (object, places) in objects.iter().zip(&prepared.placements) {
         for (si, place) in places.iter().enumerate() {
-            if !place.dropped
+            if !place.dropped()
                 && !place.folded
                 && !object.is_kept_dwarf(si)
                 && bald_coff_types::section_family::is_dwarf(&prepared.outsecs[place.out.index()].name)

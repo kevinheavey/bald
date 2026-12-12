@@ -43,7 +43,7 @@ pub fn reserve(
             |(mut hot, mut largest), (object, placements)| {
                 let slotted = slotted.contains(&object.name);
                 for (section, placement) in placements.iter().enumerate() {
-                    if placement.dropped || placement.folded {
+                    if placement.dropped() || placement.folded {
                         continue;
                     }
                     let header = &object.sections[section];
@@ -97,7 +97,7 @@ pub fn reserve(
             outsec.initialized_size = Some(start + len);
             prepared.placements.par_iter_mut().for_each(|placements| {
                 for placement in placements {
-                    if !placement.dropped && placement.out.index() == index && placement.off >= prefix {
+                    if !placement.dropped() && placement.out.index() == index && placement.off >= prefix {
                         placement.off += shift;
                     }
                 }

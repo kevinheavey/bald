@@ -56,8 +56,8 @@ pub fn write_exports(
             format!("exported symbol `{}` targets symbol `{}`, which", request.name, request.target)
         };
         match resolve_name(request.target.as_slice(), &context, || None) {
-            Ok(target) if target.absolute => {
-                let rva = if prepared.i386 || target.unresolved {
+            Ok(target) if target.absolute() => {
+                let rva = if prepared.i386 || target.unresolved() {
                     target.rva.wrapping_sub(image_base) & u64::from(u32::MAX)
                 } else {
                     target.rva.checked_sub(image_base).and_then(|rva| u32::try_from(rva).ok()).map(u64::from)
@@ -262,7 +262,7 @@ impl PdbRecord<'_> {
     }
 
     /// The use-count tables an incremental link keeps for re-placing patches.
-    pub fn uses(&self) -> [Vec<u8>; 2] {
+    pub fn uses(&self) -> bald_pdb_uses::uses::UseTables<Vec<u8>> {
         self.tables.uses()
     }
 }
@@ -393,7 +393,7 @@ pub fn pdb<'a>(
     // runs independently. The first contribution still identifies its module.
     let contributes = |object: usize, index: usize| {
         let placement = &prepared.placements[object][index];
-        !placement.dropped && !placement.folded && section_numbers[placement.out.index()] != 0
+        !placement.dropped() && !placement.folded && section_numbers[placement.out.index()] != 0
     };
     let grouped: Vec<Result<Vec<bald_pdb_model::Contribution>>> = pdb_objects
         .par_iter()
@@ -670,7 +670,7 @@ fn import_publics(
         let Ok(target) = bald_pe_resolve_target::resolve_name(name, &context, || None) else {
             continue;
         };
-        if target.absolute {
+        if target.absolute() {
             continue;
         }
         let Some((section, offset)) = place(target.rva) else {
@@ -781,7 +781,7 @@ fn set_tls_alignment(
                 .enumerate()
                 .filter(|(index, (placement, _))| {
                     let name = object.section_name_at(*index);
-                    !placement.dropped && !placement.folded && bald_coff_types::section_family::is_tls(name)
+                    !placement.dropped() && !placement.folded && bald_coff_types::section_family::is_tls(name)
                 })
                 .map(|(_, (_, header))| bald_coff_types::align_of_characteristics(header.characteristics))
                 .max()
@@ -843,7 +843,7 @@ pub fn write_delay_imports(
         || None,
     )
     .with_context(|| format!("undefined delay import helper {}", String::from_utf8_lossy(helper_name)))?;
-    let helper_rva = if helper.absolute { helper.rva.wrapping_sub(image_base) } else { helper.rva };
+    let helper_rva = if helper.absolute() { helper.rva.wrapping_sub(image_base) } else { helper.rva };
     let rva = |id: bald_pe_write_types::OutputSectionId, offset| prepared.outsecs[id.index()].rva + offset;
     let output = bald_pe_import::delay::write(
         &prepared.delay_plan,

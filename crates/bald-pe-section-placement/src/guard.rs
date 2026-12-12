@@ -112,7 +112,7 @@ fn classify<'a, const IMPORTS: bool>(
                     .filter(|(_, symbol)| {
                         symbol.section_number > 0
                             && symbol.storage_class == 2
-                            && !placements[oi][symbol.section_number as usize - 1].dropped
+                            && !placements[oi][symbol.section_number as usize - 1].dropped()
                             && unresolved.contains_key(object.symbol_name(symbol))
                     })
                     .map(|(index, _)| index)
@@ -175,10 +175,10 @@ fn object_marks<'a>(
                     _ => break,
                 }
             }
-            if owner != si && placements[oi][owner].dropped {
+            if owner != si && placements[oi][owner].dropped() {
                 continue;
             }
-        } else if placements[oi][si].dropped || placements[oi][si].folded {
+        } else if placements[oi][si].dropped() || placements[oi][si].folded {
             continue;
         }
         let mut mark = |index: usize, explicit: bool| {
@@ -191,7 +191,7 @@ fn object_marks<'a>(
             }
             let target = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
             let function = symbol.sym_type & 0x30 == 0x20;
-            if (explicit || function) && !placements[target.object().index()][target.section().index()].dropped {
+            if (explicit || function) && !placements[target.object().index()][target.section().index()].dropped() {
                 let target = folds.get(&target).copied().unwrap_or(target);
                 targets.push((target.object().index(), target.section().index()));
             }
@@ -216,7 +216,7 @@ fn object_marks<'a>(
 fn needs_alignment(object: &CoffObject<'_>, placements: &[Placement], aligned: &[bool], index: usize) -> bool {
     let section = &object.sections[index];
     section.characteristics & IMAGE_SCN_MEM_EXECUTE != 0
-        && !placements[index].dropped
+        && !placements[index].dropped()
         && !placements[index].folded
         && !aligned[index]
         && align_of_characteristics(section.characteristics) < 16

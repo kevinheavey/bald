@@ -116,7 +116,7 @@ pub struct State<'a> {
     pub groups: Vec<Vec<u8>>,
     /// Where each suffix of a `$` namespace lies, for patches to keep the
     /// full link's suffix order (`bald_pe_incr_suffix_order`).
-    pub suffix_runs: Vec<bald_pe_incr_suffix_order::Run>,
+    pub suffix_runs: bald_pe_incr_suffix_order::Runs,
     /// How many of `objects` have PDB modules: those the full link linked.
     /// Objects patches pulled in after them have none.
     pub modules: usize,

@@ -7,8 +7,17 @@ pub struct Artifact {
     index: u32,
     digest: [u8; 16],
     size: u64,
-    bytes: Option<Mmap>,
-    source: Option<std::fs::File>,
+    verified: Option<Verified>,
+}
+/// An open file whose length and digest match the descriptor. Empty files need no mapping.
+pub struct Verified {
+    pub source: std::fs::File,
+    mapping: Option<Mmap>,
+}
+impl Verified {
+    pub fn bytes(&self) -> &[u8] {
+        self.mapping.as_deref().unwrap_or_default()
+    }
 }
 fn digest(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
@@ -29,11 +38,11 @@ fn map(path: &Path) -> Option<(std::fs::File, Option<Mmap>)> {
     Some((file, Some(bytes)))
 }
 impl Artifact {
-    pub fn source(&self) -> Option<&std::fs::File> {
-        self.source.as_ref()
+    pub fn verified(&self) -> Option<&Verified> {
+        self.verified.as_ref()
     }
     pub fn bytes(&self) -> Option<&[u8]> {
-        if self.size == 0 { Some(&[]) } else { self.bytes.as_deref() }
+        self.verified().map(Verified::bytes)
     }
     pub fn recapture(&self, source: &Path, base: &Path) -> Option<Self> {
         Self::capture(source, base, self.index)
@@ -48,14 +57,14 @@ impl Artifact {
     }
     fn load(base: &Path, index: u32, size: u64, hash: [u8; 16], verify: bool) -> Option<Self> {
         if !verify {
-            return Some(Self { index, digest: hash, size, bytes: None, source: None });
+            return Some(Self { index, digest: hash, size, verified: None });
         }
         let (source, bytes) = map(&path(base, index))?;
         let data = bytes.as_deref().unwrap_or_default();
         if data.len() as u64 != size || digest(data) != hash {
             return None;
         }
-        Some(Self { index, digest: hash, size, bytes, source: Some(source) })
+        Some(Self { index, digest: hash, size, verified: Some(Verified { source, mapping: bytes }) })
     }
 }
 /// Side outputs other than link maps larger than this are not retained. A
@@ -234,4 +243,12 @@ mod tests {
         std::fs::write(path(&base, 1), b"corrupted").unwrap();
         assert!(decode(&payload, &[&pdb, &map], 42, &base, |_| true).is_none());
     }
+}
+
+#[test]
+fn a_descriptor_is_not_proof_even_for_an_empty_file() {
+    let path = std::path::Path::new("unused");
+    let descriptor = Artifact::load(path, 0, 0, digest(&[]), false).unwrap();
+    assert!(descriptor.verified().is_none());
+    assert!(descriptor.bytes().is_none());
 }

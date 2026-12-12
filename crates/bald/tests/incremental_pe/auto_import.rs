@@ -119,14 +119,14 @@ fn native_records_preserve_exact_pseudo_sources_and_bound_ownership() {
                 rows.extend(ledger.sites(owner).unwrap());
             }
             for row in &rows {
-                assert_eq!(row.source, name_key(source.as_bytes()));
-                assert_eq!(row.import, name_key(format!("__imp_{imported}").as_bytes()));
-                assert_eq!(row.section, name_key(b".data\0#0"));
+                assert_eq!(row.source.0, name_key(source.as_bytes()));
+                assert_eq!(row.import.0, name_key(format!("__imp_{imported}").as_bytes()));
+                assert_eq!(row.section.0, name_key(b".data\0#0"));
                 assert_eq!(row.ordinal, 1);
             }
             if sites {
                 assert_eq!(
-                    rows.iter().map(|r| (r.offset, r.bits)).collect::<Vec<_>>(),
+                    rows.iter().map(|r| (r.offset, r.bits as u32)).collect::<Vec<_>>(),
                     if pointer == ".quad" { vec![(0, 64), (8, 32)] } else { vec![(0, 32), (4, 32)] }
                 );
             }
@@ -405,14 +405,14 @@ fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>])
                     assert_eq!(u64::from_le_bytes(word), value, "{target} step={step} name={name:?}");
                 }
                 for (i, site) in rows.iter().enumerate() {
-                    assert_eq!(site.bits, if width == 8 && i % 2 == 0 { 64 } else { 32 });
-                    let bytes = read_at_rva(&t.path("warm.exe"), u64::from(site.rva), (site.bits / 8) as usize);
+                    assert_eq!(site.bits as u32, if width == 8 && i % 2 == 0 { 64 } else { 32 });
+                    let bytes = read_at_rva(&t.path("warm.exe"), u64::from(site.rva), (site.bits as u32 / 8) as usize);
                     let mut word = [0u8; 8];
                     word[..bytes.len()].copy_from_slice(&bytes);
                     let expected = if i % 2 == 0 {
-                        state.image_base + resolve(site.import) + (i / 2 * 4 + 12) as u64
+                        state.image_base + resolve(site.import.0) + (i / 2 * 4 + 12) as u64
                     } else {
-                        resolve(site.import).wrapping_sub(u64::from(site.rva) + 4) & u64::from(u32::MAX)
+                        resolve(site.import.0).wrapping_sub(u64::from(site.rva) + 4) & u64::from(u32::MAX)
                     };
                     assert_eq!(u64::from_le_bytes(word), expected, "{target} step={step} site={i}");
                 }

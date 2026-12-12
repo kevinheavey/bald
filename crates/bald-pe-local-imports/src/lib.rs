@@ -98,7 +98,7 @@ fn local_imports<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>, imp
                     // COMDATs). X itself must survive: the pointer needs it.
                     number if number > 0 => {
                         (prepared.placements[oi]).get(number as usize - 1).is_some_and(|placement| {
-                            if name.starts_with(b"__imp_") { !placement.discarded() } else { !placement.dropped }
+                            if name.starts_with(b"__imp_") { !placement.discarded() } else { !placement.dropped() }
                         })
                     }
                     _ => false,
@@ -264,7 +264,7 @@ impl<'a> LocalImports<'a> {
             let Ok(target) = resolve_name(target, &context, || None) else {
                 return Err(bald_error::resolution(format!("undefined symbol `{}`", String::from_utf8_lossy(name))));
             };
-            let address = if target.absolute { target.rva } else { image_base + target.rva };
+            let address = if target.absolute() { target.rva } else { image_base + target.rva };
             let at = usize::try_from(section.file_off + offset)?;
             let (bytes, kind) = if prepared.i386 {
                 let address = u32::try_from(address).map_err(|e| int_context(e, "i386 address exceeds 32 bits"))?;

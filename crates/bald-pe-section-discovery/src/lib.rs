@@ -120,8 +120,11 @@ pub fn discover<'a>(
                 let droppable =
                     o.is_droppable_section(si) && !o.is_kept_dwarf(si) || !gnu_ld && o.section_name_at(si) == b".reloc";
                 if droppable || import_stub || !comdat_kept[oi][si] {
-                    pl[si].dropped = true;
-                    pl[si].collected = !droppable && selected.is_some_and(|s| s[oi][si]);
+                    pl[si].disposition = if !droppable && selected.is_some_and(|s| s[oi][si]) {
+                        bald_pe_write_plan::Disposition::Collected
+                    } else {
+                        bald_pe_write_plan::Disposition::Discarded
+                    };
                     continue;
                 }
                 let name = o.section_name_at(si);
@@ -218,8 +221,7 @@ pub fn discover<'a>(
                 pl[si] = Placement {
                     out: idx,
                     off: 0,
-                    dropped: false,
-                    collected: false,
+                    disposition: Default::default(),
                     folded: false,
                     local_only: false,
                     script_sequence: 0,
@@ -326,7 +328,7 @@ pub fn discover<'a>(
         .zip(remaps)
         .map(|((_, _, mut pl, mut contributions, _), remap)| {
             for placement in &mut pl {
-                if !placement.dropped {
+                if !placement.dropped() {
                     placement.out = remap[placement.out.index()];
                 }
             }

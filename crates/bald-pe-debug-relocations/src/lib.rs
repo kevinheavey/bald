@@ -94,12 +94,12 @@ pub fn relocate(
                         format!("{}: local debug target names missing section {}", object.name, sym.section_number)
                     })?
                     .out;
-                Some(RelocTarget { unresolved: false, absolute: false, rva: local_rva, out: Some(out) })
+                Some(RelocTarget::image(local_rva, Some(out)))
             } else {
                 context
                     .definitions
                     .get(object.symbol_name(sym))
-                    .map(|d| RelocTarget { unresolved: false, absolute: false, rva: d.rva, out: Some(d.out) })
+                    .map(|d| RelocTarget::image(d.rva, Some(d.out)))
                     .or_else(|| (context.fallback)(object_index, reloc))
             };
             cached_target = Some((reloc.symbol, target));
@@ -109,8 +109,8 @@ pub fn relocate(
             continue;
         };
         let at = reloc.virtual_address as usize;
-        let out = target.out.or_else(|| {
-            (!target.absolute)
+        let out = target.out().or_else(|| {
+            (!target.absolute())
                 .then(|| {
                     bald_pe_write_plan::section_at_rva(context.output_sections, context.pe_section_numbers, target.rva)
                 })
@@ -152,7 +152,7 @@ pub fn relocate(
             | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_DIR32NB) => {
                 let mut field = relocation_field::<4>(debug, at, &object.name, "ADDR32NB")?;
                 let addend = field.read_signed_le();
-                let value = if target.absolute {
+                let value = if target.absolute() {
                     field.read_le().wrapping_add(target.rva.wrapping_sub(context.image_base) as u32)
                 } else {
                     u32::try_from(i128::from(target.rva) + i128::from(addend))
@@ -172,11 +172,10 @@ pub const ABSOLUTE_OUT: u32 = u32::MAX - 1;
 pub const HEADER_OUT: u32 = u32::MAX - 2;
 
 pub fn retained(rva: u64, out: OutputSectionId) -> RelocTarget {
-    RelocTarget {
-        unresolved: false,
-        rva,
-        absolute: out.get() == ABSOLUTE_OUT,
-        out: (out.get() < HEADER_OUT).then_some(out),
+    if out.get() == ABSOLUTE_OUT {
+        RelocTarget::absolute_value(rva)
+    } else {
+        RelocTarget::image(rva, (out.get() < HEADER_OUT).then_some(out))
     }
 }
 
@@ -206,13 +205,15 @@ pub fn record_missing(
             )
             .ok()?;
             let out = target
-                .out
+                .out()
                 .or_else(|| {
-                    (!target.absolute)
+                    (!target.absolute())
                         .then(|| bald_pe_write_plan::section_at_rva(outputs, numbers, target.rva))
                         .flatten()
                 })
-                .unwrap_or_else(|| OutputSectionId::from_u32(if target.absolute { ABSOLUTE_OUT } else { HEADER_OUT }));
+                .unwrap_or_else(|| {
+                    OutputSectionId::from_u32(if target.absolute() { ABSOLUTE_OUT } else { HEADER_OUT })
+                });
             *definition = Some((target.rva, out));
         }
     }

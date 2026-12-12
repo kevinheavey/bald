@@ -85,17 +85,17 @@ pub fn resolve_target(
                 context.placements.len()
             )
         })?;
-        return Ok(RelocTarget { unresolved: false, absolute: false, rva, out: Some(placement.out) });
+        return Ok(RelocTarget::image(rva, Some(placement.out)));
     }
     if sym.section_number == IMAGE_SYM_ABSOLUTE && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
-        return Ok(RelocTarget { unresolved: false, absolute: true, rva: sym.value as u64, out: None });
+        return Ok(RelocTarget::absolute_value(sym.value as u64));
     }
     if sym.section_number > 0
         && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
         && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
     {
         if discarded_local == DiscardedLocal::Ignore && ignored_local(sym, context.placements) {
-            return Ok(RelocTarget { unresolved: false, absolute: true, rva: 0, out: None });
+            return Ok(RelocTarget::absolute_value(0));
         }
         if discarded_local == DiscardedLocal::Winner
             && let Some(target) = discarded::resolve(o, sym, context)?
@@ -123,19 +123,19 @@ pub fn resolve_target(
     if let Some(id) = id.filter(|&id| id != u32::MAX)
         && let Some(d) = context.definitions.get_at(Some(id as usize), o.symbol_name(sym))
     {
-        return Ok(RelocTarget { unresolved: false, absolute: false, rva: d.rva, out: Some(d.out) });
+        return Ok(RelocTarget::image(d.rva, Some(d.out)));
     }
     let resolved = resolve_name(o.symbol_name(sym), context, absolute_fallback);
     if resolved.is_err()
         && discarded_local == DiscardedLocal::Ignore
         && o.weak_fallback_index(idx).and_then(|fallback| o.symbols.get(fallback.index())).is_some_and(|fallback| {
             fallback.section_number > 0
-                && context.placements.get(fallback.section_number as usize - 1).is_some_and(|p| p.dropped)
+                && context.placements.get(fallback.section_number as usize - 1).is_some_and(|p| p.dropped())
         })
     {
         // A non-allocated debug reference to a collected weak definition has
         // the same null tombstone as a direct reference to its dead section.
-        return Ok(RelocTarget { unresolved: false, absolute: true, rva: 0, out: None });
+        return Ok(RelocTarget::absolute_value(0));
     }
     resolved
 }
@@ -155,24 +155,23 @@ pub fn resolve_name(
     let mut name = original;
     for _ in 0..=context.alternate_names.len() + context.coff_weak.len() {
         if let Some(d) = context.definitions.get(name) {
-            return Ok(RelocTarget { unresolved: false, absolute: false, rva: d.rva, out: Some(d.out) });
+            return Ok(RelocTarget::image(d.rva, Some(d.out)));
         }
         if let Some(&value) = context.absolutes.get(name) {
-            return Ok(RelocTarget {
-                unresolved: matches!(value, 0 | u64::MAX) && context.unresolved.contains(name),
-                absolute: true,
-                rva: value,
-                out: None,
+            return Ok(if matches!(value, 0 | u64::MAX) && context.unresolved.contains(name) {
+                RelocTarget::placeholder(value)
+            } else {
+                RelocTarget::absolute_value(value)
             });
         }
         if name == b"__ImageBase" {
-            return Ok(RelocTarget { unresolved: false, absolute: false, rva: 0, out: None });
+            return Ok(RelocTarget::image(0, None));
         }
         if let Some(&fallback_name) = context.coff_weak.get(name) {
             if name == original
                 && let Some(value) = absolute_fallback()
             {
-                return Ok(RelocTarget { unresolved: false, absolute: true, rva: value, out: None });
+                return Ok(RelocTarget::absolute_value(value));
             }
             name = fallback_name;
             continue;
@@ -182,10 +181,10 @@ pub fn resolve_name(
         if let Some(x) = name.strip_prefix(b"__imp_")
             && let Some(&slot) = context.import_slot_rvas.get(x)
         {
-            return Ok(RelocTarget { unresolved: false, absolute: false, rva: slot, out: None });
+            return Ok(RelocTarget::image(slot, None));
         }
         if let Some(&t) = context.thunk_rvas.get(name) {
-            return Ok(RelocTarget { unresolved: false, absolute: false, rva: t, out: None });
+            return Ok(RelocTarget::image(t, None));
         }
         let Some(&next) = context.alternate_names.get(name) else {
             break;

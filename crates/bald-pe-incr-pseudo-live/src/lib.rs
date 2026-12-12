@@ -19,12 +19,13 @@ pub mod imports;
 pub mod lifecycle;
 pub mod scope;
 
-fn bits(machine: u16, rtype: u16) -> Result<Option<u32>, Decline> {
+use bald_pe_incr_pseudo_state::Width;
+fn bits(machine: u16, rtype: u16) -> Result<Option<Width>, Decline> {
     let bits = match (machine, rtype) {
         (_, 0) => return Ok(None),
-        (IMAGE_FILE_MACHINE_I386, 0x6 | 0x14) => 32,
-        (IMAGE_FILE_MACHINE_AMD64, 1) | (IMAGE_FILE_MACHINE_ARM64, 0xe) => 64,
-        (IMAGE_FILE_MACHINE_AMD64, 2 | 4..=9) | (IMAGE_FILE_MACHINE_ARM64, 1 | 0x11) => 32,
+        (IMAGE_FILE_MACHINE_I386, 0x6 | 0x14) => Width::Bits32,
+        (IMAGE_FILE_MACHINE_AMD64, 1) | (IMAGE_FILE_MACHINE_ARM64, 0xe) => Width::Bits64,
+        (IMAGE_FILE_MACHINE_AMD64, 2 | 4..=9) | (IMAGE_FILE_MACHINE_ARM64, 1 | 0x11) => Width::Bits32,
         _ => {
             return Err(Decline::new(Kind::Capability, "an auto-import uses an unsupported runtime relocation"));
         }
@@ -93,9 +94,9 @@ fn rows(
                     .and_then(|rva| u32::try_from(rva).ok())
                     .ok_or("pseudo site exceeds PE limits")?;
                 sites.push(Site {
-                    import: alias.import,
-                    source,
-                    section: name_key(&keys[p.section]),
+                    import: bald_pe_incr_pseudo_state::IatKey(alias.import),
+                    source: bald_pe_incr_pseudo_state::SourceKey(source),
+                    section: bald_pe_incr_pseudo_state::SectionKey(name_key(&keys[p.section])),
                     offset: reloc.virtual_address,
                     bits,
                     rva,

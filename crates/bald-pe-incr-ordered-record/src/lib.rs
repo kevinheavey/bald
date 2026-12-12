@@ -40,7 +40,7 @@ pub fn record(
             let placements = &prepared.placements[oi];
             let mut present = 0;
             for (si, placement) in placements.iter().enumerate() {
-                if placement.dropped || placement.folded {
+                if placement.dropped() || placement.folded {
                     continue;
                 }
                 let name = object.section_name_at(si);

@@ -62,7 +62,7 @@ pub fn collect<'a>(
                 if symbol.section_number > 0 {
                     let section = symbol.section_number as usize - 1;
                     if section < placements[oi].len()
-                        && !placements[oi][section].dropped
+                        && !placements[oi][section].dropped()
                         && (!placements[oi][section].local_only || !replaced(oi, section, object.symbol_name(symbol)))
                     {
                         defined.push((object.symbol_name(symbol), id(index), ()));

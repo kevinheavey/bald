@@ -117,7 +117,7 @@ fn place(directives: &[u8]) -> anyhow::Result<SectionPlan<'static>> {
 fn layout(plan: &SectionPlan<'_>) -> (Vec<u64>, Vec<(usize, u64, bool)>) {
     (
         plan.outsecs.iter().map(|out| out.size).collect(),
-        plan.placements.iter().flatten().map(|place| (place.out.index(), place.off, place.dropped)).collect(),
+        plan.placements.iter().flatten().map(|place| (place.out.index(), place.off, place.dropped())).collect(),
     )
 }
 

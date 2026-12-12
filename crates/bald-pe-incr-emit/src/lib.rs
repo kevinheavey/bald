@@ -129,11 +129,11 @@ pub fn debug_target(
     index: usize,
 ) -> Option<bald_pe_write_plan::RelocTarget> {
     let target = resolve(state, object, layout, index, true).ok()?;
-    Some(bald_pe_write_plan::RelocTarget {
-        unresolved: false,
-        absolute: target.absolute,
-        rva: target.rva,
-        out: target.out.map(bald_pe_write_types::OutputSectionId::from_u32),
+    use bald_pe_write_plan::RelocTarget;
+    Some(if target.absolute {
+        RelocTarget::absolute_value(target.rva)
+    } else {
+        RelocTarget::image(target.rva, target.out.map(bald_pe_write_types::OutputSectionId::from_u32))
     })
 }
 

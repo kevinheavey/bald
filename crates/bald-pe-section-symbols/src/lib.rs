@@ -15,7 +15,7 @@ pub fn resolve(name: &[u8], objects: &[CoffObject<'_>], p: &Prepared<'_>) -> Opt
         .flat_map(|(oi, object)| {
             object.sections.iter().enumerate().filter_map(move |(si, _)| {
                 let placement = p.placements[oi][si];
-                if placement.dropped || bald_pe_write_plan::canonical(object.section_name_at(si)) != name {
+                if placement.dropped() || bald_pe_write_plan::canonical(object.section_name_at(si)) != name {
                     return None;
                 }
                 let output = &p.outsecs[placement.out.index()];

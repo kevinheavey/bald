@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pdb-uses.workspace = true
 bald-input-generation-note.workspace = true
 bald-background-drop.workspace = true
 bald-elf-replace-spaced.workspace = true

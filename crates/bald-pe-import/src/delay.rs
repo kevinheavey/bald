@@ -5,10 +5,14 @@ mod arm64;
 use super::{Needed, group};
 use anyhow::{Context, Result, ensure};
 use rustc_hash::FxHashMap;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Machine {
+    I386,
+    Amd64,
+    Arm64,
+}
 pub struct Plan {
-    pub arm64: bool,
-    /// PE32: four-byte slots, absolute operands, no unwind data.
-    pub i386: bool,
+    pub machine: Machine,
     pub size: u64,
     pub writable_size: u64,
     pub directory_size: u64,
@@ -38,6 +42,17 @@ pub fn plan<const ARM64: bool, const I386: bool>(needed: &[Needed]) -> Result<Pl
 }
 /// CFG call targets, including synthetic load thunks, occupy 16-byte slots.
 pub fn plan_with_guard(needed: &[Needed], arm64: bool, i386: bool, guard_cf: bool) -> Result<Plan> {
+    let machine = match (arm64, i386) {
+        (true, true) => anyhow::bail!("conflicting delay import architectures"),
+        (true, false) => Machine::Arm64,
+        (false, true) => Machine::I386,
+        _ => Machine::Amd64,
+    };
+    plan_for(needed, machine, guard_cf)
+}
+pub fn plan_for(needed: &[Needed], machine: Machine, guard_cf: bool) -> Result<Plan> {
+    let i386 = machine == Machine::I386;
+    let arm64 = machine == Machine::Arm64;
     let word = if i386 { 4 } else { 8 };
     let groups = group(needed, false);
     let directory_size = if groups.is_empty() {
@@ -114,7 +129,7 @@ pub fn plan_with_guard(needed: &[Needed], arm64: bool, i386: bool, guard_cf: boo
         size <= u32::MAX as u64 && writable_size <= u32::MAX as u64 && text_size <= u32::MAX as u64,
         "delay import table exceeds PE limits"
     );
-    Ok(Plan { arm64, i386, size, writable_size, directory_size, text_size, slots, load_thunks, dlls })
+    Ok(Plan { machine, size, writable_size, directory_size, text_size, slots, load_thunks, dlls })
 }
 /// Resolver, load-thunk and unwind-record chunks, as (offset, size).
 /// Shared unwind information occupies [`Plan::unwind_size`] bytes.
@@ -127,7 +142,7 @@ impl Plan {
     /// its delay IAT that `__FUnloadDelayLoadedDLL2` restores, which
     /// lld-link silently left out (LLD #40927).
     pub fn with_unload(mut self) -> Result<Self> {
-        let word = if self.i386 { 4 } else { 8 };
+        let word = if self.machine == Machine::I386 { 4 } else { 8 };
         for dll in &mut self.dlls {
             self.size = bald_arithmetic::checked_align_up_pow2(self.size, word).context("unload IAT overflow")?;
             dll.unload = Some(self.size);
@@ -137,9 +152,9 @@ impl Plan {
         Ok(self)
     }
     pub fn code_chunks(&self) -> CodeChunks {
-        let resolver = if self.arm64 {
+        let resolver = if self.machine == Machine::Arm64 {
             arm64::resolver()
-        } else if self.i386 {
+        } else if self.machine == Machine::I386 {
             tail_merge_x86()
         } else {
             resolver_code()
@@ -147,15 +162,15 @@ impl Plan {
         .0
         .len() as u64;
         // x86's `mov eax, slot; jmp` occupies ten bytes.
-        let thunk = if self.i386 { 10 } else { 12 };
-        let record = if self.arm64 { 8 } else { 12 };
+        let thunk = if self.machine == Machine::I386 { 10 } else { 12 };
+        let record = if self.machine == Machine::Arm64 { 8 } else { 12 };
         let mut chunks = CodeChunks { text: Vec::new(), pdata: Vec::new() };
         for (i, dll) in self.dlls.iter().enumerate() {
             chunks.text.push((dll.resolver, resolver));
             for import in &dll.imports {
                 chunks.text.push((import.thunk, thunk));
             }
-            if !self.i386 {
+            if self.machine != Machine::I386 {
                 chunks.pdata.push((i as u64 * record, record));
             }
         }
@@ -173,10 +188,10 @@ impl Plan {
         out
     }
     pub fn unwind_size(&self) -> u64 {
-        if self.i386 {
+        if self.machine == Machine::I386 {
             return 0;
         }
-        if self.arm64 { 16 } else { 8 }
+        if self.machine == Machine::Arm64 { 16 } else { 8 }
     }
 }
 /// RVA-dependent data/code plus the base relocation sites for initialized IAT pointers.
@@ -201,15 +216,15 @@ pub fn write(
     let mut text = vec![0xcc; usize::try_from(plan.text_size)?];
     let mut pdata = Vec::new();
     let mut base_relocations = Vec::new();
-    let (resolver, desc_patch, helper_patch) = if plan.arm64 {
+    let (resolver, desc_patch, helper_patch) = if plan.machine == Machine::Arm64 {
         arm64::resolver()
-    } else if plan.i386 {
+    } else if plan.machine == Machine::I386 {
         tail_merge_x86()
     } else {
         resolver_code()
     };
-    let word = if plan.i386 { 4usize } else { 8 };
-    if plan.arm64 {
+    let word = if plan.machine == Machine::I386 { 4usize } else { 8 };
+    if plan.machine == Machine::Arm64 {
         for word in text.as_chunks_mut::<4>().0 {
             word.copy_from_slice(&0xd4200020u32.to_le_bytes());
         }
@@ -232,10 +247,10 @@ pub fn write(
         data[at..at + dll.name.len()].copy_from_slice(dll.name.as_bytes());
         let start = dll.resolver as usize;
         text[start..start + resolver.len()].copy_from_slice(&resolver);
-        if plan.arm64 {
+        if plan.machine == Machine::Arm64 {
             arm64::address::<0>(&mut text, start + desc_patch, text_rva, data_rva + dll.descriptor)?;
             arm64::address::<2>(&mut text, start + helper_patch, text_rva, helper_rva)?;
-        } else if plan.i386 {
+        } else if plan.machine == Machine::I386 {
             // push offset descriptor: an address, moved with the image.
             put32(&mut text, start + desc_patch, image_base + data_rva + dll.descriptor)?;
             base_relocations.push((text_rva + (start + desc_patch) as u64, 3));
@@ -244,9 +259,9 @@ pub fn write(
             rel32(&mut text, start + desc_patch, text_rva, data_rva + dll.descriptor)?;
             rel32(&mut text, start + helper_patch, text_rva, helper_rva)?;
         }
-        if !plan.i386 {
+        if plan.machine != Machine::I386 {
             pdata.extend_from_slice(&u32::try_from(text_rva + dll.resolver)?.to_le_bytes());
-            if !plan.arm64 {
+            if plan.machine != Machine::Arm64 {
                 pdata.extend_from_slice(&u32::try_from(text_rva + dll.resolver + resolver.len() as u64)?.to_le_bytes());
             }
             pdata.extend_from_slice(&u32::try_from(xdata_rva)?.to_le_bytes());
@@ -256,11 +271,11 @@ pub fn write(
             let ptr = image_base.checked_add(text_rva + import.thunk).context("delay IAT address overflow")?;
             writable[slot as usize..slot as usize + word].copy_from_slice(&ptr.to_le_bytes()[..word]);
             // IMAGE_REL_BASED_HIGHLOW, or DIR64.
-            base_relocations.push((writable_rva + slot, if plan.i386 { 3 } else { 10 }));
+            base_relocations.push((writable_rva + slot, if plan.machine == Machine::I386 { 3 } else { 10 }));
             if let Some(unload) = dll.unload {
                 let copy = unload as usize + i * word;
                 data[copy..copy + word].copy_from_slice(&ptr.to_le_bytes()[..word]);
-                base_relocations.push((data_rva + copy as u64, if plan.i386 { 3 } else { 10 }));
+                base_relocations.push((data_rva + copy as u64, if plan.machine == Machine::I386 { 3 } else { 10 }));
             }
             let lookup = if import.entry.by_ordinal {
                 1u64 << (word * 8 - 1) | u64::from(import.entry.hint)
@@ -274,9 +289,9 @@ pub fn write(
             let int = dll.int as usize + i * word;
             data[int..int + word].copy_from_slice(&lookup.to_le_bytes()[..word]);
             let at = import.thunk as usize;
-            if plan.arm64 {
+            if plan.machine == Machine::Arm64 {
                 arm64::thunk(&mut text, at, text_rva, writable_rva + slot, text_rva + dll.resolver)?;
-            } else if plan.i386 {
+            } else if plan.machine == Machine::I386 {
                 // mov eax, offset slot; jmp tailMerge
                 text[at..at + 10].copy_from_slice(&[0xb8, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0]);
                 put32(&mut text, at + 1, image_base + writable_rva + slot)?;
@@ -289,10 +304,10 @@ pub fn write(
             }
         }
     }
-    let xdata = match (plan.i386, plan.arm64) {
-        (true, _) => Vec::new(),
-        (false, true) => arm64::UNWIND.to_vec(),
-        (false, false) => vec![1, 0x18, 1, 0, 0x18, 0xc2, 0, 0],
+    let xdata = match plan.machine {
+        Machine::I386 => Vec::new(),
+        Machine::Arm64 => arm64::UNWIND.to_vec(),
+        Machine::Amd64 => vec![1, 0x18, 1, 0, 0x18, 0xc2, 0, 0],
     };
     Ok(Output { data, writable, text, pdata, xdata, base_relocations })
 }
