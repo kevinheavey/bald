@@ -2014,6 +2014,15 @@ capture. Global records (the next-largest phase under load) and the parallel
 merge (`bald-pdb-type-parallel`'s own tables) are untouched and are the next
 candidates.
 
+In the busy `cargo test` build (4 alternating rounds, `-j 16`) the change is
+invisible: there the links take merged types from the cache, so type merging
+totals 0.69 s a build (0.59 s with the slots) of 136 s of link time, and
+wall (21.3 s against 21.5) and link CPU (162.5 s against 164.9) differ by
+noise in phases it does not touch. Per build, that link time goes to global
+records (16 s), archive extraction (13 s), module collection (10 s), module
+streams (8 s) and the archive index (7-8 s): global records are where a busy
+build would gain.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
