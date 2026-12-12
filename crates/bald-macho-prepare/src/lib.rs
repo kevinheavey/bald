@@ -257,7 +257,7 @@ pub fn prepare<'link>(
         }
     }
     let section_boundaries =
-        bald_macho_link_synthetics::boundaries::plan(&boundary_names, &mut out_secs, &mut globals)?;
+        bald_macho_link_synthetics::boundaries::plan(&boundary_names, &mut out_secs, &mut globals, &routing)?;
     // Preserve pre-codegen binding without reviving removed atoms. Process
     // explicit -u roots afterwards so they can strengthen weak IR references.
     for (name, weak) in opts
