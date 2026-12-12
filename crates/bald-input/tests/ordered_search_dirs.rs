@@ -35,8 +35,10 @@ fn earlier_script_directories_reach_later_input_and_group_with_own_directory_pri
                     std::fs::write(&second, format!("{prefix}{command}({name})")).unwrap();
                     let storage = LinkStorage::new();
                     let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
-                    let expanded =
-                        expand_inputs_with_stats(&context, &[input(&first), input(&second)], &[], false).unwrap();
+                    let expanded = bald_test_support_par::par(|par| {
+                        expand_inputs_with_stats(par, &context, &[input(&first), input(&second)], &[], false)
+                    })
+                    .unwrap();
                     assert!(expanded.scripts.iter().all(|script| script.assignments.is_empty()));
                     // Replayed scripts contribute each directory just once.
                     let dirs = context.script_search_dirs();
@@ -67,7 +69,10 @@ fn directories_from_retried_nested_scripts_reach_subsequent_scripts() {
     for lld in [false, true] {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
-        expand_inputs_with_stats(&context, &[input(&first), input(&second), input(&third)], &[], false).unwrap();
+        bald_test_support_par::par(|par| {
+            expand_inputs_with_stats(par, &context, &[input(&first), input(&second), input(&third)], &[], false)
+        })
+        .unwrap();
     }
 }
 
@@ -83,7 +88,16 @@ fn later_directories_cannot_rescue_an_earlier_script() {
     for lld in [false, true] {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
-        assert!(expand_inputs_with_stats(&context, &[input(&first), input(&second)], &[], false).is_err());
+        assert!(
+            bald_test_support_par::par(|par| expand_inputs_with_stats(
+                par,
+                &context,
+                &[input(&first), input(&second)],
+                &[],
+                false
+            ))
+            .is_err()
+        );
     }
 }
 
@@ -110,7 +124,14 @@ fn replaced_speculative_scripts_do_not_publish_their_search_directories() {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
         assert!(
-            expand_inputs_with_stats(&context, &[input(&first), input(&second), input(&third)], &[], false).is_err()
+            bald_test_support_par::par(|par| expand_inputs_with_stats(
+                par,
+                &context,
+                &[input(&first), input(&second), input(&third)],
+                &[],
+                false
+            ))
+            .is_err()
         );
         assert!(!context.search_dirs().contains(&poison));
     }
@@ -140,7 +161,10 @@ fn reversed_own_directory_order_does_not_hide_an_earlier_provider() {
         for lld in [false, true] {
             let storage = LinkStorage::new();
             let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(lld);
-            let expanded = expand_inputs_with_stats(&context, &[input(&first), input(&second)], &[], false).unwrap();
+            let expanded = bald_test_support_par::par(|par| {
+                expand_inputs_with_stats(par, &context, &[input(&first), input(&second)], &[], false)
+            })
+            .unwrap();
             assert!(expanded.scripts.iter().all(|script| script.assignments.is_empty()));
         }
     }
@@ -158,6 +182,9 @@ fn empty_and_include_only_lld_scripts_remain_valid_after_directory_prefixes() {
         std::fs::write(&second, text).unwrap();
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None).with_lld(true);
-        expand_inputs_with_stats(&context, &[input(&first), input(&second)], &[], false).unwrap();
+        bald_test_support_par::par(|par| {
+            expand_inputs_with_stats(par, &context, &[input(&first), input(&second)], &[], false)
+        })
+        .unwrap();
     }
 }

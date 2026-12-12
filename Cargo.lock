@@ -5161,6 +5161,7 @@ dependencies = [
  "bald-script-text",
  "bald-script-types",
  "bald-stack-work",
+ "bald-test-support-par",
  "tempfile",
 ]
 

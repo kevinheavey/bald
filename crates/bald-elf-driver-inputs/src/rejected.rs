@@ -42,7 +42,9 @@ pub fn diagnose(rejected: RejectedElfInputs<'_>, diagnostics: &Diagnostics, erro
             .or_else(|| state.optimization.emulation.map(bald_script_targets::canonical_format)),
         state.optimization.big_endian,
     );
-    let groups = bald_input::rejected_elf_inputs(&context, &state.input.inputs, &state.input.lib_dirs);
+    let groups = bald_par::temp_root(|par| {
+        bald_input::rejected_elf_inputs(par, &context, &state.input.inputs, &state.input.lib_dirs)
+    });
     let inputs = groups
         .unwrap_or_else(|error| vec![Err(error)])
         .into_iter()

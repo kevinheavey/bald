@@ -8,7 +8,7 @@ use bald_par::Once;
 
 pub fn cached_foreign_relink(cache: CacheRead<'_>, inputs: &[Input<'_>], fixed: bool) -> ForeignVerdict {
     let check = Check { cache, snapshot: Once::new(), fixed };
-    bald_fast_relink_probe::cached_foreign_relink(cache, inputs, Some(&check))
+    bald_par::temp_root(|par| bald_fast_relink_probe::cached_foreign_relink(par, cache, inputs, Some(&check)))
 }
 
 struct Check<'link> {

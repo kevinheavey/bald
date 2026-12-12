@@ -332,7 +332,9 @@ fn warn_unlinked_patchable_entries(object: &FileRef<'_>) {
 /// resolution in [`collect_after_resolve`]. `__start_/__stop_` roots and an
 /// entry re-check are applied in `gc_finish`; marking is monotone, so late
 /// roots reach the same fixpoint as early ones.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn gc_early<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     (mid, def_sections): (&bald_resolve_shards::ResolveMid<'link>, Vec<u32>),
@@ -342,25 +344,23 @@ pub fn gc_early<'link>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link> {
     let keys = mid.globals.len();
-    let mut early = bald_par::temp_root(|par| {
-        prepare_gc(
-            par,
-            storage,
-            files,
-            pre,
-            keys,
-            policy,
-            (
-                |file, symbol| {
-                    let obj = &files[file.index()];
-                    let local = symbol.index().checked_sub(obj.first_global)?;
-                    Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
-                },
-                &def_sections,
-            ),
-            discarded,
-        )
-    });
+    let mut early = prepare_gc(
+        par,
+        storage,
+        files,
+        pre,
+        keys,
+        policy,
+        (
+            |file, symbol| {
+                let obj = &files[file.index()];
+                let local = symbol.index().checked_sub(obj.first_global)?;
+                Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+            },
+            &def_sections,
+        ),
+        discarded,
+    );
     early.def_sections = def_sections;
     if let Some(&Definition::Section(r)) = mid.lookup_def(entry)
         && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
@@ -493,20 +493,16 @@ fn fde_fixpoint(
 }
 
 /// Run the FDE fixpoint on GC-owned targets, concurrently with resolution finish.
-pub fn gc_drain(early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
-    bald_par::temp_root(|par| gc_drain_in(par, early, files))
-}
-
-fn gc_drain_in(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
+pub fn gc_drain(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
     let GcEarly { pre, live, worklist, targets, rings, fdes, .. } = early;
     let pre: &GcPre = pre;
     let graph = GcGraphView::new(pre, targets, rings, files);
-    let (armed, ()) = par.join(|_| arm(pre, targets, files), |par| drain_pre(par, graph, live, worklist));
+    let (armed, ()) = par.join(|par| arm(par, pre, targets, files), |par| drain_pre(par, graph, live, worklist));
     *fdes = armed;
     fde_fixpoint(par, graph, live, fdes, worklist);
 }
 
-fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
+fn arm(par: &bald_par::Par, pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
     let tof = |file: FileId, symbol: SymbolId| -> Option<InputSectionId> {
         let obj = &files[file.index()];
         let i = symbol.index();
@@ -520,11 +516,9 @@ fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> Armed
         let di = dense_idx(pre.referenced[f], pre.rank[f], i) as usize;
         targets[f].get(di).and_then(|target| target.section())
     };
-    bald_par::temp_root(|par| {
-        let mut armed = arm_fdes(par, pre, files, &tof);
-        append_link_order_edges(par, files, &mut armed.groups);
-        armed
-    })
+    let mut armed = arm_fdes(par, pre, files, &tof);
+    append_link_order_edges(par, files, &mut armed.groups);
+    armed
 }
 /// Inputs used to apply final-resolution roots and sweep the compact mark.
 pub struct GcInputs<'a, 'link> {
@@ -555,15 +549,16 @@ pub struct GcInputs<'a, 'link> {
 /// `--just-symbols`). Ordinary links use [`gc_early`] to overlap the same
 /// engine's mark with the resolution tail.
 pub fn collect_after_resolve<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
 ) -> (Option<Box<GcParents>>, Vec<u64>) {
     if lld && !inputs.resolution.rejected_symbols.is_empty() {
-        bald_par::temp_root(|par| collect_resolved::<true>(par, storage, pre, inputs, (lld, record)))
+        collect_resolved::<true>(par, storage, pre, inputs, (lld, record))
     } else {
-        bald_par::temp_root(|par| collect_resolved::<false>(par, storage, pre, inputs, (lld, record)))
+        collect_resolved::<false>(par, storage, pre, inputs, (lld, record))
     }
 }
 
@@ -606,8 +601,8 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         ),
         inputs.discarded,
     );
-    gc_drain_in(par, &mut early, files);
-    gc_finish_in(par, early, inputs)
+    gc_drain(par, &mut early, files);
+    gc_finish(par, early, inputs)
 }
 
 /// Stage 3 of the staged gc, after `resolve_finish`: apply the roots only
@@ -616,11 +611,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
 /// application converge to the same fixpoint — and sweep dead sections
 /// into the discard masks. Returns the mark's parents (when recorded) and
 /// the swept globals' bits (see `dead_globals`).
-pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (Option<Box<GcParents>>, Vec<u64>) {
-    bald_par::temp_root(|par| gc_finish_in(par, early, inputs))
-}
-
-fn gc_finish_in<'link>(
+pub fn gc_finish<'link>(
     par: &bald_par::Par,
     early: GcEarly<'link>,
     inputs: GcInputs<'_, 'link>,
@@ -668,7 +659,7 @@ fn gc_finish_in<'link>(
         roots
     };
     if let Some(sc) = script {
-        late_roots.extend(bald_par::temp_root(|par| script_keep_roots(par, files, sc)));
+        late_roots.extend(script_keep_roots(par, files, sc));
     }
     let mut start_stop_edges = None;
     if let Some(markers) = &start_stop

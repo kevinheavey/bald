@@ -45,7 +45,10 @@ fn fixture(count: usize, shape: &str) -> (Vec<PathBuf>, Vec<PathBuf>, PathBuf) {
 
 #[inline(never)]
 fn run(path: &Path, output: &Path, deps: &[PathBuf], aux: &[PathBuf], tx: &OutputTransaction) {
-    write_dependency_file(black_box(path), black_box(output), black_box(deps), black_box(aux), black_box(tx)).unwrap();
+    bald_test_support_par::par(|par| {
+        write_dependency_file(par, black_box(path), black_box(output), black_box(deps), black_box(aux), black_box(tx))
+    })
+    .unwrap();
 }
 #[inline(never)]
 fn escape(deps: &[PathBuf]) {

@@ -139,7 +139,16 @@ fn write_depfile(opts: &Options, dependencies: &[PathBuf], transaction: &OutputT
             dependencies_without_aux = dependency_order(opts, dependencies.to_vec());
             &dependencies_without_aux
         };
-        bald_driver_reports::write_dependency_file(path, &opts.output, dependencies, &opts.aux_files, transaction)?;
+        bald_par::temp_root(|par| {
+            bald_driver_reports::write_dependency_file(
+                par,
+                path,
+                &opts.output,
+                dependencies,
+                &opts.aux_files,
+                transaction,
+            )
+        })?;
     }
     Ok(())
 }

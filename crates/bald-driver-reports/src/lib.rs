@@ -187,7 +187,9 @@ pub struct CommandLine<'a> {
     pub argv: &'a [&'a str],
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write_side_reports(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
     args: &Args<'_>,
@@ -197,12 +199,10 @@ pub fn write_side_reports(
     elf: bool,
 ) -> AnyResult<()> {
     if let Some(path) = &args.common.time_trace {
-        bald_par::temp_root(|par| {
-            bald_timing::write_time_trace(par, path, args.common.time_trace_granularity, phases, output_transaction)
-        })?;
+        bald_timing::write_time_trace(par, path, args.common.time_trace_granularity, phases, output_transaction)?;
     }
     if let Some(path) = &args.common.reproduce {
-        write_reproduction(diagnostics, output_transaction, args, command, dependencies, elf, path)?;
+        write_reproduction(par, diagnostics, output_transaction, args, command, dependencies, elf, path)?;
     }
     Ok(())
 }
@@ -211,7 +211,9 @@ pub fn write_side_reports(
 // report path's frame and instruction working set.
 #[cold]
 #[inline(never)]
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn write_reproduction(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
     args: &Args<'_>,
@@ -255,7 +257,7 @@ fn write_reproduction(
         replay_args.extend(directories.iter().map(|path| format!("/libpath:{}", bald_input_file_name::of_path(path))));
     }
     let argv: Vec<&str> = replay_args.iter().map(String::as_str).collect();
-    bald_par::temp_root(|par| {
+    {
         bald_reproduce::write(
             par,
             path,
@@ -274,7 +276,7 @@ fn write_reproduction(
                 diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display()));
             },
         )
-    })?;
+    }?;
     Ok(())
 }
 
@@ -322,6 +324,7 @@ fn replay_command(program: Option<&std::ffi::OsStr>, frontend: Option<InputForma
 /// (`aux_files`: linker scripts, version scripts, symbol lists), as GNU ld
 /// and lld list them: an edit to one must relink too.
 pub fn write_dependency_file(
+    par: &bald_par::Par,
     path: &std::path::Path,
     output: &std::path::Path,
     dependencies: &[std::path::PathBuf],
@@ -360,7 +363,7 @@ pub fn write_dependency_file(
         escape(&mut text, dep, MakeToken::Target);
         text.extend_from_slice(b":\n");
     }
-    bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &text, output_transaction))
+    bald_output_io::write_artifact(par, path, &text, output_transaction)
         .with_context(|| format!("writing --dependency-file {}", path.display()))
 }
 

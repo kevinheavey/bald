@@ -138,16 +138,19 @@ pub fn adopt<'a>(
         return Ok(());
     }
     let whole = |object: &Object<'a>| match state.and_then(|s| from_state(s, &key)) {
-        Some(old) if old.present.is_some() => bald_elf_replace_old::whole(old, image, loaded, &key),
+        Some(old) if old.present.is_some() => {
+            bald_par::temp_root(|par| bald_elf_replace_old::whole(par, old, image, loaded, &key))
+        }
         Some(old) => Ok(old),
         // As the full link placed it, section by section.
         None => {
-            let placed = from_cache(loaded, image, state, recorded, Some(object), data)?;
+            let placed =
+                bald_par::temp_root(|par| from_cache(par, loaded, image, state, recorded, Some(object), data))?;
             Ok(Old {
                 was: placed.present,
                 folded: placed.folded,
                 shrunk: placed.shrunk,
-                ..from_cache(loaded, image, state, recorded, None, data)?
+                ..bald_par::temp_root(|par| from_cache(par, loaded, image, state, recorded, None, data))?
             })
         }
     };
