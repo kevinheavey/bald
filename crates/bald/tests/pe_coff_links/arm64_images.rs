@@ -282,8 +282,9 @@ fn a34_pearm64_07_import_directory_is_four_byte_aligned() {
 /// Once any branch of an output section is out of range, LLD 23's
 /// `Writer::createThunks` treats every ARM64 branch within `margin` (100 KiB on
 /// the first pass, doubled on each further pass) of its range limit as out of
-/// range, so a TBZ/TBNZ (±32 KiB) always goes through a thunk then, and an
-/// existing thunk is reused only when it is in range with that margin.
+/// range. Bald reserves the same two thunks here, since even a nearby TBZ
+/// target cannot meet that margin. At relocation time the TBZ reaches its
+/// target directly, while the out-of-range CBZ still needs its thunk.
 #[test]
 fn a34_pearm64_08_range_thunk_pass_uses_lld_margin() {
     let Some(tmp) = setup() else { return };
@@ -302,7 +303,8 @@ main:
 .section .text$b,\"xr\"
 .globl near
 .p2align 2
-near: ret
+near: nop
+  ret
 .section .text$c,\"xr\"
 .p2align 2
   ret
@@ -315,13 +317,15 @@ far: ret
     );
     let image = linked(&dir, &["/entry:main", &object, "/out:m.exe"]);
     let code = disassembly(&image);
-    let tbz = &code.iter().find(|(_, insn)| insn.starts_with("tbz ")).expect("tbz").1;
-    let target = u64::from_str_radix(tbz.split(", 0x").nth(1).unwrap().split_whitespace().next().unwrap(), 16).unwrap();
-    let at = code.iter().find(|(address, _)| *address == target).map(|(_, insn)| insn.as_str());
-    assert!(
-        at.is_some_and(|insn| insn.starts_with("adrp x16,")),
-        "LLD 23 sends the in-range tbz through a thunk; bald's goes to {at:?}:\n{code:#?}"
-    );
+    let destination = |branch: &str| {
+        let insn = &code.iter().find(|(_, insn)| insn.starts_with(branch)).expect("branch").1;
+        let hex = insn.split(", 0x").nth(1).unwrap().split_whitespace().next().unwrap();
+        let target = u64::from_str_radix(hex, 16).unwrap();
+        code.iter().find(|(address, _)| *address == target).expect("branch target").1.as_str()
+    };
+    assert_eq!(code.iter().filter(|(_, insn)| insn.starts_with("adrp x16,")).count(), 2, "{code:#?}");
+    assert_eq!(destination("tbz "), "nop", "direct branch to near: {code:#?}");
+    assert!(destination("cbz ").starts_with("adrp x16,"), "thunk for far: {code:#?}");
 }
 
 /// A branch to a DLL function goes to the linker's import thunk, which
