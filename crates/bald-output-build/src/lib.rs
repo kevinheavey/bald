@@ -221,14 +221,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
     // begins. Files are walked in command-line order so the runs concatenate
     // in file order, matching the serial build.
     let mut starts = vec![0u32; starts_len];
-    let chunk_bases: Vec<Vec<u32>> = chunk_totals
-        .iter()
-        .map(|chunk| {
-            let start = base.clone();
-            add_counts(&mut base, chunk);
-            start
-        })
-        .collect();
+    let chunk_bases: Vec<Vec<u32>> = chunk_totals.iter().map(|chunk| chunk_start(&mut base, chunk)).collect();
     par.chunks_mut(&mut starts[..per_file.len() * nsec], (files_per_chunk * nsec).max(1))
         .zip(par.chunks(&per_file, files_per_chunk))
         .zip(chunk_bases)
@@ -613,6 +606,13 @@ fn section_spans(totals: &[u32], offset: impl Fn(OutputSectionId) -> FileOffset)
 }
 
 #[inline(always)]
+fn chunk_start(base: &mut [u32], chunk: &[u32]) -> Vec<u32> {
+    let start = base.to_vec();
+    add_counts(base, chunk);
+    start
+}
+
+#[inline(always)]
 fn file_starts(row: &mut [u32], base: &mut [u32], counts: &[u32]) {
     for ((start, base), &c) in row.iter_mut().zip(base.iter_mut()).zip(counts.iter()) {
         *start = *base;
@@ -652,8 +652,7 @@ fn empty_chunk_keeps_the_next_files_positions() {
     assert_eq!(spans[0].range(), 0..2);
     assert_eq!(spans[1].range(), 2..5);
     let mut starts = counts.map(|row| {
-        let mut local = base.clone();
-        add_counts(&mut base, &row);
+        let mut local = chunk_start(&mut base, &row);
         let mut start = [0; 3];
         file_starts(&mut start, &mut local, &row);
         start

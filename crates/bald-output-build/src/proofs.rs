@@ -1,4 +1,6 @@
-use super::{FileOffset, OutputSectionId, add_counts, file_starts, scatter_file, section_spans, stage_copy};
+use super::{
+    FileOffset, OutputSectionId, add_counts, chunk_start, file_starts, scatter_file, section_spans, stage_copy,
+};
 
 // This is the common contract between the two stages. For an empty
 // group the production cursor stays at zero and is never used.
@@ -59,24 +61,32 @@ fn dense_schedule_matches_serial_section_and_file_order() {
     let reverse: bool = kani::any();
     let mut files = [Vec::with_capacity(2), Vec::with_capacity(2)];
     let mut counts = [[0; 2]; 2];
-    let mut chunk = [0; 2];
+    let split: bool = kani::any();
+    let mut chunks = [[0; 2]; 2];
     for f in 0..2 {
         for i in 0..2 {
             let id = 2 * f + i;
             let section = OutputSectionId::from_usize_unchecked(usize::from(dest[id]));
             stage_copy(&mut files[f], &mut counts[f], i, section, FileOffset::new(id as u64), u64::from(copy[id]));
         }
-        add_counts(&mut chunk, &counts[f]);
+        add_counts(&mut chunks[if split { f } else { 0 }], &counts[f]);
     }
     let mut totals = [0; 2];
-    add_counts(&mut totals, &chunk);
+    add_counts(&mut totals, &chunks[0]);
+    if split {
+        add_counts(&mut totals, &chunks[1]);
+    }
     let total = (totals[0] + totals[1]) as usize;
     assert!(total <= 4);
     let mut base = bases(totals, reverse);
     let mut starts = [[0; 2]; 2];
-    for f in 0..2 {
-        file_starts(&mut starts[f], &mut base, &counts[f]);
+    let mut local = chunk_start(&mut base, &chunks[0]);
+    file_starts(&mut starts[0], &mut local, &counts[0]);
+    if split {
+        local = chunk_start(&mut base, &chunks[1]);
     }
+    file_starts(&mut starts[1], &mut local, &counts[1]);
+    assert!(base[0] == local[0] && base[1] == local[1]);
     let mut slots = [None; 4];
     for f in [1, 0] {
         scatter_file(&files[f], &mut starts[f], |at, job| {
@@ -104,5 +114,6 @@ fn dense_schedule_matches_serial_section_and_file_order() {
     assert_eq!(total, cursor);
     kani::cover!(total == 3 && span == 2 && reverse, "one skipped and reversed output order");
     kani::cover!(files[0].is_empty() && total == 2, "empty first file");
-    kani::cover!(total == 4 && span == 1, "all jobs in one span");
+    kani::cover!(total == 4 && span == 1 && split, "both chunks contribute to one span");
+    kani::cover!(total == 4 && span == 1 && !split, "both files in the same chunk");
 }
