@@ -46,14 +46,23 @@ fn three_unsorted_owners_match_an_exhaustive_search() {
 }
 
 #[kani::proof]
-#[kani::unwind(34)]
+#[kani::unwind(6)]
 fn search_returns_the_last_match_for_every_partition_through_32_owners() {
     let len = usize::from(kani::any::<u8>());
     let eligible = usize::from(kani::any::<u8>());
     kani::assume(eligible <= len && len <= 32);
     // On sorted starts, the binary search sees precisely a matching prefix.
-    // Distinct sizes identify which entry it actually returned.
-    let owners: [(u64, u64); 32] = std::array::from_fn(|i| (u64::from(i >= eligible), i as u64));
-    let found = last_eligible(&owners[..len], |&(at, _)| at == 0);
-    assert_eq!(found.map(|&(_, id)| id), eligible.checked_sub(1).map(|i| i as u64));
+    // Use the index as the owner identity so only the search loop needs
+    // unwinding. Five halvings suffice for every length through 32.
+    const OWNERS: [usize; 32] = {
+        let mut ids = [0; 32];
+        let mut i = 0;
+        while i < ids.len() {
+            ids[i] = i;
+            i += 1;
+        }
+        ids
+    };
+    let found = last_eligible(&OWNERS[..len], |&id| id < eligible);
+    assert_eq!(found.copied(), eligible.checked_sub(1));
 }
