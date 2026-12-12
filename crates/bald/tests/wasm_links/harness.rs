@@ -529,15 +529,7 @@ pub(crate) fn sleb(data: &[u8], mut pos: usize) -> (i64, usize) {
 
 /// `(id, payload)` for each section of a binary module.
 pub(crate) fn wasm_sections(data: &[u8]) -> Vec<(u8, &[u8])> {
-    let mut pos = 8;
-    let mut result = Vec::new();
-    while pos < data.len() {
-        let kind = data[pos];
-        let (size, start) = uleb(data, pos + 1);
-        result.push((kind, &data[start..start + size]));
-        pos = start + size;
-    }
-    result
+    crate::support::section_ranges(data, 8..data.len()).map(|(kind, range)| (kind, &data[range])).collect()
 }
 
 /// The payload after the name of custom section `label`.
@@ -753,15 +745,9 @@ pub(crate) fn dylink_subsections(path: &Path) -> Vec<(u8, Vec<u8>)> {
     let data = read(path);
     assert_eq!(data[8], 0, "dylink.0 comes first");
     let payload = custom_payload(&data, "dylink.0").expect("dylink.0");
-    let mut pos = 0;
-    let mut result = Vec::new();
-    while pos < payload.len() {
-        let kind = payload[pos];
-        let (size, start) = uleb(&payload, pos + 1);
-        result.push((kind, payload[start..start + size].to_vec()));
-        pos = start + size;
-    }
-    result
+    crate::support::section_ranges(&payload, 0..payload.len())
+        .map(|(kind, range)| (kind, payload[range].to_vec()))
+        .collect()
 }
 
 fn string(data: &[u8], pos: usize) -> (String, usize) {

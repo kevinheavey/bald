@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crate::support::{wasm_compile_o1, wasm_setup};
+use crate::support::{section_ranges, wasm_compile_o1, wasm_setup};
 use bald_test_support_wasm_objects::wasm_link_output;
 use bald_test_support_wasm_reader::{leb, name};
 
@@ -10,31 +10,23 @@ use bald_test_support_wasm_reader::{leb, name};
 /// to learn which imports may stay unresolved.
 fn dylink_import_info(module: &Path) -> Vec<String> {
     let bytes = std::fs::read(module).unwrap();
-    let mut at = 8;
     let mut rows = Vec::new();
-    while at < bytes.len() {
-        let id = bytes[at];
-        at += 1;
-        let size = leb(&bytes, &mut at) as usize;
-        let end = at + size;
-        if id == 0 && name(&bytes, &mut at) == "dylink.0" {
-            while at < end {
-                let kind = bytes[at];
-                at += 1;
-                let length = leb(&bytes, &mut at) as usize;
-                let next = at + length;
-                if kind == 4 {
-                    for _ in 0..leb(&bytes, &mut at) {
-                        let module = name(&bytes, &mut at);
-                        let field = name(&bytes, &mut at);
-                        let flags = leb(&bytes, &mut at);
-                        rows.push(format!("{module}.{field} {flags:#x}"));
-                    }
+    for (id, range) in section_ranges(&bytes, 8..bytes.len()) {
+        let mut at = range.start;
+        if id != 0 || name(&bytes, &mut at) != "dylink.0" {
+            continue;
+        }
+        for (kind, info) in section_ranges(&bytes, at..range.end) {
+            if kind == 4 {
+                let mut at = info.start;
+                for _ in 0..leb(&bytes, &mut at) {
+                    let module = name(&bytes, &mut at);
+                    let field = name(&bytes, &mut at);
+                    let flags = leb(&bytes, &mut at);
+                    rows.push(format!("{module}.{field} {flags:#x}"));
                 }
-                at = next;
             }
         }
-        at = end;
     }
     rows
 }

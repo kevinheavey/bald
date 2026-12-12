@@ -1,4 +1,4 @@
-use crate::support::{archive, compile, link_both, setup_with_ar};
+use crate::support::{archive, compile, link_both, linking_rows, names, setup_with_ar, symbol_labels};
 use bald_test_support_wasm_reader::{export_names, leb, name, section};
 use std::path::{Path, PathBuf};
 
@@ -6,100 +6,23 @@ use std::path::{Path, PathBuf};
 /// `?<kind>` for an undefined symbol without a name, `section` for section
 /// symbols.
 fn linking_symbols(module: &[u8]) -> Vec<String> {
-    let payload = section(module, 0, "linking");
-    let mut at = 0;
-    leb(&payload, &mut at);
-    while at < payload.len() {
-        let id = payload[at];
-        at += 1;
-        let size = leb(&payload, &mut at) as usize;
-        let end = at + size;
-        if id == 8 {
-            let count = leb(&payload, &mut at);
-            let mut symbols = Vec::new();
-            for _ in 0..count {
-                let kind = payload[at];
-                at += 1;
-                let flags = leb(&payload, &mut at);
-                let undefined = flags & 0x10 != 0;
-                match kind {
-                    0 | 2 | 4 | 5 => {
-                        leb(&payload, &mut at);
-                        symbols.push(if !undefined || flags & 0x40 != 0 {
-                            name(&payload, &mut at)
-                        } else {
-                            format!("?{kind}")
-                        });
-                    }
-                    1 => {
-                        symbols.push(name(&payload, &mut at));
-                        if !undefined {
-                            for _ in 0..3 {
-                                leb(&payload, &mut at);
-                            }
-                        }
-                    }
-                    3 => {
-                        leb(&payload, &mut at);
-                        symbols.push("section".to_owned());
-                    }
-                    _ => panic!("unexpected symbol kind {kind}"),
-                }
-            }
-            return symbols;
-        }
-        at = end;
-    }
-    Vec::new()
+    symbol_labels(&section(module, 0, "linking"), |kind, _, name| name.unwrap_or_else(|| format!("?{kind}")))
 }
 
 /// Segment names retained for a subsequent link (linking subsection 5).
 fn linking_segment_names(module: &[u8]) -> Vec<String> {
     let payload = section(module, 0, "linking");
-    let mut at = 0;
-    leb(&payload, &mut at);
-    while at < payload.len() {
-        let id = payload[at];
-        at += 1;
-        let size = leb(&payload, &mut at) as usize;
-        let end = at + size;
-        if id == 5 {
-            let count = leb(&payload, &mut at);
-            return (0..count)
-                .map(|_| {
-                    let segment = name(&payload, &mut at);
-                    leb(&payload, &mut at);
-                    leb(&payload, &mut at);
-                    segment
-                })
-                .collect();
-        }
-        at = end;
-    }
-    Vec::new()
+    linking_rows(&payload, 5, |at| {
+        let segment = name(&payload, at);
+        leb(&payload, at);
+        leb(&payload, at);
+        segment
+    })
 }
 
 /// The data-segment names (name subsection 9), in index order.
 fn data_segment_names(module: &[u8]) -> Vec<String> {
-    let payload = section(module, 0, "name");
-    let mut at = 0;
-    while at < payload.len() {
-        let id = payload[at];
-        at += 1;
-        let size = leb(&payload, &mut at) as usize;
-        let end = at + size;
-        if id == 9 {
-            let count = leb(&payload, &mut at);
-            return (0..count)
-                .map(|_| {
-                    leb(&payload, &mut at);
-                    name(&payload, &mut at)
-                })
-                .collect();
-        }
-        at = end;
-    }
-    Vec::new()
+    names(module, 9)
 }
 
 /// For an object without table symbols (Clang 18 and older) that takes a

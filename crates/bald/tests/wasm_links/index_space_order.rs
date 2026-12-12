@@ -1,8 +1,7 @@
-use crate::support::imports;
-use crate::support::{compile, link_both, names, setup_with};
+use crate::support::{compile, imports, link_both, names, setup_with, symbol_labels};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
-use bald_test_support_wasm_reader::{leb, name, section};
+use bald_test_support_wasm_reader::section;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -25,48 +24,7 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
 /// The names in the `linking` section's symbol table, in order (unnamed
 /// symbols as an empty string, section symbols as `section`).
 fn linking_symbols(module: &[u8]) -> Vec<String> {
-    let payload = section(module, 0, "linking");
-    let mut at = 0;
-    leb(&payload, &mut at);
-    while at < payload.len() {
-        let id = payload[at];
-        at += 1;
-        let size = leb(&payload, &mut at) as usize;
-        let end = at + size;
-        if id == 8 {
-            let count = leb(&payload, &mut at);
-            let mut symbols = Vec::new();
-            for _ in 0..count {
-                let kind = payload[at];
-                at += 1;
-                let flags = leb(&payload, &mut at);
-                let undefined = flags & 0x10 != 0;
-                let explicit_name = flags & 0x40 != 0;
-                match kind {
-                    0 | 2 | 4 | 5 => {
-                        leb(&payload, &mut at);
-                        symbols.push(if !undefined || explicit_name { name(&payload, &mut at) } else { String::new() });
-                    }
-                    1 => {
-                        symbols.push(name(&payload, &mut at));
-                        if !undefined {
-                            for _ in 0..3 {
-                                leb(&payload, &mut at);
-                            }
-                        }
-                    }
-                    3 => {
-                        leb(&payload, &mut at);
-                        symbols.push("section".to_owned());
-                    }
-                    _ => panic!("unexpected symbol kind {kind}"),
-                }
-            }
-            return symbols;
-        }
-        at = end;
-    }
-    Vec::new()
+    symbol_labels(&section(module, 0, "linking"), |_, _, name| name.unwrap_or_default())
 }
 
 /// wasm-ld 23 numbers the functions it synthesizes (`__wasm_call_ctors`,
