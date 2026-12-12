@@ -60,7 +60,13 @@ pub fn alias_edits(
     let Some(roots) = state.roots.as_ref().filter(|r| r.has_aliases()) else { return Vec::new() };
     let mut aliases = rustc_hash::FxHashSet::default();
     let mut previous = rustc_hash::FxHashSet::default();
+    // The auto-import ledger already publishes these names, including
+    // their transitions between an IAT slot and a real provider.
+    let pseudo = state.pseudo.as_deref().and_then(bald_pe_incr_pseudo_state::View::parse);
     for key in roots.alias_keys() {
+        if pseudo.is_some_and(|view| view.aliases().get(key).is_some()) {
+            continue;
+        }
         aliases.insert(key);
         if let Some(users) = bald_pe_incr_live_users::users(state, key)
             && !users.objects.is_empty()
@@ -68,6 +74,9 @@ pub fn alias_edits(
         {
             previous.insert(key);
         }
+    }
+    if aliases.is_empty() {
+        return Vec::new();
     }
     let mut added = Vec::new();
     for (_, object) in objects {
