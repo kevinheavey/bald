@@ -47,8 +47,10 @@ reference linkers and known limitations.
 - `.gnu.linkonce.*` deduplicates by name and against a single-member COMDAT
   group signed with its key (lld does this only for `get_pc_thunk`; bald does
   it for all).
-- Split-stack prologues are never rewritten: GNU mode links such objects as
-  they are (supply the runtime) and LLD-mode final links reject them.
+- Split-stack prologues are never rewritten: both modes link such objects as
+  they are, as GNU ld does (supply the runtime). LLD mode does too, where
+  lld would adjust the prologue of a split-stack function calling non-split
+  code, or fail when it cannot (LLD #85616).
 - IFUNC/IRELATIVE: an x86-64 PIC image's word naming its own IFUNC with a
   non-zero addend is the `.iplt` stub plus addend, as in lld (GNU ld refuses
   it).
@@ -475,8 +477,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
-  reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
-  for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
+  reference to `foo`, and in GNU mode or with GCC's plugin none to
+  `__real_foo`, which stands in for builtins such as `malloc` GCC's IR does
+  not list) is reported IR-only,
   so LTO may drop it (GNU ld PR 31956, follow-up).
 - An IR reference keeps an `--as-needed` library and binds its symbols as a
   native reference does, also when the library defines the name at a default
