@@ -5,6 +5,11 @@ impl Ranges {
     pub fn new(ranges: &[(u64, u64)]) -> Self {
         let mut sorted: Vec<(u64, u64)> = ranges.iter().copied().filter(|(from, to)| from < to).collect();
         sorted.sort_unstable();
+        Self::from_sorted(sorted)
+    }
+
+    #[inline(always)]
+    fn from_sorted(sorted: Vec<(u64, u64)>) -> Self {
         let mut merged: Vec<(u64, u64)> = Vec::with_capacity(sorted.len());
         for (from, to) in sorted {
             match merged.last_mut() {
@@ -80,3 +85,6 @@ mod tests {
         assert!(!ranges.contains(5));
     }
 }
+
+#[cfg(kani)]
+mod proofs;
