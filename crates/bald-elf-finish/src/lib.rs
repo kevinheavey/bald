@@ -242,27 +242,17 @@ pub fn finish_link_expanded<'link>(
         input_context,
         diagnostics,
         resolution::ResolutionRequest {
-            resolve: resolution::ResolveOptions {
-                lto_undefined: &lto_undefined,
+            resolve: bald_resolve_run::ResolveOptions {
                 explicit_undefined: &args.elf.dynamic.undefined,
                 lto_ir: lto_ir.as_deref(),
                 has_lto: lto.is_some(),
                 lazy_definitions: &lazy_definitions,
                 lazy_default_versions: &lazy_default_versions,
-                synthetic: bald_layout_bin_names::SyntheticPolicy::new(
-                    arch,
-                    args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !dsos.is_empty(),
-                    args.elf.layout.build_id.is_some(),
-                )
-                .with_eh_frame_hdr(
-                    !args.elf.linking.ld_lld && args.elf.layout.eh_frame_hdr && !args.elf.output_kind.is_relocatable(),
-                ),
                 shared: args.elf.output_kind.is_shared() || args.elf.output_kind.is_relocatable(),
                 pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
                 relocatable: args.elf.output_kind.is_relocatable(),
                 allocate_common: (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
                     && !args.elf.linking.no_define_common,
-                archive_visibility: archive_visibility.as_ref(),
                 allow_multiple_definitions: args.common.allow_multiple_def,
                 noinhibit_exec: args.elf.linking.noinhibit_exec,
                 lld_duplicates: args.elf.linking.ld_lld,
@@ -272,14 +262,24 @@ pub fn finish_link_expanded<'link>(
                 unresolved: args.elf.linking.unresolved,
                 symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
                 undef_action: args.elf.linking.undef_action,
-                ignore_unresolved: &args.elf.linking.ignore_unresolved,
-                require_defined: &required,
                 wrap: &args.elf.dynamic.wrap,
-                warn_common: args.elf.diagnostics.warn_common,
-                just_symbols: &args.elf.linking.just_symbols,
                 script: args.elf.script.script_sections.as_deref(),
-                layout_control: &args.elf.layout.control,
             },
+            lto_undefined: &lto_undefined,
+            archive_visibility: archive_visibility.as_ref(),
+            ignore_unresolved: &args.elf.linking.ignore_unresolved,
+            require_defined: &required,
+            warn_common: args.elf.diagnostics.warn_common,
+            just_symbol_files: &args.elf.linking.just_symbols,
+            layout_control: &args.elf.layout.control,
+            synthetic: bald_layout_bin_names::SyntheticPolicy::new(
+                arch,
+                args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !dsos.is_empty(),
+                args.elf.layout.build_id.is_some(),
+            )
+            .with_eh_frame_hdr(
+                !args.elf.linking.ld_lld && args.elf.layout.eh_frame_hdr && !args.elf.output_kind.is_relocatable(),
+            ),
             gc: bald_elf_common_policy::gc_exports::GcOptions {
                 lld: args.elf.linking.ld_lld,
                 relocatable: args.elf.output_kind.is_relocatable(),

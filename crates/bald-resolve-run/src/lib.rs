@@ -12,49 +12,53 @@ use bald_resolve_types::{
     visibility_name,
 };
 use bald_script_gc_roots::ScriptReads;
-/// Inputs consumed by the merge-and-classify tail of symbol resolution.
+/// Link options shared by ELF resolution and its merge and classification step.
 #[derive(Clone, Copy)]
-pub struct ResolveInputs<'a, 'link> {
-    /// Plain-name version bindings, for folding `foo` into `foo@V`.
-    pub version_script: Option<&'a bald_version_script::VersionScript>,
-    pub storage: &'link LinkStorage,
+pub struct ResolveOptions<'a> {
+    pub explicit_undefined: &'a [bald_script_name::Name],
     pub lto_ir: Option<&'a bald_lto_abi::IrFacts>,
     pub has_lto: bool,
-    pub excluded_libraries: &'a [String],
-    pub excluded_lto: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
     pub lazy_definitions: &'a [&'a [u8]],
     pub lazy_default_versions: &'a [&'a [u8]],
-    pub files: &'a [FileRef<'link>],
-    pub discarded: &'a [Option<Vec<bool>>],
-    pub needed: &'a [bald_dynamic::SharedObject<'a>],
-    pub dsos: &'a [bald_dynamic::SharedObject<'link>],
     pub shared: bool,
-    pub dynamic: bool,
     pub pic: bool,
     pub relocatable: bool,
     /// Commons get their slots in this link (`-d` under `-r`).
     pub allocate_common: bool,
+    pub allow_multiple_definitions: bool,
+    pub noinhibit_exec: bool,
+    pub lld_duplicates: bool,
     pub defsyms: &'a [(String, u64)],
     pub defsym_aliases: &'a [(String, String)],
-    pub undefined: &'a [bald_script_name::Name],
-    pub explicit_undefined: &'a [bald_script_name::Name],
-    pub wrap: &'a [String],
     pub no_undefined: bool,
     pub unresolved: Unresolved,
-    pub undef_action: UndefAction,
     pub symbols: bald_args_elf::SymbolPolicy,
+    pub undef_action: UndefAction,
+    pub wrap: &'a [String],
+    pub script: Option<&'a bald_script_sections::Sections>,
+}
+
+/// Inputs consumed by the merge-and-classify tail of symbol resolution.
+#[derive(Clone, Copy)]
+pub struct ResolveInputs<'a, 'link> {
+    pub options: &'a ResolveOptions<'a>,
+    /// Plain-name version bindings, for folding `foo` into `foo@V`.
+    pub version_script: Option<&'a bald_version_script::VersionScript>,
+    pub storage: &'link LinkStorage,
+    pub excluded_libraries: &'a [String],
+    pub excluded_lto: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
+    pub files: &'a [FileRef<'link>],
+    pub discarded: &'a [Option<Vec<bool>>],
+    pub needed: &'a [bald_dynamic::SharedObject<'a>],
+    pub dsos: &'a [bald_dynamic::SharedObject<'link>],
+    pub dynamic: bool,
+    pub undefined: &'a [bald_script_name::Name],
     /// Borrowed `--just-symbols` addresses and GNU collision policy.
     pub just_symbols: JustSymbols<'a>,
-    pub script_layout: Option<&'a bald_script_sections::Sections>,
     pub script_symbols: &'a [(&'a [u8], bool, bool)],
     pub script_reads: &'a ScriptReads<'a>,
     /// `--physical-image-base` defines `__phys_start_X`/`__phys_stop_X`.
     pub phys_start_stop: bool,
-    pub allow_multiple_definitions: bool,
-    pub noinhibit_exec: bool,
-    pub lld_duplicates: bool,
-    /// No replacing SECTIONS script: define the standard image bounds.
-    pub standard_symbols: bool,
 }
 
 /// Script expression reads are references that take up `PROVIDE` definitions.
@@ -302,42 +306,46 @@ pub fn resolve_finish<'link>(
     inputs: ResolveInputs<'_, 'link>,
 ) -> Result<Resolution<'link>> {
     let ResolveInputs {
+        options,
         storage,
-        lto_ir,
-        has_lto,
         excluded_libraries,
         excluded_lto,
         files,
         discarded,
         dsos,
         needed,
-        shared,
         dynamic,
+        undefined: undefined_names,
+        just_symbols,
+        script_symbols,
+        script_reads,
+        phys_start_stop,
+        version_script,
+    } = inputs;
+    let ResolveOptions {
+        explicit_undefined,
+        lto_ir,
+        has_lto,
+        lazy_definitions,
+        lazy_default_versions,
+        shared,
         pic,
         relocatable,
         allocate_common,
-        defsyms,
-        defsym_aliases,
-        undefined: undefined_names,
-        explicit_undefined,
-        no_undefined,
-        unresolved,
-        undef_action,
-        symbols,
-        just_symbols,
-        script_symbols,
-        script_layout,
-        script_reads,
-        lazy_definitions,
-        lazy_default_versions,
-        phys_start_stop,
-        version_script,
-        wrap,
         allow_multiple_definitions,
         noinhibit_exec,
         lld_duplicates,
-        standard_symbols,
-    } = inputs;
+        defsyms,
+        defsym_aliases,
+        no_undefined,
+        unresolved,
+        symbols,
+        undef_action,
+        wrap,
+        script: script_layout,
+    } = *options;
+    // With no replacing SECTIONS script, define the standard image bounds.
+    let standard_symbols = script_layout.is_none_or(|script| script.insert().is_some());
     let version_nodes = version_script
         .filter(|_| dynamic && !relocatable && !symbols.ld_lld)
         .map_or(&[][..], |script| script.nodes.as_slice());

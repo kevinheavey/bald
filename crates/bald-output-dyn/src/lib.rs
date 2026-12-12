@@ -1,72 +1,47 @@
 mod static_ifunc;
 use anyhow::Result;
 use bald_elf_types::Arch;
-use bald_got_types::GotTable;
-use bald_input_types::{FileRef, SectionRelocationId, SymbolValue};
-use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::{Deletions, Placement};
-use bald_layout_types::{DynInfo, IfuncSections, IpltTable};
+use bald_input_types::FileRef;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_types::Layout;
 use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_version_tables};
 use bald_output_dyn_relocs as relocs;
 use bald_output_dyn_symbols::{DynamicSymbols, SymbolLayout, write_symbols};
 use bald_output_dyn_tables::plt;
 use bald_output_dyn_tables::table;
 use bald_resolve_types::Resolution;
-#[derive(Clone, Copy)]
-pub struct DynamicLayout<'a, 'link> {
+pub struct DynamicInputs<'a, 'link> {
+    pub layout: &'a Layout<'link>,
     pub compare_reused: bool,
     pub thunk_targets: &'a [u64],
     pub cet: Option<&'a bald_relink_reuse::Session>,
-    pub common_sec: Option<OutputSectionId>,
-    pub eh_sec: Option<OutputSectionId>,
-    pub eh: &'a bald_layout_script_types::EhFrames,
-    pub arch: Arch,
-    pub outsecs: &'a [OutputSection],
-    pub order: &'a [OutputSectionId],
-    pub placements: &'a [&'link mut [Placement]],
-    pub merge: &'a [FragMap<'link>],
-    pub got: &'a GotTable,
-    pub got_addr: u64,
-    pub ppc64_toc: u64,
-    pub got_sec: Option<OutputSectionId>,
-    pub interp_sec: Option<OutputSectionId>,
-    pub ifuncs: (&'a IpltTable, &'a [u64]),
-    pub ifunc_sections: Option<IfuncSections>,
-    pub abs64_sites: &'a [Vec<SectionRelocationId>],
-    pub auth_data_sites: Option<&'a bald_layout_types::AuthDataSites>,
-    pub global_flags: &'a [u8],
-    pub values: &'a [&'link [SymbolValue]],
-    pub tls_vaddr: u64,
-    pub pie: bool,
-    pub lld: bool,
-    pub shared: bool,
-    pub gnu_unique: bool,
-    pub android_relr_tags: bool,
-    pub mark_plt: bool,
-    pub ppc64_power10_stubs: bool,
-    pub dynamic: Option<&'a DynInfo>,
-    pub deletions: &'a Deletions,
-    pub relr: Option<&'a [u64]>,
 }
+
 pub fn write_dynamic<'link>(
     par: &bald_par::Par,
     cache: bald_input_cache_state::CacheRecorder<'link>,
     out: &mut [u8],
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
-    layout: DynamicLayout<'_, 'link>,
+    inputs: DynamicInputs<'_, 'link>,
     interp_path: &str,
 ) -> Result<bald_output_plt::RelAddends> {
+    let DynamicInputs { layout, compare_reused, thunk_targets, cet } = inputs;
+    let arch = layout.target.arch;
+    let outsecs = &layout.sections.outsecs;
     let addends = bald_output_plt::RelAddends::default();
-    let Some(dynamic) = layout.dynamic else {
+    let Some(dynamic) = layout.dynamic.info.as_deref() else {
         static_ifunc::write(out, files, resolution, layout)?;
         if let Some(section) =
-            layout.interp_sec.map(|id| &layout.outsecs[id]).filter(|section| section.backend_metadata.produced())
+            layout.synthetic.interp_phdr.map(|id| &outsecs[id]).filter(|section| section.backend_metadata.produced())
         {
             bald_output_dyn_symbols::write_static_interpreter(out, section, interp_path)?;
         }
         return Ok(addends);
     };
+    let tls_vaddr = layout.synthetic.tls.map_or(0, |tls| tls.vaddr);
+    let shared = layout.dynamic.shared;
+    let got_addr = layout.synthetic.got_addr;
     let metadata = &dynamic.metadata;
     let sections = &dynamic.layout;
     let dynamic_symbols = write_symbols(
@@ -76,23 +51,23 @@ pub fn write_dynamic<'link>(
         files,
         resolution,
         SymbolLayout {
-            common_sec: layout.common_sec,
-            eh_sec: layout.eh_sec,
-            arch: layout.arch,
-            outsecs: layout.outsecs,
-            order: layout.order,
-            placements: layout.placements,
-            merge: layout.merge,
-            tls_vaddr: layout.tls_vaddr,
+            common_sec: layout.sections.common_sec,
+            eh_sec: layout.synthetic.eh_sec,
+            arch,
+            outsecs,
+            order: &layout.sections.order,
+            placements: &layout.sections.placements,
+            merge: &layout.sections.merge,
+            tls_vaddr,
             lld: metadata.lld,
-            shared: layout.shared,
-            pic: layout.shared || layout.pie,
-            gnu_unique: layout.gnu_unique,
-            deletions: layout.deletions,
+            shared,
+            pic: shared || layout.image.pie,
+            gnu_unique: layout.dynamic.gnu_unique,
+            deletions: &layout.relocations.deletions,
         },
         DynamicSymbols {
-            iplt: layout.ifuncs.0,
-            iplt_resolvers: layout.ifuncs.1,
+            iplt: &layout.synthetic.iplt,
+            iplt_resolvers: &layout.synthetic.iplt_resolvers,
             interp_sec: sections.interp_sec,
             dynstr_sec: sections.dynstr_sec,
             dynstr: &metadata.dynstr,
@@ -112,8 +87,8 @@ pub fn write_dynamic<'link>(
     write_hash_tables(
         out,
         HashLayout {
-            arch: layout.arch,
-            outsecs: layout.outsecs,
+            arch,
+            outsecs,
             dynstr: &metadata.dynstr,
             dynsym_hashes: &metadata.dynsym_hashes,
             hash_sec: sections.hash_sec,
@@ -125,51 +100,50 @@ pub fn write_dynamic<'link>(
     )?;
     plt::write(
         out,
-        layout.arch,
-        layout.outsecs,
-        layout.shared || layout.pie,
+        arch,
+        outsecs,
+        shared || layout.image.pie,
         plt::PltLayout {
             sections: sections.plt.entries(),
             reserved_got_plt: sections.plt.reserved(),
             dynamic_sec: sections.dynamic_sec,
             symbols: &metadata.plt_syms,
             dynsym_map: &metadata.dynsym_map,
-            got_addr: if layout.arch.is_ppc64() { layout.ppc64_toc.wrapping_sub(0x8000) } else { layout.got_addr },
-            mark_plt: layout.mark_plt,
+            got_addr: if arch.is_ppc64() { layout.synthetic.ppc64_toc.wrapping_sub(0x8000) } else { got_addr },
+            mark_plt: layout.dynamic.mark_plt,
             tlsdesc_got: 0,
-            ppc64_power10_stubs: layout.ppc64_power10_stubs,
+            ppc64_power10_stubs: layout.target.ppc64_power10_stubs,
             canonical_plts: metadata.canonical_plts.iter().next().map(|_| &metadata.canonical_plts),
             lld: metadata.lld,
-            thunk_targets: layout.thunk_targets,
+            thunk_targets,
         },
     )?;
     let relocation_layout = bald_output_dyn_records::context::RelocationLayout {
         lld: metadata.lld,
-        compare_reused: layout.compare_reused,
-        cet: layout
-            .cet
-            .filter(|_| sections.android_reloc_count == 0 && layout.arch == Arch::X86_64)
+        compare_reused,
+        cet: cet
+            .filter(|_| sections.android_reloc_count == 0 && arch == Arch::X86_64)
             .map(|session| (session, cache.next_generation(), cache.read())),
-        arch: layout.arch,
-        outsecs: layout.outsecs,
-        placements: layout.placements,
-        got: layout.got,
-        got_addr: layout.got_addr,
-        got_sec: layout.got_sec,
-        iplt_resolvers: layout.ifuncs.1,
-        iplt: layout.ifuncs.0,
-        ifunc_sections: layout.ifunc_sections,
-        abs64_sites: layout.abs64_sites,
-        eh: layout.eh_sec.map(|section| (section, layout.eh)),
-        auth_data_sites: layout.auth_data_sites,
-        global_flags: layout.global_flags,
-        merge: layout.merge,
-        values: layout.values,
-        tls_base: layout.tls_vaddr,
-        pie: layout.pie,
-        shared: layout.shared,
+        arch,
+        outsecs,
+        placements: &layout.sections.placements,
+        got: &layout.synthetic.got,
+        got_addr,
+        got_sec: layout.synthetic.got_sec,
+        iplt_resolvers: &layout.synthetic.iplt_resolvers,
+        iplt: &layout.synthetic.iplt,
+        ifunc_sections: layout.synthetic.ifunc_sections,
+        abs64_sites: &layout.relocations.abs64_sites,
+        eh: layout.synthetic.eh_sec.map(|section| (section, &layout.synthetic.eh)),
+        auth_data_sites: layout.relocations.auth_data_sites.as_deref(),
+        global_flags: &layout.relocations.global_flags,
+        merge: &layout.sections.merge,
+        values: &layout.symbols.values,
+        tls_base: tls_vaddr,
+        pie: layout.image.pie,
+        shared,
         addends: &addends,
-        deletions: layout.deletions,
+        deletions: &layout.relocations.deletions,
     };
     let relocation_info = bald_output_dyn_records::context::RelocationInfo {
         tlsdesc: sections.tlsdesc.as_deref(),
@@ -186,10 +160,10 @@ pub fn write_dynamic<'link>(
         preemptible: &metadata.preemptible,
         dynsym_map: &metadata.dynsym_map,
         unaligned_base: metadata.unaligned_base.map(|(index, _)| index),
-        loader: sections.interp_sec.is_some() || layout.shared,
+        loader: sections.interp_sec.is_some() || shared,
     };
     if let Some(plan) = sections.tlsdesc.as_deref() {
-        bald_tlsdesc::write_code(out, plan, layout.outsecs, layout.arch, layout.got_addr)?;
+        bald_tlsdesc::write_code(out, plan, outsecs, arch, got_addr)?;
         bald_output_dyn_records::tls::write_plt(out, resolution, relocation_layout, relocation_info)?;
     }
     relocs::write_iplt(out, relocation_layout, relocation_info)?;
@@ -199,23 +173,24 @@ pub fn write_dynamic<'link>(
         relocs::write_dynamic(par, out, files, resolution, relocation_layout, relocation_info)?;
     }
     if !metadata.no_combreloc
-        && let Some((start, size, _)) = sections.input_relocations.as_ref().and_then(|groups| {
-            bald_layout_dyn_claims::write::joined(groups, layout.outsecs, layout.arch.reloc_entry_size())
-        })
+        && let Some((start, size, _)) = sections
+            .input_relocations
+            .as_ref()
+            .and_then(|groups| bald_layout_dyn_claims::write::joined(groups, outsecs, arch.reloc_entry_size()))
     {
         let start = usize::try_from(start)?;
         let size = usize::try_from(size)?;
-        bald_output_reloc_order::sort(par, &mut out[start..start + size], layout.arch, &dynamic_symbols, false, true);
+        bald_output_reloc_order::sort(par, &mut out[start..start + size], arch, &dynamic_symbols, false, true);
     }
     if let Some(section) = sections.rela_dyn_sec
-        && !layout.outsecs[section].is_nobits()
+        && !outsecs[section].is_nobits()
         && (metadata.lld || files.iter().any(|file| file.symbol_features.has_ifunc()))
     {
-        let section = &layout.outsecs[section];
+        let section = &outsecs[section];
         let start = section.offset.get() as usize;
         let size = if sections.android_reloc_count != 0 {
             sections.android_reloc_count as usize
-                * match (layout.arch.is_32bit(), layout.arch.uses_rela()) {
+                * match (arch.is_32bit(), arch.uses_rela()) {
                     (true, true) => 12,
                     (true, false) => 8,
                     (false, true) => 24,
@@ -225,13 +200,12 @@ pub fn write_dynamic<'link>(
             sections
                 .input_relocations
                 .as_ref()
-                .map_or(section.size, |groups| groups.pool_count() * layout.arch.reloc_entry_size())
-                as usize
+                .map_or(section.size, |groups| groups.pool_count() * arch.reloc_entry_size()) as usize
         };
         bald_output_reloc_order::sort(
             par,
             &mut out[start..start + size],
-            layout.arch,
+            arch,
             &dynamic_symbols,
             metadata.lld,
             !metadata.no_combreloc,
@@ -241,13 +215,13 @@ pub fn write_dynamic<'link>(
         && files.iter().any(|file| file.symbol_features.has_ifunc())
     {
         for group in &groups.groups {
-            if let Some(id) = group.section.filter(|&id| !layout.outsecs[id].is_nobits()) {
-                let section = &layout.outsecs[id];
+            if let Some(id) = group.section.filter(|&id| !outsecs[id].is_nobits()) {
+                let section = &outsecs[id];
                 let start = section.offset.get() as usize;
                 bald_output_reloc_order::sort(
                     par,
                     &mut out[start..start + section.size as usize],
-                    layout.arch,
+                    arch,
                     &dynamic_symbols,
                     false,
                     !metadata.no_combreloc,
@@ -255,26 +229,25 @@ pub fn write_dynamic<'link>(
             }
         }
     }
-    relocs::write_relr(out, relocation_layout, relocation_info, layout.relr)?;
-    let packed_size = if sections.android_reloc_count > 0
-        && sections.rela_dyn_sec.is_some_and(|id| !layout.outsecs[id].is_nobits())
-    {
-        let section = &layout.outsecs[sections.rela_dyn_sec.unwrap()];
-        Some(bald_android_relocs::pack_into(
-            out,
-            section.offset.get(),
-            section.size,
-            sections.android_reloc_count,
-            !layout.arch.is_32bit(),
-            layout.arch.uses_rela(),
-        )?)
-    } else {
-        None
-    };
+    relocs::write_relr(out, relocation_layout, relocation_info, layout.relocations.relr.as_deref())?;
+    let packed_size =
+        if sections.android_reloc_count > 0 && sections.rela_dyn_sec.is_some_and(|id| !outsecs[id].is_nobits()) {
+            let section = &outsecs[sections.rela_dyn_sec.unwrap()];
+            Some(bald_android_relocs::pack_into(
+                out,
+                section.offset.get(),
+                section.size,
+                sections.android_reloc_count,
+                !arch.is_32bit(),
+                arch.uses_rela(),
+            )?)
+        } else {
+            None
+        };
     write_version_tables(
         out,
         VersionLayout {
-            outsecs: layout.outsecs,
+            outsecs,
             gnu_version_sec: sections.gnu_version_sec,
             gnu_version_r_sec: sections.gnu_version_r_sec,
             gnu_version_d_sec: sections.gnu_version_d_sec,
@@ -286,16 +259,15 @@ pub fn write_dynamic<'link>(
     table::write(
         out,
         resolution,
-        layout.arch,
-        layout.outsecs,
-        layout.shared,
-        layout.android_relr_tags,
+        arch,
+        outsecs,
+        shared,
+        layout.dynamic.android_relr_tags,
         table::TableLayout {
             tlsdesc: sections.tlsdesc.as_deref(),
-            got_addr: layout.got_addr,
+            got_addr,
             sparc_registers: &metadata.sparc_registers,
-            variant_cc: layout
-                .arch
+            variant_cc: arch
                 .variant_cc()
                 .filter(|_| metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc)),
             sections: table::TableSections {
@@ -333,9 +305,9 @@ pub fn write_dynamic<'link>(
             relocation_range: sections.input_relocations.as_ref().map(|groups| {
                 bald_layout_dyn_claims::write::range(
                     groups,
-                    layout.outsecs,
+                    outsecs,
                     sections.rela_dyn_sec.is_some(),
-                    layout.arch.reloc_entry_size(),
+                    arch.reloc_entry_size(),
                 )
             }),
             dynstr_len: metadata.dynstr.len(),
@@ -345,10 +317,10 @@ pub fn write_dynamic<'link>(
                 sections.input_relocations.as_ref().map_or(sections.relacount, |groups| {
                     bald_layout_dyn_claims::write::relative_prefix(
                         groups,
-                        layout.outsecs,
+                        outsecs,
                         sections.relacount,
                         !metadata.no_combreloc,
-                        layout.arch.reloc_entry_size(),
+                        arch.reloc_entry_size(),
                     )
                 })
             },
@@ -359,14 +331,14 @@ pub fn write_dynamic<'link>(
             gnu_flags_1: sections.gnu_flags_1,
             dyn_count: sections.dyn_count,
             ppc64_multi_toc: metadata.ppc64_multi_toc,
-            mark_plt: layout.mark_plt,
+            mark_plt: layout.dynamic.mark_plt,
             plt_protection: sections.plt.entries().map_or((false, false), |plt| (plt.header_ibt, plt.pac)),
             memtag: sections.memtag,
             memtag_globals: sections.memtag_globals.as_ref().map(|state| state.section),
         },
     )?;
-    if layout.arch.big_endian() {
-        swap_tables(par, out, layout.arch, layout.outsecs, sections, metadata.plt_syms.len() as u64);
+    if arch.big_endian() {
+        swap_tables(par, out, arch, outsecs, sections, metadata.plt_syms.len() as u64);
     }
     Ok(addends)
 }

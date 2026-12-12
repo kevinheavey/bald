@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-dso-selection-policy.workspace = true
-bald-lto-abi.workspace = true
 bald-resolve-dso-types.workspace = true
 bald-elf-lto-diagnostics.workspace = true
 bald-elf-reserved-symbols.workspace = true
@@ -29,7 +28,6 @@ bald-resolve-shards.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-run.workspace = true
 bald-resolve-types.workspace = true
-bald-args-elf.workspace = true
 bald-script-sections.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
