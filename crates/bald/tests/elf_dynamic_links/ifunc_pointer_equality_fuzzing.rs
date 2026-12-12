@@ -1,16 +1,9 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::{Target, bald_bin};
 use bald_test_support_base::elf_tools::m32_links;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::gcc::{ARM, I386, RISCV64, Target, X86_64, bald_bin};
 use bald_test_support_host_tools::skip_unless;
-
-const I386: Target = Target { gcc: "gcc", cflags: &["-m32"], qemu: None };
-const ARM: Target =
-    Target { gcc: "arm-linux-gnueabihf-gcc", cflags: &[], qemu: Some(("qemu-arm-static", "/usr/arm-linux-gnueabihf")) };
-const X86_64: Target = Target { gcc: "gcc", cflags: &[], qemu: None };
-const RISCV64: Target =
-    Target { gcc: "riscv64-linux-gnu-gcc", cflags: &[], qemu: Some(("qemu-riscv64", "/usr/riscv64-linux-gnu")) };
 
 /// A `-Bsymbolic-functions` library defining an exported IFUNC `f`, a data
 /// word naming it, a GOT load of it and (with `call`) a call to it; the PIE
@@ -18,7 +11,7 @@ const RISCV64: Target =
 /// reference stays preemptible. Returns the program's output.
 fn bsymbolic_functions_ifunc(target: &Target, call: bool) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(
         dir.path().join("lib.c"),
         format!(
@@ -96,7 +89,7 @@ fn arm_gnu_bsymbolic_functions_binds_called_ifunc_locally() {
 /// `dlsym(RTLD_DEFAULT, "f")`, and returns what the program prints.
 fn arm_library_word_vs_dlsym(lib: &str, flags: &[&str], map: Option<&str>) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(dir.path().join("lib.c"), lib).expect("write lib.c");
     std::fs::write(
         dir.path().join("main.c"),
@@ -158,7 +151,7 @@ fn arm_gnu_exported_local_ifunc_data_word_matches_its_export() {
 /// loads from its GOT and also looks up with `dlsym`.
 fn x86_64_pic_executable_ifunc(lld: bool) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(
         dir.path().join("main.c"),
         "#define _GNU_SOURCE\n#include <stdio.h>\n#include <dlfcn.h>\n\

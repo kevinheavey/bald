@@ -3,7 +3,6 @@
 // helpers here go unused.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
-use bald_test_support_base::cross::sysroot_path;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_libc::glibc_static_available;
@@ -20,16 +19,6 @@ use std::process::Output;
 
 pub(crate) fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
     llvm_mc_file(dir, triple, &[], name, source)
-}
-
-/// A directory holding bald symlinks named `ld` and `ld.lld`, for `gcc -B`.
-pub(crate) fn bald_bin(dir: &Path) -> PathBuf {
-    let bin = dir.join("bald-bin");
-    std::fs::create_dir_all(&bin).expect("create bin dir");
-    for name in ["ld", "ld.lld"] {
-        bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), bin.join(name)).expect("symlink bald");
-    }
-    bin
 }
 
 /// A directory holding a symlink to bald under the personality name `name`,
@@ -285,69 +274,4 @@ pub(crate) fn x86_64_assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
 
 pub(crate) fn succeeded(out: &Output, what: &str) {
     assert!(out.status.success(), "{what}: {}", String::from_utf8_lossy(&out.stderr));
-}
-
-/// Target description: compiler with its flags, and the runner prefix.
-pub(crate) struct Target {
-    pub(crate) gcc: &'static str,
-    pub(crate) cflags: &'static [&'static str],
-    pub(crate) qemu: Option<(&'static str, &'static str)>,
-}
-
-impl Target {
-    pub(crate) fn usable(&self) -> bool {
-        if !tools_available(&[self.gcc]) {
-            return false;
-        }
-        match self.qemu {
-            Some((qemu, sysroot)) => {
-                if !tools_available(&[qemu]) || !sysroot_path(sysroot).join("lib").exists() {
-                    eprintln!("skipping: no {qemu} sysroot");
-                    return false;
-                }
-                true
-            }
-            None => true,
-        }
-    }
-
-    /// `gcc` with bald as the linker (through `-B`).
-    pub(crate) fn gcc(&self, dir: &Path, bin: &Path) -> Command {
-        let mut command = Command::new(self.gcc);
-        command.current_dir(dir).env("BALD_CACHE", "0").args(self.cflags).arg(format!("-B{}/", bin.display()));
-        command
-    }
-
-    pub(crate) fn run(&self, dir: &Path, exe: &str) -> String {
-        let out = match self.qemu {
-            Some((qemu, sysroot)) => {
-                command_in(qemu, dir).arg("-L").arg(sysroot_path(sysroot)).arg(format!("./{exe}")).checked_as(qemu)
-            }
-            None if self.cflags.contains(&"-m32") && std::env::var_os("BALD_TEST_I386_RUNNER").is_some() => {
-                command_in(std::env::var_os("BALD_TEST_I386_RUNNER").unwrap(), dir)
-                    .arg(format!("./{exe}"))
-                    .checked_as(exe)
-            }
-            None => command_in(format!("./{exe}"), dir).checked_as(exe),
-        };
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    /// Runs `exe`, returning its stdout followed by its stderr (the loader's
-    /// diagnostics), and whether it exited successfully.
-    pub(crate) fn run_status(&self, dir: &Path, exe: &str) -> (String, bool) {
-        let mut command = match self.qemu {
-            Some((qemu, sysroot)) => {
-                let mut command = Command::new(qemu);
-                command.arg("-L").arg(sysroot_path(sysroot)).arg(format!("./{exe}"));
-                command
-            }
-            None => Command::new(format!("./{exe}")),
-        };
-        let out = command.current_dir(dir).env_remove("LD_LIBRARY_PATH").output().expect("run program");
-        (
-            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
-            out.status.success(),
-        )
-    }
 }

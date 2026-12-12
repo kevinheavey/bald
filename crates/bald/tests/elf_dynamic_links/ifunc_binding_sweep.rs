@@ -2,26 +2,16 @@
 
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::gcc::{ARM, PPC64LE, X86_64, bald_bin};
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
-
-use crate::support::{Target, bald_bin};
-
-const ARM: Target =
-    Target { gcc: "arm-linux-gnueabihf-gcc", cflags: &[], qemu: Some(("qemu-arm-static", "/usr/arm-linux-gnueabihf")) };
-const X86_64: Target = Target { gcc: "gcc", cflags: &[], qemu: None };
-const PPC64LE: Target = Target {
-    gcc: "powerpc64le-linux-gnu-gcc",
-    cflags: &[],
-    qemu: Some(("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu")),
-};
 
 /// Links `lib.c` (`-O2 -fPIC -shared` plus `flags`) into `libf.so` with
 /// bald's GNU personality, and a ppc64le program `main.c` against it;
 /// returns what the program prints.
 fn ppc64le_library_program(lib: &str, main: &str, flags: &[&str], map: Option<&str>) -> (String, bool) {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(dir.path().join("lib.c"), lib).expect("write lib.c");
     std::fs::write(dir.path().join("main.c"), main).expect("write main.c");
     let mut link = PPC64LE.gcc(dir.path(), &bin);
@@ -42,7 +32,7 @@ fn ppc64le_library_program(lib: &str, main: &str, flags: &[&str], map: Option<&s
 /// from the GOT; prints `f() p() (p == f)`.
 fn arm_pie_ifunc_word_and_got(lld: bool) -> (String, bool) {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(
         dir.path().join("main.c"),
         "#include <stdio.h>\n\
@@ -92,7 +82,7 @@ fn arm_pie_ifunc_data_word_and_got_slot_hold_the_same_address() {
 fn x86_64_gnu_non_pie_called_ifunc_is_exported_at_its_plt_entry() {
     skip_unless!(X86_64.usable());
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(
         dir.path().join("l.c"),
         "extern int f(void);\n\
@@ -212,7 +202,7 @@ fn ppc64le_gnu_ifunc_slot_stays_in_relro_under_the_default_now_script() {
         return;
     };
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_bin(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(dir.path().join("pie-now.ld"), script).expect("write script");
     std::fs::write(
         dir.path().join("main.c"),

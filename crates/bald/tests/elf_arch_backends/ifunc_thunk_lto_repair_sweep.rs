@@ -1,70 +1,10 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::gcc::{ARM, PPC64LE, Target, X86_64, bald_bin};
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use bald_test_support_base::cross::sysroot_path;
-
-/// A directory holding bald symlinks named `ld` and `ld.lld`, for `gcc -B`.
-fn bald_dir(dir: &Path) -> PathBuf {
-    let bin = dir.join("bald-bin");
-    std::fs::create_dir_all(&bin).expect("create bin dir");
-    for name in ["ld", "ld.lld"] {
-        bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), bin.join(name))
-            .expect("symlink bald");
-    }
-    bin
-}
-
-struct Target {
-    gcc: &'static str,
-    qemu: Option<(&'static str, &'static str)>,
-}
-
-impl Target {
-    fn usable(&self) -> bool {
-        if !tools_available(&[self.gcc]) {
-            return false;
-        }
-        if let Some((qemu, sysroot)) = self.qemu
-            && (!tools_available(&[qemu]) || !sysroot_path(sysroot).join("lib").exists())
-        {
-            eprintln!("skipping: no {qemu} sysroot");
-            return false;
-        }
-        true
-    }
-
-    fn gcc(&self, dir: &Path, bin: &Path) -> Command {
-        let mut command = Command::new(self.gcc);
-        command.current_dir(dir).env("BALD_CACHE", "0").arg(format!("-B{}/", bin.display()));
-        command
-    }
-
-    /// Runs `exe`, returning its stdout and stderr, and whether it exited
-    /// successfully.
-    fn run(&self, dir: &Path, exe: &str) -> (String, bool) {
-        let mut command = match self.qemu {
-            Some((qemu, sysroot)) => {
-                let mut command = Command::new(qemu);
-                command.arg("-L").arg(sysroot_path(sysroot)).arg(format!("./{exe}"));
-                command
-            }
-            None => Command::new(format!("./{exe}")),
-        };
-        let out = command.current_dir(dir).env_remove("LD_LIBRARY_PATH").output().expect("run program");
-        (
-            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
-            out.status.success(),
-        )
-    }
-}
-
-const ARM: Target =
-    Target { gcc: "arm-linux-gnueabihf-gcc", qemu: Some(("qemu-arm-static", "/usr/arm-linux-gnueabihf")) };
-const X86_64: Target = Target { gcc: "gcc", qemu: None };
 
 /// A program whose IFUNC `f` is named by a data word `tab[0]` and loaded
 /// from the GOT (`-fPIC`) as `p`; prints whether both hold one address.
@@ -83,10 +23,10 @@ const IFUNC_WORD_AND_GOT: &str = "#include <stdio.h>\n\
 
 fn ifunc_word_and_got(target: &Target, flags: &[&str]) -> (String, bool) {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_dir(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(dir.path().join("main.c"), IFUNC_WORD_AND_GOT).expect("write main.c");
     target.gcc(dir.path(), &bin).args(["-O1", "-fPIC"]).args(flags).args(["main.c", "-o", "prog"]).checked_as("link");
-    target.run(dir.path(), "prog")
+    target.run_status(dir.path(), "prog")
 }
 
 /// In a fixed-address ARM executable LLD 23 makes an IFUNC that a data word
@@ -132,11 +72,9 @@ fn x86_64_gnu_static_ifunc_data_word_matches_its_got_slot() {
 /// rule.
 #[test]
 fn ppc64le_lld_pie_pcrel_got_load_of_ifunc_matches_its_data_word() {
-    const PPC64LE: Target =
-        Target { gcc: "powerpc64le-linux-gnu-gcc", qemu: Some(("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu")) };
     skip_unless!(PPC64LE.usable());
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_dir(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(
         dir.path().join("defs.c"),
         "static long impl(void) { return 42; }\n\
@@ -186,7 +124,7 @@ fn aarch64_lld_static_lto_keeps_linkonce_helpers_shared_with_libstdcxx_archive()
     let sysroot = sysroot_path("/usr/aarch64-linux-gnu");
     skip_unless!(sysroot.join("lib").exists(), "skipping: no aarch64 sysroot");
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_dir(dir.path());
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
     std::fs::write(
         dir.path().join("main.cc"),
         "#include <string>\nint main() { std::string s(\"x\"); return (int)s.size(); }\n",

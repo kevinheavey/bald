@@ -1,71 +1,18 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::gcc::{ARM, S390X, Target, bald_bin};
 use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bald_test_support_base::cross::sysroot_path;
 use bald_test_support_base::elf_tools::available;
-
-/// A cross target: gcc driver, qemu runner and glibc sysroot.
-struct Target {
-    gcc: &'static str,
-    qemu: &'static str,
-    sysroot: &'static str,
-}
-
-const ARM: Target =
-    Target { gcc: "arm-linux-gnueabihf-gcc", qemu: "qemu-arm-static", sysroot: "/usr/arm-linux-gnueabihf" };
-const S390X: Target = Target { gcc: "s390x-linux-gnu-gcc", qemu: "qemu-s390x-static", sysroot: "/usr/s390x-linux-gnu" };
-
-impl Target {
-    fn usable(&self) -> bool {
-        for tool in [self.gcc, self.qemu] {
-            if !available(tool) {
-                eprintln!("skipping: {tool} is not available");
-                return false;
-            }
-        }
-        if !sysroot_path(self.sysroot).join("lib").exists() {
-            eprintln!("skipping: no sysroot {}", self.sysroot);
-            return false;
-        }
-        true
-    }
-
-    fn gcc(&self, dir: &Path, bin: &Path, args: &[&str]) {
-        let out = uncached_in(self.gcc, dir).arg(format!("-B{}/", bin.display())).args(args).output().expect("run gcc");
-        assert!(out.status.success(), "{} {args:?} failed: {}", self.gcc, String::from_utf8_lossy(&out.stderr));
-    }
-
-    /// Runs `exe` under qemu with `dir` as the library path; returns stdout
-    /// and whether it exited with status 0.
-    fn run(&self, dir: &Path, exe: &str) -> (String, bool) {
-        let out = command_in(self.qemu, dir)
-            .arg("-L")
-            .arg(sysroot_path(self.sysroot))
-            .args(["-E", &format!("LD_LIBRARY_PATH={}", dir.display()), exe])
-            .output()
-            .expect("run qemu");
-        (String::from_utf8_lossy(&out.stdout).into_owned(), out.status.success())
-    }
-}
-
-/// A directory holding a bald symlink named `ld`, for `gcc -B`.
-fn bald_dir(dir: &Path) -> PathBuf {
-    let bin = dir.join("bald-bin");
-    std::fs::create_dir_all(&bin).expect("create bin dir");
-    bald_test_support_base::stage_bfd_linker(bald_test_support_base::bald_bfd_executable(), bin.join("ld"))
-        .expect("symlink bald");
-    bin
-}
 
 /// Builds `libl.so` (a protected IFUNC whose address the library loads from
 /// its GOT) and a program calling it, with bald's GNU personality.
 fn protected_ifunc_got_address(target: &Target) -> (String, bool) {
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_dir(dir.path());
+    let bin = bald_bin(dir.path(), &["ld"]);
     std::fs::write(
         dir.path().join("l.c"),
         "static int f_impl(void) { return 154; }\n\
@@ -82,9 +29,9 @@ fn protected_ifunc_got_address(target: &Target) -> (String, bool) {
          int main(void) { printf(\"%d %d\\n\", lib_call(), ((int (*)(void))lib_ptr())()); return 0; }\n",
     )
     .expect("write m.c");
-    target.gcc(dir.path(), &bin, &["-O1", "-fPIC", "-shared", "l.c", "-o", "libl.so"]);
-    target.gcc(dir.path(), &bin, &["-O1", "m.c", "./libl.so", "-o", "prog"]);
-    target.run(dir.path(), "./prog")
+    target.link(dir.path(), &bin, &["-O1", "-fPIC", "-shared", "l.c", "-o", "libl.so"]);
+    target.link(dir.path(), &bin, &["-O1", "m.c", "./libl.so", "-o", "prog"]);
+    target.qemu_output(dir.path(), "./prog", Some(dir.path()))
 }
 
 /// The library's `&f` is a GOT load (`lgrl` of an `R_390_GOTENT` slot on
@@ -98,7 +45,7 @@ fn protected_ifunc_got_address(target: &Target) -> (String, bool) {
 fn gnu_protected_ifunc_got_slot_in_shared_library_is_relocated_on_arm_and_s390x() {
     let mut results = Vec::new();
     for (name, target) in [("arm", &ARM), ("s390x", &S390X)] {
-        if !target.usable() {
+        if !target.qemu_available() {
             continue;
         }
         let (stdout, ok) = protected_ifunc_got_address(target);
@@ -257,7 +204,7 @@ fn gc_command(dir: &Path, program: &Path, args: &[&str]) -> String {
 }
 
 fn gc_flavors(dir: &Path) -> [(PathBuf, &'static str, bool); 2] {
-    let bin = bald_dir(dir);
+    let bin = bald_bin(dir, &["ld"]);
     let lld = bin.join("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld)
         .expect("symlink bald lld");

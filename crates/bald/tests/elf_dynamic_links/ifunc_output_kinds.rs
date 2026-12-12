@@ -1,21 +1,13 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::gcc::bald_bin;
 use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bald_test_support_base::cross::sysroot_path;
-use bald_test_support_base::elf_tools::available;
-
-/// A directory holding a bald symlink named `ld.lld`, for `--ld-path`.
-fn bald_dir(dir: &Path) -> PathBuf {
-    let bin = dir.join("bald-bin");
-    std::fs::create_dir_all(&bin).expect("create bin dir");
-    bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), bin.join("ld.lld"))
-        .expect("symlink bald");
-    bin
-}
+use bald_test_support_base::elf_tools::{available, tools_available};
 
 struct Target {
     triple: &'static str,
@@ -31,11 +23,8 @@ impl Target {
     }
 
     fn usable(&self) -> bool {
-        for tool in ["clang", self.qemu] {
-            if !available(tool) {
-                eprintln!("skipping: {tool} is not available");
-                return false;
-            }
+        if !tools_available(&["clang", self.qemu]) {
+            return false;
         }
         if !self.sysroot().join("lib").exists() {
             eprintln!("skipping: no {} sysroot", self.triple);
@@ -216,7 +205,7 @@ fn assert_pie_and_library_canonical(target: &Target, dir: &Path, bin: &Path) {
 fn lld_arm_direct_ifunc_address_is_canonical() {
     skip_unless!(ARM.usable());
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_dir(dir.path());
+    let bin = bald_bin(dir.path(), &["ld.lld"]);
     assert_pie_and_library_canonical(&ARM, dir.path(), &bin);
     assert_exported_word_ifunc_is_canonical(&ARM, dir.path(), &bin);
     std::fs::write(dir.path().join("defs.c"), FIXED_DEFS).expect("write defs.c");
@@ -248,7 +237,7 @@ fn lld_arm_direct_ifunc_address_is_canonical() {
 fn lld_ppc64le_toc_relative_ifunc_address_is_canonical() {
     skip_unless!(PPC64LE.usable());
     let dir = tempfile::tempdir().expect("temp dir");
-    let bin = bald_dir(dir.path());
+    let bin = bald_bin(dir.path(), &["ld.lld"]);
     assert_pie_and_library_canonical(&PPC64LE, dir.path(), &bin);
     assert_exported_word_ifunc_is_canonical(&PPC64LE, dir.path(), &bin);
 }
