@@ -46,7 +46,7 @@ pub fn prepare<'link>(
             (&inputs, &mut []),
             &mut sections.outsecs,
             &mut sections.placements,
-            (options.incremental.1, true, false),
+            (options.image.slots, true, false),
             Some(&ranks),
         );
         sections.link_order_targets.extend(targets);
@@ -91,7 +91,7 @@ pub fn prepare<'link>(
                 (&inputs, &mut bin.script_plans),
                 &mut bin.outsecs.secs,
                 &mut bin.placements,
-                (options.incremental.1, options.lld, false),
+                (options.image.slots, options.lld, false),
                 Some(&addresses),
             );
             if before
@@ -124,7 +124,7 @@ fn fixed_inputs(
 ) -> Option<(Vec<InputSectionId>, Vec<bool>)> {
     if !options.lld
         || options.script.is_some()
-        || options.arch.is_arm()
+        || options.target.arch.is_arm()
         || !bin.script_plans.is_empty()
         || shape.dyn_info.as_ref().is_some_and(|dynamic| dynamic.layout.relr_dyn_sec.is_some())
     {
@@ -169,7 +169,7 @@ fn fixed_inputs(
             let id = InputSectionId::from_usize_unchecked(fi, si);
             let size = file.section_geometry(si).0.checked_sub(deletions.total(id))?;
             let output_section = &bin.outsecs.secs[output];
-            let advance = if options.incremental.1 {
+            let advance = if options.image.slots {
                 bald_layout_bin_order::slot_advance(header.sh_type, header.sh_flags, &output_section.name, size)
             } else {
                 size

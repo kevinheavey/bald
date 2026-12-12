@@ -144,7 +144,7 @@ pub fn bin_finish_options<'opts>(opts: &'opts Options<'opts>) -> bald_layout_bin
     }
 }
 
-fn assign_options<'opts>(opts: &Options<'opts>) -> bald_layout_assign::AssignOptions<'opts> {
+fn assign_options<'a>(opts: &'a Options<'_>) -> bald_layout_assign::AssignOptions<'a> {
     let debug = bald_layout_bin_names::DebugOutput::new(opts.sections.strip_debug, false, opts.dynamic.lld_exports)
         .with_gdb_only(opts.sections.strip_debug_gdb);
     bald_layout_assign::AssignOptions {
@@ -159,22 +159,14 @@ fn assign_options<'opts>(opts: &Options<'opts>) -> bald_layout_assign::AssignOpt
         dynamic_list: opts.symbols.dynamic_list,
         stats: opts.stats,
         sections: bald_layout_assign_sections::SectionOptions {
-            data_end: opts.image.data_end,
-            noinhibit_exec: opts.image.noinhibit_exec,
+            image: &opts.image,
+            target: &opts.target,
             gc_sections: opts.sections.gc_sections,
-            arm_merge_exidx: opts.target.arm.merge_exidx,
             no_cross_refs: opts.script.no_cross_refs,
             early_defined: opts.script.early_defined,
             lld: opts.dynamic.lld_exports,
-            arch: opts.target.arch,
-            pie: opts.image.pie,
             relro: opts.dynamic.relro,
-            shared: opts.image.shared,
-            page_size: opts.target.page_size,
-            common_page_size: opts.target.common_page_size,
-            image_base: opts.image.image_base,
             emit_relocs: opts.sections.emit_relocs,
-            incremental: (opts.image.incremental, opts.image.slots),
             script: opts.script.sections,
             orphan_diagnostics: bald_layout_orphan_diagnostics::Options {
                 pic: opts.image.pie || opts.image.shared,
@@ -183,43 +175,17 @@ fn assign_options<'opts>(opts: &Options<'opts>) -> bald_layout_assign::AssignOpt
                 handling: opts.script.orphan_handling,
                 relocatable: false,
             },
-            magic: opts.image.magic,
-            rosegment: opts.image.rosegment,
             section_start: opts.script.section_start,
-            execute_only: opts.image.execute_only,
-            spare_program_headers: opts.image.spare_program_headers,
-            s390_pgste: opts.image.s390_pgste,
-            gnu_stack: opts.image.gnu_stack.is_some(),
-            headerless: opts.image.headerless,
             now: opts.dynamic.now,
-            check_sections: opts.image.check_sections,
-            control: opts.image.control,
         },
         finish: bald_layout_assign_finish::FinishOptions {
-            arch: opts.target.arch,
-            output_machine: opts.target.output_machine,
-            entry: opts.image.entry,
-            thumb_entry: opts.image.thumb_entry,
-            entry_warning: opts.image.entry_warning,
-            pie: opts.image.pie,
-            shared: opts.image.shared,
-            e_flags: opts.target.e_flags,
-            osabi: opts.target.osabi,
-            x86_call_nop: opts.target.x86_call_nop,
-            x86_relax: opts.target.relax,
-            ppc64_power10_stubs: opts.target.ppc64_power10_stubs,
+            image: &opts.image,
+            target: &opts.target,
             lld: opts.dynamic.lld_exports,
-            arm: opts.target.arm,
-            no_section_headers: opts.image.no_section_headers,
             paged: opts.image.magic == bald_args_elf::Magic::Normal,
-            max_page_size_explicit: opts.target.max_page_size_explicit,
             bare_page_default: !opts.dynamic.lld_exports
                 && opts.target.arm.bare_metal
                 && opts.script.sections.is_none(),
-            noinhibit_exec: opts.image.noinhibit_exec,
-            s390_pgste: opts.image.s390_pgste,
-            gnu_stack: opts.image.gnu_stack,
-            dead_reloc: opts.image.dead_reloc,
             android_relr_tags: opts.dynamic.android_relr_tags,
             mark_plt: opts.dynamic.mark_plt,
             gnu_unique: opts.symbols.gnu_unique,

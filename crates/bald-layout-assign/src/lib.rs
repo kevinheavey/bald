@@ -64,6 +64,8 @@ pub fn assign_addresses<'link>(
 ) -> Result<Layout<'link>> {
     let AssignInputs { cache, storage, diagnostics, options, deletions, folds, incremental_recording, .. } = inputs;
     let (files, _) = inputs.objects;
+    let image = options.sections.image;
+    let target = options.sections.target;
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfLayout);
@@ -102,21 +104,19 @@ pub fn assign_addresses<'link>(
             moved_from_removed_sections(&mut symbols, &layout.sections, script);
         }
     }
-    if (options.sections.script.is_some() || !resolution.defsym_aliases.is_empty())
-        && (options.sections.pie || options.sections.shared)
-    {
+    if (options.sections.script.is_some() || !resolution.defsym_aliases.is_empty()) && (image.pie || image.shared) {
         bald_layout_assign_relocs::script_fields::validate(
             files,
             resolution,
             &layout,
             &symbols.script_sym_sections,
-            (options.sections.arch, options.sections.lld),
+            (target.arch, options.sections.lld),
         )?;
     }
     if let (Some(script), Some(choices)) = (options.sections.script, layout.script.type_choices.as_deref()) {
         bald_script_symbol_types::apply_choices(script, files, resolution, choices);
     }
-    if !options.sections.lld && options.sections.arch.is_arm() {
+    if !options.sections.lld && target.arch.is_arm() {
         for symbol in &resolution.script_symbols {
             if symbol.thumb {
                 let name = resolution.globals[symbol.global.index()].name();
@@ -133,12 +133,8 @@ pub fn assign_addresses<'link>(
                 files,
                 placements: &layout.sections.placements,
                 script: options.sections.script,
-                page: options.sections.page_size,
-                header_size: if options.sections.headerless {
-                    0
-                } else {
-                    bald_layout_placement::ehdr_size(options.sections.arch)
-                },
+                page: target.page_size,
+                header_size: if image.headerless { 0 } else { bald_layout_placement::ehdr_size(target.arch) },
                 symbols: Some(bald_layout_script_state::ScriptSymbols {
                     values: &symbols.script_syms,
                     sections: &symbols.script_sym_sections,
@@ -172,22 +168,18 @@ pub fn assign_addresses<'link>(
         && options.sections.section_start.iter().any(|(name, _)| name == ".text")
         && !layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".text" && s.size != 0))
     .then(|| {
-        let arch = options.sections.arch;
-        let base = options.sections.image_base.unwrap_or_else(|| {
-            if options.sections.pie || options.sections.shared {
-                0
-            } else {
-                arch.default_image_base().max(options.sections.page_size)
-            }
+        let arch = target.arch;
+        let base = image.image_base.unwrap_or_else(|| {
+            if image.pie || image.shared { 0 } else { arch.default_image_base().max(target.page_size) }
         });
-        base + if options.sections.headerless {
+        base + if image.headerless {
             0
         } else {
             bald_layout_placement::ehdr_size(arch) + layout.image.phnum * bald_layout_placement::phdr_size(arch)
         }
     });
     let placed_data = bald_layout_symbol_range::placed_empty_data(
-        (options.sections.lld || options.sections.script.is_some(), options.sections.arch),
+        (options.sections.lld || options.sections.script.is_some(), target.arch),
         options.sections.section_start,
     )
     .filter(|_| {
@@ -203,18 +195,18 @@ pub fn assign_addresses<'link>(
         headers_end: layout
             .image
             .base
-            .checked_add(if options.sections.headerless {
+            .checked_add(if image.headerless {
                 0
             } else {
-                bald_layout_placement::ehdr_size(options.sections.arch)
-                    + layout.image.phnum * bald_layout_placement::phdr_size(options.sections.arch)
+                bald_layout_placement::ehdr_size(target.arch)
+                    + layout.image.phnum * bald_layout_placement::phdr_size(target.arch)
             })
             .context("ELF header address range overflows")?,
         outsecs: &layout.sections.outsecs,
         by_name: &symbols.by_name,
-        arch: options.sections.arch,
-        relax_gp: options.relax_gp && !options.sections.pie,
-        shared: options.sections.shared,
+        arch: target.arch,
+        relax_gp: options.relax_gp && !image.pie,
+        shared: image.shared,
         strip_all: options.strip_all,
         emit_relocs: options.emit_relocs,
         resolution,
@@ -229,12 +221,12 @@ pub fn assign_addresses<'link>(
         incremental_recording,
         pac_iplt: layout.synthetic.ifunc_sections.is_some_and(|sections| sections.pac),
         lld: options.sections.lld,
-        ldata_segment: options.sections.control.ldata_segment,
+        ldata_segment: image.control.ldata_segment,
         bss_placed: options
             .sections
             .section_start
             .iter()
-            .any(|(name, _)| name == ".bss" || name == ".sbss" && options.sections.arch.is_riscv()),
+            .any(|(name, _)| name == ".bss" || name == ".sbss" && target.arch.is_riscv()),
         data_cursor_placed: empty_text_cursor.is_some()
             || options.sections.section_start.iter().any(|(name, _)| {
                 name == ".data"
@@ -244,32 +236,28 @@ pub fn assign_addresses<'link>(
                             || !bald_layout_segments::empty_rodata_start_ignored(
                                 &layout.sections.outsecs,
                                 &layout.sections.order,
-                                (options.sections.arch, options.sections.magic, options.sections.headerless),
+                                (target.arch, image.magic, image.headerless),
                             ))
             }),
         empty_text_cursor,
-        empty_rodata_cursor: options.sections.control.rodata_segment.filter(|_| {
+        empty_rodata_cursor: image.control.rodata_segment.filter(|_| {
             !options.sections.lld
                 && options.sections.script.is_none()
-                && options.sections.control.builtin_separate_code(options.sections.arch, false)
-                    != bald_layout_control::SeparateCode::Off
+                && image.control.builtin_separate_code(target.arch, false) != bald_layout_control::SeparateCode::Off
                 && !layout.sections.outsecs.iter().any(|s| s.name.as_ref() == b".rodata" && s.size != 0)
         }),
         relro_range: (layout.image.relro_addr, layout.image.relro_addr + layout.image.relro_size),
         empty_data_cursor: bald_layout_user_placement::empty_data::Cursor::new(
-            options.sections.arch,
-            options.sections.magic,
-            options.sections.control,
-            options.sections.page_size,
-            options.sections.common_page_size,
+            target.arch,
+            image.magic,
+            image.control,
+            target.page_size,
+            target.common_page_size,
         ),
-        empty_data_skew: options.sections.magic == Default::default()
-            && options.sections.control.builtin_separate_code(options.sections.arch, false)
-                == bald_layout_control::SeparateCode::Off,
-        empty_data_alignment: if options.sections.magic == Default::default()
-            || options.sections.magic == bald_args_elf::Magic::NMagic
-        {
-            options.sections.page_size
+        empty_data_skew: image.magic == Default::default()
+            && image.control.builtin_separate_code(target.arch, false) == bald_layout_control::SeparateCode::Off,
+        empty_data_alignment: if image.magic == Default::default() || image.magic == bald_args_elf::Magic::NMagic {
+            target.page_size
         } else {
             1
         },
@@ -320,9 +308,9 @@ pub fn assign_addresses<'link>(
                 options.sections.lld,
                 options.sections.script,
                 bald_elf_reserved_symbols::headers::Geometry {
-                    raw: options.sections.headerless,
+                    raw: image.headerless,
                     base: layout.image.base,
-                    arch: options.sections.arch,
+                    arch: target.arch,
                     segments: &layout.image.segments,
                     declared: layout.script.script_phdrs.as_deref(),
                 },
@@ -362,10 +350,10 @@ pub fn assign_addresses<'link>(
             headers,
             script_metadata: bald_script_rejected::metadata::redefined(files, resolution, options.sections.lld),
             rejected: &resolution.rejected_symbols,
-            shared: options.sections.shared,
+            shared: image.shared,
             lld: options.sections.lld,
             gc_sections: options.sections.gc_sections,
-            headerless: options.sections.headerless,
+            headerless: image.headerless,
             relocation_needed: &relocation_needed,
             script: options.sections.script,
             gnu_unique: options.finish.gnu_unique,
@@ -378,12 +366,12 @@ pub fn assign_addresses<'link>(
     if !resolution.linker_aliases.is_empty() {
         resolve_context.settle_alias_targets(resolution, bulk_copies.as_deref())?;
     }
-    let relaxing = options.sections.arch.is_riscv() || options.sections.arch.is_loongarch();
+    let relaxing = target.arch.is_riscv() || target.arch.is_loongarch();
     // Static output without scripts needs no dynamic-symbol interpretation.
     // Ordinary definitions can use the same direct record path as giant
     // tables; special sections and definitions still use its general fallback.
-    let static_records = !options.sections.shared
-        && !options.sections.pie
+    let static_records = !image.shared
+        && !image.pie
         && options.sections.script.is_none()
         && options.version_script.is_none()
         && layout.synthetic.dyn_info.is_none();
@@ -474,13 +462,13 @@ pub fn assign_addresses<'link>(
             &resolve_context,
             resolution,
             &prep.sec_shndx,
-            !options.sections.lld && !options.sections.arch.is_ppc64(),
+            !options.sections.lld && !target.arch.is_ppc64(),
         )
     } else {
         Vec::new()
     };
     drop(resolve_context);
-    let save_owners = layout.synthetic.dyn_info.is_some() || options.sections.arch.is_riscv();
+    let save_owners = layout.synthetic.dyn_info.is_some() || target.arch.is_riscv();
     if save_owners && !symbols.script_sym_sections.is_empty() {
         use bald_script_env::SectionRef;
         use bald_script_expr::eval::SymbolSection;
@@ -591,11 +579,9 @@ pub fn assign_addresses<'link>(
                     .dyn_info
                     .as_ref()
                     .and_then(|d| d.layout.plt.entries().map(|p| p.got).or(d.layout.plt.reserved()))
-                    .filter(|_| {
-                        matches!(options.sections.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
-                    })
+                    .filter(|_| matches!(target.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64))
                     .or_else(|| {
-                        matches!(options.sections.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
+                        matches!(target.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64)
                             .then(|| symbols.by_name.get(b".got.plt".as_slice()).copied())
                             .flatten()
                     })
@@ -660,7 +646,7 @@ pub fn assign_addresses<'link>(
         removed: std::sync::OnceLock::new(),
         stripped_debug: options.stripped_debug,
     };
-    let localize_hidden = options.sections.shared || options.localize_hidden && layout.synthetic.dyn_info.is_some();
+    let localize_hidden = image.shared || options.localize_hidden && layout.synthetic.dyn_info.is_some();
     // GNU exports synthesized bounds even with hidden/internal visibility.
     // Script-localized records still stay local; ordinary definitions do too.
     let gnu_bounds: FxHashSet<&[u8]> = resolution
@@ -785,12 +771,12 @@ pub fn assign_addresses<'link>(
         local_idxs.push(&[]);
     }
     let mut global_syms = global_syms;
-    if prep.emit_symtab && options.sections.arch == bald_elf_types::Arch::Sparc64 {
+    if prep.emit_symtab && target.arch == bald_elf_types::Arch::Sparc64 {
         registers::append(files, &mut global_syms, &mut global_origins, prep.record_origins)?;
     }
     // Only 32-bit Arm links append the veneer object, last.
     if prep.emit_symtab
-        && matches!(options.sections.arch, bald_elf_types::Arch::Arm | bald_elf_types::Arch::ArmBe)
+        && matches!(target.arch, bald_elf_types::Arch::Arm | bald_elf_types::Arch::ArmBe)
         && let Some(file) = files.iter().rposition(|file| file.name == bald_arm_cmse::OBJECT_NAME)
     {
         bald_layout_assign_records::claim_veneers(
@@ -833,12 +819,12 @@ pub fn assign_addresses<'link>(
         symbol_flags: &symbol_flags,
         global_flags: &layout.synthetic.global_flags,
         iplt: (&layout.synthetic.iplt, layout.synthetic.ifunc_sections.map(|sections| sections.iplt)),
-        x86_relax: options.finish.x86_relax,
+        x86_relax: target.relax,
         lld: options.sections.lld,
-        pic: options.finish.pie || options.finish.shared,
-        shared: options.finish.shared,
+        pic: image.pie || image.shared,
+        shared: image.shared,
         tp_addr: layout.synthetic.tp_addr,
-        call_nop_suffix: options.finish.x86_call_nop.suffix,
+        call_nop_suffix: target.x86_call_nop.suffix,
     })?;
     if let Some(section_syms) = section_syms {
         // SAFETY: metadata teardown drops owned containers without reading borrowed input.
