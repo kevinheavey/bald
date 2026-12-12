@@ -12,14 +12,9 @@ fn mode(window: bool, zero_to: u64) -> PatchMode {
 
 fn section(mode: PatchMode, out_off: Option<u64>) -> PatchSec {
     PatchSec {
-        out_off,
-        size: 8,
-        src_off: 0,
-        mode,
-        sechash_field_off: None,
-        new_sechash: 0,
-        winhash_field_off: None,
-        new_winhash: 0,
+        output: Some(bald_input_cache_patch::OutputPatch { out_off, size: 8, src_off: 0, mode }),
+        section_hash: None,
+        window_hash: None,
     }
 }
 
@@ -69,7 +64,7 @@ fn compact_geometry_is_checked_against_the_actual_contribution() {
                 },
                 Some(8),
             );
-            sec.size = len as u64;
+            sec.output.as_mut().unwrap().size = len as u64;
             let mut pending = plan(sec);
             pending.files[0].data = vec![0; len].into();
             let image = vec![0; 8 + len];
@@ -118,8 +113,8 @@ fn both_modes_validate_output_and_slot_bounds() {
 fn unplaced_sections_do_not_validate_unused_sizes_or_source_offsets() {
     for window in [true, false] {
         let mut unplaced = section(mode(window, u64::MAX), None);
-        unplaced.size = u64::MAX;
-        unplaced.src_off = usize::MAX;
+        unplaced.output.as_mut().unwrap().size = u64::MAX;
+        unplaced.output.as_mut().unwrap().src_off = usize::MAX;
         let plan = plan(unplaced);
         let (operations, _) = validate_patch_plan(&[], &plan).unwrap().into_parts();
         assert!(operations.is_empty());
@@ -132,7 +127,7 @@ fn gaps_validate_only_the_source_spans_they_copy() {
     window.files[0].data = window.files[0].data[..4].to_vec().into();
     assert_eq!(validate_patch_plan(&[0; 8], &window).err().unwrap().to_string(), "patch input range out of bounds");
 
-    window.files[0].secs[0].mode =
+    window.files[0].secs[0].output.as_mut().unwrap().mode =
         PatchMode::Gaps { copies: vec![GapCopy { input_start: 0, input_end: 4, output_start: 2 }], zero_to: 0 };
     let (operations, _) = validate_patch_plan(&[0; 8], &window).unwrap().into_parts();
     let ValidatedPatchOperation::Gaps(patch) = &operations[0] else { panic!("expected gap patch") };
@@ -176,7 +171,7 @@ fn window_view_borrows_the_checked_plan_and_rejects_late_invalid_ranges() {
         },
         Some(17),
     );
-    sec.size = len as u64;
+    sec.output.as_mut().unwrap().size = len as u64;
     let mut pending = plan(sec);
     pending.files[0].data = vec![0x5a; len].into();
     pending.files[0].input_size = len as u64;
@@ -191,7 +186,7 @@ fn window_view_borrows_the_checked_plan_and_rejects_late_invalid_ranges() {
         panic!("expected explicit windows")
     };
     drop(operations);
-    let PatchMode::Window { windows, .. } = &pending.files[0].secs[0].mode else {
+    let PatchMode::Window { windows, .. } = &pending.files[0].secs[0].output.as_ref().unwrap().mode else {
         panic!("expected source windows");
     };
     assert!(std::ptr::eq(borrowed.as_ptr(), windows.explicit().unwrap().as_ptr()));
@@ -203,7 +198,7 @@ fn window_view_borrows_the_checked_plan_and_rejects_late_invalid_ranges() {
         (len, len + 1),
         (usize::MAX, usize::MAX),
     ] {
-        let PatchMode::Window { windows, .. } = &mut pending.files[0].secs[0].mode else {
+        let PatchMode::Window { windows, .. } = &mut pending.files[0].secs[0].output.as_mut().unwrap().mode else {
             panic!("expected source windows");
         };
         windows.explicit_mut().unwrap()[1023] = PatchWindow { start, end };
@@ -212,9 +207,20 @@ fn window_view_borrows_the_checked_plan_and_rejects_late_invalid_ranges() {
             "patch relocation windows overlap or exceed their section"
         );
     }
-    let PatchMode::Window { windows, .. } = &mut pending.files[0].secs[0].mode else {
+    let PatchMode::Window { windows, .. } = &mut pending.files[0].secs[0].output.as_mut().unwrap().mode else {
         panic!("expected source windows");
     };
     windows.explicit_mut().unwrap()[1023] = PatchWindow { start: len, end: len };
     assert!(validate_patch_plan(&image, &pending).is_ok());
+}
+
+#[test]
+fn metadata_refresh_has_no_image_operation() {
+    let plan = plan(PatchSec {
+        output: None,
+        section_hash: Some(bald_input_cache_patch::SectionHash { offset: 12, value: 9 }),
+        window_hash: None,
+    });
+    let (operations, _) = validate_patch_plan(&[], &plan).unwrap().into_parts();
+    assert!(operations.is_empty());
 }

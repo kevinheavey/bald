@@ -56,22 +56,22 @@ fn fixture() -> (Vec<u8>, PatchPlan, Vec<u8>) {
             data: data.into(),
             input_size: SIZE as u64,
             secs: vec![PatchSec {
-                out_off: Some(at as u64),
-                size: SIZE as u64,
-                src_off: 0,
-                mode: PatchMode::Window {
-                    windows: vec![
-                        PatchWindow { start: 0, end: 8 },
-                        PatchWindow { start: SIZE / 2 - 7, end: SIZE / 2 + 9 },
-                        PatchWindow { start: SIZE - 8, end: SIZE },
-                    ]
-                    .into(),
-                    zero_to: 0,
-                },
-                sechash_field_off: None,
-                new_sechash: 0,
-                winhash_field_off: None,
-                new_winhash: 0,
+                output: Some(bald_input_cache_patch::OutputPatch {
+                    out_off: Some(at as u64),
+                    size: SIZE as u64,
+                    src_off: 0,
+                    mode: PatchMode::Window {
+                        windows: vec![
+                            PatchWindow { start: 0, end: 8 },
+                            PatchWindow { start: SIZE / 2 - 7, end: SIZE / 2 + 9 },
+                            PatchWindow { start: SIZE - 8, end: SIZE },
+                        ]
+                        .into(),
+                        zero_to: 0,
+                    },
+                }),
+                section_hash: None,
+                window_hash: None,
             }],
             drifted: Vec::new(),
             symsize_commits: Vec::new(),
@@ -142,15 +142,15 @@ fn overlaps_short_outputs_mixed_programs_and_slack_fills_abstain_without_mutatio
     assert!(!pool.install(|| parallel_windows(&mut short, &operations)));
     assert_eq!(short, image[..64]);
     drop(operations);
-    let extended = plan.files[0].secs[0].size + 1;
-    if let PatchMode::Window { zero_to, .. } = &mut plan.files[0].secs[0].mode {
+    let extended = plan.files[0].secs[0].output.as_ref().unwrap().size + 1;
+    if let PatchMode::Window { zero_to, .. } = &mut plan.files[0].secs[0].output.as_mut().unwrap().mode {
         *zero_to = extended;
     }
     let (operations, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
     assert!(!pool.install(|| parallel_windows(&mut actual, &operations)));
     assert_eq!(actual, image);
     drop(operations);
-    plan.files[0].secs[0].mode = PatchMode::Gaps { copies: Vec::new(), zero_to: 0 };
+    plan.files[0].secs[0].output.as_mut().unwrap().mode = PatchMode::Gaps { copies: Vec::new(), zero_to: 0 };
     let (operations, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
     assert!(!pool.install(|| parallel_windows(&mut actual, &operations)));
     assert_eq!(actual, image);
@@ -159,7 +159,7 @@ fn overlaps_short_outputs_mixed_programs_and_slack_fills_abstain_without_mutatio
 #[test]
 fn small_unaligned_gaps_match_the_whole_image_oracle_in_serial_and_parallel() {
     let (image, mut plan, _) = fixture();
-    let len = plan.files[0].secs[0].size as usize;
+    let len = plan.files[0].secs[0].output.as_ref().unwrap().size as usize;
     for width in [4, 8] {
         let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         for gap in 0..=17 {
@@ -172,7 +172,7 @@ fn small_unaligned_gaps_match_the_whole_image_oracle_in_serial_and_parallel() {
             // Model a complete copy, then restore the protected bytes from the original image.
             let mut expected = image.clone();
             for file in &plan.files {
-                let at = file.secs[0].out_off.unwrap() as usize;
+                let at = file.secs[0].output.as_ref().unwrap().out_off.unwrap() as usize;
                 let output = &mut expected[at..at + len];
                 output.copy_from_slice(&file.data);
                 for w in &windows {
@@ -181,7 +181,7 @@ fn small_unaligned_gaps_match_the_whole_image_oracle_in_serial_and_parallel() {
             }
             for compact in [false, true] {
                 for file in &mut plan.files {
-                    file.secs[0].mode = PatchMode::Window {
+                    file.secs[0].output.as_mut().unwrap().mode = PatchMode::Window {
                         windows: if compact {
                             WindowUnion::Regular(RegularWindows::with_width(3, width + gap, 32, width, len).unwrap())
                         } else {

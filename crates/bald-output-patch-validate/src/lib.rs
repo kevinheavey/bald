@@ -288,7 +288,7 @@ pub fn validate_patch_plan<'a>(
         check_slot(slotted.as_deref().unwrap_or_default(), &slot)
     };
     for patch_file in &plan.files {
-        for section in &patch_file.secs {
+        for section in patch_file.outputs() {
             match &section.mode {
                 PatchMode::Window { windows, zero_to } => {
                     let Some(output) = section_output(section.out_off, section.size, map.len())? else {
