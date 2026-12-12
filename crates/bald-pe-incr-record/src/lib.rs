@@ -434,6 +434,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         objects,
         pdata,
         merges,
+        suffix_runs: suffix_runs(inputs, &registries),
         groups: registries,
         modules: inputs.objects.len(),
         spare_used: 0,
@@ -684,6 +685,30 @@ fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
     let mut merges: Vec<(Vec<u8>, u32)> = merges.into_iter().map(|(n, o)| (n.to_vec(), o)).collect();
     merges.sort_unstable();
     merges
+}
+
+/// Where each suffix of a `$` namespace lies (`State::suffix_runs`), but for
+/// the sections a reflow keeps in order.
+fn suffix_runs(inputs: &Inputs<'_, '_>, registries: &[Vec<u8>]) -> Vec<bald_pe_incr_suffix_order::Run> {
+    use bald_pe_incr_suffix_order::Recorder;
+    let p = inputs.prepared;
+    (inputs.objects.par_iter().zip(&p.placements).enumerate())
+        .fold(Recorder::default, |mut recorder, (oi, (object, placements))| {
+            for (si, placement) in placements.iter().enumerate() {
+                let name = object.section_name_at(si);
+                if placement.dropped || placement.folded || !name.contains(&b'$') {
+                    continue;
+                }
+                if bald_pe_incr_ordered_state::tracked_group(name, registries).is_none() {
+                    let header = &object.sections[si];
+                    let (out, len) = (placement.out.index() as u32, u64::from(header.size_of_raw_data));
+                    recorder.note(oi as u32, out, name, header.characteristics, placement.off, len);
+                }
+            }
+            recorder
+        })
+        .reduce(Recorder::default, Recorder::merge)
+        .runs()
 }
 
 /// Data groups placed under multiple names (`State::groups`).

@@ -446,6 +446,11 @@ fn finish(
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
+    // Placement keeps each `$` section a reflow does not in its suffix order
+    // (`bald_pe_incr_suffix_order`), among the sections of the objects it
+    // does not lay out again.
+    let in_patch = &state.in_patch;
+    bald_pe_incr_suffix_order::begin(&mut state.suffix_runs, |owner| in_patch.contains(&(owner as usize)));
     let records = unwinds::Records::new(&state, &image);
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
