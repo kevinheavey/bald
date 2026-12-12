@@ -53,8 +53,9 @@ pub(super) fn append(
             segment,
             name
         );
-        let at = section.size;
-        section.size = at.checked_add(u64::try_from(bytes.len())?).context("Mach-O created section exceeds u64")?;
+        let at = section.extent.allocated();
+        section.extent =
+            at.checked_add(u64::try_from(bytes.len())?).context("Mach-O created section exceeds u64")?.into();
         pieces.push((OutputSectionId::from_usize_unchecked(index), at));
     }
     Ok(pieces)

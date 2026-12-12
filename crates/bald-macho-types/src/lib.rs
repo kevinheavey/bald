@@ -781,3 +781,66 @@ mod segment_and_section_names {
         assert!(Segment::Other.is("__DATA") && !Segment::Other.is("__TEXT"));
     }
 }
+
+/// Whether a later incremental link may place atoms in this output section:
+/// plain code, data, C strings, literal pools, zerofill, and thread-local
+/// variables with their initial values. dyld sets every thread variable
+/// descriptor it finds, so spare zeroed ones are harmless. Sections the runtime
+/// walks as arrays of other things (initializers, Objective-C and Swift
+/// lists), linker-built tables and unwind sections may not: a change there
+/// links in full.
+fn incremental_section(segname: &str, sectname: &str, flags: u32) -> bool {
+    const REGULAR: u32 = 0;
+    const ZEROFILL: u32 = 1;
+    const CSTRINGS: u32 = 2;
+    const THREAD_LOCAL: [u32; 3] = [0x11, 0x12, 0x13];
+    const LITERALS: [u32; 3] = [3, 4, 0xe];
+    let kind = flags & SECTION_TYPE;
+    // DWARF unwind: a patch adds its changed objects' frames, which
+    // `__unwind_info` then names by offset.
+    let frames = Segment::Text.is(segname) && SectionKind::EhFrame.is(sectname);
+    frames
+        || matches!(segname, "__TEXT" | "__DATA" | "__DATA_CONST")
+            && (matches!(kind, REGULAR | ZEROFILL | CSTRINGS)
+                || LITERALS.contains(&kind)
+                || THREAD_LOCAL.contains(&kind))
+            && !(sectname.starts_with("__objc")
+                || sectname.starts_with("__swift")
+                || matches!(sectname, "__cfstring" | "__unwind_info" | "__const_objcinfo"))
+}
+
+/// A custom data section can be enumerated to its advertised end.
+fn exact_data(seg: &str, name: &str, flags: u32) -> bool {
+    matches!(seg, "__DATA" | "__DATA_CONST")
+        && matches!(flags & SECTION_TYPE, 0 | 1)
+        && !matches!(name, "__data" | "__bss" | "__common" | "__const")
+}
+
+/// Some fixed runtime arrays also require their exact advertised length.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SectionPolicy {
+    Fixed,
+    FixedExact,
+    Expandable,
+    Exact,
+}
+
+impl SectionPolicy {
+    #[inline]
+    pub fn of(seg: &str, name: &str, flags: u32) -> Self {
+        match (incremental_section(seg, name, flags), exact_data(seg, name, flags)) {
+            (true, false) => Self::Expandable,
+            (true, true) => Self::Exact,
+            (false, true) => Self::FixedExact,
+            (false, false) => Self::Fixed,
+        }
+    }
+    #[inline]
+    pub fn can_place(self) -> bool {
+        matches!(self, Self::Expandable | Self::Exact)
+    }
+    #[inline]
+    pub fn exact(self) -> bool {
+        matches!(self, Self::Exact | Self::FixedExact)
+    }
+}

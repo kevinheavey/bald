@@ -24,7 +24,7 @@ fn snapshot(result: &Result<(ImageLayout, Vec<OutSec>), String>) -> Vec<u8> {
         Err(error) => serde_json::json!({"error":error}),
         Ok((p, sections)) => serde_json::json!({
             "sections": sections.iter().map(|s|serde_json::json!([
-                s.segname,s.sectname,s.flags,s.align_pow2,s.size,s.addr,s.offset,
+                s.segname,s.sectname,s.flags,s.align_pow2,s.extent.allocated(),s.addr,s.offset,
                 s.zerofill,s.reserved1,s.reserved2,s.parts.len()])).collect::<Vec<_>>(),
             "text":p.text_out.iter().map(|id|id.index()).collect::<Vec<_>>(),
             "data":p.data_out.iter().map(|id|id.index()).collect::<Vec<_>>(),
@@ -54,7 +54,6 @@ pub fn run() {
             let tls = i % 4 != 0 && i % 11 == 0;
             let zerofill = i % 4 != 0 && i % 7 == 0;
             OutSec {
-                private_tail: 0,
                 segname: segment.into(),
                 sectname: name,
                 flags: if i % 4 == 0 {
@@ -67,7 +66,7 @@ pub fn run() {
                     0
                 },
                 align_pow2: (i % 4) as u32,
-                size: 1 + (i % 63) as u64,
+                extent: (1 + (i % 63) as u64).into(),
                 addr: 0,
                 offset: 0,
                 zerofill,

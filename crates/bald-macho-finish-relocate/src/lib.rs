@@ -201,17 +201,17 @@ fn rewrite_tls_descriptor_offsets(output: &mut [u8], sections: &[OutSec]) -> Res
         .iter()
         .filter_map(|section| {
             matches!(section.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL)
-                .then_some((section.addr, section.addr + section.size))
+                .then_some((section.addr, section.addr + section.extent.allocated()))
         })
         .reduce(|(left_base, left_end), (right_base, right_end)| (left_base.min(right_base), left_end.max(right_end)));
     let Some((tls_base, tls_end)) = tls_span else {
         return Ok(());
     };
     if let Some(section) = sections.iter().find(|section| {
-        section.size > 0
+        section.extent.allocated() > 0
             && !matches!(section.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL)
             && section.addr < tls_end
-            && section.addr + section.size > tls_base
+            && section.addr + section.extent.allocated() > tls_base
     }) {
         bail!(
             "{},{} lies inside the thread-local span {:#x}..{:#x} — dyld copies \
@@ -226,7 +226,7 @@ fn rewrite_tls_descriptor_offsets(output: &mut [u8], sections: &[OutSec]) -> Res
 
     for descriptors in sections.iter().filter(|section| section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES) {
         let offset = descriptors.offset as usize;
-        let size = descriptors.size as usize;
+        let size = descriptors.extent.allocated() as usize;
         let end = offset
             .checked_add(size)
             .filter(|&end| end <= output.len())
@@ -314,8 +314,8 @@ pub fn write_unwind(input: UnwindInput<'_>) -> Result<()> {
         .map(|section| -> Result<_> {
             let offset = usize::try_from(section.offset)
                 .map_err(|e| int_context(e, "Mach-O __eh_frame offset exceeds usize"))?;
-            let size =
-                usize::try_from(section.size).map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
+            let size = usize::try_from(section.extent.allocated())
+                .map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
             let end = offset.checked_add(size).context("Mach-O __eh_frame range overflows usize")?;
             let bytes = output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
             Ok(fde_offsets(bytes, section))

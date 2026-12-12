@@ -10,14 +10,13 @@ fn section() -> OutSec {
         sectname: String::new(),
         flags: kani::any(),
         align_pow2: kani::any(),
-        size,
+        extent: bald_macho_core::SectionExtent::checked(size, private_tail).unwrap(),
         addr: kani::any(),
         offset: kani::any(),
         zerofill: kani::any(),
         reserved1: kani::any(),
         reserved2: kani::any(),
         parts: Vec::new(),
-        private_tail,
     }
 }
 
@@ -51,17 +50,14 @@ fn restoring_geometry_preserves_visible_extent_and_current_parts() {
     saved(&old).apply(&mut current);
     assert_eq!(current.parts.len(), 1);
     assert_eq!(current.parts[0], part);
-    assert_eq!(current.size, old.size);
-    assert_eq!(current.size - current.private_tail, old.size - old.private_tail);
+    assert_eq!(current.extent, old.extent);
+    assert_eq!(current.extent.visible(), old.extent.visible());
     assert_eq!((current.addr, current.offset, current.align_pow2), (old.addr, old.offset, old.align_pow2));
     assert_eq!(
         (current.flags, current.zerofill, current.reserved1, current.reserved2),
         (old.flags, old.zerofill, old.reserved1, old.reserved2)
     );
-    kani::cover!(
-        current.size == 0x4008 && current.private_tail == 0x4000,
-        "eight reported bytes with a private growth reserve"
-    );
+    kani::cover!(current.extent.parts() == (0x4008, 0x4000), "eight reported bytes with a private growth reserve");
 }
 
 #[kani::proof]
@@ -99,7 +95,17 @@ fn stale_indices_reject_the_plan_before_mutating_any_section() {
     let mut current = [section(), section()];
     let i = usize::from(kani::any::<bool>());
     let geometry = |s: &OutSec| {
-        (s.size, s.private_tail, s.offset, s.addr, s.flags, s.align_pow2, s.zerofill, s.reserved1, s.reserved2)
+        (
+            s.extent.allocated(),
+            s.extent.parts().1,
+            s.offset,
+            s.addr,
+            s.flags,
+            s.align_pow2,
+            s.zerofill,
+            s.reserved1,
+            s.reserved2,
+        )
     };
     let before = geometry(&current[i]);
     let result = plan.apply(&mut current);

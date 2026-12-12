@@ -83,7 +83,7 @@ pub fn prepare(mini: &mut Mini, state: &StateView<'_>, new: &FxHashMap<String, i
 
 fn take(mini: &mut Mini, index: usize, size: u64, align: u64) -> Result<u64, String> {
     let at = mini.cursors[index].next_multiple_of(align);
-    if at.checked_add(size).is_none_or(|end| end > mini.out_secs[index].size) {
+    if at.checked_add(size).is_none_or(|end| end > mini.out_secs[index].extent.allocated()) {
         return Err("synthetic section reserve is exhausted".into());
     }
     mini.cursors[index] = at + size;
@@ -102,31 +102,31 @@ fn selector(mini: &mut Mini) -> Result<(u64, u64), String> {
     let data = section(mini, "__DATA", "__data")?;
     let refs = section(mini, "__DATA", "__objc_selrefs")?;
     let span = 1u64.checked_shl(mini.out_secs[refs].align_pow2).ok_or("selector alignment exceeds u64")?.max(8);
-    if mini.out_secs[data].addr + mini.out_secs[data].size != mini.out_secs[refs].addr
-        || mini.out_secs[data].size < mini.cursors[data] + span
+    if mini.out_secs[data].addr + mini.out_secs[data].extent.allocated() != mini.out_secs[refs].addr
+        || mini.out_secs[data].extent.allocated() < mini.cursors[data] + span
     {
         return Err("selector-reference reserve is exhausted or not adjacent".into());
     }
-    mini.out_secs[data].size -= span;
+    mini.out_secs[data].extent = (mini.out_secs[data].extent.allocated() - span).into();
     mini.out_secs[refs].addr -= span;
     mini.out_secs[refs].offset = mini.out_secs[refs]
         .offset
         .checked_sub(u32::try_from(span).map_err(|_| "selector span exceeds u32")?)
         .ok_or("selector file offset underflows")?;
-    mini.out_secs[refs].size += span;
-    mini.cursors[refs] = mini.out_secs[refs].size;
+    mini.out_secs[refs].extent = (mini.out_secs[refs].extent.allocated() + span).into();
+    mini.cursors[refs] = mini.out_secs[refs].extent.allocated();
     Ok((mini.out_secs[refs].addr, span))
 }
 fn image_info(mini: &mut Mini) -> Result<(), String> {
     let Some(info) = mini.out_secs.iter().position(|out| out.sectname == "__const_objcinfo") else {
         return Ok(());
     };
-    if mini.out_secs[info].size != 0 || mini.cursors[info] != 0 {
+    if mini.out_secs[info].extent.allocated() != 0 || mini.cursors[info] != 0 {
         return Err("the inactive image-info section contains source bytes".into());
     }
     let seg = mini.out_secs[info].segname.clone();
     let storage = section(mini, &seg, "__const")?;
-    let limit = mini.out_secs[storage].addr + mini.out_secs[storage].size;
+    let limit = mini.out_secs[storage].addr + mini.out_secs[storage].extent.allocated();
     let at = limit.checked_sub(8).ok_or("image-info reserve is empty")? & !7;
     let size = at.checked_sub(mini.out_secs[storage].addr).ok_or("image-info reserve is empty")?;
     if size < mini.cursors[storage] {
@@ -134,10 +134,10 @@ fn image_info(mini: &mut Mini) -> Result<(), String> {
     }
     mini.out_secs[info].addr = at;
     mini.out_secs[info].offset = mini.out_secs[storage].offset + size as u32;
-    mini.out_secs[info].size = 8;
+    mini.out_secs[info].extent = 8u64.into();
     mini.out_secs[info].sectname = "__objc_imageinfo".into();
     mini.cursors[info] = 8;
-    mini.out_secs[storage].size = size;
+    mini.out_secs[storage].extent = size.into();
     Ok(())
 }
 pub fn allocate(mini: &mut Mini, names: &[NameId]) -> Result<Vec<Added>, String> {

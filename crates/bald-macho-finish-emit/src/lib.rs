@@ -235,7 +235,7 @@ pub fn emit(
     // The header is content too; padding that is not zero is written.
     let contents = (input.image.sections.iter())
         .filter(|section| !section.zerofill)
-        .map(|section| (u64::from(section.offset), section.size))
+        .map(|section| (u64::from(section.offset), section.extent.allocated()))
         .chain([(0, split as u64)])
         .collect();
     let mut holes = bald_macho_linkedit::padding_holes(contents, image.len() as u64);
@@ -452,7 +452,7 @@ fn emit_parts(
         let slots = |section: Option<OutputSectionId>, width: u64, used: usize| {
             section
                 .and_then(|section| sections.get(section.index()))
-                .map_or(used, |section| (section.size / width.max(1)) as usize)
+                .map_or(used, |section| (section.extent.allocated() / width.max(1)) as usize)
                 .max(used)
         };
         let stub_slots = slots(
@@ -846,12 +846,11 @@ mod tests {
     #[cfg(target_pointer_width = "64")]
     fn indirect_symbol_starts_reject_u32_overflow() {
         let mut sections = [OutSec {
-            private_tail: 0,
             segname: "__TEXT".to_string(),
             sectname: "__stubs".to_string(),
             flags: 0,
             align_pow2: 0,
-            size: 0,
+            extent: 0u64.into(),
             addr: 0,
             offset: 0,
             zerofill: false,
