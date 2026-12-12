@@ -88,7 +88,9 @@ PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to
 PUB1	output-patch-validate	disjoint_repairs_agree_with_ownership	a <= start && end <= b	a <= start && start < b	result.is_ok() == valid && (OVERLAPS || !conflict)
 PUB1.overlap	output-patch-validate	overlapping_repairs_still_require_valid_fields	!(1..=8).contains(&width)	!(1..=9).contains(&width)	result.is_ok() == valid && (OVERLAPS || !conflict)
 PUB2.append	elf-incr-endbr-scalar/writes.rs	production_rows_drive_successive_repairs	Self::One(write) => output.push(write),	Self::One(write) => if !output.is_empty() { output.push(write); },	queued.len() == usize::from(image != fresh)
+PUB2.publish	elf-incr-endbr/transitions/prepare.rs	pending_routes_reach_the_file_before_clearance	if consumed != file.route_changes.len() {	if consumed > file.route_changes.len() {	result.is_some() == accepted
 PUB2.rows	elf-incr-endbr-scalar/prepare.rs	production_rows_drive_successive_repairs	let selected = BoundTarget::resolve(member, new)?;	let selected = BoundTarget::resolve(member, old)?;	writes.changed() == (image != fresh)
+PUB2.transfer	elf-incr-endbr/transitions/prepare.rs	pending_routes_reach_the_file_before_clearance	(old_row, row),	(old_row, old_row),	result.is_some() == accepted
 PUB3	relink-store/index.rs	torn_append_selects_the_latest_sealed_record	end = start + FOOTER - 1;	end = start + FOOTER - 2;	next == bytes.len() - 8 && next >= 48
 PUB3.footer	relink-store/index.rs	every_scan_candidate_matches_the_footer_decoder	footer.get(16..)? == hash(&index)	footer.get(16..)? != hash(&index)	actual.is_some() == expected.is_some()
 PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	failed.store(true, std::sync::atomic::Ordering::Relaxed);	failed.store(false, std::sync::atomic::Ordering::Relaxed);	result.is_some() == valid
