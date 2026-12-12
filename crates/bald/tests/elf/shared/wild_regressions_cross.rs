@@ -6,18 +6,6 @@
 use super::*;
 use bald_test_support_host_tools::skip_unless;
 
-fn clang_targets(target: &str) -> bool {
-    let Ok(probe) = tempfile::tempdir() else {
-        return false;
-    };
-    Command::new("clang")
-        .arg(format!("--target={target}"))
-        .args(["-c", "-x", "assembler", "/dev/null", "-o"])
-        .arg(probe.path().join("probe.o"))
-        .output()
-        .is_ok_and(|out| out.status.success())
-}
-
 fn assemble(t: &TestDir, target: &str, name: &str, source: &str) -> PathBuf {
     compile_with(t, "clang", &[&format!("--target={target}")], name, source)
 }
@@ -261,9 +249,7 @@ fn wild_3015_riscv_out_of_order_relaxation_relocations() {
     // GNU as keeps the .reloc order; clang may sort it.
     let gnu = Command::new("riscv64-linux-gnu-as")
         .args(["-march=rv64gc", "-mabi=lp64d"])
-        .arg(&src)
-        .arg("-o")
-        .arg(&object)
+        .input_output(&src, &object)
         .output()
         .is_ok_and(|out| out.status.success());
     if !gnu {
@@ -307,13 +293,8 @@ fn wild_3119_riscv_relaxation_keeps_function_alignment_across_rvc_and_non_rvc() 
     let gcc = "riscv64-linux-gnu-gcc";
     skip_unless!(Command::new(gcc).arg("--version").output().is_ok_and(|out| out.status.success()));
     let t = TestDir::new();
-    let a = compile_with(
-        &t,
-        gcc,
-        &["-march=rv64gc", "-mabi=lp64d", "-O2", "-mrelax"],
-        "a.c",
-        "__attribute__((noinline, aligned(4))) void x1(void) {}\n",
-    );
+    let compile = compiler(&t, gcc, &["-march=rv64gc", "-mabi=lp64d", "-O2", "-mrelax"]);
+    let a = compile("a.c", "__attribute__((noinline, aligned(4))) void x1(void) {}\n");
     let b = compile_with(
         &t,
         gcc,
@@ -321,10 +302,7 @@ fn wild_3119_riscv_relaxation_keeps_function_alignment_across_rvc_and_non_rvc() 
         "b.c",
         "__attribute__((noinline)) void b_pad(void) {}\n__attribute__((noinline, aligned(8))) void x2(void) {}\n",
     );
-    let driver = compile_with(
-        &t,
-        gcc,
-        &["-march=rv64gc", "-mabi=lp64d", "-O2", "-mrelax"],
+    let driver = compile(
         "driver.c",
         "void x1(void);\nvoid x2(void);\nint main(void) { x1(); x2(); return ((unsigned long)x1 % 4 == 0 && (unsigned long)x2 % 8 == 0) ? 0 : 1; }\n",
     );
@@ -362,20 +340,11 @@ fn wild_3128_relocatable_link_of_duplicate_comdat_on_riscv_and_aarch64() {
         }
         let t = TestDir::new();
         let comdat = "inline __attribute__((noinline)) int comdat_value() { return 42; }\n";
-        let left = compile_with(
-            &t,
-            cxx,
-            &["-O2", "-fPIC"],
-            "left.cc",
-            &format!("{comdat}extern \"C\" void *left() {{ return (void *)&comdat_value; }}\n"),
-        );
-        let right = compile_with(
-            &t,
-            cxx,
-            &["-O2", "-fPIC"],
-            "right.cc",
-            &format!("{comdat}extern \"C\" void *right() {{ return (void *)&comdat_value; }}\n"),
-        );
+        let compile = compiler(&t, cxx, &["-O2", "-fPIC"]);
+        let left =
+            compile("left.cc", &format!("{comdat}extern \"C\" void *left() {{ return (void *)&comdat_value; }}\n"));
+        let right =
+            compile("right.cc", &format!("{comdat}extern \"C\" void *right() {{ return (void *)&comdat_value; }}\n"));
         let direct = t.path("direct.so");
         output_ok(with_bald(cxx, &t).args(["-nostdlib", "-shared"]).arg(&left).arg(&right).arg("-o").arg(&direct), cxx);
         let partial = t.path("partial.o");

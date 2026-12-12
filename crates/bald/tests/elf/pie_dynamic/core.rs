@@ -106,8 +106,7 @@ fn main() {
     Command::new("rustc")
         .arg("-C")
         .arg(format!("link-arg=-B{}", bdir.display()))
-        .arg("-o")
-        .arg(&exe)
+        .output_file(&exe)
         .arg(&src)
         .checked_output();
     let res = run(&exe);
@@ -197,8 +196,7 @@ fn over_page_aligned_data_stays_aligned_in_pie_and_shared_library() {
     assert!(load_aligns(&so).iter().any(|align| align == "0x100000"));
     let user = t.path("user");
     with_bald("gcc", &t)
-        .arg("-o")
-        .arg(&user)
+        .output_file(&user)
         .arg(&main)
         .arg(&so)
         .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))

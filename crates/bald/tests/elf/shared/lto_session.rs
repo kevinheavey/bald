@@ -8,9 +8,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
     let plugin = t.path("session.so");
     Command::new("cc")
         .args(["-shared", "-fPIC", "-Wall", "-Werror"])
-        .arg(source)
-        .arg("-o")
-        .arg(&plugin)
+        .input_output(source, &plugin)
         .checked_as("plugin");
     let native = compile_with(
         &t,
@@ -34,9 +32,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
     let child = bald_ld()
         .args(["--no-fork", "--entry=_start", "--plugin"])
         .arg(&plugin)
-        .arg(&ir)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&ir, &exe)
         .env("BALD_TEST_PLUGIN_NATIVE", &generated)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -71,8 +67,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
                 .args(["--no-fork", "--threads=4", "--entry=_start", "--plugin"])
                 .arg(&plugin)
                 .args([&first_ir, &second_ir])
-                .arg("-o")
-                .arg(&exe)
+                .output_file(&exe)
                 .env("BALD_TEST_PLUGIN_NATIVE", &generated);
             if fail_second {
                 command.env("BALD_TEST_PLUGIN_FAIL_SECOND", "1");
@@ -109,9 +104,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
         .arg(&plugin)
         .args(["--plugin-opt=decline", "--plugin"])
         .arg(&second)
-        .arg(&ir)
-        .arg("-o")
-        .arg(&exe)
+        .input_output(&ir, &exe)
         .env("BALD_TEST_PLUGIN_NATIVE", &generated)
         .checked_output();
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -127,9 +120,7 @@ fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
         let output = bald_ld()
             .args(["--no-fork", "--entry=_start", "--plugin"])
             .arg(&plugin)
-            .arg(&ir)
-            .arg("-o")
-            .arg(t.path("failed"))
+            .input_output(&ir, t.path("failed"))
             .env("BALD_TEST_PLUGIN_NATIVE", &generated)
             .env(failure, "1")
             .output()

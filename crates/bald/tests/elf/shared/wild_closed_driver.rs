@@ -40,7 +40,7 @@ fn wild_2358_library_search_goes_directory_by_directory() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir_all(t.path("static")).unwrap();
     std::fs::create_dir_all(t.path("shared")).unwrap();
-    let foo = compile_with(&t, "cc", &["-fPIC"], "foo_static.c", "int foo(void) { return 42; }\n");
+    let foo = cc_pic(&t, "foo_static.c", "int foo(void) { return 42; }\n");
     let archive = t.archive("libfoo.a", &[&foo], "crs");
     std::fs::rename(archive, t.path("static/libfoo.a")).unwrap();
     t.write("foo_shared.c", "int foo(void) { return 37; }\n");
@@ -341,7 +341,7 @@ fn wild_615_repeated_rpath_options_are_joined_with_colons() {
 fn wild_578_sysroot_relative_library_directory() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir_all(t.path("root/foo/bar")).unwrap();
-    let member = compile_with(&t, "cc", &[], "a.c", "int fa(void) { return 3; }\n");
+    let member = cc_object(&t, "a.c", "int fa(void) { return 3; }\n");
     let archive = t.archive("libfoo.a", &[&member], "crs");
     std::fs::rename(archive, t.path("root/foo/bar/libfoo.a")).unwrap();
     t.write("main.c", "int fa(void);\nint main(void) { return fa(); }\n");
@@ -386,7 +386,7 @@ fn wild_3124_gc_keeps_patchable_function_entries_of_live_code() {
         let object =
             compile_with(&t, compiler, &["-O0", "-ffunction-sections", "-fpatchable-function-entry=2"], "p.c", source);
         let out = t.path("out");
-        checked(bald_ld().args(["-e", "_start", "--gc-sections"]).arg(&object).arg("-o").arg(&out));
+        checked(bald_ld().args(["-e", "_start", "--gc-sections"]).input_output(&object, &out));
         let headers = readelf_ok(&["-SW"], &out);
         let line = headers
             .lines()
@@ -418,15 +418,10 @@ fn wild_2921_defsym_alias_is_not_exported() {
 fn wild_2920_exact_dynamic_list_entry_matches_symver_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O1", "-fPIC"];
-    let call = compile_with(&t, "cc", &flags, "call.c", "int f0(void);\nint call_f0(void) { return f0(); }\n");
-    let def = compile_with(
-        &t,
-        "cc",
-        &flags,
-        "def.c",
-        "int f0_impl(void) { return 45; }\n__asm__(\".symver f0_impl, f0@@V1\");\n",
-    );
-    compile_with(&t, "cc", &flags, "pre.c", "int f0(void) { return 11; }\n");
+    let compile = compiler(&t, "cc", &flags);
+    let call = compile("call.c", "int f0(void);\nint call_f0(void) { return f0(); }\n");
+    let def = compile("def.c", "int f0_impl(void) { return 45; }\n__asm__(\".symver f0_impl, f0@@V1\");\n");
+    compile("pre.c", "int f0(void) { return 11; }\n");
     checked(Command::new("cc").args(["-shared", "pre.o", "-o", "pre.so"]).current_dir(t.dir.path()));
     t.write("versions.map", "V1 { global: f0; call_f0; local: *; };\n");
     t.write("exact.list", "{ f0; };\n");
@@ -444,9 +439,7 @@ fn wild_2920_exact_dynamic_list_entry_matches_symver_definition() {
                 .arg("--dynamic-list")
                 .arg(t.path(&format!("{list}.list")))
                 .arg(&def)
-                .arg(&call)
-                .arg("-o")
-                .arg(&library),
+                .input_output(&call, &library),
         );
         checked(
             Command::new("cc")
@@ -470,22 +463,14 @@ fn wild_2997_ctors_markers_stay_out_of_init_array() {
             ".section .ctors,\"aw\",@progbits\n.p2align 3\n.quad {word}\n.section .dtors,\"aw\",@progbits\n.p2align 3\n.quad {word}\n.section .note.GNU-stack,\"\",@progbits\n"
         )
     };
-    compile_with(&t, "cc", &[], "crt/crtbegin.s", &marker("-1"));
-    compile_with(&t, "cc", &[], "crt/crtend.s", &marker("0"));
-    compile_with(
-        &t,
-        "cc",
-        &["-O2", "-fPIE"],
+    cc_object(&t, "crt/crtbegin.s", &marker("-1"));
+    cc_object(&t, "crt/crtend.s", &marker("0"));
+    let compile = compiler(&t, "cc", &["-O2", "-fPIE"]);
+    compile(
         "legacy.c",
         "#include <stdio.h>\nstatic void legacy_ctor(void) { puts(\"legacy ctor ran\"); }\n__attribute__((section(\".ctors\"), used)) static void (*const legacy_ctor_ptr)(void) = legacy_ctor;\n",
     );
-    compile_with(
-        &t,
-        "cc",
-        &["-O2", "-fPIE"],
-        "main.c",
-        "#include <stdio.h>\nint main(void) { puts(\"main ran\"); return 0; }\n",
-    );
+    compile("main.c", "#include <stdio.h>\nint main(void) { puts(\"main ran\"); return 0; }\n");
     let inputs = ["-pie", "crt/crtbegin.o", "main.o", "legacy.o", "crt/crtend.o"];
     let (code, stdout) = link_and_run(&t, "cc", &inputs);
     assert_eq!((code, stdout.as_str()), (Some(0), "legacy ctor ran\nmain ran\n"));
@@ -506,14 +491,12 @@ fn wild_2997_ctors_markers_stay_out_of_init_array() {
 fn wild_2917_strong_lto_definition_beats_native_weak() {
     skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     let t = TestDir::new();
-    compile_with(
-        &t,
-        "clang",
-        &["-O2"],
+    let compile = compiler(&t, "clang", &["-O2"]);
+    compile(
         "weak.c",
         "__attribute__((weak)) int weak_fn(void) { return 1; }\nint target(void) { return weak_fn(); }\n",
     );
-    compile_with(&t, "clang", &["-O2"], "main.c", "int target(void);\nint main(void) { return target(); }\n");
+    compile("main.c", "int target(void);\nint main(void) { return target(); }\n");
     compile_with(&t, "clang", &["-O2", "-flto"], "strong.c", "int weak_fn(void) { return 2; }\n");
     let linker = bald_as(t.dir.path(), "ld.lld");
     for order in [["main.o", "weak.o", "strong.o"], ["strong.o", "main.o", "weak.o"]] {
@@ -576,11 +559,9 @@ fn wild_2734_tlsdesc_thread_local_after_other_tls() {
         "lib.cc",
         "struct Info { int held = 0; int tags = 0; long times[3]; const void *locks[8]; Info() {} };\nstatic Info &info() { thread_local Info t; return t; }\nextern \"C\" void on_locked(const void *l) { Info &t = info(); t.locks[t.held++] = l; }\nextern \"C\" int about_to_unlock() { Info &t = info(); return t.held--; }\n",
     );
-    compile_with(&t, "g++", &["-O2"], "pad.cc", "thread_local char pad = 0;\n");
-    compile_with(
-        &t,
-        "g++",
-        &["-O2"],
+    let compile = compiler(&t, "g++", &["-O2"]);
+    compile("pad.cc", "thread_local char pad = 0;\n");
+    compile(
         "main.cc",
         "extern \"C\" void on_locked(const void *);\nextern \"C\" int about_to_unlock();\nextern thread_local char pad;\nint main() { pad = 1; on_locked(nullptr); return about_to_unlock() == 1 ? 0 : 1; }\n",
     );
@@ -613,12 +594,10 @@ fn wild_2616_2578_overaligned_tbss_after_tdata() {
 #[test]
 fn wild_2579_copy_relocation_for_data_reference() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let provider = compile_with(&t, "cc", &[], "lib.s", ".data\n.globl v\n.type v,@object\n.size v, 4\nv:\n.long 7\n");
-    checked(bald_ld().arg("-shared").arg(&provider).arg("-o").arg(t.path("librepro.so")));
-    let main = compile_with(
+    let provider = cc_object(&t, "lib.s", ".data\n.globl v\n.type v,@object\n.size v, 4\nv:\n.long 7\n");
+    checked(bald_ld().arg("-shared").input_output(&provider, t.path("librepro.so")));
+    let main = cc_object(
         &t,
-        "cc",
-        &[],
         "main.s",
         ".data\np:\n.long v\n.text\n.globl _start\n_start:\nmov p(%rip), %eax\nmov (%rax), %edi\nmov $60, %eax\nsyscall\n",
     );
@@ -628,9 +607,7 @@ fn wild_2579_copy_relocation_for_data_reference() {
             Command::new(&linker)
                 .args(["--dynamic-linker=/lib64/ld-linux-x86-64.so.2", "-rpath", "$ORIGIN"])
                 .arg(&main)
-                .arg(t.path("librepro.so"))
-                .arg("-o")
-                .arg(&out),
+                .input_output(t.path("librepro.so"), &out),
         );
         assert_eq!(run(&out).status.code(), Some(7), "{}", linker.display());
         assert!(readelf_ok(&["-rW"], &out).contains("R_X86_64_COPY"));

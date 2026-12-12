@@ -36,9 +36,7 @@ fn ibt_outputs_get_landing_pads_in_the_plt_and_still_bind_lazily() {
     let main = t.write("main.c", PROGRAM);
     for (pie, bind) in [("-pie", "-Wl,-z,lazy"), ("-no-pie", "-Wl,-z,now")] {
         let program = t.path("main");
-        with_bald("gcc", &t)
-            .args(["-fcf-protection=full", "-Wl,-z,ibt", pie, bind, "-o"])
-            .arg(&program)
+        driver_output(&t, "gcc", &["-fcf-protection=full", "-Wl,-z,ibt", pie, bind], &program)
             .arg(&main)
             .arg(&library)
             .arg(&rpath)

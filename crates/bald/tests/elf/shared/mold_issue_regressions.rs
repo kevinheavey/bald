@@ -5,19 +5,6 @@
 use super::*;
 use bald_test_support_host_tools::skip_unless;
 
-/// Clang takes `--target=<triple>`, not `--target <triple>`.
-fn clang_targets(target: &str) -> bool {
-    let Ok(probe) = tempfile::tempdir() else {
-        return false;
-    };
-    Command::new("clang")
-        .arg(format!("--target={target}"))
-        .args(["-c", "-x", "assembler", "/dev/null", "-o"])
-        .arg(probe.path().join("probe.o"))
-        .output()
-        .is_ok_and(|out| out.status.success())
-}
-
 /// Link `object` into a shared library with Bald's LLD (or GNU)
 /// personality: the local-exec `relocation` must be refused by name.
 #[track_caller]
@@ -72,13 +59,13 @@ fn mold_957_relocatable_debug_relocations_name_valid_symbols() {
     let object = compile_with(&t, "gcc", &["-g"], "a.c", "int main() {\n    return 0;\n}\n");
     for lld in [false, true] {
         let partial = t.path("a2.o");
-        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&object).arg("-o").arg(&partial));
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").input_output(&object, &partial));
         // The system GNU ld checks every relocation's symbol index.
         let gnu = t.path("gnu.out");
-        Command::new("gcc").arg(&partial).arg("-o").arg(&gnu).checked_as("gcc with GNU ld");
+        Command::new("gcc").input_output(&partial, &gnu).checked_as("gcc with GNU ld");
         assert_eq!(run(&gnu).status.code(), Some(0));
         let program = t.path("bald.out");
-        with_bald("gcc", &t).arg(&partial).arg("-o").arg(&program).checked_as("gcc with Bald");
+        with_bald("gcc", &t).input_output(&partial, &program).checked_as("gcc with Bald");
         assert_eq!(run(&program).status.code(), Some(0));
     }
 }
@@ -217,9 +204,7 @@ fn mold_1760_quoted_version_script_name_with_a_backslash() {
             Command::new(personality_linker(&t, lld))
                 .arg("-shared")
                 .arg(format!("--version-script={}", t.path("version.map").display()))
-                .arg(&object)
-                .arg("-o")
-                .arg(&library),
+                .input_output(&object, &library),
         );
         let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &library);
         assert!(dynsyms.lines().any(|line| line.ends_with(" a\\b@@V1")), "lld={lld}:\n{dynsyms}");
@@ -233,12 +218,12 @@ fn mold_1760_quoted_version_script_name_with_a_backslash() {
 fn mold_1758_common_symbol_beats_a_weak_definition() {
     let Some(t) = TestDir::x86_64() else { return };
     let common = compile_with(&t, "gcc", &["-fcommon"], "common.c", "int sig;\n");
-    let weak = compile_with(&t, "gcc", &[], "weak.c", "__attribute__((weak)) int sig = 2;\n");
-    let main = compile_with(&t, "gcc", &[], "main.c", "extern int sig;\nint main(void) { return sig; }\n");
+    let weak = gcc_object(&t, "weak.c", "__attribute__((weak)) int sig = 2;\n");
+    let main = gcc_object(&t, "main.c", "extern int sig;\nint main(void) { return sig; }\n");
     for lld in [false, true] {
         for order in [[&common, &weak], [&weak, &common]] {
             let program = t.path("common.out");
-            personality_driver(&t, "gcc", lld).arg(&main).args(order).arg("-o").arg(&program).checked_output();
+            personality_driver(&t, "gcc", lld).arg(&main).args(order).output_file(&program).checked_output();
             assert_eq!(run(&program).status.code(), Some(0), "lld={lld} {order:?}: the weak definition won");
         }
     }
@@ -250,11 +235,10 @@ fn mold_1758_common_symbol_beats_a_weak_definition() {
 #[test]
 fn mold_1756_relocatable_link_keeps_shf_gnu_retain() {
     let Some(t) = TestDir::x86_64() else { return };
-    let object =
-        compile_with(&t, "cc", &[], "retain.s", ".section .keep,\"aR\",@progbits\n.globl kept\nkept:\n.byte 1\n");
+    let object = cc_object(&t, "retain.s", ".section .keep,\"aR\",@progbits\n.globl kept\nkept:\n.byte 1\n");
     for lld in [false, true] {
         let partial = t.path("retain-r.o");
-        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&object).arg("-o").arg(&partial));
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").input_output(&object, &partial));
         let sections = readelf_ok(&["-SW"], &partial);
         let line = sections.lines().find(|line| line.contains(" .keep ")).expect(".keep");
         // Name, type, address, offset, size, entsize, flags, ...
@@ -283,21 +267,13 @@ fn mold_1742_shared_library_reference_extracts_no_archive_member() {
     };
     shared("base", "__attribute__((weak)) void s(void) {}\nvoid base(void) { s(); }\n", &[]);
     shared("dep", "void s(void);\nvoid dep(void) { s(); }\n", &["-L", dir.to_str().unwrap(), "-lbase"]);
-    let b = compile_with(
+    let b = gcc_object(
         &t,
-        "gcc",
-        &[],
         "b.c",
         "__attribute__((weak)) void s(void) {}\nvoid missing(void);\nvoid fb(void) { missing(); }\n",
     );
-    let a = compile_with(&t, "gcc", &[], "a.c", "__attribute__((weak)) void s(void) {}\nvoid fa(void) { s(); }\n");
-    let main = compile_with(
-        &t,
-        "gcc",
-        &[],
-        "main.c",
-        "void fa(void); void dep(void);\nint main(void) { fa(); dep(); return 0; }\n",
-    );
+    let a = gcc_object(&t, "a.c", "__attribute__((weak)) void s(void) {}\nvoid fa(void) { s(); }\n");
+    let main = gcc_object(&t, "main.c", "void fa(void); void dep(void);\nint main(void) { fa(); dep(); return 0; }\n");
     let archive = t.path("lib.a");
     checked(Command::new("ar").arg("rcs").arg(&archive).arg(&b).arg(&a));
     for lld in [false, true] {
@@ -337,7 +313,7 @@ fn mold_1543_relocatable_link_keeps_symver_versions() {
     };
     for lld in [false, true] {
         let partial = t.path("versions-r.o");
-        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&object).arg("-o").arg(&partial));
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").input_output(&object, &partial));
         let symbols = readelf_ok(&["-sW"], &partial);
         for name in ["foo@VER_1", "foo@@VER_2"] {
             assert!(defines(&symbols, name), "lld={lld}: -r lost {name}\n{symbols}");
@@ -347,9 +323,7 @@ fn mold_1543_relocatable_link_keeps_symver_versions() {
             Command::new(personality_linker(&t, lld))
                 .arg("-shared")
                 .arg(format!("--version-script={}", t.path("versions.map").display()))
-                .arg(&partial)
-                .arg("-o")
-                .arg(&library),
+                .input_output(&partial, &library),
         );
         let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &library);
         for name in ["foo@VER_1", "foo@@VER_2"] {
@@ -364,11 +338,11 @@ fn mold_1543_relocatable_link_keeps_symver_versions() {
 #[test]
 fn mold_1770_relocatable_link_writes_the_requested_build_id() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = compile_with(&t, "gcc", &[], "repro.c", "int repro_symbol(void) { return 0; }\n");
+    let object = gcc_object(&t, "repro.c", "int repro_symbol(void) { return 0; }\n");
     for lld in [false, true] {
         for (style, digits) in [("--build-id", 40), ("--build-id=sha1", 40), ("--build-id=md5", 32)] {
             let partial = t.path("partial.o");
-            checked(Command::new(personality_linker(&t, lld)).args(["-r", style]).arg(&object).arg("-o").arg(&partial));
+            checked(Command::new(personality_linker(&t, lld)).args(["-r", style]).input_output(&object, &partial));
             assert!(readelf_ok(&["-h"], &partial).contains("REL (Relocatable file)"));
             let sections = readelf_ok(&["-SW"], &partial);
             assert_eq!(sections.matches(".note.gnu.build-id").count(), 1, "lld={lld} {style}: {sections}");
@@ -386,10 +360,8 @@ fn mold_1770_relocatable_link_writes_the_requested_build_id() {
 #[test]
 fn mold_1769_relocatable_group_members_keep_shf_group() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = compile_with(
+    let object = gcc_object(
         &t,
-        "gcc",
-        &[],
         "repro.s",
         ".section .data.pointer,\"awG\",@progbits,signature,comdat\n.quad payload\n\
          .section .data.payload,\"awG\",@progbits,signature,comdat\npayload: .quad 1\n\
@@ -397,7 +369,7 @@ fn mold_1769_relocatable_group_members_keep_shf_group() {
     );
     for lld in [false, true] {
         let partial = t.path("partial.o");
-        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&object).arg("-o").arg(&partial));
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").input_output(&object, &partial));
         // `[index] rest` rows of readelf's section and group tables.
         let rows = |text: &str| -> Vec<(usize, String)> {
             text.lines()
@@ -436,9 +408,7 @@ fn mold_1768_i386_overaligned_common_keeps_load_segments_congruent() {
             Command::new(personality_linker(&t, lld))
                 .args(["-m", "elf_i386", "-shared", "--gc-sections", "--emit-relocs", "--hash-style=both"])
                 .args(["-z", "relro", "-z", "now"])
-                .arg(&object)
-                .arg("-o")
-                .arg(&library),
+                .input_output(&object, &library),
         );
         let headers = readelf_ok(&["-lW"], &library);
         for load in headers.lines().filter(|line| line.trim_start().starts_with("LOAD ")) {
@@ -572,8 +542,7 @@ fn mold_1796_retain_symbols_file_names_a_collected_function() {
             .arg(&object)
             .arg("-Wl,--gc-sections")
             .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
-            .arg("-o")
-            .arg(&program)
+            .output_file(&program)
             .checked_output();
         assert_eq!(run(&program).status.code(), Some(0), "lld={lld}");
         let symbols = readelf_ok(&["-sW"], &program);
@@ -587,7 +556,7 @@ fn mold_1796_retain_symbols_file_names_a_collected_function() {
 #[test]
 fn mold_1792_defsym_accepts_signed_values() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = compile_with(&t, "cc", &["-fPIC"], "t.c", "int x;\n");
+    let object = cc_pic(&t, "t.c", "int x;\n");
     for lld in [false, true] {
         for (expression, value) in [("-1", u64::MAX), ("+1", 1), ("0-1", u64::MAX), ("-0x10", u64::MAX - 15)] {
             let library = t.path("t.so");
@@ -597,8 +566,7 @@ fn mold_1792_defsym_accepts_signed_values() {
                     .arg(&object)
                     .arg("--defsym")
                     .arg(format!("sym={expression}"))
-                    .arg("-o")
-                    .arg(&library),
+                    .output_file(&library),
             );
             let symbols = readelf_ok(&["-sW"], &library);
             let line = symbols
@@ -657,15 +625,13 @@ fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
 fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O0", "-fPIC"];
-    let reference = compile_with(
-        &t,
-        "gcc",
-        &flags,
+    let compile = compiler(&t, "gcc", &flags);
+    let reference = compile(
         "ref.c",
         "extern int hfn(void) __attribute__((visibility(\"hidden\")));\nint call_hidden(void) { return hfn(); }\n",
     );
-    let pad = compile_with(&t, "gcc", &flags, "pad.c", "int unrelated(void) { return 7; }\n");
-    let definition = compile_with(&t, "gcc", &flags, "def.c", "int hfn(void) { return 42; }\n");
+    let pad = compile("pad.c", "int unrelated(void) { return 7; }\n");
+    let definition = compile("def.c", "int hfn(void) { return 42; }\n");
     let main = compile_with(
         &t,
         "gcc",
@@ -677,7 +643,7 @@ fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
     Command::new("gcc").args(["-shared", "-Wl,-soname,libdef.so"]).input_output(&definition, &library).checked_output();
     for lld in [false, true] {
         let partial = t.path("partial.o");
-        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&reference).arg(&pad).arg("-o").arg(&partial));
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&reference).arg(&pad).output_file(&partial));
         let symbols = readelf_ok(&["-sW"], &partial);
         let line = symbols.lines().find(|line| line.ends_with(" hfn")).unwrap_or_else(|| panic!("{symbols}"));
         assert!(line.contains(" HIDDEN ") && line.contains(" UND "), "lld={lld}: {line}");
@@ -707,23 +673,16 @@ fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
 fn mold_1788_merged_undefined_references_do_not_depend_on_order() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O0", "-fPIC"];
-    let strong =
-        compile_with(&t, "gcc", &flags, "strong.c", "extern int sig;\nint strong_read(void) { return sig; }\n");
-    let weak = compile_with(
-        &t,
-        "gcc",
-        &flags,
-        "weak.c",
-        "extern __attribute__((weak)) int sig;\nint weak_read(void) { return sig ? sig : 0; }\n",
-    );
-    let tls =
-        compile_with(&t, "gcc", &flags, "tls.c", "extern _Thread_local int sig;\nint tls_read(void) { return sig; }\n");
-    let ordinary =
-        compile_with(&t, "gcc", &flags, "ordinary.c", "extern int sig;\nint obj_read(void) { return sig; }\n");
+    let compile = compiler(&t, "gcc", &flags);
+    let strong = compile("strong.c", "extern int sig;\nint strong_read(void) { return sig; }\n");
+    let weak =
+        compile("weak.c", "extern __attribute__((weak)) int sig;\nint weak_read(void) { return sig ? sig : 0; }\n");
+    let tls = compile("tls.c", "extern _Thread_local int sig;\nint tls_read(void) { return sig; }\n");
+    let ordinary = compile("ordinary.c", "extern int sig;\nint obj_read(void) { return sig; }\n");
     let partial = t.path("partial.o");
     for lld in [false, true] {
         for inputs in [[&strong, &weak], [&weak, &strong]] {
-            checked(Command::new(personality_linker(&t, lld)).arg("-r").args(inputs).arg("-o").arg(&partial));
+            checked(Command::new(personality_linker(&t, lld)).arg("-r").args(inputs).output_file(&partial));
             let symbols = readelf_ok(&["-sW"], &partial);
             let line = symbols.lines().find(|line| line.ends_with(" sig")).unwrap_or_else(|| panic!("{symbols}"));
             assert!(line.contains(" GLOBAL ") && line.contains(" UND "), "lld={lld} {inputs:?}: {line}");
@@ -733,8 +692,7 @@ fn mold_1788_merged_undefined_references_do_not_depend_on_order() {
                 let out = Command::new(personality_linker(&t, lld))
                     .arg(output)
                     .args(inputs)
-                    .arg("-o")
-                    .arg(t.path("mixed.out"))
+                    .output_file(t.path("mixed.out"))
                     .output()
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&out.stderr);
@@ -822,11 +780,7 @@ fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
             .checked_as("gcc --icf=all");
         let library = t.path("icf.so");
         checked(
-            Command::new(personality_linker(&t, lld))
-                .args(["-shared", "--icf=all"])
-                .arg(&object)
-                .arg("-o")
-                .arg(&library),
+            Command::new(personality_linker(&t, lld)).args(["-shared", "--icf=all"]).input_output(&object, &library),
         );
         for image in [&program, &library] {
             let listing = readelf_ok(&["-sW"], image);
@@ -852,13 +806,9 @@ fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
 fn mold_1103_gdb_index_lists_nested_types() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     t.write("foo.hpp", "class Outer {\npublic:\n  class Inner {\n  public:\n    virtual ~Inner();\n    int x;\n  };\n  Inner* impl;\n  Outer();\n};\n");
-    let foo = compile_with(
-        &t,
-        "g++",
-        &["-g", "-O0", "-ggnu-pubnames", "-fPIC"],
-        "foo.cpp",
-        "#include \"foo.hpp\"\nOuter::Outer() { impl = new Inner(); }\nOuter::Inner::~Inner() {}\n",
-    );
+    let compile = compiler(&t, "g++", &["-g", "-O0", "-ggnu-pubnames", "-fPIC"]);
+    let foo =
+        compile("foo.cpp", "#include \"foo.hpp\"\nOuter::Outer() { impl = new Inner(); }\nOuter::Inner::~Inner() {}\n");
     for lld in [false, true] {
         let library = t.path("libfoo.so");
         personality_driver(&t, "g++", lld)
@@ -872,13 +822,7 @@ fn mold_1103_gdb_index_lists_nested_types() {
     if Command::new("gdb").arg("--version").output().is_err() {
         return;
     }
-    let main = compile_with(
-        &t,
-        "g++",
-        &["-g", "-O0", "-ggnu-pubnames", "-fPIC"],
-        "main.cpp",
-        "#include \"foo.hpp\"\nint main() {\n    Outer o;\n    return o.impl->x + 1;\n}\n",
-    );
+    let main = compile("main.cpp", "#include \"foo.hpp\"\nint main() {\n    Outer o;\n    return o.impl->x + 1;\n}\n");
     let exe = t.path("main");
     personality_driver(&t, "g++", true)
         .arg(&main)

@@ -6,7 +6,7 @@ fn lto_link_via_plugin_optimizes_and_runs() {
     // bald drives GCC's plugin over slim-LTO objects; the optimizer inlines
     // an internal-only static function away.
     let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
-    let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
+    let mk = compiler(&t, "gcc", &["-O2", "-flto"]);
     let a = mk(
         "la.c",
         r"
@@ -28,7 +28,7 @@ int main(void) { printf("lto=%d\n", compute(10)); return compute(10) - 41; }
     for extra in [&["-no-pie"][..], &[][..]] {
         let exe = t.path("lto.out");
         let mut cmd = with_bald("gcc", &t);
-        cmd.args(["-O2", "-flto"]).args(extra).arg("-o").arg(&exe).args([&m, &a, &b]);
+        cmd.args(["-O2", "-flto"]).args(extra).output_file(&exe).args([&m, &a, &b]);
         // Offering every system-archive member to the plugin must fit an
         // ordinary 256-descriptor limit.
         #[cfg(unix)]
@@ -61,20 +61,18 @@ fn relocatable_lto_preserves_ir_for_the_final_link() {
     // GCC's plugin answers -r with another slim-LTO object, whose IR
     // sections the relocatable output keeps.
     let Some(t) = TestDir::x86_64() else { return };
-    let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
+    let mk = compiler(&t, "gcc", &["-O2", "-flto"]);
     let answer = mk("partial-answer.c", "int answer(void) { return 42; }");
     let main = mk("partial-main.c", "extern int answer(void); int main(void) { return answer(); }");
     let merged = t.path("partial-lto.o");
-    with_bald("gcc", &t)
-        .args(["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-o"])
-        .arg(&merged)
+    driver_output(&t, "gcc", &["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles"], &merged)
         .args([&main, &answer])
         .checked_as("relocatable LTO link");
     let sections = readelf_stdout(&["-SW"], &merged);
     assert!(sections.contains(".gnu.lto_"), "all-LTO relocatable link discarded GCC IR sections");
 
     let exe = t.path("partial-lto.out");
-    with_bald("gcc", &t).args(["-flto", "-o"]).arg(&exe).arg(&merged).checked_as("final LTO link");
+    driver_output(&t, "gcc", &["-flto"], &exe).arg(&merged).checked_as("final LTO link");
     assert_eq!(run(&exe).status.code(), Some(42));
 
     // With ordinary code in the mix, -r takes GCC's nolto-rel fallback, as
@@ -85,16 +83,14 @@ fn relocatable_lto_preserves_ir_for_the_final_link() {
         "extern int answer(void), regular(void); int main(void) { return answer() + regular() - 2; }",
     );
     let mixed = t.path("partial-mixed.o");
-    with_bald("gcc", &t)
-        .args(["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-o"])
-        .arg(&mixed)
+    driver_output(&t, "gcc", &["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles"], &mixed)
         .args([&mixed_main, &answer, &regular])
         .checked_as("mixed relocatable LTO link");
     let sections = readelf_stdout(&["-SW"], &mixed);
     assert!(!sections.contains(".gnu.lto_"), "mixed relocatable link retained slim IR beside machine code");
 
     let exe = t.path("partial-mixed.out");
-    with_bald("gcc", &t).args(["-flto", "-o"]).arg(&exe).arg(&mixed).checked_as("final mixed LTO link");
+    driver_output(&t, "gcc", &["-flto"], &exe).arg(&mixed).checked_as("final mixed LTO link");
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -112,7 +108,7 @@ fn relocatable_lto_with_the_llvm_plugin() {
     );
     let plugin = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path().unwrap();
     let t = TestDir::new();
-    let mk = |name: &str, src: &str| compile_with(&t, "clang", &["-O2", "-flto"], name, src);
+    let mk = compiler(&t, "clang", &["-O2", "-flto"]);
     let a = mk(
         "lr_a.c",
         "#include <stdio.h>\nextern int helper(int);\n\
@@ -134,7 +130,7 @@ fn relocatable_lto_with_the_llvm_plugin() {
     assert!(header.contains("REL (Relocatable file)"), "{header}");
 
     let exe = t.path("from-partial");
-    Command::new("clang").arg("-o").arg(&exe).arg(&partial).checked_as("linking bald's partial object");
+    Command::new("clang").output_file(&exe).arg(&partial).checked_as("linking bald's partial object");
     let ran = run(&exe);
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n");
     assert_eq!(ran.status.code(), Some(0));
@@ -146,14 +142,12 @@ fn relocatable_lto_with_the_llvm_plugin() {
 #[test]
 fn plugin_generated_objects_are_not_dependencies() {
     let Some(t) = TestDir::x86_64() else { return };
-    let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
+    let mk = compiler(&t, "gcc", &["-O2", "-flto"]);
     let main = mk("dm.c", "int g(void);\nint main(void) { return g(); }\n");
     let g = mk("dg.c", "int g(void) { return 0; }\n");
     let depfile = t.path("lto.d");
     let tar = t.path("lto.tar");
-    let output = with_bald("gcc", &t)
-        .args(["-O2", "-flto", "-o"])
-        .arg(t.path("lto.out"))
+    let output = driver_output(&t, "gcc", &["-O2", "-flto"], &t.path("lto.out"))
         .arg(&main)
         .arg(&g)
         .arg(format!("-Wl,--dependency-file={},--reproduce={}", depfile.display(), tar.display()))

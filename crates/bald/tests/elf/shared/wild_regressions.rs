@@ -25,31 +25,25 @@ fn symtab_has(image: &Path, name: &str) -> bool {
 #[test]
 fn wild_3176_gnu_entry_from_a_dependency() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let fallback = compile_with(
+    let fallback = gcc_object(
         &t,
-        "gcc",
-        &[],
         "fallback.s",
         ".text\n.globl fallback\nfallback: mov $60,%eax; mov $42,%edi; syscall\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     for (entry, expected_entry) in [(".text\n_start: ret", None), (".set _start, 0x1234", Some("0x1234"))] {
-        let dep = compile_with(
+        let dep = gcc_object(
             &t,
-            "gcc",
-            &[],
             "dep.s",
             &format!(".globl _start\n.type _start,@function\n{entry}\n.section .note.GNU-stack,\"\",@progbits\n"),
         );
         let library = t.path("libdep.so");
-        checked(bald_ld().args(["-shared", "-soname", "libdep.so"]).arg(dep).arg("-o").arg(&library));
+        checked(bald_ld().args(["-shared", "-soname", "libdep.so"]).arg(dep).output_file(&library));
         let executable = t.path("entry");
         let output = checked(
             personality_driver(&t, "gcc", false)
                 .args(["-nostdlib", "-pie", "-Wl,--no-as-needed,-e,_start", "-Wl,-rpath,$ORIGIN"])
                 .arg(&fallback)
-                .arg(&library)
-                .arg("-o")
-                .arg(&executable),
+                .input_output(&library, &executable),
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         if let Some(expected) = expected_entry {
@@ -74,13 +68,11 @@ fn wild_3182_x86_64_data_got_reserves_loader_words() {
     let data = compile_with(&t, "gcc", &["-fPIC"], "data.c", "int imported_data = 42;");
     let dep = t.path("libdata.so");
     let gnu = bald_bfd_executable();
-    checked(Command::new(&gnu).args(["-shared", "-soname", "libdata.so"]).arg(data).arg("-o").arg(&dep));
+    checked(Command::new(&gnu).args(["-shared", "-soname", "libdata.so"]).arg(data).output_file(&dep));
     assert!(section_table(&dep).iter().all(|(name, ..)| name != ".got.plt"));
 
-    let user = compile_with(
+    let user = gcc_object(
         &t,
-        "gcc",
-        &[],
         "user.s",
         ".text\n.globl read_data\n.type read_data,@function\nread_data:\n\
          mov 0(%rip), %rax\n.reloc .-4, R_X86_64_REX_GOTPCRELX, imported_data-4\n\
@@ -88,7 +80,7 @@ fn wild_3182_x86_64_data_got_reserves_loader_words() {
     );
     for (linker, reserved) in [(gnu, true), (personality_linker(&t, true), false)] {
         let out = t.path("libuser.so");
-        checked(Command::new(linker).arg("-shared").arg(&user).arg(&dep).arg("-o").arg(&out));
+        checked(Command::new(linker).arg("-shared").arg(&user).arg(&dep).output_file(&out));
         let sections = section_table(&out);
         let section = |name| sections.iter().find(|(section, ..)| section == name);
         assert_eq!(section(".got").unwrap().2, 8);
@@ -137,28 +129,21 @@ fn wild_3148_ctf_and_btf_sections_are_kept() {
 fn wild_3147_relocatable_gc_keeps_targets_of_live_relocations() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O2", "-ffunction-sections", "-fdata-sections"];
-    let main = compile_with(
-        &t,
-        "gcc",
-        &flags,
-        "main.c",
-        "int feature_value(void);\nint main(void) { return feature_value() == 42 ? 0 : 1; }\n",
-    );
-    let left = compile_with(
-        &t,
-        "gcc",
-        &flags,
+    let compile = compiler(&t, "gcc", &flags);
+    let main =
+        compile("main.c", "int feature_value(void);\nint main(void) { return feature_value() == 42 ? 0 : 1; }\n");
+    let left = compile(
         "left.c",
         "int feature_leaf(void);\nint feature_value(void) { return feature_leaf(); }\nint dead_feature(void) { return 99; }\n",
     );
-    let right = compile_with(&t, "gcc", &flags, "right.c", "int feature_leaf(void) { return 42; }\n");
+    let right = compile("right.c", "int feature_leaf(void) { return 42; }\n");
     let partial = t.path("partial.o");
     checked(
-        bald_ld().args(["-r", "--gc-sections", "-u", "feature_value"]).arg(&left).arg(&right).arg("-o").arg(&partial),
+        bald_ld().args(["-r", "--gc-sections", "-u", "feature_value"]).arg(&left).arg(&right).output_file(&partial),
     );
     assert!(symtab_has(&partial, "feature_leaf"), "{}", readelf_ok(&["-sW"], &partial));
     let program = t.path("program");
-    with_bald("gcc", &t).arg(&main).arg(&partial).arg("-o").arg(&program).checked_output();
+    with_bald("gcc", &t).arg(&main).input_output(&partial, &program).checked_output();
     assert_eq!(run(&program).status.code(), Some(0));
 }
 
@@ -179,7 +164,7 @@ fn wild_3146_gcc_lto_relocatable_link_of_one_object() {
         "int retained_value(void) { return 42; }\n",
     );
     let combined = t.path("combined.o");
-    output_ok(with_bald(gcc, &t).args(["-nostdlib", "-r"]).arg(&source).arg("-o").arg(&combined), gcc);
+    output_ok(with_bald(gcc, &t).args(["-nostdlib", "-r"]).input_output(&source, &combined), gcc);
     let main = compile_with(
         &t,
         gcc,
@@ -188,7 +173,7 @@ fn wild_3146_gcc_lto_relocatable_link_of_one_object() {
         "int retained_value(void);\nint main(void) { return retained_value(); }\n",
     );
     let program = t.path("program");
-    output_ok(with_bald(gcc, &t).args(["-O2", "-flto"]).arg(&main).arg(&combined).arg("-o").arg(&program), gcc);
+    output_ok(with_bald(gcc, &t).args(["-O2", "-flto"]).arg(&main).arg(&combined).output_file(&program), gcc);
     assert_eq!(run(&program).status.code(), Some(42));
 }
 
@@ -202,19 +187,13 @@ fn wild_3143_sframe_for_discarded_duplicate_comdat() {
     let probe =
         Command::new("g++").args(flags).args(["-c", "-x", "c++", "/dev/null", "-o"]).arg(t.path("probe.o")).output();
     skip_unless!(probe.is_ok_and(|out| out.status.success()), "skipping: the assembler does not support --gsframe");
-    let first =
-        compile_with(&t, "g++", &flags, "first.cc", &format!("{template}int first() {{ return twice(20); }}\n"));
-    let second =
-        compile_with(&t, "g++", &flags, "second.cc", &format!("{template}int second() {{ return twice(1); }}\n"));
-    let main = compile_with(
-        &t,
-        "g++",
-        &flags,
-        "main.cc",
-        "int first();\nint second();\nint main() { return first() + second() == 42 ? 0 : 1; }\n",
-    );
+    let compile = compiler(&t, "g++", &flags);
+    let first = compile("first.cc", &format!("{template}int first() {{ return twice(20); }}\n"));
+    let second = compile("second.cc", &format!("{template}int second() {{ return twice(1); }}\n"));
+    let main =
+        compile("main.cc", "int first();\nint second();\nint main() { return first() + second() == 42 ? 0 : 1; }\n");
     let program = t.path("program");
-    with_bald("g++", &t).arg(&main).arg(&first).arg(&second).arg("-o").arg(&program).checked_output();
+    with_bald("g++", &t).arg(&main).arg(&first).arg(&second).output_file(&program).checked_output();
     assert_eq!(run(&program).status.code(), Some(0));
 }
 
@@ -236,8 +215,7 @@ fn wild_3142_retain_symbols_file_keeps_inlined_function() {
     clang_with_bald(&t, "clang")
         .arg(&main)
         .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
-        .arg("-o")
-        .arg(&program)
+        .output_file(&program)
         .checked_output();
     assert!(symtab_has(&program, "retained_api"), "{}", readelf_ok(&["-sW"], &program));
     assert_eq!(run(&program).status.code(), Some(0));
@@ -249,14 +227,12 @@ fn wild_3142_retain_symbols_file_keeps_inlined_function() {
 fn wild_3130_exclude_libs_all_hides_archive_symbol_from_export_dynamic() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-std=c11", "-O2", "-fPIC"];
-    let main = compile_with(
-        &t,
-        "cc",
-        &flags,
+    let compile = compiler(&t, "cc", &flags);
+    let main = compile(
         "main.c",
         "#define _GNU_SOURCE\n#include <dlfcn.h>\nint hidden_gap(void);\nint main(void) { void *found = dlsym(RTLD_DEFAULT, \"hidden_gap\"); return hidden_gap() == 42 && found == 0 ? 0 : 1; }\n",
     );
-    let hidden = compile_with(&t, "cc", &flags, "hidden.c", "int hidden_gap(void) { return 42; }\n");
+    let hidden = compile("hidden.c", "int hidden_gap(void) { return 42; }\n");
     let archive = t.archive("libhidden.a", &[&hidden], "crs");
     let program = t.path("program");
     with_bald("cc", &t)
@@ -281,23 +257,19 @@ fn wild_3129_relocatable_link_keeps_hidden_undefined_dso_handle() {
         }
         let t = TestDir::new();
         let flags = ["-std=c++17", "-O0", "-fPIC"];
-        let main = compile_with(&t, cxx, &flags, "main.cc", "int main() { return 0; }\n");
-        let lifetime = compile_with(
-            &t,
-            cxx,
-            &flags,
-            "lifetime.cc",
-            "struct Lifetime { ~Lifetime(); };\nLifetime::~Lifetime() {}\nLifetime lifetime;\n",
-        );
+        let compile = compiler(&t, cxx, &flags);
+        let main = compile("main.cc", "int main() { return 0; }\n");
+        let lifetime =
+            compile("lifetime.cc", "struct Lifetime { ~Lifetime(); };\nLifetime::~Lifetime() {}\nLifetime lifetime;\n");
         let partial = t.path("partial.o");
-        output_ok(with_bald(cxx, &t).args(["-nostdlib", "-r"]).arg(&lifetime).arg("-o").arg(&partial), cxx);
+        output_ok(with_bald(cxx, &t).args(["-nostdlib", "-r"]).arg(&lifetime).output_file(&partial), cxx);
         let symbols = readelf_ok(&["-sW"], &partial);
         assert!(
             symbols.lines().any(|line| line.ends_with(" __dso_handle") && line.contains("UND")),
             "{cxx}: {symbols}"
         );
         let program = t.path("final");
-        output_ok(with_bald(cxx, &t).arg(&main).arg(&partial).arg("-o").arg(&program), cxx);
+        output_ok(with_bald(cxx, &t).arg(&main).input_output(&partial, &program), cxx);
         assert_eq!(run(&program).status.code(), Some(0), "{cxx}");
     }
 }
@@ -314,24 +286,19 @@ fn wild_3127_relocatable_output_with_duplicate_comdat_unwind_is_linkable() {
         let t = TestDir::new();
         let flags = ["-std=c++17", "-O0", "-fPIC"];
         let comdat = "inline __attribute__((noinline)) int comdat_value() { return 42; }\n";
-        let left = compile_with(
-            &t,
-            cxx,
-            &flags,
+        let compile = compiler(&t, cxx, &flags);
+        let left = compile(
             "left.cc",
             &format!("{comdat}extern \"C\" void *left_address() {{ return (void *)&comdat_value; }}\n"),
         );
-        let right = compile_with(
-            &t,
-            cxx,
-            &flags,
+        let right = compile(
             "right.cc",
             &format!("{comdat}extern \"C\" void *right_address() {{ return (void *)&comdat_value; }}\n"),
         );
         let partial = t.path("partial.o");
-        output_ok(with_bald(cxx, &t).args(["-nostdlib", "-r"]).arg(&left).arg(&right).arg("-o").arg(&partial), cxx);
+        output_ok(with_bald(cxx, &t).args(["-nostdlib", "-r"]).arg(&left).arg(&right).output_file(&partial), cxx);
         let shared = t.path("final.so");
-        output_ok(with_bald(cxx, &t).args(["-nostdlib", "-shared"]).arg(&partial).arg("-o").arg(&shared), cxx);
+        output_ok(with_bald(cxx, &t).args(["-nostdlib", "-shared"]).input_output(&partial, &shared), cxx);
     }
 }
 
@@ -348,24 +315,15 @@ fn wild_3126_lto_weak_reference_does_not_bind_to_unextracted_archive_member() {
         "weak.c",
         "extern __attribute__((weak)) int target(void);\nint weak_path(void) { return target ? target() : 7; }\n",
     );
-    let main = compile_with(
-        &t,
-        "clang",
-        &["-O1", "-fPIC"],
+    let compile = compiler(&t, "clang", &["-O1", "-fPIC"]);
+    let main = compile(
         "main.c",
         "int weak_path(void);\nint main(void) { int value = weak_path(); return value == 7 ? 0 : value == 42 ? 3 : 4; }\n",
     );
-    let definition = compile_with(&t, "clang", &["-O1", "-fPIC"], "definition.c", "int target(void) { return 42; }\n");
+    let definition = compile("definition.c", "int target(void) { return 42; }\n");
     let archive = t.archive("libdefinition.a", &[&definition], "rcs");
     let program = t.path("out");
-    clang_with_bald(&t, "clang")
-        .arg("-flto")
-        .arg(&main)
-        .arg(&weak)
-        .arg(&archive)
-        .arg("-o")
-        .arg(&program)
-        .checked_output();
+    clang_with_bald(&t, "clang").arg("-flto").arg(&main).arg(&weak).input_output(&archive, &program).checked_output();
     assert_eq!(run(&program).status.code(), Some(0));
 }
 
@@ -374,20 +332,9 @@ fn wild_3126_lto_weak_reference_does_not_bind_to_unextracted_archive_member() {
 #[test]
 fn wild_3123_tls_and_non_tls_definitions_are_not_silently_merged() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let tls = compile_with(
-        &t,
-        "cc",
-        &["-std=c11", "-O0", "-fPIE", "-fcommon"],
-        "tls.c",
-        "_Thread_local int sig = 7;\nint tls_set_and_read(void) { sig = 11; return sig; }\n",
-    );
-    let common = compile_with(
-        &t,
-        "cc",
-        &["-std=c11", "-O0", "-fPIE", "-fcommon"],
-        "common.c",
-        "int sig;\nint regular_read(void) { return sig; }\n",
-    );
+    let compile = compiler(&t, "cc", &["-std=c11", "-O0", "-fPIE", "-fcommon"]);
+    let tls = compile("tls.c", "_Thread_local int sig = 7;\nint tls_set_and_read(void) { sig = 11; return sig; }\n");
+    let common = compile("common.c", "int sig;\nint regular_read(void) { return sig; }\n");
     let main = compile_with(
         &t,
         "cc",
@@ -397,7 +344,7 @@ fn wild_3123_tls_and_non_tls_definitions_are_not_silently_merged() {
     );
     for (first, second) in [(&tls, &common), (&common, &tls)] {
         let out =
-            with_bald("cc", &t).arg(&main).arg(first).arg(second).arg("-o").arg(t.path("program")).output().unwrap();
+            with_bald("cc", &t).arg(&main).arg(first).arg(second).output_file(t.path("program")).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             !out.status.success() || stderr.contains("TLS") || stderr.contains("mismatch"),
@@ -414,7 +361,7 @@ fn wild_3123_tls_and_non_tls_definitions_are_not_silently_merged() {
 #[test]
 fn wild_3014_common_allocation_does_not_wrap() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let objects = |name: &str, source: &str| compile_with(&t, "cc", &[], name, source);
+    let objects = compiler(&t, "cc", &[]);
     let huge = objects("huge.s", ".comm huge, 0xfffffffffffffff0, 8\n");
     let small = objects("small.s", ".comm small, 32, 8\n");
     let half = objects("half.s", ".comm half, 0x8000000000000000, 8\n");
@@ -465,15 +412,13 @@ fn wild_3014_common_allocation_does_not_wrap() {
 #[test]
 fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let alias = compile_with(
+    let alias = cc_object(
         &t,
-        "cc",
-        &[],
         "alias.s",
         ".data\n.globl foo, bar\n.type foo,@object\n.type bar,@object\n.size foo, 16\n.size bar, 8\nfoo:\nbar:\n.quad 1, 2\n",
     );
     let library = t.path("libalias.so");
-    checked(bald_ld().args(["-shared", "-soname", "libalias.so"]).arg(&alias).arg("-o").arg(&library));
+    checked(bald_ld().args(["-shared", "-soname", "libalias.so"]).arg(&alias).output_file(&library));
     let units = 40;
     let mut objects = Vec::new();
     for i in 0..units {
@@ -487,10 +432,8 @@ fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
         ));
     }
     let calls: String = (0..units).rev().map(|i| format!("call f{i}\n")).collect();
-    let start = compile_with(
+    let start = cc_object(
         &t,
-        "cc",
-        &[],
         "start.s",
         &format!(".text\n.globl _start\n_start:\n{calls}mov %eax, %edi\nmov $60, %eax\nsyscall\n"),
     );
@@ -500,8 +443,7 @@ fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
             bald_ld()
                 .args([threads, "-no-pie", "-nostdlib", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-rpath"])
                 .arg(t.dir.path())
-                .arg("-o")
-                .arg(&program)
+                .output_file(&program)
                 .arg(&start)
                 .args(&objects)
                 .arg(&library),
@@ -568,7 +510,7 @@ fn wild_2996_common_symbol_takes_strictest_alignment() {
     );
     for order in [[&m, &a, &b], [&m, &b, &a]] {
         let program = t.path("out");
-        with_bald("cc", &t).args(order).arg("-o").arg(&program).checked_output();
+        with_bald("cc", &t).args(order).output_file(&program).checked_output();
         let symbols = readelf_ok(&["-sW"], &program);
         let address = symbols
             .lines()
@@ -658,14 +600,26 @@ fn wild_2987_relocatable_link_keeps_lto_code() {
     let merged = t.path("merged.o");
     clang_with_bald(&t, "clang")
         .args(["-flto", "-Wl,--build-id=none", "-nostdlib", "-r"])
-        .arg(&function)
-        .arg("-o")
-        .arg(&merged)
+        .input_output(&function, &merged)
         .checked_output();
     assert!(symtab_has(&merged, "retained_function"), "{}", readelf_ok(&["-sW"], &merged));
     let program = t.path("final");
-    clang_with_bald(&t, "clang").arg(&main).arg(&merged).arg("-o").arg(&program).checked_output();
+    clang_with_bald(&t, "clang").arg(&main).input_output(&merged, &program).checked_output();
     assert_eq!(run(&program).status.code(), Some(42));
+}
+
+fn link_copy_relocation(t: &TestDir, library: &Path, source: &str) -> PathBuf {
+    let main = compile_with(t, "cc", &["-O1", "-fno-pic"], "main.c", source);
+    let program = t.path("program");
+    with_bald("cc", t)
+        .arg("-no-pie")
+        .arg(&main)
+        .arg(library)
+        .arg("-Wl,-rpath")
+        .arg(t.dir.path())
+        .output_file(&program)
+        .checked_output();
+    program
 }
 
 /// Wild #1302: an input defining one object under both a plain name and a
@@ -675,10 +629,8 @@ fn wild_2987_relocatable_link_keeps_lto_code() {
 #[test]
 fn wild_1302_versioned_and_unversioned_alias_of_one_definition() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let model = compile_with(
+    let model = cc_object(
         &t,
-        "cc",
-        &[],
         "model.s",
         ".data\n.p2align 4\n.globl cpu_model\n.type cpu_model,@object\n.size cpu_model, 16\ncpu_model: .long 7, 0, 0, 0\n.symver cpu_model, cpu_model@V0\n",
     );
@@ -688,32 +640,18 @@ fn wild_1302_versioned_and_unversioned_alias_of_one_definition() {
         Command::new(bald_as(t.dir.path(), "ld.lld"))
             .args(["-shared", "-soname", "libmodel.so", "--version-script"])
             .arg(t.path("model.map"))
-            .arg(&model)
-            .arg("-o")
-            .arg(&library),
+            .input_output(&model, &library),
     );
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &library);
     for name in ["cpu_model@@V1", "cpu_model@V0"] {
         assert!(dynsyms.lines().any(|line| line.ends_with(&format!(" {name}"))), "{name}: {dynsyms}");
     }
     // A non-PIC executable reading it needs one copy relocation.
-    let main = compile_with(
+    let program = link_copy_relocation(
         &t,
-        "cc",
-        &["-O1", "-fno-pic"],
-        "main.c",
+        &library,
         "extern struct { unsigned v[4]; } cpu_model;\nint main(void) { return cpu_model.v[0] == 7 ? 0 : 1; }\n",
     );
-    let program = t.path("program");
-    with_bald("cc", &t)
-        .arg("-no-pie")
-        .arg(&main)
-        .arg(&library)
-        .arg("-Wl,-rpath")
-        .arg(t.dir.path())
-        .arg("-o")
-        .arg(&program)
-        .checked_output();
     let relocations = readelf_ok(&["-rW"], &program);
     assert_eq!(relocations.matches("R_X86_64_COPY").count(), 1, "{relocations}");
     assert_eq!(run(&program).status.code(), Some(0));
@@ -748,26 +686,14 @@ fn wild_819_shared_library_symtab_lists_undefined_symbols() {
 #[test]
 fn wild_800_no_dynamic_relocation_for_references_to_a_copy_relocated_symbol() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let lib = compile_with(&t, "cc", &["-fPIC"], "lib.c", "long shared_value = 5;\n");
+    let lib = cc_pic(&t, "lib.c", "long shared_value = 5;\n");
     let library = t.path("liblib.so");
-    checked(bald_ld().args(["-shared", "-soname", "liblib.so"]).arg(&lib).arg("-o").arg(&library));
-    let main = compile_with(
+    checked(bald_ld().args(["-shared", "-soname", "liblib.so"]).input_output(&lib, &library));
+    let program = link_copy_relocation(
         &t,
-        "cc",
-        &["-O1", "-fno-pic"],
-        "main.c",
+        &library,
         "extern long shared_value;\nlong *pointer = &shared_value;\nint main(void) { return shared_value == 5 && pointer == &shared_value ? 0 : 1; }\n",
     );
-    let program = t.path("program");
-    with_bald("cc", &t)
-        .arg("-no-pie")
-        .arg(&main)
-        .arg(&library)
-        .arg("-Wl,-rpath")
-        .arg(t.dir.path())
-        .arg("-o")
-        .arg(&program)
-        .checked_output();
     let relocations = readelf_ok(&["-rW"], &program);
     let mentions: Vec<&str> = relocations.lines().filter(|line| line.contains("shared_value")).collect();
     assert_eq!(mentions.len(), 1, "{relocations}");

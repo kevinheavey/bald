@@ -258,8 +258,7 @@ fn undefined_visibility_controls_binding_and_propagates_to_definitions() {
     )
     .unwrap();
     with_bald("cc", &t)
-        .arg("-o")
-        .arg(&executable)
+        .output_file(&executable)
         .arg(&main_src)
         .arg(&weak_stage)
         .arg("-Wl,--no-as-needed")

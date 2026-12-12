@@ -26,8 +26,7 @@ fn z_notext_text_relocations_mark_the_output_and_load() {
     std::fs::write(&main, "int *get_value(void); int main(void) { return *get_value(); }").unwrap();
     let program = t.path("main");
     Command::new("cc")
-        .arg("-o")
-        .arg(&program)
+        .output_file(&program)
         .arg(&main)
         .arg(&library)
         .arg(format!("-Wl,-rpath,{}", t.path("").display()))
@@ -71,8 +70,7 @@ fn gnu_non_pic_pie_allows_textrel_unless_z_text() {
     let main = t.obj("main.c", "int *get(void); int main(void) { return *get(); }", &["-fPIE"]);
     let link = |extra: &[&str]| {
         let program = t.path("main");
-        let output =
-            with_bald("cc", &t).args(["-pie", "-o"]).arg(&program).arg(&main).arg(&get).args(extra).output().unwrap();
+        let output = driver_output(&t, "cc", &["-pie"], &program).arg(&main).arg(&get).args(extra).output().unwrap();
         (program, output)
     };
     let (program, result) = link(&[]);

@@ -5,7 +5,7 @@ use super::*;
 /// Link through gcc with bald as its `ld`, returning the output.
 fn gcc_link(t: &TestDir, output: &str, args: &[&str]) -> PathBuf {
     let path = t.path(output);
-    with_bald("gcc", t).args(args).arg("-o").arg(&path).checked_as("gcc/bald");
+    with_bald("gcc", t).args(args).output_file(&path).checked_as("gcc/bald");
     path
 }
 
@@ -167,7 +167,7 @@ fn start_stop_defines_markers_for_sections_that_are_not_identifiers() {
         "{symbols}"
     );
     // Without the option these are ordinary undefined symbols.
-    let result = with_bald("gcc", &t).args(["-pie", object, "-o"]).arg(t.path("without")).output().unwrap();
+    let result = driver_output(&t, "gcc", &["-pie", object], &t.path("without")).output().unwrap();
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("__start_my_sec"));
 }
@@ -178,7 +178,7 @@ fn execstack_if_needed_follows_the_inputs_quietly() {
     let stack = |objects: &[&Path], flags: &[&str]| -> (String, String) {
         let t = TestDir::new();
         let exe = t.path("out");
-        let result = bald_ld().arg("-o").arg(&exe).args(["-e", "_start"]).args(flags).args(objects).checked_output();
+        let result = bald_ld().output_file(&exe).args(["-e", "_start"]).args(flags).args(objects).checked_output();
         let program_headers = text(&exe, "-l");
         let line = program_headers.lines().find(|line| line.contains("GNU_STACK")).unwrap();
         let flags = line.split_whitespace().nth(6).unwrap().to_string();

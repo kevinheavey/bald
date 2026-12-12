@@ -7,21 +7,15 @@ fn lto_and_regular_objects_mix() {
     // An IR reference resolves to an ordinary object's definition.
     let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
     let lto = ["-O2", "-flto"];
-    let ir = compile_with(&t, "gcc", &lto, "ir.c", "extern int plain(void); int viair(void) { return plain() + 2; }\n");
+    let compile = compiler(&t, "gcc", &lto);
+    let ir = compile("ir.c", "extern int plain(void); int viair(void) { return plain() + 2; }\n");
     let plain = compile_with(&t, "gcc", &["-O2"], "plain.c", "int plain(void) { return 40; }\n");
-    let m = compile_with(
-        &t,
-        "gcc",
-        &lto,
+    let m = compile(
         "mm.c",
         "#include <stdio.h>\nextern int viair(void);\nint main(void){printf(\"%d\\n\",viair());return viair()-42;}\n",
     );
     let exe = t.path("mix.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-flto", "-no-pie", "-o"])
-        .arg(&exe)
-        .args([&m, &ir, &plain])
-        .checked_as("mixed link");
+    driver_output(&t, "gcc", &["-O2", "-flto", "-no-pie"], &exe).args([&m, &ir, &plain]).checked_as("mixed link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "42\n");
     assert_eq!(res.status.code(), Some(0));
@@ -36,13 +30,11 @@ fn lto_weak_definition_satisfies_ir_references() {
     // An undefined IR reference (LDPK_UNDEF, not LDPK_COMMON) must not
     // preempt a later weak definition.
     let t = TestDir::new();
-    let compile = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
+    let compile = compiler(&t, "gcc", &["-O2", "-flto"]);
     let main = compile("weak-main.c", "extern int weak_hook(void); int main(void) { return weak_hook() - 42; }\n");
     let weak = compile("weak-def.c", "__attribute__((weak)) int weak_hook(void) { return 42; }\n");
     let exe = t.path("weak-lto.out");
-    with_bald("gcc", &t)
-        .args(["-O2", "-flto", "-no-pie", "-o"])
-        .arg(&exe)
+    driver_output(&t, "gcc", &["-O2", "-flto", "-no-pie"], &exe)
         // Reference first.
         .args([&main, &weak])
         .checked_as("weak LTO link");
@@ -54,7 +46,7 @@ fn lto_archive_member_dead_code_is_stripped() {
     // An LTO archive member is extracted to a real file for lto-wrapper, and
     // its dead function's reference to a missing symbol is stripped.
     let Some(t) = glibc_fixture_or_skip("skipping: glibc static not installed") else { return };
-    let mk_lto = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-g", "-flto"], name, src);
+    let mk_lto = compiler(&t, "gcc", &["-O2", "-g", "-flto"]);
     let libo = mk_lto(
         "dead.c",
         r"
@@ -77,9 +69,7 @@ int main(void){ printf("%d\n", live(7)); return live(7) - 21; }
     let exe = t.path("deadlto.out");
     // -save-temps keeps GCC's auxiliary debug object beside the extracted
     // member, which must outlive every plugin output.
-    with_bald("gcc", &t)
-        .args(["-O2", "-g", "-flto", "-save-temps", "-no-pie", "-o"])
-        .arg(&exe)
+    driver_output(&t, "gcc", &["-O2", "-g", "-flto", "-save-temps", "-no-pie"], &exe)
         .arg(&mo)
         .arg(&arc)
         .checked_as("LTO archive-member link");

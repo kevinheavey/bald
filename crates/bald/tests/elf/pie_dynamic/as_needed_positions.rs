@@ -20,8 +20,7 @@ fn regular_references_and_archive_members_affect_as_needed_at_their_position() {
         .unwrap();
     let missing = fixture
         .gcc()
-        .arg("-o")
-        .arg(fixture.t.path("missing-late.out"))
+        .output_file(fixture.t.path("missing-late.out"))
         .arg(&main)
         .arg("-Wl,--as-needed")
         .arg(&provider)
@@ -33,8 +32,7 @@ fn regular_references_and_archive_members_affect_as_needed_at_their_position() {
 
     fixture
         .gcc()
-        .arg("-o")
-        .arg(fixture.t.path("ignored-late.out"))
+        .output_file(fixture.t.path("ignored-late.out"))
         .arg(&main)
         .args(["-Wl,--unresolved-symbols=ignore-in-object-files", "-Wl,--as-needed"])
         .arg(&provider)
