@@ -317,3 +317,6 @@ fn coalescing_transitions() {
     }
     assert!(Weak.check(Strong, b"x", true, || true).is_err());
 }
+
+#[cfg(kani)]
+mod proofs;

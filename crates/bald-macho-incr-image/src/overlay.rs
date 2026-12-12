@@ -154,23 +154,14 @@ impl<'f, 'i> Overlay<'f, 'i> {
     }
 
     fn write_inner(&mut self, at: u64, bytes: &[u8], input: Option<&'i [u8]>) -> Option<()> {
-        if at.checked_add(bytes.len() as u64)? > self.limit {
-            return None;
-        }
-        let mut done = 0;
-        while done < bytes.len() {
-            let offset = at + done as u64;
-            let within = (offset % PAGE) as usize;
-            let index = offset / PAGE;
-            let count = (PAGE as usize - within).min((self.limit - offset) as usize).min(bytes.len() - done);
+        write_chunks::<PAGE>(at, bytes.len(), self.limit, |offset, index, within, done, count| {
             // Do not allocate an overlay for unchanged pages of a large
             // section. Existing overlays still receive writes in order.
             if self.mapped.as_ref().is_some_and(|mapped| {
                 !self.pages.contains_key(&index)
                     && mapped.get(offset as usize..offset as usize + count) == Some(&bytes[done..done + count])
             }) {
-                done += count;
-                continue;
+                return Some(count);
             }
             // A page written whole need not be read first: it counts as
             // changed, as a page past the old end of the file does.
@@ -184,8 +175,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
                     let mut before = vec![0; PAGE as usize];
                     read_exact_at(self.file, &mut before, index * PAGE).ok()?;
                     if before == whole {
-                        done += count;
-                        continue;
+                        return Some(count);
                     }
                     Some(before)
                 } else {
@@ -194,15 +184,11 @@ impl<'f, 'i> Overlay<'f, 'i> {
                 let after =
                     input.map_or_else(|| Cow::Owned(whole.to_vec()), |input| Cow::Borrowed(&input[done..done + count]));
                 self.pages.insert(index, (before, after));
-                done += count;
-                continue;
+                return Some(count);
             }
             let page = self.page_mut(index)?;
-            let count = (page.len() - within).min(bytes.len() - done);
-            page[within..within + count].copy_from_slice(&bytes[done..done + count]);
-            done += count;
-        }
-        Some(())
+            Some(copy_partial(page, within, &bytes[done..]))
+        })
     }
 
     pub fn zero(&mut self, at: u64, len: u64) -> Option<()> {
@@ -309,10 +295,57 @@ impl<'f, 'i> Overlay<'f, 'i> {
     }
 }
 
+// The backing page can be shorter than PAGE at the patch limit.
+// Advance by the number actually written.
+#[inline(always)]
+fn copy_partial(page: &mut [u8], within: usize, bytes: &[u8]) -> usize {
+    let count = (page.len() - within).min(bytes.len());
+    page[within..within + count].copy_from_slice(&bytes[..count]);
+    count
+}
+
+#[inline(always)]
+fn write_chunks<const SIZE: u64>(
+    at: u64,
+    len: usize,
+    limit: u64,
+    mut write: impl FnMut(u64, u64, usize, usize, usize) -> Option<usize>,
+) -> Option<()> {
+    if at.checked_add(len as u64)? > limit {
+        return None;
+    }
+    let mut done = 0;
+    while done < len {
+        let offset = at + done as u64;
+        let within = (offset % SIZE) as usize;
+        let count = (SIZE as usize - within).min((limit - offset) as usize).min(len - done);
+        done += write(offset, offset / SIZE, within, done, count)?;
+    }
+    Some(())
+}
+
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::{Overlay, PAGE};
     use std::io::Write as _;
+
+    #[test]
+    fn overlapping_writes_at_a_short_final_page() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![7; PAGE as usize + 2]).unwrap();
+        let map = Some(unsafe { memmap2::Mmap::map(&file) }.unwrap());
+        for mapped in [None, map] {
+            let mut overlay = Overlay::with_map::<false>(&file, PAGE + 2, mapped);
+            overlay.write(PAGE - 2, b"abc").unwrap();
+            overlay.write_borrowed(PAGE - 1, b"xyz").unwrap();
+            assert!(overlay.write(PAGE, b"bad").is_none());
+            assert!(overlay.write(u64::MAX, b"bad").is_none());
+            assert_eq!(overlay.read(PAGE - 3, 5).unwrap(), b"\x07axyz");
+        }
+    }
 
     #[test]
     fn untouched_ranges_are_those_with_no_loaded_page_within_the_file() {
