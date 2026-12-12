@@ -68,7 +68,7 @@ pub fn prepare(mini: &mut Mini, state: &StateView<'_>, new: &FxHashMap<String, i
         .import_ordinal
         .get(&name)
         .map(|ordinal| ordinal.raw())
-        .or_else(|| old.as_ref().map(|import| import.ordinal))
+        .or_else(|| old.as_ref().map(|import| import.ordinal()))
         .or_else(|| new.get("_objc_msgSend").copied())
         .ok_or("selector stubs have no _objc_msgSend provider")?;
     mini.imports.names.insert(name);

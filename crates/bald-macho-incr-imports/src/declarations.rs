@@ -10,7 +10,7 @@ pub(crate) fn library(state: &StateView<'_>, mini: &Mini, ordinal: i64) -> (bool
     for object in 0..state.object_count() {
         let retained = !mini.old.contains(&object) && !mini.removed.contains(&object);
         for (index, _, _) in state.import_declarations(object) {
-            if state.import_at(index).ordinal == ordinal {
+            if state.import_at(index).ordinal() == ordinal {
                 before = true;
                 after |= retained;
             }
@@ -35,7 +35,7 @@ pub(crate) fn flat(state: &StateView<'_>, mini: &Mini) -> FxHashMap<String, bool
         }
         for (index, weak, _) in state.import_declarations(object) {
             let import = state.import_at(index);
-            if matches!(import.ordinal, -2 | -3) {
+            if matches!(import.ordinal(), -2 | -3) {
                 declarations.entry(import.name.to_owned()).and_modify(|was_weak| *was_weak &= weak).or_insert(weak);
             }
         }

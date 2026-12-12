@@ -294,7 +294,7 @@ fn imports_after(
                     selref: objc.selref,
                     string: objc.string,
                     span: objc.span,
-                    users: 0,
+                    users: Default::default(),
                 });
             }
             NewSlots::Import(import) => {
@@ -317,17 +317,22 @@ fn imports_after(
             let slot = gained.get(import.name.as_bytes());
             bald_macho_incr_state::ImportState {
                 name: import.name.to_owned(),
-                ordinal: mini
-                    .names
-                    .find(import.name.as_bytes())
-                    .and_then(|name| mini.import_ordinal.get(&name))
-                    .map_or(import.ordinal, |ordinal| ordinal.raw()),
-                weak: import.weak,
-                weak_definition: import.weak_definition,
-                stub: slot.and_then(|slot| slot.stub).or(import.stub),
+                kind: if let Some(selector) = slot.and_then(|gain| gain.objc).or(import.objc()) {
+                    bald_macho_incr_state::ImportKind::Selector(selector)
+                } else {
+                    bald_macho_incr_state::ImportKind::Ordinary {
+                        ordinal: mini
+                            .names
+                            .find(import.name.as_bytes())
+                            .and_then(|name| mini.import_ordinal.get(&name))
+                            .map_or(import.ordinal(), |ordinal| ordinal.raw()),
+                        weak: import.weak(),
+                        weak_definition: import.weak_definition(),
+                        stub: slot.and_then(|slot| slot.stub).or(import.stub()),
+                    }
+                },
                 got: slot.and_then(|slot| slot.got).or(import.got),
                 tlv: slot.and_then(|slot| slot.tlv).or(import.tlv),
-                objc: slot.and_then(|gain| gain.objc).or(import.objc),
             }
         })
         .collect();
@@ -341,13 +346,12 @@ fn imports_after(
         let gain = &gained[name];
         bald_macho_incr_state::ImportState {
             name: String::from_utf8_lossy(name).into_owned(),
-            ordinal,
-            weak,
-            weak_definition: false,
-            stub: gain.stub,
+            kind: gain.objc.map_or(
+                bald_macho_incr_state::ImportKind::Ordinary { ordinal, weak, weak_definition: false, stub: gain.stub },
+                bald_macho_incr_state::ImportKind::Selector,
+            ),
             got: gain.got,
             tlv: gain.tlv,
-            objc: gain.objc,
         }
     }));
     // Data-only and dead-only declarations take no slot but still belong to
@@ -359,25 +363,26 @@ fn imports_after(
         }
         imports.push(bald_macho_incr_state::ImportState {
             name: spelled,
-            weak_definition: false,
-            ordinal: mini.import_ordinal.get(&name).map_or(0, |ordinal| ordinal.raw()),
-            weak: if mini.imports.names.contains(&name) {
-                mini.weak_imports.contains(&name)
-            } else {
-                mini.declared_imports.get(&name).copied().unwrap_or(false)
+            kind: bald_macho_incr_state::ImportKind::Ordinary {
+                weak_definition: false,
+                ordinal: mini.import_ordinal.get(&name).map_or(0, |ordinal| ordinal.raw()),
+                weak: if mini.imports.names.contains(&name) {
+                    mini.weak_imports.contains(&name)
+                } else {
+                    mini.declared_imports.get(&name).copied().unwrap_or(false)
+                },
+                stub: None,
             },
-            stub: None,
             got: None,
             tlv: None,
-            objc: None,
         });
     }
     let delta = selector_deltas(mini, state);
     for import in &mut imports {
-        if let Some(meta) = &mut import.objc {
-            let count = i64::from(meta.users as u32) + delta.get(&meta.stub).copied().unwrap_or(0);
+        if let bald_macho_incr_state::ImportKind::Selector(meta) = &mut import.kind {
+            let count = i64::from(meta.users.live) + delta.get(&meta.stub).copied().unwrap_or(0);
             let count = u32::try_from(count).expect("selector users underflow");
-            meta.users = u64::from(count) | (u64::from(count) << 32);
+            meta.users = bald_macho_incr_slots_state::objc_slots::Users::selectors(count);
         }
     }
     imports

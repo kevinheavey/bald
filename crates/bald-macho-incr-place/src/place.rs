@@ -329,17 +329,17 @@ pub fn prepare(
             if let Some(import) = state.import(&spelled) {
                 imports.names.insert(name);
                 for (slot, map) in [
-                    (import.stub, &mut imports.stub),
+                    (import.stub(), &mut imports.stub),
                     (import.got, &mut imports.got),
                     (import.tlv, &mut imports.tlv),
-                    (import.objc.map(|objc| objc.stub), &mut imports.objc_stub),
+                    (import.objc().map(|objc| objc.stub), &mut imports.objc_stub),
                 ] {
                     if let Some(slot) = slot {
                         map.insert(name, slot);
                     }
                 }
-                import_ordinal.insert(name, DylibOrdinal::from_raw(import.ordinal));
-                if import.weak {
+                import_ordinal.insert(name, DylibOrdinal::from_raw(import.ordinal()));
+                if import.weak() {
                     weak_imports.insert(name);
                 }
             } else if spelled.starts_with("_objc_msgSend$") && state.import("_objc_msgSend").is_some() {
