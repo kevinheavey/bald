@@ -33,7 +33,7 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
     // file, which its guard removes. Other platforms retain ordinary rename.
     if exchange
         && std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-        && bald_output_stage::exchange(file.path(), path).is_ok()
+        && bald_path_exchange::exchange(file.path(), path).is_ok()
     {
         return Ok(());
     }

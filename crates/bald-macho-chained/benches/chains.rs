@@ -1,7 +1,8 @@
 //! Chained-fixup construction, with sorted rebases and untimed setup/validation.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_chain_encoding::{Fixup, FixupKind, PreparedFixupKind, SegmentSpan, pack};
+use bald_macho_chain_encoding::Stride;
+use bald_macho_chain_encoding::{FileOffset, Fixup, FixupKind, PreparedFixupKind, RuntimeOffset, SegmentSpan, pack};
 use bald_macho_chained::build;
 use std::{hint::black_box, time::Instant};
 
@@ -19,9 +20,9 @@ fn main() {
             let first = count * i / segment_count;
             let last = count * (i + 1) / segment_count;
             SegmentSpan {
-                offset: (first * 8) as u64,
+                offset: RuntimeOffset((first * 8) as u64),
                 size: ((last - first) * 8) as u64,
-                file_offset: (first * 8) as u64,
+                file_offset: FileOffset((first * 8) as u64),
             }
         })
         .collect();
@@ -31,12 +32,14 @@ fn main() {
     let blob = build(&mut image, &segments, &mut fixups, &[], page_size, false).unwrap();
     // Check each chain link using the original quotient definition of a page.
     for segment in &segments {
-        let first = segment.offset as usize / 8;
-        let last = (segment.offset + segment.size) as usize / 8;
+        let first = segment.offset.0 as usize / 8;
+        let last = (segment.offset.0 + segment.size) as usize / 8;
         for i in first..last {
-            let page = ((i * 8) as u64 - segment.offset) / page_size;
-            let next = if i + 1 < last && (((i + 1) * 8) as u64 - segment.offset) / page_size == page { 2 } else { 0 };
-            let expected = pack(PreparedFixupKind::Rebase { target: 0x1000 + i as u64 }, next).unwrap();
+            let page = ((i * 8) as u64 - segment.offset.0) / page_size;
+            let next =
+                if i + 1 < last && (((i + 1) * 8) as u64 - segment.offset.0) / page_size == page { 2 } else { 0 };
+            let expected =
+                pack(PreparedFixupKind::Rebase { target: 0x1000 + i as u64 }, Stride::checked(next).unwrap()).unwrap();
             assert_eq!(Le::get_at::<u64>(&image, i * 8), expected);
         }
     }

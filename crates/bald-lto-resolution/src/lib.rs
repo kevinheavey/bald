@@ -15,9 +15,9 @@ use bald_lto_abi::{
 use bald_lto_comdat::{Place, Selection};
 use bald_resolve_types::merge_visibility;
 
-const RANK_WEAK: u8 = bald_lto_abi::RANK_WEAK;
-pub const RANK_COMMON: u8 = bald_lto_abi::RANK_COMMON;
-pub const RANK_STRONG: u8 = bald_lto_abi::RANK_STRONG;
+const RANK_WEAK: bald_lto_abi::DefinitionRank = bald_lto_abi::DefinitionRank::Weak;
+pub const RANK_COMMON: bald_lto_abi::DefinitionRank = bald_lto_abi::DefinitionRank::Common;
+pub const RANK_STRONG: bald_lto_abi::DefinitionRank = bald_lto_abi::DefinitionRank::Strong;
 
 /// A default-version definition also owns the plain linker name.
 pub fn lookup_name(name: &[u8], _lld: bool) -> &[u8] {
@@ -32,7 +32,7 @@ pub fn lookup_name(name: &[u8], _lld: bool) -> &[u8] {
 
 #[derive(Clone, Copy)]
 pub struct NativeDefinition<'a> {
-    pub rank: u8,
+    pub rank: bald_lto_abi::DefinitionRank,
     pub file: &'a str,
     pub position: Place,
     unique: bool,
@@ -370,7 +370,7 @@ fn settle(
                 unique_ir.insert(name, vec![(current_claim, current_index), (claim, index)]);
             }
             let current = &claimed[current_claim].symbols[current_index];
-            let current_rank = current.definition_rank().unwrap_or(0);
+            let current_rank = current.definition_rank().expect("best contains definitions only");
             // GNU's COMMON probe only shows a member to the plugin: any loaded IR definition prevails.
             if file.probed != claimed[current_claim].probed {
                 if !file.probed {
@@ -430,7 +430,7 @@ fn settle(
             continue;
         }
         let symbol = &claimed[claim].symbols[index];
-        let rank = symbol.definition_rank().unwrap_or(0);
+        let rank = symbol.definition_rank().expect("best contains definitions only");
         let native_wins = definition.is_some_and(|definition| {
             if claimed[claim].probed {
                 return true;

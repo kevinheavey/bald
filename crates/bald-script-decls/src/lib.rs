@@ -265,19 +265,44 @@ pub fn undeclared_region(name: &[u8], lld: bool, warnings: &LazyWarnings) -> Opt
     Some((0, u64::MAX))
 }
 
-/// `INSERT AFTER .data;` — the SECTIONS block adds to the built-in layout
-/// instead of replacing it.
+#[derive(Debug, Clone)]
+pub struct Anchor(bald_script_name::Name);
+#[derive(Debug, Clone)]
+pub enum InsertTarget {
+    Before(Anchor),
+    After(Anchor),
+    AfterLastAllocated,
+}
 #[derive(Debug, Clone)]
 pub struct Insert {
-    /// After the named section, rather than before it.
-    pub after: bool,
-    /// Empty for after the layout's last allocated section: where GNU ld's
-    /// default script, to which it appends an input script's SECTIONS,
-    /// leaves them.
-    pub section: bald_script_name::Name,
-    /// Start and end of the commands moved, before applying any INSERT.
-    pub start: usize,
-    pub end: usize,
+    /// The moved range in the command list before any INSERT.
+    pub commands: std::ops::Range<usize>,
+    pub target: InsertTarget,
+}
+impl Insert {
+    pub fn relative(commands: std::ops::Range<usize>, after: bool, name: bald_script_name::Name) -> Option<Self> {
+        if name.is_empty() {
+            return None;
+        }
+        let anchor = Anchor(name);
+        Some(Self { commands, target: if after { InsertTarget::After(anchor) } else { InsertTarget::Before(anchor) } })
+    }
+    pub fn after_last(commands: std::ops::Range<usize>) -> Self {
+        Self { commands, target: InsertTarget::AfterLastAllocated }
+    }
+    pub fn anchor(&self) -> Option<&bald_script_name::Name> {
+        match &self.target {
+            InsertTarget::Before(a) | InsertTarget::After(a) => Some(&a.0),
+            InsertTarget::AfterLastAllocated => None,
+        }
+    }
+    pub fn after(&self) -> bool {
+        !matches!(self.target, InsertTarget::Before(_))
+    }
+    /// Layout name lookups cannot match the implicit end position.
+    pub fn anchor_bytes(&self) -> &[u8] {
+        self.anchor().map_or(&[], |name| name.as_bytes())
+    }
 }
 
 /// One `PHDRS` declaration: a program header the image will carry, named so

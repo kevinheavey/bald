@@ -45,7 +45,7 @@ pub fn resolver<'a>(
         let mut found: Vec<(Vec<u8>, u64)> = (state.iter().flat_map(|s| &s.objects))
             .flat_map(|object| &object.names)
             .filter(|name| wanted.contains(name.name.as_slice()))
-            .map(|name| (name.name.clone(), name.body))
+            .map(|name| (name.name.clone(), name.body.0))
             .collect();
         let hashes: FxHashMap<(u32, u64, u64), &[u8]> = (names.iter())
             .map(|n| {

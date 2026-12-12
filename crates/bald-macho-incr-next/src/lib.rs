@@ -246,17 +246,19 @@ fn selectors(mini: &Mini, object: usize) -> bald_macho_incr_slots_state::selecto
 pub fn selector_deltas(mini: &Mini, state: &StateView<'_>) -> rustc_hash::FxHashMap<u64, i64> {
     let mut delta = rustc_hash::FxHashMap::default();
     if mini.imports.objc_stub.is_empty()
-        && mini.old.iter().chain(&mini.removed).all(|&old| state.encoded_selector_refs(old).is_empty())
+        && mini.old.recorded().chain(&mini.removed).all(|&old| state.encoded_selector_refs(old).is_empty())
     {
         return delta;
     }
-    for (oi, &old) in mini.old.iter().enumerate() {
+    for (oi, old) in mini.old.previous().enumerate() {
         let next = selectors(mini, oi);
-        if next.encoded() == state.encoded_selector_refs(old) {
-            continue;
-        }
-        for stub in state.selector_refs(old) {
-            *delta.entry(stub).or_default() -= 1;
+        if let Some(old) = old {
+            if next.encoded() == state.encoded_selector_refs(old) {
+                continue;
+            }
+            for stub in state.selector_refs(old) {
+                *delta.entry(stub).or_default() -= 1;
+            }
         }
         for stub in next.values() {
             *delta.entry(stub).or_default() += 1;
@@ -299,13 +301,16 @@ fn imports_after(
             }
             NewSlots::Import(import) => {
                 let gain = gained.entry(&import.name).or_default();
-                if import.tlv {
-                    gain.tlv = Some(import.got.at);
-                    gain.got.get_or_insert(import.got.at);
-                } else {
-                    gain.got = Some(import.got.at);
-                    if import.stub.is_some() {
-                        gain.stub = import.stub;
+                match import.kind {
+                    bald_macho_incr_slots::Cell::Tlv => {
+                        gain.tlv = Some(import.got.at);
+                        gain.got.get_or_insert(import.got.at);
+                    }
+                    bald_macho_incr_slots::Cell::Regular { stub } => {
+                        gain.got = Some(import.got.at);
+                        if stub.is_some() {
+                            gain.stub = stub;
+                        }
                     }
                 }
             }

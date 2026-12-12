@@ -41,28 +41,32 @@ const PURE_PREFIXES: &[&str] = &[
     "-code-model=",
 ];
 
-/// `Some(None)` for an option that only steers code generation,
-/// `Some(Some(path))` for one that also reads `path`, `None` otherwise.
-pub fn classify(option: &str) -> Option<Option<&str>> {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Effect<'a> {
+    CodegenOnly,
+    ReadsProfile(&'a str),
+    Decline,
+}
+pub fn classify(option: &str) -> Effect<'_> {
     if PURE.contains(&option)
         || PURE_PREFIXES.iter().any(|prefix| option.starts_with(prefix))
         || matches!(bald_lto_control::Control::parse(option), Some(bald_lto_control::Control::UnifiedLto(_)))
     {
-        return Some(None);
+        return Effect::CodegenOnly;
     }
-    option.strip_prefix("sample-profile=").filter(|path| !path.is_empty()).map(Some)
+    option.strip_prefix("sample-profile=").filter(|path| !path.is_empty()).map_or(Effect::Decline, Effect::ReadsProfile)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::classify;
+    use super::{Effect, classify};
 
     #[test]
     fn clang_options_are_pure_and_side_outputs_decline() {
         for option in ["mcpu=x86-64", "O2", "thinlto", "-function-sections=1", "cache-dir=/tmp/c", "jobs=4"] {
-            assert_eq!(classify(option), Some(None), "{option}");
+            assert_eq!(classify(option), Effect::CodegenOnly, "{option}");
         }
-        assert_eq!(classify("sample-profile=/p/a.prof"), Some(Some("/p/a.prof")));
+        assert_eq!(classify("sample-profile=/p/a.prof"), Effect::ReadsProfile("/p/a.prof"));
         for option in [
             "save-temps",
             "bald-save-temps=all",
@@ -78,7 +82,7 @@ mod tests {
             "-pass-remarks=inline",
             "sample-profile=",
         ] {
-            assert_eq!(classify(option), None, "{option}");
+            assert_eq!(classify(option), Effect::Decline, "{option}");
         }
     }
 }

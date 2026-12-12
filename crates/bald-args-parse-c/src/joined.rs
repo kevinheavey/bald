@@ -244,7 +244,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-u") && s.len() > 2 => state.elf_dynamic.undefined.push(s[2..].into()),
         s if s.starts_with("-R") && s.len() > 2 => {
             let root = state.common.chroot.as_deref();
-            if !state.common.mode.lld()
+            if (!state.common.mode.lld() || state.common.gold)
                 && bald_args_script::r_is_just_symbols(root, &s[2..], &mut state.common.aux_hash)
             {
                 state.elf_link.just_symbols.push(s[2..].to_string());

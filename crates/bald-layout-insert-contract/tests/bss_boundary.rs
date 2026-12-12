@@ -21,7 +21,7 @@ fn before_bss_splices_precede_only_the_targets_final_bss_assignment() {
     let script = Sections::from_parsed(
         vec![Command::Discard(vec![].into())],
         vec![],
-        vec![Insert { start: 0, end: 1, after: false, section: ".bss".into() }],
+        vec![Insert::relative(0..1, false, ".bss".into()).unwrap()],
         vec![],
         vec![],
         vec![],
@@ -81,7 +81,7 @@ fn x86_edata_includes_orphan_sdata_but_precedes_after_data1_fragments() {
         let script = Sections::from_parsed(
             vec![Command::Discard(vec![].into())],
             vec![],
-            vec![Insert { start: 0, end: 1, after: true, section: ".data1".into() }],
+            vec![Insert::relative(0..1, true, ".data1".into()).unwrap()],
             vec![],
             vec![],
             vec![],
@@ -114,7 +114,7 @@ fn an_orphan_sbss_after_bss_is_inside_the_clear_range_without_moving_its_start()
     let script = Sections::from_parsed(
         vec![Command::Discard(vec![].into())],
         vec![],
-        vec![Insert { start: 0, end: 1, after: false, section: ".bss".into() }],
+        vec![Insert::relative(0..1, false, ".bss".into()).unwrap()],
         vec![],
         vec![],
         vec![],

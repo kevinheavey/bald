@@ -81,13 +81,13 @@ fn told<'a>(image: &Image<'_>, exports: &Exports<'a>, count: usize) -> Option<To
     let (first, hashes) = hash::stored(image.elf.bytes(image.elf.find(NAMES[2])?)?, count)?;
     let mut retired = FxHashMap::default();
     for &name in &exports.retired {
-        if let Some(at) = image.exported(name)? {
+        if let Some(at) = image.exported(name).ok()? {
             retired.insert(at, name);
         }
     }
     // (An added name the image has twice is told by reading them all.)
     let defined = exports.defined.iter().filter(|(name, _)| exports.added.is_some_and(|added| added.contains(name)));
-    defined.map(|(name, _)| image.exported(name)).collect::<Option<Vec<_>>>()?;
+    defined.map(|(name, _)| image.exported(name).ok()).collect::<Option<Vec<_>>>()?;
     Some((first, hashes, retired))
 }
 
@@ -104,7 +104,7 @@ fn same_names(
 ) -> Option<Vec<(usize, Symbol)>> {
     let hash = image.elf.find(NAMES[2]).and_then(|index| image.elf.bytes(index))?;
     let (symbols, names) = (image.elf.bytes(table)?, image.elf.bytes(image.elf.sections[table].link as usize)?);
-    let at = |name: &[u8]| bald_elf_replace_elf::hashed(hash, symbols, names, name);
+    let at = |name: &[u8]| bald_elf_replace_elf::hashed(hash, symbols, names, name).ok();
     for (name, _) in exports.defined.iter().filter(|(name, _)| exports.added.is_some_and(|added| added.contains(name)))
     {
         at(name)??;
@@ -227,7 +227,7 @@ pub fn rewrite(
     let mut appended = Vec::new();
     for (name, symbol) in exports.defined {
         // (Where the names were not read, the image's table tells one it has.)
-        let had = || told.as_ref().is_some_and(|_| image.exported(name) != Some(None));
+        let had = || told.as_ref().is_some_and(|_| image.exported(name) != Ok(None));
         if exports.added.is_some_and(|added| added.contains(name)) && !had() && present.insert(name) {
             let at = u32::try_from(names.len() + appended.len()).map_err(|_| ".dynstr is too large")?;
             appended.extend_from_slice(name);
@@ -333,7 +333,11 @@ pub fn rewrite(
     // The names the image has are in the file: they move once.
     let strings_at = state.dynamic[1];
     if strings_at.used == 0 {
-        writes.copy(image.elf.sections[names_at].offset, strings_at.offset, names.len() as u64);
+        writes.copy(
+            bald_elf_replace_elf::OriginalOffset(image.elf.sections[names_at].offset),
+            bald_elf_replace_elf::OutputOffset(strings_at.offset),
+            names.len() as u64,
+        );
     } else if image.elf.sections[names_at].offset != strings_at.offset {
         return Err("the moved .dynstr is not where the last patch left it".into());
     }

@@ -7,16 +7,44 @@ use bald_wasm_object::object::Reloc;
 use bald_wasm_options::Options;
 use std::collections::BTreeMap;
 
-pub type Bodies = BTreeMap<u64, (u64, u64, u64)>;
-pub type Fields = BTreeMap<u64, (u64, u64)>;
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct OldOffset(pub u64);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct NewOffset(pub u64);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct OldBody(pub u64);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct OldField(pub u64);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct CodeOffset(pub u64);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct BodyOffset(pub u64);
 
+pub struct Body {
+    pub offset: CodeOffset,
+    pub size: u64,
+    pub old_span: u64,
+}
+pub struct Field {
+    pub body: OldBody,
+    pub offset: BodyOffset,
+}
+pub type Bodies = BTreeMap<OldBody, Body>;
+pub type Fields = BTreeMap<OldField, Field>;
+pub struct Span<T> {
+    pub start: T,
+    pub payload: T,
+    pub end: T,
+}
 pub struct Section {
-    pub old_start: u64,
-    pub old_payload: u64,
-    pub old_end: u64,
-    pub new_start: u64,
-    pub new_payload: u64,
-    pub new_end: u64,
+    pub old: Span<OldOffset>,
+    pub new: Span<NewOffset>,
     pub code: bool,
 }
 pub struct Layout {
@@ -27,34 +55,36 @@ pub struct Layout {
     pub code_base: u64,
 }
 impl Layout {
-    pub fn offset(&self, at: u64) -> Option<u64> {
+    pub fn offset(&self, at: OldOffset) -> Option<NewOffset> {
         let (first, rest) = self.sections.split_first()?;
-        let section = if at < first.old_end {
-            (first.old_start <= at).then_some(first)?
-        } else if self.sections.len() <= 32 || at < self.sections[15].old_end {
+        let section = if at < first.old.end {
+            (first.old.start <= at).then_some(first)?
+        } else if self.sections.len() <= 32 || at < self.sections[15].old.end {
             // Short layouts and early sections are cheaper to scan directly.
-            rest.iter().find(|s| s.old_start <= at && at < s.old_end)?
+            rest.iter().find(|s| s.old.start <= at && at < s.old.end)?
         } else {
             large_section(rest, at)?
         };
-        if at == section.old_start {
-            return Some(section.new_start);
+        if at == section.old.start {
+            return Some(section.new.start);
         }
         if !section.code {
-            return section.new_payload.checked_add(at.checked_sub(section.old_payload)?);
+            return section.new.payload.0.checked_add(at.0.checked_sub(section.old.payload.0)?).map(NewOffset);
         }
-        if let Some(&(body, relative)) = self.fields.get(&at) {
-            return self.code_base.checked_add(self.bodies.get(&body)?.0)?.checked_add(relative);
+        if let Some(field) = self.fields.get(&OldField(at.0)) {
+            let body = self.bodies.get(&field.body)?;
+            return self.code_base.checked_add(body.offset.0)?.checked_add(field.offset.0).map(NewOffset);
         }
-        let (&body, &(relative, _, old_span)) = self.bodies.range(..=at).next_back()?;
-        (at - body < old_span).then(|| self.code_base + relative + at - body)
+        let (&start, body) = self.bodies.range(..=OldBody(at.0)).next_back()?;
+        let delta = at.0 - start.0;
+        (delta < body.old_span).then(|| NewOffset(self.code_base + body.offset.0 + delta))
     }
 }
 // Keep binary-search state out of the common short layout's register allocation.
 #[inline(never)]
-fn large_section(sections: &[Section], at: u64) -> Option<&Section> {
-    let index = sections.partition_point(|s| s.old_end <= at);
-    sections.get(index).filter(|s| s.old_start <= at)
+fn large_section(sections: &[Section], at: OldOffset) -> Option<&Section> {
+    let index = sections.partition_point(|s| s.old.end <= at);
+    sections.get(index).filter(|s| s.old.start <= at)
 }
 
 struct Input<'a> {
@@ -119,12 +149,16 @@ pub fn rebuild(
     layout.code_base = input[code_index].start as u64 + header.len() as u64;
     // Only CODE needs a placement for relocation-table offset translation.
     layout.sections.push(Section {
-        old_start: input[code_index].start as u64,
-        old_payload: old_base,
-        old_end: input[code_index].end as u64,
-        new_start: input[code_index].start as u64,
-        new_payload: layout.code_base,
-        new_end: layout.code_base + code.len() as u64,
+        old: Span {
+            start: OldOffset(input[code_index].start as u64),
+            payload: OldOffset(old_base),
+            end: OldOffset(input[code_index].end as u64),
+        },
+        new: Span {
+            start: NewOffset(input[code_index].start as u64),
+            payload: NewOffset(layout.code_base),
+            end: NewOffset(layout.code_base + code.len() as u64),
+        },
         code: true,
     });
     let mut tables = BTreeMap::new();
@@ -164,8 +198,9 @@ pub fn rebuild(
             let original = target_base as u64 + rel.offset as u64;
             if target as usize == code_index {
                 rel.offset = layout
-                    .offset(original)
+                    .offset(OldOffset(original))
                     .context("relocation outside a retained body")?
+                    .0
                     .checked_sub(layout.code_base)
                     .context("invalid CODE relocation")?
                     .try_into()?;
@@ -218,12 +253,16 @@ pub fn rebuild(
             start + (s.payload - s.start)
         };
         layout.sections.push(Section {
-            old_start: s.start as u64,
-            old_payload: s.payload as u64,
-            old_end: s.end as u64,
-            new_start: start as u64,
-            new_payload: payload as u64,
-            new_end: output.len() as u64,
+            old: Span {
+                start: OldOffset(s.start as u64),
+                payload: OldOffset(s.payload as u64),
+                end: OldOffset(s.end as u64),
+            },
+            new: Span {
+                start: NewOffset(start as u64),
+                payload: NewOffset(payload as u64),
+                end: NewOffset(output.len() as u64),
+            },
             code: s.id == 10,
         });
     }
@@ -236,8 +275,8 @@ pub fn rebuild(
             let Some(old_body) = *functions.get(rel.index()).context("invalid retained function-offset symbol")? else {
                 continue;
             };
-            let new_body = layout.offset(old_body).context("function outside CODE")?;
-            let value = i128::from(new_body - layout.code_base) + i128::from(rel.addend);
+            let new_body = layout.offset(OldOffset(old_body)).context("function outside CODE")?;
+            let value = i128::from(new_body.0 - layout.code_base) + i128::from(rel.addend);
             let old_value = i128::from(old_body - old_base) + i128::from(old_addend);
             let width = rel.width();
             let old = image.get(old_at as usize..old_at as usize + width).context("invalid function offset field")?;
@@ -247,8 +286,11 @@ pub fn rebuild(
                 u64::from_le_bytes(old.try_into()?)
             };
             ensure!(u64::try_from(old_value)? == recorded, "function offset field disagrees with its relocation");
-            let at: usize =
-                layout.offset(old_at).context("relocation place is outside retained sections")?.try_into()?;
+            let at: usize = layout
+                .offset(OldOffset(old_at))
+                .context("relocation place is outside retained sections")?
+                .0
+                .try_into()?;
             rel.write_value(output.get_mut(at..at + width).context("relocation exceeds output")?, value.try_into()?)?;
         }
     }

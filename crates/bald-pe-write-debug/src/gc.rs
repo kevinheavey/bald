@@ -25,7 +25,7 @@ pub(super) fn dead_relocations(
             && placements
                 .get(symbol.section_number as usize - 1)
                 .context("debug symbol names a missing input section")?
-                .dropped
+                .dropped()
         {
             dead.push(relocation.virtual_address as usize);
         }

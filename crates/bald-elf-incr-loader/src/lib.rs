@@ -103,16 +103,29 @@ impl<'a> View<'a> {
         Some(Self::site(&rows[index]))
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repair {
+    Unchanged,
+    Write { offset: u64, addend: u64 },
+}
+impl Repair {
+    pub fn metadata(self) -> Option<(u64, u64)> {
+        match self {
+            Self::Unchanged => None,
+            Self::Write { offset, addend } => Some((offset, addend)),
+        }
+    }
+}
 /// Check the one exact loader row, including its current selected S+A.
 /// Packed RELR owns no independent addend: its image field is repaired by
 /// the caller's authenticated last-writer byte mask instead.
-pub fn repair(site: Site, image: &[u8], address: u64, old: u64, new: u64) -> Option<Option<(u64, u64)>> {
+pub fn repair(site: Site, image: &[u8], address: u64, old: u64, new: u64) -> Option<Repair> {
     if site.address != address {
         return None;
     }
     site.address.checked_add(8)?;
     let Some(offset) = site.row else {
-        return Some(None);
+        return Some(Repair::Unchanged);
     };
     let start = usize::try_from(offset).ok()?;
     let row = image.get(start..start.checked_add(24)?)?;
@@ -122,5 +135,5 @@ pub fn repair(site: Site, image: &[u8], address: u64, old: u64, new: u64) -> Opt
     {
         return None;
     }
-    Some((old != new).then_some((offset.checked_add(16)?, new)))
+    Some(if old != new { Repair::Write { offset: offset.checked_add(16)?, addend: new } } else { Repair::Unchanged })
 }

@@ -92,7 +92,7 @@ pub(super) fn plan(
             b".text",
             if opts.guard_cf {
                 16
-            } else if imports.delay.arm64 {
+            } else if imports.delay.machine == bald_pe_import::delay::Machine::Arm64 {
                 4
             } else {
                 1
@@ -100,7 +100,8 @@ pub(super) fn plan(
             imports.delay.text_size,
         );
         // x86 has no table-based unwinding: its resolvers need no records.
-        let ((pdata, pdata_off), (xdata, xdata_off)) = if imports.delay.i386 {
+        let ((pdata, pdata_off), (xdata, xdata_off)) = if imports.delay.machine == bald_pe_import::delay::Machine::I386
+        {
             ((data, 0), (data, 0))
         } else {
             (
@@ -108,7 +109,8 @@ pub(super) fn plan(
                     sections,
                     b".pdata",
                     4,
-                    imports.delay.dlls.len() as u64 * if imports.delay.arm64 { 8 } else { 12 },
+                    imports.delay.dlls.len() as u64
+                        * if imports.delay.machine == bald_pe_import::delay::Machine::Arm64 { 8 } else { 12 },
                 ),
                 reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
                     sections,

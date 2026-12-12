@@ -15,7 +15,7 @@ fn after_removal_fits_agrees_with_every_retained_contribution() {
     let b = span(1);
     let c = span(2);
     kani::assume(a.2 <= c.1 && b.2 <= c.1);
-    let mut runs = [Run::new(1, b"x", b"a", vec![a, b]), Run::new(1, b"x", b"z", vec![c])];
+    let mut runs = super::Runs(vec![Run::new(1, b"x", b"a", vec![a, b]), Run::new(1, b"x", b"z", vec![c])]);
     let remove: [bool; 3] = kani::any();
     begin(&mut runs, |owner| remove[owner as usize]);
     let (_, lo, hi) = span(3);

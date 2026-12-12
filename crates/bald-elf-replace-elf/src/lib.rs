@@ -82,12 +82,17 @@ pub struct Dyn {
     pub value: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanRequired;
 /// Where a symbol table (`symbols`, named in `names`) has the definition
 /// called `name`, by the table's `.gnu.hash` (`hash`): what the loader
 /// reads, and no pass over a shared library's hundred thousand exports.
-/// None for a table that does not read, or that has the name twice (as
+/// Request a scan for a table that does not read, or that has the name twice (as
 /// two versions of it): the caller reads the symbols in turn.
-pub fn hashed(hash: &[u8], symbols: &[u8], names: &[u8], name: &[u8]) -> Option<Option<usize>> {
+pub fn hashed(hash: &[u8], symbols: &[u8], names: &[u8], name: &[u8]) -> Result<Option<usize>, ScanRequired> {
+    lookup(hash, symbols, names, name).ok_or(ScanRequired)
+}
+fn lookup(hash: &[u8], symbols: &[u8], names: &[u8], name: &[u8]) -> Option<Option<usize>> {
     let word = |at: usize| u32_at(hash, at);
     let (buckets, first, filter) = (word(0)? as usize, word(4)? as usize, word(8)? as usize * 8);
     let wanted = bald_elf_hash::gnu_hash(name);
@@ -135,10 +140,19 @@ pub fn span(data: &[u8], at: u64, len: u64) -> Option<&[u8]> {
 /// overlap.
 #[derive(Default)]
 pub struct Writes {
-    copies: Vec<(u64, u64, u64)>,
+    copies: Vec<ImageCopy>,
     pub bytes: Vec<(u64, Vec<u8>)>,
 }
 
+#[derive(Clone, Copy)]
+pub struct OriginalOffset(pub u64);
+#[derive(Clone, Copy)]
+pub struct OutputOffset(pub u64);
+struct ImageCopy {
+    from: OriginalOffset,
+    to: OutputOffset,
+    length: u64,
+}
 impl Writes {
     pub fn put(&mut self, offset: u64, bytes: Vec<u8>) {
         if !bytes.is_empty() {
@@ -146,10 +160,10 @@ impl Writes {
         }
     }
 
-    pub fn copy(&mut self, from: u64, to: u64, length: u64) {
+    pub fn copy(&mut self, from: OriginalOffset, to: OutputOffset, length: u64) {
         // A later identity copy can restore bytes overwritten by an earlier copy.
-        if length != 0 && (from != to || !self.copies.is_empty()) {
-            self.copies.push((from, to, length));
+        if length != 0 && (from.0 != to.0 || !self.copies.is_empty()) {
+            self.copies.push(ImageCopy { from, to, length });
         }
     }
 

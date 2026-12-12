@@ -14,7 +14,7 @@ use bald_pdb_incremental_state::state::{
     History, State, names, position, rebuild_graph, serialize_state, state, supersede,
 };
 use bald_pdb_msf::msf::Rewrite;
-use bald_pdb_uses::uses::{FileWrites, Uses};
+use bald_pdb_uses::uses::Uses;
 use std::collections::BTreeMap;
 
 pub struct Change<'a> {
@@ -22,10 +22,10 @@ pub struct Change<'a> {
     pub input: Module<'a>,
     pub state: &'a [u8],
     /// (section, offset, old size, new size), for retained image contributions.
-    pub sizes: Vec<(u16, u32, u32, u32)>,
+    pub sizes: Vec<bald_pdb_model::Resize>,
     /// (section, offset, size, data CRC), for retained image contributions
     /// whose bytes may have changed.
-    pub data_crcs: Vec<(u16, u32, u32, u32)>,
+    pub data_crcs: Vec<bald_pdb_model::UpdateCrc>,
     /// For a module laid out again: all its contributions, which replace its
     /// old ones, and its procedure references may change.
     pub contributions: Option<Vec<bald_pdb_model::Contribution>>,
@@ -44,12 +44,12 @@ pub struct Update {
     pub writes: Vec<(usize, Vec<u8>)>,
     pub len: usize,
     /// A re-placing patch's writes to the use-count tables.
-    pub uses: Option<[FileWrites; 2]>,
+    pub uses: Option<bald_pdb_uses::uses::UseTables<bald_pdb_uses::uses::FileWrites>>,
 }
 /// A re-placing patch's use-count tables and edits of the linker's records.
 #[derive(Default)]
 pub struct Replacing<'a> {
-    pub uses: Option<[&'a [u8]; 2]>,
+    pub uses: Option<bald_pdb_uses::uses::UseTables<&'a [u8]>>,
     pub linker: bald_pdb_incremental_linker::LinkerEdits,
     /// Sections whose kept modules' contributions moved (the re-sorted
     /// exception table's, a reflowed CRT table's): each one's number, and
@@ -174,7 +174,7 @@ fn prepare_checked(
     // what no module uses any more (`bald_pdb_uses`).
     let info = stream(1)?;
     let mut uses =
-        uses.filter(|_| replacing).and_then(|[types, globals]| Uses::decode(types, globals, info.get(12..28)?));
+        uses.filter(|_| replacing).and_then(|tables| Uses::decode(tables.types(), tables.globals(), info.get(12..28)?));
     ensure!(!replacing || uses.is_some(), "the PDB records no use counts");
     ensure!(
         replacing || (changed_servers.is_empty() && states.iter().all(|s| s.server.is_none())),
@@ -559,7 +559,9 @@ fn prepare_checked(
         built.bytes.extend_from_slice(&references);
         Le::put_at::<u32>(&mut dbi, at + 36, built.symbols_size);
         Le::put_at::<u32>(&mut dbi, at + 44, built.c13_size);
-        for &(section, offset, old, new) in &change.sizes {
+        for &bald_pdb_model::Resize { at: bald_pdb_model::ContributionAt { section, offset }, old, new } in
+            &change.sizes
+        {
             if old == new {
                 continue;
             }
@@ -580,7 +582,9 @@ fn prepare_checked(
                 Le::put_at::<u32>(&mut dbi, at + 12, new);
             }
         }
-        for &(section, offset, size, crc) in &change.data_crcs {
+        for &bald_pdb_model::UpdateCrc { at: bald_pdb_model::ContributionAt { section, offset }, size, crc } in
+            &change.data_crcs
+        {
             let same = |dbi: &[u8], p: usize| -> Result<bool> {
                 Ok(u16_at(dbi, p)? == section && u32_at(dbi, p + 4)? == offset && u32_at(dbi, p + 8)? == size)
             };
@@ -673,7 +677,11 @@ fn prepare_checked(
         let sizes: Vec<_> = changes
             .iter()
             .flat_map(|c| c.sizes.iter().copied())
-            .chain(edits.removed.iter().map(|c| (c.section, c.offset, c.size, 0)))
+            .chain(edits.removed.iter().map(|c| bald_pdb_model::Resize {
+                at: bald_pdb_model::ContributionAt { section: c.section, offset: c.offset },
+                old: c.size,
+                new: 0,
+            }))
             .collect();
         bald_pdb_incremental_linker::modules::refresh(
             par,
@@ -739,7 +747,7 @@ fn prepare_checked(
     streams.insert(1, info);
     let uses = uses.map(|mut uses| {
         uses.set_names_ascii(gsi_ascii && psi_ascii);
-        uses.writes(guid)
+        uses.table_writes(guid)
     });
     // A re-placing patch matches a full link in behaviour, not bytes, so it
     // may grow streams in place rather than repack the whole file.

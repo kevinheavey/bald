@@ -17,6 +17,8 @@ rayon.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 bald-wasm-sections.workspace = true
+bald-wasm-types.workspace = true
+bald-wasm-value-types.workspace = true
 
 [lints]
 workspace = true

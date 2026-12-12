@@ -192,7 +192,7 @@ pub fn for_script(
     }
     if original != Bound::FileBackedEnd
         || script.lld
-        || !script.insert_groups().any(|(insert, _)| follows_edata(insert.section.as_bytes(), insert.after))
+        || !script.insert_groups().any(|(insert, _)| follows_edata(insert.anchor_bytes(), insert.after()))
     {
         return Some(original);
     }
@@ -201,7 +201,7 @@ pub fn for_script(
             .filter(|(_, output)| {
                 !output.is_nobits()
                     && !script.insert_groups().any(|(insert, range)| {
-                        follows_edata(insert.section.as_bytes(), insert.after)
+                        follows_edata(insert.anchor_bytes(), insert.after())
                             && output.script_index().is_some_and(|ci| range.contains(&ci))
                     })
             })

@@ -11,7 +11,8 @@ pub fn publish(
     digests: Option<&OutputDigests>,
     check: impl FnOnce(&[(std::path::PathBuf, std::path::PathBuf)]) -> Result<()>,
 ) -> Result<()> {
-    let bald_wasm_output::output::Linked { mut bytes, staged, .. } = linked;
+    use bald_wasm_output::output::Image;
+    let mut image = linked.image;
     if opts.fatal_warnings && diagnostics.warnings() != 0 {
         return Err(bald_error::fatal_warnings().into());
     }
@@ -19,16 +20,17 @@ pub fn publish(
         return opts.saved_lto.as_ref().map_or(Ok(()), |saved| saved.publish(None, check));
     }
     if let Some(build_id) = &opts.build_id {
-        build_id.append(&mut bytes)?;
+        let Image::Full(bytes) = &mut image else { anyhow::bail!("build ID requires a complete Wasm image") };
+        build_id.append(bytes)?;
     }
     if let Some(saved) = &opts.saved_lto {
-        let full_image = staged.is_none();
-        let mut tmp = if let Some(staged) = staged {
-            staged.complete(&bytes)?
-        } else {
-            let mut tmp = bald_wasm_output::output::temporary_for(&opts.output)?;
-            std::io::Write::write_all(&mut tmp, &bytes)?;
-            tmp
+        let (mut tmp, full) = match image {
+            Image::Staged { prefix, remaining } => (prefix.complete(&remaining)?, None),
+            Image::Full(bytes) => {
+                let mut tmp = bald_wasm_output::output::temporary_for(&opts.output)?;
+                std::io::Write::write_all(&mut tmp, &bytes)?;
+                (tmp, Some(bytes))
+            }
         };
         std::io::Write::flush(&mut tmp)?;
         if opts.output.as_os_str() == "-" {
@@ -42,15 +44,18 @@ pub fn publish(
             return bald_special_output::copy_into(tmp.path(), &opts.output);
         }
         saved.publish(Some((tmp.path(), &opts.output)), check)?;
-        if full_image && let Some(digests) = digests {
+        if let (Some(bytes), Some(digests)) = (full, digests) {
             digests.note_written(par, &opts.output, &[&bytes]);
         }
         return Ok(());
     }
-    if let Some(staged) = staged {
-        debug_assert!(opts.build_id.is_none() && !opts.relocatable());
-        return staged.finish(&bytes, &opts.output);
-    }
+    let bytes = match image {
+        Image::Full(bytes) => bytes,
+        Image::Staged { prefix, remaining } => {
+            debug_assert!(!opts.relocatable());
+            return prefix.finish(&remaining, &opts.output);
+        }
+    };
     if opts.output.as_os_str() == "-" {
         use std::io::Write;
         return std::io::stdout().lock().write_all(&bytes).map_err(Into::into);

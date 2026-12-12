@@ -5,8 +5,7 @@ use bald_input_load::{InputContext, mmap_input};
 use bald_pe_definition_types::override_sizes;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_lld_options as lld_options;
-use bald_pe_driver_types::LoadedInputs;
-use bald_pe_driver_types::{GnuBuildId, LinkRequest};
+use bald_pe_driver_types::{GnuBuildId, LinkRequest, LoadedInputs};
 use bald_pe_implib::{driver_definition_file, lld_link_import_library};
 use bald_pe_incr_files as relink_files;
 use bald_pe_resources::resources;
@@ -25,9 +24,9 @@ pub fn finish<'link>(
     timer: &mut bald_timing::Timer,
 ) -> Result<()> {
     let map_files = request.map_files();
-    let msvc_map_file = request.options.map.as_deref();
+
     let (msvc_map_files, lld_map_files): (Vec<&std::path::Path>, Vec<_>) =
-        map_files.iter().partition(|path| Some(**path) == msvc_map_file);
+        map_files.iter().partition(|path| Some(**path) == request.options.map.as_deref());
     let LinkRequest {
         output,
         output_name: name,
@@ -497,13 +496,13 @@ pub fn finish<'link>(
         // Those patches must prove the recorded reachability still holds.
         gc_sections: gc_sections && (!incremental || request.gnu_gc()),
         icf,
-        map_names: (!map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
+        map_names: (request.print_map || !map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
         }),
         map_demangle: pe_args.demangle,
-        lld_map: !lld_map_files.is_empty(),
+        lld_map: request.print_map || !lld_map_files.is_empty(),
         msvc_map: !msvc_map_files.is_empty(),
         map_exports: pe_args.map_exports,
         ..Default::default()
@@ -680,7 +679,7 @@ pub fn finish<'link>(
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.
-        if linked.pending_record.is_none() {
+        if matches!(linked.recording, bald_pe_write_plan::Recording::Ready(_)) {
             reuse.save();
         }
         if stats {
@@ -721,6 +720,9 @@ pub fn finish<'link>(
         let manifest = resources::default_manifest(objects, pe_args)?;
         bald_output_io::write_artifact(par, &path, manifest.as_bytes(), output_transaction)
             .with_context(|| format!("cannot create manifest {}", path.display()))?;
+    }
+    if let Some(map) = linked.map.as_deref().filter(|_| request.print_map) {
+        std::io::Write::write_all(&mut std::io::stdout().lock(), map)?;
     }
     for (map, paths) in [(&linked.map, lld_map_files), (&linked.msvc_map, msvc_map_files)] {
         for path in paths.iter().filter(|_| map.is_some()) {
@@ -796,24 +798,21 @@ pub fn finish<'link>(
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
         digests.note_written(par, output, &[&linked.image]);
     }
-    let recorded = bald_pe_write_plan::Recorded {
-        incremental: linked.incremental,
-        state: linked.incremental_state,
-        uses: linked.incremental_uses,
-    };
-    let pending = match linked.pending_record {
-        Some(pending) => Some((pending, linked.image, imports)),
-        None => {
+    use bald_pe_write_plan::Recording;
+    let pending = match linked.recording {
+        Recording::Deferred(pending) => Recording::Deferred((pending, linked.image, imports)),
+        Recording::Ready(recorded) => {
             if linked.image.is_mapped() {
                 output_transaction.hold_mapping(Box::new(linked.image));
             }
-            None
+            Recording::Ready(recorded)
         }
     };
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
-    let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
+    let late_archives =
+        late_archive_sender.filter(|_| matches!(pending, Recording::Deferred(_))).map(|sender| (sender, paths, datas));
     input_context.defer_before_cache(move |par, context| {
         if let Some((sender, paths, datas)) = late_archives {
             let _ = sender.send(bald_pe_incr_archive::record(
@@ -826,20 +825,22 @@ pub fn finish<'link>(
             ));
         }
         let recorded = match pending {
-            Some((pending, image, imports)) => {
+            Recording::Deferred((pending, image, imports)) => {
                 let recorded = pending(par, opts, &imports, &image);
                 if let Some(reuse) = &opts.replan {
                     reuse.save();
                 }
                 recorded
             }
-            None => recorded,
+            Recording::Ready(recorded) => recorded,
         };
-        let bald_pe_write_plan::Recorded { incremental: patch, state, uses } = recorded;
+        let bald_pe_write_plan::Recorded { incremental: patch, state } = recorded;
         if state.is_some() || patch.is_some() {
             context.cache_recorder().record_code_root(opts.incremental_generation);
         }
-        let saved = state.as_deref().map(|b| relink_files::save_state(context, b, uses.as_ref(), patch.as_deref()));
+        let saved = state.as_ref().map(|s| {
+            relink_files::save_state(context, &s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())
+        });
         if let (Some(bytes), None | Some(Ok(false) | Err(_))) = (&patch, saved) {
             relink_files::save_patch(context, bytes);
         }

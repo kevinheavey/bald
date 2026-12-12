@@ -799,13 +799,14 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         }
         data.get(offset..offset.checked_add(len)?)
     };
-    let decode = |i: usize| -> Option<Option<(&'link [u8], EntryView<'link>)>> {
+    use bald_input_cache_index::Decision;
+    let decode = |i: usize| -> Option<Decision<(&'link [u8], EntryView<'link>)>> {
         let DecodedCacheEntry { wire_offset: entry_off, record: entry } = CacheEntryRecord::decode_at(data, i)?;
         let (path_off, path_len) = (entry.path_offset, entry.path_len);
         let path = span(path_off, path_len, 1)?;
         let key_check = rd_u32(data, entry_off + ENTRY_KEY_CHECK)?;
         if entry_key_check(data, entry_off, path)? != key_check {
-            return Some(None);
+            return Some(Decision::Skip);
         }
         let meta_len = entry.metadata_count.checked_mul(size_of::<GsymMeta>())?;
         let meta = span(entry.metadata_offset, meta_len, align_of::<GsymMeta>())?;
@@ -816,7 +817,7 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         let gcpre = span(entry.gc_precompute_offset, entry.gc_precompute_len, 8)?;
         let mergescan = span(entry.merge_scan_offset, entry.merge_scan_len, 8)?;
         let patch = span(entry.patch_offset, entry.patch_len, 8)?;
-        Some(Some((
+        Some(Decision::Index((
             path,
             EntryView {
                 table_check: rd_u32(data, entry_off + ENTRY_TABLE_CHECK)?,
@@ -842,7 +843,8 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         )))
     };
     // An input named twice has one entry for its copies: patch none.
-    let index = bald_input_cache_index::Index::decoded(count, decode, |view| view.patch = &[])?;
+    let row = |i| decode(i).unwrap_or(Decision::Invalid);
+    let index = bald_input_cache_index::Index::decoded(count, row, |view| view.patch = &[])?;
     Some(Loaded {
         entries: data.get(ENTRIES_OFFSET..CacheHeader::data_offset(header.entry_count)?)?,
         generation: header.generation,

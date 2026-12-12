@@ -52,7 +52,10 @@ pub fn redirect(output: &mut PathBuf, follow: bool) -> Result<Option<Redirect>> 
         Err(_) => (output.clone(), false),
     };
     if !stdout && !special && !is_special_file(output) {
-        if follow && !std::fs::metadata(&target).is_ok_and(|metadata| metadata.is_file()) {
+        if follow
+            && target != *output
+            && std::fs::metadata(&target).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
             *output = target;
         }
         return Ok(None);

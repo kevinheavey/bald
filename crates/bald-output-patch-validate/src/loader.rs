@@ -12,6 +12,7 @@ pub(super) fn check(map: &[u8], plan: &PatchPlan) -> Result<()> {
         .files
         .iter()
         .flat_map(|file| &file.secs)
+        .filter_map(|s| s.output.as_ref())
         .flat_map(|section| {
             let transplants = match &section.mode {
                 PatchMode::Resize { transplants, .. } => transplants.as_slice(),

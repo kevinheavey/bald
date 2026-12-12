@@ -7,6 +7,17 @@ use bald_macho_chain_encoding::{
     DYLD_CHAINED_PTR_START_NONE,
 };
 
+// The last 15-bit index (0x7fff) would encode as the empty page
+// sentinel when tagged, so the largest usable index is 0x7ffe.
+#[inline(always)]
+fn shifted_start(start: u16, added: u16) -> Option<u16> {
+    if start == DYLD_CHAINED_PTR_START_NONE || start & DYLD_CHAINED_PTR_START_MULTI == 0 {
+        return Some(start);
+    }
+    let index = (start & !DYLD_CHAINED_PTR_START_MULTI).checked_add(added)?;
+    (index < DYLD_CHAINED_PTR_START_MULTI - 1).then_some(index | DYLD_CHAINED_PTR_START_MULTI)
+}
+
 pub(super) fn grow(
     blob: &mut Vec<u8>,
     root: usize,
@@ -77,14 +88,8 @@ pub(super) fn grow(
         }
         record.extend_from_slice(blob.get(at..at + 22).ok_or("bad chained segment")?);
         for page in 0..usize::from(old_pages) {
-            let mut value = read_u16_le(blob, at + 22 + page * 2).ok_or("bad chained page start")?;
-            if value != DYLD_CHAINED_PTR_START_NONE && value & DYLD_CHAINED_PTR_START_MULTI != 0 {
-                let index = (value & !DYLD_CHAINED_PTR_START_MULTI)
-                    .checked_add(added)
-                    .filter(|&index| index < DYLD_CHAINED_PTR_START_MULTI)
-                    .ok_or("chained overflow index exceeds 15 bits")?;
-                value = index | DYLD_CHAINED_PTR_START_MULTI;
-            }
+            let start = read_u16_le(blob, at + 22 + page * 2).ok_or("bad chained page start")?;
+            let value = shifted_start(start, added).ok_or("chained overflow index cannot be encoded")?;
             record.extend_from_slice(&value.to_le_bytes());
         }
         record.resize(record.len() + usize::from(added) * 2, 0xff);
@@ -118,3 +123,6 @@ pub(super) fn grow(
     Le::put_at::<u32>(blob, 12, new_symbols);
     Ok(())
 }
+
+#[cfg(kani)]
+mod proofs;

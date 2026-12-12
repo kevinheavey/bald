@@ -42,7 +42,7 @@ pub fn apply(elf: &mut bald_args_elf::ElfArgs) -> Result<()> {
         });
         let count = combined.commands().len();
         for insert in &mut combined.inserts {
-            insert.end = insert.end.min(count);
+            insert.commands.end = insert.commands.end.min(count);
         }
         combined
     } else {
@@ -85,12 +85,7 @@ pub fn apply(elf: &mut bald_args_elf::ElfArgs) -> Result<()> {
             None => *fragment,
         };
         combined.default_precedes = true;
-        combined.inserts = vec![bald_script_decls::Insert {
-            start: 0,
-            end: combined.commands().len(),
-            after: true,
-            section: Default::default(),
-        }];
+        combined.inserts = vec![bald_script_decls::Insert::after_last(0..combined.commands().len())];
         combined
     };
     elf.script.defsyms_only = false;

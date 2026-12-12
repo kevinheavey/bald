@@ -204,6 +204,17 @@ impl Staging {
         self.check_overwrite(file).is_ok()
     }
 
+    /// Last resort when the directory forbids both staging and renaming.
+    #[cfg(unix)]
+    pub fn may_replace(&self, file: &std::fs::File) -> bool {
+        match self.check_overwrite(file) {
+            Ok(()) => true,
+            #[cfg(target_os = "linux")]
+            Err(ReuseRefusal::OverlayFs) => bald_output_rename::text_output(file),
+            Err(_) => false,
+        }
+    }
+
     /// Apply the reuse policy, retaining the reason for a patch refusal.
     pub fn check_overwrite(&self, file: &std::fs::File) -> Result<(), ReuseRefusal> {
         if self.prefers_fresh_sparse() {

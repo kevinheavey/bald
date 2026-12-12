@@ -106,14 +106,32 @@ pub struct Auth {
     addr_div: bool,
 }
 
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuntimeOffset(pub u64);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileOffset(pub u64);
+
+/// Number of pointer strides. ARM64e has one fewer bit in this field.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct Stride<const ARM: bool>(u64);
+impl<const ARM: bool> Stride<ARM> {
+    pub const END: Self = Self(0);
+    #[inline]
+    pub fn checked(n: u64) -> Option<Self> {
+        (n <= next_max(ARM)).then_some(Self(n))
+    }
+}
 /// A segment the fixups blob must describe, in load-command order.
 pub struct SegmentSpan {
-    pub offset: u64,
+    pub offset: RuntimeOffset,
     /// Segment size in memory, used only to size the page-start array.
     pub size: u64,
     /// Where the segment's data starts in the file, which a segment after
     /// one with zerofill sections has lower than its runtime offset.
-    pub file_offset: u64,
+    pub file_offset: FileOffset,
 }
 
 /// An imported symbol, in the order the `Bind` fixups index it.
@@ -141,8 +159,8 @@ pub const fn split_link(word: u64, arm64e: bool) -> (u64, u64) {
 
 /// Attach a checked stride count to a payload with its link cleared.
 #[inline]
-pub const fn join_link(payload: u64, next: u64) -> u64 {
-    payload | (next << NEXT_SHIFT)
+pub const fn join_link<const ARM: bool>(payload: u64, next: Stride<ARM>) -> u64 {
+    payload | (next.0 << NEXT_SHIFT)
 }
 
 /// Pack a fixup into its 64-bit slot value. `next` is a 4-byte stride.
@@ -151,7 +169,7 @@ pub const fn join_link(payload: u64, next: u64) -> u64 {
 ///   rebase: target:36  high8:8  reserved:7  next:12  bind:1 (0)
 ///   bind:   ordinal:24 addend:8 reserved:19 next:12  bind:1 (1)
 /// ```
-pub fn pack(kind: PreparedFixupKind, next: u64) -> DiagnosticResult<u64> {
+pub fn pack(kind: PreparedFixupKind, next: Stride<false>) -> DiagnosticResult<u64> {
     Ok(match kind {
         // `high8` is not padding: the format splits a rebase target into 36
         // low bits and the TOP BYTE, because a pointer may carry a tag there.
@@ -162,13 +180,13 @@ pub fn pack(kind: PreparedFixupKind, next: u64) -> DiagnosticResult<u64> {
         PreparedFixupKind::Rebase { target } => {
             let high8 = (target >> 56) & 0xFF;
             rebase_target_fits::<36>(target)?;
-            (target & 0xF_FFFF_FFFF) | (high8 << 36) | (next << 51)
+            (target & 0xF_FFFF_FFFF) | (high8 << 36) | (next.0 << 51)
         }
         PreparedFixupKind::Bind { record, addend } => {
             // `cast_unsigned` preserves the two's-complement bit pattern; the
             // mask selects the signed/unsigned inline field used by dyld.
             let a = addend.cast_unsigned() & 0xFF;
-            (u64::from(record.raw()) & 0xFF_FFFF) | (a << 24) | (next << 51) | (1 << 63)
+            (u64::from(record.raw()) & 0xFF_FFFF) | (a << 24) | (next.0 << 51) | (1 << 63)
         }
     })
 }
@@ -191,8 +209,8 @@ fn rebase_target_fits<const BITS: u32>(target: u64) -> DiagnosticResult<()> {
 /// that matters: `next` is 11 bits rather than 12, `bind` moves to bit 62 to
 /// make room for `auth` at 63, and an authenticated slot spends its upper half
 /// on the key and discriminator instead of on the target or the addend.
-pub fn pack_arm64e(kind: PreparedFixupKind, auth: Option<Auth>, next: u64) -> DiagnosticResult<u64> {
-    let tail = (next << 51) | ((matches!(kind, PreparedFixupKind::Bind { .. }) as u64) << 62);
+pub fn pack_arm64e(kind: PreparedFixupKind, auth: Option<Auth>, next: Stride<true>) -> DiagnosticResult<u64> {
+    let tail = (next.0 << 51) | ((matches!(kind, PreparedFixupKind::Bind { .. }) as u64) << 62);
     Ok(match (kind, auth) {
         // arm64e keeps 43 low bits and the same top byte, at 43.
         (PreparedFixupKind::Rebase { target }, None) => {
@@ -282,8 +300,8 @@ mod tests {
     fn arm64e_binds_carry_a_24_bit_ordinal() {
         let bind = PreparedFixupKind::Bind { record: ImportRecordId::new(0x12_3456), addend: 0 };
         let auth = Some(Auth::default());
-        assert_eq!(pack_arm64e(bind, None, 0).unwrap() & 0xFFFF_FFFF, 0x12_3456);
-        assert_eq!(pack_arm64e(bind, auth, 0).unwrap() & 0xFFFF_FFFF, 0x12_3456);
+        assert_eq!(pack_arm64e(bind, None, Stride::END).unwrap() & 0xFFFF_FFFF, 0x12_3456);
+        assert_eq!(pack_arm64e(bind, auth, Stride::END).unwrap() & 0xFFFF_FFFF, 0x12_3456);
     }
 
     #[test]
@@ -291,15 +309,23 @@ mod tests {
         let rebase = |target| PreparedFixupKind::Rebase { target };
         // The top byte travels as high8; the bits between have no field.
         let tagged = 0xab00_0000_0000_4000;
-        assert_eq!(pack(rebase(tagged), 0).unwrap(), 0xab << 36 | 0x4000);
-        assert!(pack(rebase(1 << 36), 0).is_err());
+        assert_eq!(pack(rebase(tagged), Stride::END).unwrap(), 0xab << 36 | 0x4000);
+        assert!(pack(rebase(1 << 36), Stride::END).is_err());
         // A pointer below the image base: its offset wraps.
-        assert!(pack(rebase(0u64.wrapping_sub(8)), 0).is_err());
-        assert!(pack_arm64e(rebase(1 << 42), None, 0).is_ok());
-        assert!(pack_arm64e(rebase(1 << 43), None, 0).is_err());
+        assert!(pack(rebase(0u64.wrapping_sub(8)), Stride::END).is_err());
+        assert!(pack_arm64e(rebase(1 << 42), None, Stride::END).is_ok());
+        assert!(pack_arm64e(rebase(1 << 43), None, Stride::END).is_err());
         let auth = Some(Auth::default());
-        assert!(pack_arm64e(rebase(0xffff_ffff), auth, 0).is_ok());
-        assert!(pack_arm64e(rebase(1 << 32), auth, 0).is_err());
-        assert!(pack_arm64e(rebase(tagged), auth, 0).is_err());
+        assert!(pack_arm64e(rebase(0xffff_ffff), auth, Stride::END).is_ok());
+        assert!(pack_arm64e(rebase(1 << 32), auth, Stride::END).is_err());
+        assert!(pack_arm64e(rebase(tagged), auth, Stride::END).is_err());
     }
+}
+
+#[test]
+fn stride_limits() {
+    assert!(Stride::<true>::checked(2048).is_none());
+    assert!(Stride::<false>::checked(4096).is_none());
+    assert_eq!(join_link(0, Stride::<false>::checked(2048).unwrap()), 1 << 62);
+    assert_eq!(join_link(42, Stride::<true>::END), 42);
 }

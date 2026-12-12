@@ -379,11 +379,18 @@ fn command_destructor_wrapper() {
 }
 
 #[test]
-fn unused_unsupported_archive_member() {
+fn unused_archive_member_must_match_memory_width() {
     let Some(t) = W::with(&["llvm-ar"]) else { return };
     let a = t.obj("a", "extern int helper(void); int result(void) { return helper(); }", &[]);
     let b = t.obj("b", "int helper(void) { return 42; }", &[]);
     let c = t.obj("unsupported", "int unused(void) { return 0; }", &["--target=wasm64-unknown-unknown"]);
-    let archive = t.archive("liblazy.a", &[c, b]);
+    let mixed = t.archive("mixed.a", &[&c, &b]);
+    let rejected = t.run(
+        Linker::Bald,
+        &[a.as_os_str(), mixed.as_os_str(), "--export=result".as_ref(), "-o".as_ref(), "mixed.wasm".as_ref()],
+    );
+    assert!(!rejected.ok() && rejected.stderr.contains("memory width mismatch"), "{}", rejected.stderr);
+    let unused = t.obj("unused", "int unused(void){return 0;}", &[]);
+    let archive = t.archive("liblazy.a", &[unused, b]);
     assert_eq!(execute_with(&t.link(&[a, archive], &["--export=result"], Linker::Bald), "e.result()", "{}"), 42);
 }

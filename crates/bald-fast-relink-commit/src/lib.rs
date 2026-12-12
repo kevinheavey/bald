@@ -163,13 +163,17 @@ fn write_patch_fields(plan: &PatchPlan, write: &mut impl FnMut(usize, &[u8]) -> 
             valid &= write(commit.cache_offset, &commit.size.to_le_bytes());
         }
         for section in &patch_file.secs {
-            if let Some(offset) = section.sechash_field_off {
-                valid &= write(offset, &section.new_sechash.to_le_bytes());
+            if let Some(update) = &section.section_hash {
+                let offset = update.offset;
+                valid &= write(offset, &update.value.to_le_bytes());
             }
-            if let Some(offset) = section.winhash_field_off {
-                valid &= write(offset, &section.new_winhash.to_le_bytes());
+            if let Some(update) = &section.window_hash {
+                let offset = update.offset;
+                valid &= write(offset, &update.value.to_le_bytes());
             }
-            if let PatchMode::Resize { snapshot_file_off, new_rela, .. } = &section.mode {
+            if let Some(output) = &section.output
+                && let PatchMode::Resize { snapshot_file_off, new_rela, .. } = &output.mode
+            {
                 // The snapshot must describe the current relocation offsets
                 // so the next drift transplants from the right places.
                 valid &= write(*snapshot_file_off, new_rela);

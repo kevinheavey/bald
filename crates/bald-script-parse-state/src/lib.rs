@@ -191,11 +191,11 @@ impl Acc {
             {
                 self.inserts
             } else {
-                vec![Insert { start: 0, after: true, section: Default::default(), end: self.commands.len() }]
+                vec![Insert::after_last(0..self.commands.len())]
             };
             let gnu_replacing = !st.lld
                 && inserts.last().is_some_and(|insert| {
-                    self.commands[insert.end..].iter().any(|command| matches!(command, Command::Output(_)))
+                    self.commands[insert.commands.end..].iter().any(|command| matches!(command, Command::Output(_)))
                 });
             let mut sections = Sections::from_parsed(
                 self.commands,

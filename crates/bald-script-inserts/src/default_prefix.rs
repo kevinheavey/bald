@@ -9,8 +9,11 @@ pub fn apply(sections: &mut Sections) -> super::Result<()> {
     let marker = boundary + commands.len();
     let mut order: Vec<_> = (0..boundary).collect();
     for position in 0..=commands.len() {
-        for (group, _) in
-            sections.inserts.iter().enumerate().filter(|(_, insert)| insert.end.min(commands.len()) == position)
+        for (group, _) in sections
+            .inserts
+            .iter()
+            .enumerate()
+            .filter(|(_, insert)| insert.commands.end.min(commands.len()) == position)
         {
             order.push(marker + group);
         }
@@ -34,13 +37,13 @@ pub fn apply(sections: &mut Sections) -> super::Result<()> {
         // finding the point after an output description.
         let mut moved: Vec<_> = order.drain(..=end).collect();
         moved.pop();
-        let at = if insert.section.is_empty() {
+        let at = if insert.anchor().is_none() {
             order.len()
         } else {
-            let Some(found) = order.iter().position(|&index| name(index) == Some(insert.section.as_bytes())) else {
-                return Err(format!("{} not found for insert", insert.section).into());
+            let Some(found) = order.iter().position(|&index| name(index) == Some(insert.anchor_bytes())) else {
+                return Err(format!("{} not found for insert", String::from_utf8_lossy(insert.anchor_bytes())).into());
             };
-            let (from, mut ignore_dot) = if insert.after {
+            let (from, mut ignore_dot) = if insert.after() {
                 (found + 1, false)
             } else {
                 order[..found].iter().rposition(|&index| name(index).is_some()).map_or((0, true), |at| (at + 1, false))
@@ -89,11 +92,11 @@ pub fn apply(sections: &mut Sections) -> super::Result<()> {
         }
         if let Some(start) = start.take() {
             let at_end = index == usize::MAX;
-            inserts.push(Insert {
-                start,
-                end: count,
-                after: previous.is_some() || at_end,
-                section: if at_end { Default::default() } else { defaults[previous.unwrap_or(index)].into() },
+            inserts.push(if at_end {
+                Insert::after_last(start..count)
+            } else {
+                Insert::relative(start..count, previous.is_some(), defaults[previous.unwrap_or(index)].into())
+                    .ok_or("missing default section name")?
             });
         }
         previous = Some(index);

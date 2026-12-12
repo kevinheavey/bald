@@ -12,7 +12,9 @@ use bald_pe_section_plan::attributes as section_attributes;
 use bald_pe_security as security;
 use bald_pe_write_exports::ExportOptions;
 use bald_pe_write_headers::{HeaderInputs, write_headers};
-use bald_pe_write_plan::{ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
+use bald_pe_write_plan::{
+    ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded, RecordedState, Recording,
+};
 use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
 use bald_pe_write_types::SyntheticOptions;
 use parallel::alongside_image;
@@ -324,16 +326,11 @@ where
     let prepared = bald_execution::threads::scope(|ahead| -> Result<_> {
         if let Some(ticket) = &identity {
             ahead.spawn(move || {
-                let work = |par: &bald_par::Par| bald_pe_write_plan::codeview_identity(par, objects, imports);
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "a root: the GUID identity's own background pool, or its own thread without one"
-                )]
-                let pooled = || {
-                    identity_pool()
-                        .map_or_else(|| bald_par::Par::enter(work), |pool| bald_par::Par::install(&pool, work))
-                };
-                ticket.fulfil(std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).ok());
+                let work = || ticket.work(&|index| bald_pe_write_plan::coff_content_digest(&objects[index]));
+                #[expect(clippy::disallowed_methods, reason = "a root: the GUID digests' own background pool")]
+                let pooled =
+                    || identity_pool().map_or_else(work, |pool| drop(bald_par::Par::broadcast(&pool, |_, _| work())));
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).unwrap_or_else(|_| ticket.fail());
             });
         }
         Ok(if parallel_types {
@@ -798,7 +795,7 @@ where
     // The PDB's module states and use counts are the next patch's alone:
     // worked out with the rest of its state.
     let tables = pdb.incremental.take();
-    let (recorded, pending_record): (Recorded, Option<PendingRecord<'a>>) = if defer {
+    let recording: Recording<PendingRecord<'a>> = if defer {
         let pending = move |par: &bald_par::Par, opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
             let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
             let inputs = bald_pe_write_record::record_inputs(
@@ -820,10 +817,11 @@ where
                 (file, protected, pseudo_state),
                 pdb,
             );
-            let uses = state.as_ref().and(tables.as_ref()).map(|tables| tables.uses(par));
-            Recorded { incremental, uses, state }
+            let state =
+                state.map(|bytes| RecordedState { bytes, uses: tables.as_ref().map(|tables| tables.uses(par)) });
+            Recorded { incremental, state }
         };
-        (Recorded::default(), Some(Box::new(pending)))
+        Recording::Deferred(Box::new(pending))
     } else {
         let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
         let (incremental, state) = bald_pe_write_record::snapshot(
@@ -835,15 +833,12 @@ where
             (&file, protected, pseudo_state),
             (&patches, &states, &crcs),
         );
-        let uses = state.as_ref().and(tables.as_ref()).map(|tables| tables.uses(par));
-        (Recorded { incremental, uses, state }, None)
+        let state = state.map(|bytes| RecordedState { bytes, uses: tables.as_ref().map(|tables| tables.uses(par)) });
+        Recording::Ready(Recorded { incremental, state })
     };
     phase("pe-incremental-record");
     Ok(LinkOutput {
-        pending_record,
-        incremental: recorded.incremental,
-        incremental_uses: recorded.uses,
-        incremental_state: recorded.state,
+        recording,
         image: file,
         pdb: pdb.bytes,
         exports,

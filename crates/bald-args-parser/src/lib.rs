@@ -53,6 +53,8 @@ pub fn parse_options<'arg>(
     state.common.cross_driver_options = driver == Driver::Native;
     state.common.gold_or_mold =
         !pe_gnu && matches!(driver, Driver::Ld | Driver::Native) && bald_args_native::gold_or_mold(program);
+    state.common.gold =
+        state.common.gold_or_mold && bald_args_spelling::program::name(program).is_some_and(|s| s.ends_with(".gold"));
     state.macho.ld64_syntax = driver == Driver::Macho;
     state.pe.lld_link = driver == Driver::Coff;
     state.pe.lld_mingw = driver == Driver::Mingw;

@@ -90,7 +90,7 @@ pub fn reserve<'a>(
                         && (symbol.section_number == IMAGE_SYM_ABSOLUTE
                             || (symbol.section_number == 0 && symbol.value != 0)
                             || (symbol.section_number > 0
-                                && !placements[oi][symbol.section_number as usize - 1].dropped))
+                                && !placements[oi][symbol.section_number as usize - 1].dropped()))
                 })
                 .map(move |symbol| object.symbol_name(symbol))
         })
@@ -149,7 +149,7 @@ pub fn reserve<'a>(
         }
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
-            if placement.dropped
+            if placement.dropped()
                 || placement.folded
                 || section.characteristics & IMAGE_SCN_MEM_DISCARDABLE != 0
                 || !prepared.outsecs[placement.out.index()].has_raw
@@ -248,7 +248,7 @@ pub fn reserve<'a>(
                         source: bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)),
                         section: bald_pe_incr_ordered_state::symbol_key(&keys[si]),
                         offset: reloc.virtual_address,
-                        bits,
+                        bits: bald_pe_incr_pseudo_state::Width::new(bits).context("invalid pseudo-relocation width")?,
                         ordinal: u32::try_from(si)?,
                         import,
                     });

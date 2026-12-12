@@ -30,8 +30,9 @@ fn recorded(extra: &str, merge: Option<&str>, target: &str, machine: u16) -> boo
         bald_pe_write_link::link_with_pdb_timed(par, &objects, (&[], None), &options, &mut timer, None)
     })
     .unwrap();
-    assert_eq!(output.incremental.is_some(), output.incremental_state.is_some());
-    output.incremental_state.is_some()
+    let bald_pe_write_plan::Recording::Ready(recorded) = output.recording else { panic!("expected eager record") };
+    assert_eq!(recorded.incremental.is_some(), recorded.state.is_some());
+    recorded.state.is_some()
 }
 
 #[test]

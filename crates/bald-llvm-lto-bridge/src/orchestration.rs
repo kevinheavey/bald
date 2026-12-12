@@ -19,7 +19,7 @@ pub fn compile<'a>(
     if !request.discarded_comdats.is_empty() {
         inputs.discard(&request.discarded_comdats)?;
     }
-    let resolutions = if request.settings[0] & request_data::NATIVE == 0 {
+    let resolutions = if request.settings.flags() & request_data::NATIVE == 0 {
         resolution::ordered(&request.modules, &inputs.files)?
     } else {
         let mut groups = BTreeSet::new();
@@ -93,7 +93,7 @@ pub fn compile<'a>(
         native_resolutions::<false>(request, &inputs.files)?
     };
     let mut resolutions = resolutions;
-    if request.settings[0] & request_data::LINKER_REDEFINED != 0 {
+    if request.settings.flags() & request_data::LINKER_REDEFINED != 0 {
         let redefined: BTreeSet<_> = request.lists[3].iter().copied().collect();
         for (file, bits) in inputs.files.iter().zip(&mut resolutions) {
             for (symbol, bits) in file.symbols.iter().zip(bits) {
@@ -110,7 +110,7 @@ fn native_resolutions<const PROBE: bool>(request: &Request<'_>, files: &[native:
     native::plan(
         if PROBE {
             2
-        } else if request.settings[0] & request_data::NATIVE_PREVAILING != 0 {
+        } else if request.settings.flags() & request_data::NATIVE_PREVAILING != 0 {
             3
         } else {
             1
@@ -119,7 +119,7 @@ fn native_resolutions<const PROBE: bool>(request: &Request<'_>, files: &[native:
         &request.lists[1],
         &request.lists[2],
         &request.lists[3],
-        request.settings[0] & request_data::FORCE_MULTIPLE != 0,
+        request.settings.flags() & request_data::FORCE_MULTIPLE != 0,
         |kind, module, bytes| {
             if kind == 3 {
                 eprintln!("bald: warning: duplicate LLVM symbol: {}", String::from_utf8_lossy(bytes));
@@ -133,24 +133,25 @@ fn native_resolutions<const PROBE: bool>(request: &Request<'_>, files: &[native:
 /// A probe is neither a published compilation nor a distributed ThinLTO job,
 /// and is an object to select COMDATs from whatever the link emits.
 fn probe_request<'a>(request: &'a Request<'a>, module: usize) -> Request<'a> {
-    let mut settings = request.settings;
-    settings[0] &= !(request_data::PROCESS_LIFETIME
-        | request_data::REGULAR_OBJECT
-        | request_data::INDEX_ONLY
-        | request_data::EMIT_INDEXES
-        | request_data::EMIT_IMPORTS
-        | request_data::EMIT_LLVM
-        | request_data::EMIT_ASM
-        | request_data::SAVE_MACHO_OBJECTS
-        | request_data::CS_PROFILE_GENERATE);
-    settings[4] = 1;
+    let settings = request.settings.for_probe(
+        request_data::PROCESS_LIFETIME
+            | request_data::REGULAR_OBJECT
+            | request_data::INDEX_ONLY
+            | request_data::EMIT_INDEXES
+            | request_data::EMIT_IMPORTS
+            | request_data::EMIT_LLVM
+            | request_data::EMIT_ASM
+            | request_data::SAVE_MACHO_OBJECTS
+            | request_data::CS_PROFILE_GENERATE,
+    );
+
     let mut strings = request.strings;
-    strings[0] = &[];
-    strings[1] = &[];
-    strings[8] = &[];
-    strings[10] = &[];
-    strings[11] = &[];
-    strings[12] = &[];
+    strings.temps = &[];
+    strings.linked_objects = &[];
+    strings.dwo_dir = &[];
+    strings.sample_profile = &[];
+    strings.cs_profile = &[];
+    strings.native_object = &[];
     Request {
         discarded_comdats: vec![],
         settings,

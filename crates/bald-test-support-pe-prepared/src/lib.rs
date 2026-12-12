@@ -119,7 +119,11 @@ pub fn merge_fixture(count: usize, shape: MergeShape) -> Prepared<'static> {
                 .map(|i| Placement {
                     out: OutputSectionId::from_usize_unchecked((o * 32 + i) % 4),
                     off: (i % 4) as u64,
-                    dropped: i % 7 == 0,
+                    disposition: if i % 7 == 0 {
+                        bald_pe_write_plan::Disposition::Discarded
+                    } else {
+                        Default::default()
+                    },
                     ..Default::default()
                 })
                 .collect()

@@ -60,7 +60,7 @@ impl Components {
         &mut self,
         root: usize,
         done: &mut [bool],
-        mut edge: impl FnMut(usize, usize) -> Result<Option<Option<usize>>, E>,
+        mut edge: impl FnMut(usize, usize) -> Result<Edge, E>,
         mut emit: impl FnMut(&[usize], bool) -> Result<(), E>,
     ) -> Result<(), E> {
         if done[root] || self.order[root] != Self::UNSEEN {
@@ -70,18 +70,21 @@ impl Components {
         while let Some(&mut (node, ref mut cursor)) = self.calls.last_mut() {
             let i = *cursor;
             *cursor += 1;
-            if let Some(target) = edge(node, i)? {
-                let Some(target) = target else { continue };
-                if target == node {
-                    self.looped[node] = true;
-                } else if !done[target] {
-                    if self.order[target] == Self::UNSEEN {
-                        self.visit(target);
-                    } else if self.open[target] {
-                        self.low[node] = self.low[node].min(self.order[target]);
+            match edge(node, i)? {
+                Edge::Skip => continue,
+                Edge::End => {}
+                Edge::Target(target) => {
+                    if target == node {
+                        self.looped[node] = true;
+                    } else if !done[target] {
+                        if self.order[target] == Self::UNSEEN {
+                            self.visit(target);
+                        } else if self.open[target] {
+                            self.low[node] = self.low[node].min(self.order[target]);
+                        }
                     }
+                    continue;
                 }
-                continue;
             }
             self.calls.pop();
             if let Some(&(parent, _)) = self.calls.last() {
@@ -115,12 +118,12 @@ impl Components {
 /// nodes are in ascending order. Without cycles this is DFS postorder, with
 /// roots and edges taken in order.
 ///
-/// `edge(node, i)` is the node's `i`th edge: `None` past the last, and
-/// `Some(None)` for an edge that leads to no node. `done` nodes are leaves;
+/// `edge(node, i)` is the node's `i`th edge: `Edge::End` past the last, and
+/// `Edge::Skip` for an edge that leads to no node. `done` nodes are leaves;
 /// every node is `done` on return.
 pub fn components<E>(
     done: &mut [bool],
-    mut edge: impl FnMut(usize, usize) -> Result<Option<Option<usize>>, E>,
+    mut edge: impl FnMut(usize, usize) -> Result<Edge, E>,
     mut emit: impl FnMut(&[usize], bool) -> Result<(), E>,
 ) -> Result<(), E> {
     let mut state = Components::new(done.len());
@@ -138,7 +141,7 @@ mod tests {
         let mut out = Vec::new();
         components::<()>(
             done,
-            |node, i| Ok(edges[node].get(i).map(|&t| Some(t))),
+            |node, i| Ok(edges[node].get(i).map_or(Edge::End, |&t| Edge::Target(t))),
             |members, cycle| {
                 out.push((members.to_vec(), cycle));
                 Ok(())
@@ -171,4 +174,37 @@ mod tests {
         let result = components(&mut done, |_, _| Err("bad"), |_, _| Ok(()));
         assert_eq!(result, Err("bad"));
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    End,
+    Skip,
+    Target(usize),
+}
+impl Edge {
+    #[inline]
+    pub fn from_target(target: Option<usize>) -> Self {
+        target.map_or(Self::Skip, Self::Target)
+    }
+}
+#[test]
+fn filtered_edge_before_a_cycle() {
+    let mut seen = false;
+    components::<()>(
+        &mut [false],
+        |_, i| {
+            Ok(match i {
+                0 => Edge::Skip,
+                1 => Edge::Target(0),
+                _ => Edge::End,
+            })
+        },
+        |_, cycle| {
+            seen = cycle;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(seen);
 }

@@ -179,7 +179,7 @@ pub fn assign_addresses(
                     script_addresses: None,
                     scriptless: default_layout || script.is_some_and(|sc| sc.insert().is_some()),
                     gnu_insert: script
-                        .filter(|s| !s.lld && !s.default_precedes && s.insert().is_some_and(|i| !i.section.is_empty())),
+                        .filter(|s| !s.lld && !s.default_precedes && s.insert().is_some_and(|i| i.anchor().is_some())),
                     base: &mut base,
                     page,
                     bss_word: if control.ld_lld || !default_layout && script.is_some_and(|s| s.insert().is_none()) {

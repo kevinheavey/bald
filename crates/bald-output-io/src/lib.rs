@@ -523,12 +523,7 @@ fn write_file_mode<const REUSE: bool>(
             .zip(par.chunks(bytes, 1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
         transaction.state.with(|state| state.mappings.push(Box::new(map)));
-        if mode == OutputMode::Executable {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
-                .map_err(|error| io_msg(error, format!("cannot set permissions on {}", path.display())))?;
-        }
-        return Ok(());
+        return finish_mode(&file, mode, path);
     }
     // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
     // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
@@ -536,6 +531,11 @@ fn write_file_mode<const REUSE: bool>(
     file.set_len(bytes.len() as u64)
         .map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
     #[cfg(unix)]
+    finish_mode(&file, mode, path)?;
+    Ok(())
+}
+#[cfg(unix)]
+fn finish_mode(file: &std::fs::File, mode: OutputMode, path: &Path) -> Result<()> {
     if mode == OutputMode::Executable {
         use std::os::unix::fs::PermissionsExt;
         file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
@@ -735,10 +735,8 @@ fn write_in_pieces(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()
     bytes.chunks(if cfg!(windows) { 8 << 20 } else { usize::MAX }).try_for_each(|piece| file.write_all(piece))
 }
 
-/// Open the output at its working file: the existing output when it may be reused, else a fresh
-/// inode (an O_TRUNC open would stall while the kernel frees every resident page); a previous
-/// output swapped out at publish is deleted after the parent process has been released. See the
-/// caller's join: this runs concurrently with symbol collection.
+/// Reuse eligible pages at the working path. A fresh inode avoids stalling
+/// on O_TRUNC while the kernel frees resident pages.
 pub fn open_output(path: &Path, transaction: &OutputTransaction) -> Result<(std::fs::File, bool)> {
     open_output_mode(path, transaction, OutputMode::Executable, true)
 }
@@ -778,11 +776,9 @@ fn open_in_place(
     mode: OutputMode,
     reuse: bool,
 ) -> Result<(std::fs::File, bool)> {
-    // Where no working file can be made (an unwritable directory), write in
-    // place. Reusing the existing file preserves allocated page-cache storage. The
-    // caller restores the zero contract for bytes not covered by copy jobs.
-    // Files that cannot be reused are renamed aside before creating a new
-    // file; the transaction owns restoration and displaced-file cleanup.
+    transaction.ensure_path_untracked(path)?;
+    // Preserve reusable pages. Otherwise displace the old output for rollback
+    // unless its directory only allows writing through the original inode.
     if let Ok(metadata) = std::fs::symlink_metadata(path) {
         if reuse
             && bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable)
@@ -793,15 +789,23 @@ fn open_in_place(
             transaction.track_opened(path, &file)?;
             return Ok((file, true));
         }
-        transaction.ensure_path_untracked(path)?;
         if !metadata.is_dir() {
-            let temporary = files::displaced_path(path);
-            bald_output_rename::rename(path, &temporary)
-                .map_err(|error| io_msg(error, format!("cannot replace output file {}", path.display())))?;
+            let temporary = bald_output_rename::displaced_path(path);
+            if let Err(error) = bald_output_rename::rename(path, &temporary) {
+                #[cfg(unix)]
+                if error.kind() == std::io::ErrorKind::PermissionDenied
+                    && let Some(file) = bald_output_rename::writable_file(path, &metadata)
+                    && transaction.staging.may_replace(&file)
+                {
+                    transaction.track_opened(path, &file)?;
+                    file.set_len(0)?;
+                    finish_mode(&file, mode, path)?;
+                    return Ok((file, false));
+                }
+                return Err(io_msg(error, format!("cannot replace output file {}", path.display())));
+            }
             transaction.record_displaced(path, temporary);
         }
-    } else {
-        transaction.ensure_path_untracked(path)?;
     }
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(true);

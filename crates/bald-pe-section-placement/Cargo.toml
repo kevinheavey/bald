@@ -21,6 +21,7 @@ bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+bald-parallel-write.workspace = true
 
 [lints]
 workspace = true

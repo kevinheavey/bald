@@ -164,7 +164,8 @@ pub fn noted<'a>(
     natvis: &'a [std::path::PathBuf],
     hashed: &'a [std::path::PathBuf],
 ) -> impl Iterator<Item = &'a std::path::PathBuf> {
-    natvis.iter().filter(|path| !hashed.iter().any(|p| p.as_os_str() == path.as_os_str()))
+    // By components: a Windows path may spell its separators either way.
+    natvis.iter().filter(|path| !hashed.iter().any(|p| p == *path))
 }
 
 enum Natvis<'a> {

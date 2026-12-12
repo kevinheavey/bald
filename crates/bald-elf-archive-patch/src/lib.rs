@@ -256,7 +256,9 @@ fn object(
     file.input_size = input_size;
     if output.get(4..6) == Some(&[2, 2]) {
         for section in &mut file.secs {
-            if let PatchMode::FieldWrites { writes } = &mut section.mode {
+            if let Some(section) = &mut section.output
+                && let PatchMode::FieldWrites { writes } = &mut section.mode
+            {
                 for write in writes {
                     if write.width != 8 {
                         return None;
@@ -270,13 +272,17 @@ fn object(
         file.symsize_commits.iter().map(|c| (c.cache_offset, c.size.to_le_bytes().to_vec())).collect();
     writes.extend(file.additional_checks.iter().map(|(at, word)| (*at, word.to_le_bytes().to_vec())));
     for sec in &file.secs {
-        if let Some(at) = sec.sechash_field_off {
-            writes.push((at, sec.new_sechash.to_le_bytes().to_vec()));
+        if let Some(update) = &sec.section_hash {
+            let at = update.offset;
+            writes.push((at, update.value.to_le_bytes().to_vec()));
         }
-        if let Some(at) = sec.winhash_field_off {
-            writes.push((at, sec.new_winhash.to_le_bytes().to_vec()));
+        if let Some(update) = &sec.window_hash {
+            let at = update.offset;
+            writes.push((at, update.value.to_le_bytes().to_vec()));
         }
-        if let PatchMode::Resize { snapshot_file_off, new_rela, .. } = &sec.mode {
+        if let Some(output) = &sec.output
+            && let PatchMode::Resize { snapshot_file_off, new_rela, .. } = &output.mode
+        {
             writes.push((*snapshot_file_off, new_rela.clone()));
         }
     }
@@ -378,7 +384,7 @@ pub fn build(
             path: key,
             sections: std::mem::take(&mut file.drifted),
         });
-        for sec in &mut file.secs {
+        for sec in file.secs.iter_mut().filter_map(|s| s.output.as_mut()) {
             sec.src_off = sec.src_off.checked_add(base)?;
         }
         files.push(file);

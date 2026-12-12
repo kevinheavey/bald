@@ -145,7 +145,7 @@ fn decode_relocations<R: relocations::Representation>(
             // Alignment uses at most six bits, even for memory64. Retain
             // this classification in the same byte for later layout scans.
             if matches!(kind, 1 | 2 | 7 | 12 | 13 | 18 | 19 | 24) {
-                c.alignment_and_flags |= 0x80;
+                c.alignment_and_flags.require_table_or_got();
             }
             let offset = offset - c.start as usize;
             // A valid ref.func operand is relocated just after opcode 0xd2.

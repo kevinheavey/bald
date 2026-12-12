@@ -452,8 +452,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                 for (di, d) in o.data.iter_mut().enumerate() {
                     o.data_names[di] = sub.name_ref()?;
                     let alignment = sub.u32()?;
-                    ensure!(alignment < if o.memory64 { 64 } else { 32 }, "invalid segment alignment");
-                    d.alignment_and_flags = alignment as u8;
+                    d.alignment_and_flags = bald_wasm_object::object::ChunkMeta::aligned(alignment, o.memory64)?;
                     let flags = sub.u32()?;
                     o.data_strings[di] = flags & 1 != 0;
                     // Like wasm-ld, imply TLS from the segment name: LLVM

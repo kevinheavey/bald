@@ -1,4 +1,5 @@
 //! Update the report from the same CODE placement proof as the image.
+use bald_wasm_incr_reframe::{Body, CodeOffset, OldBody, OldOffset};
 fn prefix(size: u64) -> u64 {
     u64::from((64 - size.leading_zeros()).max(1).div_ceil(7))
 }
@@ -6,10 +7,10 @@ fn prefix(size: u64) -> u64 {
 fn framed_body(layout: &bald_wasm_incr_reframe::Layout, offset: u64, size: u64) -> Option<(u64, u64)> {
     // Final bodies have a canonical u32 size prefix. The placement proof
     // names their contents; LLD's map rows include the prefix too.
-    let (&old, &(relative, span, old_span)) = layout
+    let (&OldBody(old), &Body { offset: CodeOffset(relative), size: span, old_span }) = layout
         .bodies
-        .range(offset..=offset.checked_add(5)?)
-        .find(|&(&body, &(_, _, bytes))| body.checked_sub(prefix(bytes)) == Some(offset))?;
+        .range(OldBody(offset)..=OldBody(offset.checked_add(5)?))
+        .find(|&(body, place)| body.0.checked_sub(prefix(place.old_span)) == Some(offset))?;
     if old_span.checked_add(old.checked_sub(offset)?)? != size {
         return None;
     }
@@ -48,16 +49,18 @@ pub fn rewrite(bytes: &[u8], layout: &bald_wasm_incr_reframe::Layout) -> Result<
         }
         let [address, mut offset, mut size] = fields;
         let suffix = &line[cursor..];
-        if let Some(section) = layout.sections.iter().find(|s| s.old_start == offset) {
-            if size != section.old_end - section.old_start {
+        if let Some(section) = layout.sections.iter().find(|s| s.old.start.0 == offset) {
+            if size != section.old.end.0 - section.old.start.0 {
                 return Err(BAD.into());
             }
             if section.code {
                 found = true;
             }
-            offset = section.new_start;
-            size = section.new_end - section.new_start;
-        } else if let Some(&(relative, span, old_span)) = layout.bodies.get(&offset) {
+            offset = section.new.start.0;
+            size = section.new.end.0 - section.new.start.0;
+        } else if let Some(&Body { offset: CodeOffset(relative), size: span, old_span }) =
+            layout.bodies.get(&OldBody(offset))
+        {
             if size != old_span {
                 return Err(BAD.into());
             }
@@ -67,7 +70,7 @@ pub fn rewrite(bytes: &[u8], layout: &bald_wasm_incr_reframe::Layout) -> Result<
             offset = start;
             size = span;
         } else if offset != 0 {
-            offset = layout.offset(offset).ok_or(BAD)?;
+            offset = layout.offset(OldOffset(offset)).ok_or(BAD)?.0;
         }
         if no_address {
             writeln!(result, "       - {offset:8x} {size:8x}{suffix}").map_err(|_| BAD)?;
@@ -84,7 +87,7 @@ pub fn rewrite(bytes: &[u8], layout: &bald_wasm_incr_reframe::Layout) -> Result<
 #[cfg(test)]
 mod tests {
     use super::rewrite;
-    use bald_wasm_incr_reframe::{Layout, Section};
+    use bald_wasm_incr_reframe::{Body, CodeOffset, Layout, NewOffset, OldBody, OldOffset, Section, Span};
     use std::collections::BTreeMap;
 
     #[test]
@@ -92,25 +95,17 @@ mod tests {
         let layout = Layout {
             sections: vec![
                 Section {
-                    old_start: 10,
-                    old_payload: 13,
-                    old_end: 142,
-                    new_start: 10,
-                    new_payload: 13,
-                    new_end: 144,
+                    old: Span { start: OldOffset(10), payload: OldOffset(13), end: OldOffset(142) },
+                    new: Span { start: NewOffset(10), payload: NewOffset(13), end: NewOffset(144) },
                     code: true,
                 },
                 Section {
-                    old_start: 142,
-                    old_payload: 144,
-                    old_end: 152,
-                    new_start: 144,
-                    new_payload: 146,
-                    new_end: 154,
+                    old: Span { start: OldOffset(142), payload: OldOffset(144), end: OldOffset(152) },
+                    new: Span { start: NewOffset(144), payload: NewOffset(146), end: NewOffset(154) },
                     code: false,
                 },
             ],
-            bodies: BTreeMap::from([(15, (3, 128, 127))]),
+            bodies: BTreeMap::from([(OldBody(15), Body { offset: CodeOffset(3), size: 128, old_span: 127 })]),
             fields: BTreeMap::new(),
             code_base: 13,
         };

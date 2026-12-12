@@ -56,8 +56,8 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
             )));
             break;
         };
-        if placement.dropped {
-            if placement.collected
+        if placement.dropped() {
+            if placement.collected()
                 && !(placement.local_only
                     && prepared.comdats[object_index][section_index]
                         .is_some_and(|role| role.replaces_name(object.symbol_name(symbol))))

@@ -546,7 +546,7 @@ pub fn insert_entry(
         return Ok(dot);
     };
     let data_anchor = matches!(
-        insert.section.as_bytes(),
+        insert.anchor_bytes(),
         b".tdata"
             | b".tbss"
             | b".preinit_array"
@@ -562,7 +562,7 @@ pub fn insert_entry(
             | b".data"
             | b".data1"
     );
-    if insert.after && !data_anchor && !matches!(insert.section.as_bytes(), b".rodata" | b".eh_frame") {
+    if insert.after() && !data_anchor && !matches!(insert.anchor_bytes(), b".rodata" | b".eh_frame") {
         return Ok(dot);
     }
     let order = inputs.layout.order;
@@ -577,9 +577,9 @@ pub fn insert_entry(
     });
     let address = previous.map_or(inputs.layout.base + inputs.headers_size, |s| s.addr + s.size);
 
-    let transition = match insert.section.as_bytes() {
+    let transition = match insert.anchor_bytes() {
         b".text" => previous.is_none_or(|s| s.flags & bald_elf_types::SHF_EXECINSTR == 0),
-        b".rodata" if !insert.after => false,
+        b".rodata" if !insert.after() => false,
         b".rodata" | b".eh_frame" => {
             inputs.layout.segments.separate_code
                 && previous.is_some_and(|s| s.flags & bald_elf_types::SHF_EXECINSTR != 0)
@@ -688,7 +688,7 @@ fn text_prefix(
             .layout
             .sections
             .insert_groups()
-            .any(|(insert, _)| !insert.after && insert.section.as_bytes() == b".text")
+            .any(|(insert, _)| !insert.after() && insert.anchor_bytes() == b".text")
 }
 
 /// GNU advances a load-region cursor only for addresses within that region.

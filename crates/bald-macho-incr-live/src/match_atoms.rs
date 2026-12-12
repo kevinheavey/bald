@@ -180,19 +180,17 @@ pub fn claim_old_selves(inputs: ClaimInputs<'_>, taken: &mut [Vec<bool>]) -> Vec
         let (Some(out), true) = (out, live[atom_index] && !skipped(atom)) else {
             continue;
         };
-        let size = atom.size;
         let claim = anchors.get(&(object_index, atom_index)).copied().or_else(|| {
-            (by_key.get(&keys[atom_index]).into_iter().flatten()).map(|&index| (object_index, index)).find(
-                |&(changed, index)| {
-                    let old_atom = &old_atoms[changed][index];
-                    !taken[changed][index]
-                        && old_atom.out_sec as usize == out
-                        && old_atom.slot >= size
-                        && atom.alignment_padding(old_atom.addr) == 0
-                        && (!literal(atom.flags)
-                            || old_bytes(old_atom.addr, size as usize).as_deref() == Some(object.section_bytes(atom)))
-                },
+            fallback(
+                atom,
+                out,
+                by_key.get(&keys[atom_index])?,
+                &old_atoms[object_index],
+                &taken[object_index],
+                old_bytes,
+                || object.section_bytes(atom),
             )
+            .map(|index| (object_index, index))
         });
         if let Some((changed, index)) = claim {
             taken[changed][index] = true;
@@ -200,4 +198,24 @@ pub fn claim_old_selves(inputs: ClaimInputs<'_>, taken: &mut [Vec<bool>]) -> Vec
         }
     }
     claims
+}
+
+#[inline(always)]
+pub(crate) fn fallback<'a>(
+    atom: &bald_macho_input::MachoSection,
+    out: usize,
+    candidates: &[usize],
+    old: &[AtomState],
+    taken: &[bool],
+    old_bytes: &dyn Fn(u64, usize) -> Option<Vec<u8>>,
+    bytes: impl Fn() -> &'a [u8],
+) -> Option<usize> {
+    candidates.iter().copied().find(|&index| {
+        let a = &old[index];
+        !taken[index]
+            && a.out_sec as usize == out
+            && a.slot >= atom.size
+            && atom.alignment_padding(a.addr) == 0
+            && (!literal(atom.flags) || old_bytes(a.addr, atom.size as usize).as_deref() == Some(bytes()))
+    })
 }

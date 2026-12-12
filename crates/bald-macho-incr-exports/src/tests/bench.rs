@@ -70,7 +70,7 @@ fn decode_bench() {
         let mut expected: Vec<_> =
             exports.iter().map(|e| (e.name.to_vec(), ((e.kind as u64) | if e.weak { 4 } else { 0 }, e.addr))).collect();
         let trie = bald_test_support_par::par(|par| encode_exports(par, exports));
-        let mut output = decode(&trie).unwrap();
+        let mut output = super::decode(&trie).unwrap();
         let mut fingerprint = 0u64;
         for (name, (flags, value)) in &output {
             for b in (name.len() as u64)

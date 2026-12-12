@@ -47,7 +47,7 @@ pub(super) fn order(
     }
     let section_node = |oi: usize, symbol: &Symbol| {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
-        if placements.get(oi)?.get(si)?.dropped {
+        if placements.get(oi)?.get(si)?.dropped() {
             return None;
         }
         let input = InputSectionRef::from_indices_unchecked(oi, si);

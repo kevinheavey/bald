@@ -241,7 +241,7 @@ fn apply_section(
             Err(_)
                 if dwarf
                     && symbol.section_number > 0
-                    && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.dropped) =>
+                    && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.dropped()) =>
             {
                 return Ok(Step::Discarded { unloaded: true });
             }
@@ -253,7 +253,7 @@ fn apply_section(
                     && symbol.section_number > 0
                     && placements
                         .get(symbol.section_number as usize - 1)
-                        .is_some_and(|placement| placement.dropped)
+                        .is_some_and(|placement| placement.dropped())
                     && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL =>
             {
@@ -282,7 +282,7 @@ fn apply_section(
             target => target?,
         };
         if discarded_local == DiscardedLocal::Ignore
-            && target.absolute
+            && target.absolute()
             && target.rva == 0
             && bald_pe_resolve_target::ignored_local(symbol, placements)
         {
@@ -291,19 +291,19 @@ fn apply_section(
         if opts.gnu && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
             target = bald_pe_gnu_reach::section_target(target, reloc.rtype, opts.image_base);
         }
-        let gnu_unresolved = opts.gnu && target.absolute && {
+        let gnu_unresolved = opts.gnu && target.absolute() && {
             let out = placements[job.section].out;
             bald_pe_gnu_reach::bind_unresolved(&mut target, (prepared.outsecs[out.index()].rva, out))
         };
         let defers = stage_debug
             && target
-                .out
+                .out()
                 .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
         let code = target
-            .out
+            .out()
             .is_some_and(|out| prepared.outsecs[out.index()].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
         let gnu_section_relative = opts.gnu
-            && (target.absolute || gnu_unresolved)
+            && (target.absolute() || gnu_unresolved)
             && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
             && matches!(reloc.rtype, 10 | 11);
         let mut unresolved_base = None;
@@ -324,7 +324,7 @@ fn apply_section(
         } else {
             target_section(target, prepared, section_numbers, opts.machine, reloc.rtype)?
         };
-        let absolute_section = target.out.is_none()
+        let absolute_section = target.out().is_none()
             && target_section_offset.is_none()
             && matches!((opts.machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
         // DWARF-to-DWARF references are section offsets even for absolute COFF relocs.
@@ -341,14 +341,14 @@ fn apply_section(
                 ) | (bald_coff_types::IMAGE_FILE_MACHINE_I386, bald_coff_types::IMAGE_REL_I386_DIR32)
             )
             && target
-                .out
+                .out()
                 .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
-        let routed_absolute = target.absolute && !gnu_section_relative;
+        let routed_absolute = target.absolute() && !gnu_section_relative;
         let fast = if gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
             Fast::No
         } else if !dwarf {
             match reloc.rtype {
-                _ if target.absolute => Fast::No,
+                _ if target.absolute() => Fast::No,
                 bald_coff_types::IMAGE_REL_AMD64_REL32..=bald_coff_types::IMAGE_REL_AMD64_REL32_5 => {
                     Fast::Rel32(target.rva)
                 }
@@ -539,7 +539,7 @@ fn apply_section(
                         fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && fallback.value == 0
                     })
         }) {
-            if target.unresolved
+            if target.unresolved()
                 && (bald_pe_write_reloc::apply_unresolved_rva(file, input)?
                     || bald_pe_write_reloc::apply_unresolved_relative(file, input)?)
             {
@@ -696,7 +696,7 @@ fn section_job(
     prepared: &Prepared<'_>,
     file_len: usize,
 ) -> Result<Option<SectionJob>> {
-    if placement.dropped || placement.folded || object.section_data(&object.sections[section_index]).is_empty() {
+    if placement.dropped() || placement.folded || object.section_data(&object.sections[section_index]).is_empty() {
         return Ok(None);
     }
     let output_section = prepared.outsecs.get(placement.out.index()).with_context(|| {
@@ -789,10 +789,10 @@ pub fn entry_rva(
         thunk_rvas: &imports.thunks,
     };
     let target = bald_pe_resolve_target::resolve_name(name.as_bytes(), &context, || None).ok()?;
-    if target.unresolved {
+    if target.unresolved() {
         return None;
     }
-    Some(if target.absolute { target.rva.wrapping_sub(image_base) & u64::from(u32::MAX) } else { target.rva })
+    Some(if target.absolute() { target.rva.wrapping_sub(image_base) & u64::from(u32::MAX) } else { target.rva })
 }
 
 /// Include the generated .reloc header in SECTION's absolute-symbol sentinel.

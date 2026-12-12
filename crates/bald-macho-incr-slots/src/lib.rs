@@ -51,19 +51,23 @@ pub struct ImportSlots {
     pub weak: bool,
     /// Whether the image imported it before this patch.
     pub known: bool,
-    pub stub: Option<u64>,
+    pub kind: Cell,
     pub got: Got,
-    /// The GOT entry is the name's TLV descriptor cell.
-    pub tlv: bool,
 }
-
-/// A GOT entry of a name this image defines, holding `target`: rebased
-/// (not when `rebased` is false, for an absolute value), not bound, and
-/// named LOCAL in the indirect table.
+#[derive(Clone, Copy)]
+pub enum Cell {
+    Regular { stub: Option<u64> },
+    Tlv,
+}
+#[derive(Clone, Copy)]
+pub enum LocalTarget {
+    Absolute(u64),
+    ImageAddress(u64),
+}
+/// A GOT entry for a local definition.
 pub struct LocalSlot {
     pub got: Got,
-    pub target: u64,
-    pub rebased: bool,
+    pub target: LocalTarget,
     pub source: LocalSource,
 }
 
@@ -211,9 +215,8 @@ pub fn allocate(
             name: spelled,
             ordinal: mini.import_ordinal.get(&name).map_or(0, |ordinal| ordinal.raw()),
             weak: mini.weak_imports.contains(&name),
-            stub: stub_slot,
+            kind: Cell::Regular { stub: stub_slot },
             got: Got { at: got_slot, new: new_got },
-            tlv: false,
         }));
     }
     // TLVP relocations need a cell holding a descriptor pointer. Dyld binds
@@ -233,9 +236,8 @@ pub fn allocate(
             name: spelled,
             ordinal: mini.import_ordinal.get(&name).map_or(0, |ordinal| ordinal.raw()),
             weak: mini.weak_imports.contains(&name),
-            stub: None,
+            kind: Cell::Tlv,
             got: Got { at: slot, new: new_got },
-            tlv: true,
         }));
     }
     for name in local_loads {
@@ -243,18 +245,22 @@ pub fn allocate(
         mini.imports.local_got.insert(name, slot);
         // What the entry holds: the definition, or the thunk standing for it.
         // An absolute value is not slid, so its entry is not rebased.
-        let (target, rebased) = match mini.thunks.iter().find(|thunk| thunk.name == name) {
-            Some(thunk) => (thunk.at, true),
+        let target = match mini.thunks.iter().find(|thunk| thunk.name == name) {
+            Some(thunk) => LocalTarget::ImageAddress(thunk.at),
             None => {
                 let def = mini.globals[&name];
                 let target = bald_macho_reloc_target::final_addr(&mini.out_secs, &mini.placements, &mini.objects, def);
-                (target, !matches!(def, bald_macho_core::Def::Absolute { .. }))
+                if matches!(def, bald_macho_core::Def::Absolute { .. }) {
+                    LocalTarget::Absolute(target)
+                } else {
+                    LocalTarget::ImageAddress(target)
+                }
             }
         };
         added.push(NewSlots::Local(LocalSlot {
             got: Got { at: slot, new: true },
             target,
-            rebased,
+
             source: LocalSource::Name(mini.names.get(name).to_vec()),
         }));
     }
@@ -267,10 +273,18 @@ pub fn allocate(
 /// The next free `width`-byte entry of output section `index`.
 fn take(mini: &mut Mini, index: usize, width: u64) -> Result<u64, String> {
     let section = &mini.out_secs[index];
-    let at = mini.cursors[index].next_multiple_of(width);
-    if at + width > section.extent.allocated() {
-        return Err(format!("{} has no room left", section.sectname));
-    }
-    mini.cursors[index] = at + width;
-    Ok(section.addr + at)
+    take_entry(&mut mini.cursors[index], section, width).ok_or_else(|| format!("{} has no room left", section.sectname))
 }
+
+#[inline(always)]
+fn take_entry(cursor: &mut u64, section: &bald_macho_core::OutSec, width: u64) -> Option<u64> {
+    let at = cursor.next_multiple_of(width);
+    if at + width > section.extent.allocated() {
+        return None;
+    }
+    *cursor = at + width;
+    Some(section.addr + at)
+}
+
+#[cfg(kani)]
+mod proofs;

@@ -3,6 +3,7 @@ use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the candidates' refinement inputs")]
 pub fn fold_reusing(
     par: &bald_par::Par,
@@ -69,18 +70,15 @@ fn folded(
     // Uniform inputs keep the original single-pass folding path and allocate
     // no alignment map. Most compiler-produced code has uniform alignment.
     if !uniform_alignment {
-        // Each node's alignment, read in parallel from its section header.
-        let alignments: Vec<u64> = par.iter(nodes).map(|node| alignment(node.input)).collect();
-        let mut representatives = classes.to_vec();
-        for (i, &class) in classes.iter().enumerate() {
-            let representative = &mut representatives[class as usize];
-            if alignments[i] > alignments[*representative as usize] {
-                *representative = i as u32;
-            }
-        }
-        for class in classes.iter_mut() {
-            *class = representatives[*class as usize];
-        }
+        // The representative is the class's first member of the largest
+        // alignment: the largest (alignment, inverted index) per class, found
+        // in parallel (serially, 6 ms of O3DE's 1.1 million nodes).
+        let best: Vec<AtomicU64> = par.into_iter(0..nodes.len()).map(|_| AtomicU64::new(0)).collect();
+        par.iter(nodes).zip(&*classes).enumerate().for_each(|(i, (node, &class))| {
+            let alignment = u64::from(u32::try_from(alignment(node.input)).unwrap_or(u32::MAX));
+            best[class as usize].fetch_max(alignment << 32 | u64::from(!(i as u32)), Ordering::Relaxed);
+        });
+        par.iter_mut(&mut *classes).for_each(|class| *class = !(best[*class as usize].load(Ordering::Relaxed) as u32));
     }
     // Found in parallel and inserted into a table sized once: a large link
     // folds hundreds of thousands (Chromium's took 126 ms serially).

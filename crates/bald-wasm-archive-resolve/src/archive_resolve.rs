@@ -940,12 +940,12 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
             })
             .collect()
     };
-    if order.list.iter().enumerate().all(|(i, &object)| i == object) {
+    if order.list.layout().iter().enumerate().all(|(i, &object)| i == object) {
         *first_definitions = first(&|object| object);
         return None;
     }
     let mut position = vec![0; objects.len()];
-    for (index, &object) in order.list.iter().enumerate() {
+    for (index, &object) in order.list.layout().iter().enumerate() {
         position[object] = index;
     }
     *first_definitions = first(&|object| position[object]);
@@ -955,7 +955,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
         let mut index = start;
         while !done[index] {
             done[index] = true;
-            let source = order.list[index];
+            let source = order.list.layout()[index];
             if source == start {
                 break;
             }
@@ -971,7 +971,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
     // changes are revisited; a selected group's first entry is kept.
     let mut selected = HashSet::new();
     let mut changed = Vec::new();
-    for &object in &order.parse {
+    for &object in order.parse.comdats() {
         let index = position[object];
         let o = &objects[index];
         if !active[index] {
@@ -993,5 +993,5 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
     for (index, mut discarded) in changed {
         select_comdats(&mut objects[index..=index], &active[index..=index], &mut discarded);
     }
-    Some(order.list)
+    Some(order.list.into_layout())
 }

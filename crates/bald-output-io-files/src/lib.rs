@@ -58,13 +58,6 @@ pub fn path_key(path: &Path) -> Result<PathBuf> {
     Ok(absolute.file_name().map_or(parent.clone(), |name| parent.join(name)))
 }
 
-pub fn displaced_path(path: &Path) -> PathBuf {
-    let id = std::process::id();
-    let names = std::iter::once(format!("bald-old-{id}")).chain((1u32..).map(|n| format!("bald-old-{id}-{n}")));
-    let mut candidates = names.map(|name| path.with_added_extension(name));
-    candidates.find(|candidate| !candidate.exists()).expect("a free name below u32::MAX")
-}
-
 /// After renaming `path` to `working`: the file moved must be `file`, the one
 /// opened and probed; else the rename is undone.
 pub fn check_moved(path: &Path, working: &Path, file: &std::fs::File) -> Result<()> {

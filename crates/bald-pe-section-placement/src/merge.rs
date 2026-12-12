@@ -200,7 +200,8 @@ pub(super) fn apply<'a>(
             .iter_mut(&mut plan.placements)
             .map(|placements| -> Result<bool> {
                 let mut moved = false;
-                for placement in placements.iter_mut().filter(|placement| !placement.dropped && placement.out == source)
+                for placement in
+                    placements.iter_mut().filter(|placement| !placement.dropped() && placement.out == source)
                 {
                     moved = true;
                     placement.out = destination;

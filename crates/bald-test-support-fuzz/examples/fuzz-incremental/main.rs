@@ -1,0 +1,206 @@
+//! Compare cached incremental links to scratch links after each edit.
+mod model;
+use anyhow::{Context, Result, ensure};
+use bald_test_support_fuzz::{Case, Rng, checked, ensure_candidate, finding, root, run, semantic_native};
+use bald_test_support_host_tools::elf_image::{Image, SHT_NOBITS};
+use bald_test_support_host_tools::elf_symbols::Symbol;
+use bald_test_support_incremental::loader_view::loads_like;
+use model::{Unit, apply_edit, entry_source, generate};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::fs;
+
+type Tally = BTreeMap<&'static str, usize>;
+
+fn compile(c: &Case, stem: &str, source: String) -> Result<()> {
+    let file = format!("{stem}.c");
+    c.write(&file, source)?;
+    checked(c.cmd("cc").args(["-c", "-O1", "-ffunction-sections", "-fdata-sections", "-fno-pic", &file]), 60, false)?;
+    Ok(())
+}
+
+fn verdict(stderr: &[u8]) -> &'static str {
+    let text = String::from_utf8_lossy(stderr);
+    ["replace", "null", "patch"]
+        .into_iter()
+        .find(|route| text.contains(&format!("bald: {route}-link")))
+        .unwrap_or("full")
+}
+
+fn retains_layout(route: &str, previous: bool) -> bool {
+    route == "replace" || (previous && route != "full")
+}
+
+fn link(c: &Case, options: &[&str], units: &[Unit], cached: bool) -> Result<&'static str> {
+    let mut cmd = c.cmd(&c.bald);
+    cmd.args(["--no-fork", "--incremental", "-e", "_start"]);
+    let output = if cached {
+        cmd.arg("--stats");
+        "out"
+    } else {
+        cmd.env("BALD_CACHE", "0");
+        "scratch.bin"
+    };
+    cmd.args(options).args(["-o", output]).args((0..units.len()).map(|i| format!("u{i}.o"))).arg("entry.o");
+    // checked(candidate=true) turns the cache off, so classify cached failures here.
+    let result = checked(&mut cmd, 60, false).map_err(|e| if cached { finding(format!("{e:#}")) } else { e })?;
+    Ok(verdict(&result.stderr))
+}
+
+fn bytes(image: &Image, symbol: &Symbol) -> Result<Vec<u8>> {
+    let section = image.sections.get(symbol.shndx as usize).context("missing data section")?;
+    let start = symbol.value.checked_sub(section.addr).context("symbol before its section")?;
+    let end = start.checked_add(symbol.size).context("symbol range overflow")?;
+    ensure!(end <= section.size && symbol.size <= image.file_size(), "invalid symbol size");
+    if section.kind == SHT_NOBITS {
+        return Ok(vec![0; symbol.size as usize]);
+    }
+    Ok(image.contents(section)[start as usize..end as usize].to_vec())
+}
+
+fn compare(c: &Case, units: &[Unit], allow_layout: bool) -> Result<()> {
+    let out = c.dir.join("out");
+    let scratch = c.dir.join("scratch.bin");
+    let a = fs::read(&out)?;
+    let b = fs::read(&scratch)?;
+    let identical = a == b;
+    ensure!(allow_layout || identical, "byte-preserving relink differs from scratch");
+    // Keep every existing structural rule, including moved symbols. One
+    // invocation suffices for both files, or just one if byte-identical.
+    let mut verifier = c.cmd("python3");
+    verifier
+        .arg("-B")
+        .arg(root().join("scripts/verify-output.py"))
+        .arg("out")
+        .env("BALD_VERIFY_STRICT", "1")
+        .env_remove("BALD_VERIFY_SKIP");
+    if !identical {
+        verifier.arg("scratch.bin");
+    }
+    checked(&mut verifier, 60, false)?;
+    ensure!(a.len() >= 64 && b.len() >= 64 && a[..4] == *b"\x7fELF" && b[..4] == *b"\x7fELF", "invalid ELF image");
+    if !identical {
+        ensure!(
+            a[4..8] == b[4..8]
+                && a[16..20] == b[16..20]
+                && a[48..52] == b[48..52]
+                && (a[24..32] == [0; 8]) == (b[24..32] == [0; 8]),
+            "ELF headers differ"
+        );
+        loads_like(&out, &scratch).map_err(anyhow::Error::msg)?;
+    }
+    let fresh = Image::read(&scratch);
+    let expected = fresh.symbol_records(false);
+    let patched = (!identical).then(|| Image::read(&out));
+    let actual = patched.as_ref().map(|i| i.symbol_records(false));
+    for data in units.iter().flat_map(|unit| &unit.data) {
+        let name = &data.name;
+        // Scratch GC can remove unused data. A patch may keep it.
+        let Some(symbol) = expected.get(name) else { continue };
+        ensure!(symbol.value % data.align == 0, "scratch lost alignment {} of {name}", data.align);
+        if let (Some(image), Some(table)) = (&patched, &actual) {
+            let retained = table.get(name).with_context(|| format!("missing data symbol {name}"))?;
+            ensure!(retained.value % data.align == 0, "patch lost alignment {} of {name}", data.align);
+            ensure!(bytes(image, retained)? == bytes(&fresh, symbol)?, "{name} differs from scratch");
+        }
+    }
+    let cached = run(&mut c.cmd("./out"), 20)?;
+    let expected = run(&mut c.cmd("./scratch.bin"), 20)?;
+    ensure!(
+        cached.status.code().is_some() && expected.status.code().is_some() && cached == expected,
+        "cached {cached:?} differs from scratch or signaled {expected:?}"
+    );
+    Ok(())
+}
+
+fn check(c: &Case, options: &[&str], units: &[Unit], allow_layout: bool) -> Result<()> {
+    link(c, options, units, false)?;
+    // The test-support ELF reader uses assertions for malformed images.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compare(c, units, allow_layout)))
+        .map_err(|_| finding("invalid linked ELF image"))?
+        .map_err(finding)
+}
+
+fn case(c: &Case, rng: &mut Rng, cycles: &mut Tally, performed: &mut Tally) -> Result<()> {
+    let (mut units, entries) = generate(rng);
+    for (i, unit) in units.iter().enumerate() {
+        compile(c, &format!("u{i}"), unit.source())?;
+    }
+    compile(c, "entry", entry_source(&entries))?;
+    let mut options = Vec::new();
+    if rng.chance(0.4) {
+        options.push("--gc-sections");
+    }
+    if rng.chance(0.3) {
+        options.extend(["-z", "now"]);
+    }
+    link(c, &options, &units, true)?;
+    check(c, &options, &units, false)?;
+
+    let mut tally = Tally::from([("null", 0), ("patch", 0), ("replace", 0), ("full", 0)]);
+    let output = c.dir.join("out");
+    let previous = fs::read(&output)?;
+    *tally.entry(link(c, &options, &units, true)?).or_default() += 1;
+    ensure_candidate(previous == fs::read(&output)?, "unchanged relink changed bytes")?;
+
+    let mut replaced = false;
+    let mut edits = Vec::new();
+    for _ in 0..rng.int(4, 10) {
+        let mut batch = vec![apply_edit(&mut units, rng)];
+        if rng.chance(0.34) {
+            batch.push(apply_edit(&mut units, rng));
+        }
+        edits.extend(batch.iter().map(|&(_, edit)| edit));
+        if batch.iter().all(|&(_, edit)| edit == "skip") {
+            continue;
+        }
+        // Only edited translation units need recompiling.
+        for (i, unit) in units.iter().enumerate() {
+            if batch.iter().any(|&(j, edit)| i == j && edit != "skip") {
+                compile(c, &format!("u{i}"), unit.source())?;
+            }
+        }
+        let previous = fs::read(&output)?;
+        let route = link(c, &options, &units, true).with_context(|| format!("relink after {batch:?}"))?;
+        *tally.entry(route).or_default() += 1;
+        if route == "null" {
+            ensure_candidate(previous == fs::read(&output)?, "null link changed bytes")?;
+        }
+        // In-place and null routes inherit a preceding re-place's layout.
+        replaced = retains_layout(route, replaced);
+        check(c, &options, &units, replaced).with_context(|| format!("{route} after {batch:?}"))?;
+    }
+    let manifest = json!({"units":units.len(),"entries":entries,"options":options,"edits":edits,"verdicts":tally,"coverage":tally});
+    c.write("manifest.json", serde_json::to_vec_pretty(&manifest)?)?;
+    for (route, count) in tally {
+        *cycles.entry(route).or_default() += count;
+    }
+    for edit in edits {
+        *performed.entry(edit).or_default() += 1;
+    }
+    Ok(())
+}
+
+fn main() {
+    let mut cycles = Tally::new();
+    let mut performed = Tally::new();
+    semantic_native("incremental", &["cc", "readelf", "python3"], |c, rng| case(c, rng, &mut cycles, &mut performed));
+    if !cycles.is_empty() {
+        performed.remove("skip");
+        println!("{} relinks {cycles:?}, edits {performed:?}", cycles.values().sum::<usize>());
+    }
+}
+
+#[test]
+fn replacement_route_and_null_history_are_preserved() {
+    let routes =
+        ["patch", "null", "full", "replace", "patch", "null", "patch", "full", "patch", "null", "replace", "full"];
+    let mut replaced = false;
+    let history = routes.map(|route| {
+        let reported = verdict(format!("bald: {route}-link: 0.1 ms").as_bytes());
+        assert_eq!(reported, route);
+        replaced = retains_layout(reported, replaced);
+        replaced
+    });
+    assert_eq!(history, [false, false, false, true, true, true, true, false, false, false, true, false]);
+}

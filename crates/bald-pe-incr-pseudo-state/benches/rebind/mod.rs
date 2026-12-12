@@ -27,11 +27,12 @@ pub fn run() {
                 i as u32,
                 (0..width)
                     .map(|j| Site {
-                        import: 17,
-                        source: 11,
-                        section: (1u128 << 100) + i as u128,
+                        import: bald_pe_incr_pseudo_state::IatKey(17),
+                        source: bald_pe_incr_pseudo_state::SourceKey(11),
+                        section: bald_pe_incr_pseudo_state::SectionKey((1u128 << 100) + i as u128),
                         offset: j as u32 * 8,
-                        bits: if j % 2 == 0 { 32 } else { 64 },
+                        bits: bald_pe_incr_pseudo_state::Width::new(if j % 2 == 0 { 32 } else { 64 })
+                            .expect("supported pseudo-relocation width"),
                         rva: 0x10000 + (i * width + j) as u32 * 8,
                         ordinal: j as u32,
                     })

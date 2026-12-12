@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
+use bald_parallel_write::SharedMut;
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
@@ -145,7 +146,11 @@ pub fn place_with_roots<'a>(
             Needs { align, group, padding, reserved, raw: !uninitialized && sh.size_of_raw_data != 0 }
         })
         .collect();
-    for (&(input, out, _), needs) in contributions.iter().zip(&needs) {
+    // Offsets follow in order into one dense vector; written to the
+    // placements, which lie anywhere in memory, in parallel afterwards
+    // (serially, 9 ms of Godot's 520,000 contributions, 14 of O3DE's).
+    let mut offsets = Vec::with_capacity(needs.len());
+    for (&(_, out, _), needs) in contributions.iter().zip(&needs) {
         let os = &mut outsecs[out.index()];
         let mut align = needs.align;
         // The script aligns each table group, not each native fragment:
@@ -165,14 +170,36 @@ pub fn place_with_roots<'a>(
             *initialized = (*initialized).max(off + needs.reserved);
         }
         os.size = off + needs.reserved;
-        placements[input.object().index()][input.section().index()].off = off;
+        offsets.push(off);
     }
-
-    for (input, representative) in folds {
-        let mut placement = placements[representative.object().index()][representative.section().index()];
-        placement.folded = true;
-        placements[input.object().index()][input.section().index()] = placement;
-    }
+    drop(needs);
+    let writers: Vec<SharedMut<'_, Placement>> = placements.iter_mut().map(|object| SharedMut::new(object)).collect();
+    par.iter(&**contributions).zip(offsets).for_each(|(&(input, _, _), off)| {
+        let writer = writers[input.object().index()];
+        let section = input.section().index();
+        assert!(section < writer.len());
+        // SAFETY: discovery lists each input section once, so each slot has
+        // one writer, and the index is in bounds.
+        unsafe { (*writer.as_mut_ptr().add(section)).off = off };
+    });
+    // Folded inputs are not contributions; each takes its representative's
+    // placement, read before any is written.
+    let folds: Vec<(InputSectionRef, InputSectionRef)> = folds.into_iter().collect();
+    let folded: Vec<Placement> = par
+        .iter(&folds)
+        .map(|&(_, representative)| Placement {
+            folded: true,
+            ..placements[representative.object().index()][representative.section().index()]
+        })
+        .collect();
+    let writers: Vec<SharedMut<'_, Placement>> = placements.iter_mut().map(|object| SharedMut::new(object)).collect();
+    par.iter(&folds).zip(folded).for_each(|(&(input, _), placement)| {
+        let writer = writers[input.object().index()];
+        assert!(input.section().index() < writer.len());
+        // SAFETY: each folded input is one key of the fold map, so each slot
+        // has one writer, and the index is in bounds.
+        unsafe { writer.write(input.section().index(), placement) };
+    });
 
     let word = gnu_idata.is_some().then_some(import_word);
     plan.traditional_import =
@@ -234,7 +261,7 @@ pub fn traditional_import(
     for (oi, object) in objects.iter().enumerate() {
         for (si, section) in object.sections.iter().enumerate() {
             let placement = placements[oi][si];
-            if placement.dropped || placement.out != idata_out {
+            if placement.dropped() || placement.out != idata_out {
                 continue;
             }
             let name = object.section_name_at(si);
@@ -277,7 +304,7 @@ pub fn traditional_import(
             for (oi, object) in objects.iter().enumerate() {
                 for (si, _) in object.sections.iter().enumerate() {
                     let placement = &mut placements[oi][si];
-                    if !placement.dropped
+                    if !placement.dropped()
                         && placement.out == idata_out
                         && placement.off >= descriptors_end
                         && object.section_name_at(si) != b".idata$2"
@@ -302,7 +329,10 @@ pub fn traditional_import(
         for (si, section) in object.sections.iter().enumerate() {
             let placement = placements[oi][si];
             let size = section.size_of_raw_data as u64;
-            if !placement.dropped && placement.out == idata_out && object.section_name_at(si) == b".idata$5" && size > 0
+            if !placement.dropped()
+                && placement.out == idata_out
+                && object.section_name_at(si) == b".idata$5"
+                && size > 0
             {
                 iat_start = Some(iat_start.map_or(placement.off, |start| start.min(placement.off)));
                 iat_end = iat_end.max(placement.off + size);

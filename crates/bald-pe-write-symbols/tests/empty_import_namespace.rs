@@ -61,8 +61,7 @@ fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, u
                 .map(|_| Placement {
                     out: OutputSectionId::from_usize_unchecked(0),
                     off: 0,
-                    dropped: false,
-                    collected: false,
+                    disposition: Default::default(),
                     folded: false,
                     local_only: false,
                     script_sequence: 0,

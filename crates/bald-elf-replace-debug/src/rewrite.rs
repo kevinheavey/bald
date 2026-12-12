@@ -163,7 +163,11 @@ pub fn rewrite(
             (region.origin, region.origin_size) = output.from;
         }
         if moved {
-            writes.copy(output.from.0, offset, output.from.1);
+            writes.copy(
+                bald_elf_replace_elf::OriginalOffset(output.from.0),
+                bald_elf_replace_elf::OutputOffset(offset),
+                output.from.1,
+            );
         }
         output.offset = offset;
     }

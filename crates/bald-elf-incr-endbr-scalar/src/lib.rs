@@ -124,7 +124,7 @@ pub fn prepare(
     // Numeric repairs initially qualify unchanged contribution bodies. A body
     // rewrite needs a separate post-copy provenance proof, never overlapping
     // generic writes or landing-pad preimages silently.
-    if file.secs.iter().any(|section| {
+    if file.outputs().any(|section| {
         section.out_off.is_some_and(|start| {
             let len = match section.mode {
                 PatchMode::Resize { slot, .. } => slot,
@@ -197,7 +197,7 @@ pub fn prepare(
             old_address.wrapping_add_signed(addend(old)?),
             address.wrapping_add_signed(addend(new)?),
         )?;
-        writes.with_metadata(metadata)
+        writes.with_metadata(metadata.metadata())
     } else {
         writes
     };

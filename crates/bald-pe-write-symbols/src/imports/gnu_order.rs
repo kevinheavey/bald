@@ -76,7 +76,7 @@ pub(super) fn arrange(
     for (oi, object) in objects.iter().enumerate() {
         for (si, header) in object.sections.iter().enumerate() {
             let placement = sections.placements[oi][si];
-            if placement.dropped
+            if placement.dropped()
                 || placement.out != traditional.out
                 || object.section_name_at(si) != b".idata$2"
                 || header.size_of_raw_data != 20

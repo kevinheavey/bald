@@ -245,7 +245,7 @@ fn synthesize_runtime_list<'a>(
         target.initialized_size = None;
         for placements in &mut sections.placements {
             for placement in placements {
-                if !placement.dropped && placement.out.index() == source {
+                if !placement.dropped() && placement.out.index() == source {
                     placement.out = index;
                     placement.off += base;
                 }
@@ -256,7 +256,7 @@ fn synthesize_runtime_list<'a>(
     }
     for object_placements in &mut sections.placements {
         for placement in object_placements {
-            if !placement.dropped && placement.out == index {
+            if !placement.dropped() && placement.out == index {
                 placement.off += width;
             }
         }
@@ -427,7 +427,7 @@ pub fn check_duplicate_weak(
         return Ok(Vec::new());
     }
     let duplicates =
-        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].dropped);
+        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].dropped());
     if let Some(first) = duplicates.first().filter(|_| !warn) {
         anyhow::bail!("{first}");
     }

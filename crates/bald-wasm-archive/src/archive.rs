@@ -35,10 +35,39 @@ impl<'a> Lazy<'a> {
     }
 
     pub fn new(name: &'a str, bytes: &'a [u8]) -> Result<Self> {
+        Self::read(name, bytes, None)
+    }
+
+    /// Check the target during the linking-symbol scan, even for members
+    /// never selected for full parsing.
+    pub fn read(name: &'a str, bytes: &'a [u8], expected: Option<bool>) -> Result<Self> {
+        let mut memory64 = false;
         let mut definitions = Vec::new();
         let mut found = false;
         for payload in Sections::new(bytes).with_context(|| member(name).into_owned())? {
-            if let Some(s) = payload.with_context(|| member(name).into_owned())?.custom() {
+            let payload = payload.with_context(|| member(name).into_owned())?;
+            if expected.is_some() {
+                match payload.id() {
+                    2 => memory64 = imported_memory64(payload.data())?,
+                    5 => {
+                        let mut r = Reader::new(payload.data());
+                        memory64 = r.u32()? != 0 && r.u32()? & 4 != 0;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(s) = payload.custom() {
+                // Skip decoding feature lists that cannot contain "memory64".
+                if expected.is_some() && !memory64 && s.name() == "target_features" && s.data().contains(&b'6') {
+                    let mut features = Reader::new(s.data());
+                    for _ in 0..features.u32()? {
+                        let used = features.byte()? == b'+';
+                        if features.blob()? == b"memory64" && used {
+                            memory64 = true;
+                            break;
+                        }
+                    }
+                }
                 if s.name() != "linking" {
                     continue;
                 }
@@ -52,6 +81,16 @@ impl<'a> Lazy<'a> {
                         continue;
                     }
                     for _ in 0..sub.u32()? {
+                        // The common function definition has single-byte flags and a name.
+                        if let [0, flags, ..] = sub.bytes[sub.pos..]
+                            && flags & 0x90 == 0
+                            && flags & 3 != 2
+                        {
+                            sub.pos += 2;
+                            sub.u32()?;
+                            definitions.push(sub.name_ref()?);
+                            continue;
+                        }
                         let kind = sub.byte()?;
                         let flags = sub.u32()?;
                         let undefined = flags & 0x10 != 0;
@@ -89,6 +128,41 @@ impl<'a> Lazy<'a> {
             }
         }
         ensure!(found, "{}: archive member lacks linking metadata", member(name));
+        ensure!(expected.is_none_or(|width| width == memory64), "memory width mismatch");
         Ok(Self { name, bytes, definitions, bitcode_metadata: None })
     }
+}
+
+// Clang usually puts the linear memory first. Stop at its flags and
+// leave the rest of the imports to the full parser.
+fn imported_memory64(bytes: &[u8]) -> Result<bool> {
+    // A single-byte count followed by the standard env memory import.
+    if let [1..=127, imports @ ..] = bytes
+        && let Some([flags, ..]) = imports.strip_prefix(b"\x03env\x0f__linear_memory\x02")
+    {
+        return Ok(flags & 4 != 0);
+    }
+    let mut r = Reader::new(bytes);
+    for _ in 0..r.u32()? {
+        r.blob()?;
+        r.blob()?;
+        match r.byte()? {
+            0 => {
+                r.u32()?;
+            }
+            1 => {
+                bald_wasm_types::table_type::TableType::read(&mut r)?;
+            }
+            2 => return Ok(r.u32()? & 4 != 0),
+            3 => {
+                bald_wasm_value_types::read_global(&mut r)?;
+            }
+            4 => {
+                r.byte()?;
+                r.u32()?;
+            }
+            kind => bail!("unsupported import kind {kind}"),
+        }
+    }
+    Ok(false)
 }

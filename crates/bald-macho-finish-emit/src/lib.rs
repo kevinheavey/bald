@@ -648,21 +648,17 @@ fn emit_parts(
                 page,
             },
             linkedit: CommandLinkedit {
-                rebase_off: layout.rebase,
-                rebase_size,
-                bind_off: layout.bind,
-                bind_size,
-                weak_bind_off: layout.weak_bind,
-                weak_bind_size,
-                export_off: layout.export,
-                export_size,
-                chained_off: layout.chained,
-                chained_size,
-                func_starts_off: layout.function_starts,
-                func_starts_size: function_starts_size,
-                data_in_code_off: layout.data_in_code,
-                data_in_code_size: u32::try_from(data_in_code.len())
-                    .map_err(|error| int_context(error, "Mach-O data-in-code entries exceed 4 GiB"))?,
+                rebase: bald_macho_commands::Payload::new(layout.rebase, rebase_size),
+                bind: bald_macho_commands::Payload::new(layout.bind, bind_size),
+                weak_bind: bald_macho_commands::Payload::new(layout.weak_bind, weak_bind_size),
+                export: bald_macho_commands::Payload::new(layout.export, export_size),
+                chained: bald_macho_commands::Payload::new(layout.chained, chained_size),
+                func_starts: bald_macho_commands::Payload::new(layout.function_starts, function_starts_size),
+                data_in_code: bald_macho_commands::Payload::new(
+                    layout.data_in_code,
+                    u32::try_from(data_in_code.len())
+                        .map_err(|error| int_context(error, "Mach-O data-in-code entries exceed 4 GiB"))?,
+                ),
                 symoff: layout.symtab,
                 nsyms: symbol_count,
                 nlocal,
@@ -672,8 +668,7 @@ fn emit_parts(
                 nindirect: indirect_count,
                 stroff: layout.strtab,
                 strsize: string_table_size,
-                code_sig_off: layout.code_signature,
-                code_sig_size: layout.code_signature_size,
+                code_sig: bald_macho_commands::Payload::new(layout.code_signature, layout.code_signature_size),
             },
         };
         write_header_and_commands(head, &commands, &sections, &text_sections)?;

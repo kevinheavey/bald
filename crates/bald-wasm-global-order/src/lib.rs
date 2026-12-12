@@ -49,8 +49,10 @@ pub fn order(objects: &[Object<'_>], globals: &mut Vec<Ref>, resolve: impl Fn(Re
         }
         for reference in references.iter().filter(|r| r.kind == 2) {
             let si = match relocs.iter().find(|r| r.offset == reference.start) {
-                Some(rel) if rel.kind == 6 => continue,
-                Some(rel) => rel.index(),
+                Some(rel) => match rel.symbol_index() {
+                    Some(index) => index.0 as usize,
+                    None => continue,
+                },
                 None => object.initializer_symbol(reference)?,
             };
             add(si)?;
@@ -104,8 +106,10 @@ fn ordered_dependencies(object: &Object<'_>, global: usize, mut add: impl FnMut(
         // Keep the first match for duplicate relocations and repeated queries.
         let si = match remaining.peek().filter(|r| r.offset == reference.start) {
             // A type relocation's index must never become a symbol coordinate.
-            Some(rel) if rel.kind == 6 => continue,
-            Some(rel) => rel.index(),
+            Some(rel) => match rel.symbol_index() {
+                Some(index) => index.0 as usize,
+                None => continue,
+            },
             None => object.initializer_symbol(reference)?,
         };
         add(si)?;

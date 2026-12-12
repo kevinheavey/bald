@@ -50,7 +50,7 @@ pub fn collect<'a>(
                 }
                 chunks.push((name, size, size.next_power_of_two().clamp(1, max_align), true));
             } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
-                || symbol.section_number > 0 && !placements[oi][symbol.section_number as usize - 1].dropped
+                || symbol.section_number > 0 && !placements[oi][symbol.section_number as usize - 1].dropped()
             {
                 strong.insert(name);
                 if let Some(old) = active.remove(name) {

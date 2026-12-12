@@ -22,7 +22,7 @@ pub struct PdbInput<'p> {
     /// GNU ld's rule for public functions (`ModuleMetadata::code_publics`).
     pub code_publics: bool,
     /// The use-count tables (`bald_pdb_uses`) of the full link and patches.
-    pub uses: Option<[&'p [u8]; 2]>,
+    pub uses: Option<bald_pdb_uses::uses::UseTables<&'p [u8]>>,
     /// `/PDBSOURCEPATH`.
     pub source_path: Option<&'p str>,
     /// A GUID GNU `--build-id` fixed, which the patch keeps.
@@ -47,7 +47,7 @@ pub struct PdbWrites {
     /// Each changed object's next PDB type state.
     pub states: Vec<(usize, Vec<u8>)>,
     /// Writes to the use-count tables: at offsets, and new lengths.
-    pub uses: Option<[bald_pdb_uses::uses::FileWrites; 2]>,
+    pub uses: Option<bald_pdb_uses::uses::UseTables<bald_pdb_uses::uses::FileWrites>>,
 }
 
 pub struct Bindings<'a> {
@@ -101,14 +101,17 @@ pub fn update(
         .collect();
     let mut modules = Vec::with_capacity(objects.len());
     for ((index, object), layout) in objects.iter().zip(layouts) {
-        let mut placements = vec![Placement { dropped: true, ..Default::default() }; object.sections.len()];
+        let mut placements =
+            vec![
+                Placement { disposition: bald_pe_write_plan::Disposition::Discarded, ..Default::default() };
+                object.sections.len()
+            ];
         let mut contributions = Vec::new();
         for p in &layout.placed {
             placements[p.section] = Placement {
                 out: OutputSectionId::from_u32(p.out),
                 off: p.off,
-                dropped: false,
-                collected: false,
+                disposition: Default::default(),
                 folded: false,
                 local_only: false,
                 script_sequence: 0,

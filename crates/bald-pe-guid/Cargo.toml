@@ -15,5 +15,8 @@ bald-coff-types.workspace = true
 bald-cache-codec.workspace = true
 bald-coff-archive.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

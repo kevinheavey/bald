@@ -259,17 +259,12 @@ pub struct Outcome {
     pub stage_one: usize,
 }
 
-/// Where in the walk a drain runs: the first stage's two drains (0, 1) or
-/// the first fallback round's (2), with that round's state.
-#[derive(Clone, Default)]
-struct Point {
-    stage: u8,
-    /// Members loaded in the first stage, then the names aliased and whether
-    /// the round set a fallback or had tasks queued.
-    stage_one: usize,
-    aliased: FxHashSet<usize>,
-    new: bool,
-    busy: bool,
+/// Only the fallback round can resume with aliases and unfinished work.
+#[derive(Clone)]
+enum Point {
+    Initial,
+    Deferred,
+    Fallback { stage_one: usize, aliased: FxHashSet<usize>, new: bool, busy: bool },
 }
 
 /// A walk's queue just before it parsed a member that requests a library
@@ -375,7 +370,7 @@ impl Inputs {
             && self.command_line == saved.command_line
             && self.deferred == saved.deferred
             && self.banned == saved.banned
-            && (point.stage < 2 || self.late == saved.late)
+            && (!matches!(point, Point::Fallback { .. }) || self.late == saved.late)
     }
 }
 
@@ -636,21 +631,20 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             None
         }
     };
-    let stage = resumed.as_ref().map(|point| point.stage);
-    if stage.is_none_or(|stage| stage == 0) {
-        drain(&mut queue, Some(&Point::default()))?;
+    if matches!(resumed, None | Some(Point::Initial)) {
+        drain(&mut queue, Some(&Point::Initial))?;
         for &library in deferred_libraries {
             queue.queue_library(library);
         }
     }
-    if stage.is_none_or(|stage| stage <= 1) {
-        drain(&mut queue, Some(&Point { stage: 1, ..Point::default() }))?;
+    if !matches!(resumed, Some(Point::Fallback { .. })) {
+        drain(&mut queue, Some(&Point::Deferred))?;
     }
     // Fallbacks are set before the queue runs again, each round; a queued
     // fetch still leaves its name undefined until the member loads.
-    let (stage_one, mut aliased, mut round) = match resumed.filter(|point| point.stage == 2) {
-        Some(point) => (point.stage_one, point.aliased, Some((point.new, point.busy))),
-        None => {
+    let (stage_one, mut aliased, mut round) = match resumed {
+        Some(Point::Fallback { stage_one, aliased, new, busy }) => (stage_one, aliased, Some((new, busy))),
+        _ => {
             for &id in stage_two {
                 queue.reference(id)?;
             }
@@ -663,7 +657,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             Some(flags) => flags,
             None => fallback_round(&mut queue, &mut aliased, (fallbacks, optional))?,
         };
-        let point = first_round.then(|| Point { stage: 2, stage_one, aliased: aliased.clone(), new, busy });
+        let point = first_round.then(|| Point::Fallback { stage_one, aliased: aliased.clone(), new, busy });
         drain(&mut queue, point.as_ref())?;
         first_round = false;
         if !new && !busy {

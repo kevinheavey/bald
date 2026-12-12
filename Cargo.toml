@@ -362,6 +362,9 @@ bald-input-errors = { path = "crates/bald-input-errors", version = "1.0.0" }
 bald-input-largest-first = { path = "crates/bald-input-largest-first", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "3.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "2.0.0" }
+bald-macho-incr-import-declarations = { path = "crates/bald-macho-incr-import-declarations", version = "1.0.0" }
+bald-path-exchange = { path = "crates/bald-path-exchange", version = "1.0.0" }
+bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0" }
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "1.0.0" }
 bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "2.0.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "3.0.0" }

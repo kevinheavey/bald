@@ -135,7 +135,16 @@ impl Proof {
         for path in &drifted {
             let kept = (sealed.then(|| maps.iter().find(|(p, _)| p == path))).flatten().and_then(|(_, a)| a.bytes());
             let holds = kept.is_some_and(|kept| std::fs::read(path).is_ok_and(|now| now == kept));
-            if !holds && !(request.options.pdb.as_ref() == Some(path) && pdb_names_image(request.output, path)) {
+            // GUID and age survive edits elsewhere in the PDB. Only accept
+            // this proof when the build tool re-dated both outputs together.
+            let redated_pdb = || {
+                request.options.pdb.as_ref() == Some(path)
+                    && dated.is_some_and(|time| {
+                        bald_output_stat::stat_output(path).is_some_and(|stat| stat.identity.mtime_ns == time)
+                    })
+                    && pdb_names_image(request.output, path)
+            };
+            if !holds && !redated_pdb() {
                 return None;
             }
         }
@@ -163,17 +172,11 @@ impl Proof {
     fn restore(&self, par: &bald_par::Par, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
         let SideOutputProof::Restore(restore) = &self.status else { return Ok(()) };
         for (path, bytes) in self.maps.iter().filter(|(path, _)| restore.contains(path)) {
-            if let Some(source) = bytes.source()
-                && bald_output_io::clone_artifact::<false>(path, source, request.output_transaction)?.is_some()
-            {
+            let verified = bytes.verified().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?;
+            if bald_output_io::clone_artifact::<false>(path, &verified.source, request.output_transaction)?.is_some() {
                 continue;
             }
-            bald_output_io::write_artifact(
-                par,
-                path,
-                bytes.bytes().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?,
-                request.output_transaction,
-            )?;
+            bald_output_io::write_artifact(par, path, verified.bytes(), request.output_transaction)?;
         }
         Ok(())
     }

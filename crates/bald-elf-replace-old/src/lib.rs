@@ -121,7 +121,7 @@ pub fn from_state(state: &State, key: &str) -> Option<Old> {
         old.globals.insert(
             name.name.clone(),
             Pinned {
-                address: name.address,
+                address: name.address.0,
                 room: name.room,
                 function: name.function,
                 size: 0,

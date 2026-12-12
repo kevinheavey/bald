@@ -18,17 +18,13 @@ pub struct Fallbacks<'a> {
     pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
     /// `/FORCE:MULTIPLE`, under which lld-link accepts duplicates.
     pub force_multiple: bool,
-    /// The last GNU walk, which the next round continues if it only adds
-    /// the auto-import object and the driver hands back its result.
-    pub gnu_resume: Option<Box<bald_pe_extract_resume::Snapshot<'a>>>,
-    /// The last lld-link walk's checkpoint, which the next round resumes.
-    pub lld_resume: Option<Box<bald_pe_extract_member::walk::Resume<'a>>>,
+    pub checkpoint: bald_pe_extract_traverse::Checkpoint<'a>,
 }
 impl<'a> Fallbacks<'a> {
     /// Keep a round's result for the next to continue, instead of walking
     /// again, when that round adds only the auto-import object.
     pub fn hand_back(&mut self, objects: Vec<ParsedCoff<'a>>, imports: Vec<coff_archive::ShortImport>) {
-        if let Some(walk) = &mut self.gnu_resume {
+        if let bald_pe_extract_traverse::Checkpoint::Gnu(walk) = &mut self.checkpoint {
             walk.hand_back(objects, imports);
         }
     }
@@ -76,7 +72,14 @@ pub fn extract_coff_inputs<'a>(
     lto: &mut lto::Lto<'_, 'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
-    let snapshot = fallbacks.gnu_resume.take();
+    use bald_pe_extract_traverse::Checkpoint;
+    let snapshot = match std::mem::take(&mut fallbacks.checkpoint) {
+        Checkpoint::Gnu(snapshot) => Some(snapshot),
+        other @ (Checkpoint::Empty | Checkpoint::Lld(_)) => {
+            fallbacks.checkpoint = other;
+            None
+        }
+    };
     let (objects, imports) = match bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)? {
         bald_pe_extract_load::Prepared::Complete(objects, imports) => (objects, imports),
         bald_pe_extract_load::Prepared::Eager(objects) => {
@@ -84,7 +87,7 @@ pub fn extract_coff_inputs<'a>(
             let objects = match snapshot.filter(|_| !lto.has_ir()) {
                 Some(snapshot) => match bald_pe_extract_resume::resume(snapshot, (paths, entry), objects, cache)? {
                     Resumed::Done(objects, imports, snapshot) => {
-                        fallbacks.gnu_resume = Some(snapshot);
+                        fallbacks.checkpoint = Checkpoint::Gnu(snapshot);
                         phase("pe-archive-extract");
                         return Ok((objects, imports));
                     }
@@ -110,7 +113,7 @@ pub fn extract_coff_inputs<'a>(
                     requesters: &fallbacks.requesters,
                     library_indexes: &mut fallbacks.library_indexes,
                     force_multiple: fallbacks.force_multiple,
-                    resume: (&mut fallbacks.gnu_resume, &mut fallbacks.lld_resume),
+                    resume: &mut fallbacks.checkpoint,
                 },
             )?
         }

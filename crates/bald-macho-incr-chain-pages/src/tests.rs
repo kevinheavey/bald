@@ -104,3 +104,17 @@ fn invalid_padding_does_not_mutate_the_blob() {
     assert!(super::grow::grow(&mut blob, 0, 3, 0x8000, 0x4000, true).is_err());
     assert_eq!(blob, before);
 }
+
+#[test]
+fn growth_must_not_turn_an_overflow_start_into_an_empty_page() {
+    let mut blob = layout(&[Some(&[0x8001, 0x8008])]);
+    let before = blob.clone();
+    // The overflow entry follows the page starts. At index 0x7fff
+    // its tagged reference would be 0xffff, the empty page sentinel.
+    assert!(super::grow::grow(&mut blob, 0, 0x7fff, 0x8000, 0x4000, true).is_err());
+    assert_eq!(blob, before);
+    super::grow::grow(&mut blob, 0, 0x7ffe, 0x8000, 0x4000, true).unwrap();
+    let starts = 32 + field(&blob, 36) + 22;
+    assert_eq!(word(&blob, starts), 0xfffe);
+    assert_eq!(word(&blob, starts + 2 * 0x7ffe), 0x8008);
+}

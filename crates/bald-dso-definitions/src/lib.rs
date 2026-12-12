@@ -428,6 +428,17 @@ impl<'a, 'link> Iterator for Iter<'a, 'link> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Version<'a> {
+    Missing,
+    Unversioned,
+    Named(&'a [u8]),
+}
+impl Version<'_> {
+    pub fn matches(self, wanted: &[u8]) -> bool {
+        matches!(self,Self::Named(name) if name==wanted)
+    }
+}
 impl<'link> Definitions<'link> {
     pub fn eager(map: Map<'link>) -> Self {
         // SAFETY: only the lifetime changes; see `cell`.
@@ -560,19 +571,21 @@ impl<'link> Definitions<'link> {
         source.lookup.find(name).map(|index| source.record(index))
     }
 
-    /// The version of the definition `name` resolves to (as `get` would),
-    /// without filling its record: None when there is no such definition.
-    pub fn version_of(&self, name: &[u8]) -> Option<Option<&'link [u8]>> {
-        match self.source.as_deref() {
+    /// Resolve without materializing a record when GNU hash lookup is available.
+    pub fn version_of(&self, name: &[u8]) -> Version<'link> {
+        let version = match self.source.as_deref() {
             Some(source) if self.cell().get().is_none() && source.lookup.hashed() => {
-                let index = source.lookup.find(name)?;
+                let Some(index) = source.lookup.find(name) else { return Version::Missing };
                 let vndx = source.lookup.versym(index) & !VERSYM_HIDDEN;
-                Some((vndx > VER_NDX_GLOBAL).then(|| source.lookup.version_name(vndx)).flatten())
+                (vndx > VER_NDX_GLOBAL).then(|| source.lookup.version_name(vndx)).flatten()
             }
-            _ => self.get(name).map(|symbol| symbol.version),
-        }
+            _ => {
+                let Some(symbol) = self.get(name) else { return Version::Missing };
+                symbol.version
+            }
+        };
+        version.map_or(Version::Unversioned, Version::Named)
     }
-
     /// The symbol index the library's `.gnu.hash` resolves `name` to, or
     /// None when there is no covering table.
     pub fn hashed(&self, name: &[u8]) -> Option<Option<usize>> {
