@@ -60,7 +60,7 @@ require_success = make_success_checker(Finding, HarnessError)
 
 def assemble(case, target, stem, source):
     write(case / f"{stem}.s", source)
-    result = run([target.cc, "-c", "-o", f"{stem}.o", f"{stem}.s"], cwd=case)
+    result = run([*target.assembler, "-o", f"{stem}.o", f"{stem}.s"], cwd=case)
     require_success(result, f"assembling {stem}")
 
 
@@ -528,6 +528,10 @@ def generate(case, rng, target, mode):
         "members": members,
         "roots": roots,
         "weak_only_triggers": sorted(poison),
+        "coverage": {
+            "weak_only": bool(poison),
+            "unselected_members": len(live) < len(members),
+        },
         "weights": weights,
         "model": {
             "live_members": sorted(live),
@@ -675,7 +679,7 @@ class Oracle:
                 if result.returncode != 42 or len(result.stdout) != 8:
                     raise HarnessError(f"{path}: LLD's program failed ({result.returncode})")
                 self.expected["checksum"] = int.from_bytes(result.stdout, "little")
-                manifest["coverage_lld_differs"] = (
+                manifest["coverage"]["lld_differs"] = (
                     self.expected["checksum"] != manifest["model"]["checksum"])
             else:
                 execute(target, path, case, checksum, candidate=candidate)

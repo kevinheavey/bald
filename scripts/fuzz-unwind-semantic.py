@@ -30,7 +30,7 @@ from fuzz_support import (
 from fuzz_support import (
     write_text as write,
 )
-from fuzz_targets import add_target_arguments, driver, pick
+from fuzz_targets import add_target_arguments, driver, target_schedule
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BALD = ROOT / "target" / "release" / "bald"
@@ -191,8 +191,7 @@ def execute(case, target, program, *, candidate=False):
     raise error(f"{program} reported the wrong handler (exit {result.returncode})")
 
 
-def fuzz_case(case, bald, rng, targets, modes):
-    target, mode = pick(rng, targets, modes)
+def fuzz_case(case, bald, rng, target, mode):
     stems = generate(case, rng, target, mode)
     compile_units(case, target, stems)
     for name, linker, candidate in (("reference", None, False), ("bald", str(bald), True)):
@@ -229,8 +228,9 @@ def main():
     if not bald.exists():
         raise SystemExit(f"build the release binary first ({bald} missing)")
 
+    schedule = target_schedule(seed, targets, modes)
     status, cases, covered = run_covered_cases(
-        "bald-unwind-semantic-", budget, seed, lambda case, rng: fuzz_case(case, bald, rng, targets, modes),
+        "bald-unwind-semantic-", budget, seed, lambda case, rng: fuzz_case(case, bald, rng, *next(schedule)),
         Finding, HarnessError, "manifest.json",
     )
     if status:
