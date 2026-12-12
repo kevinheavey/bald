@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # refactored suites using local measurements and move the worker-count
 # cost from args-spelling to args-threads. The two serial suites lack
 # individual times. Reserve roughly half of each shard's unexplained
-# time for them, pending a new profile. PE incremental gap and ordered
-# state estimates use local parallel runs with Kani 0.68.0.
+# time for them, pending a new profile. PE gap, ordered state and Mach-O
+# slot estimates use local Kani 0.68.0 timings.
 LONG_CRATE_SECONDS = {
     "bald-layout-dyn-strings": 1100,
     "bald-args-parse-a": 275,
@@ -54,6 +54,7 @@ LONG_CRATE_SECONDS = {
     "bald-elf-replace-spans": 110,
     "bald-output-patch-validate": 104,
     "bald-elf-incr-loader": 100,
+    "bald-macho-incr-slots-state": 100,
     "bald-elf-replace-unwind": 100,
     "bald-args-state": 97,
     "bald-pe-incr-ordered-state": 87,
@@ -85,6 +86,7 @@ SHORT_CRATES = {
     "bald-input-cache-format",
     "bald-input-facts",
     "bald-layout-bin-chunks",
+    "bald-macho-incr-slots",
     "bald-output-apply-util",
     "bald-pe-incr-place",
     "bald-pe-incr-weak-frontier",
