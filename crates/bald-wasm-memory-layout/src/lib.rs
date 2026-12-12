@@ -4,9 +4,22 @@ use bald_ragged_table::RaggedTable;
 use bald_wasm_dwarf::dwarf;
 use bald_wasm_memory_types::{LaidOut, MemoryInputs, MemoryState};
 use bald_wasm_segments::segments;
-use bald_wasm_select::select::align;
+mod common;
+use common::{Collecting, CommonTable};
+#[derive(Clone, Copy)]
+struct AlignmentPower(u32);
+struct ByteAlignment(u64);
+impl AlignmentPower {
+    fn align(self, address: u64) -> Result<u64> {
+        bald_wasm_select::select::align(address, self.0)
+    }
+    // The segment's maximum exponent was checked before laying out its members.
+    fn bytes(self) -> ByteAlignment {
+        ByteAlignment(1u64 << self.0)
+    }
+}
+
 use hashbrown::HashMap;
-use std::collections::BTreeMap;
 
 pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, 'a>> {
     let MemoryInputs {
@@ -83,7 +96,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         let segment = &data[bounds[0]..bounds[1]];
         // Each output segment starts at its largest alignment.
         let alignment = segment.iter().map(|&(oi, di)| objects[oi].data[di].alignment()).max().unwrap_or(0);
-        memory_end = align(memory_end, alignment)?;
+        memory_end = AlignmentPower(alignment).align(memory_end)?;
         let start = memory_end;
         // Ordinary segments depend on lengths and alignments, so body edits
         // preserve their address plan. String pools retain their content proof.
@@ -92,7 +105,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
                 .iter()
                 .map(|&(oi, di)| {
                     let d = &objects[oi].data[di];
-                    (1u64 << d.alignment(), d.bytes.len() as u64)
+                    (AlignmentPower(d.alignment()).bytes().0, d.bytes.len() as u64)
                 })
                 .collect();
             let (end, addresses) =
@@ -122,7 +135,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
                 data_addrs[i][di] = Some(strings.address((i, di), 0).unwrap());
                 continue;
             }
-            memory_end = align(memory_end, d.alignment())?;
+            memory_end = AlignmentPower(d.alignment()).align(memory_end)?;
             data_addrs[i][di] = Some(memory_end);
             memory_end = memory_end.checked_add(d.bytes.len().try_into()?).context("linear memory overflow")?;
         }
@@ -136,53 +149,46 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     // Reachable symbols arrive in input-coordinate order. Collect their
     // common allocations in that same order, temporarily storing alignment
     // where their final address will go.
-    let mut commons = BTreeMap::new();
+    let mut commons = CommonTable::<Collecting>::default();
     for &r in &symbols {
         let symbol = &objects[r.0].symbols[r.1];
         if symbol.common() {
-            commons.insert(r, (u64::from(symbol.alignment), symbol.size));
+            commons.insert(r, AlignmentPower(symbol.alignment), symbol.size);
         }
     }
     if commons.len() <= 8 {
         // A bounded number of direct scans avoids indexing overhead for
         // small links, including a few live commons among many dead ones.
-        for (&r, (alignment, size)) in &mut commons {
+        for (r, mut allocation) in commons.allocations() {
             let name = objects[r.0].symbols[r.1].name;
             for (_, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
                 for s in &object.symbols {
                     if s.common() && s.name == name {
-                        *size = (*size).max(s.size);
-                        *alignment = (*alignment).max(u64::from(s.alignment));
+                        allocation.include(AlignmentPower(s.alignment), s.size);
                     }
                 }
             }
         }
-    } else if !commons.is_empty() {
+    } else {
         // Scan inputs once rather than once per live common. Index only
         // retained names so dead commons do not grow temporary storage.
         let mut by_name: HashMap<_, _> =
-            commons.iter_mut().map(|(&r, allocation)| (objects[r.0].symbols[r.1].name, allocation)).collect();
+            commons.allocations().map(|(r, allocation)| (objects[r.0].symbols[r.1].name, allocation)).collect();
         for (_, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
             for s in &object.symbols {
                 if s.common()
-                    && let Some((alignment, size)) = by_name.get_mut(s.name)
+                    && let Some(allocation) = by_name.get_mut(s.name)
                 {
-                    *size = (*size).max(s.size);
-                    *alignment = (*alignment).max(u64::from(s.alignment));
+                    allocation.include(AlignmentPower(s.alignment), s.size);
                 }
             }
         }
     }
-    for (address, size) in commons.values_mut() {
-        ensure!(*size <= u64::from(u32::MAX), "common data exceeds section size limit");
-        memory_end = align(memory_end, *address as u32)?;
-        *address = memory_end;
-        memory_end = memory_end.checked_add(*size).context("common allocation overflow")?;
-    }
+    let commons = commons.place(&mut memory_end)?.into_addresses();
     // As in wasm-ld, shared memory has an initialization flag only when some
     // data needs initializing.
     let init_flag = if opts.shared_memory() && !(data.is_empty() && commons.is_empty()) {
-        memory_end = align(memory_end, 2)?;
+        memory_end = AlignmentPower(2).align(memory_end)?;
         let flag = memory_end;
         memory_end = memory_end.checked_add(4).context("initialization flag overflow")?;
         flag
@@ -190,7 +196,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         0
     };
     let data_end = memory_end;
-    let stack_bottom = if opts.stack_first || opts.pic() { 0 } else { align(memory_end, 4)? };
+    let stack_bottom = if opts.stack_first || opts.pic() { 0 } else { AlignmentPower(4).align(memory_end)? };
     ensure!(opts.stack_size.is_multiple_of(16), "stack size must be 16-byte aligned");
     let stack_top = stack_bottom.checked_add(opts.stack_size).context("stack size overflow")?;
     // As in wasm-ld, the heap base is aligned only when __heap_base is
@@ -202,7 +208,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let room = opts.reserves_memory_room().then(|| bald_wasm_room::memory_end(data_start, data_end));
     let heap_end = stack_top.max(room.unwrap_or(data_end));
     let heap_base = if heap_referenced || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base") {
-        align(heap_end, 4)?
+        AlignmentPower(4).align(heap_end)?
     } else {
         heap_end
     };
