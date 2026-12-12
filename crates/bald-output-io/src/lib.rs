@@ -906,7 +906,7 @@ pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, pe
         && if peers.is_empty() {
             bald_output_stage::reusable_handle(file)
         } else {
-            bald_output_stage::reusable_handle_beside(file, peers)
+            bald_output_stage::reusable_handle_among(file, peers)
         }
 }
 
