@@ -1,3 +1,5 @@
+mod common;
+
 use bald_coff::CoffObject;
 use bald_pe_write_plan::PeOptions;
 use bald_pe_write_types::StdcallExports;
@@ -28,11 +30,7 @@ fn recorded(extra: &str, merge: Option<&str>, target: &str, machine: u16) -> boo
         stdcall: StdcallExports { msvc: true, ..StdcallExports::default() },
         ..PeOptions::default()
     };
-    let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    let output = bald_test_support_par::par(|par| {
-        bald_pe_write_link::link_with_pdb_timed(par, &objects, (&[], None), &options, &mut timer, None)
-    })
-    .unwrap();
+    let output = common::link(&objects, &[], &options).unwrap();
     let bald_pe_write_plan::Recording::Ready(recorded) = output.recording else { panic!("expected eager record") };
     assert_eq!(recorded.incremental.is_some(), recorded.state.is_some());
     recorded.state.is_some()

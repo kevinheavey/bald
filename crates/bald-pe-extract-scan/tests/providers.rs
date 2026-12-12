@@ -25,37 +25,17 @@ fn references_choose_forward_provider_and_group_rescans() {
     let paths: Vec<PathBuf> = ["a.a", "main.o", "b.a"].into_iter().map(Into::into).collect();
     let summaries = [Arc::new(ArchiveSymbols { undefined: vec![id], ..Default::default() })];
     let fallback = [Some((0, 42))];
-    let forward = Providers::new(
-        &paths,
-        &FxHashMap::default(),
-        std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-        &names,
-        &summaries,
-        &[1],
-    )
-    .unwrap();
+    let providers = |groups: &FxHashMap<usize, u32>, summaries: &[Arc<ArchiveSymbols>], slots: &[usize]| {
+        let candidates = Arc::new(Providers::candidates(&archives, &fallback));
+        Providers::new(&paths, groups, candidates, &names, summaries, slots).unwrap()
+    };
+    let forward = providers(&FxHashMap::default(), &summaries, &[1]);
     assert_eq!(forward.resolve(id, &fallback), Some((2, 42)));
     let groups = [(0, 1), (1, 1)].into_iter().collect();
-    let grouped = Providers::new(
-        &paths,
-        &groups,
-        std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-        &names,
-        &summaries,
-        &[1],
-    )
-    .unwrap();
+    let grouped = providers(&groups, &summaries, &[1]);
     assert_eq!(grouped.resolve(id, &fallback), Some((0, 42)));
     assert_eq!(grouped.arrival(id, 0), 2, "a backward group member follows its referencing input");
-    let selected = Providers::new(
-        &paths,
-        &FxHashMap::default(),
-        std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-        &names,
-        &[],
-        &[],
-    )
-    .unwrap();
+    let selected = providers(&FxHashMap::default(), &[], &[]);
     selected.references_at(&summaries[0], 1, selected.event(1));
     assert_eq!(selected.resolve(id, &fallback), Some((2, 42)));
 }
@@ -113,7 +93,7 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
     let providers = Providers::new(
         &paths,
         &groups,
-        std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
+        Arc::new(Providers::candidates(&archives, &fallback)),
         &names,
         &summaries,
         &[1],

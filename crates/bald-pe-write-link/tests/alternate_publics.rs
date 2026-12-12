@@ -1,3 +1,5 @@
+mod common;
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_pe_write_plan::PeOptions;
@@ -111,11 +113,7 @@ fn materialized_alternates_match_reference_publics_and_function_types() {
                 stdcall: bald_pe_write_types::StdcallExports { msvc: true, ..Default::default() },
                 ..PeOptions::default()
             };
-            let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-            let output = bald_test_support_par::par(|par| {
-                bald_pe_write_link::link_with_pdb_timed(par, &objects, (&[], None), &opts, &mut timer, None)
-            })
-            .unwrap();
+            let output = common::link(&objects, &[], &opts).unwrap();
             std::fs::write(&pdb, output.pdb.unwrap()).unwrap();
             let reference_pdb = dir.path().join("ref.pdb");
             run(Command::new(&reference)

@@ -1,26 +1,27 @@
 use bald_elf_cross_refs::{BoundPolicy, OwnerInputs, TargetSection, record, target_section};
 use bald_input_name::NameHashContext;
+use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
-use bald_layout_merge_types::OutputSectionId;
-use bald_resolve_types::Definition;
-use bald_resolve_types::{Global, NSHARDS, Shard, intern_extra};
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_script_state::ScriptSymbols;
+use bald_resolve_types::{Definition, Global, NSHARDS, Resolution, Shard, intern_extra};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
 use bald_test_support_output_section::section;
 use bald_test_support_resolution::empty_resolution;
 
-#[test]
-fn script_ownership_is_typed_not_inferred_from_numeric_ranges() {
-    let context = NameHashContext::default();
+fn script_symbols<'a>(
+    context: &'a NameHashContext,
+    storage: &'a LinkStorage,
+    names: &[&'a [u8]],
+) -> (Resolution<'a>, Vec<GlobalId>) {
     let keys = context.keys();
     let mut resolution = empty_resolution(keys, Vec::new());
-    let storage = bald_input_storage::LinkStorage::new();
     resolution.shards = bald_resolve_types::NameIndex::new(
-        (0..NSHARDS).map(|_| Shard::new_in(bald_input_storage::ArenaAlloc::new(&storage))).collect(),
+        (0..NSHARDS).map(|_| Shard::new_in(bald_input_storage::ArenaAlloc::new(storage))).collect(),
         None,
     );
-    let names: [&[u8]; 4] = [b"relative", b"absolute", b"dot", b"__start_foo"];
-    let ids: Vec<_> = names
+    let ids = names
         .iter()
         .map(|&name| {
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
@@ -28,6 +29,37 @@ fn script_ownership_is_typed_not_inferred_from_numeric_ranges() {
             id
         })
         .collect();
+    (resolution, ids)
+}
+
+fn owner_inputs<'a, 'link>(sections: &'a [OutputSection], lld: bool) -> OwnerInputs<'a, 'link> {
+    OwnerInputs {
+        files: &[],
+        placements: &[],
+        script: None,
+        page: 0x1000,
+        header_size: 64,
+        symbols: None,
+        sections,
+        commons: &[],
+        common: None,
+        tls_common: None,
+        lld,
+        dynamic: None,
+    }
+}
+
+#[track_caller]
+fn record_owners<'link>(resolution: &mut Resolution<'link>, inputs: OwnerInputs<'_, 'link>) {
+    bald_test_support_par::par(|par| record(par, resolution, inputs)).unwrap();
+}
+
+#[test]
+fn script_ownership_is_typed_not_inferred_from_numeric_ranges() {
+    let context = NameHashContext::default();
+    let storage = LinkStorage::new();
+    let names: [&[u8]; 4] = [b"relative", b"absolute", b"dot", b"__start_foo"];
+    let (mut resolution, ids) = script_symbols(&context, &storage, &names);
     let outsecs = vec![section(b".text", 2, 1, 32, 8, 0x400000), section(b"foo", 2, 1, 32, 8, 0x500000)];
     // The relative value is outside its owner; the absolute value is inside
     // it. Both references must retain their evaluated kind rather than use
@@ -53,27 +85,14 @@ fn script_ownership_is_typed_not_inferred_from_numeric_ranges() {
         .sections
         .unwrap();
     for lld in [false, true] {
-        bald_test_support_par::par(|par| {
-            record(
-                par,
-                &mut resolution,
-                OwnerInputs {
-                    files: &[],
-                    placements: &[],
-                    script: Some(&script),
-                    page: 0x1000,
-                    header_size: 64,
-                    symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                    sections: &outsecs,
-                    commons: &[],
-                    common: None,
-                    tls_common: None,
-                    lld,
-                    dynamic: None,
-                },
-            )
-        })
-        .unwrap();
+        record_owners(
+            &mut resolution,
+            OwnerInputs {
+                script: Some(&script),
+                symbols: Some(ScriptSymbols { values: &values, sections: &sections }),
+                ..owner_inputs(&outsecs, lld)
+            },
+        );
         assert_eq!(
             target_section(&[], &resolution, &[], &outsecs, 0, BoundPolicy::Final, ids[0]),
             Some(TargetSection::Output(OutputSectionId::from_u32(1)))
@@ -96,27 +115,14 @@ fn allocated_common_and_linker_bounds_have_explicit_owners() {
     resolution.globals[0].def = Definition::Common { size: 8, align: 8 };
     resolution.globals[1].def = Definition::LinkerDefined;
     let outsecs = vec![section(b"foo", 2, 8, 16, 8, 0x500000)];
-    bald_test_support_par::par(|par| {
-        record(
-            par,
-            &mut resolution,
-            OwnerInputs {
-                files: &[],
-                placements: &[],
-                script: None,
-                page: 0x1000,
-                header_size: 64,
-                symbols: None,
-                sections: &outsecs,
-                commons: &[(GlobalId::from_u32(0), 0)],
-                common: Some(OutputSectionId::from_u32(0)),
-                tls_common: None,
-                lld: true,
-                dynamic: None,
-            },
-        )
-    })
-    .unwrap();
+    record_owners(
+        &mut resolution,
+        OwnerInputs {
+            commons: &[(GlobalId::from_u32(0), 0)],
+            common: Some(OutputSectionId::from_u32(0)),
+            ..owner_inputs(&outsecs, true)
+        },
+    );
     assert_eq!(
         target_section(&[], &resolution, &[], &outsecs, 0, BoundPolicy::Deferred, GlobalId::from_u32(0)),
         Some(TargetSection::Output(OutputSectionId::from_u32(0)))
@@ -133,13 +139,7 @@ fn allocated_common_and_linker_bounds_have_explicit_owners() {
 #[test]
 fn lld_early_conditional_aliases_and_reassignments_preserve_typed_owners() {
     let context = NameHashContext::default();
-    let keys = context.keys();
-    let storage = bald_input_storage::LinkStorage::new();
-    let mut resolution = empty_resolution(keys, Vec::new());
-    resolution.shards = bald_resolve_types::NameIndex::new(
-        (0..NSHARDS).map(|_| Shard::new_in(bald_input_storage::ArenaAlloc::new(&storage))).collect(),
-        None,
-    );
+    let storage = LinkStorage::new();
     let names: [&[u8]; 10] = [
         b"dot",
         b"plus",
@@ -152,14 +152,7 @@ fn lld_early_conditional_aliases_and_reassignments_preserve_typed_owners() {
         b"earlier",
         b"sentinel",
     ];
-    let ids: Vec<_> = names
-        .iter()
-        .map(|&name| {
-            let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
-            resolution.globals[id.index()].def = Definition::LinkerDefined;
-            id
-        })
-        .collect();
+    let (mut resolution, ids) = script_symbols(&context, &storage, &names);
     let script = bald_script_parse::parse_linking_for(
         "SECTIONS { foo : { dot = .; plus = . + 0; alias = plus; direct = ADDR(foo); choose_dot = . ? direct : dot; choose_section = . == 0 ? direct : ABSOLUTE(direct); forward = later; later = ADDR(foo); earlier = later; later = .; sentinel = (ABSOLUTE(.) - 1) == 0 ? direct : ABSOLUTE(direct); BYTE(1); } }",
         None, false, true,
@@ -169,27 +162,14 @@ fn lld_early_conditional_aliases_and_reassignments_preserve_typed_owners() {
     // diagnostic ownership must derive independently from the AST/order.
     let sections = names.iter().map(|&name| (name.to_vec(), SymbolSection::Section(SectionRef::Output(0)))).collect();
     let outputs = [section(b"foo", 2, 1, 16, 8, 0x500000)];
-    bald_test_support_par::par(|par| {
-        record(
-            par,
-            &mut resolution,
-            OwnerInputs {
-                files: &[],
-                placements: &[],
-                script: Some(&script),
-                page: 0x1000,
-                header_size: 64,
-                symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                sections: &outputs,
-                commons: &[],
-                common: None,
-                tls_common: None,
-                lld: true,
-                dynamic: None,
-            },
-        )
-    })
-    .unwrap();
+    record_owners(
+        &mut resolution,
+        OwnerInputs {
+            script: Some(&script),
+            symbols: Some(ScriptSymbols { values: &values, sections: &sections }),
+            ..owner_inputs(&outputs, true)
+        },
+    );
     for (index, id) in ids.into_iter().enumerate() {
         let expected = matches!(index, 3 | 5 | 8 | 9).then_some(TargetSection::Output(OutputSectionId::from_u32(0)));
         assert_eq!(
@@ -207,7 +187,7 @@ fn unallocated_common_uses_logical_owner_without_changing_symbol_values() {
         for absolute in [false, true] {
             let context = NameHashContext::default();
             let keys = context.keys();
-            let storage = bald_input_storage::LinkStorage::new();
+            let storage = LinkStorage::new();
             let mut resolution = empty_resolution(keys, Vec::new());
             resolution.shards = bald_resolve_types::NameIndex::new(
                 (0..NSHARDS).map(|_| Shard::new_in(bald_input_storage::ArenaAlloc::new(&storage))).collect(),
@@ -234,27 +214,15 @@ fn unallocated_common_uses_logical_owner_without_changing_symbol_values() {
             }
             let values = [(b"target".to_vec(), 0)].into_iter().collect();
             let sections = [(b"target".to_vec(), SymbolSection::Absolute)].into_iter().collect();
-            bald_test_support_par::par(|par| {
-                record(
-                    par,
-                    &mut resolution,
-                    OwnerInputs {
-                        files: &[],
-                        placements: &[],
-                        script: Some(&script),
-                        page: 0x1000,
-                        header_size: 0,
-                        symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                        sections: &outputs,
-                        commons: &[],
-                        common: None,
-                        tls_common: None,
-                        lld: true,
-                        dynamic: None,
-                    },
-                )
-            })
-            .unwrap();
+            record_owners(
+                &mut resolution,
+                OwnerInputs {
+                    script: Some(&script),
+                    header_size: 0,
+                    symbols: Some(ScriptSymbols { values: &values, sections: &sections }),
+                    ..owner_inputs(&outputs, true)
+                },
+            );
             let expected = if physical {
                 TargetSection::Output(OutputSectionId::from_u32(1))
             } else {
@@ -282,22 +250,9 @@ fn unallocated_common_uses_logical_owner_without_changing_symbol_values() {
 #[test]
 fn named_and_indexed_owners_keep_distinct_raw_identities() {
     let context = NameHashContext::default();
-    let keys = context.keys();
-    let mut resolution = empty_resolution(keys, Vec::new());
-    let storage = bald_input_storage::LinkStorage::new();
-    resolution.shards = bald_resolve_types::NameIndex::new(
-        (0..NSHARDS).map(|_| Shard::new_in(bald_input_storage::ArenaAlloc::new(&storage))).collect(),
-        None,
-    );
+    let storage = LinkStorage::new();
     let names: [&[u8]; 4] = [b"indexed", b"named", b"unmaterialized", b"absolute"];
-    let ids: Vec<_> = names
-        .iter()
-        .map(|&name| {
-            let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
-            resolution.globals[id.index()].def = Definition::LinkerDefined;
-            id
-        })
-        .collect();
+    let (mut resolution, ids) = script_symbols(&context, &storage, &names);
     let outputs = vec![
         section(b"raw\xff", 2, 1, 8, 1, 0x400000),
         section(b"raw\xef\xbf\xbd", 2, 1, 8, 1, 0x400000),
@@ -313,27 +268,14 @@ fn named_and_indexed_owners_keep_distinct_raw_identities() {
     .collect();
     let values = names.into_iter().map(|name| (name.to_vec(), 0x400000)).collect();
     for lld in [false, true] {
-        bald_test_support_par::par(|par| {
-            record(
-                par,
-                &mut resolution,
-                OwnerInputs {
-                    files: &[],
-                    placements: &[],
-                    script: None,
-                    page: 0x1000,
-                    header_size: 0,
-                    symbols: Some(bald_layout_script_state::ScriptSymbols { values: &values, sections: &sections }),
-                    sections: &outputs,
-                    commons: &[],
-                    common: None,
-                    tls_common: None,
-                    lld,
-                    dynamic: None,
-                },
-            )
-        })
-        .unwrap();
+        record_owners(
+            &mut resolution,
+            OwnerInputs {
+                header_size: 0,
+                symbols: Some(ScriptSymbols { values: &values, sections: &sections }),
+                ..owner_inputs(&outputs, lld)
+            },
+        );
         let owners: Vec<_> =
             ids.iter().map(|&id| target_section(&[], &resolution, &[], &outputs, 0, BoundPolicy::Final, id)).collect();
         // An explicit index remains exact. Name lookup preserves the previous
