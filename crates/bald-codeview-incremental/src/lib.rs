@@ -9,11 +9,7 @@ use bald_codeview_types::{
     FIRST, Index, Map, Record, Records, Reference, Space, Table, merge_records, merge_records_known, parse_record,
     record_iter, u32_at,
 };
-use rustc_hash::{FxHashMap, FxHasher};
-use std::{
-    collections::hash_map::Entry,
-    hash::{Hash, Hasher},
-};
+use std::collections::hash_map::Entry;
 
 /// The cycles among `members` (ascending, 0-based) of an existing stream
 /// that a merge wrote as units: each `(first, len)`, its records contiguous.
@@ -119,8 +115,7 @@ pub fn cycle_key(
 /// reproduce these records.
 pub fn indexed<const UNIQUE: bool>(records: Records, seeds: impl IntoIterator<Item = usize>) -> Result<Table> {
     let n = records.len();
-    let mut table =
-        Table { next: vec![u32::MAX; n], records, heads: FxHashMap::default(), cycles: FxHashMap::default() };
+    let mut table = Table::with_records(records);
     let mut seeds: Vec<usize> = seeds.into_iter().collect();
     seeds.sort_unstable();
     seeds.dedup();
@@ -144,19 +139,7 @@ pub fn indexed<const UNIQUE: bool>(records: Records, seeds: impl IntoIterator<It
         if in_cycle.get(i) == Some(&true) {
             continue;
         }
-        let record = &table.records[i];
-        let mut hash = FxHasher::default();
-        record.hash(&mut hash);
-        let head = table.heads.entry(hash.finish()).or_insert(u32::MAX);
-        if UNIQUE {
-            let mut current = *head;
-            while current != u32::MAX {
-                ensure!(&table.records[current as usize] != record, "duplicate type {:#x}", FIRST + i as u32);
-                current = table.next[current as usize];
-            }
-        }
-        table.next[i] = *head;
-        *head = i as u32;
+        table.seed(i, UNIQUE)?;
     }
     Ok(table)
 }

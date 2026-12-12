@@ -1032,7 +1032,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1043,12 +1043,13 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-types"
-version = "3.0.1"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-error",
  "bald-graph-components",
+ "bald-hash-slots",
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
@@ -1908,6 +1909,10 @@ version = "2.0.0"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "bald-hash-slots"
+version = "1.0.0"
 
 [[package]]
 name = "bald-id"
@@ -3823,7 +3828,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3917,7 +3922,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-symbols"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3932,7 +3937,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-giant"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
@@ -3942,7 +3947,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-merge"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3957,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "3.0.1"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3976,7 +3981,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3991,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-uses"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4050,7 +4055,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb"
-version = "4.0.1"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
