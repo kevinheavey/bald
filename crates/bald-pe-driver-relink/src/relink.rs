@@ -457,11 +457,12 @@ fn patch(
         return Err(LIVE_SET.into());
     }
     let candidates: Vec<_> = {
+        use bald_par::ParIteratorExt;
         use rayon::prelude::*;
         bald_par::temp_root(|par| {
             par.into_iter(candidates)
-                .map(|(note, name, path, id, entry)| {
-                    let read = entry.map_or_else(|| bald_pe_relink_input::read(path, id, BUDGET), Ok);
+                .map_par(|par, (note, name, path, id, entry)| {
+                    let read = entry.map_or_else(|| bald_pe_relink_input::read(par, path, id, BUDGET), Ok);
                     (note, name, id, read)
                 })
                 .collect()
@@ -507,12 +508,15 @@ fn patch(
     if changed.is_empty() && removed.is_empty() {
         return Err("no input's contents changed".into());
     }
-    bald_pe_relink_input::rebuild_resources(
-        &mut changed,
-        context.cache_read(),
-        context.cache_recorder(),
-        request.options,
-    )?;
+    bald_par::temp_root(|par| {
+        bald_pe_relink_input::rebuild_resources(
+            par,
+            &mut changed,
+            context.cache_read(),
+            context.cache_recorder(),
+            request.options,
+        )
+    })?;
     // A patch of many changed inputs (a commit that changed a common
     // header) can take longer than the full link it stands in for: decline
     // it before reading the patch state. Not where links are compared

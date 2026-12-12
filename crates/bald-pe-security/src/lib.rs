@@ -39,11 +39,7 @@ pub struct Security {
 mod counts;
 const SAFE_SEH: usize = 4;
 
-pub fn reserve(objects: &[CoffObject<'_>], prepared: &mut Prepared<'_>, opts: &PeOptions) -> Result<Security> {
-    bald_par::temp_root(|par| reserve_in(par, objects, prepared, opts))
-}
-
-fn reserve_in(
+pub fn reserve(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     prepared: &mut Prepared<'_>,
@@ -277,16 +273,6 @@ fn reserve_in(
 
 impl Security {
     pub fn resolve(
-        &mut self,
-        objects: &[CoffObject<'_>],
-        prepared: &Prepared<'_>,
-        symbols: &mut Symbols<'_>,
-        imports: &ImportAddresses,
-    ) -> Result<()> {
-        bald_par::temp_root(|par| self.resolve_in(par, objects, prepared, symbols, imports))
-    }
-
-    fn resolve_in(
         &mut self,
         par: &bald_par::Par,
         objects: &[CoffObject<'_>],

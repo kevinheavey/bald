@@ -39,7 +39,12 @@ pub fn display_names(objects: &[CoffObject<'_>], paths: &[PathBuf]) -> Vec<Strin
 /// an archive member's module is the member and its object the absolute
 /// archive path; any other object is its absolute path for both. A relative
 /// path is made absolute under `/PDBSOURCEPATH` (`source_base`) when given.
-pub fn pdb_names(objects: &[CoffObject<'_>], paths: &[PathBuf], source_base: Option<&str>) -> Vec<(String, String)> {
+pub fn pdb_names(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    paths: &[PathBuf],
+    source_base: Option<&str>,
+) -> Vec<(String, String)> {
     let inputs: FxHashSet<String> = paths.iter().map(|p| bald_input_file_name::of_path(p).into_owned()).collect();
     let absolute = |path: &str| match source_base {
         _ if matches!(
@@ -54,21 +59,19 @@ pub fn pdb_names(objects: &[CoffObject<'_>], paths: &[PathBuf], source_base: Opt
     };
     // In parallel, each thread making an archive's path absolute once:
     // serially, Chromium's 44,000 objects took ~30 ms.
-    bald_par::temp_root(|par| {
-        par.iter(objects)
-            .map_init(FxHashMap::<&str, String>::default, |archives, object| match member_name(&object.name, &inputs) {
-                Some(member) => {
-                    let archive = &object.name[..object.name.len() - member.len() - 2];
-                    let path = archives.entry(archive).or_insert_with(|| absolute(archive)).clone();
-                    (member.to_owned(), path)
-                }
-                None => {
-                    let path = absolute(&object.name);
-                    (path.clone(), path)
-                }
-            })
-            .collect()
-    })
+    par.iter(objects)
+        .map_init(FxHashMap::<&str, String>::default, |archives, object| match member_name(&object.name, &inputs) {
+            Some(member) => {
+                let archive = &object.name[..object.name.len() - member.len() - 2];
+                let path = archives.entry(archive).or_insert_with(|| absolute(archive)).clone();
+                (member.to_owned(), path)
+            }
+            None => {
+                let path = absolute(&object.name);
+                (path.clone(), path)
+            }
+        })
+        .collect()
 }
 
 /// `member` of an `archive(member)` object name, given the input paths.
@@ -84,6 +87,7 @@ pub(crate) mod msvc;
 
 /// The `/LLDMAP` (and `-Map`) text and the `/MAP` text, as `opts` asks.
 pub fn maps(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     imports: &[bald_coff_archive::ShortImport],
     prepared: &Prepared<'_>,
@@ -94,9 +98,7 @@ pub fn maps(
     let Some(names) = &opts.map_names else {
         return (None, None);
     };
-    let lld = (opts.lld_map).then(|| {
-        bald_par::temp_root(|par| write(par, objects, names, prepared, symbols, opts.guard_cf, opts.map_demangle))
-    });
+    let lld = (opts.lld_map).then(|| write(par, objects, names, prepared, symbols, opts.guard_cf, opts.map_demangle));
     let msvc = (opts.msvc_map).then(|| {
         let symbols = (symbols, import_addresses);
         msvc::write(objects, imports, names, prepared, symbols, opts)

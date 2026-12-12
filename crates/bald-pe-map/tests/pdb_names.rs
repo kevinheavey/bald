@@ -12,7 +12,7 @@ fn module_and_archive_object_names_resolve_parent_components() {
         CoffObject::parse("../lib/kernel32.lib(member.obj)", &data).unwrap(),
     ];
     let parent = std::env::current_dir().unwrap().parent().unwrap().to_owned();
-    let names = bald_pe_map::pdb_names(&objects, &paths, None);
+    let names = bald_test_support_par::par(|par| bald_pe_map::pdb_names(par, &objects, &paths, None));
     let main = bald_input_file_name::of_path(&parent.join("main.o")).into_owned();
     // Removing `..` rebuilds the path with native separators, as in lld-link.
     let library = bald_input_file_name::of_path(&parent.join("lib").join("kernel32.lib")).into_owned();

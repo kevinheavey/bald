@@ -231,7 +231,7 @@ fn link_output<'a>(
     let type_sources = if opts.pdb_path.is_some() && rayon::current_num_threads() > 1 {
         // Of the objects the PDB has modules for (`pdb_hidden_objects`).
         let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
-        metadata::type_sources(&objects[hidden..], !opts.gnu_symbols)?
+        metadata::type_sources(par, &objects[hidden..], !opts.gnu_symbols)?
     } else {
         Vec::new()
     };
@@ -297,17 +297,17 @@ fn link_output<'a>(
     phase("pe-sections");
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
-    let mut security = security::reserve(objects, &mut prepared, opts)?;
+    let mut security = security::reserve(par, objects, &mut prepared, opts)?;
     // A patch can introduce new output sections, which would have to consult
     // the original directives. Exact relinks still reuse the output.
     let record_candidate = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
-    let pseudo_relocs = pseudo_reloc::reserve(objects, &mut prepared, opts, record_candidate)?;
+    let pseudo_relocs = pseudo_reloc::reserve(par, objects, &mut prepared, opts, record_candidate)?;
     // Recorded state names objects; members read lazily may share a name.
     let record_candidate = record_candidate && !pseudo_relocs.loader() && {
         let mut seen = rustc_hash::FxHashSet::default();
         objects.iter().all(|object| seen.insert(object.name.as_str()))
     };
-    let local_imports = bald_pe_local_imports::reserve(objects, &mut prepared, imports, !opts.gnu_symbols)?;
+    let local_imports = bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?;
     if opts.incremental
         && let Some(slotted) = &opts.incremental_inputs
     {
@@ -399,7 +399,7 @@ fn link_output<'a>(
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
         bald_pe_gnu_symbols::define_all(symbols, objects, &prepared, &import_addresses, opts);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
-        security.resolve(objects, &prepared, symbols, &import_addresses)
+        security.resolve(par, objects, &prepared, symbols, &import_addresses)
     })?;
     let mut warnings = std::mem::take(&mut prepared.warnings);
     warnings.append(&mut symbols.warnings);
@@ -408,6 +408,7 @@ fn link_output<'a>(
     let local_warnings = if opts.ignore_local_imports { &mut ignored } else { &mut warnings };
     local_imports.resolve(objects, &prepared, &mut symbols, local_warnings);
     bald_pe_unresolved::report(
+        par,
         objects,
         &prepared,
         &mut symbols,
@@ -557,9 +558,9 @@ fn link_output<'a>(
     // The SECTION sentinel counts the image's sections, which a patch that adds `.reloc` or an output section would change even in objects it
     // leaves alone: an image with any relinks in full.
     let sentinels = !relocated.absolute_sections.is_empty();
-    let exception_directory = metadata::exception_directory(&mut file, &prepared, opts.replan.as_deref())?;
+    let exception_directory = metadata::exception_directory(par, &mut file, &prepared, opts.replan.as_deref())?;
     section_overrides.apply_permissions(&mut prepared.outsecs);
-    let (tls_directory, tls_alignments) = metadata::tls(&mut file, objects, &prepared, &symbols, i386, record)?;
+    let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;
     let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
     let entry_rva = match entry_definition
         .map(|definition| definition.rva)
@@ -642,7 +643,7 @@ fn link_output<'a>(
     );
     image::finish(&mut file, objects, opts, &prepared, &symbols, &mut warnings);
     phase("pe-image");
-    let (map, msvc_map) = bald_pe_map::maps(objects, imports, &prepared, &symbols, &import_addresses, opts);
+    let (map, msvc_map) = bald_pe_map::maps(par, objects, imports, &prepared, &symbols, &import_addresses, opts);
     if opts.map_names.is_some() {
         phase("pe-map");
     }
@@ -671,6 +672,7 @@ fn link_output<'a>(
         });
         let build_pdb = || {
             let pdb = metadata::pdb(
+                par,
                 objects,
                 opts,
                 &prepared,
@@ -709,8 +711,8 @@ fn link_output<'a>(
     let tables = pdb.incremental.take();
     let (recorded, pending_record): (Recorded, Option<PendingRecord<'a>>) = if defer {
         let pending = move |opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
-            let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
             bald_par::temp_root(|par| {
+                let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
                 let inputs = record_inputs(
                     par,
                     objects,
@@ -730,13 +732,13 @@ fn link_output<'a>(
                     (file, protected, pseudo_state),
                     pdb,
                 );
-                let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+                let uses = state.as_ref().and(tables.as_ref()).map(|tables| tables.uses(par));
                 Recorded { incremental, uses, state }
             })
         };
         (Recorded::default(), Some(Box::new(pending)))
     } else {
-        let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
+        let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
         let (incremental, state) = snapshot(
             par,
             recorded,
@@ -746,7 +748,7 @@ fn link_output<'a>(
             (&file, protected, pseudo_state),
             (&patches, &states, &crcs),
         );
-        let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+        let uses = state.as_ref().and(tables.as_ref()).map(|tables| tables.uses(par));
         (Recorded { incremental, uses, state }, None)
     };
     phase("pe-incremental-record");

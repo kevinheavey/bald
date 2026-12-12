@@ -23,15 +23,6 @@ fn exception_records(name: &[u8]) -> bool {
 }
 
 pub fn record(
-    objects: &[CoffObject<'_>],
-    prepared: &Prepared<'_>,
-    hot: &[bool],
-    registries: &[Vec<u8>],
-) -> (Runs, Proof<'static>) {
-    bald_par::temp_root(|par| record_in(par, objects, prepared, hot, registries))
-}
-
-fn record_in(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,

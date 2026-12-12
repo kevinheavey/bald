@@ -256,7 +256,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         }));
     let hot: Vec<bool> = inputs.objects.iter().map(|object| inputs.hot.contains(&object.name)).collect();
     let registries = groups(par, inputs);
-    let (mut ranges, ordered) = bald_pe_incr_ordered_record::record(inputs.objects, p, &hot, &registries);
+    let (mut ranges, ordered) = bald_pe_incr_ordered_record::record(par, inputs.objects, p, &hot, &registries);
     let objects: Vec<_> = par
         .iter(inputs.objects)
         .zip(par.iter_mut(&mut ranges))

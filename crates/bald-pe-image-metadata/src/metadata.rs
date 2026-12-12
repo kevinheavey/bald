@@ -125,6 +125,7 @@ fn input_edata(prepared: &Prepared<'_>) -> [u64; 2] {
 }
 
 pub fn exception_directory(
+    par: &bald_par::Par,
     file: &mut [u8],
     prepared: &Prepared<'_>,
     reuse: Option<&bald_relink_reuse::Session>,
@@ -175,13 +176,11 @@ pub fn exception_directory(
     {
         return Ok([section.rva, size]);
     }
-    bald_par::temp_root(|par| {
-        if prepared.arm64 {
-            sort_exception_records::<8>(par, records);
-        } else {
-            sort_exception_records::<12>(par, records);
-        }
-    });
+    if prepared.arm64 {
+        sort_exception_records::<8>(par, records);
+    } else {
+        sort_exception_records::<12>(par, records);
+    }
     if let Some((session, key)) = reuse.zip(key) {
         session.record(key, records);
     }
@@ -217,15 +216,14 @@ pub fn import_directories(prepared: &Prepared<'_>, addresses: &ImportAddresses) 
 }
 
 pub fn type_sources<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     omit_lto_summaries: bool,
 ) -> Result<Vec<bald_pdb_model::TypeSource<'a>>> {
-    bald_par::temp_root(|par| {
-        par.iter(objects)
-            .filter(|object| !(omit_lto_summaries && object.lto_summary))
-            .map(|object| Ok(bald_pdb_model::TypeSource { name: &object.name, types: object.codeview_types()? }))
-            .collect()
-    })
+    par.iter(objects)
+        .filter(|object| !(omit_lto_summaries && object.lto_summary))
+        .map(|object| Ok(bald_pdb_model::TypeSource { name: &object.name, types: object.codeview_types()? }))
+        .collect()
 }
 
 pub struct PdbOutput<'a> {
@@ -252,9 +250,9 @@ pub struct PdbRecord<'a> {
 
 impl PdbRecord<'_> {
     /// Each object's module type state, empty for those patches do not change.
-    pub fn states(&self) -> Vec<Vec<u8>> {
+    pub fn states(&self, par: &bald_par::Par) -> Vec<Vec<u8>> {
         let mut states = Vec::new();
-        let modules = bald_par::temp_root(|par| self.tables.states(par));
+        let modules = self.tables.states(par);
         if modules.iter().any(|state| !state.is_empty()) {
             states.resize_with(self.count, Vec::new);
             for (&object, state) in self.objects.iter().zip(modules) {
@@ -265,45 +263,13 @@ impl PdbRecord<'_> {
     }
 
     /// The use-count tables an incremental link keeps for re-placing patches.
-    pub fn uses(&self) -> [Vec<u8>; 2] {
-        bald_par::temp_root(|par| self.tables.uses(par))
+    pub fn uses(&self, par: &bald_par::Par) -> [Vec<u8>; 2] {
+        self.tables.uses(par)
     }
 }
 
 #[expect(clippy::too_many_arguments)]
 pub fn pdb<'a>(
-    objects: &'a [CoffObject<'a>],
-    options: &bald_pe_write_plan::PeOptions,
-    prepared: &Prepared<'a>,
-    symbols: &Symbols<'_>,
-    imports: (&ImportAddresses, &[ShortImport]),
-    section_numbers: &[u16],
-    image: &[u8],
-    phase: &mut dyn FnMut(&str),
-    writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
-    prepared_types: Option<pdb::PreparedTypes<'_>>,
-    data_crcs: Option<&bald_pe_write_prepare::data_crcs::DataCrcs>,
-) -> Result<PdbOutput<'a>> {
-    bald_par::temp_root(|par| {
-        pdb_in(
-            par,
-            objects,
-            options,
-            prepared,
-            symbols,
-            imports,
-            section_numbers,
-            image,
-            phase,
-            writer,
-            prepared_types,
-            data_crcs,
-        )
-    })
-}
-
-#[expect(clippy::too_many_arguments)]
-fn pdb_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     options: &bald_pe_write_plan::PeOptions,
@@ -754,6 +720,7 @@ fn source_path(base: &str, path: &str) -> String {
 type TlsMetadata = ([u64; 2], Vec<(u32, u16)>);
 
 pub fn tls(
+    par: &bald_par::Par,
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
@@ -769,7 +736,7 @@ pub fn tls(
     let alignments = if prepared.gnu_ld {
         Vec::new()
     } else {
-        bald_par::temp_root(|par| set_tls_alignment(par, file, objects, prepared, definition, i386, record))
+        set_tls_alignment(par, file, objects, prepared, definition, i386, record)
     };
     Ok((directory, alignments))
 }

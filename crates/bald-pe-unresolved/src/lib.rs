@@ -32,7 +32,9 @@ pub fn roots(prepared: &Prepared<'_>, entry: Option<&str>, force: bool) -> Vec<B
 /// defined too, there or in another collected COMDAT, or imported from
 /// `library_imports` (which a collected COMDAT's reference alone gives no
 /// import entry). Call it once every linker-defined symbol is defined.
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the link's tables")]
 pub fn report<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     prepared: &Prepared<'a>,
     symbols: &mut Symbols<'a>,
@@ -47,8 +49,7 @@ pub fn report<'a>(
     let scan = (force, lld_link, mingw);
     // Like lld-link, report every missing name, not just the first.
     let mut errors = Vec::new();
-    let unresolved =
-        bald_par::temp_root(|par| unresolved(par, objects, prepared, symbols, (imports, library_imports), scan));
+    let unresolved = unresolved(par, objects, prepared, symbols, (imports, library_imports), scan);
     for (name, object) in unresolved {
         let message =
             bald_pe_names::undefined_symbol(name, Some(&objects[object].name), prepared.i386, gnu && prepared.demangle);

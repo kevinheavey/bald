@@ -505,7 +505,7 @@ pub fn finish<'link>(
         map_names: (!map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
-            bald_pe_map::pdb_names(&objects, &paths, base.as_deref())
+            bald_par::temp_root(|par| bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref()))
         }),
         map_demangle: pe_args.demangle,
         lld_map: !lld_map_files.is_empty(),

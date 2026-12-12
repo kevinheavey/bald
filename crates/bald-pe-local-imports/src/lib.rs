@@ -158,13 +158,13 @@ fn local_imports<'a>(
 /// Reserve the pointers of an lld-link-style link (`lld_link`); a
 /// GNU-style one leaves `__imp_X` undefined, as GNU ld does.
 pub fn reserve<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     prepared: &mut Prepared<'a>,
     imports: &[ShortImport],
     lld_link: bool,
 ) -> Result<LocalImports<'a>> {
-    let names =
-        if lld_link { bald_par::temp_root(|par| local_imports(par, objects, prepared, imports)) } else { Vec::new() };
+    let names = if lld_link { local_imports(par, objects, prepared, imports) } else { Vec::new() };
     if names.is_empty() {
         return Ok(LocalImports { out: None, slots: Vec::new() });
     }
