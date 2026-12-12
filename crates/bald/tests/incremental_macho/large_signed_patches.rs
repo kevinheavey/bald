@@ -25,12 +25,7 @@ fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
                 "payload.s",
                 &format!(".data\n.globl _payload\n_payload:\n.quad _anchor\n{bytes}.subsections_via_symbols\n"),
             );
-            if archive {
-                let _ = std::fs::remove_file(t.path("inputs.a"));
-                t.archive("inputs.a", &[&object])
-            } else {
-                object
-            }
+            crate::stage_input(&t, object, archive, "inputs.a")
         };
         let link =
             |cold: bool, input: &std::path::Path| {
@@ -159,12 +154,7 @@ fn native_copy_hashes_are_persisted_and_null_relinks_keep_their_proof() {
                 "copied.s",
                 &format!(".data\n.globl _payload\n_payload:\n.fill {size},1,7\n.subsections_via_symbols\n"),
             );
-            let input = if archive {
-                let _ = std::fs::remove_file(t.path("copied.a"));
-                t.archive("copied.a", &[&object])
-            } else {
-                object
-            };
+            let input = crate::stage_input(&t, object, archive, "copied.a");
             // The copy-time digest is for a racy read. Where a file's note
             // is its write generation (APFS), no read is racy.
             if !bald_input_generation_note::path_note_racy(&input, &std::fs::metadata(&input).unwrap()).1 {

@@ -216,3 +216,47 @@ pub(crate) fn link_incremental(t: &P, inputs: &[&str]) -> String {
 pub(crate) const RETAIN_INPUTS: [&str; 6] =
     ["/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console", "/opt:noref", "/safeseh:no"];
 pub(crate) const CONSOLE: [&str; 4] = ["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"];
+
+/// An incremental console link whose unreferenced contributions must survive.
+pub(crate) fn link_retained(t: &P, inputs: &[&Path], fresh: bool) -> std::process::Output {
+    let name = if fresh { "fresh.exe" } else { "warm.exe" };
+    Command::new(bald_executable())
+        .args(bald_test_support_incremental::SERIAL_STATS)
+        .args(["/incremental", "/opt:noref", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+        .arg(format!("/out:{}", t.path(name).display()))
+        .args(inputs)
+        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("warm.cache").into_os_string() })
+        .output()
+        .unwrap()
+}
+
+pub(crate) fn link_exported_f(
+    t: &P,
+    inputs: &[&Path],
+    image: &Path,
+    fresh: bool,
+    extra: &[String],
+) -> std::process::Output {
+    Command::new(bald_executable())
+        .args(["--no-fork", "--stats", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+        .arg("/export:f")
+        .arg(format!("/out:{}", image.display()))
+        .args(inputs)
+        .args(extra)
+        .env_remove("BALD_INTERNAL_TEST_PE_REPLACE")
+        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+        .output()
+        .unwrap()
+}
+
+pub(crate) fn exported_f_value(image: &Path) -> u32 {
+    let mut rva = bald_test_support_pe::pe::export_rva(image, "f");
+    let mut code = read_at_rva(image, rva, 5);
+    // An incremental link's export reaches it through a jump thunk.
+    if code[0] == 0xe9 {
+        rva = rva.wrapping_add(5).wrapping_add(i32::from_le_bytes(code[1..5].try_into().unwrap()) as u64);
+        code = read_at_rva(image, rva, 5);
+    }
+    assert_eq!(code[0], 0xb8, "{code:x?}");
+    u32::from_le_bytes(code[1..5].try_into().unwrap())
+}

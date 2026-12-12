@@ -28,6 +28,19 @@ fn self_addresses_in_sections_without_pure_instruction_flags_are_preserved() {
     exercise(false, false, true);
 }
 
+/// Link the helper, its anchor and the caller that stores its address.
+pub(super) fn link_pc_fixture(t: &Md, arch: &str, install: &str, fresh: bool) -> String {
+    let output = Command::new(bald_executable())
+        .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+        .args(bald_test_support_incremental::dylib_args(arch, "11", install))
+        .args(["-no_fixup_chains", "-o"])
+        .arg(t.path(if fresh { "fresh" } else { "out" }))
+        .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
+        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+        .checked_output();
+    String::from_utf8(output.stderr).unwrap()
+}
+
 fn exercise(introduce: bool, distant: bool, mixed: bool) {
     let t = Md::new();
     let object = |name, source: &str| {
@@ -44,17 +57,7 @@ fn exercise(introduce: bool, distant: bool, mixed: bool) {
         "caller.s",
         ".text\n.globl _caller\n_caller: jmp _helper\n.data\n.globl _ptr\n_ptr: .quad _helper\n.subsections_via_symbols\n",
     );
-    let link = |fresh| {
-        let output = Command::new(bald_executable())
-            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
-            .args(bald_test_support_incremental::dylib_args("x86_64", "11", "/pc-capture"))
-            .args(["-no_fixup_chains", "-o"])
-            .arg(t.path(if fresh { "fresh" } else { "out" }))
-            .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
-            .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .checked_output();
-        String::from_utf8(output.stderr).unwrap()
-    };
+    let link = |fresh| link_pc_fixture(&t, "x86_64", "/pc-capture", fresh);
     let verify = |name, log: &str, capture: bool| {
         let image = std::fs::read(t.path(name)).unwrap();
         let symbols = symbol_table(&image);

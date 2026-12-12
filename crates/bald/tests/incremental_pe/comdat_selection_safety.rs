@@ -42,6 +42,12 @@ const TARGETS: &[&str] = &["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", 
 fn link(t: &P, inputs: &[&Path], fresh: bool, exported: &str) -> Output {
     link_options(t, inputs, fresh, exported, &[])
 }
+#[track_caller]
+fn assert_replaced(output: Output) {
+    assert_ok(&output);
+    assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+}
+
 fn link_options(t: &P, inputs: &[&Path], fresh: bool, exported: &str, options: &[&str]) -> Output {
     let directory = t.path(if fresh { "fresh" } else { "live" });
     std::fs::create_dir_all(&directory).unwrap();
@@ -121,9 +127,7 @@ fn a_new_comdat_definition_reconsiders_the_previous_provider() {
                     + &target.function("foo", 43, Some("discard"))
                     + &target.function("independent", 1, Some("discard"))),
             );
-            let output = link(&t, &inputs, false, "foo");
-            assert_ok(&output);
-            assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+            assert_replaced(link(&t, &inputs, false, "foo"));
             assert_eq!(function_value(&target, &image(&t, false), "foo"), 43);
         }
     }
@@ -157,9 +161,7 @@ fn retained_comdat_pointers_cannot_keep_rewritten_private_data() {
             assert_ok(&link(&t, &inputs, false, "pointer,DATA"));
             if grow {
                 target.object(&t, "edited.s", &source(42, 4096, true));
-                let output = link(&t, &inputs, false, "pointer,DATA");
-                assert_ok(&output);
-                assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+                assert_replaced(link(&t, &inputs, false, "pointer,DATA"));
                 assert_eq!(pointer_value(&target, &image(&t, false)), 42);
             }
             target.object(&t, "edited.s", &source(7, if grow { 4096 } else { 0 }, false));
@@ -191,9 +193,7 @@ fn duplicate_comdat_edits_keep_the_fresh_link_diagnostic() {
             assert_ok(&link(&t, &inputs, false, "foo"));
             if moved {
                 target.object(&t, "edited.s", &(original + ".space 4096\n"));
-                let output = link(&t, &inputs, false, "foo");
-                assert_ok(&output);
-                assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+                assert_replaced(link(&t, &inputs, false, "foo"));
                 assert_eq!(function_value(&target, &image(&t, false), "foo"), 41);
             }
             target.object(
@@ -233,9 +233,7 @@ fn collected_shared_sections_do_not_block_independent_body_patches() {
         let options = ["/opt:ref,noicf", "--incremental", "-e", &entry_name];
         assert_ok(&link_options(&t, &inputs, false, "foo", &options));
         target.object(&t, "edited.s", &(target.function("foo", 42, None) + &dead));
-        let output = link_options(&t, &inputs, false, "foo", &options);
-        assert_ok(&output);
-        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_replaced(link_options(&t, &inputs, false, "foo", &options));
         assert_ok(&link_options(&t, &inputs, true, "foo", &options));
         assert_eq!(function_value(&target, &image(&t, false), "foo"), 42);
         assert_eq!(function_value(&target, &image(&t, true), "foo"), 42);
@@ -380,16 +378,12 @@ fn renaming_a_shared_comdat_together_keeps_the_first_copy() {
         assert_ok(&link(&t, &inputs, false, "pointer,DATA"));
         copy("first", "two", 1);
         copy("second", "two", 2);
-        let output = link(&t, &inputs, false, "pointer,DATA");
-        assert_ok(&output);
-        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_replaced(link(&t, &inputs, false, "pointer,DATA"));
         assert_ok(&link(&t, &inputs, true, "pointer,DATA"));
         assert_eq!(pointer_value(&target, &image(&t, false)), pointer_value(&target, &image(&t, true)));
         copy("first", "three", 1);
         copy("second", "three", 2);
-        let output = link(&t, &inputs, false, "pointer,DATA");
-        assert_ok(&output);
-        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_replaced(link(&t, &inputs, false, "pointer,DATA"));
         assert_ok(&link(&t, &inputs, true, "pointer,DATA"));
         assert_eq!(pointer_value(&target, &image(&t, false)), pointer_value(&target, &image(&t, true)));
     }
@@ -424,30 +418,7 @@ fn a_new_any_copy_of_a_largest_comdat_selects_as_a_full_link_does() {
 #[test]
 fn an_earlier_identical_copy_patches_on_amd64() {
     skip_unless!(tools());
-    let target = Target("x86_64-pc-windows-msvc");
-    let t = P::new();
-    let entry =
-        target.object(&t, "entry.s", &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"));
-    // `foo` calls `bar`: its copies carry a relocation to it.
-    let foo = ".section .text$foo,\"xr\",discard,foo\n.globl foo\nfoo: call bar\nmov $41,%eax\nret\n";
-    let edited = |with_copy: bool| {
-        target.object(&t, "edited.s", &(target.function("other", 0, None) + if with_copy { foo } else { "" }))
-    };
-    let provider = target.object(&t, "provider.s", &(target.function("bar", 7, None) + foo));
-    let edited_path = edited(false);
-    let inputs = [&entry as &Path, &edited_path, &provider];
-    assert_ok(&link(&t, &inputs, false, "foo"));
-    edited(true);
-    let output = link(&t, &inputs, false, "foo");
-    assert_ok(&output);
-    assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
-    assert_ok(&link(&t, &inputs, true, "foo"));
-    let code = |fresh: bool| {
-        let image = image(&t, fresh);
-        read_at_rva(&image, export(&image, "foo"), 10)
-    };
-    // Each image's `foo` calls its own `bar` and returns 41.
-    assert_eq!(code(false)[5..], code(true)[5..]);
+    check_earlier_copy("bar", ("other", 0));
 }
 
 /// The same when the copies call a function the earlier object defines
@@ -455,27 +426,30 @@ fn an_earlier_identical_copy_patches_on_amd64() {
 #[test]
 fn an_earlier_identical_copy_calling_its_own_object_patches() {
     skip_unless!(tools());
+    check_earlier_copy("helper", ("helper", 3));
+}
+
+fn check_earlier_copy(callee: &str, (local, value): (&str, u32)) {
     let target = Target("x86_64-pc-windows-msvc");
     let t = P::new();
-    let entry =
-        target.object(&t, "entry.s", &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"));
-    let foo = ".section .text$foo,\"xr\",discard,foo\n.globl foo\nfoo: call helper\nmov $41,%eax\nret\n";
+    let entry = target.entry_object(&t);
+    let copy = format!(".section .text$foo,\"xr\",discard,foo\n.globl foo\nfoo: call {callee}\nmov $41,%eax\nret\n");
     let edited = |with_copy: bool| {
-        target.object(&t, "edited.s", &(target.function("helper", 3, None) + if with_copy { foo } else { "" }))
+        target.object(&t, "edited.s", &(target.function(local, value, None) + if with_copy { &copy } else { "" }))
     };
-    let provider = target.object(&t, "provider.s", foo);
+    let provider = if local == callee { String::new() } else { target.function(callee, 7, None) };
+    let provider = target.object(&t, "provider.s", &(provider + &copy));
     let edited_path = edited(false);
     let inputs = [&entry as &Path, &edited_path, &provider];
     assert_ok(&link(&t, &inputs, false, "foo"));
     edited(true);
-    let output = link(&t, &inputs, false, "foo");
-    assert_ok(&output);
-    assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    assert_replaced(link(&t, &inputs, false, "foo"));
     assert_ok(&link(&t, &inputs, true, "foo"));
     let code = |fresh: bool| {
         let image = image(&t, fresh);
         read_at_rva(&image, export(&image, "foo"), 10)
     };
+    // Skip the relative call operand and compare the return sequence in both images.
     assert_eq!(code(false)[5..], code(true)[5..]);
 }
 
@@ -510,12 +484,8 @@ fn a_copy_of_a_comdat_an_earlier_patch_added_patches() {
         let inputs = [&entry as &Path, &first, &second];
         assert_ok(&link(&t, &inputs, false, "first_body"));
         object("first", true);
-        let output = link(&t, &inputs, false, "first_body");
-        assert_ok(&output);
-        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_replaced(link(&t, &inputs, false, "first_body"));
         object("second", true);
-        let output = link(&t, &inputs, false, "first_body");
-        assert_ok(&output);
-        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        assert_replaced(link(&t, &inputs, false, "first_body"));
     }
 }

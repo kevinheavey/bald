@@ -1,5 +1,4 @@
 #![cfg(unix)]
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::Md;
 
 /// A same-size edit to a small object takes the plain-byte patch, as one
@@ -20,15 +19,12 @@ fn small_same_size_edits_take_the_plain_patch_and_keep_taking_it() {
         )
     };
     let link = |cold: bool, input: &std::path::Path| {
-        let result = bald_test_support_macho::macho::link_command()
+        let mut command = bald_test_support_macho::macho::link_command();
+        command
             .args(bald_test_support_incremental::INCREMENTAL_STATS)
             .args(bald_test_support_incremental::dylib_args("arm64", "11", "/small"))
-            .arg(input)
-            .arg("-o")
-            .arg(t.path(if cold { "fresh/out" } else { "out" }))
-            .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-            .checked_output();
-        String::from_utf8_lossy(&result.stderr).into_owned()
+            .arg(input);
+        crate::link_edit(&t, &mut command, cold)
     };
     link(false, &object(1));
     for value in [2, 3, 4] {

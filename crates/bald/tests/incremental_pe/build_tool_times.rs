@@ -3,12 +3,11 @@
 //! they were: a patch leaves an import library, a null link every output).
 //! A patch still applies, its image digest proving the bytes. An image whose
 //! bytes changed does not patch.
-use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::export_rva as export;
-use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, stderr};
+use crate::support::{exported_f_value, link_exported_f};
+use bald_test_support_pe::pe::{P, assert_ok, stderr};
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 const TARGET: &str = "x86_64-pc-windows-msvc";
 
@@ -17,29 +16,7 @@ fn link(t: &P, inputs: &[&Path]) -> Output {
 }
 
 fn link_with(t: &P, inputs: &[&Path], extra: &[String]) -> Output {
-    Command::new(bald_executable())
-        .args(["--no-fork", "--stats", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
-        .arg("/export:f")
-        .arg(format!("/out:{}", t.path("app.exe").display()))
-        .args(inputs)
-        .args(extra)
-        .env_remove("BALD_INTERNAL_TEST_PE_REPLACE")
-        .env("BALD_CACHE", t.path("cache").into_os_string())
-        .output()
-        .unwrap()
-}
-
-fn f_value(t: &P) -> u32 {
-    let image = t.path("app.exe");
-    let mut rva = export(&image, "f");
-    let mut code = read_at_rva(&image, rva, 5);
-    // An incremental link's export reaches it through a jump thunk.
-    if code[0] == 0xe9 {
-        rva = rva.wrapping_add(5).wrapping_add(i32::from_le_bytes(code[1..5].try_into().unwrap()) as u64);
-        code = read_at_rva(&image, rva, 5);
-    }
-    assert_eq!(code[0], 0xb8, "{code:x?}");
-    u32::from_le_bytes(code[1..5].try_into().unwrap())
+    link_exported_f(t, inputs, &t.path("app.exe"), false, extra)
 }
 
 /// Set the image's modification time to the one it has: its change time moves.
@@ -63,7 +40,7 @@ fn outputs_whose_times_a_build_tool_set_still_patch() {
     assert_ok(&output);
     let log = stderr(&output);
     assert!(log.contains("pe-replace:") && !log.contains("changed outside the linker"), "{log}");
-    assert_eq!(f_value(&t), 2);
+    assert_eq!(exported_f_value(&t.path("app.exe")), 2);
 
     // A rewrite that keeps the size and the modification time is no longer
     // the image the patch state describes: the link is full, and right.
@@ -78,7 +55,7 @@ fn outputs_whose_times_a_build_tool_set_still_patch() {
     let output = link(&t, &inputs);
     assert_ok(&output);
     assert!(!stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
-    assert_eq!(f_value(&t), 3);
+    assert_eq!(exported_f_value(&t.path("app.exe")), 3);
 }
 
 /// Siso, after a step: when the step left an output's bytes as they were,
@@ -114,7 +91,7 @@ fn outputs_a_build_tool_dated_after_a_null_link_still_patch() {
     f(2);
     let log = step();
     assert!(log.contains("pe-replace:") || log.contains("patch-link:"), "{log}");
-    assert_eq!(f_value(&t), 2);
+    assert_eq!(exported_f_value(&t.path("app.exe")), 2);
 
     // Bytes rewritten, then both outputs dated alike: no longer the image
     // the patch state describes, so the link is full, and right.
@@ -126,7 +103,7 @@ fn outputs_a_build_tool_dated_after_a_null_link_still_patch() {
     f(3);
     let log = step();
     assert!(!log.contains("pe-replace:") && !log.contains("patch-link:"), "{log}");
-    assert_eq!(f_value(&t), 3);
+    assert_eq!(exported_f_value(&t.path("app.exe")), 3);
 
     // A PDB of the same file and size that no longer names the image (its
     // GUID changed), dated with the image: not the PDB the link wrote.
@@ -148,5 +125,5 @@ fn outputs_a_build_tool_dated_after_a_null_link_still_patch() {
     f(4);
     let log = step();
     assert!(log.contains("PE side outputs changed") && !log.contains("pe-replace:"), "{log}");
-    assert_eq!(f_value(&t), 4);
+    assert_eq!(exported_f_value(&t.path("app.exe")), 4);
 }

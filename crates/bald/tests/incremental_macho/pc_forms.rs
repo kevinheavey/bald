@@ -45,17 +45,7 @@ fn exercise_sequence(arch: &str, capture: &str, introduce: bool) {
             if arm { "b" } else { "jmp" },
         ),
     );
-    let link = |fresh| {
-        let out = Command::new(bald_executable())
-            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
-            .args(bald_test_support_incremental::dylib_args(arch, "11", "/pc-forms"))
-            .args(["-no_fixup_chains", "-o"])
-            .arg(t.path(if fresh { "fresh" } else { "out" }))
-            .args([t.path("helper.o"), t.path("anchor.o"), t.path("caller.o")])
-            .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .checked_output();
-        String::from_utf8(out.stderr).unwrap()
-    };
+    let link = |fresh| crate::pc_capture::link_pc_fixture(&t, arch, "/pc-forms", fresh);
     let verify = |name, capture| {
         let image = std::fs::read(t.path(name)).unwrap();
         let symbols = symbol_table(&image);

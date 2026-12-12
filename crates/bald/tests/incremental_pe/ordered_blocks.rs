@@ -14,16 +14,7 @@ fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
         for (generation, (size, callbacks)) in [(16, 3), (4, 1), (8, 2), (12, 1)].into_iter().enumerate() {
             let changed = t.cc_target(target, "changed.s", &format!(".section .tls$M,\"dw\"\n.p2align 2\n.globl tls_values\ntls_values:\n.fill {size},1,0xb2\n.section .CRT$XLM,\"dr\"\n{}", ".quad entry\n".repeat(callbacks)));
             let link = |fresh: bool| {
-                let prefix = if fresh { "fresh" } else { "warm" };
-                let output = Command::new(bald_executable())
-                    .args(bald_test_support_incremental::SERIAL_STATS)
-                    .args(["/incremental", "/opt:noref", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
-                    .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
-                    .arg(&fixed)
-                    .arg(&changed)
-                    .env("BALD_CACHE", if fresh { "0".into() } else { t.path("warm.cache").into_os_string() })
-                    .output()
-                    .unwrap();
+                let output = crate::support::link_retained(&t, &[&fixed, &changed], fresh);
                 let log = String::from_utf8(output.stderr).unwrap();
                 assert!(output.status.success(), "{target} generation {generation}: {log}");
                 log
@@ -108,15 +99,7 @@ fn merged_registries_reflow_independently_across_repeated_edits() {
 /// Links `objects` incrementally into `warm.exe` through `warm.cache`, or
 /// from scratch into `fresh.exe`, returning the `--stats` log.
 fn link_grouped(t: &P, objects: &[&std::path::Path], fresh: bool) -> String {
-    let prefix = if fresh { "fresh" } else { "warm" };
-    let output = Command::new(bald_executable())
-        .args(["--no-fork", "--threads=1", "--stats", "/incremental", "/opt:noref", "/nodefaultlib"])
-        .args(["/entry:entry", "/subsystem:console"])
-        .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
-        .args(objects)
-        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("warm.cache").into_os_string() })
-        .output()
-        .unwrap();
+    let output = crate::support::link_retained(t, objects, fresh);
     let log = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(output.status.success(), "{log}");
     log

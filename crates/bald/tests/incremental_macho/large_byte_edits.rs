@@ -1,5 +1,4 @@
 #![cfg(unix)]
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, have_tools};
@@ -34,12 +33,7 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
                 "payload.s",
                 &format!(".data\n.globl _payload\n_payload: .quad _anchor\n{bytes}.subsections_via_symbols\n"),
             );
-            if archive {
-                let _ = std::fs::remove_file(t.path("inputs.a"));
-                t.archive("inputs.a", &[&object])
-            } else {
-                object
-            }
+            crate::stage_input(&t, object, archive, "inputs.a")
         };
         let link = |cold: bool, input: &std::path::Path| {
             let mut cmd = bald_test_support_macho::macho::link_command();
@@ -49,13 +43,7 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
             if archive {
                 cmd.arg("-force_load");
             }
-            let result = cmd
-                .arg(input)
-                .arg("-o")
-                .arg(t.path(if cold { "fresh/out" } else { "out" }))
-                .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .checked_output();
-            String::from_utf8_lossy(&result.stderr).into_owned()
+            crate::link_edit(&t, cmd.arg(input), cold)
         };
         let input = stage(1, false);
         link(false, &input);
@@ -133,16 +121,13 @@ fn oversized_structural_growth_declines_before_patch_loading_but_small_growth_pa
             )
         };
         let link = |cold: bool, input: &std::path::Path| {
-            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
+            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+            command
                 .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
                 .args(bald_test_support_incremental::dylib_args("arm64", "11", "/grow"))
                 .arg(&anchor)
-                .arg(input)
-                .arg("-o")
-                .arg(t.path(if cold { "fresh/out" } else { "out" }))
-                .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .checked_output();
-            String::from_utf8_lossy(&result.stderr).into_owned()
+                .arg(input);
+            crate::link_edit(&t, &mut command, cold)
         };
         let input = stage(0, 1);
         link(false, &input);

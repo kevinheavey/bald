@@ -1,5 +1,4 @@
 #![cfg(unix)]
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::Tbd;
 use std::collections::BTreeSet;
@@ -44,17 +43,14 @@ fn warm_stub_rows_match_cold_and_invalidate_changed_content_targets_and_modes() 
             )
         };
         let link = |input: &std::path::Path, cold| {
-            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
+            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+            command
                 .args(bald_test_support_incremental::SERIAL_STATS)
                 .args(bald_test_support_incremental::dylib_args(arch, "11", "/stub-cache"))
                 .args(["-dylib_file", "/unused:/unused"])
                 .arg(input)
-                .arg(t.path("stub.tbd"))
-                .arg("-o")
-                .arg(t.path(if cold { "fresh/out" } else { "out" }))
-                .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .checked_output();
-            String::from_utf8_lossy(&result.stderr).into_owned()
+                .arg(t.path("stub.tbd"));
+            crate::link_edit(&t, &mut command, cold)
         };
         let compare = |input: &std::path::Path| {
             let warm = bald_test_support_incremental::read_output(t.path("out")).unwrap();

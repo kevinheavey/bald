@@ -72,3 +72,30 @@ fn link_dylib(
     bald_test_support_macho::macho::assert_success(&result, context);
     (output, String::from_utf8_lossy(&result.stderr).into_owned())
 }
+
+/// Keep the fresh output separate so the test can inspect both images.
+#[cfg(unix)]
+#[track_caller]
+fn link_edit(t: &bald_test_support_macho::macho::Md, command: &mut std::process::Command, cold: bool) -> String {
+    use bald_test_support_drivers::CheckedCommand;
+    let output = command
+        .arg("-o")
+        .arg(t.path(if cold { "fresh/out" } else { "out" }))
+        .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
+        .checked_output();
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[cfg(unix)]
+fn stage_input(
+    t: &bald_test_support_macho::macho::Md,
+    object: std::path::PathBuf,
+    archive: bool,
+    name: &str,
+) -> std::path::PathBuf {
+    if !archive {
+        return object;
+    }
+    let _ = std::fs::remove_file(t.path(name));
+    t.archive(name, &[&object])
+}
