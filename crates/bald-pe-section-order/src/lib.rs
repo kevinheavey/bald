@@ -47,6 +47,21 @@ fn stable_radix_sort_reusing(
     contributions: &mut Vec<Contribution>,
     scratch: &mut Vec<Contribution>,
 ) {
+    sort_bytes(contributions, scratch, |src, dst, output, shift| {
+        if output {
+            radix_pass(par, src, dst, |contribution| (contribution.1.get() >> shift) as u8);
+        } else {
+            radix_pass(par, src, dst, |contribution| (contribution.2 >> shift) as u8);
+        }
+    });
+}
+
+#[inline(always)]
+fn sort_bytes(
+    contributions: &mut Vec<Contribution>,
+    scratch: &mut Vec<Contribution>,
+    mut pass: impl FnMut(&[Contribution], &mut [Contribution], bool, u32),
+) {
     // One variability pass is cheaper than counting every invariant high byte
     // in the section-name and output-section keys.
     let first = contributions[0];
@@ -60,14 +75,14 @@ fn stable_radix_sort_reusing(
         if (key_diff >> shift) as u8 == 0 {
             continue;
         }
-        radix_pass(par, contributions, scratch, |contribution| (contribution.2 >> shift) as u8);
+        pass(contributions, scratch, false, shift);
         std::mem::swap(contributions, scratch);
     }
     for shift in (0..32).step_by(8) {
         if (output_diff >> shift) as u8 == 0 {
             continue;
         }
-        radix_pass(par, contributions, scratch, |contribution| (contribution.1.get() >> shift) as u8);
+        pass(contributions, scratch, true, shift);
         std::mem::swap(contributions, scratch);
     }
 }
@@ -451,4 +466,9 @@ mod tests {
             assert_eq!(sorted, expected);
         }
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/lib.rs");
 }

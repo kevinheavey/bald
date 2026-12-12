@@ -104,6 +104,24 @@ fn partition<const N: usize>(par: &bald_par::Par, records: &mut [[u8; N]], categ
             counts
         })
         .collect();
+    let starts = chunk_starts(&counts);
+    let mut sorted = bald_parallel_write::UninitVec::<[u8; N]>::new(records.len());
+    let writer = sorted.writer();
+    (par.chunks(records, CHUNK).zip(par.chunks(&categories, CHUNK)).zip(&starts)).for_each(
+        |((records, categories), &start)| {
+            // SAFETY: the chunks' ranges are disjoint and together cover every slot.
+            scatter(records, categories, start, |slot, record| unsafe { writer.write(slot, *record) });
+        },
+    );
+    // SAFETY: every record was written to exactly one slot.
+    let sorted = unsafe { sorted.assume_init() };
+    par.chunks_mut(records, CHUNK)
+        .zip(par.chunks(&sorted, CHUNK))
+        .for_each(|(out, sorted)| out.copy_from_slice(sorted));
+}
+
+#[inline(always)]
+fn chunk_starts(counts: &[[usize; 4]]) -> Vec<[usize; 4]> {
     // Each chunk's first slot in each category's run.
     let mut next = [0usize; 4];
     let mut total = 0;
@@ -111,7 +129,7 @@ fn partition<const N: usize>(par: &bald_par::Par, records: &mut [[u8; N]], categ
         next[category] = total;
         total += counts.iter().map(|counts| counts[category]).sum::<usize>();
     }
-    let starts: Vec<[usize; 4]> = counts
+    counts
         .iter()
         .map(|counts| {
             let start = next;
@@ -120,26 +138,16 @@ fn partition<const N: usize>(par: &bald_par::Par, records: &mut [[u8; N]], categ
             }
             start
         })
-        .collect();
-    let mut sorted = bald_parallel_write::UninitVec::<[u8; N]>::new(records.len());
-    let writer = sorted.writer();
-    (par.chunks(records, CHUNK).zip(par.chunks(&categories, CHUNK)).zip(&starts)).for_each(
-        |((records, categories), &start)| {
-            let mut next = start;
-            for (record, &category) in records.iter().zip(categories) {
-                let slot = &mut next[usize::from(category)];
-                // SAFETY: the chunks' ranges of each category's run are
-                // disjoint and together cover every index once.
-                unsafe { writer.write(*slot, *record) };
-                *slot += 1;
-            }
-        },
-    );
-    // SAFETY: every record was written to exactly one slot.
-    let sorted = unsafe { sorted.assume_init() };
-    par.chunks_mut(records, CHUNK)
-        .zip(par.chunks(&sorted, CHUNK))
-        .for_each(|(out, sorted)| out.copy_from_slice(sorted));
+        .collect()
+}
+
+#[inline(always)]
+fn scatter<T>(records: &[T], categories: &[u8], mut next: [usize; 4], mut write: impl FnMut(usize, &T)) {
+    for (record, &category) in records.iter().zip(categories) {
+        let slot = &mut next[usize::from(category)];
+        write(*slot, record);
+        *slot += 1;
+    }
 }
 
 #[cfg(test)]
@@ -191,3 +199,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
