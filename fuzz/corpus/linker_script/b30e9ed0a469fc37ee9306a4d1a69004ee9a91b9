@@ -1,0 +1,19 @@
+SECTIONS {
+  . = 0x10000 + SIZEOF_HEADERS;
+\
+    .dynsym : { *(.dynsym) }
+  .dynstr : { *(.dynstr) }
+  .hash : { *(.hash) }
+\
+    .gnu.hash : { *(.gnu.hash) }
+  .rela.dyn : { *(.rela.dyn) }
+  .rela.plt : { *(.rela.plt) }
+\
+    .plt : { *(.plt) }
+  .text : { *(.text) }
+  . = 0x100000000;
+\
+    .dynamic : { *(.dynamic) }
+  .got : { *(.got) }
+  .got.plt : { *(.got.plt) }
+}

@@ -1,0 +1,1 @@
+VX { global: keep; }; VY { global: x; } VX; VZ { local: *; } VY;

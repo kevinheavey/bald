@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } x = DEFINED(nope) ? SIZEOF(.gone) : 4; }

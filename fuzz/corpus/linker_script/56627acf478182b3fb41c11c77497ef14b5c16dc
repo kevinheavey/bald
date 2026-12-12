@@ -1,0 +1,1 @@
+PHDRS { text PT_LOAD FLAGS(4 | DEFINED(entry)) AT(physical); } SECTIONS { .text : { BYTE(1) } :text }

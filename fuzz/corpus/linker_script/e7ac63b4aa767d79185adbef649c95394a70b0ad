@@ -1,0 +1,2 @@
+SECTIONS { .hooks : { . = ALIGN(64); __hooks_start = .; KEEP(*(.hooks)) __hooks_end = .; } } \
+        INSERT AFTER .init_array;

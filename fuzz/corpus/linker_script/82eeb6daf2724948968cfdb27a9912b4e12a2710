@@ -1,0 +1,1 @@
+SECTIONS { .foo:{ BYTE(1) } }

@@ -1,0 +1,44 @@
+
+OUTPUT_ARCH(aarch64)
+ENTRY(_text)
+jiffies = jiffies_64;
+SECTIONS
+{
+	/DISCARD/ : {
+		*(.interp .dynamic)
+		*(.dynsym .dynstr .hash .gnu.hash)
+		*(.exitcall.exit) *(.discard) *(.discard.*) *(.note.GNU-stack)
+	}
+	. = 0xffff800080000000;
+	.head.text : {
+		_text = .;
+		KEEP(*(.head.text))
+	}
+	.text : ALIGN(0x00010000) {
+		_stext = .;
+		*(.text .text.*)
+	}
+	. = ALIGN(0x00010000);
+	_etext = .;
+	.rodata : { *(.rodata .rodata.*) }
+	.rela.dyn : ALIGN(8) {
+		__rela_start = .;
+		*(.rela .rela*)
+		__rela_end = .;
+	}
+	.relr.dyn : ALIGN(8) {
+		__relr_start = .;
+		*(.relr.dyn)
+		__relr_end = .;
+	}
+	. = ALIGN(0x00010000);
+	_sdata = .;
+	.data : { *(.data .data.*) jiffies_64 = .; QUAD(0) }
+	_edata = .;
+	. = ALIGN(4096);
+	__bss_start = .;
+	.bss : { *(.bss .bss.*) }
+	__bss_stop = .;
+	_end = .;
+	.comment 0 : { *(.comment) }
+}

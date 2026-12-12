@@ -1,0 +1,10 @@
+SECTIONS
+{
+  . = __image_base__ + 0x1000;
+  .text : { *(.text) }
+  loc = ADDR(.text) + 0x10;
+  \
+         . = ALIGN(0x1000);
+  .data : { *(.data) r = loc + 4; }
+  .reloc : { *(.reloc) }
+}

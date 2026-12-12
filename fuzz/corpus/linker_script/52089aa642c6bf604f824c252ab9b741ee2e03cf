@@ -1,0 +1,1 @@
+SECTIONS { .text 0x8000 : { *(.text) } .storage : { begin1 = .; *(.one) end1 = .; } middle = ABSOLUTE(.); .storage : { begin2 = .; *(.two) alias2 = marker2; end2 = .; } finish = ABSOLUTE(.); named = ADDR(.storage); named_size = SIZEOF(.storage); named_load = LOADADDR(.storage); }

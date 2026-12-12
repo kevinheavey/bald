@@ -1,0 +1,1 @@
+MEMORY { rom : ORIGIN = 0x10000, LENGTH = 0x10000 ram : ORIGIN = 0x20000, LENGTH = 0x10000 } PHDRS { data PT_LOAD FLAGS(6); } SECTIONS { .bss (NOLOAD) : { *(.bss) } >ram AT>rom :data .data : { *(.data) } >ram AT>rom :data load_data = LOADADDR(.data); }

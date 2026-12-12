@@ -1,0 +1,1 @@
+MEMORY { ROM : ORIGIN = 0x1000, LENGTH = 64K RAM : ORIGIN = 0x20000, LENGTH = 64K } SECTIONS { .early : { *(.early) } > RAM .data : { *(.data) } > RAM AT> ROM OVERLAY : { .one { *(.one) } .two { *(.two) } .three { *(.three) } } > RAM }

@@ -157,6 +157,10 @@ struct Options {
     budget: Duration,
     seed: u64,
     bald: PathBuf,
+    /// `--jobs`: campaigns run in parallel, each on its own seed.
+    jobs: usize,
+    /// The flags a job repeats (everything but the positionals and `--jobs`).
+    flags: Vec<String>,
 }
 fn options(selection: Selection, tools: &[&str]) -> Result<Options> {
     let mut targets = Vec::new();
@@ -164,10 +168,22 @@ fn options(selection: Selection, tools: &[&str]) -> Result<Options> {
     let mut positional = Vec::new();
     let mut args = std::env::args().skip(1);
     let mut bald = default_bald();
+    let mut jobs = 1;
+    let mut flags = Vec::new();
     while let Some(arg) = args.next() {
-        let mut value = || args.next().with_context(|| format!("{arg} requires a value"));
+        let mut value = || {
+            let value = args.next().with_context(|| format!("{arg} requires a value"))?;
+            if arg != "--jobs" {
+                flags.extend([arg.clone(), value.clone()]);
+            }
+            anyhow::Ok(value)
+        };
         match arg.as_str() {
             "--bald" => bald = std::path::absolute(value()?)?,
+            "--jobs" => {
+                jobs = value()?.parse()?;
+                ensure!(jobs > 0, "--jobs must be positive");
+            }
             "--arch" => {
                 for name in value()?.split(',') {
                     let t = *target::TARGETS
@@ -194,7 +210,7 @@ fn options(selection: Selection, tools: &[&str]) -> Result<Options> {
             }
             "-h" | "--help" => {
                 println!(
-                    "Usage: {} [seconds] [seed] [--bald PATH] [--arch LIST] [--mode gnu,lld]",
+                    "Usage: {} [seconds] [seed] [--bald PATH] [--arch LIST] [--mode gnu,lld] [--jobs N]",
                     std::env::args().next().unwrap()
                 );
                 std::process::exit(0);
@@ -216,6 +232,8 @@ fn options(selection: Selection, tools: &[&str]) -> Result<Options> {
             budget: Duration::try_from_secs_f64(seconds)?,
             seed,
             bald,
+            jobs,
+            flags,
         });
     }
     if targets.is_empty() {
@@ -230,7 +248,7 @@ fn options(selection: Selection, tools: &[&str]) -> Result<Options> {
     if selection == Selection::Native {
         modes.retain(|m| *m == "gnu");
     }
-    Ok(Options { targets, modes, budget: Duration::try_from_secs_f64(seconds)?, seed, bald })
+    Ok(Options { targets, modes, budget: Duration::try_from_secs_f64(seconds)?, seed, bald, jobs, flags })
 }
 
 #[derive(Default)]
@@ -292,8 +310,27 @@ fn campaign(
     action: impl FnMut(&Case, &mut Rng) -> Result<()>,
 ) -> Result<()> {
     let opts = options(selection, tools)?;
+    if opts.jobs > 1 {
+        return jobs(label, &opts);
+    }
     execute(label, tools, selection, opts, action)
 }
+
+/// Run `opts.jobs` copies of this campaign, each on its own seed, and merge
+/// their verdicts: any finding wins, then any harness error.
+fn jobs(label: &str, opts: &Options) -> Result<()> {
+    let program = std::env::current_exe()?;
+    let verdict = bald_test_support_fuzz_jobs::run(&program, opts.budget.as_secs_f64(), opts.seed, &opts.flags, opts.jobs)?;
+    if verdict.found > 0 {
+        return Err(finding(format!("{label}: {} of {} jobs reported findings", verdict.found, opts.jobs)));
+    }
+    ensure!(verdict.broken == 0, "{label}: {} of {} jobs failed", verdict.broken, opts.jobs);
+    println!("{label}: {} jobs clean", opts.jobs);
+    Ok(())
+}
+
+/// Distinct findings a campaign records before it stops early.
+const MAX_FINDINGS: usize = 10;
 
 fn round_pair(pairs: &mut [(Target, &'static str)], schedule: &mut Rng, index: usize) -> (Target, &'static str) {
     let pos = index % pairs.len();
@@ -310,7 +347,7 @@ fn execute(
     opts: Options,
     mut action: impl FnMut(&Case, &mut Rng) -> Result<()>,
 ) -> Result<()> {
-    let Options { targets, modes, budget, seed, bald } = opts;
+    let Options { targets, modes, budget, seed, bald, .. } = opts;
     if targets.is_empty() || modes.is_empty() {
         println!("skipping {label}: missing compatible toolchain ({})", tools.join(", "));
         return Ok(());
@@ -320,6 +357,11 @@ fn execute(
     let mut schedule = Rng::new(seed);
     let mut pairs: Vec<_> = targets.iter().flat_map(|&t| modes.iter().map(move |&m| (t, m))).collect();
     let work = tempfile::Builder::new().prefix("bald-semantic-").tempdir()?;
+    let workspace = work.path().to_owned();
+    // Kept on disk once a case fails; passing cases are still removed.
+    let mut work = Some(work);
+    // Distinct finding signatures: (first case's message, cases).
+    let mut findings = BTreeMap::<String, (String, usize)>::new();
     let mut counts = Counts::default();
     let start = Instant::now();
     let mut index = 0;
@@ -336,7 +378,7 @@ fn execute(
             Selection::NativeRandom => (targets[0], rng.choice(&modes)),
             Selection::Native => pairs[0],
         };
-        let dir = work.path().join(format!("case-{index:06}"));
+        let dir = workspace.join(format!("case-{index:06}"));
         fs::create_dir(&dir)?;
         let case = Case {
             dir,
@@ -347,21 +389,53 @@ fn execute(
             index,
             outcome: Cell::new(Outcome::Accepted),
         };
-        if let Err(err) = action(&case, &mut rng).and_then(|()| counts.record(&case)) {
-            let path = work.keep();
+        process::take_commands();
+        let result = action(&case, &mut rng).and_then(|()| counts.record(&case));
+        let commands = process::take_commands();
+        if let Err(err) = result {
             let message = format!("case {index}, seed {case_seed}, {} {mode}: {err:#}", target.name);
+            let key = bald_test_support_fuzz_jobs::signature(&format!("{err:#}"));
+            let repeat = findings.contains_key(&key);
+            if is_finding(&err) && repeat {
+                // Another case of a divergence already preserved.
+                findings.get_mut(&key).unwrap().1 += 1;
+                fs::remove_dir_all(case.dir)?;
+                index += 1;
+                continue;
+            }
+            if let Some(work) = work.take() {
+                let _ = work.keep();
+            }
             let _ = fs::write(
                 case.dir.join("REPRO.txt"),
                 format!("{message}\nargs {:?}\n", std::env::args_os().collect::<Vec<_>>()),
             );
-            eprintln!("preserved at {} (workspace {})", case.dir.display(), path.display());
-            return Err(err.context(format!("{label} case {index}, seed {case_seed}, {} {mode}", target.name)));
+            let _ = fs::write(case.dir.join("COMMANDS.txt"), commands.join("\n") + "\n");
+            eprintln!("preserved at {} (workspace {})", case.dir.display(), workspace.display());
+            let err = err.context(format!("{label} case {index}, seed {case_seed}, {} {mode}", target.name));
+            if !is_finding(&err) {
+                return Err(err);
+            }
+            eprintln!("FINDING {err:#}");
+            findings.insert(key, (format!("{err:#}"), 1));
+            if findings.len() >= MAX_FINDINGS {
+                eprintln!("stopping after {MAX_FINDINGS} distinct findings");
+                index += 1;
+                break;
+            }
+        } else {
+            fs::remove_dir_all(case.dir)?;
         }
-        fs::remove_dir_all(case.dir)?;
         index += 1;
     }
     let compared = counts.accepted + counts.rejected;
-    let status = if compared == 0 { "no comparisons" } else { "clean" };
+    let status = if !findings.is_empty() {
+        "FINDINGS"
+    } else if compared == 0 {
+        "no comparisons"
+    } else {
+        "clean"
+    };
     let tally = counts.totals.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", ");
     println!(
         "{index} {label} cases — {status} ({compared} compared, {} accepted, {} matched rejections, {} skipped, {} distinct recorded coverage combinations) [{tally}]",
@@ -370,6 +444,16 @@ fn execute(
         counts.skipped,
         counts.states.len()
     );
+    if let Some((first, _)) = findings.values().next() {
+        for (message, cases) in findings.values() {
+            eprintln!("  {cases} case(s): {}", message.lines().next().unwrap_or_default());
+        }
+        return Err(finding(format!(
+            "{} distinct finding(s) in {label}, preserved in {}; first: {first}",
+            findings.len(),
+            workspace.display()
+        )));
+    }
     Ok(())
 }
 

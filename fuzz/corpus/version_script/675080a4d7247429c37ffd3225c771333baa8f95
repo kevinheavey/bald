@@ -1,0 +1,1 @@
+{ global: fuzz_check; local: *; };

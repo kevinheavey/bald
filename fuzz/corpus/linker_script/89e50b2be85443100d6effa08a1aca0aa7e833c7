@@ -1,0 +1,1 @@
+SECTIONS { .text 0x400000 : { *(.text) } .pad : { BYTE(0xee); . += 23; } =0x0102030405060708090a }

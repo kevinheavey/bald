@@ -1,0 +1,1 @@
+MEMORY { ROM (rx) : ORIGIN = 0x8000, LENGTH = 1 }

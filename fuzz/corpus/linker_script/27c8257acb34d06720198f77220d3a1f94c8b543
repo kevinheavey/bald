@@ -1,0 +1,20 @@
+DOS_PSP = 0x60;
+MEMOFS = DOS_PSP * 16;
+\
+         PGROUP = (MEMOFS + LOADADDR(.ptext)) / 16;
+\
+         DGROUP = (MEMOFS + LOADADDR(.data)) / 16;
+\
+         INITSIZE = SIZEOF(.idata) + SIZEOF(.ibss);
+\
+         SECTIONS {
+\
+           .ptext 0 : AT (0) { *(PSP) }
+\
+           .data 0 : AT (ALIGN(LOADADDR(.ptext) + SIZEOF(.ptext), 16)) { *(_DATA) }
+\
+           .idata 0 : AT (ALIGN(LOADADDR(.data) + SIZEOF(.data), 16)) { *(ID_B) }
+\
+           .ibss SIZEOF(.idata) (NOLOAD) : AT (LOADADDR(.idata) + SIZEOF(.idata)) { *(IB_B) }
+\
+         }

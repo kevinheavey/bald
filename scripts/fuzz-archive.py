@@ -8,7 +8,7 @@ Usage:  uv run --script scripts/fuzz-archive.py [seconds] [random-seed]
 
 import os, sys, random, subprocess, tempfile, time
 
-from fuzz_support import finish_mutations, mutation_settings, run_mutation
+from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
@@ -92,14 +92,18 @@ def mutate(data):
 def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds, main_o = build_corpus()
+    mode = ["-e", "main", main_o, "@IN@"]
+    if check_seeds(seeds, BALD, [mode], WORK, suffix_of=lambda _: ".a"):
+        print("harness error: fix the seeds or modes above")
+        sys.exit(2)
     names = list(seeds)
-    t0 = time.time(); n = 0; seen = {}
+    t0 = time.time(); n = linked = 0; seen = {}
     while time.time() - t0 < budget:
-        command = [BALD, "--no-fork", "-e", "main", "-o", "@OUT@", main_o, "@IN@"]
-        run_mutation(WORK, seen, command, mutate(seeds[random.choice(names)]),
-                     suffix=".a", cwd=WORK, encoded_signals=False)
+        command = [BALD, "--no-fork", "-o", "@OUT@", *mode]
+        linked += bool(run_mutation(WORK, seen, command, mutate(seeds[random.choice(names)]),
+                                    suffix=".a", cwd=WORK, encoded_signals=False))
         n += 1
-    sys.exit(finish_mutations(n, seen, WORK))
+    sys.exit(finish_mutations(n, seen, WORK, linked=linked))
 
 
 if __name__ == "__main__":

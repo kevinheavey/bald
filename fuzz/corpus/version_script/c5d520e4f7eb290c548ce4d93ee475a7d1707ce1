@@ -1,0 +1,14 @@
+ .text
+ .globl get
+ .type get,@function
+get:
+ lis 3, local@highest
+ ori 3, 3, local@higher
+ rldicr 3, 3, 32, 31
+ oris 3, 3, local@high
+ ori 3, 3, local@l
+ blr
+ .data
+ .zero 16
+local:
+ .long 7

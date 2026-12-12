@@ -1,0 +1,6 @@
+SECTIONS {
+  .sec1 0x1000 (OVERLAY) : AT (0x1000) { *(.sec1) }
+\
+         .sec2 0x1000 (OVERLAY) : AT (0x2000) { *(.sec2) }
+  .far 0x10000000 : { *(.sec3) }
+}

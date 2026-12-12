@@ -1,0 +1,14 @@
+; comment
+LIBRARY "api name.dll" BASE=0x1a0000000
+\
+          STACKSIZE 0x300000,0x8000
+\
+          HEAPSIZE 4194304,36864
+\
+          VERSION 7.5
+\
+          EXPORTS first=internal @7 NONAME PRIVATE
+\
+          forwarded = KERNEL32.GetCurrentProcessId
+\
+          value DATA

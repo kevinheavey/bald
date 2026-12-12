@@ -1,0 +1,1 @@
+SECTIONS { PROVIDE(v = 1); } INSERT BEFORE .data;

@@ -1,0 +1,1 @@
+PHDRS { text PT_LOAD FLAGS(5); aux PT_NULL; } MEMORY { ram (rwx) : ORIGIN = 0x400000, LENGTH = 0x200000 rom : ORIGIN = 0x800000, LENGTH = 0x200000 } SECTIONS { .text : { *(.text) } >ram :text /DISCARD/ : { *(.data .bss .ov1 .ov2) } .probe 0x500000 : { *(.probe) } AT>rom }

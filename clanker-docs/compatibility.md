@@ -76,6 +76,10 @@ reference linkers and known limitations.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).
+- Both ELF drivers default to GNU ld's `-z nostart-stop-gc`, including the
+  ld.lld personality (ld.lld 13+ defaults to `-z start-stop-gc` and refuses
+  references to collected markers): a `__start_`/`__stop_` reference keeps
+  the sections it brackets.
 - Under `-z start-stop-gc` marker references retain nothing (bald omits GNU
   ld's repeated-reference retention), but an explicit `-u` of a marker does.
 - Both ELF drivers define GNU ld's hidden `.startof.SEC` and `.sizeof.SEC`

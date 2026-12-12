@@ -1,0 +1,1 @@
+SECTIONS { .data : { *(EXCLUDE_FILE(input.o) SORT_BY_NAME(.data.*)) } }

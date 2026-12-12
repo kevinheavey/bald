@@ -1,0 +1,2 @@
+V1 { global: bar; local: nosuch; };
+V2 { global: baz; };

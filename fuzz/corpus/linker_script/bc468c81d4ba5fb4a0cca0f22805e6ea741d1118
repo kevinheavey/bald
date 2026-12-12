@@ -1,0 +1,31 @@
+SECTIONS
+{
+  . = SIZEOF_HEADERS;
+  .gnu.hash : { *(.gnu.hash) }
+  .dynsym : { *(.dynsym) }
+  .dynstr : { *(.dynstr) }
+  .gnu.version : { *(.gnu.version) }
+  .gnu.version_r : { *(.gnu.version_r) }
+  .rela.dyn :
+    {
+      *(.rela.data .rela.data.*)
+      *(.rela.got)
+      *(.rela.plt)
+    }
+  . = ALIGN(0x1000);
+  .init : { KEEP (*(SORT_NONE(.init))) }
+  .plt : { *(.plt) }
+  .text : { *(.text .text.*) }
+  .fini : { KEEP (*(SORT_NONE(.fini))) }
+  . = ALIGN(0x1000);
+  .rodata : { *(.rodata .rodata.*) }
+  .eh_frame : { KEEP (*(.eh_frame)) }
+  . = ALIGN(0x1000);
+  .init_array : { KEEP (*(.init_array)) }
+  .fini_array : { KEEP (*(.fini_array)) }
+  .dynamic : { *(.dynamic) }
+  .got : { *(.got) }
+  .got.plt : { *(.got.plt) }
+  .data : { *(.data .data.*) }
+  .bss : { *(.bss .bss.*) }
+}

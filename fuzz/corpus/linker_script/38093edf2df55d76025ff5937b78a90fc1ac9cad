@@ -1,0 +1,1 @@
+SECTIONS { .heap (NOLOAD) : { . += 64; } } INSERT AFTER .data;

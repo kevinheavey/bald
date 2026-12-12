@@ -1,0 +1,1 @@
+SECTIONS { .probe : { *(.payload) . += 3; LONG(SIZEOF(.probe)); } outside = SIZEOF(.probe); } INSERT AFTER .text;

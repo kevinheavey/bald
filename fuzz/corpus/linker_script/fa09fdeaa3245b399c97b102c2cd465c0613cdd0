@@ -1,0 +1,1 @@
+SECTIONS { PROVIDE(log_sink = DEFINED(log_sink) ? log_sink : stderr_sink); } INSERT AFTER .text;

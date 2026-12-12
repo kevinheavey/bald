@@ -140,13 +140,19 @@ node_{i}:
         )?;
         args.push("libnodes.a".into());
     }
+    // Bald defaults to GNU ld's `-z nostart-stop-gc` in every personality,
+    // ld.lld 13+ to `-z start-stop-gc`. Name the policy for both linkers.
+    let start_stop_gc = c.mode == "lld" && r.chance(0.5);
+    if c.mode == "lld" {
+        args.extend(["-z".into(), if start_stop_gc { "start-stop-gc" } else { "nostart-stop-gc" }.into()]);
+    }
     let manifest = json!({
         "arch":c.target.name,"mode":c.mode,"count":count,"edges":edges,"direct":direct,"archived":archived,
         "forced":forced,"retained":retained,"init_roots":init,"registry_roots":registry,"entry_roots":entry,
         "loaded":loaded,"expected":nodes,"expected_bridges":bridges,"args":args,
         "coverage":{"archive":!archived.is_empty(),"unloaded":loaded.len()<count,"collected":nodes!=loaded,
         "bridge":!bridges.is_empty(),"forced":!forced.is_empty(),"retained":!retained.is_empty(),
-        "init":!init.is_empty(),"registry":!registry.is_empty()}
+        "init":!init.is_empty(),"registry":!registry.is_empty(),"start_stop_gc":start_stop_gc}
     });
     c.write("manifest.json", serde_json::to_vec_pretty(&manifest)?)?;
     Ok((args, Observed { nodes, bridges, sum: entry.iter().map(|i| *i as u64 + 1).sum() }))
@@ -179,10 +185,10 @@ fn main() {
         let result = run(c.cmd(c.linker(false)?).args(["-o", "ref-program"]).args(&args), 10)?;
         let mut cmd = c.cmd(c.linker(true)?);
         cmd.env("BALD_CACHE", "0").args(["--no-fork", "-o", "bald-program"]).args(&args);
-        if c.mode == "lld" && markers(&result) {
+        if args.iter().any(|a| a == "start-stop-gc") && markers(&result) {
             ensure_candidate(
                 markers(&run(&mut cmd, 10)?),
-                "LLD rejects collected start/stop markers but Bald does not",
+                "under -z start-stop-gc LLD rejects collected start/stop markers but Bald does not",
             )?;
             c.matched_rejection();
             return Ok(());

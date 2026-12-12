@@ -1,0 +1,2 @@
+OUTPUT(bin/from_script)
+SECTIONS { . = 0x400000; .text : { *(.text) } }

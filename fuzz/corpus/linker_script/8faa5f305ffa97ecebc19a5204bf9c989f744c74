@@ -1,0 +1,4 @@
+PHDRS { a PT_LOAD; b PT_LOAD; } SECTIONS {
+            .text : AT(0x900000) { BYTE(1) } :a
+            .data : AT(0xa00000) { LONG(2) } :a :b
+        }

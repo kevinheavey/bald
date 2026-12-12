@@ -1,0 +1,1 @@
+MEMORY { rom : ORIGIN = 0x1000, LENGTH = 64K ram : ORIGIN = 0x20004, LENGTH = 64K } SECTIONS { .text : { *(.text) } > rom .d1 : { *(.d1) } > ram AT> rom .d2 : { *(.d2) } > ram AT> rom .r1 : { *(.r1) } > rom }

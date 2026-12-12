@@ -1,0 +1,10 @@
+
+PHDRS {
+    load PT_LOAD FLAGS(4) FILEHDR PHDRS;
+    dynamic PT_DYNAMIC FLAGS(4);
+}
+SECTIONS {
+    . = SIZEOF_HEADERS;
+    .dynamic : { *(.dynamic) } :load :dynamic
+    .rodata : { *(.data*) } :load
+}

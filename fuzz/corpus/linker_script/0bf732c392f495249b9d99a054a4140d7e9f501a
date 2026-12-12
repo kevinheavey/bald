@@ -1,0 +1,1 @@
+PHDRS { meta PT_NULL; } SECTIONS { .text : { BYTE(1) } :meta .last : { BYTE(2) } :meta }

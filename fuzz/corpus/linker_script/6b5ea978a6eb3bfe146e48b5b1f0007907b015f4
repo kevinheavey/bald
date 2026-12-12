@@ -1,0 +1,2 @@
+INCLUDE lld-top.ld
+SECTIONS { .text : { *(.text) } }

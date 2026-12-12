@@ -1,0 +1,13 @@
+SECTIONS {
+ . = 0x10000;
+ .text : { *(.text) }
+ . = ALIGN(0x1000);
+ \
+         .data : { *(.data) }
+ .data1 : { *(.data1) }
+ edata_ = .;
+ . = ALIGN(8);
+ \
+         bss_start_ = .;
+ .bss : { *(.bss) }
+}

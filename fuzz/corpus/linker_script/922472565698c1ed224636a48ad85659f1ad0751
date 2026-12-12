@@ -1,0 +1,1 @@
+SECTIONS { .text 0x400000 : { *(.text*) } .data 0x410000 : { *(.data*) } .got 0x420000 : { *(.got*) } /DISCARD/ : { *(.eh_frame*) } }

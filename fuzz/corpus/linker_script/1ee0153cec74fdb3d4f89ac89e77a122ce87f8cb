@@ -1,0 +1,9 @@
+SECTIONS {
+  . = 0x10000000;
+  .text : { *(.text*) }
+  .got : { *(.got) *(.toc) }
+\
+         .dynamic : { *(.dynamic) }
+  .data : { *(.data*) }
+  /DISCARD/ : { *(.plt) *(.glink) *(.interp) }
+}

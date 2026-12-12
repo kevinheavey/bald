@@ -1,0 +1,5 @@
+SECTIONS { .text 0x100000 : { *(.text) }
+\
+         OVERLAY 0x200004 : AT(0x300000) { .ov1 { *(.ov1) } .ov2 { *(.ov2) } }
+\
+         .after : { *(.after) } }

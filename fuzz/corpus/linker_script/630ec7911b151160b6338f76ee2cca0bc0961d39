@@ -1,0 +1,10 @@
+ENTRY(_start)
+SECTIONS
+{
+  . = 0xC0000000 + 0x100000;
+  _text = .;
+\
+         .text :
+      AT( ADDR(.text) - 0xC0000000 )
+      { *(.text) } = 0x9090
+}

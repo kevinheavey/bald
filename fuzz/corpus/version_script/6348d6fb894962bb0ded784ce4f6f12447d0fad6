@@ -1,0 +1,1 @@
+V1 {global:used; extern "C++" {"ns::missing(int)";}; local:*;};

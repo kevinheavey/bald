@@ -1,0 +1,3 @@
+LIBRARY foo.dll BASE=
+EXPORTS
+ g

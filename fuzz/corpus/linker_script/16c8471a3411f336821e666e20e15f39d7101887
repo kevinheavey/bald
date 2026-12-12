@@ -1,0 +1,46 @@
+SECTIONS {
+  . = 0 + SIZEOF_HEADERS;
+  .note : { *(.note*) } :rodata :note
+\
+         .dynamic : { *(.dynamic) } :rodata :dynamic
+  .hash : { *(.hash) } :rodata
+\
+         .gnu_hash : { *(.gnu_hash) }
+  .dynsym : { *(.dynsym) }
+  .dynstr : { *(.dynstr) }
+\
+         .rela.plt : { *(.rela.plt*) }
+  .rel.plt : { *(.rel.plt*) }
+  .rela.dyn : { *(.rela.*) }
+\
+         .rel.dyn : { *(.rel.*) }
+  .rodata : { *(.rodata .rodata.* .gnu.linkonce.r.*) } :rodata
+\
+         .rodata1 : { *(.rodata1) }
+  .ARM.exidx : { *(.ARM.exidx*) } :rodata :exidx
+\
+         .ARM.extab : { *(.ARM.extab*) } :rodata
+  .gcc_except_table : { *(.gcc_except_table*) }
+\
+         .gnu_extab : { *(.gnu_extab*) }
+  .got : { *(.got*) }
+  .plt : { *(.plt*) }
+\
+         . = ALIGN(CONSTANT(MAXPAGESIZE));
+\
+         .text : {
+    *(.text .stub .text.* .gnu.linkonce.t.*)
+    PROVIDE_HIDDEN(_end = .);
+\
+         . = ALIGN(CONSTANT(MAXPAGESIZE));
+  } :code
+}
+\
+         PHDRS {
+  rodata PT_LOAD FLAGS(4) FILEHDR PHDRS;
+  code PT_LOAD FLAGS(5);
+\
+         dynamic PT_DYNAMIC FLAGS(4);
+  note PT_NOTE;
+  exidx 0x70000001;
+}

@@ -1,0 +1,1 @@
+SECTIONS { .data : { SQUAD(ALIGN(16)) } }

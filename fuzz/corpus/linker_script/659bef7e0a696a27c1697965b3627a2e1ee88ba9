@@ -1,0 +1,4 @@
+SECTIONS {
+  .text : { EXCLUDE_FILE(*libfoo.a:*) *(.text) }
+  .foo_text : { *libfoo.a:*(.text) }
+}

@@ -1,0 +1,1 @@
+SECTIONS { OVERLAY 0x500000 : AT(0x800000) { .one.a { BYTE(1) } .onea { BYTE(2) } } }

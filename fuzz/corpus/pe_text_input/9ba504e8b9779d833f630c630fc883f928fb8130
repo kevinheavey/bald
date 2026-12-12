@@ -1,0 +1,5 @@
+EXPORTS
+"a\r
+b"=foo
+a\u{b}b=foo
+a\u{c}b=foo

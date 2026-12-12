@@ -1,0 +1,2 @@
+SECTIONS { . = 0x1000; .text : { *(.text) } .a : { *(.a) . += end_sym > 0x1000 ? (end_sym - 0x1000) / 2 : 0; } \
+         .b : { *(.b) } end_sym = .; }

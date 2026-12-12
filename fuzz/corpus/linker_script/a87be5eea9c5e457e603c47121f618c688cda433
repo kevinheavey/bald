@@ -1,0 +1,18 @@
+	.text
+	.globl ENTRY
+ENTRY:	ret
+	.section .debug_info,"",@progbits
+	.long 1
+named_local:
+	.long 2
+	.section .debug_str,"MS",@progbits,1
+	.asciz "aaa"
+	.ascii "bb"
+mid_local:
+	.asciz "b"
+	.section .debug_line,"G",@progbits,grp,comdat
+	.long 7
+comdat_local:
+	.long 8
+	.section .text.grp,"axG",@progbits,grp,comdat
+	ret

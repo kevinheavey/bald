@@ -1,0 +1,2 @@
+LIBCFG_1.0 { };
+LIBCFG_2.0 { global: read_cfg; } LIBCFG_1.0;

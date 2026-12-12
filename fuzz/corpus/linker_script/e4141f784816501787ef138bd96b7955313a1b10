@@ -1,0 +1,6 @@
+SECTIONS
+{
+  .text __image_base__ + __section_alignment__ : { *(.text) }
+  \
+                    .data BLOCK(__section_alignment__) : { *(.data) }
+}

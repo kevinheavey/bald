@@ -1,0 +1,1 @@
+MEMORY { ram : ORIGIN = 1, LENGTH = 2 } REGION_ALIAS(bare, ram)

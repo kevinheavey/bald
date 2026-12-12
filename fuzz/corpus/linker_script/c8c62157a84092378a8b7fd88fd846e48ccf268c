@@ -1,0 +1,1 @@
+SECTIONS { . = 0x140001000; .text : { *(.text*) } .data : { *(.data*) } .rdata : { *(.rdata*) } .pdata : { *(.pdata*) } .xdata : { *(.xdata*) } .bss : { *(.bss*) } }

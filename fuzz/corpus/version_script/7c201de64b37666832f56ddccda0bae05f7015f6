@@ -1,0 +1,2 @@
+LIBX_1.0 { global: foo; bar; local: *; };
+LIBX_2.0 { global: foo; } LIBX_1.0;

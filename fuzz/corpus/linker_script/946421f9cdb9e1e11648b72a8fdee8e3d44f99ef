@@ -1,0 +1,1 @@
+SECTIONS { .bar : { *(.bar) } } INSERT AFTER .foo; SECTIONS { .foo : { *(.foo) } } INSERT AFTER .baz; SECTIONS { .baz : { *(.baz) } } INSERT AFTER .text;

@@ -1,0 +1,1 @@
+SECTIONS { .a : { BYTE(1) } } INSERT AFTER .b; SECTIONS { .b : { BYTE(2) } } INSERT AFTER .text; SECTIONS { .text : { *(.text) } .data : { *(.data) } }

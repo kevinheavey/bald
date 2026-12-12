@@ -1,0 +1,19 @@
+.text
+implementation: mov $41,%eax
+ret
+.globl local
+.type local,@gnu_indirect_function
+\
+         local: lea implementation(%rip),%rax
+ret
+.globl address
+address: mov public@GOTPCREL(%rip),%rax
+ret
+\
+         .globl call
+call: jmp public@PLT
+.data
+.globl stored
+stored: .quad public
+\
+         .section .note.GNU-stack,"",@progbits

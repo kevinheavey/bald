@@ -1,0 +1,7 @@
+MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 0x1000
+ EXIDX (r) : ORIGIN = 0x20000, LENGTH = 0x20 }
+\
+         SECTIONS {
+ .text : { *(.text*) } > ROM
+ .ARM.exidx : { *(.ARM.exidx*) } > EXIDX
+}

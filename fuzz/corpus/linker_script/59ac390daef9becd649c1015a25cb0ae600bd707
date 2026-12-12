@@ -1,0 +1,1 @@
+SECTIONS { . = 0x10000; .text : { *(.text.a) *(.text.b) *(.text.fill) } }

@@ -1,0 +1,3 @@
+MEMORY { flash : ORIGIN = missing, LENGTH = 1K }
+\
+             SECTIONS { .text : { *(.text) } > flash }

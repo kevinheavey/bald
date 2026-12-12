@@ -1,0 +1,2 @@
+MEMORY { flash : ORIGIN = 0x400000, LENGTH = 1M }
+SECTIONS { .text : { *(.text) } > flash } x = ORIGIN(flash);

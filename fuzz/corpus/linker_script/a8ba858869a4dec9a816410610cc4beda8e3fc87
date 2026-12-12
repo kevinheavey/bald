@@ -1,0 +1,1 @@
+SECTIONS { .mydata : { begin = .; *(.mydata) . = 0; end = .; } } INSERT AFTER .data;

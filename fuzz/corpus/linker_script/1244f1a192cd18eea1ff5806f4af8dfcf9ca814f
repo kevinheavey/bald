@@ -1,0 +1,40 @@
+SECTIONS
+{
+  PROVIDE (__executable_start = SEGMENT_START("text-segment", 0x400000)); . = SEGMENT_START("text-segment", 0x400000) + SIZEOF_HEADERS;
+  .interp : { *(.interp) }
+  .note.gnu.build-id : { *(.note.gnu.build-id) }
+  .hash : { *(.hash) }
+  .gnu.hash : { *(.gnu.hash) }
+  .dynsym : { *(.dynsym) }
+  .dynstr : { *(.dynstr) }
+  .gnu.version : { *(.gnu.version) }
+  .gnu.version_r : { *(.gnu.version_r) }
+  .rela.dyn : { *(.rela.init) *(.rela.text .rela.text.*) *(.rela.rodata .rela.rodata.*) *(.rela.got) *(.rela.data .rela.data.*) *(.rela.bss .rela.bss.*) }
+  .rela.plt : { *(.rela.plt) *(.rela.iplt) }
+  .init : { KEEP (*(.init)) }
+  .plt ALIGN(0x10) : { *(.plt) *(.iplt) }
+  .plt.got : { *(.plt.got) }
+  .plt.sec : { *(.plt.sec) }
+  .text ALIGN(0x40) : { *(.text.unlikely .text.*_unlikely .text.unlikely.*) *(.text.startup .text.startup.*) *(.text .text.*) }
+  .fini : { KEEP (*(.fini)) }
+  .rodata : { *(.rodata .rodata.*) }
+  .eh_frame_hdr : { *(.eh_frame_hdr) }
+  .eh_frame : ONLY_IF_RO { KEEP (*(.eh_frame)) }
+  .gcc_except_table : ONLY_IF_RO { *(.gcc_except_table .gcc_except_table.*) }
+  . = DATA_SEGMENT_ALIGN (CONSTANT (MAXPAGESIZE), CONSTANT (COMMONPAGESIZE));
+  .eh_frame : ONLY_IF_RW { KEEP (*(.eh_frame)) }
+  .gcc_except_table : ONLY_IF_RW { *(.gcc_except_table .gcc_except_table.*) }
+  .init_array : { KEEP (*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP (*(.init_array .ctors)) }
+  .fini_array : { KEEP (*(SORT_BY_INIT_PRIORITY(.fini_array.*))) KEEP (*(.fini_array .dtors)) }
+  .data.rel.ro : { *(.data.rel.ro.local*) *(.data.rel.ro .data.rel.ro.*) }
+  .dynamic : { *(.dynamic) }
+  .got ALIGN(0x10) : { *(.got) *(.igot) }
+  . = DATA_SEGMENT_RELRO_END (SIZEOF (.got.plt) >= 24 ? 24 : 0, .);
+  .got.plt ALIGN(0x10) : { *(.got.plt) *(.igot.plt) }
+  .data ALIGN(0x40) : { *(.data .data.*) }
+  _edata = .; PROVIDE (edata = .);
+  __bss_start = .;
+  .bss : { *(.dynbss) *(.bss .bss.*) *(COMMON) }
+  _end = .; PROVIDE (end = .);
+  . = DATA_SEGMENT_END (.);
+}

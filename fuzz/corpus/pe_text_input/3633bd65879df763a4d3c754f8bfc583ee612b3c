@@ -1,0 +1,3 @@
+VERSION {version}
+EXPORTS
+foo

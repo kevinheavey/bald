@@ -1,0 +1,4 @@
+LIBRARY example.dll
+EXPORTS
+  all @7 NONAME DATA PRIVATE
+  fwd=lib.target @2

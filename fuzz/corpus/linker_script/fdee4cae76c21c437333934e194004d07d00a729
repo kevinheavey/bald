@@ -1,0 +1,1 @@
+SECTIONS { .text : { "INCLUDE" = 3; INCLUDE /* quoted operand */ "child.ld" } }

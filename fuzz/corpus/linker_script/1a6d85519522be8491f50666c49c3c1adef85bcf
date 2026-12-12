@@ -1,0 +1,7 @@
+MEMORY { a : ORIGIN = 0x400000, LENGTH = 0x10000
+\
+         b : ORIGIN = ORIGIN(a) + LENGTH(a), LENGTH = 0x10000 }
+\
+         SECTIONS { .text : { *(.text) } > a .data : { *(.data) } > b
+\
+         x = ORIGIN(b); }

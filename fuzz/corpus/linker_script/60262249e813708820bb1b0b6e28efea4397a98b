@@ -1,0 +1,2 @@
+PHDRS { text PT_LOAD; note PT_NOTE; }
+SECTIONS { . = 0x400000; .text : { *(.text) } :text }

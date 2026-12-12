@@ -1,0 +1,1 @@
+VERSION { /*\xff ignored*/ V { global: plain; local: *; }; } INPUT("raw\xff.o")

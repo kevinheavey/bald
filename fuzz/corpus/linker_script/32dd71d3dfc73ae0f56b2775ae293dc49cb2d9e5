@@ -1,0 +1,8 @@
+MEMORY { ram (rwx) : ORIGIN = SEGMENT_START("text-segment", 0x10000), \
+                  LENGTH = 1M }
+\
+                  origin = ORIGIN(ram);
+\
+                  SECTIONS { .text : { *(.text) } > ram .data : { *(.data) } > ram
+\
+                  start = SEGMENT_START("text-segment", 0x10000); }

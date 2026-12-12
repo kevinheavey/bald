@@ -1,0 +1,4 @@
+SECTIONS {
+ a = .;
+ .text.start 0 : { c = .; }
+}

@@ -1,0 +1,1 @@
+MEMORY { ram : ORIGIN = ORIGIN(missing), LENGTH = 4096 } REGION_ALIAS("alias", missing)

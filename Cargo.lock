@@ -21628,6 +21628,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
+ "bald-test-support-fuzz-jobs",
  "bald-test-support-host-tools",
  "bald-test-support-incremental",
  "bald-test-support-lld",
@@ -21637,6 +21638,13 @@ dependencies = [
  "serde_json",
  "sha2",
  "shlex",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-test-support-fuzz-jobs"
+version = "1.0.0"
+dependencies = [
  "tempfile",
 ]
 

@@ -1,0 +1,1 @@
+a = f; b = f + 1; c = b; SECTIONS { .text 0x1000 : { inner = f; inner_expr = f + 1; *(.text) } }

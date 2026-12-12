@@ -1,0 +1,35 @@
+ENTRY(entry)
+OUTPUT_FORMAT(elf32-i386)
+OUTPUT_ARCH(i386:i386)
+MEMORY
+{
+  \
+    somewhere : ORIGIN = 1M, LENGTH = 12K
+}
+
+SECTIONS
+{
+  .text :
+  {
+    *( .text )
+  } >somewhere AT>somewhere
+  \
+    .rodata :
+  {
+    *( .rodata )
+  } >somewhere AT>somewhere
+  .data :
+  {
+    *( .data )
+  } >somewhere AT>somewhere
+  \
+    .bss :
+  {
+    *( .bss )
+  } >somewhere AT>somewhere
+
+  /DISCARD/ :
+  {
+    DISCARDED
+  }
+}

@@ -1,0 +1,1 @@
+ENTRY(one) SECTIONS { ENTRY(two) .text : { *(.text) } }

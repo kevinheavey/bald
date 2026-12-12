@@ -1,0 +1,3 @@
+f = 0x1000;
+SECTIONS { .foo f : ONLY_IF_RO { *(.data) } }
+s = 2;

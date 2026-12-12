@@ -1,0 +1,1 @@
+SECTIONS { .ins : { LONG(a) } } INSERT AFTER .text; a = 7; SECTIONS { .in2 : { LONG(2) } } INSERT AFTER .data;

@@ -1,0 +1,7 @@
+EXPORTS
+ zeta @22
+ ord_five @5
+ public_data=internal_data @7 DATA
+ hidden @12 NONAME
+ private_fn @20 PRIVATE
+ alpha @21

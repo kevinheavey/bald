@@ -1,0 +1,5 @@
+SECTIONS {
+  .text : { *(.text) }
+  .text.init_fn : { *(.text.init_fn) }
+  .init_array : { *(.init_array) }
+}

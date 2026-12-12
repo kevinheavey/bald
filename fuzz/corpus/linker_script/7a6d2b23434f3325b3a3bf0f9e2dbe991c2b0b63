@@ -1,0 +1,38 @@
+
+OUTPUT_ARCH(arm)
+ENTRY(stext)
+jiffies = jiffies_64;
+SECTIONS
+{
+ /DISCARD/ : { *(.ARM.exidx.exit.text) *(.ARM.extab.exit.text) *(.exitcall.exit) *(.discard) *(.discard.*) *(.note.GNU-stack) }
+ . = 0xC0008000;
+ .head.text : { _text = .; *(.head.text) }
+ .text : {
+  _stext = .;
+  *(.text .text.fixup) *(.text.unlikely .text.unlikely.*) *(.text.hot .text.hot.*)
+  *(.gnu.warning) *(.glue_7) *(.glue_7t) *(.vfp11_veneer) *(.v4_bx)
+ }
+ _etext = .;
+ . = ALIGN((1 << 12));
+ .rodata : AT(ADDR(.rodata) - 0) { __start_rodata = .; *(.rodata) *(.rodata.*) }
+ .ARM.unwind_idx : { __start_unwind_idx = .; *(.ARM.exidx*) __stop_unwind_idx = .; }
+ .ARM.unwind_tab : { __start_unwind_tab = .; *(.ARM.extab*) __stop_unwind_tab = .; }
+ .notes : AT(ADDR(.notes) - 0) { __start_notes = .; KEEP(*(.note.*)) __stop_notes = .; }
+ . = ALIGN((1 << 12));
+ __init_begin = .;
+ .init.text : AT(ADDR(.init.text) - 0) { _sinittext = .; *(.init.text .init.text.*) _einittext = .; }
+ . = ALIGN((1 << 12));
+ __init_end = .;
+ _sdata = .;
+ .data : AT(ADDR(.data) - 0) { *(.data .data.*) }
+ _edata = .;
+ __bss_start = .;
+ .bss : AT(ADDR(.bss) - 0) { *(.bss..page_aligned) *(.dynbss) *(.bss) *(COMMON) }
+ __bss_stop = .;
+ _end = .;
+ .comment 0 : { *(.comment) }
+ .symtab 0 : { *(.symtab) } .strtab 0 : { *(.strtab) } .shstrtab 0 : { *(.shstrtab) }
+ .ARM.attributes 0 : { *(.ARM.attributes) }
+ .plt : { *(.iplt) *(.rel.iplt) *(.iplt) *(.igot.plt) }
+ ASSERT(SIZEOF(.plt) == 0, "Unexpected run-time procedure linkages detected!")
+}

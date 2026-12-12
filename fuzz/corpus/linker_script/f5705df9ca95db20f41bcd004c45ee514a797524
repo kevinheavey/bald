@@ -1,0 +1,1 @@
+SECTIONS { foo : { dot = .; plus = . + 0; alias = plus; direct = ADDR(foo); choose_dot = . ? direct : dot; choose_section = . == 0 ? direct : ABSOLUTE(direct); forward = later; later = ADDR(foo); earlier = later; later = .; sentinel = (ABSOLUTE(.) - 1) == 0 ? direct : ABSOLUTE(direct); BYTE(1); } }

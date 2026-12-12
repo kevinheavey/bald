@@ -1,0 +1,1 @@
+PHDRS { all PT_LOAD; lock PT_GNU_RELRO; } SECTIONS { .text 0x400000 : { *(.text) } :all .data : { *(.data .data.rel.ro) } :all :lock }

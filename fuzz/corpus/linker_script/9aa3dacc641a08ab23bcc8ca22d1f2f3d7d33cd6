@@ -1,0 +1,1 @@
+SECTIONS { .data : { FILL(ORIGIN(missing) + LENGTH(missing)) BYTE(1) } } REGION_ALIAS("alias", missing)

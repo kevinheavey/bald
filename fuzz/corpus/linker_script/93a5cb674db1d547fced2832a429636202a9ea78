@@ -1,0 +1,1 @@
+SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) *(foo) } .dynamic : { *(.dynamic) } .got : { *(.got) } }

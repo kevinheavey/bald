@@ -1,0 +1,1 @@
+SECTIONS { .text : { *(.text) } .info (INFO) : { BYTE(1) } .tail : { } }

@@ -1,0 +1,10 @@
+ENTRY(main)
+SECTIONS {
+  .text : { *(.text .text.*) }
+\
+         .rodata : ALIGN(16) { *(.srodata .srodata.*) *(.rodata .rodata.*) }
+\
+         .data ALIGN(16): { _data_start = .; *(.got .got.*) *(.sdata .sdata.*) *(.data .data.*) }
+\
+         .bss ALIGN(16): { _bss_start = .; *(.sbss .sbss.*) *(.bss .bss.*) _bss_end = .; }
+}

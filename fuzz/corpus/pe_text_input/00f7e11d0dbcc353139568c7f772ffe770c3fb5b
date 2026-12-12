@@ -1,0 +1,10 @@
+LIBRARY t
+EXPORTS
+  baz=?cpp@@YAXXZ
+  b2=cpp
+  b3=foo
+  b4=?cpp@@YAXXZ == bar
+  \
+             bar
+  ?b5@@YAXXZ=cpp
+  b6@@8=cpp

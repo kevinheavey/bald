@@ -1,0 +1,11 @@
+PHDRS
+{
+  note PT_NOTE ;
+  prog PT_LOAD ;
+}
+SECTIONS
+{
+  notedata : { *(notedata) } :note
+\
+         .text 0x10000 : { *(.data .text .bss) } :prog
+}

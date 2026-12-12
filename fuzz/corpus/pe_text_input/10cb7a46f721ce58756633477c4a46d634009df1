@@ -1,0 +1,2 @@
+EXPORTS
+foo=int @3 NONAME == bar DATA

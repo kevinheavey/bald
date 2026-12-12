@@ -1,0 +1,10 @@
+LIBRARY t
+EXPORTS
+  foo == bar
+  bar
+  baz @7 == b7
+  qux, PRIVATE, == q2
+  \
+             var DATA == vd
+  quux @9 NONAME == nn
+  corge == "corge"

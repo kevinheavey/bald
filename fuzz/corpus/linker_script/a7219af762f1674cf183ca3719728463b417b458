@@ -1,0 +1,54 @@
+OUTPUT_ARCH(powerpc:common64)
+ENTRY(_start)
+SECTIONS
+{
+ . = 0x100000 + SIZEOF_HEADERS;
+ .hash : { *(.hash) } :text
+ .gnu.hash : { *(.gnu.hash) }
+ .dynsym : { *(.dynsym) }
+ .dynstr : { *(.dynstr) }
+ .gnu.version : { *(.gnu.version) }
+ .gnu.version_d : { *(.gnu.version_d) }
+ .gnu.version_r : { *(.gnu.version_r) }
+ .note : { *(.note.*) } :text :note
+ . = ALIGN(16);
+ .text : {
+  *(.text .stub .text.* .gnu.linkonce.t.* __ftr_alt_*)
+  *(.sfpr .glink)
+ } :text
+ PROVIDE(__etext = .);
+ . = ALIGN(8);
+ __ftr_fixup : { *(__ftr_fixup) }
+ .rodata : { *(.rodata .rodata.* .gnu.linkonce.r.*) }
+ .rodata1 : { *(.rodata1) }
+ .dynamic : { *(.dynamic) } :text :dynamic
+ .eh_frame_hdr : { *(.eh_frame_hdr) } :text :eh_frame_hdr
+ .eh_frame : { KEEP (*(.eh_frame)) } :text
+ .gcc_except_table : { *(.gcc_except_table) }
+ .rela.dyn ALIGN(8) : { *(.rela.dyn) }
+ .opd ALIGN(8) : { KEEP (*(.opd)) }
+ .got ALIGN(8) : { *(.got .toc) }
+ _end = .;
+ PROVIDE(end = .);
+ .comment 0 : { *(.comment) }
+ /DISCARD/ : {
+  *(.note.GNU-stack)
+  *(.branch_lt)
+  *(.data .data.* .gnu.linkonce.d.* .sdata*)
+  *(.bss .sbss .dynbss .dynsbss)
+ }
+}
+PHDRS
+{
+ text PT_LOAD FILEHDR PHDRS FLAGS(5);
+ dynamic PT_DYNAMIC FLAGS(4);
+ note PT_NOTE FLAGS(4);
+ eh_frame_hdr 0x6474e550;
+}
+VERSION
+{
+ LINUX_2.6.15 {
+ global: foo;
+ local: *;
+ };
+}

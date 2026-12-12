@@ -1,0 +1,6 @@
+MEMORY { ram : ORIGIN = 0x1000, LENGTH = 16
+other : ORIGIN = 0x2000, LENGTH = 8 }
+\
+         SECTIONS { .one : { *(.one) } > ram
+.two : { *(.two) } > ram
+.three : { *(.three) } > other }

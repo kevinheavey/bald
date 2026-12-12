@@ -1,0 +1,7 @@
+#pragma comment(linker, "/SUBSYSTEM:WINDOWS,6.2 /STACK:0x300000,0x3000")
+\
+         #pragma comment(linker, "/ENTRY:pragma_entry /RELEASE")
+\
+         int pragma_entry(void){ return 7; }
+\
+         int start(void){ return 42; }

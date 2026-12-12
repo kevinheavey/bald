@@ -1,0 +1,1 @@
+MEMORY { R : ORIGIN = ORIGIN(R), LENGTH = 16 }

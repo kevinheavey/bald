@@ -1,0 +1,1 @@
+SECTIONS { .mydata BLOCK(__section_alignment__) : { begin = .; KEEP(*(.mydata)) end = .; } } INSERT AFTER .data;

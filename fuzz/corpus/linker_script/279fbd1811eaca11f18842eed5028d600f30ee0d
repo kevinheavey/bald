@@ -1,0 +1,1 @@
+SECTIONS { .probe : { BYTE(1) } AT>missing }

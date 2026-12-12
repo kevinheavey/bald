@@ -1,0 +1,2 @@
+GLIBCXX_3.4 { global: disjunct; };
+GLIBCXX_3.4.5 { global: disjunct_new; } GLIBCXX_3.4;

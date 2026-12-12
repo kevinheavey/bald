@@ -1,0 +1,8 @@
+OUTPUT_ARCH(riscv)
+SECTIONS {
+  . = 0x80000000;
+  .init : { *(.init.text) }
+\
+         .text . : { *(.text*) }
+  /DISCARD/ : { *(.riscv.attributes) *(.comment) *(.note*) *(.eh_frame*) }
+}

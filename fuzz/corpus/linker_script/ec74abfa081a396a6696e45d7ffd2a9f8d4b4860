@@ -1,0 +1,1 @@
+size = DEFINED(size) ? size : 0x80; SECTIONS { .text 0x400000 : { *(.text) } .payload : { *(.extra) } }

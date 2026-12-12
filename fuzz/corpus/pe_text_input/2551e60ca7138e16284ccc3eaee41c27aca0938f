@@ -1,0 +1,4 @@
+LIBRARY sd.dll
+EXPORTS
+ SFun
+ FFun

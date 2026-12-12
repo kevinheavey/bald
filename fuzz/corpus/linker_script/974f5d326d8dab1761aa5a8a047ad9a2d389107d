@@ -1,0 +1,3 @@
+SECTIONS { .text 0x10000 : { *(.text*) . = ALIGN(8); _etext = .; }
+\
+         .ramfunc 0x40000000 : { *(.ramfunc) } }

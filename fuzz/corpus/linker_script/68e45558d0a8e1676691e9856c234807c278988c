@@ -1,0 +1,1 @@
+SECTIONS { /DISCARD/ : { *discard-global-callee.o(*) } .text : { *(.text*) } }

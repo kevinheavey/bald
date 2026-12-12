@@ -1,0 +1,1 @@
+A { local: extern "C++" { "f()"; }; }; B { global: *; };

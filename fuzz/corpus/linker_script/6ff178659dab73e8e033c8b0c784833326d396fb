@@ -1,0 +1,2 @@
+SECTIONS { .specific : { *(.data.special COMMON) } } INSERT AFTER .general; \
+             SECTIONS { .general : { *(.data.* COMMON) } }

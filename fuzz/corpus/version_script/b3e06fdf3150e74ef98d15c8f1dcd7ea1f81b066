@@ -1,0 +1,9 @@
+	.data
+	.globl foo
+	.align 4
+foo:	.word 7
+	.globl table
+table:	.word foo
+\
+         	.word local
+local:	.word 0

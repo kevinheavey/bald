@@ -1,0 +1,13 @@
+ASSERT(2 == (3 ? 2 : 1), "Should return 2")
+\
+         ASSERT(1 == (0 ? 2 : 1), "Should return 1")
+\
+         ASSERT(3 != (3 ? 2 : 1), "Should not return 3")
+\
+         SECTIONS { .text : { *(.text) } }
+\
+         tval1 = 3 ? 2 : 1;
+\
+         tval2 = 0 ? 2 : 1;
+\
+         tval3 = (. > 0) ? 0x30 : 0x40;

@@ -1,0 +1,6 @@
+LIBRARY t
+EXPORTS
+  foo == zzz
+  bar
+  baz == aaa
+  corge

@@ -1,0 +1,8 @@
+{run}local: ret
+.section .rt,"aw",@progbits
+.hidden hp
+hp: .quad datum
+.data
+.globl datum
+datum: .quad 42
+.quad local

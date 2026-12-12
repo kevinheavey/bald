@@ -1,0 +1,28 @@
+OUTPUT_ARCH(aarch64)
+ENTRY(_text)
+SECTIONS
+{
+ . = 0xffff800008000000;
+\
+         .head.text : { _text = .; KEEP(*(.head.text)) }
+\
+         .text : ALIGN(0x00010000) {
+  _stext = .;
+  *(.text.hot .text.hot.*) *(.text .text.fixup)
+  *(.got)
+ }
+\
+         .got.plt : { *(.got.plt) }
+\
+         ASSERT(SIZEOF(.got.plt) == 0 || SIZEOF(.got.plt) == 0x18, "Unexpected GOT/PLT entries detected!")
+\
+         . = ALIGN(0x00010000);
+ _etext = .;
+\
+         . = ALIGN((1 << 12));
+ .rodata : AT(ADDR(.rodata) - 0) { __start_rodata = .; *(.rodata) *(.rodata.*) }
+\
+         . = ALIGN((1 << 12));
+ .data : { *(.data) }
+ _end = .;
+}

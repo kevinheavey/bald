@@ -1,0 +1,1 @@
+V1 {global: used; foo; local:*;}; V2 {global:foo;} V1;

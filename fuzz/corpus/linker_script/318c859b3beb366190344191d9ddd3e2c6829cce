@@ -1,0 +1,2 @@
+SECTIONS { .text : { *(.text) } .data : { *(.data) } .tdata : { *(.tdata) } \
+             .tbss : { *(.tbss) } .rodata : { *(.rodata) } .foo : { *(.foo) } }

@@ -1,0 +1,1 @@
+SEARCH_DIR(inc) SECTIONS { . = 0x20000; .text : { *(.text) INCLUDE body.ld } }

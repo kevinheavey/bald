@@ -1,0 +1,1 @@
+SECTIONS { other = 7; } INSERT BEFORE .text;

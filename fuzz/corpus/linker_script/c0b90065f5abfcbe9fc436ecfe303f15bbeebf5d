@@ -1,0 +1,2 @@
+SEARCH_DIR(d)
+SECTIONS { .text : { *(.text) } }

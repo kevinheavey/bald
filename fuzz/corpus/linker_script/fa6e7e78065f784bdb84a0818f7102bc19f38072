@@ -1,0 +1,1 @@
+SECTIONS { . = 0x400000; .text : { *(.text) } PROVIDE(q = 16); observed = DEFINED(q); x = q; q = 5; PROVIDE(p = 16); y = p; PROVIDE(p = 32); .data : { *(.data) QUAD(p) } .tab : { tab_start = .; PROVIDE(r = 1); QUAD(r) PROVIDE(r = 2); } }

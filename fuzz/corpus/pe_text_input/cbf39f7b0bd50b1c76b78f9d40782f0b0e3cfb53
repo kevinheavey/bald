@@ -1,0 +1,7 @@
+EXPORTS
+ f1 @3
+ f1 @4 NONAME
+ f2
+ f2 DATA
+ f3=f2
+ f3=f1

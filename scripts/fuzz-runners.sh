@@ -14,3 +14,31 @@ fuzz_command() {
         runner=("$fuzz_bins/$name")
     fi
 }
+
+# Run fuzzers concurrently: each is a chain of mostly single-threaded
+# processes for a fixed wall-clock budget, so a serial sweep leaves cores idle.
+# fuzz_start LABEL COMMAND... runs COMMAND in the background once fewer than
+# $fuzz_jobs (FUZZ_JOBS, default nproc) are running; fuzz_finish waits for all
+# and calls fuzz_report LABEL LOG STATUS for each, in start order.
+fuzz_jobs=${FUZZ_JOBS:-$(nproc 2>/dev/null || echo 4)}
+fuzz_labels=()
+fuzz_logs=
+fuzz_start() {
+    local label=$1; shift
+    [ -n "$fuzz_logs" ] || fuzz_logs=$(mktemp -d "${TMPDIR:-/tmp}/bald-fuzz-sweep-XXXXXX")
+    local i=${#fuzz_labels[@]}
+    fuzz_labels+=("$label")
+    while [ "$(jobs -rp | wc -l)" -ge "$fuzz_jobs" ]; do wait -n || true; done
+    ( "$@" > "$fuzz_logs/$i.log" 2>&1; echo $? > "$fuzz_logs/$i.status" ) &
+}
+fuzz_finish() {
+    wait
+    local i failed=0
+    for i in "${!fuzz_labels[@]}"; do
+        fuzz_report "${fuzz_labels[$i]}" "$fuzz_logs/$i.log" "$(cat "$fuzz_logs/$i.status")" || failed=1
+    done
+    rm -rf "$fuzz_logs"
+    fuzz_labels=()
+    fuzz_logs=
+    return $failed
+}

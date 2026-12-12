@@ -1,0 +1,16 @@
+SECTIONS
+{
+  . = SIZEOF_HEADERS;
+  .text : { *(.text) }
+  .dynsym : { *(.dynsym) }
+\
+         .dynstr : { *(.dynstr) }
+  .hash : { *(.hash) }
+  .gnu.hash : { *(.gnu.hash) }
+\
+         .rela.dyn : { __rela_dyn_start = .; *(.rela*) }
+  . = ALIGN(0x1000);
+\
+         .dynamic : { *(.dynamic) }
+  .data : { *(.data) }
+}

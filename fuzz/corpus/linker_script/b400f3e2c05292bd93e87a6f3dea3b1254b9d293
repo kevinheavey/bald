@@ -1,0 +1,8 @@
+SECTIONS {
+  .text 0x400000 : { *(.text.a) *(.text.g) }
+  \
+         .rodata : { LONG(0xdeadbeef) }
+  .data 0x10000000 : { *(.data) }
+  \
+         .farcode 0x20000000 : { *(.farcode) }
+}

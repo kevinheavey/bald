@@ -1,0 +1,2 @@
+SECTIONS { . = 0x1000; .text : { *(.text) *(.myx) *(.myr) } \
+        .zz : { . += 0x40; } .data : { *(.data) *(.myw) } }

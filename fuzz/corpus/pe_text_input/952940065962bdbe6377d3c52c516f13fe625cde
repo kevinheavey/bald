@@ -1,0 +1,3 @@
+EXPORTS
+  Sleep=kernel32.Sleep @123 NONAME PRIVATE
+  other

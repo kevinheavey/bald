@@ -1,0 +1,1 @@
+SECTIONS { .vectors : { ASSERT(vector_table != 0, "native offset"); } } INSERT AFTER .text;

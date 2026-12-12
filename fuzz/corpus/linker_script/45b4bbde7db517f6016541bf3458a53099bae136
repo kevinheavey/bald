@@ -1,0 +1,7 @@
+INPUT(t.o)
+SECTIONS {
+  .debug_info 0 : { *(.gnu.lto_.debug_info*) }
+\
+         \x20 .debug_abbrev 0 : { *(.gnu.lto_.debug_abbrev*) }
+  .debug_str 0 : { *(.gnu.lto_.debug_str*) }
+}

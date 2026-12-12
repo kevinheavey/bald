@@ -1,0 +1,1 @@
+SECTIONS { .text.extra : { *(.text.extra) } PROVIDE_HIDDEN(handler = default_handler); } INSERT AFTER .text;
