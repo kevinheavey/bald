@@ -724,49 +724,33 @@ fn validate_merge_strings(par: &bald_par::Par, files: &[FileRef<'_>]) -> Result<
     use rayon::prelude::*;
     // Inputs are checked in parallel; the first failing input in order
     // reports, as a serial walk would.
-    let checked: Vec<Result<()>> = par.iter(files).map(|file| validate_file_merge_strings(file)).collect();
-    checked.into_iter().collect()
+    par.iter(files).find_map_first(|&file| validate_file_merge_strings(file).err()).map_or(Ok(()), Err)
 }
 
-fn validate_file_merge_strings(file: &FileRef<'_>) -> Result<()> {
+fn validate_file_merge_strings(file: FileRef<'_>) -> Result<()> {
     use bald_elf_types::{SHF_MERGE, SHF_STRINGS, SHT_NOBITS};
-    // The parse-time classes carry SHF_MERGE: read only merge sections'
-    // headers, not every one of a function-sections object's thousands.
-    let classes = (file.sec_class.len() == file.sections.len()).then_some(file.sec_class);
-    // Scan the one-byte classes, not the headers: a header is read only for
-    // a merge section.
-    let candidates: Box<dyn Iterator<Item = usize>> = match classes {
-        Some(classes) => {
-            Box::new(classes.iter().enumerate().filter(|(_, class)| class.merge()).map(|(index, _)| index))
-        }
-        None => Box::new(0..file.sections.len()),
-    };
-    for index in candidates {
+    let validate = |index: usize| -> Result<()> {
         let section = &file.sections[index];
         if section.sh_flags & SHF_MERGE == 0
             || section.sh_size == 0
             || section.sh_type == SHT_NOBITS
             || section.sh_entsize == 0
         {
-            continue;
+            return Ok(());
         }
         let data = file.section_bytes(index)?;
         let width = usize::try_from(section.sh_entsize).unwrap_or(usize::MAX);
         if section.sh_flags & SHF_STRINGS == 0 {
             anyhow::ensure!(
-                width != 0 && data.len().is_multiple_of(width),
+                data.len().is_multiple_of(width),
                 "{}: SHF_MERGE section size ({}) must be a multiple of sh_entsize ({})",
                 file.name,
                 data.len(),
                 { section.sh_entsize }
             );
-            continue;
+            return Ok(());
         }
-        if width == 0
-            || data.len() % width != 0
-            || data
-                .get(data.len().saturating_sub(width)..)
-                .is_none_or(|tail| tail.len() != width || tail.iter().any(|&b| b != 0))
+        if !data.len().is_multiple_of(width) || data.len() < width || data[data.len() - width..].iter().any(|&b| b != 0)
         {
             anyhow::bail!(
                 "{}: merge string section {} is not null terminated",
@@ -774,8 +758,15 @@ fn validate_file_merge_strings(file: &FileRef<'_>) -> Result<()> {
                 String::from_utf8_lossy(file.section_name(section))
             );
         }
+        Ok(())
+    };
+    // The one-byte parse-time classes carry SHF_MERGE. Scan those instead of
+    // reading every header in a function-sections object's thousands.
+    if file.sec_class.len() == file.sections.len() {
+        file.sec_class.iter().enumerate().filter(|(_, class)| class.merge()).try_for_each(|(index, _)| validate(index))
+    } else {
+        (0..file.sections.len()).try_for_each(validate)
     }
-    Ok(())
 }
 
 fn validate_target_options(

@@ -1,13 +1,12 @@
 //! Archive extraction in LLD input order.
-use crate::serial_step;
+use crate::{DrainState, serial_step};
 use anyhow::Result;
-use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
-use bald_resolve_extract_queue::ReadDefinition;
+use bald_resolve_extract_chosen::MemberSymbols;
 use bald_resolve_extract_queue::repeats::Repeats;
 use bald_resolve_extract_queue::{Cause, QueueEntry};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::Waiting;
-use bald_resolve_lazy_table::{EntryRef, LazyTable, raise_definition_state};
+use bald_resolve_lazy_table::{EntryRef, raise_definition_state};
 type Bindings = rustc_hash::FxHashMap<usize, Binding>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Binding {
@@ -22,9 +21,10 @@ enum Binding {
 #[inline(never)]
 pub(crate) fn settle<'a, 'link, 'table, M, R, E>(
     par: &bald_par::Par,
-    (lazy, chosen, members, rename): (&'table LazyTable, &mut Chosen<'link>, &M, &R),
-    (queue, causes, live, head): (&mut Vec<QueueEntry<'table>>, &mut Vec<Cause<'link>>, &mut [bool], &mut usize),
-    read_definitions: &[ReadDefinition<'table>],
+    state: &mut DrainState<'_, 'link, 'table>,
+    members: &M,
+    rename: &R,
+    head: &mut usize,
     on_extract: &mut E,
 ) -> Result<()>
 where
@@ -34,6 +34,8 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]>,
     E: FnMut(usize, Option<Cause<'link>>),
 {
+    let (lazy, read_definitions) = (state.lazy, state.read_definitions);
+    let DrainState { chosen, queue, causes, live, .. } = state;
     // When lld takes up a reference made when it read input `at`: then, if
     // it has read the member the reference extracts, or when it reads it.
     let when = |entry: &QueueEntry<'_>, at: usize| entry.target().max(at);
@@ -165,18 +167,16 @@ where
         };
         if let Some(&(_, WhyReferrer::File(file))) = causes.get(position) {
             let entry = queue[position].entry;
-            let dso = reference_order.get(file.index(), entry.state(lazy)) != 0;
+            let state = entry.state(lazy);
+            let key = std::ptr::from_ref(state) as usize;
+            let dso = reference_order.get(file.index(), state) != 0;
             if dso
                 && file.index() < lazy.order().archive_start(queue[position].target())
-                && eager_strong.get(&(std::ptr::from_ref(entry.state(lazy)) as usize)).is_none_or(|at| *at > now)
-                && matches!(
-                    regular_bindings.get(&(std::ptr::from_ref(entry.state(lazy)) as usize)),
-                    Some(Binding::DsoWeak | Binding::RegularWeak)
-                )
+                && eager_strong.get(&(key)).is_none_or(|at| *at > now)
+                && matches!(regular_bindings.get(&(key)), Some(Binding::DsoWeak | Binding::RegularWeak))
             {
                 continue;
             }
-            let key = std::ptr::from_ref(entry.state(lazy)) as usize;
             if !dso && let Some(binding) = bound.may_hold(key).then(|| regular_bindings.get_mut(&key)).flatten() {
                 *binding = Binding::RegularStrong;
             }

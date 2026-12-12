@@ -58,7 +58,7 @@ pub fn drain_with_threshold<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
     members: &M,
     rename: &R,
     want_why: bool,
-    state: DrainState<'_, 'link, 'table>,
+    mut state: DrainState<'_, 'link, 'table>,
     mut on_extract: E,
 ) -> Result<()>
 where
@@ -68,61 +68,38 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
     E: FnMut(usize, Option<Cause<'link>>),
 {
-    let DrainState { lazy, queue, causes, live, chosen, own_pool, read_definitions } = state;
     // lld decides every reference when it reads it.
-    let late =
-        if chosen.lld_order() { Vec::new() } else { take_late_references(queue, causes, want_why, chosen.in_order()) };
-    chosen.start_drain(queue.len());
+    let late = if state.chosen.lld_order() {
+        Vec::new()
+    } else {
+        take_late_references(state.queue, state.causes, want_why, state.chosen.in_order())
+    };
+    state.chosen.start_drain(state.queue.len());
     let mut head = 0usize;
-    {
-        settle::<MINIMUM, _, _, _>(
-            par,
-            lazy,
-            chosen,
-            members,
-            rename,
-            want_why,
-            queue,
-            causes,
-            live,
-            (own_pool, read_definitions),
-            &mut head,
-            &mut on_extract,
-        )?;
-        // Each late reference is decided once everything read before it has
-        // settled, and what it extracts settles before the next one.
-        for (entry, cause) in late {
-            if chosen.needs_restart() {
-                break;
-            }
-            if entry.settled(lazy) && entry.in_group {
+    settle::<MINIMUM, _, _, _>(par, members, rename, want_why, &mut state, &mut head, &mut on_extract)?;
+    // Each late reference is decided once everything read before it has
+    // settled, and what it extracts settles before the next one.
+    for (entry, cause) in late {
+        if state.chosen.needs_restart() {
+            break;
+        }
+        if entry.settled(state.lazy) {
+            if entry.in_group {
                 // What defines the name may come after the group, where GNU
                 // ld's next pass over it extracts the member first.
-                chosen.contest();
+                state.chosen.contest();
             }
-            if entry.settled(lazy) || live[entry.target()] {
-                continue;
-            }
-            queue.push(entry);
-            causes.extend(cause);
-            settle::<MINIMUM, _, _, _>(
-                par,
-                lazy,
-                chosen,
-                members,
-                rename,
-                want_why,
-                queue,
-                causes,
-                live,
-                (own_pool, read_definitions),
-                &mut head,
-                &mut on_extract,
-            )?;
+            continue;
         }
+        if state.live[entry.target()] {
+            continue;
+        }
+        state.queue.push(entry);
+        state.causes.extend(cause);
+        settle::<MINIMUM, _, _, _>(par, members, rename, want_why, &mut state, &mut head, &mut on_extract)?;
     }
-    if !chosen.needs_restart() {
-        chosen.settle_unproved((lazy, members), queue, live);
+    if !state.chosen.needs_restart() {
+        state.chosen.settle_unproved((state.lazy, members), state.queue, state.live);
     }
     Ok(())
 }
@@ -160,18 +137,12 @@ fn take_late_references<'link, 'table>(
     late
 }
 /// Drain the queue from `head` until nothing more is queued.
-#[expect(clippy::too_many_arguments)]
 fn settle<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
     par: &bald_par::Par,
-    lazy: &'table LazyTable,
-    chosen: &mut Chosen<'link>,
     members: &M,
     rename: &R,
     want_why: bool,
-    queue: &mut Vec<QueueEntry<'table>>,
-    causes: &mut Vec<Cause<'link>>,
-    live: &mut [bool],
-    (own_pool, read_definitions): (&Cell<bool>, &[ReadDefinition<'table>]),
+    state: &mut DrainState<'_, 'link, 'table>,
     head: &mut usize,
     on_extract: &mut E,
 ) -> Result<()>
@@ -182,29 +153,14 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
     E: FnMut(usize, Option<Cause<'link>>),
 {
-    if chosen.in_order() {
-        return settle_in_scan_order(
-            lazy,
-            chosen,
-            members,
-            rename,
-            queue,
-            causes,
-            live,
-            head,
-            read_definitions,
-            on_extract,
-        );
+    if state.chosen.in_order() {
+        return settle_in_scan_order(state, members, rename, head, on_extract);
     }
-    if chosen.lld_order() {
-        return lld_order::settle(
-            par,
-            (lazy, chosen, members, rename),
-            (queue, causes, live, head),
-            read_definitions,
-            on_extract,
-        );
+    if state.chosen.lld_order() {
+        return lld_order::settle(par, state, members, rename, head, on_extract);
     }
+    let lazy = state.lazy;
+    let DrainState { chosen, queue, causes, live, own_pool, .. } = state;
     while *head < queue.len() && !chosen.needs_restart() {
         let end = queue.len();
         // COMMON upgrades are decided serially: their state may still rise
@@ -247,19 +203,13 @@ where
 /// reference waits for the next sweep unless a later member also provides
 /// it. Names already defined when the map passes them stay skipped, even
 /// if a later COMMON would otherwise upgrade them.
-#[expect(clippy::too_many_arguments)]
 #[cold]
 #[inline(never)]
 fn settle_in_scan_order<'a, 'link, 'table, M, R, E>(
-    lazy: &'table LazyTable,
-    chosen: &mut Chosen<'link>,
+    state: &mut DrainState<'_, 'link, 'table>,
     members: &M,
     rename: &R,
-    queue: &mut Vec<QueueEntry<'table>>,
-    causes: &mut Vec<Cause<'link>>,
-    live: &mut [bool],
     head: &mut usize,
-    read_definitions: &[ReadDefinition<'table>],
     on_extract: &mut E,
 ) -> Result<()>
 where
@@ -269,6 +219,8 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]>,
     E: FnMut(usize, Option<Cause<'link>>),
 {
+    let (lazy, read_definitions) = (state.lazy, state.read_definitions);
+    let DrainState { chosen, queue, causes, live, .. } = state;
     let order = lazy.order();
     let mut pending = Waiting::default();
     // The visits of references whose member is already live: popping one

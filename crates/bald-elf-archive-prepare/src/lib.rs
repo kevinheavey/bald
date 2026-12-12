@@ -62,145 +62,51 @@ pub struct PreparationOptions<'a> {
     pub reports: ExtractionReports<'a>,
 }
 
-trait ArchivePopulation<'link>: Sized + Sync {
-    type Unit: Sync + ExtractionInput<'link>;
-    fn refs(&self) -> Vec<InputRef<'_, 'link>>;
-
-    fn units(&self) -> &[Self::Unit];
-    fn lazy_bytes(unit: &Self::Unit) -> usize;
-    fn eager_object(unit: &Self::Unit) -> Option<&'link ObjectFile<'link>>;
-    fn unit_name(unit: &Self::Unit) -> bald_input_origin::Source<'_>;
-
-    #[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
-    fn select_live(
-        &self,
-        par: &bald_par::Par,
-        storage: &'link LinkStorage,
-        roots: bald_resolve_extract_types::Roots<'_>,
-        pre: Option<&PreParsed<'link>>,
-        on_parsed: Option<&resolve::OnParsed<'_, 'link>>,
-        why: Option<&mut Vec<WhyExtract<'link>>>,
-        globs: Option<(&[String], usize)>,
-    ) -> Result<bald_resolve_extract_types::Selection>;
-
-    fn materialize(
-        self,
-        par: &bald_par::Par,
-        storage: &'link LinkStorage,
-        live: &[bool],
-        pre: Option<&PreParsed<'link>>,
-    ) -> Result<MaterializedInputs<'link>>;
+/// Only the per-input details differ between the raw and post-plugin walks.
+/// Both paths keep the original vector for extraction and materialization.
+trait ArchiveUnit<'link>: ExtractionInput<'link> {
+    fn lazy_bytes(&self) -> usize;
+    fn eager_object(&self) -> Option<&'link ObjectFile<'link>>;
+    fn unit_name(&self) -> bald_input_origin::Source<'_>;
 }
 
-struct RawArchivePopulation<'link>(Vec<RawInput<'link>>);
-
-impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
-    type Unit = RawInput<'link>;
-
-    fn units(&self) -> &[Self::Unit] {
-        &self.0
-    }
-
-    fn refs(&self) -> Vec<InputRef<'_, 'link>> {
-        input_refs(&self.0)
-    }
-
-    fn select_live(
-        &self,
-        par: &bald_par::Par,
-        storage: &'link LinkStorage,
-        roots: bald_resolve_extract_types::Roots<'_>,
-        pre: Option<&PreParsed<'link>>,
-        on_parsed: Option<&resolve::OnParsed<'_, 'link>>,
-        why: Option<&mut Vec<WhyExtract<'link>>>,
-        globs: Option<(&[String], usize)>,
-    ) -> Result<bald_resolve_extract_types::Selection> {
-        // The engine's RawInput copy lives in its own crate.
-        resolve::select_live_raw_pipelined(par, storage, &self.0, roots, pre, on_parsed, why, globs)
-    }
-
-    fn lazy_bytes(unit: &Self::Unit) -> usize {
-        match unit {
-            RawInput::Member(member) => member.data.len(),
-            RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => 0,
+impl<'link> ArchiveUnit<'link> for RawInput<'link> {
+    fn lazy_bytes(&self) -> usize {
+        match self {
+            Self::Member(member) => member.data.len(),
+            Self::Object(_) | Self::Lto(_) | Self::Dso(_) => 0,
         }
     }
 
-    fn eager_object(unit: &Self::Unit) -> Option<&'link ObjectFile<'link>> {
-        match unit {
-            RawInput::Object(object) => Some(object),
-            RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+    fn eager_object(&self) -> Option<&'link ObjectFile<'link>> {
+        match self {
+            Self::Object(object) => Some(object),
+            Self::Lto(_) | Self::Member(_) | Self::Dso(_) => None,
         }
     }
 
-    fn unit_name(unit: &Self::Unit) -> bald_input_origin::Source<'_> {
-        raw_unit_name(unit)
-    }
-
-    fn materialize(
-        self,
-        par: &bald_par::Par,
-        storage: &'link LinkStorage,
-        live: &[bool],
-        pre: Option<&PreParsed<'link>>,
-    ) -> Result<MaterializedInputs<'link>> {
-        materialize::materialize_selected_raw(par, storage, self.0, live, pre)
+    fn unit_name(&self) -> bald_input_origin::Source<'_> {
+        raw_unit_name(self)
     }
 }
 
-struct LoadedArchivePopulation<'link>(Vec<LoadedFile<'link>>);
-
-impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
-    type Unit = LoadedFile<'link>;
-
-    fn units(&self) -> &[Self::Unit] {
-        &self.0
-    }
-
-    fn refs(&self) -> Vec<InputRef<'_, 'link>> {
-        input_refs(&self.0)
-    }
-
-    fn select_live(
-        &self,
-        par: &bald_par::Par,
-        storage: &'link LinkStorage,
-        roots: bald_resolve_extract_types::Roots<'_>,
-        pre: Option<&PreParsed<'link>>,
-        on_parsed: Option<&resolve::OnParsed<'_, 'link>>,
-        why: Option<&mut Vec<WhyExtract<'link>>>,
-        globs: Option<(&[String], usize)>,
-    ) -> Result<bald_resolve_extract_types::Selection> {
-        // This crate holds the engine's one LoadedFile copy.
-        resolve::select_live_pipelined_globs(par, storage, &self.0, roots, pre, on_parsed, why, globs)
-    }
-
-    fn lazy_bytes(unit: &Self::Unit) -> usize {
-        match unit {
-            LoadedFile::Lazy(member) => member.data.len(),
-            LoadedFile::Eager(_) | LoadedFile::Dso(_) => 0,
+impl<'link> ArchiveUnit<'link> for LoadedFile<'link> {
+    fn lazy_bytes(&self) -> usize {
+        match self {
+            Self::Lazy(member) => member.data.len(),
+            Self::Eager(_) | Self::Dso(_) => 0,
         }
     }
 
-    fn eager_object(unit: &Self::Unit) -> Option<&'link ObjectFile<'link>> {
-        match unit {
-            LoadedFile::Eager(object) => Some(object),
-            LoadedFile::Lazy(_) | LoadedFile::Dso(_) => None,
+    fn eager_object(&self) -> Option<&'link ObjectFile<'link>> {
+        match self {
+            Self::Eager(object) => Some(object),
+            Self::Lazy(_) | Self::Dso(_) => None,
         }
     }
 
-    fn unit_name(unit: &Self::Unit) -> bald_input_origin::Source<'_> {
-        loaded_unit_name(unit)
-    }
-
-    fn materialize(
-        self,
-        par: &bald_par::Par,
-        storage: &'link LinkStorage,
-        live: &[bool],
-        pre: Option<&PreParsed<'link>>,
-    ) -> Result<MaterializedInputs<'link>> {
-        materialize::materialize_pre_indexed(par, storage, self.0, live, pre)
+    fn unit_name(&self) -> bald_input_origin::Source<'_> {
+        loaded_unit_name(self)
     }
 }
 
@@ -228,21 +134,42 @@ fn parse_pipelines<'link>(
     reason = "archive preparation keeps independent phase inputs and outputs explicit"
 )]
 #[inline(always)]
-fn prepare_population<'link, P: ArchivePopulation<'link>>(
+fn prepare_population<'link, U: ArchiveUnit<'link>>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     output_transaction: &OutputTransaction,
     mut options: PreparationOptions<'_>,
     timer: &mut Timer,
-    population: P,
+    population: Vec<U>,
+    select_live: impl Fn(
+        &bald_par::Par,
+        &'link LinkStorage,
+        &[U],
+        bald_resolve_extract_types::Roots<'_>,
+        Option<&PreParsed<'link>>,
+        Option<&resolve::OnParsed<'_, 'link>>,
+        Option<&mut Vec<WhyExtract<'link>>>,
+        Option<(&[String], usize)>,
+    ) -> Result<bald_resolve_extract_types::Selection>
+    + Sync,
+    materialize: impl FnOnce(
+        &bald_par::Par,
+        &'link LinkStorage,
+        Vec<U>,
+        &[bool],
+        Option<&PreParsed<'link>>,
+    ) -> Result<MaterializedInputs<'link>>,
     lto: Option<Plugins<'link>>,
     excluded_lto_symbols: ExcludedLtoSymbols,
     layout_prepopulate: Option<LayoutPrepopulate>,
-) -> Result<PreparedLink<'link>> {
-    let lazy_bytes = population.units().iter().map(P::lazy_bytes).sum();
-    let (mut pre, merge_pipeline, gc_pipeline) =
-        parse_pipelines(population.units().len(), lazy_bytes, options.pipelines);
+) -> Result<PreparedLink<'link>>
+where
+    for<'a> &'a U: Into<InputRef<'a, 'link>>,
+{
+    let units = population.as_slice();
+    let lazy_bytes = units.iter().map(U::lazy_bytes).sum();
+    let (mut pre, merge_pipeline, gc_pipeline) = parse_pipelines(units.len(), lazy_bytes, options.pipelines);
     let analyze = |par: &bald_par::Par, idx: usize, object: &'link ObjectFile<'link>| {
         if let Some(pipeline) = merge_pipeline.as_ref() {
             pipeline.fill(storage, cache.read(), idx, object);
@@ -286,8 +213,8 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if want_why {
         policy.push_str("|causes");
     }
-    let closure = bald_elf_archive_reuse::Plan::open(par, cache.read(), population.units(), policy.as_bytes());
-    let retained = closure.as_ref().and_then(|plan| plan.load(storage, population.units().len()));
+    let closure = bald_elf_archive_reuse::Plan::open(par, cache.read(), units, policy.as_bytes());
+    let retained = closure.as_ref().and_then(|plan| plan.load(storage, units.len()));
     let mut why_records = Vec::new();
     let mut replayed = false;
     let mut why = want_why.then_some(&mut why_records);
@@ -306,24 +233,20 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         skip_backward_from_dsos: options.roots.skip_backward_from_dsos,
     };
     let undefined = if options.roots.ld_lld && !options.roots.undefined_glob.is_empty() {
-        catalog_undefined_globs(options.roots.undefined, options.roots.undefined_glob, population.units())
+        catalog_undefined_globs(options.roots.undefined, options.roots.undefined_glob, units)
     } else {
-        expand_undefined_globs(
-            par,
-            options.roots.ld_lld,
-            options.roots.undefined,
-            options.roots.undefined_glob,
-            population.units(),
-        )
+        expand_undefined_globs(par, options.roots.ld_lld, options.roots.undefined, options.roots.undefined_glob, units)
     };
-    let mut roots: Vec<_> = options.roots.undefined.iter().chain(options.roots.extract_only).cloned().collect();
-    let start = roots.len();
-    let globs = (options.roots.ld_lld && undefined.len() > options.roots.undefined.len())
-        .then_some((options.roots.undefined_glob, start));
-    if options.roots.ld_lld {
-        roots.extend_from_slice(&undefined[options.roots.undefined.len()..]);
-    } else {
-        roots = undefined.iter().chain(options.roots.extract_only).cloned().collect();
+    // GNU expands globs before extraction-only roots. LLD appends them
+    // afterward and records the boundary so their read phases stay distinct.
+    let forced = if options.roots.ld_lld { options.roots.undefined } else { &undefined };
+    let mut roots = Vec::with_capacity(undefined.len() + options.roots.extract_only.len());
+    roots.extend_from_slice(forced);
+    roots.extend_from_slice(options.roots.extract_only);
+    let globs =
+        (options.roots.ld_lld && undefined.len() > forced.len()).then_some((options.roots.undefined_glob, roots.len()));
+    if globs.is_some() {
+        roots.extend_from_slice(&undefined[forced.len()..]);
     }
     // `take` makes the selector closure own a mutable slot rather than the
     // borrow itself, so it can run beside the eager-object GC scan.
@@ -333,13 +256,12 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             (merge_pipeline.is_some() || gc_pipeline.is_some()).then_some(&analyze as &resolve::OnParsed<'_, 'link>);
         // Plain lld links: one map of archive definitions decides.
         let simple = why.is_none() && globs.is_none();
-        let units = population.units();
         if let Some(selection) =
             bald_resolve_extract_onepass::select(par, storage, units, &roots, (pre.as_ref(), on_parsed), simple)
         {
             return Ok(selection);
         }
-        let selection = population.select_live(par, storage, roots, pre.as_ref(), on_parsed, why.take(), globs)?;
+        let selection = select_live(par, storage, units, roots, pre.as_ref(), on_parsed, why.take(), globs)?;
         bald_resolve_extract_onepass::check_plan(&selection.live);
         Ok(selection)
     };
@@ -362,8 +284,8 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         par.join(
             |par| select(par),
             |par| {
-                par.iter(population.units()).enumerate().for_each_par(|par, (idx, unit)| {
-                    if let Some(object) = P::eager_object(unit) {
+                par.iter(units).enumerate().for_each_par(|par, (idx, unit)| {
+                    if let Some(object) = unit.eager_object() {
                         pipeline.fill(par, storage, cache, idx, object);
                     }
                 })
@@ -376,13 +298,13 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     // The ordinary forward closure never pays for another graph or scan.
     // Proofs use all potential outside references and temporary native views;
     // the final materializer below always reads the original ELF records.
-    if options.pipelines.gc_backrefs && !replayed && bald_elf_gc_backrefs::needed(population.units(), &selection) {
-        let parsed = pre.get_or_insert_with(|| PreParsed::new(population.units().len()));
+    if options.pipelines.gc_backrefs && !replayed && bald_elf_gc_backrefs::needed(units, &selection) {
+        let parsed = pre.get_or_insert_with(|| PreParsed::new(units.len()));
         if let Some(corrected) = bald_elf_gc_backrefs::replay(
             par,
             storage,
             cache,
-            &population.refs(),
+            &input_refs(units),
             bald_resolve_extract_types::Roots { undefined: &roots, ..root_options },
             &selection,
             parsed,
@@ -411,9 +333,9 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             timer.prints_stats(),
         );
     }
-    let name_of = |index: bald_input_types::FileId| P::unit_name(&population.units()[index.index()]);
+    let name_of = |index: bald_input_types::FileId| units[index.index()].unit_name();
     if let Some(diagnostics) = options.reports.backrefs {
-        warn_backward_references::<true>(diagnostics, &why_records, population.units(), &name_of);
+        warn_backward_references::<true>(diagnostics, &why_records, units, &name_of);
     }
     let merged = options.provenance.as_mut().and_then(|provenance| provenance.report(&live, &why_records, name_of));
     let report_live = merged.as_ref().map_or(live.as_slice(), |m| m.live.as_slice());
@@ -439,7 +361,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         )
     })?;
     timer.phase("extract");
-    let (start, count) = options.trace_inputs.unwrap_or((0, population.units().len()));
+    let (start, count) = options.trace_inputs.unwrap_or((0, units.len()));
     bald_elf_reports::symbol_trace::command_line(
         options.trace_symbols,
         options.roots.undefined.iter().map(|name| name.as_bytes()),
@@ -447,7 +369,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     );
     bald_elf_reports::symbol_trace::report(
         par,
-        &population.units()[start..start + count],
+        &units[start..start + count],
         &live[start..start + count],
         options.trace_symbols,
         &bald_resolve_extract_types::Roots { undefined: &roots, ..root_options },
@@ -459,8 +381,8 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if !options.roots.ld_lld && lto.is_some() {
         // Native members became eager before codegen, but their constructors
         // and sections still follow the archive's original extraction walk.
-        for (input, unit) in population.units().iter().enumerate() {
-            if let Some(object) = P::eager_object(unit) {
+        for (input, unit) in units.iter().enumerate() {
+            if let Some(object) = unit.eager_object() {
                 let order = object.origin.load_order();
                 if order != 0 {
                     if extracted.is_empty() {
@@ -485,7 +407,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if retained_reorder || options.roots.ld_lld && !order.is_empty() || !load_at.is_empty() || !order.is_sorted() {
         loaded_at.reserve(live.len());
         let mut previous = None;
-        for (input, unit) in population.units().iter().enumerate() {
+        for (input, unit) in units.iter().enumerate() {
             let archive = match unit.extraction_view() {
                 ExtractionView::Summary { name, lazy: true, .. } => {
                     name.get(..unit.archive_name_len() as usize).filter(|name| !name.is_empty())
@@ -507,12 +429,12 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     // pipelines as it parses: feed them here, or the phases after pay for
     // their scans on fewer threads.
     let lazy: Vec<bool> = if replayed && (merge_pipeline.is_some() || gc_pipeline.is_some()) {
-        population.units().iter().map(|unit| P::eager_object(unit).is_none()).collect()
+        units.iter().map(|unit| unit.eager_object().is_none()).collect()
     } else {
         Vec::new()
     };
     let MaterializedInputs { mut files, dsos, mut file_indices, dso_indices } =
-        population.materialize(par, storage, &live, pre.as_ref())?;
+        materialize(par, storage, population, &live, pre.as_ref())?;
     if !lazy.is_empty() {
         par.iter(&files).zip(&file_indices).for_each_par(|par, (&object, &input)| {
             if lazy[input] {
@@ -560,19 +482,17 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         }
     };
     par.iter_mut(&mut files).zip(&file_indices).enumerate().with_min_len(64).for_each(reorder);
-    let mut undefined = if options.roots.ld_lld {
+    let mut undefined = if globs.is_some() {
+        // LLD archive glob demands become regular declarations when read.
+        // DSO-only matches have no such declaration: keep their -u
+        // demand for final resolution and dynamic-symbol emission.
         let mut forced = options.roots.undefined.to_vec();
-        if !options.roots.undefined_glob.is_empty() {
-            // Archive glob demands become regular declarations when read.
-            // DSO-only matches have no such declaration: keep their -u
-            // demand for final resolution and dynamic-symbol emission.
-            forced.extend(
-                undefined
-                    .into_iter()
-                    .skip(options.roots.undefined.len())
-                    .filter(|name| dsos.iter().any(|dso| dso.definition(name.as_bytes()).is_some())),
-            );
-        }
+        forced.extend(
+            undefined
+                .into_iter()
+                .skip(options.roots.undefined.len())
+                .filter(|name| dsos.iter().any(|dso| dso.definition(name.as_bytes()).is_some())),
+        );
         forced
     } else {
         undefined
@@ -641,7 +561,10 @@ pub fn prepare_raw<'link>(
         output_transaction,
         options,
         timer,
-        RawArchivePopulation(raw),
+        raw,
+        // The engine's RawInput copy lives in its own crate.
+        resolve::select_live_raw_pipelined,
+        materialize::materialize_selected_raw,
         lto,
         Default::default(),
         layout_prepopulate,
@@ -672,7 +595,10 @@ pub fn prepare_loaded<'link>(
         output_transaction,
         options,
         timer,
-        LoadedArchivePopulation(loaded),
+        loaded,
+        // This crate holds the engine's one LoadedFile copy.
+        resolve::select_live_pipelined_globs,
+        materialize::materialize_pre_indexed,
         lto,
         excluded_lto_symbols,
         layout_prepopulate,
@@ -699,12 +625,9 @@ mod tests {
             syms: bald_input_types::LazyRows::Ready(&symbols),
             meta: &metadata,
         };
-        let raw = RawArchivePopulation(vec![RawInput::Member(&member)]);
-        let loaded = LoadedArchivePopulation(vec![LoadedFile::Lazy(&member)]);
-
-        let raw_unit = &raw.units()[0];
-        let loaded_unit = &loaded.units()[0];
-        assert_eq!(RawArchivePopulation::lazy_bytes(raw_unit), LoadedArchivePopulation::lazy_bytes(loaded_unit));
+        let raw_unit = RawInput::Member(&member);
+        let loaded_unit = LoadedFile::Lazy(&member);
+        assert_eq!(raw_unit.lazy_bytes(), loaded_unit.lazy_bytes());
         let ExtractionView::Summary { syms: raw_symbols, lazy: true, .. } = raw_unit.extraction_view() else {
             panic!("expected lazy raw member");
         };
@@ -712,11 +635,8 @@ mod tests {
             panic!("expected lazy loaded member");
         };
         assert!(std::ptr::eq(raw_symbols.rows(), loaded_symbols.rows()));
-        assert_eq!(
-            RawArchivePopulation::unit_name(raw_unit).display_bytes(),
-            LoadedArchivePopulation::unit_name(loaded_unit).display_bytes()
-        );
-        assert!(RawArchivePopulation::eager_object(raw_unit).is_none());
-        assert!(LoadedArchivePopulation::eager_object(loaded_unit).is_none());
+        assert_eq!(raw_unit.unit_name().display_bytes(), loaded_unit.unit_name().display_bytes());
+        assert!(raw_unit.eager_object().is_none());
+        assert!(loaded_unit.eager_object().is_none());
     }
 }

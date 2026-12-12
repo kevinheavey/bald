@@ -1,6 +1,9 @@
 //! The binding LLD transfers from an eager original to its wrapper.
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
+use bald_name_routes::Routes;
+use bald_par::Once;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
+use std::borrow::Borrow;
 
 /// Option roots are literal except real aliases; wrapper binding is captured
 /// from the original before forcing the real-name alias itself.
@@ -15,7 +18,7 @@ pub fn roots<'link, T: ExtractionInput<'link>>(
     for file in files {
         observe(file, &slots, &mut stats);
     }
-    roots_from(undefined, wrap, &slots, &stats, lazy)
+    roots_from(undefined, wrap, &slots.names, &stats, lazy)
 }
 
 /// `roots`, given each wrapped name's observations at its slot.
@@ -48,13 +51,23 @@ fn roots_from(
     roots
 }
 
+struct WrapSlots<'a> {
+    names: rustc_hash::FxHashMap<&'a [u8], usize>,
+    first: [bool; 256],
+    // All inputs in this pass share the same spellings. Only complete
+    // symbol summaries need routes, so leave them unbuilt otherwise.
+    routes: Once<Routes>,
+}
+
 /// Each distinct wrapped name's slot: the index of its first listing.
-fn slots(names: &[String]) -> rustc_hash::FxHashMap<&[u8], usize> {
+fn slots(names: &[String]) -> WrapSlots<'_> {
     let mut slots = rustc_hash::FxHashMap::default();
+    let mut first = [false; 256];
     for (index, name) in names.iter().enumerate() {
+        first[usize::from(name.as_bytes().first().copied().unwrap_or(0))] = true;
         slots.entry(name.as_bytes()).or_insert(index);
     }
-    slots
+    WrapSlots { names: slots, first, routes: Once::new() }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -110,29 +123,23 @@ impl BindingStats {
 
 /// Note, in order, the same eager binding observations `binding` makes,
 /// for each wrapped name at its slot.
-fn observe<'link, T: ExtractionInput<'link>>(
-    file: &T,
-    slots: &rustc_hash::FxHashMap<&[u8], usize>,
-    stats: &mut [BindingStats],
-) {
+fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, stats: &mut [BindingStats]) {
     // A slot names the whole symbol name, or a definition's name before its
     // default version, so it starts the name. Test the first byte and then
     // the prefixes before measuring or hashing millions of mangled names.
-    let mut first = [false; 256];
-    for name in slots.keys() {
-        first[usize::from(name.first().copied().unwrap_or(0))] = true;
-    }
+    let slots = &wrapped.names;
     let candidate = |tail: &[u8]| {
-        first[usize::from(tail.first().copied().unwrap_or(0))] && slots.keys().any(|name| tail.starts_with(name))
+        wrapped.first[usize::from(tail.first().copied().unwrap_or(0))]
+            && slots.keys().any(|name| tail.starts_with(name))
     };
-    let routes = || bald_name_routes::Routes::new(slots.iter().map(|(&name, &slot)| (name, slot)));
+    let routes = || wrapped.routes.get_or_init(|| Routes::new(slots.iter().map(|(&name, &slot)| (name, slot))));
     match file.extraction_view() {
         ExtractionView::Object(object) => {
             // Without versions a slot names the whole symbol name.
             let routes = (!object.versioned_globals && complete(object)).then(routes);
             for (index, symbol) in object.symbols[object.first_global..].iter().enumerate() {
                 let definition = !symbol.is_undef();
-                let slot = match (&routes, object.gsym_meta.get(index)) {
+                let slot = match (routes, object.gsym_meta.get(index)) {
                     (Some(routes), Some(meta)) => routes.find(meta.len, meta.h, || object.sym_name(symbol)),
                     _ if !object.strtab.get(symbol.st_name as usize..).is_none_or(candidate) => None,
                     _ => slots.get(symbol_name(object.sym_name(symbol), definition)).copied(),
@@ -152,7 +159,7 @@ fn observe<'link, T: ExtractionInput<'link>>(
                     LazySym::WeakUndef(name) => (*name, false, false),
                 };
                 // Only a default-version definition answers for a shorter name.
-                let slot = match (&routes, meta.get(index)) {
+                let slot = match (routes, meta.get(index)) {
                     (Some(routes), Some(meta)) if meta.flags & GsymMeta::DEFAULT_VERSION == 0 => {
                         routes.find(meta.len, meta.h, || name)
                     }
@@ -265,9 +272,10 @@ impl RealRoots {
             return Vec::new();
         }
         let originals = originals(wrap);
+        let routes = Once::new();
         let Self { seeded, real, read, .. } = self;
         read.resize_with(files.len(), || None);
-        fill_new(par, files, live, read, |file| real_facts(file, &originals));
+        fill_new(par, files, live, read, |file| real_facts(file, &originals, &routes));
         let facts = read.iter().zip(live).filter(|(_, live)| **live).filter_map(|(facts, _)| facts.as_ref());
         let mut roots = late_roots_from(wrap, facts, |index| {
             real.get_or_insert_with(|| {
@@ -285,7 +293,7 @@ impl RealRoots {
                         earlier.iter_mut().zip(&later).for_each(|(earlier, later)| earlier.absorb(later));
                         earlier
                     });
-                wrap.iter().map(|name| stats[slots[name.as_bytes()]].real_root()).collect()
+                wrap.iter().map(|name| stats[slots.names[name.as_bytes()]].real_root()).collect()
             })[index]
         });
         roots.retain(|name| seeded.insert(name.clone()));
@@ -318,9 +326,10 @@ pub fn late_roots<'link, T: ExtractionInput<'link>>(
         return Vec::new();
     }
     let originals = originals(wrap);
-    let facts: Vec<RealFacts> =
-        (files.iter().zip(live)).filter(|(_, live)| **live).map(|(file, _)| real_facts(file, &originals)).collect();
-    late_roots_from(wrap, facts.iter(), |index| real_root(files, wrap[index].as_bytes()))
+    let routes = Once::new();
+    let facts =
+        (files.iter().zip(live)).filter(|(_, live)| **live).map(|(file, _)| real_facts(file, &originals, &routes));
+    late_roots_from(wrap, facts, |index| real_root(files, wrap[index].as_bytes()))
 }
 
 /// Each wrapped name's index; a repeated name keeps its last.
@@ -338,30 +347,31 @@ struct RealFacts {
 fn real_facts<'link, T: ExtractionInput<'link>>(
     file: &T,
     originals: &rustc_hash::FxHashMap<&[u8], usize>,
+    shared: &Once<(Routes, Routes)>,
 ) -> RealFacts {
     let mut facts = RealFacts { reads: Vec::new(), defines: Vec::new() };
     // Both facts match whole names, versioned or not.
     let routes = || {
-        let reals: Vec<Vec<u8>> = originals.keys().map(|name| [b"__real_".as_slice(), name].concat()).collect();
-        let reads = (reals.iter().zip(originals.values())).map(|(real, &index)| (real.as_slice(), index));
-        let defines = originals.iter().map(|(&name, &index)| (name, index));
-        (bald_name_routes::Routes::new(reads), bald_name_routes::Routes::new(defines))
+        shared.get_or_init(|| {
+            let reals: Vec<Vec<u8>> = originals.keys().map(|name| [b"__real_".as_slice(), name].concat()).collect();
+            let reads = (reals.iter().zip(originals.values())).map(|(real, &index)| (real.as_slice(), index));
+            let defines = originals.iter().map(|(&name, &index)| (name, index));
+            (Routes::new(reads), Routes::new(defines))
+        })
     };
-    let mut note = |(reads, defines): &(bald_name_routes::Routes, bald_name_routes::Routes),
-                    meta: &GsymMeta,
-                    undefined: bool,
-                    name: &dyn Fn() -> &'link [u8]| {
-        if undefined && let Some(index) = reads.find(meta.len, meta.h, name) {
-            facts.reads.push(index);
-        } else if !undefined && let Some(index) = defines.find(meta.len, meta.h, name) {
-            facts.defines.push(index);
-        }
-    };
-    match file.extraction_view() {
+    let mut note =
+        |(reads, defines): &(Routes, Routes), meta: &GsymMeta, undefined: bool, name: &dyn Fn() -> &'link [u8]| {
+            if undefined && let Some(index) = reads.find(meta.len, meta.h, name) {
+                facts.reads.push(index);
+            } else if !undefined && let Some(index) = defines.find(meta.len, meta.h, name) {
+                facts.defines.push(index);
+            }
+        };
+    let view = match file.extraction_view() {
         ExtractionView::Object(object) if complete(object) => {
             let routes = routes();
             for (symbol, meta) in object.symbols[object.first_global..].iter().zip(object.gsym_meta) {
-                note(&routes, meta, symbol.is_undef(), &|| object.sym_name(symbol));
+                note(routes, meta, symbol.is_undef(), &|| object.sym_name(symbol));
             }
             return facts;
         }
@@ -369,12 +379,12 @@ fn real_facts<'link, T: ExtractionInput<'link>>(
             let routes = routes();
             for (symbol, meta) in syms.iter().zip(meta) {
                 let name = symbol.name();
-                note(&routes, meta, matches!(symbol, LazySym::StrongUndef(_) | LazySym::WeakUndef(_)), &|| name);
+                note(routes, meta, matches!(symbol, LazySym::StrongUndef(_) | LazySym::WeakUndef(_)), &|| name);
             }
             return facts;
         }
-        ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => {}
-    }
+        view @ (ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_)) => view,
+    };
     let mut read = |name: &[u8]| {
         if let Some(name) = name.strip_prefix(b"__real_")
             && let Some(&index) = originals.get(name)
@@ -382,40 +392,19 @@ fn real_facts<'link, T: ExtractionInput<'link>>(
             facts.reads.push(index);
         }
     };
-    match file.extraction_view() {
-        ExtractionView::Object(object) => {
-            for symbol in &object.symbols[object.first_global..] {
-                // Test the prefix in place before measuring the (long) name.
-                if symbol.is_undef()
-                    && object.strtab.get(symbol.st_name as usize..).is_none_or(|tail| tail.starts_with(b"__real_"))
-                {
-                    read(object.sym_name(symbol));
-                }
-            }
-        }
-        ExtractionView::Summary { syms, .. } => {
-            for symbol in syms {
-                if let LazySym::StrongUndef(name) | LazySym::WeakUndef(name) = symbol {
-                    read(name);
-                }
-            }
-        }
-        ExtractionView::Dso(library) => {
-            for reference in &library.refs {
-                read(reference.name);
-            }
-        }
-    }
     let mut define = |name: &[u8]| {
         if let Some(&index) = originals.get(name) {
             facts.defines.push(index);
         }
     };
-    match file.extraction_view() {
+    match view {
         ExtractionView::Object(object) => {
             for symbol in &object.symbols[object.first_global..] {
+                // Test the prefix in place before measuring the (long) name.
                 if !symbol.is_undef() {
                     define(object.sym_name(symbol));
+                } else if object.strtab.get(symbol.st_name as usize..).is_none_or(|tail| tail.starts_with(b"__real_")) {
+                    read(object.sym_name(symbol));
                 }
             }
         }
@@ -423,11 +412,14 @@ fn real_facts<'link, T: ExtractionInput<'link>>(
             for symbol in syms {
                 match symbol {
                     LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) => define(name),
-                    LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => {}
+                    LazySym::StrongUndef(name) | LazySym::WeakUndef(name) => read(name),
                 }
             }
         }
         ExtractionView::Dso(library) => {
+            for reference in &library.refs {
+                read(reference.name);
+            }
             for name in originals.keys() {
                 if library.definition(name).is_some() {
                     define(name);
@@ -441,14 +433,15 @@ fn real_facts<'link, T: ExtractionInput<'link>>(
 /// The originals some live input reads through `__real_` that no live
 /// input defines and whose real alias may be forced (`real`, by index).
 /// LLD preserves a regular undefined binding when adding the late demand.
-fn late_roots_from<'a>(
+fn late_roots_from<F: Borrow<RealFacts>>(
     wrap: &[String],
-    facts: impl Iterator<Item = &'a RealFacts>,
+    facts: impl Iterator<Item = F>,
     mut real: impl FnMut(usize) -> bool,
 ) -> Vec<bald_script_name::Name> {
     let mut demanded = vec![false; wrap.len()];
     let mut defined = vec![false; wrap.len()];
     for facts in facts {
+        let facts = facts.borrow();
         facts.reads.iter().for_each(|&index| demanded[index] = true);
         facts.defines.iter().for_each(|&index| defined[index] = true);
     }
@@ -532,7 +525,7 @@ impl RealRoots {
         for (slot, seen) in observed.filter_map(|(observed, _)| observed.as_ref()).flatten() {
             stats[*slot].absorb(seen);
         }
-        let mut roots = roots_from(undefined, wrap, &slots, &stats, lazy);
+        let mut roots = roots_from(undefined, wrap, &slots.names, &stats, lazy);
         // Initial option roots have already had their unused-root policy.
         // Only newly synthesized wrapper demands belong in the late drain.
         roots.retain(|name| !undefined.contains(name) && self.seeded.insert(name.clone()));

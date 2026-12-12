@@ -4,7 +4,7 @@ pub mod group_input;
 pub mod input_ref;
 pub mod roots;
 
-use bald_input_types::{FileId, GsymMeta, LazyRows, LoadedFile, ObjectFile, RawInput};
+use bald_input_types::{FileId, GsymMeta, LazyRows, LoadedFile, LtoUnit, MemberUnit, ObjectFile, RawInput};
 use std::sync::atomic::Ordering;
 
 /// A symbol-level view shared by materialized inputs and pre-plugin raw input.
@@ -12,6 +12,24 @@ pub enum ExtractionView<'a, 'link> {
     Object(&'a ObjectFile<'link>),
     Summary { name: &'link str, data: &'link [u8], syms: LazyRows<'link>, meta: &'link [GsymMeta], lazy: bool },
     Dso(&'a bald_dynamic::SharedObject<'link>),
+}
+
+impl<'link> ExtractionView<'_, 'link> {
+    #[inline]
+    fn member(unit: &MemberUnit<'link>) -> Self {
+        Self::Summary { name: unit.name, data: unit.data, syms: unit.syms, meta: unit.meta, lazy: true }
+    }
+
+    #[inline]
+    fn lto(unit: &LtoUnit<'link>) -> Self {
+        Self::Summary {
+            name: unit.name,
+            data: unit.data,
+            syms: unit.syms.map_or(LazyRows::EMPTY, LazyRows::Ready),
+            meta: unit.meta,
+            lazy: unit.lazy,
+        }
+    }
 }
 
 pub trait ExtractionInput<'link>: Sync {
@@ -86,13 +104,7 @@ impl<'link> ExtractionInput<'link> for LoadedFile<'link> {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
         match self {
             LoadedFile::Eager(object) => ExtractionView::Object(object),
-            LoadedFile::Lazy(member) => ExtractionView::Summary {
-                name: member.name,
-                data: member.data,
-                syms: member.syms,
-                meta: member.meta,
-                lazy: true,
-            },
+            LoadedFile::Lazy(member) => ExtractionView::member(member),
             LoadedFile::Dso(dso) => ExtractionView::Dso(dso),
         }
     }
@@ -142,20 +154,8 @@ impl<'link> ExtractionInput<'link> for RawInput<'link> {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
         match self {
             RawInput::Object(object) => ExtractionView::Object(object),
-            RawInput::Lto(unit) => ExtractionView::Summary {
-                name: unit.name,
-                data: unit.data,
-                syms: unit.syms.map_or(LazyRows::EMPTY, LazyRows::Ready),
-                meta: unit.meta,
-                lazy: unit.lazy,
-            },
-            RawInput::Member(unit) => ExtractionView::Summary {
-                name: unit.name,
-                data: unit.data,
-                syms: unit.syms,
-                meta: unit.meta,
-                lazy: true,
-            },
+            RawInput::Lto(unit) => ExtractionView::lto(unit),
+            RawInput::Member(unit) => ExtractionView::member(unit),
             RawInput::Dso(dso) => ExtractionView::Dso(dso),
         }
     }
