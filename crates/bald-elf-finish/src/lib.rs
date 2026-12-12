@@ -248,101 +248,106 @@ pub fn finish_link_expanded<'link>(
     let archive_visibility =
         bald_elf_common_policy::ArchiveVisibility::new(&args.elf.dynamic.exclude_libs, &excluded_lto_symbols);
     let required = RequiredSymbols::new(args.elf, &dsos);
-    let resolution::ResolutionOutput { mut discarded, mut resolution, mut pre_core } = resolution::run(
-        input_context,
-        diagnostics,
-        resolution::ResolutionRequest {
-            resolve: resolution::ResolveOptions {
-                lto_undefined: &lto_undefined,
-                explicit_undefined: &args.elf.dynamic.undefined,
-                lto_ir: lto_ir.as_deref(),
-                has_lto: lto.is_some(),
-                lazy_definitions: &lazy_definitions,
-                lazy_default_versions: &lazy_default_versions,
-                synthetic: bald_layout_bin_names::SyntheticPolicy::new(
-                    arch,
-                    args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !dsos.is_empty(),
-                    args.elf.layout.build_id.is_some(),
-                )
-                .with_eh_frame_hdr(
-                    !args.elf.linking.ld_lld && args.elf.layout.eh_frame_hdr && !args.elf.output_kind.is_relocatable(),
-                ),
-                shared: args.elf.output_kind.is_shared() || args.elf.output_kind.is_relocatable(),
-                pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
-                relocatable: args.elf.output_kind.is_relocatable(),
-                allocate_common: (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
-                    && !args.elf.linking.no_define_common,
-                archive_visibility: archive_visibility.as_ref(),
-                allow_multiple_definitions: args.common.allow_multiple_def,
-                noinhibit_exec: args.elf.linking.noinhibit_exec,
-                lld_duplicates: args.elf.linking.ld_lld,
-                defsyms: &defsyms,
-                defsym_aliases: &args.elf.dynamic.defsym_aliases,
-                no_undefined: args.elf.linking.no_undefined,
-                unresolved: args.elf.linking.unresolved,
-                symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
-                undef_action: args.elf.linking.undef_action,
-                ignore_unresolved: &args.elf.linking.ignore_unresolved,
-                require_defined: &required,
-                wrap: &args.elf.dynamic.wrap,
-                warn_common: args.elf.diagnostics.warn_common,
-                just_symbols: &args.elf.linking.just_symbols,
-                script: args.elf.script.script_sections.as_deref(),
-                layout_control: &args.elf.layout.control,
-            },
-            gc: bald_elf_common_policy::gc_exports::GcOptions {
-                lld: args.elf.linking.ld_lld,
-                relocatable: args.elf.output_kind.is_relocatable(),
-                enabled: args.elf.layout.gc_sections,
-                entry: if args.elf.output_kind.is_relocatable() && !args.common.entry.requested() {
-                    b"".as_slice()
-                } else {
-                    args.common.entry.as_bytes()
+    let resolution::ResolutionOutput { mut discarded, mut resolution, mut pre_core } = bald_par::temp_root(|par| {
+        resolution::run(
+            par,
+            input_context,
+            diagnostics,
+            resolution::ResolutionRequest {
+                resolve: resolution::ResolveOptions {
+                    lto_undefined: &lto_undefined,
+                    explicit_undefined: &args.elf.dynamic.undefined,
+                    lto_ir: lto_ir.as_deref(),
+                    has_lto: lto.is_some(),
+                    lazy_definitions: &lazy_definitions,
+                    lazy_default_versions: &lazy_default_versions,
+                    synthetic: bald_layout_bin_names::SyntheticPolicy::new(
+                        arch,
+                        args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !dsos.is_empty(),
+                        args.elf.layout.build_id.is_some(),
+                    )
+                    .with_eh_frame_hdr(
+                        !args.elf.linking.ld_lld
+                            && args.elf.layout.eh_frame_hdr
+                            && !args.elf.output_kind.is_relocatable(),
+                    ),
+                    shared: args.elf.output_kind.is_shared() || args.elf.output_kind.is_relocatable(),
+                    pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
+                    relocatable: args.elf.output_kind.is_relocatable(),
+                    allocate_common: (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
+                        && !args.elf.linking.no_define_common,
+                    archive_visibility: archive_visibility.as_ref(),
+                    allow_multiple_definitions: args.common.allow_multiple_def,
+                    noinhibit_exec: args.elf.linking.noinhibit_exec,
+                    lld_duplicates: args.elf.linking.ld_lld,
+                    defsyms: &defsyms,
+                    defsym_aliases: &args.elf.dynamic.defsym_aliases,
+                    no_undefined: args.elf.linking.no_undefined,
+                    unresolved: args.elf.linking.unresolved,
+                    symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
+                    undef_action: args.elf.linking.undef_action,
+                    ignore_unresolved: &args.elf.linking.ignore_unresolved,
+                    require_defined: &required,
+                    wrap: &args.elf.dynamic.wrap,
+                    warn_common: args.elf.diagnostics.warn_common,
+                    just_symbols: &args.elf.linking.just_symbols,
+                    script: args.elf.script.script_sections.as_deref(),
+                    layout_control: &args.elf.layout.control,
                 },
-                keep_exported: args.elf.output_kind.is_shared()
-                    || args.elf.exports_dynamic(!dsos.is_empty())
-                    || args.elf.linking.gc_keep_exported,
-                version_script: args.elf.dynamic.version_script.as_ref(),
-                dynamic_exports: ((args.elf.dynamic.dynamic_list.is_some() || args.elf.linking.export_dynamic)
-                    && !args.elf.output_kind.is_shared()
-                    && !args.elf.linking.gc_keep_exported)
-                    .then_some(&opts),
-                start_stop_gc: args.elf.linking.z_flags.symbols.start_stop_gc,
-                collected_sections_file: args.elf.linking.gc_report.path(),
-                print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
-                script: args.elf.script.script_sections.as_deref(),
-                roots: &hook_roots,
-                needed: &needed.libraries,
+                gc: bald_elf_common_policy::gc_exports::GcOptions {
+                    lld: args.elf.linking.ld_lld,
+                    relocatable: args.elf.output_kind.is_relocatable(),
+                    enabled: args.elf.layout.gc_sections,
+                    entry: if args.elf.output_kind.is_relocatable() && !args.common.entry.requested() {
+                        b"".as_slice()
+                    } else {
+                        args.common.entry.as_bytes()
+                    },
+                    keep_exported: args.elf.output_kind.is_shared()
+                        || args.elf.exports_dynamic(!dsos.is_empty())
+                        || args.elf.linking.gc_keep_exported,
+                    version_script: args.elf.dynamic.version_script.as_ref(),
+                    dynamic_exports: ((args.elf.dynamic.dynamic_list.is_some() || args.elf.linking.export_dynamic)
+                        && !args.elf.output_kind.is_shared()
+                        && !args.elf.linking.gc_keep_exported)
+                        .then_some(&opts),
+                    start_stop_gc: args.elf.linking.z_flags.symbols.start_stop_gc,
+                    collected_sections_file: args.elf.linking.gc_report.path(),
+                    print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
+                    script: args.elf.script.script_sections.as_deref(),
+                    roots: &hook_roots,
+                    needed: &needed.libraries,
+                },
+                pre_layout: resolution::PreLayoutOptions {
+                    enabled: !args.elf.output_kind.is_relocatable(),
+                    strip_debug: bald_layout_bin_names::DebugOutput::new(
+                        args.common.strip_debug || args.common.strip_all,
+                        bald_elf_link_options::omit_gnu_pubnames(args, arch),
+                        args.elf.linking.ld_lld,
+                    )
+                    .with_gdb_only(args.common.strip_debug_gdb),
+                    prescan_merges: args.elf.layout.gc_sections || args.common.icf != bald_args_common::IcfArg::None,
+                    icf: args.common.icf != bald_args_common::IcfArg::None,
+                    script: args.elf.script.script_sections.as_deref(),
+                    keep_text_section_prefix: opts.image.control.keep_text_section_prefix,
+                },
+                timer,
+                files: &files,
+                dsos: &dsos,
+                undefined: &undefined,
+                force_undefined: force_undefined.as_deref().unwrap_or(&undefined),
+                file_indices: &file_indices,
+                dso_indices: &dso_indices,
+                merge_pipeline: merge_pipeline
+                    .as_ref()
+                    .map(|pipeline| (merge_indices.as_deref().unwrap_or(&file_indices), pipeline)),
+                bin_options: bald_layout_build_options::bin_options(&opts),
+                phase1,
+                discarded,
+                gc_work,
             },
-            pre_layout: resolution::PreLayoutOptions {
-                enabled: !args.elf.output_kind.is_relocatable(),
-                strip_debug: bald_layout_bin_names::DebugOutput::new(
-                    args.common.strip_debug || args.common.strip_all,
-                    bald_elf_link_options::omit_gnu_pubnames(args, arch),
-                    args.elf.linking.ld_lld,
-                )
-                .with_gdb_only(args.common.strip_debug_gdb),
-                prescan_merges: args.elf.layout.gc_sections || args.common.icf != bald_args_common::IcfArg::None,
-                icf: args.common.icf != bald_args_common::IcfArg::None,
-                script: args.elf.script.script_sections.as_deref(),
-                keep_text_section_prefix: opts.image.control.keep_text_section_prefix,
-            },
-            timer,
-            files: &files,
-            dsos: &dsos,
-            undefined: &undefined,
-            force_undefined: force_undefined.as_deref().unwrap_or(&undefined),
-            file_indices: &file_indices,
-            dso_indices: &dso_indices,
-            merge_pipeline: merge_pipeline
-                .as_ref()
-                .map(|pipeline| (merge_indices.as_deref().unwrap_or(&file_indices), pipeline)),
-            bin_options: bald_layout_build_options::bin_options(&opts),
-            phase1,
-            discarded,
-            gc_work,
-        },
-    )?;
+        )
+    })?;
     bald_elf_partial_policy::validate(args, &resolution, &undefined, arch)?;
     resolution.lazy_definitions = lazy_definitions;
     resolution.lazy_default_versions = lazy_default_versions;
@@ -379,45 +384,48 @@ pub fn finish_link_expanded<'link>(
         })?;
     }
     let mut apply_post_resolution = || {
-        post_resolution::apply(
-            diagnostics,
-            post_resolution::PostResolutionRequest {
-                options: post_resolution::PostResolutionOptions {
-                    no_define_common: args.elf.linking.no_define_common,
-                    why_live: post_resolution::WhyLiveOptions {
-                        symbols: &args.elf.diagnostics.why_live,
-                        gc_sections: args.elf.layout.gc_sections,
-                        entry: args.common.entry.as_bytes(),
+        bald_par::temp_root(|par| {
+            post_resolution::apply(
+                par,
+                diagnostics,
+                post_resolution::PostResolutionRequest {
+                    options: post_resolution::PostResolutionOptions {
+                        no_define_common: args.elf.linking.no_define_common,
+                        why_live: post_resolution::WhyLiveOptions {
+                            symbols: &args.elf.diagnostics.why_live,
+                            gc_sections: args.elf.layout.gc_sections,
+                            entry: args.common.entry.as_bytes(),
+                        },
+                        symbol_counts: args.elf.diagnostics.print_symbol_counts.as_deref(),
+                        icf: post_resolution::IcfOptions {
+                            binding: BindingPolicy::from_args(args.elf, &excluded_lto_symbols),
+                            merge_prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::merge_prescan),
+                            prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::class),
+                            stats: args.common.stats,
+                            mode: args.common.icf,
+                            relocatable: args.elf.output_kind.is_relocatable(),
+                            keep_unique: &args.elf.layout.keep_unique,
+                            keep_text_prefix: args.elf.layout.control.keep_text_section_prefix,
+                            ignore_data_address_equality: args.elf.layout.ignore_data_address_equality,
+                            exports_all: args.elf.output_kind.is_shared() || args.elf.exports_dynamic(!dsos.is_empty()),
+                            version_script: args.elf.dynamic.version_script.as_ref(),
+                            dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, !dsos.is_empty()),
+                            print_sections: args.elf.layout.print_icf_sections,
+                            script: args.elf.script.script_sections.as_deref(),
+                        },
                     },
-                    symbol_counts: args.elf.diagnostics.print_symbol_counts.as_deref(),
-                    icf: post_resolution::IcfOptions {
-                        binding: BindingPolicy::from_args(args.elf, &excluded_lto_symbols),
-                        merge_prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::merge_prescan),
-                        prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::class),
-                        stats: args.common.stats,
-                        mode: args.common.icf,
-                        relocatable: args.elf.output_kind.is_relocatable(),
-                        keep_unique: &args.elf.layout.keep_unique,
-                        keep_text_prefix: args.elf.layout.control.keep_text_section_prefix,
-                        ignore_data_address_equality: args.elf.layout.ignore_data_address_equality,
-                        exports_all: args.elf.output_kind.is_shared() || args.elf.exports_dynamic(!dsos.is_empty()),
-                        version_script: args.elf.dynamic.version_script.as_ref(),
-                        dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, !dsos.is_empty()),
-                        print_sections: args.elf.layout.print_icf_sections,
-                        script: args.elf.script.script_sections.as_deref(),
-                    },
+                    timer,
+                    output_transaction,
+                    files: &files,
+                    dsos: &dsos,
+                    needed: &needed.libraries,
+                    archive_counts: &archive_counts,
+                    arch,
+                    resolution: &mut resolution,
+                    discarded: &mut discarded,
                 },
-                timer,
-                output_transaction,
-                files: &files,
-                dsos: &dsos,
-                needed: &needed.libraries,
-                archive_counts: &archive_counts,
-                arch,
-                resolution: &mut resolution,
-                discarded: &mut discarded,
-            },
-        )
+            )
+        })
     };
     let parallel_replay = args.common.icf == bald_args_common::IcfArg::None;
     let icf_folds = if serial {
@@ -450,7 +458,8 @@ pub fn finish_link_expanded<'link>(
     let align_icf = args.elf.linking.ld_lld && post_resolution::icf_needs_alignment(&files, &icf_folds);
     let mut opts = if common_storage || edit_stabs || align_icf {
         drop(opts);
-        let merge_aligned = post_resolution::align_icf_members(&mut files, &icf_folds, align_icf);
+        let merge_aligned =
+            bald_par::temp_root(|par| post_resolution::align_icf_members(par, &mut files, &icf_folds, align_icf));
         let edited = edit_stabs && bald_elf_section_edits::stabs::discard(&mut files, &discarded, &resolution)?;
         let added = if common_storage {
             bald_par::temp_root(|par| {
@@ -684,15 +693,18 @@ pub fn finish_link_expanded<'link>(
         }
         timer.phase("write");
         if bald_elf_post::requested(args.elf) {
-            post_process_debug(
-                diagnostics,
-                &args.common.output,
-                args.elf,
-                output_transaction,
-                None,
-                None,
-                (input_context.cache_read(), args.common.stats, storage),
-            )?;
+            bald_par::temp_root(|par| {
+                post_process_debug(
+                    par,
+                    diagnostics,
+                    &args.common.output,
+                    args.elf,
+                    output_transaction,
+                    None,
+                    None,
+                    (input_context.cache_read(), args.common.stats, storage),
+                )
+            })?;
             timer.phase("debug-split");
         }
         if let Some(plugin) = &mut lto {
@@ -999,15 +1011,18 @@ pub fn finish_link_expanded<'link>(
     }
     timer.phase("write");
     if bald_elf_post::requested(args.elf) {
-        post_process_debug(
-            diagnostics,
-            &args.common.output,
-            args.elf,
-            output_transaction,
-            input_pubs.as_ref(),
-            retained_build_id.into_inner(),
-            (input_context.cache_read(), args.common.stats, storage),
-        )?;
+        bald_par::temp_root(|par| {
+            post_process_debug(
+                par,
+                diagnostics,
+                &args.common.output,
+                args.elf,
+                output_transaction,
+                input_pubs.as_ref(),
+                retained_build_id.into_inner(),
+                (input_context.cache_read(), args.common.stats, storage),
+            )
+        })?;
         timer.phase("debug-split");
     }
     // A fork parent is released first: only an output nothing executes may outlive it.

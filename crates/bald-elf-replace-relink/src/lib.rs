@@ -386,7 +386,9 @@ fn place(
     let mut visibility = bald_elf_replace_imports::Visibility::default();
     for input in inputs {
         let object = bald_par::temp_root(|par| Object::parse_in(par, input.data, &shelf.copies))?;
-        bald_elf_replace_imports::visibility(loaded, &input.key, &object, keys, &mut visibility);
+        bald_par::temp_root(|par| {
+            bald_elf_replace_imports::visibility(par, loaded, &input.key, &object, keys, &mut visibility)
+        });
         changed.push(Changed { key: input.key, rekey: input.rekey, hash: input.hash, object, old: input.old });
     }
     let provided = bald_par::temp_root(|par| shelf.others.script_names(par))?;
@@ -451,13 +453,16 @@ fn place(
         if let Some(policy) = &attempt.exports {
             exported.extend(policy.added(&parsed, &changed)?);
         }
-        let hidden = visibility.prove(
-            &parsed,
-            &shelf,
-            keys,
-            &|name| attempt.exports.as_ref().is_some_and(|p| p.exports(name, true)),
-            attempt.lld,
-        )?;
+        let hidden = bald_par::temp_root(|par| {
+            visibility.prove(
+                par,
+                &parsed,
+                &shelf,
+                keys,
+                &|name| attempt.exports.as_ref().is_some_and(|p| p.exports(name, true)),
+                attempt.lld,
+            )
+        })?;
         let complete::Completed { changed: all, mut unused, wanted } =
             complete::complete(&parsed, std::mem::take(&mut changed), &shelf, &tables, grows, &mut gc)?;
         changed = all;
@@ -473,7 +478,9 @@ fn place(
             input.old.gnu_calls.retain(|key| hidden_call_targets.contains(key));
         }
         bald_elf_replace_imports::defined(&hidden, &changed)?;
-        visibility.kept(&parsed, keys, &changed, &shelf, &tables, attempt.exports.is_some() || !attempt.gc)?;
+        bald_par::temp_root(|par| {
+            visibility.kept(par, &parsed, keys, &changed, &shelf, &tables, attempt.exports.is_some() || !attempt.gc)
+        })?;
         // The section's name is not among what the cache keeps of it.
         let thread_local = |c: &Changed<'_>| {
             c.old.present.is_none() && c.object.elf.sections.iter().any(|s| s.flags & bald_elf_types::SHF_TLS != 0)
@@ -568,12 +575,22 @@ fn place(
             // section it keeps, which the patch knows once it is planned.
             let kept = |objects: &[(&Object<'_>, &bald_elf_replace_plan::Old)], plan: &bald_elf_replace_plan::Plan| {
                 let roots = (&exported, &attempt.required);
-                let unnamed = bald_elf_replace_imports::kept::unnamed(&parsed, &changed, &shelf, roots);
+                let unnamed = bald_par::temp_root(|par| {
+                    bald_elf_replace_imports::kept::unnamed(par, &parsed, &changed, &shelf, roots)
+                });
                 let kept =
                     bald_par::temp_root(|par| bald_elf_replace_resolve::kept::names(par, objects, plan, &unnamed));
                 let names = (added.as_slice(), removable, gone.as_slice());
-                let found =
-                    bald_elf_replace_imports::kept::settle(&parsed, &changed, &shelf, (&kept, reach.as_ref()), names)?;
+                let found = bald_par::temp_root(|par| {
+                    bald_elf_replace_imports::kept::settle(
+                        par,
+                        &parsed,
+                        &changed,
+                        &shelf,
+                        (&kept, reach.as_ref()),
+                        names,
+                    )
+                })?;
                 let mut settled = settled.borrow_mut();
                 settled.2 = found.used;
                 relaid.borrow_mut().note(found.relay);
@@ -633,7 +650,9 @@ fn place(
                 Err(Refused::GnuProperties) => return Err(bald_elf_replace_notes::GNU_PROPERTIES.into()),
                 // An unchanged object keeps what a full link drops: laid out again, it keeps only what it uses.
                 Err(Refused::Retry) if relaid.borrow().pending() => {
-                    relaid.borrow_mut().adopt((loaded, &parsed, state.as_ref()), &mut changed, &shelf)?;
+                    bald_par::temp_root(|par| {
+                        relaid.borrow_mut().adopt(par, (loaded, &parsed, state.as_ref()), &mut changed, &shelf)
+                    })?;
                     continue 'round;
                 }
                 // Only the imports a kept section uses change: the same objects are planned again.
