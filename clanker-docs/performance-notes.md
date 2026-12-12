@@ -1669,8 +1669,11 @@ CMake 3.31's MSVC Debug build (`/ZI` objects in static libraries, CMake's
 Still open:
 
 - Cargo dev builds pass `/OPT:REF,NOICF`, which turns `/INCREMENTAL` off as
-  in `link.exe`: without `-C link-arg=/INCREMENTAL -C link-arg=/OPT:NOREF`
-  every ruff edit links in full.
+  in `link.exe`, so every ruff edit linked in full (2.49 s an edit). A
+  Cargo binary's dev link now keeps the incremental layout, as rustc's
+  links do on ELF (`bald_args_incremental::finish`): 1.29 s an edit with
+  rustc's own flags, back to back, the patched binary running. Tests,
+  benches, build scripts and release builds (`/OPT:REF,ICF`) are as before.
 - After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
   next patch's state for another 1.9 s (3.3-3.5 s before 5d796f62f0, whose
   boundary shapes keyed one section at a time); a link started meanwhile,
