@@ -7146,6 +7146,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-script-sections",
  "bald-test-support-output-section",
+ "bald-test-support-par",
  "bald-test-support-resolution",
 ]
 
