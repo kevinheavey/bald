@@ -16,11 +16,13 @@ fn undefined<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterat
 }
 
 /// The global names `object`'s unwind records refer to.
-fn unwinding<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterator<Item = &'a [u8]> {
+fn unwinding<'a>(
+    par: &bald_par::Par,
+    object: &'a bald_elf_replace_object::Object<'_>,
+) -> impl Iterator<Item = &'a [u8]> {
     let records = (0..object.elf.sections.len()).filter(|&i| object.section_name(i) == b".eh_frame");
     let global = |i: usize| object.symbols.get(i).is_some_and(|symbol| symbol.binding() != STB_LOCAL);
-    let names =
-        records.flat_map(|i| bald_par::temp_root(|par| object.relocations_of(par, i))).map(|rela| rela.sym as usize);
+    let names = records.flat_map(|i| object.relocations_of(par, i)).map(|rela| rela.sym as usize);
     names.filter(move |&i| global(i)).map(|i| object.symbol_name(i))
 }
 
@@ -28,6 +30,7 @@ fn unwinding<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterat
 /// and the link neither exports (`exported`, of the new ones) nor refers
 /// to itself (`required`): what defines one is kept for what reaches it.
 pub fn unnamed(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     shelf: &Shelf<'_, '_, '_>,
@@ -41,8 +44,8 @@ pub fn unnamed(
     };
     let mut names: FxHashSet<Vec<u8>> =
         whole().flat_map(defined).filter(|name| !exported.contains(name) && !required.contains(name)).collect();
-    let named = bald_par::temp_root(|par| shelf.named(par, &names, &whole().map(|c| c.key.clone()).collect()));
-    let exports = bald_par::temp_root(|par| image.exports(par, &names.iter().map(Vec::as_slice).collect()));
+    let named = shelf.named(par, &names, &whole().map(|c| c.key.clone()).collect());
+    let exports = image.exports(par, &names.iter().map(Vec::as_slice).collect());
     names.retain(|name| !named.contains(name) && !exports.contains(name.as_slice()));
     names
 }
@@ -54,13 +57,18 @@ type Key = (u32, u64, u64);
 /// edit: what an earlier patch recorded of the sections it laid out, and
 /// for an object as the full link had it, the relocation records the cache
 /// keeps of each section the link placed. `None` where neither says.
-fn before(shelf: &Shelf<'_, '_, '_>, c: &Changed<'_>, key: &dyn Fn(&[u8]) -> Key) -> Option<FxHashSet<Key>> {
+fn before(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    c: &Changed<'_>,
+    key: &dyn Fn(&[u8]) -> Key,
+) -> Option<FxHashSet<Key>> {
     let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
     let mut keys: FxHashSet<Key> = record.iter().flat_map(|record| &record.used).map(|name| key(name)).collect();
     if record.is_some_and(|record| record.present.is_none()) {
         return Some(keys);
     }
-    let entry = bald_par::temp_root(|par| bald_elf_replace_old::recorded(par, shelf.loaded, &c.key))?;
+    let entry = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key)?;
     let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).filter(|blob| blob.incremental)?;
     for &section in blob.jobs.keys() {
         for record in blob.relocation_snapshot(section)?.bytes.as_chunks::<24>().0 {
@@ -86,9 +94,7 @@ fn named(
         held.chain(bound.iter().copied()).filter(|name| keys.contains(&key(name))).collect();
     // A large image has a million names to hash: only for a name the
     // changed objects hold no longer.
-    if let (Some(table), Some(symbols)) =
-        (image.symtab.filter(|_| names.len() < keys.len()), bald_par::temp_root(|par| image.symbols(par)))
-    {
+    if let (Some(table), Some(symbols)) = (image.symtab.filter(|_| names.len() < keys.len()), image.symbols(par)) {
         let defined = par.iter(symbols).filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
         let of_image = defined.filter_map(|symbol| image.elf.symbol_name(table, *symbol));
         names.extend(of_image.filter(|name| keys.contains(&key(name))).collect::<Vec<_>>());
@@ -126,6 +132,7 @@ pub type Imports<'a> = (&'a [Vec<u8>], &'a [Vec<u8>], &'a [Vec<u8>]);
 /// for a full link may drop it, with what only it uses. Any import that
 /// goes while a section only the patch keeps uses it takes a full link.
 pub fn settle(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     shelf: &Shelf<'_, '_, '_>,
@@ -142,22 +149,22 @@ pub fn settle(
     };
     let dead: Vec<Vec<u8>> = added.iter().filter(|name| !used.contains(name.as_slice())).cloned().collect();
     dead.iter().try_for_each(stays)?;
-    let versioned = versioned(image);
+    let versioned = versioned(par, image);
     let either = |holds: &dyn Fn(&[u8]) -> bool, name: &[u8]| {
         holds(name) || versioned.get(name).is_some_and(|spelled| holds(spelled))
     };
     let whole: Vec<&Changed<'_>> = changed.iter().filter(|c| c.old.present.is_none()).collect();
     let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(shelf.keys, name));
     // The names that lost a use, where the records say what was used.
-    let was: Option<Vec<FxHashSet<Key>>> = whole.iter().map(|c| before(shelf, c, &key)).collect();
+    let was: Option<Vec<FxHashSet<Key>>> = whole.iter().map(|c| before(par, shelf, c, &key)).collect();
     let still: FxHashSet<Key> = used.iter().map(|name| key(name)).collect();
     let went: Option<FxHashSet<Key>> =
         was.map(|was| was.into_iter().flatten().filter(|key| !still.contains(key)).collect());
     let now: FxHashSet<&[u8]> = whole.iter().flat_map(|c| undefined(&c.object)).collect();
     // A name the records do not show used may have been, in the unwind records or by an object of which nothing
     // says: it counts as one that lost a use if a changed object named it and names it no longer, or in unwind records.
-    let unwound: FxHashSet<&[u8]> = whole.iter().flat_map(|c| unwinding(&c.object)).collect();
-    let held = crate::named::named_before(shelf, whole.iter().map(|c| c.key.as_str()));
+    let unwound: FxHashSet<&[u8]> = whole.iter().flat_map(|c| unwinding(par, &c.object)).collect();
+    let held = crate::named::named_before(par, shelf, whole.iter().map(|c| c.key.as_str()));
     let lost_use = |name: &[u8]| match &went {
         Some(went) => went.contains(&key(name)) || unwound.contains(name) || held(name) && !now.contains(name),
         None => now.contains(name) || held(name),
@@ -165,10 +172,7 @@ pub fn settle(
     // A shared library binds its own exports as it does imports; a binding
     // in a changed object's own slots goes with them.
     let own = crate::owned(changed);
-    let bound: FxHashSet<&[u8]> = bald_par::temp_root(|par| image.import_names(par))
-        .into_iter()
-        .chain(bald_par::temp_root(|par| image.bound_exports(par, &own)))
-        .collect();
+    let bound: FxHashSet<&[u8]> = image.import_names(par).into_iter().chain(image.bound_exports(par, &own)).collect();
     let unsure: FxHashSet<Vec<u8>> = (bound.iter().copied())
         .filter(|name| !gone.iter().any(|gone| gone == name))
         .filter(|name| !either(&|name| used.contains(name), name) && either(&lost_use, name))
@@ -184,26 +188,21 @@ pub fn settle(
         (c.old.present.is_none() && c.old.globals.contains_key(name)) || (0..c.object.symbols.len()).any(laid_out)
     };
     let mut defined: FxHashSet<Vec<u8>> = match &went {
-        Some(went) if !went.is_empty() => {
-            bald_par::temp_root(|par| named(par, image, (changed, &bound), went, &key)).into_iter().collect()
-        }
+        Some(went) if !went.is_empty() => named(par, image, (changed, &bound), went, &key).into_iter().collect(),
         _ => FxHashSet::default(),
     };
     defined.retain(|name| !bound.contains(name.as_slice()));
     // A changed object's own such definition keeps its address, and so its section, unless unpinned.
     let mut own_defined: FxHashSet<_> = defined.extract_if(|n| changed.iter().any(|c| defines(&c, n))).collect();
     let both: FxHashSet<&[u8]> = defined.iter().chain(&own_defined).map(Vec::as_slice).collect();
-    let (exported, held_by_image) =
-        (bald_par::temp_root(|par| image.exports(par, &both)), bald_par::temp_root(|par| image.globals(par, &both)));
+    let (exported, held_by_image) = (image.exports(par, &both), image.globals(par, &both));
     defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));
     own_defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));
     // What tells each object in the full link's records.
     let owner = |key: &str| {
         let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == key));
-        let recorded = || {
-            bald_par::temp_root(|par| bald_elf_replace_old::order(par, shelf.loaded, key))
-                .and_then(|order| u32::try_from(order).ok())
-        };
+        let recorded =
+            || bald_elf_replace_old::order(par, shelf.loaded, key).and_then(|order| u32::try_from(order).ok());
         record.map_or_else(recorded, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
     let laid = |k: usize, c: &Changed<'_>| {
@@ -234,11 +233,9 @@ pub fn settle(
     let recorded = |key: &str| {
         let record = records.get(bald_elf_replace_old::stable(key).as_str());
         let order = || {
-            let told = orders
-                .get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_old::orders(par, shelf.loaded)))
-                .get(key.as_bytes())
-                .copied();
-            told.or_else(|| bald_par::temp_root(|par| bald_elf_replace_old::order(par, shelf.loaded, key)))
+            let told =
+                orders.get_or_init(|| bald_elf_replace_old::orders(par, shelf.loaded)).get(key.as_bytes()).copied();
+            told.or_else(|| bald_elf_replace_old::order(par, shelf.loaded, key))
                 .and_then(|order| u32::try_from(order).ok())
         };
         record.map_or_else(order, |record| Some(record.owner)).unwrap_or(u32::MAX)
@@ -255,8 +252,7 @@ pub fn settle(
     let keyed = std::cell::OnceCell::new();
     let rescued = |owner: u32, section: usize| {
         let keyed = keyed.get_or_init(|| {
-            let orders =
-                orders.get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_old::orders(par, shelf.loaded)));
+            let orders = orders.get_or_init(|| bald_elf_replace_old::orders(par, shelf.loaded));
             let mut keyed: rustc_hash::FxHashMap<u32, String> = (orders.iter())
                 .filter_map(|(key, &order)| {
                     Some((u32::try_from(order).ok()?, std::str::from_utf8(key).ok()?.to_owned()))
@@ -267,9 +263,8 @@ pub fn settle(
         });
         let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return false };
         let mut facts = facts.borrow_mut();
-        let Some(facts) = facts
-            .entry(key.clone())
-            .or_insert_with(|| bald_par::temp_root(|par| bald_elf_replace_drops::Facts::of(par, shelf, key)))
+        let Some(facts) =
+            facts.entry(key.clone()).or_insert_with(|| bald_elf_replace_drops::Facts::of(par, shelf, key))
         else {
             return false;
         };
@@ -301,12 +296,10 @@ pub fn settle(
         reach.is_some_and(|reach| reach.holds_rescued(owner, section, (&changed, &rescued), &mut noted.borrow_mut()))
     };
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs::live::Kept<'_>);
-    let live = bald_par::temp_root(|par| shelf.live_users(par, &asked, users))
-        .ok_or("the sections that still use a name are not told")?;
+    let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
-    let mut relay =
-        bald_par::temp_root(|par| bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users))?;
+    let mut relay = bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users)?;
     relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name)));
     let lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;

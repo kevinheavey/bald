@@ -300,12 +300,13 @@ fn report_shlib_undefined(
 
 /// Pattern roots shared with reconstructed IR selection.
 pub fn expand_undefined_globs<'link, T: bald_resolve_extract_types::ExtractionInput<'link>>(
+    par: &bald_par::Par,
     lld: bool,
     undefined: &[bald_script_name::Name],
     undefined_globs: &[String],
     inputs: &[T],
 ) -> Vec<bald_script_name::Name> {
-    bald_par::temp_root(|par| bald_resolve_extract_globs::expand_inputs(par, lld, undefined, undefined_globs, inputs))
+    bald_resolve_extract_globs::expand_inputs(par, lld, undefined, undefined_globs, inputs)
 }
 
 /// Catalog matching names before LLD's deferred read-phase expansion.
@@ -324,6 +325,7 @@ pub fn catalog_undefined_globs<'link, T: bald_resolve_extract_types::ExtractionI
 /// Only selected archive members contribute requests. Repeat selection when
 /// those requests add new inputs, before LTO replaces any bitcode metadata.
 fn dependent_library_inputs<'link>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     live: Option<&[bool]>,
     command_inputs: &[Input<'_>],
@@ -337,11 +339,11 @@ fn dependent_library_inputs<'link>(
             RawInput::Object(obj) if obj.has_deplibs => *obj,
             RawInput::Member(member) if member.has_deplibs && live.is_some_and(|live| live[index]) => {
                 let data = if bald_input_elf32::needs_transcoding(member.data) {
-                    bald_par::temp_root(|par| bald_input_elf32::transcode(par, storage, member.name, member.data))?
+                    bald_input_elf32::transcode(par, storage, member.name, member.data)?
                 } else {
                     member.data
                 };
-                bald_par::temp_root(|par| bald_input_parse::parse_object(par, storage, member.name, data))?
+                bald_input_parse::parse_object(par, storage, member.name, data)?
             }
             RawInput::Lto(unit) if !unit.lazy || live.is_some_and(|live| live[index]) => {
                 for name in bald_llvm_deplibs::dependent_libraries(unit.data).unwrap_or_default() {
@@ -443,6 +445,7 @@ impl DependentLibraries {
     /// so the extraction fixpoint and resolution see them as ordinary inputs.
     pub fn append<'link>(
         &mut self,
+        par: &bald_par::Par,
         input_context: &InputContext<'link>,
         args: &bald_args_elf::LinkArgs<'_, '_>,
         roots: bald_resolve_extract_types::Roots<'_>,
@@ -462,6 +465,7 @@ impl DependentLibraries {
         }
         bald_input_cache_state::veto_rename(input_context.cache_recorder());
         let mut undefined = expand_undefined_globs(
+            par,
             args.elf.linking.ld_lld,
             &args.elf.dynamic.undefined,
             &args.elf.dynamic.undefined_glob,
@@ -478,10 +482,9 @@ impl DependentLibraries {
             &(args.common.lib_dirs.iter().cloned()).chain(input_context.search_dirs()).collect::<Vec<_>>();
         loop {
             let scan = source.take().unwrap_or(raw);
-            let live = bald_par::temp_root(|par| {
-                bald_resolve_extract::select_live_raw(par, input_context.storage(), scan, roots)
-            })?;
+            let live = bald_resolve_extract::select_live_raw(par, input_context.storage(), scan, roots)?;
             let mut extra = dependent_library_inputs(
+                par,
                 input_context.storage(),
                 live.as_deref(),
                 command_inputs,
@@ -506,7 +509,7 @@ impl DependentLibraries {
                 input.kind = dependent_library_kind(
                     std::mem::take(name),
                     |path| bald_input_libsearch::probe(input_context, path.into()).is_ok(),
-                    |spec| bald_par::temp_root(|par| search.find(par, input_context, spec, link_static)).is_ok(),
+                    |spec| search.find(par, input_context, spec, link_static).is_ok(),
                 );
             }
             if verbose {
@@ -521,19 +524,17 @@ impl DependentLibraries {
             }
             // A library an object asked for and nobody can find is the same failure
             // as a `-l` nobody can find, said with the reason it was looked for.
-            let expanded = bald_par::temp_root(|par| {
-                input::expand_inputs(
-                    par,
-                    input_context,
-                    &extra,
-                    library_directories,
-                    // LLVM dependent-library requests follow the final search
-                    // state carried by `extra`, including in the GNU extension.
-                    // GNU's leading static-output policy applies to CLI inputs.
-                    false,
-                    raw,
-                )
-            })
+            let expanded = input::expand_inputs(
+                par,
+                input_context,
+                &extra,
+                library_directories,
+                // LLVM dependent-library requests follow the final search
+                // state carried by `extra`, including in the GNU extension.
+                // GNU's leading static-output policy applies to CLI inputs.
+                false,
+                raw,
+            )
             .context("resolving a library an object asked for through .deplibs")?;
             if expanded.is_empty() {
                 return Ok(raw.len() - original_len);
@@ -544,6 +545,7 @@ impl DependentLibraries {
 }
 /// `sizes` are those startup priced for `args`' command inputs, by index.
 pub fn expand_inputs<'arg: 'link, 'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     args: &bald_args_elf::LinkArgs<'_, 'arg>,
     known_lengths: bool,
@@ -564,18 +566,16 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     // switch separately for plugin policy and GNU's static-output selection.
     let static_mode = static_output(args);
     let events = if args.elf.linking.ld_lld { &args.elf.script.format_events[..] } else { &[] };
-    let expanded = bald_par::temp_root(|par| {
-        bald_input::expand_inputs_priced(
-            par,
-            input_context,
-            inputs,
-            lib_dirs,
-            static_mode,
-            known_lengths,
-            events,
-            sizes,
-        )
-    })?;
+    let expanded = bald_input::expand_inputs_priced(
+        par,
+        input_context,
+        inputs,
+        lib_dirs,
+        static_mode,
+        known_lengths,
+        events,
+        sizes,
+    )?;
     bald_parallel_write::set_prefetch_ahead(
         bald_performance_policy::input::PRODUCTION.prefetch_ahead(expanded.object_bytes),
     );
@@ -672,7 +672,10 @@ mod just_symbols_tests {
         let staged = bald_test_support_par::par(|par| mmap_input(par, &context, &path)).unwrap();
         assert_eq!(staged[5], 1);
         assert_eq!(staged[bald_elf_types::EI_TRANSCODED_MSB], 2);
-        let file = super::donors::object(&context, path.to_str().unwrap(), true, None).unwrap().unwrap();
+        let file =
+            bald_test_support_par::par(|par| super::donors::object(par, &context, path.to_str().unwrap(), true, None))
+                .unwrap()
+                .unwrap();
         assert_eq!((file.e_machine, file.elf32, file.big_endian), (183, false, true));
         assert_eq!(file.gsym_meta_all().len(), 1);
         std::fs::remove_file(path).unwrap();

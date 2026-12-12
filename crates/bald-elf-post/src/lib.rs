@@ -74,7 +74,9 @@ pub fn requested(args: &bald_args_elf::ElfArgs) -> bool {
         || args.diagnostics.separate_debug_file.is_some()
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn build_gdb_index<'a>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     (sources, zero_is_mapped, endian): (&'a [Cow<'a, [u8]>; 8], bool, Endian),
     input_pubs: Option<&InputPubs<'a>>,
@@ -111,7 +113,7 @@ fn build_gdb_index<'a>(
     let missing = bald_output_gdb_index::coverage::missing(&sections, input_pubs)?;
     let mut declined = String::new();
     if !missing.is_empty() {
-        match rust::supplement(&sections, &missing, image, input_pubs, size_hint, storage)? {
+        match rust::supplement(par, &sections, &missing, image, input_pubs, size_hint, storage)? {
             rust::Supplement::Complete(index) => {
                 return Ok(Some(bald_output_gdb_reuse::Payload::Fresh(*index)));
             }
@@ -132,18 +134,19 @@ fn build_gdb_index<'a>(
         return Ok(None);
     }
     // GCC's pubtypes omit class-nested types; a fresh index adds them.
-    if !no_pubs && let Some(nested) = nested(&sections, image, storage)? {
+    if !no_pubs && let Some(nested) = nested(par, &sections, image, storage)? {
         let mut pubs = rust::pubs(&sections, input_pubs)?;
         push_nested(&mut pubs, nested);
-        return Ok(bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint))?
+        return Ok(bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint)?
             .map(bald_output_gdb_reuse::Payload::Fresh));
     }
-    bald_par::temp_root(|par| bald_output_gdb_reuse::prepare(par, &sections, input_pubs, size_hint, reuse))
+    bald_output_gdb_reuse::prepare(par, &sections, input_pubs, size_hint, reuse)
 }
 
 /// Pubtypes for the class-nested C++ types GCC leaves out of its GNU
 /// pubtypes (see `bald_output_gdb_nested`), if there are any.
 fn nested<'a>(
+    par: &bald_par::Par,
     sections: &DebugSections<'_>,
     image: &[u8],
     storage: &'a LinkStorage,
@@ -152,18 +155,16 @@ fn nested<'a>(
     let offsets = debug_section(image, b".debug_str_offsets")?.unwrap_or_default();
     let line_strings = debug_section(image, b".debug_line_str")?.unwrap_or_default();
     let lines = debug_section(image, b".debug_line")?.unwrap_or_default();
-    let nested = bald_par::temp_root(|par| {
-        bald_output_gdb_nested::discover(
-            par,
-            sections,
-            &bald_output_gdb_nested::Strings {
-                strings: &strings,
-                offsets: &offsets,
-                line_strings: &line_strings,
-                lines: &lines,
-            },
-        )
-    })?;
+    let nested = bald_output_gdb_nested::discover(
+        par,
+        sections,
+        &bald_output_gdb_nested::Strings {
+            strings: &strings,
+            offsets: &offsets,
+            line_strings: &line_strings,
+            lines: &lines,
+        },
+    )?;
     // The link owner keeps the names alive through serialization.
     Ok((!nested.is_empty()).then(|| storage.retain(nested).as_slice()))
 }
@@ -194,7 +195,9 @@ fn elf_end(image: &[u8]) -> Result<u64> {
 /// Add `.gdb_index` without reading and rewriting the whole output. Only the
 /// DWARF pages touched by the builder are faulted through the mapping; the
 /// resulting non-allocated section replaces the old ELF metadata tail.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn add_gdb_index_in_place(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     output: &std::path::Path,
     input_pubs: Option<&InputPubs<'_>>,
@@ -233,6 +236,7 @@ fn add_gdb_index_in_place(
     let sources = index_sources(&image)?;
     let mapped = debug_split::maps_zero_address(&image)?;
     let built = build_gdb_index(
+        par,
         diagnostics,
         (&sources, mapped, format.endian),
         input_pubs,
@@ -293,7 +297,7 @@ fn add_gdb_index_in_place(
     head.copy_from_slice(&tail.head);
     let (body, trailer) = rest.split_at_mut(tail.body_len);
     trailer.copy_from_slice(&tail.rest);
-    bald_par::temp_root(|par| index.write(par, body));
+    index.write(par, body);
     // Unmapping re-marks every written page dirty under the file's lock:
     // let it run beside the header updates and rehash, then wait for it
     // (a writable mapping keeps the output from executing).
@@ -310,7 +314,7 @@ fn add_gdb_index_in_place(
         let image = unsafe { memmap2::MmapOptions::new().map(&file) }
             .map_err(|error| io_msg(error, format!("cannot map {} to rehash it", output.display())))?;
         let at = usize::try_from(tail.at).context("ELF tail offset exceeds usize")?;
-        let digest = bald_par::temp_root(|par| build_id.redigest(par, &image, at));
+        let digest = build_id.redigest(par, &image, at);
         drop(image);
         file.seek(SeekFrom::Start(descriptor)).map_err(|error| io_lit(error, "cannot seek to the build ID"))?;
         file.write_all(&digest)
@@ -383,7 +387,9 @@ type IndexPages = (
 );
 
 /// Apply debug transformations which need the completed output image.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn post_process_debug(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     output: &std::path::Path,
     args: &bald_args_elf::ElfArgs,
@@ -409,6 +415,7 @@ pub fn post_process_debug(
     let output = &*output_transaction.resolve(output);
     if add_gdb_index && !args.diagnostics.debug_names && separate_debug_file.is_none() {
         return add_gdb_index_in_place(
+            par,
             diagnostics,
             output,
             input_pubs,
@@ -422,13 +429,14 @@ pub fn post_process_debug(
         .map_err(|error| io_msg(error, format!("cannot re-read {} to post-process it", output.display())))?;
     let mut rewritten = false;
     if args.diagnostics.debug_names
-        && let Some(merged) = names::merge(&image, args, (cache, stats))?
+        && let Some(merged) = names::merge(par, &image, args, (cache, stats))?
     {
         image = merged;
         rewritten = true;
     }
     if add_gdb_index
         && let Some(index) = build_gdb_index(
+            par,
             diagnostics,
             (&index_sources(&image)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
             input_pubs,
@@ -437,21 +445,21 @@ pub fn post_process_debug(
             (&image, storage, args.linking.ld_lld),
             tombstones,
         )?
-        .map(|payload| bald_par::temp_root(|par| payload.into_vec(par)))
+        .map(|payload| payload.into_vec(par))
     {
         image = debug_split::add_section(&image, GDB_INDEX_REPLACES, b".gdb_index", &index)?;
         rewritten = true;
     }
     if rewritten && let Some(build_id) = build_id {
         let start = build_id.descriptor;
-        let digest = bald_par::temp_root(|par| build_id.redigest(par, &image, 0));
+        let digest = build_id.redigest(par, &image, 0);
         image[start..start + digest.len()].copy_from_slice(&digest);
     }
     match separate_debug_file {
         Some(debug) => {
             let name = debug.file_name().map(|n| n.as_encoded_bytes().to_vec()).unwrap_or_default();
             let (debug_bytes, program) = debug_split::split(&image, &name)?;
-            bald_par::temp_root(|par| bald_output_io::write_artifact(par, debug, &debug_bytes, output_transaction))
+            bald_output_io::write_artifact(par, debug, &debug_bytes, output_transaction)
                 .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
             std::fs::write(output, &program)
                 .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())))?;

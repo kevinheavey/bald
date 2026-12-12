@@ -33,7 +33,9 @@ pub fn prepare_link_expanded<'link>(
         bail!("no sections assigned to phdrs");
     }
     let cross_ref_original = positions::capture(&raw, args.elf.linking.no_cross_refs_from.is_some());
-    let (raw, shifted_positions) = bald_elf_driver_inputs::donors::insert(input_context, args, raw, input_positions)?;
+    let (raw, shifted_positions) = bald_par::temp_root(|par| {
+        bald_elf_driver_inputs::donors::insert(par, input_context, args, raw, input_positions)
+    })?;
     let input_positions = shifted_positions.as_ref();
     // No archive member upgrades a common: lld's default, or asked for.
     let linking = &args.elf.linking;
@@ -98,7 +100,7 @@ pub fn prepare_link_expanded<'link>(
         skip_backward_from_dsos,
         lto: Default::default(),
     };
-    dependent_libraries.append(input_context, args, roots, &mut raw, None)?;
+    bald_par::temp_root(|par| dependent_libraries.append(par, input_context, args, roots, &mut raw, None))?;
     let mut raw = copy_needed(input_context, args, raw, &expression_plan)?;
     // Load DT_NEEDED before codegen: its references keep IR definitions exported.
     let (mut line, mut has_original_ir) = (Vec::new(), false);
@@ -191,12 +193,15 @@ pub fn prepare_link_expanded<'link>(
         }
         let mut raw = raw;
         loop {
-            let mut lto_roots = bald_elf_driver_inputs::expand_undefined_globs(
-                args.elf.linking.ld_lld,
-                &args.elf.dynamic.undefined,
-                if args.elf.linking.ld_lld { &[] } else { &args.elf.dynamic.undefined_glob },
-                &raw,
-            );
+            let mut lto_roots = bald_par::temp_root(|par| {
+                bald_elf_driver_inputs::expand_undefined_globs(
+                    par,
+                    args.elf.linking.ld_lld,
+                    &args.elf.dynamic.undefined,
+                    if args.elf.linking.ld_lld { &[] } else { &args.elf.dynamic.undefined_glob },
+                    &raw,
+                )
+            });
             lto_roots.extend(extract_only.iter().cloned());
             let has_dsos = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Dso(_)));
             let replay = (args.elf.linking.dependent_libraries
@@ -264,8 +269,9 @@ pub fn prepare_link_expanded<'link>(
             if let Some(mut original) = replay {
                 // LLVM codegen can discover inputs absent from summaries.
                 // Re-run original IR so they affect final LTO resolution.
-                let added =
-                    dependent_libraries.append(input_context, args, roots, &mut original, Some(&result.raw_inputs))?;
+                let added = bald_par::temp_root(|par| {
+                    dependent_libraries.append(par, input_context, args, roots, &mut original, Some(&result.raw_inputs))
+                })?;
                 if added != 0 {
                     if input_context.verbose() {
                         eprintln!("bald: replaying LTO after reconstructed dependency metadata added {added} inputs");

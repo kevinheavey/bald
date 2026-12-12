@@ -1,15 +1,17 @@
 /// A cached name or a reference introduced by an earlier patch may bind.
 pub(crate) fn may_reference(
+    par: &bald_par::Par,
     shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     names: &rustc_hash::FxHashSet<Vec<u8>>,
 ) -> bool {
     shelf.state.is_some_and(|state| {
         state.objects.iter().any(|object| object.undefined.iter().any(|name| names.contains(name)))
-    }) || bald_par::temp_root(|par| shelf.may_use(par, names))
+    }) || shelf.may_use(par, names)
 }
 
 /// `previously_named` (`bald_elf_replace_complete`) for any of `keys`: the objects' names gathered once.
 pub(crate) fn named_before<'k>(
+    par: &bald_par::Par,
     shelf: &'k bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     keys: impl Iterator<Item = &'k str>,
 ) -> impl Fn(&[u8]) -> bool + 'k {
@@ -25,7 +27,7 @@ pub(crate) fn named_before<'k>(
                     .chain(&record.spare)
                     .map(Vec::as_slice),
             );
-        } else if let Some(entry) = bald_par::temp_root(|par| bald_elf_replace_old::recorded(par, shelf.loaded, key)) {
+        } else if let Some(entry) = bald_elf_replace_old::recorded(par, shelf.loaded, key) {
             entry.meta.iter().for_each(|meta| cached.entry((meta.len, meta.h)).or_default().push(meta.c));
         }
     }

@@ -429,7 +429,9 @@ pub fn transitions<'s>(
         }
     }
     named.extend(undefined.iter().cloned());
-    let unimported = bald_elf_replace_imports::prove(image, changed, shelf, tables, &named, removable)?;
+    let unimported = bald_par::temp_root(|par| {
+        bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)
+    })?;
     weak::copies_still_read(image, changed, &|key, name| previously_named(shelf, key, name))?;
     let known = if new.is_empty() {
         FxHashMap::default()
@@ -448,7 +450,7 @@ pub fn transitions<'s>(
     if let gc::Collection::Archive(selection) = gc {
         bald_par::temp_root(|par| selection.check_new_definitions(par, &new, changed))?;
     } else {
-        bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
+        bald_par::temp_root(|par| bald_elf_replace_imports::added(par, &new, changed, shelf, tables))?;
     }
     let bounds: FxHashSet<&[u8]> = [
         b"_edata".as_slice(),

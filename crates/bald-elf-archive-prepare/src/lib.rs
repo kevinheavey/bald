@@ -308,6 +308,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         catalog_undefined_globs(options.roots.undefined, options.roots.undefined_glob, population.units())
     } else {
         expand_undefined_globs(
+            par,
             options.roots.ld_lld,
             options.roots.undefined,
             options.roots.undefined_glob,
@@ -377,6 +378,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if options.pipelines.gc_backrefs && !replayed && bald_elf_gc_backrefs::needed(population.units(), &selection) {
         let parsed = pre.get_or_insert_with(|| PreParsed::new(population.units().len()));
         if let Some(corrected) = bald_elf_gc_backrefs::replay(
+            par,
             storage,
             cache,
             &population.refs(),

@@ -5,6 +5,7 @@ use bald_elf_types::{ELFCOMPRESS_ZLIB, ELFCOMPRESS_ZSTD, SHF_COMPRESSED};
 use bald_symbol_pattern::Pattern;
 
 pub(super) fn merge(
+    par: &bald_par::Par,
     image: &[u8],
     args: &ElfArgs,
     cache: (bald_input_cache_state::CacheRead<'_>, bool),
@@ -34,13 +35,14 @@ pub(super) fn merge(
             args.linking.incremental,
         )
     };
-    let (body, flags, align) = compress(merged, scheme, format, &compression)?;
+    let (body, flags, align) = compress(par, merged, scheme, format, &compression)?;
     let mut image = bald_output_debug_split::add_section(image, &[b".debug_names"], b".debug_names", &body)?;
     bald_elf_section_table::set_debug_names_metadata(&mut image, flags, align)?;
     Ok(Some(image))
 }
 
 fn compress(
+    par: &bald_par::Par,
     bytes: Vec<u8>,
     scheme: DebugCompress,
     format: Format,
@@ -48,10 +50,8 @@ fn compress(
 ) -> Result<(Vec<u8>, u64, u64)> {
     let stream = match scheme {
         DebugCompress::None => return Ok((bytes, 0, 4)),
-        DebugCompress::Zlib => {
-            bald_par::temp_root(|par| compression.zlib(par, &bytes, bald_debug_compress::ZLIB_LEVEL))
-        }
-        DebugCompress::Zstd => bald_par::temp_root(|par| compression.zstd(par, &bytes)),
+        DebugCompress::Zlib => compression.zlib(par, &bytes, bald_debug_compress::ZLIB_LEVEL),
+        DebugCompress::Zstd => compression.zstd(par, &bytes),
     };
     let header = if format.is64 { 24 } else { 12 };
     if stream.len() + header >= bytes.len() {
