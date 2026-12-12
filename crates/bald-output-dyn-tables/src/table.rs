@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use bald_elf_abi::{Dyn, Dyn32, Sym};
+use bald_elf_abi::{Dyn, Dyn32};
 use bald_elf_ppc32::DT_PPC_GOT;
 use bald_elf_types::{
     Arch, DF_TEXTREL, DT_ANDROID_RELR, DT_ANDROID_RELRENT, DT_ANDROID_RELRSZ, DT_AUDIT, DT_AUXILIARY, DT_DEBUG,
@@ -10,81 +10,22 @@ use bald_elf_types::{
     DT_RELR, DT_RELRENT, DT_RELRSZ, DT_RELSZ, DT_RUNPATH, DT_SONAME, DT_STRSZ, DT_STRTAB, DT_SYMENT, DT_SYMTAB,
     DT_TEXTREL, DT_VERDEF, DT_VERDEFNUM, DT_VERNEED, DT_VERNEEDNUM, DT_VERSYM,
 };
-use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_types::DynStringOffset;
+use bald_layout_types::{DynInfo, DynamicPlt};
 use bald_resolve_types::Resolution;
 
-#[derive(Clone, Copy)]
-pub struct TableSections {
-    pub dynsym: OutputSectionId,
-    pub dynstr: OutputSectionId,
-    pub hash: Option<OutputSectionId>,
-    pub gnu_hash: Option<OutputSectionId>,
-    pub init_array: Option<OutputSectionId>,
-    pub fini_array: Option<OutputSectionId>,
-    pub preinit_array: Option<OutputSectionId>,
-    pub rela_dyn: Option<OutputSectionId>,
-    pub relr_dyn: Option<OutputSectionId>,
-    pub auth_relr_dyn: Option<OutputSectionId>,
-    pub rela_plt: Option<OutputSectionId>,
-    pub got_plt: Option<OutputSectionId>,
-    /// The PLT code, for ppc64's DT_PPC64_GLINK.
-    pub plt: Option<OutputSectionId>,
-    pub gnu_version: Option<OutputSectionId>,
-    pub gnu_version_r: Option<OutputSectionId>,
-    pub gnu_version_d: Option<OutputSectionId>,
-    pub dynamic: OutputSectionId,
-}
-
-#[derive(Clone, Copy)]
-pub struct LoaderNames<'a> {
-    pub lld: bool,
-    pub needed: &'a [DynStringOffset],
-    pub soname: Option<DynStringOffset>,
-    pub runpath: Option<DynStringOffset>,
-    pub legacy_rpath: bool,
-    pub filters: &'a [DynStringOffset],
-    pub auxiliaries: &'a [DynStringOffset],
-    pub audit: Option<DynStringOffset>,
-    pub depaudit: Option<DynStringOffset>,
-}
-
-#[derive(Clone, Copy)]
-pub struct Lifecycle {
-    pub init_symbol: Option<GlobalId>,
-    pub fini_symbol: Option<GlobalId>,
-}
-
+/// Final dynamic-link state and the values computed while writing the image.
 #[derive(Clone, Copy)]
 pub struct TableLayout<'a> {
-    pub tlsdesc: Option<&'a bald_tlsdesc_types::Layout>,
+    pub dynamic: &'a DynInfo,
     pub got_addr: u64,
-    pub sparc_registers: &'a [(DynamicSymbolId, Sym)],
-    pub sections: TableSections,
-    pub names: LoaderNames<'a>,
-    pub lifecycle: Lifecycle,
-    pub dynstr_len: usize,
+    /// Effective relative prefix after ordering input relocations.
     pub relacount: u64,
     pub packed_size: Option<u64>,
     pub relocation_range: Option<(u64, u64)>,
-    pub verneed_count: usize,
-    pub verdef_count: usize,
-    pub dt_flags: u64,
-    pub dt_flags_1: u64,
-    pub gnu_flags_1: u64,
-    pub dyn_count: u64,
-    /// `DT_PPC64_OPT`'s `PPC64_OPT_MULTI_TOC` (see `DynamicMetadata`).
-    pub ppc64_multi_toc: bool,
     /// `-z mark-plt`: x86-64's DT_X86_64_PLT, PLTSZ and PLTENT.
     pub mark_plt: bool,
     pub variant_cc: Option<bald_elf_types::VariantCc>,
-    /// The AArch64 PLT's landing pads and pointer authentication, announced
-    /// by `DT_AARCH64_BTI_PLT` and `DT_AARCH64_PAC_PLT` as GNU ld and lld do.
-    pub plt_protection: (bool, bool),
-    /// `-z memtag-mode=`: the DT_AARCH64_MEMTAG_* values, as LLD 23 writes them.
-    pub memtag: Option<[bool; 3]>,
-    pub memtag_globals: Option<OutputSectionId>,
 }
 
 #[inline]
@@ -101,91 +42,92 @@ pub fn write(
     android_relr_tags: bool,
     layout: TableLayout<'_>,
 ) -> Result<()> {
+    let DynInfo { metadata, layout: sections } = layout.dynamic;
     let section = |index: OutputSectionId| &outsecs[index];
-    if section(layout.sections.dynamic).is_nobits() {
+    let dynamic_section = section(sections.dynamic_sec);
+    if dynamic_section.is_nobits() {
         return Ok(());
     }
     // i386 is the one REL target; RV32 is ELFCLASS32 and RELA.
     let rel = !arch.uses_rela();
-    let mut entries = Vec::with_capacity(layout.dyn_count as usize);
-    for &offset in layout.names.needed {
+    let mut entries = Vec::with_capacity(sections.dyn_count as usize);
+    for &offset in &metadata.needed_off {
         push(&mut entries, DT_NEEDED, u64::from(offset.get()));
     }
-    if let Some(offset) = layout.names.soname {
+    if let Some(offset) = metadata.soname_off {
         push(&mut entries, DT_SONAME, u64::from(offset.get()));
     }
-    if let Some(offset) = layout.names.runpath {
+    if let Some(offset) = metadata.runpath_off {
         push(
             &mut entries,
-            if layout.names.legacy_rpath { bald_elf_types::DT_RPATH } else { DT_RUNPATH },
+            if metadata.legacy_rpath { bald_elf_types::DT_RPATH } else { DT_RUNPATH },
             u64::from(offset.get()),
         );
     }
     // Filter before auxiliary, the order ld writes them in.
-    for &offset in layout.names.filters {
+    for &offset in &metadata.filter_offs {
         push(&mut entries, DT_FILTER, u64::from(offset.get()));
     }
-    for &offset in layout.names.auxiliaries {
+    for &offset in &metadata.auxiliary_offs {
         push(&mut entries, DT_AUXILIARY, u64::from(offset.get()));
     }
-    if let Some(offset) = layout.names.audit {
+    if let Some(offset) = metadata.audit_off {
         push(&mut entries, DT_AUDIT, u64::from(offset.get()));
     }
-    if let Some(offset) = layout.names.depaudit {
+    if let Some(offset) = metadata.depaudit_off {
         push(&mut entries, DT_DEPAUDIT, u64::from(offset.get()));
     }
-    if section(layout.sections.dynsym).flags & bald_elf_types::SHF_ALLOC != 0 {
-        push(&mut entries, DT_SYMTAB, section(layout.sections.dynsym).addr);
+    if section(sections.dynsym_sec).flags & bald_elf_types::SHF_ALLOC != 0 {
+        push(&mut entries, DT_SYMTAB, section(sections.dynsym_sec).addr);
         push(&mut entries, DT_SYMENT, bald_layout_placement::sym_size(arch));
     }
-    if section(layout.sections.dynstr).flags & bald_elf_types::SHF_ALLOC != 0 {
-        push(&mut entries, DT_STRTAB, section(layout.sections.dynstr).addr);
-        push(&mut entries, DT_STRSZ, layout.dynstr_len as u64);
+    if section(sections.dynstr_sec).flags & bald_elf_types::SHF_ALLOC != 0 {
+        push(&mut entries, DT_STRTAB, section(sections.dynstr_sec).addr);
+        push(&mut entries, DT_STRSZ, metadata.dynstr.len() as u64);
     }
-    if let Some(hash_sec) = layout.sections.hash {
+    if let Some(hash_sec) = sections.hash_sec {
         push(&mut entries, DT_HASH, section(hash_sec).addr);
     }
-    if let Some(hash_sec) = layout.sections.gnu_hash {
+    if let Some(hash_sec) = sections.gnu_hash_sec {
         push(&mut entries, DT_GNU_HASH, section(hash_sec).addr);
     }
     // `-z rodynamic` leaves `.dynamic` read-only, and a debugger cannot fill
     // in a slot it cannot write.
-    if !shared && section(layout.sections.dynamic).flags & bald_elf_types::SHF_WRITE != 0 {
+    if !shared && dynamic_section.flags & bald_elf_types::SHF_WRITE != 0 {
         push(&mut entries, DT_DEBUG, 0);
     }
-    if layout.relacount > 0 && layout.packed_size.is_none() && layout.sections.rela_dyn.is_some() {
+    if layout.relacount > 0 && layout.packed_size.is_none() && sections.rela_dyn_sec.is_some() {
         push(&mut entries, if rel { DT_RELCOUNT } else { DT_RELACOUNT }, layout.relacount);
     }
-    if let Some(id) = layout.lifecycle.init_symbol {
+    if let Some(id) = sections.init_symbol {
         push(&mut entries, DT_INIT, resolution.values.get(id).resolved_value());
     }
-    if let Some(id) = layout.lifecycle.fini_symbol {
+    if let Some(id) = sections.fini_symbol {
         push(&mut entries, DT_FINI, resolution.values.get(id).resolved_value());
     }
-    if let Some(section_index) = layout.sections.preinit_array {
+    if let Some(section_index) = sections.preinit_array_sec {
         push(&mut entries, DT_PREINIT_ARRAY, section(section_index).addr);
         push(&mut entries, DT_PREINIT_ARRAYSZ, section(section_index).size);
     }
-    if let Some(section_index) = layout.sections.init_array {
+    if let Some(section_index) = sections.init_array_sec {
         push(&mut entries, DT_INIT_ARRAY, section(section_index).addr);
         push(&mut entries, DT_INIT_ARRAYSZ, section(section_index).size);
     }
-    if let Some(section_index) = layout.sections.fini_array {
+    if let Some(section_index) = sections.fini_array_sec {
         push(&mut entries, DT_FINI_ARRAY, section(section_index).addr);
         push(&mut entries, DT_FINI_ARRAYSZ, section(section_index).size);
     }
     let relocation_range = layout.relocation_range.or_else(|| {
-        layout.sections.rela_dyn.map(|id| {
+        sections.rela_dyn_sec.map(|id| {
             let pool = section(id);
             // Payload records have their own size even in mixed script hosts.
             // LLD advertises the shared output's PLT tail in DT_RELASZ;
             // loaders subtract that overlap before processing ordinary RELA.
-            let plt_tail = layout
-                .sections
-                .rela_plt
+            let plt_tail = sections
+                .rela_plt_sec
                 .map(section)
                 .filter(|plt| {
-                    layout.names.lld
+                    metadata.lld
                         && plt.addr == pool.addr + pool.size
                         && outsecs.iter().any(|host| {
                             host.script_index().is_some() && host.addr == pool.addr && host.size == pool.size + plt.size
@@ -212,11 +154,11 @@ pub fn write(
         let entry_size = arch.reloc_entry_size();
         push(&mut entries, tag, relocation_address);
         push(&mut entries, size_tag, layout.packed_size.unwrap_or(relocation_size));
-        if layout.packed_size.is_none() || layout.names.lld {
+        if layout.packed_size.is_none() || metadata.lld {
             push(&mut entries, entry_tag, entry_size);
         }
     }
-    if let Some(relr_dyn_sec) = layout.sections.relr_dyn {
+    if let Some(relr_dyn_sec) = sections.relr_dyn_sec {
         let (tag, size_tag, entry_tag) = if android_relr_tags {
             (DT_ANDROID_RELR, DT_ANDROID_RELRSZ, DT_ANDROID_RELRENT)
         } else {
@@ -226,89 +168,87 @@ pub fn write(
         push(&mut entries, size_tag, section(relr_dyn_sec).size);
         push(&mut entries, entry_tag, arch.word_size());
     }
-    if let Some(id) = layout.sections.auth_relr_dyn {
+    if let Some(id) = sections.auth_relr.as_ref().and_then(|state| state.section) {
         push(&mut entries, bald_aarch64_pauth::DT_AARCH64_AUTH_RELR, section(id).addr);
         push(&mut entries, bald_aarch64_pauth::DT_AARCH64_AUTH_RELRSZ, section(id).size);
         push(&mut entries, bald_aarch64_pauth::DT_AARCH64_AUTH_RELRENT, 8);
     }
-    if let Some(rela_plt_sec) = layout.sections.rela_plt {
+    if let Some(rela_plt_sec) = sections.rela_plt_sec {
         push(&mut entries, DT_JMPREL, section(rela_plt_sec).addr);
         push(&mut entries, DT_PLTRELSZ, section(rela_plt_sec).size);
         push(&mut entries, DT_PLTREL, if rel { DT_REL } else { DT_RELA } as u64);
-        if let Some(got_plt_sec) = layout.sections.got_plt {
+        if let DynamicPlt::Entries(plt) = &sections.plt {
+            let got = section(plt.got).addr;
             if arch == Arch::Ppc32 {
                 // ppc32's DT_PLTGOT names the first slot, which glibc rebases;
                 // DT_PPC_GOT the three words before it.
-                push(&mut entries, DT_PLTGOT, section(got_plt_sec).addr + 12);
-                push(&mut entries, DT_PPC_GOT, section(got_plt_sec).addr);
+                push(&mut entries, DT_PLTGOT, got + 12);
+                push(&mut entries, DT_PPC_GOT, got);
             } else {
-                push(&mut entries, DT_PLTGOT, section(got_plt_sec).addr);
+                push(&mut entries, DT_PLTGOT, got);
             }
         }
-        if let Some(lazy) = layout.tlsdesc.and_then(|plan| plan.lazy) {
+        if let Some(lazy) = sections.tlsdesc.as_deref().and_then(|plan| plan.lazy) {
             push(&mut entries, bald_tlsdesc_types::DT_TLSDESC_PLT, section(lazy.code).addr + lazy.code_offset);
             push(&mut entries, bald_tlsdesc_types::DT_TLSDESC_GOT, layout.got_addr + lazy.resolver);
         }
-        if layout.mark_plt
-            && arch == Arch::X86_64
-            && let Some(plt) = layout.sections.plt
-        {
-            // The PLT the loader may rewrite into direct branches, as GNU
-            // ld marks it (DT_LOPROC + 0, 1 and 3).
-            push(&mut entries, 0x7000_0000, section(plt).addr);
-            push(&mut entries, 0x7000_0001, section(plt).size);
-            push(&mut entries, 0x7000_0003, 16);
-        }
-        if arch.is_ppc64()
-            && let Some(plt) = layout.sections.plt
-        {
-            push(&mut entries, bald_elf_ppc64::DT_PPC64_GLINK, bald_elf_ppc64::dt_glink(section(plt).addr));
-            // ELFv1 has no PLT optimizations to announce; GNU ld and mold
-            // write no DT_PPC64_OPT there.
-            if matches!(arch, Arch::Ppc64 | Arch::Ppc64Be) {
-                let opt = u64::from(layout.ppc64_multi_toc) * bald_elf_ppc64::PPC64_OPT_MULTI_TOC;
-                push(&mut entries, bald_elf_ppc64::DT_PPC64_OPT, opt);
-            }
-        }
-        if arch.is_aarch64() {
-            let (pads, pac) = layout.plt_protection;
-            if pads {
-                push(&mut entries, bald_aarch64_encoding::DT_AARCH64_BTI_PLT, 0);
-            }
-            if pac {
-                push(&mut entries, bald_aarch64_encoding::DT_AARCH64_PAC_PLT, 0);
+        if let DynamicPlt::Entries(plt) = &sections.plt {
+            if layout.mark_plt && arch == Arch::X86_64 {
+                let code = section(plt.code);
+                // The PLT the loader may rewrite into direct branches, as GNU
+                // ld marks it (DT_LOPROC + 0, 1 and 3).
+                push(&mut entries, 0x7000_0000, code.addr);
+                push(&mut entries, 0x7000_0001, code.size);
+                push(&mut entries, 0x7000_0003, 16);
+            } else if arch.is_ppc64() {
+                push(&mut entries, bald_elf_ppc64::DT_PPC64_GLINK, bald_elf_ppc64::dt_glink(section(plt.code).addr));
+                // ELFv1 has no PLT optimizations to announce; GNU ld and mold
+                // write no DT_PPC64_OPT there.
+                if matches!(arch, Arch::Ppc64 | Arch::Ppc64Be) {
+                    let opt = u64::from(metadata.ppc64_multi_toc) * bald_elf_ppc64::PPC64_OPT_MULTI_TOC;
+                    push(&mut entries, bald_elf_ppc64::DT_PPC64_OPT, opt);
+                }
+            } else if arch.is_aarch64() {
+                if plt.header_ibt {
+                    push(&mut entries, bald_aarch64_encoding::DT_AARCH64_BTI_PLT, 0);
+                }
+                if plt.pac {
+                    push(&mut entries, bald_aarch64_encoding::DT_AARCH64_PAC_PLT, 0);
+                }
             }
         }
     }
-    if let Some(id) = layout.memtag_globals {
-        push(&mut entries, 0x7000_000d, section(id).addr);
-        push(&mut entries, 0x7000_000f, section(id).size);
+    if let Some(globals) = &sections.memtag_globals {
+        let globals = section(globals.section);
+        push(&mut entries, 0x7000_000d, globals.addr);
+        push(&mut entries, 0x7000_000f, globals.size);
     }
-    for (tag, value) in (bald_args_elf_formats::DT_AARCH64_MEMTAG.into_iter()).zip(layout.memtag.into_iter().flatten())
+    for (tag, value) in
+        (bald_args_elf_formats::DT_AARCH64_MEMTAG.into_iter()).zip(sections.memtag.into_iter().flatten())
     {
         push(&mut entries, tag, u64::from(value));
     }
-    if let Some(version_sec) = layout.sections.gnu_version {
+    if let Some(version_sec) = sections.gnu_version_sec {
         push(&mut entries, DT_VERSYM, section(version_sec).addr);
     }
-    if let Some(version_sec) = layout.sections.gnu_version_r {
+    if let Some(version_sec) = sections.gnu_version_r_sec {
         push(&mut entries, DT_VERNEED, section(version_sec).addr);
-        push(&mut entries, DT_VERNEEDNUM, layout.verneed_count as u64);
+        push(&mut entries, DT_VERNEEDNUM, metadata.verneeds.len() as u64);
     }
-    if let Some(version_sec) = layout.sections.gnu_version_d {
+    if let Some(version_sec) = sections.gnu_version_d_sec {
         push(&mut entries, DT_VERDEF, section(version_sec).addr);
-        push(&mut entries, DT_VERDEFNUM, layout.verdef_count as u64);
+        push(&mut entries, DT_VERDEFNUM, metadata.verdefs.len() as u64);
     }
-    if layout.dt_flags & DF_TEXTREL != 0 {
+    let flags = sections.dt_flags;
+    if flags & DF_TEXTREL != 0 {
         push(&mut entries, DT_TEXTREL, 0);
     }
-    let flags = layout.dt_flags;
-    if !layout.names.lld && flags & bald_elf_types::DF_SYMBOLIC != 0 {
+    if !metadata.lld && flags & bald_elf_types::DF_SYMBOLIC != 0 {
         push(&mut entries, bald_elf_types::DT_SYMBOLIC, 0);
     }
     // GNU ld under --disable-new-dtags writes DT_FLAGS only for
     // DF_STATIC_TLS, and then whole; otherwise DT_BIND_NOW stands alone.
-    let legacy = !layout.names.lld && layout.names.legacy_rpath;
+    let legacy = !metadata.lld && metadata.legacy_rpath;
     if legacy && flags & bald_elf_types::DF_STATIC_TLS == 0 {
         if flags & bald_elf_types::DF_BIND_NOW != 0 {
             push(&mut entries, bald_elf_types::DT_BIND_NOW, 0);
@@ -316,27 +256,26 @@ pub fn write(
     } else if flags != 0 {
         push(&mut entries, DT_FLAGS, flags);
     }
-    if layout.gnu_flags_1 != 0 {
+    if sections.gnu_flags_1 != 0 {
         // DT_GNU_FLAGS_1, written by GNU ld just before DT_FLAGS_1.
-        push(&mut entries, 0x6fff_fdf4, layout.gnu_flags_1);
+        push(&mut entries, 0x6fff_fdf4, sections.gnu_flags_1);
     }
-    if layout.dt_flags_1 != 0 {
-        push(&mut entries, DT_FLAGS_1, layout.dt_flags_1);
+    if sections.dt_flags_1 != 0 {
+        push(&mut entries, DT_FLAGS_1, sections.dt_flags_1);
     }
     if let Some(tag) = layout.variant_cc {
         push(&mut entries, tag as i64, 0);
     }
-    for (index, _) in layout.sparc_registers {
+    for (index, _) in &metadata.sparc_registers {
         push(&mut entries, 0x7000_0001, u64::from(index.get())); // DT_SPARC_REGISTER
     }
     push(&mut entries, DT_NULL, 0);
-    while (entries.len() as u64) < layout.dyn_count {
+    while (entries.len() as u64) < sections.dyn_count {
         push(&mut entries, DT_NULL, 0);
     }
-    if entries.len() as u64 != layout.dyn_count {
+    if entries.len() as u64 != sections.dyn_count {
         return Err(bald_error::internal("internal error: .dynamic size mismatch"));
     }
-    let dynamic_section = section(layout.sections.dynamic);
     let narrowed_entries: Vec<Dyn32>;
     let bytes: &[u8] = if arch.is_32bit() {
         narrowed_entries = entries.iter().map(Dyn32::try_from).collect::<std::result::Result<_, _>>()?;

@@ -225,43 +225,12 @@ pub fn write_dynamic<'link>(
         shared,
         layout.dynamic.android_relr_tags,
         table::TableLayout {
-            tlsdesc: sections.tlsdesc.as_deref(),
+            dynamic,
             got_addr,
-            sparc_registers: &metadata.sparc_registers,
+            mark_plt: layout.dynamic.mark_plt,
             variant_cc: arch
                 .variant_cc()
                 .filter(|_| metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc)),
-            sections: table::TableSections {
-                dynsym: sections.dynsym_sec,
-                dynstr: sections.dynstr_sec,
-                hash: sections.hash_sec,
-                gnu_hash: sections.gnu_hash_sec,
-                init_array: sections.init_array_sec,
-                fini_array: sections.fini_array_sec,
-                preinit_array: sections.preinit_array_sec,
-                rela_dyn: sections.rela_dyn_sec,
-                relr_dyn: sections.relr_dyn_sec,
-                auth_relr_dyn: sections.auth_relr.as_ref().and_then(|state| state.section),
-                rela_plt: sections.rela_plt_sec,
-                got_plt: sections.plt.entries().map(|plt| plt.got),
-                plt: sections.plt.entries().map(|plt| plt.code),
-                gnu_version: sections.gnu_version_sec,
-                gnu_version_r: sections.gnu_version_r_sec,
-                gnu_version_d: sections.gnu_version_d_sec,
-                dynamic: sections.dynamic_sec,
-            },
-            names: table::LoaderNames {
-                lld: metadata.lld,
-                needed: &metadata.needed_off,
-                soname: metadata.soname_off,
-                runpath: metadata.runpath_off,
-                legacy_rpath: metadata.legacy_rpath,
-                filters: &metadata.filter_offs,
-                auxiliaries: &metadata.auxiliary_offs,
-                audit: metadata.audit_off,
-                depaudit: metadata.depaudit_off,
-            },
-            lifecycle: table::Lifecycle { init_symbol: sections.init_symbol, fini_symbol: sections.fini_symbol },
             packed_size,
             relocation_range: sections.input_relocations.as_ref().map(|groups| {
                 bald_layout_dyn_claims::write::range(
@@ -271,7 +240,6 @@ pub fn write_dynamic<'link>(
                     arch.reloc_entry_size(),
                 )
             }),
-            dynstr_len: metadata.dynstr.len(),
             relacount: if metadata.lld && metadata.no_combreloc {
                 0
             } else {
@@ -285,17 +253,6 @@ pub fn write_dynamic<'link>(
                     )
                 })
             },
-            verneed_count: metadata.verneeds.len(),
-            verdef_count: metadata.verdefs.len(),
-            dt_flags: sections.dt_flags,
-            dt_flags_1: sections.dt_flags_1,
-            gnu_flags_1: sections.gnu_flags_1,
-            dyn_count: sections.dyn_count,
-            ppc64_multi_toc: metadata.ppc64_multi_toc,
-            mark_plt: layout.dynamic.mark_plt,
-            plt_protection: sections.plt.entries().map_or((false, false), |plt| (plt.header_ibt, plt.pac)),
-            memtag: sections.memtag,
-            memtag_globals: sections.memtag_globals.as_ref().map(|state| state.section),
         },
     )?;
     if arch.big_endian() {
