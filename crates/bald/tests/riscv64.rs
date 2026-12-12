@@ -2312,3 +2312,63 @@ fn mold_1784_relaxation_keeps_a_default_version_alias_on_its_definition() {
         assert_eq!(t.run(&program, &[]).1, Some(0), "{name}: foobar() did not reach the strong foobar_new");
     }
 }
+
+/// A `%pcrel_lo` addend: GNU ld finds the high part at the label alone and
+/// adds the addend to its value, refusing it where the high part, written
+/// without it, would then be wrong (a carry, or a GOT slot's address); LLD
+/// ignores the addend. bald added it under GNU ld unchecked, and under LLD
+/// both looked up the label plus the addend (another high part) and added it.
+#[test]
+fn pcrel_lo_addends_follow_each_linker() {
+    let Some(t) = R::with_tools() else { return };
+    let obj = t.clang(
+        "lo.s",
+        ".option norelax\n.globl _start\n.text\n_start:\n.Lh: auipc a0, %pcrel_hi(foo)\n\
+         auipc a1, %pcrel_hi(bar)\naddi a0, a0, %pcrel_lo(.Lh+8)\naddi a1, a1, %pcrel_lo(.Lh+4)\n\
+         .data\nfoo: .quad 0\n.space 0xf8\nbar: .quad 0\n",
+        &[],
+    );
+    let link = |flavor: &str, data: &str| {
+        let exe = t.path(&format!("lo-{flavor}-{data}"));
+        let out = Command::new(bald_bfd_executable())
+            .args(["-flavor", flavor, "--no-fork", "-Ttext=0x10000"])
+            .arg(format!("--section-start=.data={data}"))
+            .arg(&obj)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        (exe, out)
+    };
+    let lows = |exe: &Path| [lo_i(insn_at(exe, 0x10008)), lo_i(insn_at(exe, 0x1000c))];
+    let (exe, out) = link("ld.bfd", "0x11000");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(lows(&exe), [8, 4]);
+    let (_, out) = link("ld.bfd", "0x117f8");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(
+            "%pcrel_lo overflow with an addend, the value of %pcrel_hi is 0x1000 without any addend, \
+             but may be 0x2000 after adding the %pcrel_lo addend"
+        ),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for (data, low) in [("0x11000", 0), ("0x117f8", 0x7f8)] {
+        let (exe, out) = link("ld.lld", data);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(lows(&exe), [low, low], "{data}");
+    }
+    let got = t.clang(
+        "got.s",
+        ".option norelax\n.globl _start\n.text\n_start:\n.Lh: auipc a0, %got_pcrel_hi(foo)\n\
+         ld a0, %pcrel_lo(.Lh+8)(a0)\n.data\n.globl foo\nfoo: .quad 0\n",
+        &[],
+    );
+    let (_, out) = t.bald("got", &["-e", "_start"], &[&got]);
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("dangerous relocation: %pcrel_lo with addend isn't allowed for R_RISCV_GOT_HI20"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

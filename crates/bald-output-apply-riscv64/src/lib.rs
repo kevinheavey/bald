@@ -495,9 +495,28 @@ pub fn apply_section<'link, const BE: bool>(
             if !layout.lld && rela.r_addend != 0 && label.sym_type() == bald_elf_types::STT_SECTION {
                 return Err(err("dangerous relocation: %pcrel_lo section symbol with an addend"));
             }
-            hi.get(label.st_value.wrapping_add(if layout.lld { rela.r_addend as u64 } else { 0 }))
-                .map(|value| value.wrapping_add(rela.r_addend))
-                .ok_or_else(|| err("has no matching PCREL_HI20"))
+            let value = hi.get(label.st_value).ok_or_else(|| err("has no matching PCREL_HI20"))?;
+            // LLD ignores the addend, as its scan warns.
+            if layout.lld || rela.r_addend == 0 {
+                return Ok(value);
+            }
+            // GNU ld adds it where the high part, written without it, still
+            // holds: not to a GOT slot's address, nor past a carry into it.
+            let high = relas.iter().find(|high| high.r_offset == label.st_value && is_pcrel_hi20(high.rtype()));
+            if high.is_some_and(|high| high.rtype() == R_RISCV_GOT_HI20) {
+                return Err(err("dangerous relocation: %pcrel_lo with addend isn't allowed for R_RISCV_GOT_HI20"));
+            }
+            let part = |v: i64| v.wrapping_add(0x800) & !0xfff;
+            let added = value.wrapping_add(rela.r_addend);
+            if part(value) != part(added) {
+                return Err(err(&format!(
+                    "dangerous relocation: %pcrel_lo overflow with an addend, the value of %pcrel_hi is {:#x} \
+                     without any addend, but may be {:#x} after adding the %pcrel_lo addend",
+                    part(value),
+                    part(added)
+                )));
+            }
+            Ok(added)
         };
         match rtype {
             R_RISCV_32 => {
