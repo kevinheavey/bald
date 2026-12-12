@@ -235,6 +235,11 @@ reference linkers and known limitations.
   after a symbol assignment or `FILL`, unless its name implies otherwise
   (`.data`); GNU ld 2.44 makes it writable (PR 34024). One that only
   reserves space with assignments stays writable.
+- A global defined in an input section the link drops (`/DISCARD/`,
+  `--gc-sections`) stays defined to GNU-mode `DEFINED` and `PROVIDE`, as in
+  GNU ld. LLD demotes it to undefined, so its `PROVIDE` of the same name
+  defines the symbol; LLD mode reads the symbol as undefined but does not
+  apply that `PROVIDE` (the choice is made before sections are placed).
 - `ENTRY(sym)` inside `SECTIONS`, which GNU ld documents and scripts use,
   is read in both modes as a top-level `ENTRY` (lld refuses it). In LLD mode
   `ENTRY` followed by `:` there is still an output section of that name.

@@ -5,6 +5,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
     fn symbol(&self, name: &[u8], body: bool) -> Option<u64> {
         match *self.0.layout.object_symbols.get(name)? {
             ObjSym::Abs(value) | ObjSym::Undefined(value) => Some(value),
+            ObjSym::Discarded => Some(0),
             ObjSym::Sec { val, .. } | ObjSym::Common { val, .. }
                 if self.0.layout.sections.lld || body || self.0.relocatable =>
             {
@@ -66,7 +67,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
             ObjSym::Common { sec, .. } | ObjSym::Merged { sec, .. } | ObjSym::Output(sec, _) => {
                 Some((usize::MAX, sec.index()))
             }
-            ObjSym::Abs(_) | ObjSym::Undefined(_) | ObjSym::Bound(_) | ObjSym::DefinedOnly => None,
+            ObjSym::Abs(_) | ObjSym::Undefined(_) | ObjSym::Bound(_) | ObjSym::DefinedOnly | ObjSym::Discarded => None,
         }
     }
 }

@@ -52,6 +52,9 @@ pub enum ObjSym {
     Sec { sec: OutputSectionId, off: u64, input: InputSectionId, val: u64 },
     Merged { sec: OutputSectionId, off: u64, block: u32, base: u64 },
     DefinedOnly,
+    // GNU ld: defined in an input section the link dropped (`/DISCARD/`, GC):
+    // it reads as 0, yet DEFINED holds, as for a kept definition.
+    Discarded,
 }
 #[cfg(target_pointer_width = "64")]
 const _: () = core::assert!(std::mem::size_of::<ObjSym>() == 32);
@@ -60,6 +63,7 @@ impl ObjSym {
         Some(match *self {
             ObjSym::DefinedOnly => return None,
             ObjSym::Abs(v) | ObjSym::Undefined(v) => v,
+            ObjSym::Discarded => 0,
             ObjSym::Bound(bound) => bound.value(outsecs),
             ObjSym::Sec { sec, off, .. }
             | ObjSym::Common { sec, off, .. }
@@ -147,6 +151,7 @@ pub fn evaluate_memory_regions(
         page,
         &|name| match symbols.get(name) {
             Some(ObjSym::Abs(value)) => Some(*value),
+            Some(ObjSym::Discarded) => Some(0),
             _ => None,
         },
         &|name| symbols.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Undefined(_))),
@@ -332,7 +337,8 @@ impl BaseEnv for LayoutEnv<'_> {
                     matches!(
                         symbol,
                         ObjSym::Abs(_) | ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. }
-                    ) || !self_default && matches!(symbol, ObjSym::Output(..) | ObjSym::DefinedOnly)
+                    ) || matches!(symbol, ObjSym::Discarded)
+                        || !self_default && matches!(symbol, ObjSym::Output(..) | ObjSym::DefinedOnly)
                 })
                 && !self.syms.contains_key(name)
                 && !self.body.contains_key(name)
@@ -347,7 +353,9 @@ impl BaseEnv for LayoutEnv<'_> {
                         || self.body.contains_key(name)
                         || matches!(
                             self.objsyms.get(name),
-                            Some(ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. })
+                            Some(
+                                ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. } | ObjSym::Discarded
+                            )
                         ));
         }
         self.sc.cli_defined.contains(self.sc.lld, name)
@@ -387,7 +395,7 @@ impl BaseEnv for LayoutEnv<'_> {
         }
         if let Some(object) = self.objsyms.get(name) {
             let section = match object {
-                ObjSym::Abs(_) | ObjSym::DefinedOnly => None,
+                ObjSym::Abs(_) | ObjSym::DefinedOnly | ObjSym::Discarded => None,
                 ObjSym::Bound(bound) => bound.section(self.outsecs).map(|sec| SectionRef::Output(sec.index() as u32)),
                 ObjSym::Undefined(_) => Some(SectionRef::Undefined),
                 ObjSym::Sec { sec, .. }

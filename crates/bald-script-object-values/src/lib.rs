@@ -71,7 +71,7 @@ pub fn object_symbols(
                             return if matches!(g.def, Definition::LinkerDefined) {
                                 Some((name.to_vec(), ObjSym::Undefined(value)))
                             } else if !sc.lld {
-                                Some((name.to_vec(), ObjSym::Abs(0)))
+                                Some((name.to_vec(), ObjSym::Discarded))
                             } else {
                                 None
                             };

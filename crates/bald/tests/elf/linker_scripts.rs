@@ -2622,6 +2622,34 @@ fn headers_and_load_addresses_are_checked_like_ld() {
 }
 
 #[test]
+fn defined_holds_for_a_definition_in_a_dropped_section() {
+    // A global defined in an input section `/DISCARD/` or --gc-sections
+    // drops is still defined to GNU ld: DEFINED holds and a PROVIDE of it
+    // stands aside. bald read it as undefined once the script came before
+    // the object on the command line.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let script = t.write(
+        "drop.ld",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } /DISCARD/ : { *(.gone) }\n\
+         PROVIDE(gsym = 0x1234); s_v = DEFINED(gsym) ? 7 : 9; }\n",
+    );
+    let collect =
+        t.write("gc.ld", "SECTIONS { . = 0x10000; .text : { *(.text) *(.gone) } s_v = DEFINED(gsym) ? 7 : 9; }\n");
+    let object = t.object(
+        "o.s",
+        ".globl _start\n.text\n_start: ret\n.section .gone,\"ax\"\n.globl gsym\ngsym: .byte 1\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    for (script, extra) in [(&script, None), (&collect, Some("--gc-sections"))] {
+        let (exe, out) =
+            t.link(&[&["-T", script.to_str().unwrap()][..], extra.as_slice(), &[object.to_str().unwrap()]].concat());
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(symbol_value(&exe, "s_v"), Some(7), "{extra:?}");
+        assert_eq!(symbol_value(&exe, "gsym"), None, "{extra:?}");
+    }
+}
+
+#[test]
 fn phdrs_at_on_a_header_load_names_the_headers_load_address() {
     // `FILEHDR PHDRS AT(x)` gives the address of the header prefix: its
     // sections load past the headers, x plus their distance, as in ld. bald
