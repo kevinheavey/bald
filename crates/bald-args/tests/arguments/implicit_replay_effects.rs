@@ -278,7 +278,7 @@ fn numeric_cli_definition_survives_positional_provide_reconstruction() {
             &args,
             vec![ImplicitScript {
                 path: "provide.ld".into(),
-                position: 1,
+                position: 1.into(),
                 assignments: script
                     .sections
                     .unwrap()
