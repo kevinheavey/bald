@@ -255,40 +255,54 @@ fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
     }
 }
 
-/// rustc's output in cargo's `deps` directory, which cargo hard-links one
-/// directory up after each build (its uplift), is patched through that name:
-/// both names then hold the patched image.
+/// rustc's output, which cargo hard-links after each build (its uplift),
+/// is patched through that name: both names then hold the patched image.
+/// From `deps`, the uplift is the same name one directory up; from a newer
+/// cargo's build directory (`build/<package>/<hash>/out`), the profile
+/// directory under the binary's hyphenated name, its PDB as rustc names it.
 #[test]
 fn a_rustc_output_patches_through_cargo_uplift() {
     if !tools() {
         return;
     }
-    let t = P::new();
-    fs::create_dir_all(t.path("deps")).unwrap();
-    // A rustc per-link temporary directory names the input as rustc's.
-    fs::create_dir_all(t.path("rustcAbC123")).unwrap();
-    let object = |source: &str| {
-        let compiled = t.cc("entry.c", source);
-        let object = t.path("rustcAbC123/entry.o");
-        fs::copy(compiled, &object).unwrap();
-        object
-    };
-    let link = |object: &Path| {
-        let out = incremental(&t, "deps/app").arg("--stats").arg(object).env_remove("BALD_CACHE").output().unwrap();
-        assert_ok(&out);
-        out
-    };
-    let first = object("int entry(void){return 42;}");
-    assert!(!null(&link(&first)));
-    assert!(null(&link(&first)));
-    for name in ["app.exe", "app.pdb"] {
-        fs::hard_link(t.path(&format!("deps/{name}")), t.path(name)).unwrap();
-    }
-    let relinked = link(&object("int entry(void){return 7;}"));
-    assert_patched(&relinked, "an output with cargo's uplift");
-    if cfg!(windows) {
-        for exe in ["app.exe", "deps/app.exe"] {
-            assert_eq!(Command::new(t.path(exe)).status().unwrap().code(), Some(7), "{exe}");
+    let layouts: [(&str, [(&str, &str); 2]); 2] = [
+        ("deps/app", [("deps/app.exe", "app.exe"), ("deps/app.pdb", "app.pdb")]),
+        (
+            "build/my-app/0123abcd/out/my_app",
+            [
+                ("build/my-app/0123abcd/out/my_app.exe", "my-app.exe"),
+                ("build/my-app/0123abcd/out/my_app.pdb", "my_app.pdb"),
+            ],
+        ),
+    ];
+    for (output, uplifts) in layouts {
+        let t = P::new();
+        fs::create_dir_all(t.path(output).parent().unwrap()).unwrap();
+        // A rustc per-link temporary directory names the input as rustc's.
+        fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+        let object = |source: &str| {
+            let compiled = t.cc("entry.c", source);
+            let object = t.path("rustcAbC123/entry.o");
+            fs::copy(compiled, &object).unwrap();
+            object
+        };
+        let link = |object: &Path| {
+            let out = incremental(&t, output).arg("--stats").arg(object).env_remove("BALD_CACHE").output().unwrap();
+            assert_ok(&out);
+            out
+        };
+        let first = object("int entry(void){return 42;}");
+        assert!(!null(&link(&first)));
+        assert!(null(&link(&first)));
+        for (linked, uplift) in uplifts {
+            fs::hard_link(t.path(linked), t.path(uplift)).unwrap();
+        }
+        let relinked = link(&object("int entry(void){return 7;}"));
+        assert_patched(&relinked, &format!("an output with cargo's uplift ({output})"));
+        if cfg!(windows) {
+            for exe in [uplifts[0].1, uplifts[0].0] {
+                assert_eq!(Command::new(t.path(exe)).status().unwrap().code(), Some(7), "{exe}");
+            }
         }
     }
 }

@@ -13,6 +13,9 @@ pub(super) struct Candidate {
     rva: u64,
     out: u32,
     owned: bool,
+    /// A Rust static of no size (`static DUMMY: () = ();`), in an empty
+    /// section of a rustc codegen unit (see `record`).
+    rustc_zst: bool,
 }
 fn section_key(inputs: &Inputs<'_, '_>, oi: usize, si: usize) -> Vec<u8> {
     let object = &inputs.objects[oi];
@@ -62,6 +65,7 @@ pub(super) fn candidate(inputs: &Inputs<'_, '_>, name: &[u8], def: Def) -> Optio
         rva: def.rva,
         out: def.out.index() as u32,
         owned,
+        rustc_zst: size == 0 && object.name.contains(".rcgu.o"),
     })
 }
 
@@ -235,9 +239,17 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
         }
     }
     let mut unknown_outputs = std::collections::BTreeSet::new();
+    // A Rust static of no size names no boundary: rustc relies on no
+    // static's place beside another, as a C marker can on its neighbour's
+    // end. Its own name stays unknown, so a patch of its object links in
+    // full; taken for a boundary, it made every patch touching its output
+    // decline (petgraph's `DUMMY` in `.rdata`: no edit of rust-analyzer
+    // patched).
     for candidate in candidates.iter().filter(|c| !bound.contains(&c.name)) {
         roots.push(Root { key: candidate.name, action: Action::Unknown });
-        unknown_outputs.insert(candidate.out);
+        if !candidate.rustc_zst {
+            unknown_outputs.insert(candidate.out);
+        }
     }
     // A zero-sized boundary can denote padding or another owner's storage.
     // Stable names alone do not prove that relation after alignment/order drift.
