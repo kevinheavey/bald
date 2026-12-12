@@ -105,4 +105,4 @@ pub fn threaded(reference: &Reference, row: &[u8], tree: &Tree<'_>) -> Option<()
 }
 
 #[cfg(kani)]
-mod proofs;
+pub mod proofs;

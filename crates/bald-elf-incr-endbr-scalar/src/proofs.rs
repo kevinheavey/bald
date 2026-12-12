@@ -2,26 +2,26 @@ use super::{
     BoundTarget, FieldTarget, Member, PatchMode, Reference, Repair, Scalar, SectionId, Targets, Writes, nonallocated,
 };
 use bald_elf_incr_endbr_codec::Binding;
-
+pub type Headers = (bald_elf_image_headers::Header, Vec<bald_elf_abi::Shdr>);
 // One placed section, no other patches or recorded landing pads. These
 // stand-ins provide only external data. Both row choices and the complete
 // preparation logic come from the production source below.
-pub(super) struct PatchBlobView<'a> {
-    jobs: Jobs<'a>,
+pub struct PatchBlobView<'a> {
+    pub jobs: Jobs<'a>,
 }
-struct Jobs<'a>(&'a (u64, u64));
+pub struct Jobs<'a>(pub &'a (u64, u64));
 impl Jobs<'_> {
     fn get(&self, id: &SectionId) -> Option<&(u64, u64)> {
         (id.index() == 7).then_some(self.0)
     }
 }
-pub(super) struct PatchFile;
+pub struct PatchFile;
 impl PatchFile {
     fn outputs(&self) -> std::iter::Empty<&bald_input_cache_patch::OutputPatch> {
         std::iter::empty()
     }
 }
-pub(super) struct Tree<'a>(&'a [u64]);
+pub struct Tree<'a>(pub &'a [u64]);
 fn target(_: &[bald_elf_abi::Shdr], _: u64, tree: &Tree<'_>) -> Option<Targets> {
     Targets::from_slice(tree.0)
 }

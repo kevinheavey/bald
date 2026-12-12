@@ -82,7 +82,7 @@ reads the index. Run the actual proofs separately with
 
 ## Mutation review
 
-PUB2 is partial on review of `2b16ad46cb`. The two-step harness resolves
+PUB2 was partial on review of `2b16ad46cb`. The two-step harness resolves
 the old and new rows itself. It can therefore miss a caller that resolves
 the old row twice. Neither the pending-plan rejection check nor the native
 refusal sequence establishes that the selected repair reaches the plan
@@ -106,7 +106,8 @@ checks the whole ET_EXEC field at offset zero or one and feeds the result
 and reference into the second edit. The older check retains arbitrary
 offsets. Reversing the sign in `BoundTarget::value` survived as expected
 for this slice. That method feeds loader and fragmented writes, outside
-the whole-field claim. The transfer into the file plan and publication remain open.
+the whole-field claim. Transfer into the file plan and publication
+remained open at that revision.
 
 INIT16 now includes both one and two chunks. Losing the per-job cursor
 increment fails unique initialization. Dropping the chunk prefix update
@@ -137,9 +138,15 @@ The final checks based on `2e8080b36b` also ran the 16-page PDB path,
 the overlap-permitted repair path and the real scalar write append.
 Losing the first queued write fails the expected count. The second edit
 uses the queued value, including a witness where no write is necessary.
-The old-row mutation still fails. PUB2 stays partial until the caller
-also proves that every pending change is accounted for before clearing
-the list and publishing the file plan.
+The old-row mutation still fails. PUB2 still needed a check of the
+caller that clears the list and publishes the file plan.
+
+The [caller](../crates/bald-elf-incr-endbr/src/transitions/prepare.rs)
+now runs with one pending route. Passing the old row twice fails the
+acceptance check. So does allowing an unmatched route to be cleared.
+The successful first step establishes the retained bindings and field
+value that the next step consumes. The separate scalar proof chains both
+edits directly. This closes PUB2 within the whole-field bounds below.
 
 ### Replaying the review
 
@@ -148,8 +155,8 @@ edit, linked harness and expected assertion per case. Each listed case
 passed cleanly and then failed at that assertion during this review.
 The initial runs used `2b16ad46cb` and the follow-ups above. A case
 suffix distinguishes extra checks of the same property. It never adds a
-property to the milestone. The catalog covers every sufficient row plus
-the partial PUB2. It does not measure all functions or every possible fault.
+property to the milestone. The catalog covers every sufficient row.
+Its scope is limited to the recorded faults and bounded claims.
 
 Run `python3 scripts/kani-mutations.py --check` to check coverage and edit
 locations in the working tree. The roadmap checker runs this inexpensive
@@ -162,6 +169,19 @@ Cases sharing a proof file and harness use one clean baseline in that
 archive. Each edit is still applied and verified separately.
 
 ## Verification runs
+
+- Based on `d9de7fe2fa`, Kani 0.68.0. PUB2 passed 6/6 covers for
+  either phase of two edits. One ordinary member has one pending route
+  and one x86-64 ET_EXEC absolute field at offset zero. Vary two u64
+  bindings and i64 addends. After each accepted step, check the queued
+  section write or equal-value omission, the reconstructed field against
+  fresh arithmetic, both retained bindings and the cleared pending list.
+  A missing third binding, wrong blob or unfixed graph must leave the
+  change pending with no writes. The old-row and missing-consumption
+  mutations failed acceptance. The fixture supplies parsed headers and
+  cache lookups, checked single-entry storage and bounded slice equality.
+  The empty reference merge requires both lists empty. Excludes loader
+  writes, competing patches, archives, landing pads and threading.
 
 - Based on `b911bdab36`, Kani 0.68.0. PDB4 passed both covers.
   Two distinct names collide, a third uses another shard and a late
@@ -607,7 +627,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | PUB1 | S | Sufficient | [output-patch-validate::validate_writes](../crates/bald-output-patch-validate/src/lib.rs#L606) | [original_field_matches_eager_restoration](../crates/bald-output-patch-validate/src/proofs.rs#L7) · [disjoint_repairs_agree_with_ownership](../crates/bald-output-patch-validate/src/proofs.rs#L109) · [overlapping_repairs_still_require_valid_fields](../crates/bald-output-patch-validate/src/proofs.rs#L115) | Restoring a field assumes a valid write list. Check the list first. For three repairs, compare admission with byte ownership, including exact duplicates, conflicting overlaps, widths 0–9, end overflow and name versus code destinations. Exercise both overlap policies. |
-| PUB2 | S | Partial | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | [a_pending_binding_obligation_refuses_publication](../crates/bald-fast-relink-commit/src/proofs.rs#L106) · [a_validated_window_and_cache_fields_match_a_cold_step](../crates/bald-fast-relink-commit/src/proofs.rs#L118) · [two_repairs_use_the_selected_binding_and_addend](../crates/bald-elf-incr-endbr-scalar/src/proofs.rs#L123) · [changing_either_dependency_emits_a_binding_obligation](../crates/bald-fast-relink-commit/src/proofs.rs#L38) · [production_rows_drive_successive_repairs](../crates/bald-elf-incr-endbr-scalar/src/proofs.rs#L46) | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
+| PUB2 | S | Sufficient | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | [a_pending_binding_obligation_refuses_publication](../crates/bald-fast-relink-commit/src/proofs.rs#L106) · [a_validated_window_and_cache_fields_match_a_cold_step](../crates/bald-fast-relink-commit/src/proofs.rs#L118) · [two_repairs_use_the_selected_binding_and_addend](../crates/bald-elf-incr-endbr-scalar/src/proofs.rs#L123) · [changing_either_dependency_emits_a_binding_obligation](../crates/bald-fast-relink-commit/src/proofs.rs#L38) · [production_rows_drive_successive_repairs](../crates/bald-elf-incr-endbr-scalar/src/proofs.rs#L46) · [pending_routes_reach_the_file_before_clearance](../crates/bald-elf-incr-endbr/tests/kani/publication.rs#L370) | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
 | PUB3 | S | Sufficient | [relink-store::latest_index](../crates/bald-relink-store/src/index.rs#L15) | [torn_append_selects_the_latest_sealed_record](../crates/bald-relink-store/src/proofs.rs#L130) · [every_scan_candidate_matches_the_footer_decoder](../crates/bald-relink-store/src/proofs.rs#L80) | A torn append must never supersede the last complete generation. Use an in-memory reader over two index records, cut every suffix of the second and vary the scan window seam. Check the selected index against a backwards byte scan. Keep real interruption tests for durability. |
 | PUB4 | S | Sufficient | [input-cache-index::decoded](../crates/bald-input-cache-index/src/lib.rs#L156) | [both_chunks_initialize_even_skipped_and_invalid_rows](../crates/bald-input-cache-index/src/proofs.rs#L40) · [colliding_paths_keep_the_last_serial_row](../crates/bald-input-cache-index/src/proofs.rs#L100) | Rows decoded in parallel must be initialized before lookup. With two chunks of two rows, track writes separately from the output. Check Skip, Invalid and duplicate keys across chunks against serial insertion. Any invalid row must decline the whole index. |
 | PUB5 | S | Sufficient | [input-cache-format::decode_at](../crates/bald-input-cache-format/src/lib.rs#L483) | [cached_churn_identity_belongs_to_the_recorded_strict_command](../crates/bald-input-cache-format/tests/wire_format.rs#L72) · [two_records_require_the_entire_wire_range](../crates/bald-input-cache-format/tests/kani/entries.rs#L10) · [selected_record_matches_every_field](../crates/bald-input-cache-format/tests/kani/entries.rs#L28) · [cache_path_matches_wide_endpoint](../crates/bald-input-cache-format/tests/kani/entries.rs#L67) · [read_spans_require_alignment_and_a_complete_range](../crates/bald-input-cache-format/tests/kani/entries.rs#L89) | Command identity alone cannot establish entry boundaries. Vary the entry number through usize, two records and truncation at every field. Check the selected record and wire offset against wide index arithmetic. Check downstream path bounds separately. |
