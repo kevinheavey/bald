@@ -58,11 +58,29 @@ fn provided_elsewhere(state: &State, oi: usize, roles: &[Option<bald_pe_comdat::
 /// Request all unchanged contributors before attempting a changed group. The
 /// driver reads them through its existing digest-proved source loader.
 pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<Vec<u32>, Decline> {
+    // Include namespaces introduced by the edit in the existing geometry
+    // probe. Ordinary sections need neither a lookup nor an owner record.
+    let mut tracked = false;
+    for (_, object) in objects {
+        for (si, header) in object.sections.iter().enumerate() {
+            let name = object.section_name_at(si);
+            if group(name).is_none() {
+                continue;
+            }
+            if tracked_group(name, &state.groups).is_some() {
+                tracked = true;
+            } else if header.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT == 0
+                && !bald_coff_types::section_family::is_pdata(name)
+            {
+                let prefix = namespace(name);
+                let at = state.groups.partition_point(|g| g.as_slice() < prefix);
+                state.groups.insert(at, prefix.to_vec());
+                tracked = true;
+            }
+        }
+    }
     if state.ordered.is_none() {
-        if !objects
-            .iter()
-            .any(|(_, o)| (0..o.sections.len()).any(|si| tracked_group(o.section_name_at(si), &state.groups).is_some()))
-        {
+        if !tracked {
             return Ok(Vec::new());
         }
         state.ordered =
@@ -275,6 +293,14 @@ pub fn project(
                 return Err("ordered group has an overlapping foreign contribution".into());
             }
             let out = &mut state.outputs[output as usize];
+            // Losing a private code contribution can invalidate a retained
+            // COMDAT pointer. Public-definition replay cannot prove it safe.
+            if out.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 && !old.is_empty() {
+                let current: FxHashSet<_> = table_rows.iter().map(|r| (r.owner, &r.key)).collect();
+                if old.iter().any(|r| r.definitions.is_empty() && !current.contains(&(r.owner, &r.key))) {
+                    return Err("an ordered private code contribution disappeared".into());
+                }
+            }
             let (start, old_end) = match extent {
                 Some((saved_output, start, capacity)) if saved_output == output => (start, start + capacity),
                 Some(_) => return Err("ordered storage changed output section".into()),
