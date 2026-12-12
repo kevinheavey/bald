@@ -2369,6 +2369,7 @@ fn index_only_writes_the_full_lto_object() {
 /// `Versions/A/Name_debug` (which has no top-level link) is found. Bald
 /// probed only `Name.framework/Name_debug` and silently linked `Name`.
 #[test]
+#[cfg(unix)] // Symbolic links, as ld64 frameworks use.
 fn framework_suffix_follows_the_versioned_binary() {
     let Some(sdk) = tools_and_sdk() else {
         return;
