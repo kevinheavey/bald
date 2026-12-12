@@ -62,3 +62,65 @@ fn dwarf32() {
 fn dwarf64() {
     one(true);
 }
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn mixed_formats_advance_to_the_terminator_or_fail_once() {
+    use super::Format;
+    let (big, narrow_id, wide_id, wide_length): (bool, u32, u64, u64) = kani::any();
+    // A six-byte DWARF32 payload followed by an unaligned extended
+    // record with up to two body bytes. Include impossible 64-bit ends.
+    let mut bytes: [u8; 36] = kani::any();
+    let put32 = |n: u32| if big { n.to_be_bytes() } else { n.to_le_bytes() };
+    let put64 = |n: u64| if big { n.to_be_bytes() } else { n.to_le_bytes() };
+    bytes[..4].copy_from_slice(&put32(6));
+    bytes[4..8].copy_from_slice(&put32(narrow_id));
+    bytes[10..14].fill(255);
+    bytes[14..22].copy_from_slice(&put64(wide_length));
+    bytes[22..30].copy_from_slice(&put64(wide_id));
+    let end = 22u128 + u128::from(wide_length);
+    let length = if (8..=10).contains(&wide_length) {
+        bytes[end as usize..end as usize + 4].fill(0);
+        end as usize + 4
+    } else {
+        32
+    };
+    let n = kani::any_where(|n: &usize| *n <= length);
+    let mut it = records(&bytes[..n], if big { Endian::Big } else { Endian::Little });
+    let initial = it.next();
+    if n < 10 {
+        let padding = n == 0 || (big && n < 4);
+        assert!(initial.is_none() == padding);
+        assert!(padding || matches!(initial, Some(Err(_))));
+        assert!(it.next().is_none());
+        return;
+    }
+    let Some(Ok(Entry::Record(a))) = initial else { panic!("missing short record") };
+    assert!(a.format() == Format::Dwarf32 && a.offset() == 0 && a.end() == 10 && it.offset == 10);
+    assert!(a.id_offset() == 4 && a.id() == u64::from(narrow_id) && a.body().len() == 2);
+    let second = it.next();
+    if n == 10 {
+        assert!(second.is_none());
+        return;
+    }
+    if wide_length < 8 || end > n as u128 {
+        assert!(matches!(second, Some(Err(_))) && it.next().is_none());
+        kani::cover!(n >= 22 && wide_length == u64::MAX, "extended length overflow");
+        kani::cover!(n == 29 && wide_length == 8, "truncated wide ID");
+        return;
+    }
+    let Some(Ok(Entry::Record(b))) = second else { panic!("missing extended record") };
+    assert!(b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize);
+    assert!(b.id_offset() == 22 && b.id() == wide_id && b.body().len() == wide_length as usize - 8);
+    let last = it.next();
+    if n == length {
+        assert!(matches!(last,Some(Ok(Entry::Terminator{offset})) if offset==end as usize));
+        assert!(it.offset == length);
+        kani::cover!(big && wide_id > u64::from(u32::MAX), "full-width big endian ID");
+        kani::cover!(!big && wide_length == 10, "little endian terminator");
+    } else {
+        assert!(last.is_none());
+        kani::cover!(n + 1 == length, "partial zero terminator is padding");
+    }
+    assert!(it.next().is_none());
+}
