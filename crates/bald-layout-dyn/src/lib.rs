@@ -1,23 +1,22 @@
-use bald_got_types::GotTable;
-use bald_layout_dyn_options::DynamicOptions;
-use bald_layout_dyn_plt::configure_reserved_got_plt;
-use bald_layout_gnu_got_exports::objects;
-use bald_layout_import_flags::finalize::finalize_global_flags;
-use bald_reloc::BaseRelativeDynamic;
-mod sections;
 use anyhow::Result;
+use bald_got_types::GotTable;
 use bald_input_types::{DsoId, FileRef, SectionFold, SectionRelocationId};
 use bald_layout_dyn_got::count_got_relative_relocations;
 use bald_layout_dyn_got::{IfuncRouting, configure_got_section, configure_ifunc_sections};
 use bald_layout_dyn_inputs::{inputs, relocations};
+use bald_layout_dyn_options::DynamicOptions;
+use bald_layout_dyn_plt::configure_reserved_got_plt;
 use bald_layout_dyn_scan::ScanPre;
+use bald_layout_dyn_sections::{DynamicSectionPlan, configure_dynamic_sections};
+use bald_layout_gnu_got_exports::objects;
+use bald_layout_import_flags::finalize::finalize_global_flags;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{EhFrames, OutSecs};
 use bald_layout_types::{DynInfo, DynamicMetadata, GlobalSet, IfuncSections, IpltTable};
+use bald_reloc::BaseRelativeDynamic;
 use inputs::DynamicInputs;
 use relocations::count_abs64_dynamic_relocations;
-use sections::{DynamicSectionPlan, configure_dynamic_sections};
 #[derive(Clone)]
 pub struct DynShape {
     provide_overrides: Vec<bald_resolve_defsym::provides::Decision>,
@@ -221,7 +220,7 @@ pub fn build_dynamic_shape(
             &mut abs64_sites,
         )?;
         if opts.scan.prepare.dynamic_undefined_weak == Some(false) {
-            bald_layout_dyn_inputs::weak::localize(access.get(), &mut selection, &mut import_order, &mut global_flags);
+            bald_layout_dyn_weak::localize(access.get(), &mut selection, &mut import_order, &mut global_flags);
         }
         bald_layout_dyn_refs::warn_missing_needed(
             dsos,

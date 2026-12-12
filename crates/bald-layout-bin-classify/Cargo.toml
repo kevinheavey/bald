@@ -18,6 +18,7 @@ bald-layout-input-placement.workspace = true
 bald-merge-eligibility.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-bin-chunks.workspace = true
+bald-layout-bin-active-set.workspace = true
 bald-arithmetic.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true

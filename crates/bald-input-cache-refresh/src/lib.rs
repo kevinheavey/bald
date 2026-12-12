@@ -4,7 +4,7 @@ use bald_binary_read::read_u32_le as u32_at;
 use bald_input_cache_fingerprint::geometry::Placement;
 use bald_input_cache_format::Loaded;
 use bald_input_cache_notes::retained::RetainedNotes;
-use bald_input_cache_state::Record;
+use bald_input_cache_records::Record;
 use bald_input_cache_types::{SectionCopyRecord, SymbolSlot};
 use bald_input_name::NoteTime;
 use bald_input_types::{SymbolId, SymbolTableId};

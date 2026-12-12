@@ -10,7 +10,8 @@ use bald_input_cache_state::{CacheHandles, CacheRecorder};
 use bald_input_cache_store::record_mergescan_batch;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_classify::{PreClass, PreSec};
+use bald_layout_bin_active_set::PreSec;
+use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_merge_core::{
     DEDUP_OWNED, DedupEntry, DedupScans, FragOrder, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, MergeInputId, ORDER_LONG,
     ORDER_SHARD_BITS, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections, ScannedSectionsAny,

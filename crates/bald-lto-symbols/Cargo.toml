@@ -23,6 +23,7 @@ rustc-hash.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-input-parse.workspace = true
+bald-input-parse-object-only.workspace = true
 bald-input-scan.workspace = true
 bald-lto-wrap.workspace = true
 bald-resolve-types.workspace = true

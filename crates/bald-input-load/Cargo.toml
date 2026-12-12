@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-staged-transcode.workspace = true
 bald-par.workspace = true
 bald-input-generation-note.workspace = true
 bald-input-splice.workspace = true
@@ -29,8 +30,6 @@ bald-args-common.workspace = true
 bald-input-io.workspace = true
 bald-input-note.workspace = true
 bald-script-text.workspace = true
-bald-execution.workspace = true
-bald-memory-advice.workspace = true
 anyhow.workspace = true
 libc.workspace = true
 memmap2.workspace = true
@@ -43,7 +42,6 @@ bald-input-cache-state.workspace = true
 bald-input-name.workspace = true
 bald-performance-policy.workspace = true
 bald-input-storage.workspace = true
-bald-input-be64.workspace = true
 bald-input-fingerprint.workspace = true
 
 [dev-dependencies]
@@ -52,6 +50,9 @@ bald-binary-read.workspace = true
 bald-env = { path = "../bald-env" }
 
 tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-input-page-discard.workspace = true
 
 [lints]
 workspace = true

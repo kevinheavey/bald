@@ -1,0 +1,43 @@
+[package]
+name = "bald-layout-shape"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-layout-dyn-weak.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+bald-par.workspace = true
+bald-args-diagnostics.workspace = true
+bald-elf-types.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-layout-build-options.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-retain.workspace = true
+bald-layout-settle.workspace = true
+bald-layout-unwind.workspace = true
+bald-resolve-types.workspace = true
+bald-dynamic.workspace = true
+bald-layout-bin-types.workspace = true
+bald-layout-dyn-scan.workspace = true
+bald-eh-frame-policy.workspace = true
+bald-layout-dyn.workspace = true
+bald-layout-dyn-version-nodes.workspace = true
+bald-join.workspace = true
+bald-elf-arm.workspace = true
+bald-error.workspace = true
+bald-layout-dyn-claims.workspace = true
+bald-gnu-properties.workspace = true
+bald-plt-unwind.workspace = true
+bald-layout-dyn-options.workspace = true
+bald-eh-dynamic.workspace = true
+bald-layout-bin-hosted.workspace = true
+
+[lints]
+workspace = true

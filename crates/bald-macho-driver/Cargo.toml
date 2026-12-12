@@ -9,8 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-write-signed.workspace = true
+bald-macho-incremental-fits.workspace = true
 bald-elf-replace-spaced.workspace = true
-bald-incremental-slots.workspace = true
 bald-error-core.workspace = true
 bald-macho-reexport-memo.workspace = true
 bald-env.workspace = true
@@ -27,8 +28,6 @@ bald-macho-patch.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 bald-execution.workspace = true
-bald-macho-finish-emit.workspace = true
-bald-macho-linkedit.workspace = true
 bald-macho-load-types.workspace = true
 anyhow.workspace = true
 bald-macho-coalesce.workspace = true
@@ -45,7 +44,6 @@ bald-macho-relink-probe.workspace = true
 bald-fast-relink-probe.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-fast-relink-commit.workspace = true
-bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-load.workspace = true
 bald-macho-atoms.workspace = true
@@ -53,7 +51,6 @@ bald-macho-core.workspace = true
 bald-macho-link.workspace = true
 bald-macho-rel.workspace = true
 bald-output-io.workspace = true
-bald-output-stage.workspace = true
 bald-timing.workspace = true
 
 [lints]

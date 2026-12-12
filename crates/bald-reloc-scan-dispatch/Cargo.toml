@@ -1,0 +1,33 @@
+[package]
+name = "bald-reloc-scan-dispatch"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-par.workspace = true
+bald-elf-types.workspace = true
+bald-elf-ppc64.workspace = true
+bald-input-types.workspace = true
+bald-layout-placement.workspace = true
+bald-reloc-scan.workspace = true
+bald-reloc-scan-aarch64.workspace = true
+bald-reloc-scan-arm.workspace = true
+bald-reloc-scan-i386.workspace = true
+bald-reloc-scan-loongarch64.workspace = true
+bald-reloc-scan-m68k.workspace = true
+bald-reloc-scan-ppc32.workspace = true
+bald-reloc-scan-ppc64.workspace = true
+bald-reloc-scan-riscv64.workspace = true
+bald-reloc-scan-s390x.workspace = true
+bald-reloc-scan-sh4.workspace = true
+bald-reloc-scan-sparc64.workspace = true
+bald-reloc-scan-x86-64.workspace = true
+
+[lints]
+workspace = true

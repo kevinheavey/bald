@@ -25,6 +25,7 @@ bald-rustc-unit-name.workspace = true
 bald-input-cache-check.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-patch.workspace = true
+bald-input-cache-records.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true

@@ -14,6 +14,7 @@ bald-error.workspace = true
 bald-icf-unwind.workspace = true
 bald-icf-merge-targets.workspace = true
 bald-layout-bin-merge-dedup.workspace = true
+bald-layout-bin-active-set.workspace = true
 bald-layout-bin-classify.workspace = true
 bald-layout-bin-names.workspace = true
 bald-layout-dyn-common.workspace = true

@@ -124,9 +124,9 @@ pub fn prepare_link_expanded<'link>(
                 .plugin
                 .iter()
                 .chain(linking.plugins.iter().map(|(path, _)| path))
-                .any(|path| bald_link_lto_plugin::fat::llvm_plugin(path))
+                .any(|path| bald_link_lto_fat::llvm_plugin(path))
     {
-        bald_link_lto_plugin::fat::extract(par, input_context.storage(), &mut raw)?;
+        bald_link_lto_fat::extract(par, input_context.storage(), &mut raw)?;
         has_original_ir = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Lto(_)));
     }
     // Without IR no plugin is loaded. Compiler drivers pass their own on
@@ -205,7 +205,7 @@ pub fn prepare_link_expanded<'link>(
             let has_dsos = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Dso(_)));
             let replay = (args.elf.linking.dependent_libraries
                 && !args.elf.output_kind.is_relocatable()
-                && lto::summaries::needed(&raw))
+                && bald_link_lto_summaries::needed(&raw))
             .then(|| raw.clone());
             let mut result = lto::run(
                 par,

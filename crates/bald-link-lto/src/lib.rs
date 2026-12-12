@@ -1,5 +1,4 @@
 #![cfg_attr(windows, allow(dead_code))]
-pub mod summaries;
 use anyhow::Result;
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_input_load::InputContext;
@@ -11,6 +10,7 @@ use bald_link_lto_generated::{LibraryOptions, integrate_generated};
 use bald_link_lto_plugin::generated::{Metadata, Objects};
 use bald_link_lto_plugin::runtime::ArchiveSelection;
 use bald_link_lto_plugin::{BackendShape, PluginOptions, PluginSetup, Plugins, finish_plugin, load_plugins};
+use bald_link_lto_summaries as summaries;
 use bald_lto::GeneratedInputs;
 use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY_EXP};
 use bald_lto_comdat::Selection;
@@ -213,7 +213,7 @@ fn claim_inputs<'link: 'names, 'names>(
                 }
                 if let Some((owner, handle, symbols)) = claim {
                     if unit.has_object_only {
-                        let objects = bald_input_parse::object_only::load(
+                        let objects = bald_input_parse_object_only::load(
                             par,
                             storage,
                             unit.name,
@@ -252,7 +252,7 @@ fn claim_inputs<'link: 'names, 'names>(
                     });
                 } else {
                     kept_positions.push(index);
-                    kept.push(bald_link_lto_plugin::fat::selected_native(
+                    kept.push(bald_link_lto_fat::selected_native(
                         par,
                         storage,
                         unit,
