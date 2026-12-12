@@ -192,8 +192,17 @@ fn write_dbi<const STRIPPED: bool>(
 /// and, for a module's first contribution, the copy in the module's
 /// record; 0 where there is none.
 pub fn crc_positions(dbi: &[u8], order: &[u32], inputs: &[bald_pdb_model::Contribution]) -> Result<Vec<[usize; 2]>> {
-    let at32 = |at: usize| -> Result<usize> {
-        let bytes = dbi.get(at..at + 4).context("truncated DBI stream")?;
+    checksum_offsets(dbi, order, inputs).map_err(anyhow::Error::msg)
+}
+
+#[inline(always)]
+fn checksum_offsets(
+    dbi: &[u8],
+    order: &[u32],
+    inputs: &[bald_pdb_model::Contribution],
+) -> Result<Vec<[usize; 2]>, &'static str> {
+    let at32 = |at: usize| -> Result<usize, &'static str> {
+        let bytes = dbi.get(at..at + 4).ok_or("truncated DBI stream")?;
         Ok(u32::from_le_bytes(bytes.try_into().unwrap()) as usize)
     };
     let module_end = 64 + at32(24)?;
@@ -223,9 +232,9 @@ pub fn crc_positions(dbi: &[u8], order: &[u32], inputs: &[bald_pdb_model::Contri
 }
 
 /// The offset just past the NUL that ends the string at `at`.
-fn string_end(bytes: &[u8], at: usize) -> Result<usize> {
-    let tail = bytes.get(at..).context("truncated DBI module record")?;
-    let nul = tail.iter().position(|&b| b == 0).context("unterminated DBI module name")?;
+fn string_end(bytes: &[u8], at: usize) -> Result<usize, &'static str> {
+    let tail = bytes.get(at..).ok_or("truncated DBI module record")?;
+    let nul = tail.iter().position(|&b| b == 0).ok_or("unterminated DBI module name")?;
     Ok(at + nul + 1)
 }
 
@@ -268,6 +277,18 @@ fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
     let candidates: Vec<(u64, &[u8])> =
         par.iter(modules).flat_map_iter(|module| module.sources.iter().map(hashed)).collect();
     let first = bald_pdb_index::index::first_occurrences(par, &candidates);
+    append_names(&mut out, offsets_at, &candidates, &first)
+        .map_err(|e| int_context(e, "PDB source names exceed 4 GiB"))?;
+    Ok(out)
+}
+
+#[inline(always)]
+fn append_names(
+    out: &mut Vec<u8>,
+    offsets_at: usize,
+    candidates: &[(u64, &[u8])],
+    first: &[u32],
+) -> Result<(), std::num::TryFromIntError> {
     let mut name_bytes = Vec::new();
     let mut offsets = vec![0u32; candidates.len()];
     let mut unique = 0usize;
@@ -275,8 +296,7 @@ fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
         let owner = first[index] as usize;
         let offset = if owner == index {
             unique += 1;
-            let offset =
-                u32::try_from(name_bytes.len()).map_err(|e| int_context(e, "PDB source names exceed 4 GiB"))?;
+            let offset = u32::try_from(name_bytes.len())?;
             name_bytes.extend_from_slice(&bald_input_file_name::restore(source));
             name_bytes.push(0);
             offset
@@ -284,12 +304,12 @@ fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
             offsets[owner]
         };
         offsets[index] = offset;
-        Le::put_at::<u32>(&mut out, offsets_at + index * 4, offset);
+        Le::put_at::<u32>(out, offsets_at + index * 4, offset);
     }
-    Le::put_at::<u16>(&mut out, 2, unique.min(u16::MAX as usize) as u16);
+    Le::put_at::<u16>(out, 2, unique.min(u16::MAX as usize) as u16);
     out.extend_from_slice(&name_bytes);
-    pad4(&mut out);
-    Ok(out)
+    pad4(out);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -338,3 +358,6 @@ fn present_modules_exclude_the_nil_index() {
     assert!(ModuleStreamIndex::new(u16::MAX).is_err());
     assert_eq!(std::mem::size_of::<Option<ModuleStream>>(), std::mem::size_of::<ModuleStream>());
 }
+
+#[cfg(kani)]
+mod proofs;
