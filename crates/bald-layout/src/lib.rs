@@ -67,6 +67,7 @@ where
     }
 }
 pub fn compute<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: LayoutInputs<'_, '_, 'link>,
@@ -78,14 +79,13 @@ pub fn compute<'link>(
     let script = inputs.options.script.sections;
     let malformed = ErrorKind::InvalidInput;
     let kept = KeptBin::default();
-    let mut layout = compute_impl(diagnostics, cache, inputs, resolution, pre, (None, &kept)).with_kind(malformed)?;
+    let mut layout =
+        compute_impl(par, diagnostics, cache, inputs, resolution, pre, (None, &kept)).with_kind(malformed)?;
     let mut far = rustc_hash::FxHashSet::default();
-    while bald_par::temp_root(|par| extend_far_targets(par, files, resolution, &layout, script, relax, &mut far))
-        .with_kind(malformed)?
-    {
+    while extend_far_targets(par, files, resolution, &layout, script, relax, &mut far).with_kind(malformed)? {
         drop(layout);
-        layout =
-            compute_impl(diagnostics, cache, inputs, resolution, None, (Some(&far), &kept)).with_kind(malformed)?;
+        layout = compute_impl(par, diagnostics, cache, inputs, resolution, None, (Some(&far), &kept))
+            .with_kind(malformed)?;
     }
     if inputs.options.image.noinhibit_exec {
         bald_reloc_recovery::preflight::discarded(
@@ -98,7 +98,7 @@ pub fn compute<'link>(
         .with_kind(malformed)?;
     }
     if branch_to_branch || !layout.relocations.x86_jump_flips.is_empty() {
-        bald_par::temp_root(|par| bald_branch_chain::optimize(par, files, resolution, &mut layout, branch_to_branch))
+        bald_branch_chain::optimize(par, files, resolution, &mut layout, branch_to_branch)
             .with_kind(ErrorKind::InvalidInput)?;
     }
     if inputs.options.target.arch.is_riscv()
@@ -110,6 +110,7 @@ pub fn compute<'link>(
     Ok(layout)
 }
 fn compute_impl<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: LayoutInputs<'_, '_, 'link>,
@@ -128,10 +129,11 @@ fn compute_impl<'link>(
                 before,
             )
         },
-        |resolution| compute_untyped(diagnostics, cache, inputs, resolution, pre.take(), far),
+        |resolution| compute_untyped(par, diagnostics, cache, inputs, resolution, pre.take(), far),
     )
 }
 fn compute_untyped<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: LayoutInputs<'_, '_, 'link>,
@@ -151,40 +153,35 @@ fn compute_untyped<'link>(
         && !(retry.arch == Arch::X86_64 && retry.optimize_bb_jumps)
     {
         let (b, o, d) = (&plan.build_inputs, &plan.build_options, Deletions::default);
-        let mut prepared = prepare(diagnostics, cache, b, o, resolution, &d(), pre, Hints::NONE)?;
+        let mut prepared = prepare(par, diagnostics, cache, b, o, resolution, &d(), pre, Hints::NONE)?;
         let relr = (prepared.shape.dyn_info.as_ref()).and_then(|d| d.layout.relr_dyn_sec);
         let finish_with = |prepared, strip, res: &mut Resolution<'link>| {
-            finish(diagnostics, cache, b, assign_options(&plan, strip), res, prepared, None, d())
+            finish(par, diagnostics, cache, b, assign_options(&plan, strip), res, prepared, None, d())
         };
         let Some(relr) = relr else {
             let layout = finish_with(prepared, false, resolution)?;
-            return settle(diagnostics, cache, &plan, resolution, layout, None);
+            return settle(par, diagnostics, cache, &plan, resolution, layout, None);
         };
-        let full = |res: &mut Resolution<'link>| {
-            finish_with(bald_par::temp_root(|par| prepared.duplicate(par, b.storage)), true, res)
-        };
+        let full = |res: &mut Resolution<'link>| finish_with(prepared.duplicate(par, b.storage), true, res);
         let planner = bald_layout_relr_plan::Planner::new(diagnostics, cache, b.storage, retry.arch.word_size());
         let sections = assign_options(&plan, true).sections;
-        let size = bald_par::temp_root(|par| {
-            planner.relr_size(par, (b.files, b.folds), sections, resolution, &prepared, full)
-        })?;
+        let size = planner.relr_size(par, (b.files, b.folds), sections, resolution, &prepared, full)?;
         prepared.bin.outsecs.secs[relr].size = size;
         prepared.bin.outsecs.secs[relr].set_generated_alignment(retry.arch.word_size());
         let layout = finish_with(prepared, false, resolution)?;
-        return settle(diagnostics, cache, &plan, resolution, layout, Some(relr));
+        return settle(par, diagnostics, cache, &plan, resolution, layout, Some(relr));
     }
     let mut reuse = None;
-    let l0 = compute_inner(diagnostics, cache, &plan, resolution, pre, Hints::NONE, &mut reuse)?;
+    let l0 = compute_inner(par, diagnostics, cache, &plan, resolution, pre, Hints::NONE, &mut reuse)?;
     let relr = (l0.dynamic.info.as_ref()).and_then(|d| d.layout.relr_dyn_sec);
     let relr = relr.filter(|_| pack_relative_relocs);
     let (files, word) = (plan.build_inputs.files, plan.retry.arch.word_size());
-    bald_par::temp_root(|par| {
-        bald_layout_settle::settle(par, files, resolution, l0, (relr, word), |res, hints| {
-            compute_inner(diagnostics, cache, &plan, res, None, hints, &mut reuse)
-        })
+    bald_layout_settle::settle(par, files, resolution, l0, (relr, word), |res, hints| {
+        compute_inner(par, diagnostics, cache, &plan, res, None, hints, &mut reuse)
     })
 }
 fn settle<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     plan: &LayoutPlan<'_, 'link>,
@@ -193,14 +190,14 @@ fn settle<'link>(
     relr: Option<OutputSectionId>,
 ) -> Result<Layout<'link>> {
     let (files, word) = (plan.build_inputs.files, plan.retry.arch.word_size());
-    bald_par::temp_root(|par| {
-        bald_layout_settle::settle(par, files, resolution, layout, (relr, word), |res, hints| {
-            compute_inner(diagnostics, cache, plan, res, None, hints, &mut None)
-        })
+    bald_layout_settle::settle(par, files, resolution, layout, (relr, word), |res, hints| {
+        compute_inner(par, diagnostics, cache, plan, res, None, hints, &mut None)
     })
 }
 type Reuse<'link> = Option<(Hints, Prepared<'link>)>;
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 fn compute_inner<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     plan: &LayoutPlan<'_, 'link>,
@@ -218,24 +215,26 @@ fn compute_inner<'link>(
     let same_base = |old: &Hints| Hints { eh_count: None, ..old.clone() } == Hints { eh_count: None, ..hints.clone() };
     let prepared = match reuse.as_ref().filter(|(old, _)| direct && same_base(old)) {
         Some((_, base)) => {
-            let base = bald_par::temp_root(|par| base.replayable_copy(par, inputs.storage));
-            prepare_tail(diagnostics, inputs, options, resolution, base, hints.eh_count)?
+            let base = base.replayable_copy(par, inputs.storage);
+            prepare_tail(par, diagnostics, inputs, options, resolution, base, hints.eh_count)?
         }
         None => {
             *reuse = None;
             let deletions = Deletions::default();
-            let base = prepare_base(diagnostics, cache, inputs, options, resolution, &deletions, pre, hints.clone())?;
+            let base =
+                prepare_base(par, diagnostics, cache, inputs, options, resolution, &deletions, pre, hints.clone())?;
             if direct
                 && !bald_input_cache_state::incremental_enabled(cache.read())
                 && base.may_recount(options.assign.sections.lld)
             {
-                *reuse = Some((hints.clone(), bald_par::temp_root(|par| base.replayable_copy(par, inputs.storage))));
+                *reuse = Some((hints.clone(), base.replayable_copy(par, inputs.storage)));
             }
-            prepare_tail(diagnostics, inputs, options, resolution, base, hints.eh_count)?
+            prepare_tail(par, diagnostics, inputs, options, resolution, base, hints.eh_count)?
         }
     };
     if direct {
         return finish(
+            par,
             diagnostics,
             cache,
             &plan.build_inputs,
@@ -246,10 +245,11 @@ fn compute_inner<'link>(
             Deletions::default(),
         );
     }
-    compute_retry(diagnostics, cache, plan, resolution, prepared, hints)
+    compute_retry(par, diagnostics, cache, plan, resolution, prepared, hints)
 }
 #[inline(never)]
 fn compute_retry<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     plan: &LayoutPlan<'_, 'link>,
@@ -261,9 +261,7 @@ fn compute_retry<'link>(
     let retry = plan.retry;
     let long = retry.arch.calls_need_thunks()
         && prepared.bin.outsecs.alloc_size().saturating_mul(2) >= retry.aarch64_branch_range.unsigned_abs();
-    let errata = bald_par::temp_root(|par| {
-        errata::selected(par, (retry.arch, plan.build_inputs.dsos, resolution), retry.errata, retry.cortex_a8)
-    });
+    let errata = errata::selected(par, (retry.arch, plan.build_inputs.dsos, resolution), retry.errata, retry.cortex_a8);
     let rebin = ((retry.arch.is_riscv() && retry.relax) || retry.loongarch.is_some())
         .then(|| {
             let b = &plan.build_inputs;
@@ -272,20 +270,20 @@ fn compute_retry<'link>(
         })
         .flatten();
     let mut retained = Retained {
-        prepared: (long || rebin.is_some())
-            .then(|| bald_par::temp_root(|par| prepared.duplicate(par, plan.build_inputs.storage))),
+        prepared: (long || rebin.is_some()).then(|| prepared.duplicate(par, plan.build_inputs.storage)),
         keep: errata.any(),
     };
     let mut options = assign_options(plan, long);
     // LoongArch relaxation plans on this layout, valuing only what code reads.
     options.lazy_local_values |= retry.loongarch.is_some();
     let layout =
-        finish(diagnostics, cache, &plan.build_inputs, options, resolution, prepared, None, Deletions::default())?;
+        finish(par, diagnostics, cache, &plan.build_inputs, options, resolution, prepared, None, Deletions::default())?;
     if retry.arch == Arch::X86_64 && retry.optimize_bb_jumps {
-        return relax_basic_blocks(diagnostics, cache, plan, resolution, layout, hints);
+        return relax_basic_blocks(par, diagnostics, cache, plan, resolution, layout, hints);
     }
     if retry.arch.is_riscv() {
         return relax_layout(
+            par,
             diagnostics,
             cache,
             &plan.build_inputs,
@@ -298,21 +296,20 @@ fn compute_retry<'link>(
                 let plt = bald_veneer_calls::SharedPlt::of(resolution, layout);
                 let entry = plt.map(|plt| move |file, global| plt.entry(&layout.sections.outsecs, file, global));
                 let entry = entry.as_ref().map(|entry| entry as &(dyn Fn(_, _) -> _ + Sync));
-                bald_par::temp_root(|par| {
-                    relax::plan_layout(
-                        par,
-                        (files, resolution),
-                        layout,
-                        (retry.pinned, retry.relax),
-                        entry,
-                        plan.build_inputs.folds,
-                    )
-                })
+                relax::plan_layout(
+                    par,
+                    (files, resolution),
+                    layout,
+                    (retry.pinned, retry.relax),
+                    entry,
+                    plan.build_inputs.folds,
+                )
             },
         );
     }
     if let Some(relax) = retry.loongarch {
         return relax_layout(
+            par,
             diagnostics,
             cache,
             &plan.build_inputs,
@@ -322,9 +319,7 @@ fn compute_retry<'link>(
             hints.clone(),
             retained.prepared.take().zip(rebin),
             |layout, resolution| {
-                bald_par::temp_root(|par| {
-                    bald_layout_relax_loongarch64::plan_layout(par, files, resolution, layout, relax, retry.pinned)
-                })
+                bald_layout_relax_loongarch64::plan_layout(par, files, resolution, layout, relax, retry.pinned)
             },
         );
     }
@@ -335,31 +330,37 @@ fn compute_retry<'link>(
     if let (Some(relr), Some(prepared), 0) = (relr, retained.prepared.as_mut(), hints.relr) {
         let word = retry.arch.word_size();
         prepared.bin.outsecs.secs[relr].size =
-            bald_par::temp_root(|par| bald_reloc::relr_words(par, plan.build_inputs.files, resolution, &layout, word))?
-                .len() as u64
-                * word;
+            bald_reloc::relr_words(par, plan.build_inputs.files, resolution, &layout, word)?.len() as u64 * word;
         prepared.bin.outsecs.secs[relr].set_generated_alignment(word);
     }
     let mut patches = errata::Patches::default();
-    let mut layout =
-        thunk_layout(diagnostics, cache, plan, resolution, (layout, long), &mut retained, &patches, hints.clone())?;
+    let mut layout = thunk_layout(
+        par,
+        diagnostics,
+        cache,
+        plan,
+        resolution,
+        (layout, long),
+        &mut retained,
+        &patches,
+        hints.clone(),
+    )?;
     let errata = errata::settled(errata, retry.cortex_a8, layout.target.arm_v7a);
     if !errata.any() {
-        bald_par::temp_root(|par| {
-            bald_arm_mapping::map_stubs(
-                par,
-                &mut layout,
-                plan.build_inputs.storage,
-                (files, resolution),
-                !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
-            )
-        });
+        bald_arm_mapping::map_stubs(
+            par,
+            &mut layout,
+            plan.build_inputs.storage,
+            (files, resolution),
+            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+        );
         return Ok(layout);
     }
-    while bald_par::temp_root(|par| patches.scan(par, files, ErrataLayout::of(&layout, resolution), errata))? {
-        let prepared = match bald_par::temp_root(|par| retained.take(par, &mut layout, plan.build_inputs.storage)) {
+    while patches.scan(par, files, ErrataLayout::of(&layout, resolution), errata)? {
+        let prepared = match retained.take(par, &mut layout, plan.build_inputs.storage) {
             Some(prepared) => prepared,
             None => prepare(
+                par,
                 diagnostics,
                 cache,
                 &plan.build_inputs,
@@ -372,7 +373,7 @@ fn compute_retry<'link>(
         };
         let range = errata::stub_range(errata, retry.aarch64_branch_range);
         let view = ErrataLayout::of(&layout, resolution);
-        bald_par::temp_root(|par| patches.plan(par, files, view, &prepared.bin, range))?;
+        patches.plan(par, files, view, &prepared.bin, range)?;
         let stubs = Stubs {
             islands: &veneer::Islands::default(),
             patches: &patches,
@@ -382,8 +383,10 @@ fn compute_retry<'link>(
                 plan.build_options.eh_frame_hdr,
             )),
         };
-        let planning = island_build(diagnostics, cache, plan, resolution, Some(prepared), stubs, long, hints.clone())?;
+        let planning =
+            island_build(par, diagnostics, cache, plan, resolution, Some(prepared), stubs, long, hints.clone())?;
         layout = thunk_layout(
+            par,
             diagnostics,
             cache,
             plan,
@@ -396,15 +399,13 @@ fn compute_retry<'link>(
     }
     let view = ErrataLayout::of(&layout, resolution);
     layout.relocations.erratum_patches = patches.resolve(files, view, errata.a53_843419_adr)?;
-    bald_par::temp_root(|par| {
-        bald_arm_mapping::map_stubs(
-            par,
-            &mut layout,
-            plan.build_inputs.storage,
-            (files, resolution),
-            !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
-        )
-    });
+    bald_arm_mapping::map_stubs(
+        par,
+        &mut layout,
+        plan.build_inputs.storage,
+        (files, resolution),
+        !plan.build_options.assign.strip_all || plan.build_options.assign.emit_relocs,
+    );
     Ok(layout)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -414,6 +415,7 @@ enum ThunkAttempt {
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn thunk_layout<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     plan: &LayoutPlan<'_, 'link>,
@@ -436,9 +438,7 @@ fn thunk_layout<'link>(
         let stub_ends = patches.stub_ends(files, &planning.sections.placements);
         let ranges = (range, plan.retry.aarch64_branch_range);
         let view = bald_layout_veneer_view::of(&planning, resolution);
-        let Some(veneer_plan) =
-            bald_par::temp_root(|par| veneer::plan(par, files, view, ranges, skip_near, &stub_ends))?
-        else {
+        let Some(veneer_plan) = veneer::plan(par, files, view, ranges, skip_near, &stub_ends)? else {
             if !stripped {
                 return Ok(planning);
             }
@@ -451,8 +451,8 @@ fn thunk_layout<'link>(
                     plan.build_options.eh_frame_hdr,
                 )),
             };
-            let prepared = bald_par::temp_root(|par| retained.take(par, &mut planning, storage));
-            return island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints);
+            let prepared = retained.take(par, &mut planning, storage);
+            return island_build(par, diagnostics, cache, plan, resolution, prepared, stubs, false, hints);
         };
         let islands = veneer_plan.islands().clone();
         let stubs = Stubs {
@@ -464,11 +464,10 @@ fn thunk_layout<'link>(
                 plan.build_options.eh_frame_hdr,
             )),
         };
-        let prepared = bald_par::temp_root(|par| retained.take(par, &mut planning, storage));
-        let layout = island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
+        let prepared = retained.take(par, &mut planning, storage);
+        let layout = island_build(par, diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
         let view = bald_layout_veneer_view::of(&layout, resolution);
-        if let Some(route) = bald_par::temp_root(|par| veneer::route(par, files, view, range, &veneer_plan, &islands))?
-        {
+        if let Some(route) = veneer::route(par, files, view, range, &veneer_plan, &islands)? {
             break (veneer_plan, islands, layout, route);
         }
         attempt = match attempt {
@@ -492,24 +491,22 @@ fn thunk_layout<'link>(
                 plan.build_options.eh_frame_hdr,
             )),
         };
-        let prepared = bald_par::temp_root(|par| retained.take(par, &mut layout, storage));
-        layout = island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
+        let prepared = retained.take(par, &mut layout, storage);
+        layout = island_build(par, diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
         let view = bald_layout_veneer_view::of(&layout, resolution);
-        route = bald_par::temp_root(|par| veneer::route(par, files, view, range, &veneer_plan, &islands))?
+        route = veneer::route(par, files, view, range, &veneer_plan, &islands)?
             .ok_or_else(|| bald_error::internal("shrinking aarch64 thunks lengthened a branch"))?;
     }
-    bald_par::temp_root(|par| {
-        veneer::finalize(
-            par,
-            &layout.sections.outsecs,
-            &layout.sections.placements,
-            &mut layout.relocations.veneers,
-            &mut layout.relocations.veneer_route,
-            &islands,
-            &route,
-            range,
-        )
-    })?;
+    veneer::finalize(
+        par,
+        &layout.sections.outsecs,
+        &layout.sections.placements,
+        &mut layout.relocations.veneers,
+        &mut layout.relocations.veneer_route,
+        &islands,
+        &route,
+        range,
+    )?;
     if plan.build_options.plt_unwind && !islands.unwind().is_empty() {
         bald_plt_unwind::ppc64_stubs::bind(&mut layout, islands.unwind().len(), hints.eh_count)?;
     }
@@ -523,6 +520,7 @@ struct Stubs<'a> {
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn island_build<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     plan: &LayoutPlan<'_, 'link>,
@@ -535,6 +533,7 @@ fn island_build<'link>(
     let prepared = match prepared {
         Some(prepared) => prepared,
         None => prepare(
+            par,
             diagnostics,
             cache,
             &plan.build_inputs,
@@ -546,6 +545,7 @@ fn island_build<'link>(
         )?,
     };
     finish(
+        par,
         diagnostics,
         cache,
         &plan.build_inputs,
@@ -567,6 +567,7 @@ fn assign_options<'a>(plan: &LayoutPlan<'a, '_>, strip: bool) -> bald_layout_ass
     }
 }
 fn relax_basic_blocks<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     plan: &LayoutPlan<'_, 'link>,
@@ -575,17 +576,17 @@ fn relax_basic_blocks<'link>(
     hints: Hints,
 ) -> Result<Layout<'link>> {
     let mut cycle = RelaxationCycle::new(layout.relocations.deletions.clone());
-    let candidates = bald_par::temp_root(|par| bald_bb_jumps::Candidates::of(par, plan.build_inputs.files));
+    let candidates = bald_bb_jumps::Candidates::of(par, plan.build_inputs.files);
     loop {
         let folds = (plan.build_inputs.folds, &candidates);
-        let next =
-            bald_par::temp_root(|par| bald_bb_jumps::plan(par, plan.build_inputs.files, resolution, &layout, folds))?;
+        let next = bald_bb_jumps::plan(par, plan.build_inputs.files, resolution, &layout, folds)?;
         if next.deletions == layout.relocations.deletions {
             layout.relocations.x86_jump_flips = next.flips;
             return Ok(layout);
         }
         anyhow::ensure!(!cycle.repeats(&next.deletions), "basic-block relaxation does not converge");
         layout = build(
+            par,
             diagnostics,
             cache,
             &plan.build_inputs,
@@ -599,6 +600,7 @@ fn relax_basic_blocks<'link>(
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn relax_layout<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: &BuildInputs<'_, 'link>,
@@ -614,13 +616,21 @@ fn relax_layout<'link>(
     // A draft whose locals went unvalued (`compute_retry`) is only a plan.
     let complete = |layout: Layout<'link>, resolution: &mut Resolution<'link>| match layout.symbols.lazy_locals {
         false => Ok(layout),
-        true => {
-            build(diagnostics, cache, inputs, options, resolution, layout.relocations.deletions, None, hints.clone())
-        }
+        true => build(
+            par,
+            diagnostics,
+            cache,
+            inputs,
+            options,
+            resolution,
+            layout.relocations.deletions,
+            None,
+            hints.clone(),
+        ),
     };
     if bald_layout_relax_drift::align::needed(&unrelaxed) {
         let settled = bald_layout_relax_drift::align::settle(inputs.files, unrelaxed, dels, |dels| {
-            build(diagnostics, cache, inputs, options, resolution, dels, None, hints.clone())
+            build(par, diagnostics, cache, inputs, options, resolution, dels, None, hints.clone())
         })?;
         return complete(settled, resolution);
     }
@@ -629,18 +639,18 @@ fn relax_layout<'link>(
         return complete(unrelaxed, resolution);
     }
     let prepared = match rebin {
-        Some((first, rebin)) if first.shape.can_rebin(inputs.files, &dels, options.scan.arch.word_size())? => {
-            bald_par::temp_root(|par| rebin.rebin(par, &dels, first.bin, &mut unrelaxed.sections.merge_writes))?
-                .map(|bin| Prepared { bin, shape: first.shape, jump_sites: first.jump_sites })
-        }
+        Some((first, rebin)) if first.shape.can_rebin(inputs.files, &dels, options.scan.arch.word_size())? => rebin
+            .rebin(par, &dels, first.bin, &mut unrelaxed.sections.merge_writes)?
+            .map(|bin| Prepared { bin, shape: first.shape, jump_sites: first.jump_sites }),
         _ => None,
     };
     drop(unrelaxed);
-    build(diagnostics, cache, inputs, options, resolution, dels, prepared, hints)
+    build(par, diagnostics, cache, inputs, options, resolution, dels, prepared, hints)
 }
 /// Lay out once: bin, shape, then assign addresses, with no stubs.
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn build<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: &BuildInputs<'_, 'link>,
@@ -652,12 +662,13 @@ fn build<'link>(
 ) -> Result<Layout<'link>> {
     let prepared = match prepared {
         Some(prepared) => prepared,
-        None => prepare(diagnostics, cache, inputs, options, resolution, &deletions, None, hints)?,
+        None => prepare(par, diagnostics, cache, inputs, options, resolution, &deletions, None, hints)?,
     };
-    finish(diagnostics, cache, inputs, options.assign, resolution, prepared, None, deletions)
+    finish(par, diagnostics, cache, inputs, options.assign, resolution, prepared, None, deletions)
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn prepare<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: &BuildInputs<'_, 'link>,
@@ -667,12 +678,13 @@ fn prepare<'link>(
     pre: Option<PreLayout<'link>>,
     hints: Hints,
 ) -> Result<Prepared<'link>> {
-    let base = prepare_base(diagnostics, cache, inputs, options, resolution, deletions, pre, hints.clone())?;
-    prepare_tail(diagnostics, inputs, options, resolution, base, hints.eh_count)
+    let base = prepare_base(par, diagnostics, cache, inputs, options, resolution, deletions, pre, hints.clone())?;
+    prepare_tail(par, diagnostics, inputs, options, resolution, base, hints.eh_count)
 }
 /// `prepare` up to the `.eh_frame_hdr` row count, which it leaves unapplied.
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn prepare_base<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: &BuildInputs<'_, 'link>,
@@ -689,16 +701,14 @@ fn prepare_base<'link>(
     let mut scan_options = options.scan;
     scan_options.prepare.diagnostics = Some(diagnostics);
     let dynamic_options = options.dynamic;
-    bald_par::temp_root(|par| {
-        bald_layout_dyn_inputs::weak::settle_dropped(
-            par,
-            files,
-            dsos,
-            resolution,
-            dynamic_options.selection,
-            scan_options.prepare.dynamic_undefined_weak,
-        )
-    })?;
+    bald_layout_dyn_inputs::weak::settle_dropped(
+        par,
+        files,
+        dsos,
+        resolution,
+        dynamic_options.selection,
+        scan_options.prepare.dynamic_undefined_weak,
+    )?;
     let bin_inputs = bald_layout_bin::BinInputs {
         storage,
         output_transaction,
@@ -716,41 +726,36 @@ fn prepare_base<'link>(
     let reuse = |kept: &KeptBin<'link>| {
         let kept = kept.with(|kept| kept.clone());
         kept.map(|bin| {
-            let mut copy = bald_par::temp_root(|par| bin.duplicate(par, storage));
-            copy.merge_writes = bald_par::temp_root(|par| bin.merge_writes.par_clone(par));
+            let mut copy = bin.duplicate(par, storage);
+            copy.merge_writes = bin.merge_writes.par_clone(par);
             copy
         })
     };
     if let Some(bin) = kept_bin.filter(|_| options.scan.x86_far_got.is_some()).and_then(reuse) {
-        let scan_prepare = bald_par::temp_root(|par| {
-            bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare)
-        });
+        let scan_prepare = bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare);
         let mut scan_prepare = scan_prepare?;
-        bald_par::temp_root(|par| {
-            bald_layout_build_options::exports::check(
-                par,
-                &mut scan_prepare,
-                (files, dsos),
-                resolution,
-                (discarded, inputs.folds),
-                (bin_finish.gc_sections, &dynamic_options),
-            )
-        })?;
+        bald_layout_build_options::exports::check(
+            par,
+            &mut scan_prepare,
+            (files, dsos),
+            resolution,
+            (discarded, inputs.folds),
+            (bin_finish.gc_sections, &dynamic_options),
+        )?;
         let flags: Vec<u64> = bin.outsecs.secs.iter().map(|s| s.flags).collect();
         let views: Vec<(usize, usize)> = bin.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
-        let scanned = bald_par::temp_root(|par| {
-            bald_layout_dyn_scan::scan_pre(
-                par,
-                files,
-                dsos,
-                resolution,
-                &views,
-                &flags,
-                scan_options,
-                Some(scan_prepare),
-            )
-        });
+        let scanned = bald_layout_dyn_scan::scan_pre(
+            par,
+            files,
+            dsos,
+            resolution,
+            &views,
+            &flags,
+            scan_options,
+            Some(scan_prepare),
+        );
         return prepare_shape(
+            par,
             diagnostics,
             inputs,
             options,
@@ -761,7 +766,7 @@ fn prepare_base<'link>(
             dynamic_options,
         );
     }
-    let (core, scan_prepare) = bald_par::temp_root(|par| {
+    let (core, scan_prepare) = {
         bald_join::join(
             par,
             serial,
@@ -797,19 +802,17 @@ fn prepare_base<'link>(
             },
             |par| bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare),
         )
-    });
+    };
     let core = core?;
     let mut scan_prepare = scan_prepare?;
-    bald_par::temp_root(|par| {
-        bald_layout_build_options::exports::check(
-            par,
-            &mut scan_prepare,
-            (files, dsos),
-            resolution,
-            (discarded, inputs.folds),
-            (bin_finish.gc_sections, &dynamic_options),
-        )
-    })?;
+    bald_layout_build_options::exports::check(
+        par,
+        &mut scan_prepare,
+        (files, dsos),
+        resolution,
+        (discarded, inputs.folds),
+        (bin_finish.gc_sections, &dynamic_options),
+    )?;
     let flags: Vec<u64> = core.outsecs.secs.iter().map(|s| s.flags).collect();
     let views: Vec<(usize, usize)> = core.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
     let scan_order = bald_layout_script_merge::scan_order(
@@ -823,26 +826,24 @@ fn prepare_base<'link>(
                 .map(|(header, place)| (header.sh_flags, place.out_sec.output_section().is_some()))
         }),
     );
-    let (bin_res, scan_res) = bald_par::temp_root(|par| {
-        bald_join::ordered(
-            par,
-            serial,
-            scan_order,
-            |par| bald_layout_bin::bin_finish(par, bin_inputs, core),
-            |par| {
-                bald_layout_dyn_scan::scan_pre(
-                    par,
-                    files,
-                    dsos,
-                    resolution,
-                    &views,
-                    &flags,
-                    scan_options,
-                    Some(scan_prepare),
-                )
-            },
-        )
-    });
+    let (bin_res, scan_res) = bald_join::ordered(
+        par,
+        serial,
+        scan_order,
+        |par| bald_layout_bin::bin_finish(par, bin_inputs, core),
+        |par| {
+            bald_layout_dyn_scan::scan_pre(
+                par,
+                files,
+                dsos,
+                resolution,
+                &views,
+                &flags,
+                scan_options,
+                Some(scan_prepare),
+            )
+        },
+    );
     let bin = bin_res?;
     // The far-target check (`bald_got_reach`) walks relocations only for an
     // image spanning most of rel32's reach or holding a large symbol value:
@@ -855,16 +856,17 @@ fn prepare_base<'link>(
             || bin.outsecs.secs.iter().any(|s| s.size >= large)
             || bin.outsecs.alloc_size() >= 7 << 28)
     {
-        let mut copy = bald_par::temp_root(|par| bin.duplicate(par, storage));
-        copy.merge_writes = bald_par::temp_root(|par| bin.merge_writes.par_clone(par));
+        let mut copy = bin.duplicate(par, storage);
+        copy.merge_writes = bin.merge_writes.par_clone(par);
         let copy = std::sync::Arc::new(copy);
         kept.with(|kept| *kept = Some(copy));
     }
-    prepare_shape(diagnostics, inputs, options, resolution, deletions, hints, (bin, scan_res?), dynamic_options)
+    prepare_shape(par, diagnostics, inputs, options, resolution, deletions, hints, (bin, scan_res?), dynamic_options)
 }
 /// `prepare_base` past binning and the relocation scan.
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn prepare_shape<'d, 'link>(
+    par: &bald_par::Par,
     diagnostics: &'d Diagnostics,
     inputs: &BuildInputs<'_, 'link>,
     options: &BuildOptions<'_>,
@@ -891,58 +893,52 @@ fn prepare_shape<'d, 'link>(
     if let Some(bases) = hints.absolute.as_deref() {
         bald_layout_settle::relocations::seed_bases(&mut bin, bases)?;
     }
-    let scans = |state: &Resolution| {
-        bald_par::temp_root(|par| {
-            bald_layout_settle::scans::collect(
-                par,
-                diagnostics,
-                files,
-                state,
-                &bin.placements,
-                bald_eh_frame_policy::Policy {
-                    lld: dynamic_options.output.lld,
-                    pic: dynamic_options.output.pie || dynamic_options.output.shared,
-                    header: eh_frame_hdr,
-                },
-                (options.scan.arch, options.branch_sites, bin.has_eh_frame, serial),
-            )
-        })
+    let scans = |par: &bald_par::Par, state: &Resolution| {
+        bald_layout_settle::scans::collect(
+            par,
+            diagnostics,
+            files,
+            state,
+            &bin.placements,
+            bald_eh_frame_policy::Policy {
+                lld: dynamic_options.output.lld,
+                pic: dynamic_options.output.pie || dynamic_options.output.shared,
+                header: eh_frame_hdr,
+            },
+            (options.scan.arch, options.branch_sites, bin.has_eh_frame, serial),
+        )
     };
-    let shape_for = |access| {
-        bald_par::temp_root(|par| {
-            bald_layout_dyn::build_dynamic_shape(
-                par,
-                files,
-                dsos,
-                access,
-                &mut bin.outsecs,
-                &mut bin.script_plans,
-                (&bin.placements, folds),
-                dynamic_options,
-                hints.relr,
-                hints.auth_relr,
-                hints.absolute.as_deref(),
-                shape_pre,
-                deletions,
-            )
-        })
+    let shape_for = |par: &bald_par::Par, access| {
+        bald_layout_dyn::build_dynamic_shape(
+            par,
+            files,
+            dsos,
+            access,
+            &mut bin.outsecs,
+            &mut bin.script_plans,
+            (&bin.placements, folds),
+            dynamic_options,
+            hints.relr,
+            hints.auth_relr,
+            hints.absolute.as_deref(),
+            shape_pre,
+            deletions,
+        )
     };
     let needed = &scan_options.prepare.needed.libraries;
     let inherited_nodes = !dynamic_options.output.lld
         && !dynamic_options.output.shared
         && bald_layout_dyn_version_nodes::needed(dsos, needed, resolution);
     let (shape, (eh, jump_sites)) = if inherited_nodes {
-        let shape = shape_for(bald_layout_dyn_version_nodes::ResolutionAccess::Mutable(storage, resolution));
-        (shape, scans(resolution))
+        let shape = shape_for(par, bald_layout_dyn_version_nodes::ResolutionAccess::Mutable(storage, resolution));
+        (shape, scans(par, resolution))
     } else {
-        bald_par::temp_root(|par| {
-            bald_join::join(
-                par,
-                serial,
-                |_| shape_for(bald_layout_dyn_version_nodes::ResolutionAccess::ReadOnly(resolution)),
-                |_| scans(resolution),
-            )
-        })
+        bald_join::join(
+            par,
+            serial,
+            |par| shape_for(par, bald_layout_dyn_version_nodes::ResolutionAccess::ReadOnly(resolution)),
+            |par| scans(par, resolution),
+        )
     };
     let mut shape = shape?;
     shape.settle_provides(resolution);
@@ -985,6 +981,7 @@ fn prepare_shape<'d, 'link>(
 /// The rest of `prepare` from the `.eh_frame_hdr` row count on: the only
 /// part a settled count changes, so a relayout can replay it on a copy.
 fn prepare_tail<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     inputs: &BuildInputs<'_, 'link>,
     options: &BuildOptions<'_>,
@@ -1016,12 +1013,13 @@ fn prepare_tail<'link>(
     }
     bald_eh_dynamic::trim(&mut shape, &mut bin.outsecs, &eh, files, &bin.placements, diagnostics)?;
     bald_plt_unwind::sframe(options.scan.arch, &mut bin.metadata, &mut bin.outsecs.secs, shape.dyn_info.as_ref());
-    bald_par::temp_root(|par| bald_layout_bin::hosted::place_after(par, &mut bin));
+    bald_layout_bin::hosted::place_after(par, &mut bin);
     shape.eh = eh;
     Ok(Prepared { bin, shape, jump_sites })
 }
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs")]
 fn finish<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     cache: CacheRecorder<'link>,
     inputs: &BuildInputs<'_, 'link>,
@@ -1036,11 +1034,11 @@ fn finish<'link>(
         if let Some(proof) = &mut shape.eh.header_proof {
             proof.exact = true;
         }
-        bald_par::temp_root(|par| stubs.patches.apply(par, inputs.files, &mut bin));
+        stubs.patches.apply(par, inputs.files, &mut bin);
         let mut groups = stubs.islands.groups();
         groups.extend(stubs.patches.stub_starts(inputs.files, &bin.placements));
-        bald_par::temp_root(|par| bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups));
-        bald_par::temp_root(|par| stubs.islands.apply(par, &mut bin));
+        bald_arm_exidx::reserve_thunks(par, inputs.files, &mut bin, &groups);
+        stubs.islands.apply(par, &mut bin);
         if let Some((hints, exact_count, header)) = stubs.unwind
             && !stubs.islands.unwind().is_empty()
         {
@@ -1058,29 +1056,27 @@ fn finish<'link>(
                 attach_eh_frame(&mut bin.outsecs, &mut shape.eh, header, assign.sections.lld, resolution, None);
         }
     }
-    bald_par::temp_root(|par| bald_layout_placement::apply_folds(par, &mut bin.placements, inputs.folds));
+    bald_layout_placement::apply_folds(par, &mut bin.placements, inputs.folds);
     deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
     let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
     let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
-    let mut layout = bald_par::temp_root(|par| {
-        assign_addresses(
-            par,
-            bald_layout_assign::AssignInputs {
-                cache: cache.read(),
-                storage: inputs.storage,
-                diagnostics,
-                objects: (inputs.files, inputs.dsos),
-                options: assign,
-                deletions,
-                folds: inputs.folds,
-                incremental_recording: bald_input_cache_state::incremental_enabled(cache.read()),
-            },
-            resolution,
-            bin,
-            shape,
-        )
-    })?;
+    let mut layout = assign_addresses(
+        par,
+        bald_layout_assign::AssignInputs {
+            cache: cache.read(),
+            storage: inputs.storage,
+            diagnostics,
+            objects: (inputs.files, inputs.dsos),
+            options: assign,
+            deletions,
+            folds: inputs.folds,
+            incremental_recording: bald_input_cache_state::incremental_enabled(cache.read()),
+        },
+        resolution,
+        bin,
+        shape,
+    )?;
     layout.relocations.jump_sites = jump_sites;
     layout.symbols.lazy_locals = lazy_locals;
     Ok(layout)

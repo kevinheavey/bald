@@ -58,7 +58,8 @@ pub fn finish_link_expanded<'link>(
         })?,
         None => None,
     };
-    let wrap_args = bald_elf_provide_facts::adjusted(args, &files, &dsos, facts, &lto_definitions);
+    let wrap_args =
+        bald_par::temp_root(|par| bald_elf_provide_facts::adjusted(par, args, &files, &dsos, facts, &lto_definitions));
     let args = &LinkArgs { common: args.common, elf: wrap_args.as_ref().unwrap_or(args.elf) };
     if !args.elf.linking.ld_lld {
         bald_elf_section_edits::ctf::merge(input_context, &mut files)?;

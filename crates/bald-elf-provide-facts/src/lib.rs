@@ -374,6 +374,7 @@ impl<'a> RegularMentions<'a> {
 
 /// Preserve positional definitions and LLD symbol-table wrapping at resolution.
 pub fn adjusted(
+    par: &bald_par::Par,
     args: &LinkArgs<'_, '_>,
     files: &[bald_input_types::FileRef],
     dsos: &[bald_dynamic::SharedObject],
@@ -383,7 +384,7 @@ pub fn adjusted(
     let mut wrap_args = None;
     if args.elf.linking.ld_lld && !args.elf.dynamic.wrap.is_empty() {
         let mut elf = args.elf.clone();
-        let regular = bald_par::temp_root(|par| RegularMentions::of(par, files, &args.elf.dynamic.wrap));
+        let regular = RegularMentions::of(par, files, &args.elf.dynamic.wrap);
         elf.dynamic.wrap.retain(|name| {
             args.elf.dynamic.undefined.iter().any(|root| root.as_bytes() == name.as_bytes())
                 || regular.mentioned(name.as_bytes())
