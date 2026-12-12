@@ -69,18 +69,7 @@ pub fn report<'a>(
     if force {
         // These undefined references originate in options, so an object's
         // relocation or symbol table need not mention them at all.
-        let context = RelocTargetContext {
-            objects: &[],
-            absolutes: &symbols.absolutes,
-            unresolved: &symbols.unresolved,
-            definitions: &symbols.definitions,
-            alternate_names: &prepared.alternate_by_source,
-            coff_weak: &prepared.coff_weak_by_source,
-            local_rvas: &[],
-            placements: &[],
-            import_slot_rvas: &imports.slots,
-            thunk_rvas: &imports.thunks,
-        };
+        let context = symbols.name_context(prepared, imports);
         let missing: FxHashSet<_> =
             roots.iter().map(|s| s.as_slice()).filter(|name| resolve_name(name, &context, || None).is_err()).collect();
         let mut missing: Vec<_> = missing.into_iter().collect();
@@ -157,15 +146,9 @@ fn unresolved<'a>(
                 let imports = if placement.dropped() { collected_imports() } else { imports };
                 let context = RelocTargetContext {
                     objects,
-                    absolutes: &symbols.absolutes,
-                    unresolved: &symbols.unresolved,
-                    definitions: &symbols.definitions,
-                    alternate_names: &prepared.alternate_by_source,
-                    coff_weak: &prepared.coff_weak_by_source,
                     local_rvas: &symbols.local_rvas[object_index],
                     placements: &prepared.placements[object_index],
-                    import_slot_rvas: &imports.slots,
-                    thunk_rvas: &imports.thunks,
+                    ..symbols.name_context(prepared, imports)
                 };
                 for reloc in object.relocs(section) {
                     let Some(symbol) = object.symbols.get(reloc.symbol.index()) else {
@@ -206,18 +189,7 @@ fn unresolved<'a>(
     // section (debug data, IMAGE_SCN_LNK_REMOVE) or no section names too.
     if collected {
         let library = collected_imports();
-        let context = RelocTargetContext {
-            objects: &[],
-            absolutes: &symbols.absolutes,
-            unresolved: &symbols.unresolved,
-            definitions: &symbols.definitions,
-            alternate_names: &prepared.alternate_by_source,
-            coff_weak: &prepared.coff_weak_by_source,
-            local_rvas: &[],
-            placements: &[],
-            import_slot_rvas: &library.slots,
-            thunk_rvas: &library.thunks,
-        };
+        let context = symbols.name_context(prepared, library);
         let undefined: Vec<Vec<&[u8]>> = par
             .iter(objects)
             .map(|object| {

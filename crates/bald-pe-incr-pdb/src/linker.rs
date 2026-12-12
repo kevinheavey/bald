@@ -6,7 +6,6 @@
 use std::borrow::Cow;
 
 use bald_coff::CoffObject;
-use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_pdb_incremental_linker::{LinkerEdits, NewThunk};
 use bald_pdb_model::ImportThunk;
 use bald_pe_incr_image::image::Image as Overlay;
@@ -86,11 +85,7 @@ pub fn edits(
     let sections = objects.iter().zip(layouts).flat_map(|((_, object), layout)| {
         layout.placed.iter().filter_map(move |p| {
             let header = &object.sections[p.section];
-            let size = if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                header.size_of_raw_data.max(header.virtual_size)
-            } else {
-                header.size_of_raw_data
-            };
+            let size = header.contribution_size();
             let section = *numbers.get(p.out as usize)?;
             (section != 0).then_some((
                 section,

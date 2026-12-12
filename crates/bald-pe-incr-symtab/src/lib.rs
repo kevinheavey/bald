@@ -296,7 +296,7 @@ fn locate(headers: &Headers, state: &State, rva: u64) -> Option<(u32, i16)> {
 
 fn locate_definition(headers: &Headers, state: &State, rva: u64, out: u32) -> Option<(u32, i16)> {
     let output = state.outputs.get(out as usize)?;
-    let number = headers.sections.iter().position(|s| u64::from(s.rva) == output.rva)?;
+    let (number, _) = headers.section_at(output.rva)?;
     Some((u32::try_from(rva.checked_sub(output.rva)?).ok()?, i16::try_from(number + 1).ok()?))
 }
 

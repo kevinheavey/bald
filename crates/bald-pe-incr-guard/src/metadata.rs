@@ -1,6 +1,5 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_REL_I386_REL32, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
-use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
@@ -21,18 +20,7 @@ pub(crate) fn rows(object: &CoffObject<'_>, layout: &Layout, active: Policies) -
             continue;
         }
         if kind < 4 {
-            let mut owner = si;
-            for depth in 0..=roles.len() {
-                if depth == roles.len() {
-                    return Err("cyclic CFG COMDAT association".into());
-                }
-                match roles[owner] {
-                    Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
-                        owner = parent.index()
-                    }
-                    _ => break,
-                }
-            }
+            let owner = bald_pe_comdat::association_owner(&roles, si).ok_or("cyclic CFG COMDAT association")?;
             if owner != si && layout.outs.get(owner).copied().flatten().is_none() {
                 continue;
             }

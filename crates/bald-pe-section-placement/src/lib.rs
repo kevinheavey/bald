@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
+use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_parallel_write::SharedMut;
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
@@ -108,13 +108,7 @@ pub fn place_with_roots<'a>(
             let object = input.object().index();
             let section = input.section().index();
             let sh = &objects[object].sections[section];
-            let align = align_of_characteristics(sh.characteristics).max(
-                if guard_cf && aligned[object][section] && sh.characteristics & IMAGE_SCN_MEM_EXECUTE != 0 {
-                    16
-                } else {
-                    1
-                },
-            );
+            let align = sh.contribution_alignment(guard_cf && aligned[object][section]);
             let group = if gnu_idata == Some(out) {
                 match objects[object].section_name_at(section) {
                     b".idata$4" => 1,
@@ -131,17 +125,12 @@ pub fn place_with_roots<'a>(
                 0
             };
             let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
-            let size = if uninitialized {
-                sh.size_of_raw_data.max(sh.virtual_size) as u64
-            } else {
-                sh.size_of_raw_data as u64
-            };
             let reserved = if slotted[object] {
                 bald_pe_write_plan::incremental_slot(&objects[object], section)
             } else if incremental {
                 bald_pe_write_plan::cold_slot(&objects[object], section)
             } else {
-                size
+                u64::from(sh.contribution_size())
             };
             Needs { align, group, padding, reserved, raw: !uninitialized && sh.size_of_raw_data != 0 }
         })

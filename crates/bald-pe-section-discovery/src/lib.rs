@@ -2,7 +2,6 @@ mod characteristics;
 use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_COMDAT,
-    IMAGE_SCN_MEM_EXECUTE, align_of_characteristics,
 };
 use bald_pe_section_plan::{Discovered, attributes::standard_characteristics};
 use bald_pe_write_plan::{OutSec, Placement, canonical};
@@ -216,8 +215,7 @@ pub fn discover<'a>(
                 }
                 let os = &mut outsecs[idx.index()];
                 os.chars |= chars;
-                let a = align_of_characteristics(sh.characteristics)
-                    .max(if guard_cf && sh.characteristics & IMAGE_SCN_MEM_EXECUTE != 0 { 16 } else { 1 });
+                let a = sh.contribution_alignment(guard_cf);
                 os.align = os.align.max(a);
                 pl[si] = Placement {
                     out: idx,

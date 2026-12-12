@@ -190,11 +190,7 @@ pub fn bind(
             .iter()
             .position(|out| out.name == storage && out.reserve.1 != 0)
             .ok_or("import output has no reserve")?;
-        let number = headers
-            .sections
-            .iter()
-            .position(|h| u64::from(h.rva) == state.outputs[output].rva)
-            .ok_or("import output has no section header")?;
+        let (number, _) = headers.section_at(state.outputs[output].rva).ok_or("import output has no section header")?;
         let output = &mut state.outputs[output];
         updated = bald_pe_incr_sections::backing::ensure(output, headers, number, output.reserve.1, true, image)
             .map_err(|error| error.to_string())?;

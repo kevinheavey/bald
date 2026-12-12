@@ -4,7 +4,6 @@
 //! `S_COFFGROUP`s of each output section's input section groups.
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
-use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_pdb_model::{CoffGroup, Contribution, ImportModule, ImportThunk};
 use bald_pe_pdb_chunks::{Chunk, Group, Image};
 use bald_pe_write_prepare::Prepared;
@@ -182,11 +181,7 @@ fn groups(par: &bald_par::Par, inputs: &Inputs<'_>, image: &Image<'_>, chunks: &
                 {
                     continue;
                 }
-                let size = if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                    header.size_of_raw_data.max(header.virtual_size)
-                } else {
-                    header.size_of_raw_data
-                };
+                let size = header.contribution_size();
                 let (Ok(start), characteristics) = (u32::try_from(placement.off), header.characteristics) else {
                     continue;
                 };

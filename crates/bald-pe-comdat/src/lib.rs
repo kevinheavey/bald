@@ -52,6 +52,19 @@ impl Comdat<'_> {
     }
 }
 
+/// Follow metadata's COMDAT associations to their owner. Displaced copies
+/// retain the same parent links. A full pass without a root means a cycle.
+#[inline]
+pub fn association_owner(roles: &[Option<Comdat<'_>>], mut section: usize) -> Option<usize> {
+    for _ in 0..roles.len() {
+        match roles[section] {
+            Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => section = parent.index(),
+            _ => return Some(section),
+        }
+    }
+    None
+}
+
 /// Classify each of an object's sections that participates in a COMDAT. The
 /// section-definition symbol carries the selection; the COMDAT's identity is
 /// the *next* symbol, its leader. Associative sections name their parent via

@@ -211,11 +211,7 @@ pub fn project(
             if keep[si] != Some(true) {
                 continue;
             }
-            let len = u64::from(if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                header.size_of_raw_data.max(header.virtual_size)
-            } else {
-                header.size_of_raw_data
-            });
+            let len = u64::from(header.contribution_size());
             // A row the same size keeps the slot it had, so the rest of its
             // table stays put. A CRT table entry keeps it when it shrinks
             // too, the null pointers past it skipped as the CRT skips them;
@@ -310,11 +306,7 @@ pub fn project(
             let mut end = place(&mut table_rows, start);
             if id == CALLBACKS {
                 let current = updated.as_ref().unwrap_or(headers);
-                let number = current
-                    .sections
-                    .iter()
-                    .position(|h| u64::from(h.rva) == out.rva)
-                    .ok_or("callback output header is absent")?;
+                let (number, _) = current.section_at(out.rva).ok_or("callback output header is absent")?;
                 let initialized = old.iter().any(|r| moved(r) && r.len != 0)
                     || objects.iter().any(|(_, object)| {
                         object.sections.iter().enumerate().any(|(si, h)| {
@@ -331,12 +323,7 @@ pub fn project(
                 if end > barrier {
                     return Err(Decline::new(Kind::Capacity, "ordered TLS exceeds its contiguous owned extent"));
                 }
-                let (number, _) = headers
-                    .sections
-                    .iter()
-                    .enumerate()
-                    .find(|(_, h)| u64::from(h.rva) == out.rva)
-                    .ok_or("TLS output header is absent")?;
+                let (number, _) = headers.section_at(out.rva).ok_or("TLS output header is absent")?;
                 let initialized = objects.iter().any(|(_, o)| {
                     o.sections.iter().enumerate().any(|(si, h)| {
                         group(o.section_name_at(si)) == Some(TLS)
@@ -380,24 +367,11 @@ pub fn project(
                     out.cursor = at + capacity;
                     extent = Some(TableExtent::new(output, at, capacity).ok_or("invalid ordered extent")?);
                 } else {
-                    let (number, header) = current_headers
-                        .sections
-                        .iter()
-                        .enumerate()
-                        .find(|(_, h)| u64::from(h.rva) == out.rva)
-                        .ok_or("callback output header is absent")?;
+                    let (number, header) =
+                        current_headers.section_at(out.rva).ok_or("callback output header is absent")?;
                     let at = out.size;
                     end = place(&mut table_rows, at);
-                    let mapped = u64::from(header.virtual_size)
-                        .next_multiple_of(u64::from(current_headers.section_alignment.max(1)));
-                    let next = current_headers
-                        .sections
-                        .iter()
-                        .filter(|h| h.rva > header.rva)
-                        .map(|h| u64::from(h.rva - header.rva))
-                        .min()
-                        .unwrap_or(u64::MAX);
-                    let capacity = u64::from(header.raw_size).min(mapped).min(next);
+                    let capacity = current_headers.backed_capacity(header);
                     if end > capacity || out.file_off != u64::from(header.raw_offset) {
                         return Err(Decline::new(
                             Kind::Capacity,
@@ -414,12 +388,7 @@ pub fn project(
                 extent = Some(TableExtent::new(output, start, old_end - start).ok_or("invalid ordered extent")?);
             }
             if id != TLS && end > out.size {
-                let (number, header) = headers
-                    .sections
-                    .iter()
-                    .enumerate()
-                    .find(|(_, h)| u64::from(h.rva) == out.rva)
-                    .ok_or("ordered header is missing")?;
+                let (number, header) = headers.section_at(out.rva).ok_or("ordered header is missing")?;
                 out.size = end;
                 image.write(header.at + 8, &(end as u32).to_le_bytes())?;
                 let next = updated.get_or_insert_with(|| headers.clone());
@@ -474,22 +443,16 @@ pub fn clear(
             continue;
         }
         for rows in [&groups.previous, &groups.projected] {
-            let mut tables: std::collections::BTreeMap<(u32, Vec<u8>), Vec<&Row>> = Default::default();
+            let mut tables: std::collections::BTreeMap<(u32, &[u8]), (u64, u64)> = Default::default();
             for row in rows.iter().filter(|r| group(&r.name) == Some(id)) {
-                tables.entry((row.output, namespace(&row.name).to_vec())).or_default().push(row);
+                let (start, end) = tables.entry((row.output, namespace(&row.name))).or_insert((row.offset, 0));
+                *start = (*start).min(row.offset);
+                *end = (*end).max(row.offset + row.len);
             }
-            for selected in tables.into_values() {
-                let Some(first) = selected.first() else {
-                    continue;
-                };
-                let out = &state.outputs[first.output as usize];
-                let header = headers
-                    .sections
-                    .iter()
-                    .find(|h| u64::from(h.rva) == out.rva)
-                    .ok_or("ordered output header is missing")?;
-                let start = selected.iter().map(|r| r.offset).min().unwrap();
-                let end = selected.iter().map(|r| r.offset + r.len).max().unwrap().min(u64::from(header.raw_size));
+            for ((output, _), (start, end)) in tables {
+                let out = &state.outputs[output as usize];
+                let (_, header) = headers.section_at(out.rva).ok_or("ordered output header is missing")?;
+                let end = end.min(u64::from(header.raw_size));
                 if header.raw_offset != 0 && start < end {
                     image.fill((out.file_off + start) as usize, (end - start) as usize, 0)?;
                 }

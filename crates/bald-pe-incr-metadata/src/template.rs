@@ -51,7 +51,7 @@ pub fn prepare(
         return Ok(None);
     };
     let out = &mut state.outputs[slot.out as usize];
-    let Some((number, header)) = headers.sections.iter().enumerate().find(|(_, h)| u64::from(h.rva) == out.rva) else {
+    let Some((number, header)) = headers.section_at(out.rva) else {
         return Ok(None);
     };
     if out.name != b".tls"
@@ -62,15 +62,7 @@ pub fn prepare(
     {
         return Ok(None);
     }
-    let mapped = u64::from(header.virtual_size).next_multiple_of(u64::from(headers.section_alignment.max(1)));
-    let next = headers
-        .sections
-        .iter()
-        .filter(|h| h.rva > header.rva)
-        .map(|h| u64::from(h.rva - header.rva))
-        .min()
-        .unwrap_or(u64::MAX);
-    let capacity = u64::from(header.raw_size).min(mapped).min(next);
+    let capacity = headers.backed_capacity(header);
     let size = u64::from(object.sections[si].size_of_raw_data);
     let align = bald_coff_types::align_of_characteristics(object.sections[si].characteristics);
     if size > capacity

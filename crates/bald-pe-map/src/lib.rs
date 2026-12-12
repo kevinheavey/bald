@@ -9,10 +9,7 @@
 //! are RVAs, as lld prints them.
 
 use bald_coff::CoffObject;
-use bald_coff_types::{
-    IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC,
-    IMAGE_SYM_CLASS_WEAK_EXTERNAL, align_of_characteristics,
-};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_msvc_demangle::Demangler;
 use bald_pe_image_layout::symbols::Symbols;
 use bald_pe_write_plan::NO_RVA;
@@ -139,36 +136,27 @@ fn write<'a>(
     for (at, out) in prepared.order.iter().enumerate() {
         position[out.index()] = at;
     }
-    let mut rows: Vec<Row> =
-        par.iter(objects)
-            .zip(&prepared.placements)
-            .enumerate()
-            .flat_map_iter(|(object, (coff, placements))| {
-                let position = &position;
-                placements
-                    .iter()
-                    .zip(&coff.sections)
-                    .enumerate()
-                    .filter(move |(_, (p, _))| !p.dropped() && !p.folded && position[p.out.index()] != usize::MAX)
-                    .map(move |(section, (p, header))| {
-                        let chars = header.characteristics;
-                        Row {
-                            position: position[p.out.index()],
-                            off: p.off,
-                            object,
-                            section,
-                            size: if chars & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                                header.size_of_raw_data.max(header.virtual_size)
-                            } else {
-                                header.size_of_raw_data
-                            }
-                            .into(),
-                            align: align_of_characteristics(chars)
-                                .max(if guard_cf && chars & IMAGE_SCN_MEM_EXECUTE != 0 { 16 } else { 1 }),
-                        }
-                    })
-            })
-            .collect();
+    let mut rows: Vec<Row> = par
+        .iter(objects)
+        .zip(&prepared.placements)
+        .enumerate()
+        .flat_map_iter(|(object, (coff, placements))| {
+            let position = &position;
+            placements
+                .iter()
+                .zip(&coff.sections)
+                .enumerate()
+                .filter(move |(_, (p, _))| !p.dropped() && !p.folded && position[p.out.index()] != usize::MAX)
+                .map(move |(section, (p, header))| Row {
+                    position: position[p.out.index()],
+                    off: p.off,
+                    object,
+                    section,
+                    size: header.contribution_size().into(),
+                    align: header.contribution_alignment(guard_cf),
+                })
+        })
+        .collect();
     par.sort_unstable_by_key(&mut rows, |r| (r.position, r.off, r.object, r.section));
     let index: FxHashMap<(usize, usize), usize> =
         rows.iter().enumerate().map(|(at, row)| ((row.object, row.section), at)).collect();

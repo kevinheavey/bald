@@ -38,11 +38,7 @@ pub fn repair(
         } else {
             (output.chars & !content) | (now & content)
         };
-        let header = headers
-            .sections
-            .iter()
-            .find(|h| u64::from(h.rva) == output.rva)
-            .ok_or("ordered content has no section header")?;
+        let (_, header) = headers.section_at(output.rva).ok_or("ordered content has no section header")?;
         changes.push((out as usize, header.at + 36, chars));
     }
     for (output, at, chars) in changes {

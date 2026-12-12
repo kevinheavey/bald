@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_REL_I386_REL32, IMAGE_SCN_MEM_EXECUTE, SymbolId};
-use bald_pe_comdat::{Comdat, comdat_info};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_synthetic::{COUNT_NAMES, FLAGS_NAME, FLAGS_OWNED, Guard, Policies, TABLE_NAMES, mangle};
 use bald_pe_warning::{GuardField, LoadConfig, Warning};
@@ -68,43 +67,58 @@ pub fn reserve(
                 })
                 .fold(0, |features, s| features | s.value);
             let (cf, ehcont) = (features & 0x800 != 0, features & 0x4000 != 0);
+            let mut read_indices = |kind: usize, name: &[u8], data: &[u8], entries: &mut [Vec<Target>; 5]| {
+                if !data.len().is_multiple_of(4) {
+                    warnings.push(
+                        format!(
+                            "{}: ignoring invalid symbol table index section {}",
+                            object.name,
+                            String::from_utf8_lossy(name)
+                        )
+                        .into(),
+                    );
+                    return;
+                }
+                for bytes in data.as_chunks::<4>().0 {
+                    let index = u32::from_le_bytes(*bytes);
+                    let Some(symbol) = object.symbols.get(index as usize) else {
+                        warnings.push(
+                            format!(
+                                "{}: ignoring invalid symbol table index {index} in section {}",
+                                object.name,
+                                String::from_utf8_lossy(name)
+                            )
+                            .into(),
+                        );
+                        continue;
+                    };
+                    if symbol.storage_class == 0 {
+                        continue;
+                    }
+                    entries[kind].push(Target::Input(oi, SymbolId::from_u32(index), true));
+                    if kind == 1 {
+                        let name = object.symbol_name(symbol);
+                        let name = name.strip_prefix(b"__imp_").unwrap_or(name);
+                        if let Some(&offset) = prepared.delay_plan.load_thunks.get(name) {
+                            entries[0].push(Target::Delay(oi, offset));
+                        }
+                    }
+                }
+            };
             if opts.safe_seh {
                 ensure!(features & 1 != 0, "/safeseh: {} is not compatible with SEH", object.name);
                 for (si, section) in object.sections.iter().enumerate() {
                     if object.section_name_at(si) == b".sxdata" {
-                        let data = object.section_data(section);
-                        if !data.len().is_multiple_of(4) {
-                            warnings.push(
-                                format!("{}: ignoring invalid symbol table index section .sxdata", object.name).into(),
-                            );
-                            continue;
-                        }
-                        for bytes in data.as_chunks::<4>().0 {
-                            let index = u32::from_le_bytes(*bytes);
-                            let Some(symbol) = object.symbols.get(index as usize) else {
-                                warnings.push(
-                                    format!(
-                                        "{}: ignoring invalid symbol table index {index} in section .sxdata",
-                                        object.name
-                                    )
-                                    .into(),
-                                );
-                                continue;
-                            };
-                            if symbol.storage_class == 0 {
-                                continue;
-                            }
-                            entries[SAFE_SEH].push(Target::Input(oi, SymbolId::from_u32(index), true));
-                        }
+                        read_indices(SAFE_SEH, b".sxdata", object.section_data(section), &mut entries);
                     }
                 }
             }
             if !opts.guard_cf {
                 return Ok((cf, entries, warnings));
             }
-            let roles = comdat_info(object)?;
             for (si, section) in object.sections.iter().enumerate() {
-                let kind = match object.section_name_at(si) {
+                let name = object.section_name_at(si);
+                let kind = match name {
                     b".gfids$y" if cf => Some(0),
                     b".giats$y" if cf => Some(1),
                     b".gljmp$y" if cf && opts.guard_longjmp => Some(2),
@@ -112,58 +126,12 @@ pub fn reserve(
                     _ => None,
                 };
                 if let Some(kind) = kind {
-                    let mut owner = si;
-                    for depth in 0..=roles.len() {
-                        ensure!(depth < roles.len(), "cyclic CFG COMDAT association");
-                        match roles[owner] {
-                            Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
-                                owner = parent.index()
-                            }
-                            _ => break,
-                        }
-                    }
+                    let owner = bald_pe_comdat::association_owner(&prepared.comdats[oi], si)
+                        .context("cyclic CFG COMDAT association")?;
                     if owner != si && prepared.placements[oi][owner].dropped() {
                         continue;
                     }
-                    let data = object.section_data(section);
-                    if !data.len().is_multiple_of(4) {
-                        warnings.push(
-                            format!(
-                                "{}: ignoring invalid symbol table index section {}",
-                                object.name,
-                                String::from_utf8_lossy(object.section_name_at(si))
-                            )
-                            .into(),
-                        );
-                        continue;
-                    }
-                    for bytes in data.as_chunks::<4>().0 {
-                        let index = u32::from_le_bytes(*bytes);
-                        let Some(symbol) = object.symbols.get(index as usize) else {
-                            warnings.push(
-                                format!(
-                                    "{}: ignoring invalid symbol table index {index} in section {}",
-                                    object.name,
-                                    String::from_utf8_lossy(object.section_name_at(si))
-                                )
-                                .into(),
-                            );
-                            continue;
-                        };
-                        if symbol.storage_class == 0 {
-                            continue;
-                        }
-                        entries[kind].push(Target::Input(oi, SymbolId::from_u32(index), true));
-                        if kind == 1 {
-                            let name = object
-                                .symbol_name(symbol)
-                                .strip_prefix(b"__imp_")
-                                .unwrap_or(object.symbol_name(symbol));
-                            if let Some(&offset) = prepared.delay_plan.load_thunks.get(name) {
-                                entries[0].push(Target::Delay(oi, offset));
-                            }
-                        }
-                    }
+                    read_indices(kind, name, object.section_data(section), &mut entries);
                 } else if !cf && !prepared.placements[oi][si].dropped() && !prepared.placements[oi][si].folded {
                     for reloc in object.relocs(si) {
                         // As lld-link: an x86 REL32 is a direct call or
