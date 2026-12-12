@@ -1869,3 +1869,24 @@ see above), O3DE's `pe-icf-refine` (63-78 ms), uv's `pe-pdb-modules` and
 Blender 27) is the parallel archive parse bounded by the largest archive
 (22 and 13 ms), then `ArchiveNames::intern_all` (18 and 9.5 ms) over
 every archive's names; the rest is under 6 ms.
+
+## Short Windows links: manifest merging and teardown (EPYC 9254, 2026-12-12)
+
+Ninja's link (47 command-line inputs, 44 MiB) took 81 ms against
+SQLite's 30. Two costs did not scale with the link's work:
+
+| Cost | Before | Change |
+|---|---|---|
+| `/MANIFESTINPUT` merged by running `mt.exe` (about 9 ms a run; Ninja, ripgrep, uv and CMake pass one) | `pe-resources` 10-14 ms | merged in process where the outcome is certain (41cd940e16): Ninja 0.885, ripgrep 0.881 |
+| The kernel freeing the process after `main` returned | Ninja 10.6 ms, ripgrep 14.5, SQLite 3.7 | the early-exit worker from 32 MiB of inputs, not 256 (e3b1cbe90e): Ninja 0.918, ripgrep 0.890, CPython's DLL 0.942 |
+
+`TerminateProcess` at the end of `main` left the teardown unchanged, and
+without large pages it grew (Ninja 17 ms, ripgrep 23): it is the
+address space, not exit handlers. The worker's start (about 4 ms) cost
+SQLite 1.066 and curl 1.024 when forced on; at 32 MiB they keep linking
+in one process. Process start to `main` is 4 ms whatever the link, and
+`bald --version` takes 4.6 ms in all.
+
+The in-process merge's output is not byte-identical to `mt.exe`'s (which
+adds a BOM, `ms_asmv1:` prefixes and reorders elements); a program linked
+with Ninja's manifest reports code page 65001 either way.
