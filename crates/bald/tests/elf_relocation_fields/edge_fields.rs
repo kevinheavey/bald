@@ -1,20 +1,14 @@
 #![cfg(target_os = "linux")]
-use crate::support::{records, success, test_dir};
+use crate::support::{cross_object, link_by_name as link_as, link_objects, records, success, test_dir, with_image};
+use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn link(image: &Path, objects: &[&Path], flags: &[&str]) -> Output {
-    uncached(bald_bfd_executable())
-        .args(["--no-fork", "--threads=1"])
-        .args(flags)
-        .args(objects)
-        .output_file(image)
-        .output()
-        .unwrap()
+    link_objects(uncached(bald_bfd_executable()), image, objects, flags)
 }
 #[test]
 fn arm_narrow_absolute_fields_use_elf32_arithmetic() {
@@ -47,7 +41,7 @@ fn arm_narrow_absolute_fields_use_elf32_arithmetic() {
 }
 #[test]
 fn s390x_gotoff_requires_local_binding_and_imports_get_copies() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = &["-target", "s390x-linux-gnu"];
     let source = ".text\n.globl _start\n_start: br %r14\n.globl _GLOBAL_OFFSET_TABLE_\n.data\n.globl field\nfield: .reloc .,R_390_GOTOFF64,value+5\n.quad 0\n";
     let object = clang_object(&t.path("input.s"), source, target);
@@ -58,7 +52,6 @@ fn s390x_gotoff_requires_local_binding_and_imports_get_copies() {
     );
     let library = t.path("libvalue.so");
     success(link(&library, &[&provider], &["-shared"]));
-    let image = t.path("image");
     let out = link(&image, &[&object, &provider], &["-shared"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("R_390_GOTOFF64"));
@@ -197,16 +190,8 @@ fn ppc64_misaligned_instruction_fields_stay_in_bounds() {
         }
     }
 }
-/// Link in ld.lld's dialect (through an `ld.lld` name) or GNU ld's.
-fn link_as(t: &TestDir, lld: bool, image: &Path, objects: &[&Path], flags: &[&str]) -> Output {
-    if !lld {
-        return link(image, objects, flags);
-    }
-    let program = bald_as(t.dir.path(), "ld.lld");
-    uncached(program).args(["--no-fork", "--threads=1"]).args(flags).args(objects).output_file(image).output().unwrap()
-}
 fn x86_64_object(t: &TestDir, name: &str, source: &str) -> std::path::PathBuf {
-    clang_object(&t.path(name), source, &["-target", "x86_64-linux-gnu"])
+    cross_object(t, "x86_64-linux-gnu", name, source)
 }
 /// (relocation, directive, S+A-P or S+A, GNU ld's bytes, lld's bytes)
 type NarrowCase = (&'static str, &'static str, i64, Option<&'static [u8]>, Option<&'static [u8]>);
@@ -215,8 +200,7 @@ type NarrowCase = (&'static str, &'static str, i64, Option<&'static [u8]>, Optio
 /// the absolute fields and the signed one for PC16.
 #[test]
 fn x86_64_narrow_fields_take_each_linkers_overflow_bounds() {
-    let Some(t) = test_dir() else { return };
-    let image = t.path("image");
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     // (relocation, directive, S+A-P or S+A, GNU ld's bytes, lld's bytes)
     let cases: [NarrowCase; 9] = [
         ("R_X86_64_16", ".word", -0x8001, Some(&[0xff, 0x7f]), None),
@@ -277,9 +261,8 @@ fn x86_64_library(t: &TestDir) -> std::path::PathBuf {
 /// than leave the instruction 0 while data words see the definition.
 #[test]
 fn x86_64_pie_narrow_absolute_fields_refuse_loader_bound_weak() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = x86_64_library(&t);
-    let image = t.path("image");
     for relocation in ["movl $w, %eax", "movq $w, %rax", "movw $w, %ax", "movb $w, %al"] {
         let object = x86_64_object(
             &t,
@@ -300,7 +283,7 @@ fn x86_64_pie_narrow_absolute_fields_refuse_loader_bound_weak() {
 /// R_X86_64_SIZE64 naming it would have glibc's loader read a null symbol.
 #[test]
 fn x86_64_gnu_pie_size_of_undefined_weak_is_zero_in_place() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = x86_64_library(&t);
     let object = x86_64_object(
         &t,
@@ -308,7 +291,6 @@ fn x86_64_gnu_pie_size_of_undefined_weak_is_zero_in_place() {
         ".text\n.globl _start\n_start: ret\n.data\n.globl field\n\
          field: .reloc ., R_X86_64_SIZE64, w+3\n.quad 0\n.weak w\n",
     );
-    let image = t.path("image");
     success(link(&image, &[&object, &library], &["-pie"]));
     let relocations = readelf_stdout(&["-rW"], &image);
     assert!(!relocations.contains("R_X86_64_SIZE64"), "{relocations}");
@@ -319,10 +301,9 @@ fn x86_64_gnu_pie_size_of_undefined_weak_is_zero_in_place() {
 /// protected library data refuses. GNU ld still makes the copy.
 #[test]
 fn x86_64_lld_notext_absolute_text_word_stays_dynamic() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = x86_64_library(&t);
     let object = x86_64_object(&t, "text.s", ".text\n.globl _start\n_start: movabs $dso_pd, %rax\nret\n");
-    let image = t.path("image");
     let flags = ["-no-pie", "-z", "notext"];
     success(link_as(&t, true, &image, &[&object, &library], &flags));
     let relocations = readelf_stdout(&["-rW"], &image);
@@ -333,9 +314,6 @@ fn x86_64_lld_notext_absolute_text_word_stays_dynamic() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("protected"));
     // ld.lld's default `-z text` keeps the copy and its refusal.
     assert!(!link_as(&t, true, &image, &[&object, &library], &["-no-pie"]).status.success());
-}
-fn cross_object(t: &TestDir, target: &str, name: &str, source: &str) -> std::path::PathBuf {
-    clang_object(&t.path(name), source, &["-target", target])
 }
 fn cross_library(t: &TestDir, target: &str) -> std::path::PathBuf {
     let object = cross_object(
@@ -354,14 +332,13 @@ fn cross_library(t: &TestDir, target: &str) -> std::path::PathBuf {
 /// record would have the loader call resolver+A (Y29-1).
 #[test]
 fn x86_64_ifunc_word_with_addend_is_relative_to_its_stub() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let object = x86_64_object(
         &t,
         "ifunc.s",
         ".text\n.globl _start\n_start: ret\n.type f,@gnu_indirect_function\n\
          f: lea g(%rip), %rax\nret\ng: ret\n.data\n.globl word\nword: .quad f+8\n.quad f\n",
     );
-    let image = t.path("image");
     // GNU ld rejects IFUNC addends; this is LLD's canonical-stub contract.
     for flags in [&["-pie"][..], &["-shared"][..], &["-pie", "-z", "pack-relative-relocs"][..]] {
         success(link_as(&t, true, &image, &[&object], flags));
@@ -443,7 +420,7 @@ fn riscv_preemptible_ifunc_word_with_addend_is_refused() {
 /// PLT entries; ld.lld instead keeps both words symbolic (Y33-1).
 #[test]
 fn riscv64_gnu_nopie_word_naming_library_ifunc_uses_canonical_plt() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "riscv64-linux-gnu";
     let lib = cross_object(
         &t,
@@ -460,7 +437,6 @@ fn riscv64_gnu_nopie_word_naming_library_ifunc_uses_canonical_plt() {
         "word.s",
         ".text\n.globl _start\n_start: ret\n.data\n.globl word\nword: .dword i+8\n.dword f+8\n",
     );
-    let image = t.path("image");
     let check = |image: &Path, lld: bool| {
         let symbolic = records(image, "R_RISCV_64");
         if lld {
@@ -502,7 +478,7 @@ fn riscv64_gnu_nopie_word_naming_library_ifunc_uses_canonical_plt() {
 /// incorrectly rejects unsigned values in the upper half (Y33-5).
 #[test]
 fn riscv64_set32_preserves_word_bits_in_both_personalities() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let object = cross_object(
         &t,
         "riscv64-linux-gnu",
@@ -511,7 +487,6 @@ fn riscv64_set32_preserves_word_bits_in_both_personalities() {
          word: .reloc word, R_RISCV_SET32, a+0x7fffffff\n.word 0\n\
          .reloc ., R_RISCV_SET32, a-0x80001234\n.word 0\n.globl a\n.set a, 0x1234\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&object], &["-static"]));
         assert_eq!(read_at_va(&image, sym_addr(&image, "word"), 8), [0x33, 0x12, 0, 0x80, 0, 0, 0, 0x80]);
@@ -522,10 +497,9 @@ fn riscv64_set32_preserves_word_bits_in_both_personalities() {
 /// writes 0 with no record.
 #[test]
 fn x86_64_lld_notext_weak_text_word_stays_dynamic() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = x86_64_library(&t);
     let object = x86_64_object(&t, "weak.s", ".text\n.globl _start\n_start: ret\nword: .quad w\n.weak w\n");
-    let image = t.path("image");
     let flags = ["-pie", "-z", "notext"];
     success(link_as(&t, true, &image, &[&object, &library], &flags));
     assert_eq!(records(&image, "R_X86_64_64").len(), 1);
@@ -538,7 +512,7 @@ fn x86_64_lld_notext_weak_text_word_stays_dynamic() {
 /// R_RISCV_32, and any global for MOVW_UABS_G*_NC/G3 and HI20.
 #[test]
 fn aarch64_riscv64_narrow_fields_refuse_loader_bound_symbols() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     // (target, field, output, GNU ld links, lld links)
     let cases = [
         ("aarch64-linux-gnu", ".word w", "-pie", false, false),
@@ -551,7 +525,6 @@ fn aarch64_riscv64_narrow_fields_refuse_loader_bound_symbols() {
         ("riscv64-linux-gnu", "lui a0, %hi(a)", "-pie", false, true),
         ("riscv64-linux-gnu", ".word a", "-shared", true, false),
     ];
-    let image = t.path("image");
     for (target, field, output, gnu, lld) in cases {
         let library = cross_library(&t, target);
         let object = cross_object(&t, target, "field.s", &format!(".text\n.globl _start\n_start: {field}\n.weak w\n"));
@@ -656,7 +629,7 @@ fn aarch64_riscv64_notext_text_words_stay_symbolic() {
 /// Writable words naming them link.
 #[test]
 fn aarch64_gnu_pie_text_word_naming_protected_import_is_refused() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "aarch64-linux-gnu";
     let library_object = cross_object(
         &t,
@@ -668,7 +641,6 @@ fn aarch64_gnu_pie_text_word_naming_protected_import_is_refused() {
     );
     let library = t.path("libpf.so");
     success(link(&library, &[&library_object], &["-shared"]));
-    let image = t.path("image");
     for (word, links) in [("d", true), ("w", true), ("pd", false), ("pf", false)] {
         for section in [".text", ".data"] {
             let object = cross_object(
@@ -732,7 +704,7 @@ fn gnu_nocopyreloc_text_word_naming_library_data_stays_symbolic() {
 /// writes 0, as bald run as ld does.
 #[test]
 fn ztext_refuses_loader_bound_weak_text_word() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     // (target, word, GNU ld links under -z text, GNU ld links by default)
     let cases = [
         ("x86_64-linux-gnu", ".quad w", true, true),
@@ -740,7 +712,6 @@ fn ztext_refuses_loader_bound_weak_text_word() {
         ("x86_64-linux-gnu", ".reloc ., R_X86_64_SIZE32, w\n.long 0", true, true),
         ("aarch64-linux-gnu", ".xword w", false, true),
     ];
-    let image = t.path("image");
     for (target, word, gnu_text, gnu_default) in cases {
         let library = cross_library(&t, target);
         let object =
@@ -766,7 +737,7 @@ fn ztext_refuses_loader_bound_weak_text_word() {
 /// SIZE text relocation (Y32-3). GNU ld refuses it.
 #[test]
 fn x86_64_lld_ztext_size_of_library_data_takes_a_copy() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = cross_library(&t, "x86_64-linux-gnu");
     let object = x86_64_object(
         &t,
@@ -775,7 +746,6 @@ fn x86_64_lld_ztext_size_of_library_data_takes_a_copy() {
          field: .reloc ., R_X86_64_SIZE64, d+3\n.quad 0\n\
          .reloc ., R_X86_64_SIZE32, d\n.long 0\n",
     );
-    let image = t.path("image");
     for output in ["-no-pie", "-pie"] {
         let flags = [output, "-z", "text"];
         success(link_as(&t, true, &image, &[&object, &library], &flags));
@@ -797,8 +767,7 @@ fn x86_64_lld_ztext_size_of_library_data_takes_a_copy() {
 /// a negative one, is refused, as GNU ld and lld refuse it (Y29-5).
 #[test]
 fn riscv64_uleb128_difference_must_fit_its_bytes() {
-    let Some(t) = test_dir() else { return };
-    let image = t.path("image");
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     for (set, sub, fits) in
         [("a+0xfffffff", "a", true), ("a+0x10000000", "a", false), ("a", "b", false), ("b", "a", true)]
     {
@@ -827,7 +796,7 @@ fn riscv64_uleb128_difference_must_fit_its_bytes() {
 /// it ("unresolvable"), lld computes it from a stand-in address (Y29-6).
 #[test]
 fn riscv64_label_difference_against_import_is_unresolvable() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = cross_library(&t, "riscv64-linux-gnu");
     let object = cross_object(
         &t,
@@ -836,7 +805,6 @@ fn riscv64_label_difference_against_import_is_unresolvable() {
         ".text\n.globl _start\n_start: ret\n.data\nx: .reloc x, R_RISCV_ADD64, d\n\
          .reloc x, R_RISCV_SUB64, x\n.dword 0\n",
     );
-    let image = t.path("image");
     // ld.lld refuses it too, where LLD 23 writes a meaningless value (Y33-2).
     for lld in [false, true] {
         let out = link_as(&t, lld, &image, &[&object, &library], &["-pie"]);
@@ -866,7 +834,7 @@ fn riscv64_label_difference_against_import_is_unresolvable() {
 /// record: glibc's loader would leave a symbolic one 0 (Y29-7).
 #[test]
 fn riscv64_nopie_weak_word_keeps_its_addend() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = cross_library(&t, "riscv64-linux-gnu");
     let object = cross_object(
         &t,
@@ -874,7 +842,6 @@ fn riscv64_nopie_weak_word_keeps_its_addend() {
         "weak.s",
         ".text\n.globl _start\n_start: ret\n.data\n.globl word\nword: .dword w+8\n.weak w\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&object, &library], &["-no-pie"]));
         assert!(records(&image, "R_RISCV_64").is_empty(), "lld={lld}");
@@ -885,7 +852,7 @@ fn riscv64_nopie_weak_word_keeps_its_addend() {
 /// this module's block less 0x800; lld refuses it (Y29-8).
 #[test]
 fn riscv64_dtprel_in_allocated_data_is_gnu_only() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let object = cross_object(
         &t,
         "riscv64-linux-gnu",
@@ -894,7 +861,6 @@ fn riscv64_dtprel_in_allocated_data_is_gnu_only() {
          word: .reloc ., R_RISCV_TLS_DTPREL64, x+8\n.dword 0\n\
          .section .tdata,\"awT\",@progbits\n.dword 0\nx: .dword 1\n",
     );
-    let image = t.path("image");
     success(link_as(&t, false, &image, &[&object], &["-static"]));
     let value = (8u64 + 8).wrapping_sub(0x800).to_le_bytes();
     assert_eq!(read_at_va(&image, sym_addr(&image, "word"), 8), value);
@@ -912,7 +878,7 @@ fn le_words(image: &Path, name: &str, count: usize) -> Vec<u64> {
 /// (Y30-16).
 #[test]
 fn loongarch64_dtprel_in_allocated_data() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "loongarch64-linux-gnu";
     let object = cross_object(
         &t,
@@ -923,7 +889,6 @@ fn loongarch64_dtprel_in_allocated_data() {
          .reloc ., R_LARCH_TLS_DTPREL32, x\n.word 0\n\
          .section .tdata,\"awT\",@progbits\n.dword 0\nx: .dword 1\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&object], &["-static"]));
         let bytes = read_at_va(&image, sym_addr(&image, "word"), 12);
@@ -945,7 +910,7 @@ fn loongarch64_dtprel_in_allocated_data() {
 /// global that does not move (GNU ld), anything preemptible (lld) (Y30-17).
 #[test]
 fn loongarch64_narrow_fields_refuse_loader_bound_symbols() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "loongarch64-linux-gnu";
     // (field, output, GNU ld links, lld links)
     let cases = [
@@ -955,7 +920,6 @@ fn loongarch64_narrow_fields_refuse_loader_bound_symbols() {
         ("lu12i.w $a0, %abs_hi20(a)", "-shared", false, false),
         ("lu12i.w $a0, %abs_hi20(a)", "-pie", false, true),
     ];
-    let image = t.path("image");
     let absolute = cross_object(&t, target, "abs.s", ".globl a\n.set a, 0x1234\n");
     let library = cross_library(&t, target);
     for (field, output, gnu, lld) in cases {
@@ -979,7 +943,7 @@ fn loongarch64_narrow_fields_refuse_loader_bound_symbols() {
 /// (Y30-21).
 #[test]
 fn loongarch64_notext_and_nopie_weak_words() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "loongarch64-linux-gnu";
     let library = cross_library(&t, target);
     let object = cross_object(
@@ -989,7 +953,6 @@ fn loongarch64_notext_and_nopie_weak_words() {
         ".text\n.globl _start\n_start: .dword pd\n.dword d\n\
          .data\n.globl word\nword: .dword w+8\n.weak w\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         for output in ["-no-pie", "-pie"] {
             let flags = [output, "-z", "notext"];
@@ -1032,7 +995,7 @@ fn loongarch64_gnu_label_difference_to_preemptible_ifunc_uses_its_plt() {
 /// 23 write a meaningless value (Y33-2). An undefined weak one is 0.
 #[test]
 fn loongarch64_label_difference_against_import_is_unresolvable() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "loongarch64-linux-gnu";
     let library = cross_library(&t, target);
     let object = cross_object(
@@ -1048,7 +1011,6 @@ fn loongarch64_label_difference_against_import_is_unresolvable() {
         "weak.s",
         ".data\ny: .reloc y, R_LARCH_ADD32, w\n.reloc y, R_LARCH_SUB32, y\n.word 0\n.weak w\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         for output in ["-pie", "-shared"] {
             let out = link_as(&t, lld, &image, &[&object, &library], &[output]);
@@ -1076,7 +1038,7 @@ fn section_range(image: &Path, name: &str) -> std::ops::Range<u64> {
 /// local-exec in an executable; GNU ld 2.44 cannot link it (Y30-20).
 #[test]
 fn loongarch64_lld_tls_descriptor_pcaddi() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let object = cross_object(
         &t,
         "loongarch64-linux-gnu",
@@ -1086,7 +1048,6 @@ fn loongarch64_lld_tls_descriptor_pcaddi() {
          .reloc ., R_LARCH_TLS_DESC_CALL, x\njirl $ra, $ra, 0\n\
          .section .tdata,\"awT\",@progbits\n.dword 0\n.globl x\nx: .dword 1\n",
     );
-    let image = t.path("image");
     success(link_as(&t, true, &image, &[&object], &["-static"]));
     let words: Vec<u32> = read_at_va(&image, sym_addr(&image, "_start"), 12)
         .chunks(4)
@@ -1107,7 +1068,7 @@ fn loongarch64_lld_tls_descriptor_pcaddi() {
 /// variable takes a record too (Y30-14). lld knows neither.
 #[test]
 fn ppc64_gnu_thread_local_words_take_loader_records() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "powerpc64le-linux-gnu";
     let library = cross_object(
         &t,
@@ -1130,7 +1091,6 @@ fn ppc64_gnu_thread_local_words_take_loader_records() {
         "exe.s",
         ".abiversion 2\n.globl _start\n_start: blr\n.data\n.quad tg@tprel\n.quad tg@dtprel\n",
     );
-    let image = t.path("image");
     success(link_as(&t, false, &image, &[&exe, &shared], &["-no-pie"]));
     assert_eq!(records(&image, "R_PPC64_TPREL64").len(), 1);
     assert_eq!(records(&image, "R_PPC64_DTPREL64").len(), 1);
@@ -1140,14 +1100,13 @@ fn ppc64_gnu_thread_local_words_take_loader_records() {
 /// (Y33-2).
 #[test]
 fn ppc64_lld_dtprel64_against_imported_thread_local_is_refused() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "powerpc64le-linux-gnu";
     let library =
         cross_object(&t, target, "lib.s", ".abiversion 2\n.section .tdata,\"awT\",@progbits\n.globl tg\ntg: .quad 3\n");
     let shared = t.path("libtls.so");
     success(link_as(&t, false, &shared, &[&library], &["-shared"]));
     let exe = cross_object(&t, target, "exe.s", ".abiversion 2\n.globl _start\n_start: blr\n.data\n.quad tg@dtprel\n");
-    let image = t.path("image");
     success(link_as(&t, false, &image, &[&exe, &shared], &["-no-pie"]));
     assert_eq!(records(&image, "R_PPC64_DTPREL64").len(), 1);
     for output in ["-no-pie", "-pie", "-shared"] {
@@ -1164,7 +1123,7 @@ fn ppc64_lld_dtprel64_against_imported_thread_local_is_refused() {
 /// loader finds is seen; ld.lld mode writes the link-time value (Y33-4).
 #[test]
 fn ppc64_gnu_nopie_weak_fields_take_loader_records() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "powerpc64le-linux-gnu";
     let lib = cross_object(&t, target, "lib.s", ".abiversion 2\n.data\n.globl d\nd: .quad 1\n");
     let library = t.path("libdef.so");
@@ -1217,7 +1176,6 @@ fn ppc64_gnu_nopie_weak_fields_take_loader_records() {
             }
         }
     };
-    let image = t.path("image");
     for flags in [&[][..], &["-z", "dynamic-undefined-weak"], &["-z", "nodynamic-undefined-weak"]] {
         let dynamic = flags.last() != Some(&"nodynamic-undefined-weak");
         let mut options = vec!["-no-pie"];
@@ -1255,11 +1213,10 @@ fn ppc64_gnu_nopie_weak_fields_take_loader_records() {
 /// loader may bind (lld refuses); GNU ld links it (Y30-13).
 #[test]
 fn ppc64_lld_narrow_fields_refuse_loader_bound_symbols() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "powerpc64le-linux-gnu";
     let absolute = cross_object(&t, target, "abs.s", ".globl a\n.set a, 0x1234\n");
     let library = cross_library(&t, target);
-    let image = t.path("image");
     for (field, output) in [(".long w", "-pie"), (".long a", "-shared"), ("lis 3, a@highest", "-shared")] {
         let object = cross_object(
             &t,

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::success;
+use crate::support::{success, with_image};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
@@ -34,7 +34,7 @@ fn section_address(image: &Path, name: &str) -> u64 {
 
 #[test]
 fn s390x_absolute_globals_keep_their_got_load_in_moving_images() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     let object = clang_object(
         &t.path("get.s"),
         ".text\n.globl _start\n_start: lgrl %r2,value@GOT\n br %r14\n",
@@ -52,7 +52,6 @@ fn s390x_absolute_globals_keep_their_got_load_in_moving_images() {
         );
         for mode in ["-pie", "-shared", "-no-pie"] {
             for threads in ["--threads=1", "--threads=4"] {
-                let image = t.path("image");
                 success(link(&image, &[&object, &provider], &[mode], threads));
                 let op = read_at_va(&image, sym_addr(&image, "_start"), 2);
                 assert_eq!(op, if absolute && mode != "-no-pie" { [0xc4, 0x28] } else { [0xc0, 0x20] });
@@ -63,7 +62,7 @@ fn s390x_absolute_globals_keep_their_got_load_in_moving_images() {
 
 #[test]
 fn ppc32_absolute_branches_accept_sign_extended_high_addresses() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     for (kind, opcode, mask, bits) in
         [("R_PPC_ADDR24", 0x48000002u32, 0x03fffffc, 26), ("R_PPC_ADDR14", 0x41820002, 0xfffc, 16)]
     {
@@ -79,7 +78,6 @@ fn ppc32_absolute_branches_accept_sign_extended_high_addresses() {
                 &["--target=powerpc-linux-gnu"],
             );
             for threads in ["--threads=1", "--threads=4"] {
-                let image = t.path("image");
                 let out = link(&image, &[&object, &provider], &[], threads);
                 let valid = value >= -(1 << (bits - 1));
                 assert_eq!(out.status.success(), valid, "{kind}/{value}: {out:?}");
@@ -109,7 +107,7 @@ fn thumb_branch_target(code: &[u8], pc: u64) -> u64 {
 
 #[test]
 fn arm_and_thumb_runtime_weak_calls_reach_the_plt() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     let helper = clang_object(
         &t.path("runtime.s"),
         ".data\n.globl unrelated\nunrelated: .long 17\n",
@@ -136,7 +134,6 @@ fn arm_and_thumb_runtime_weak_calls_reach_the_plt() {
         for mode in ["-pie", "-no-pie"] {
             for threads in ["--threads=1", "--threads=4"] {
                 for dynamic in [true, false] {
-                    let image = t.path("image");
                     success(link(
                         &image,
                         &[&object, &library],
@@ -220,7 +217,7 @@ fn sh4_runtime_weak_plt_literals_reach_the_entry() {
 
 #[test]
 fn riscv_pic_direct_relocations_refuse_loader_bound_weak_symbols() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     for bits in [32, 64] {
         for (kind, word) in
             [("R_RISCV_JAL", 0xef), ("R_RISCV_BRANCH", 0x63), ("R_RISCV_PCREL_HI20", 0x517), ("R_RISCV_32_PCREL", 0)]
@@ -235,7 +232,6 @@ fn riscv_pic_direct_relocations_refuse_loader_bound_weak_symbols() {
             );
             for threads in ["--threads=1", "--threads=4"] {
                 for dynamic in [true, false] {
-                    let image = t.path("image");
                     let flags = [
                         "-pie",
                         "--dynamic-linker=/runtime/loader",
@@ -267,14 +263,13 @@ fn desc_source(call_first: bool, gap: usize) -> String {
 
 #[test]
 fn riscv_tlsdesc_initial_exec_uses_the_add_site_in_any_record_order() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     for gap in [0, 4, 20] {
         let mut expected = None;
         for call_first in [false, true] {
             let object =
                 clang_object(&t.path("desc.s"), &desc_source(call_first, gap), &["--target=riscv64-linux-gnu"]);
             for threads in ["--threads=1", "--threads=4"] {
-                let image = t.path("image");
                 success(link(&image, &[&object], &["-pie", "--dynamic-linker=/runtime/loader"], threads));
                 let start = sym_addr(&image, "_start");
                 let code = read_at_va(&image, start, 16 + gap);
@@ -311,7 +306,7 @@ fn riscv_tlsdesc_local_exec_checks_the_rounded_high_part() {
 
 #[test]
 fn loongarch_pcadd_checks_high_part_carry_before_truncation() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     // R_LARCH_PCALA_HI20/LO12 (71/72) stand in for R_LARCH_PCADD_HI20/LO12
     // (128/129); the low record names `.Lhi`, the high instruction's anchor.
     let object = clang_object(
@@ -324,7 +319,6 @@ fn loongarch_pcadd_checks_high_part_carry_before_truncation() {
         let def = format!("--defsym=value=_start+({delta})");
         let valid = (-0x80000800..0x7ffff800).contains(&delta);
         for threads in ["--threads=1", "--threads=4"] {
-            let image = t.path("image");
             let out = link(&image, &[&object], &["--no-relax", &def], threads);
             assert_eq!(out.status.success(), valid, "{delta:#x}: {out:?}");
             if valid {
@@ -359,7 +353,7 @@ fn set_olo_secondary(object: &Path, secondary: i32) {
 
 #[test]
 fn sparc_olo10_checks_signed_secondary_addend_and_low_part_sum() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     for (secondary, low) in [(4095, 0), (4096, 0), (-4096, 0), (-4097, 0), (4095, 1), (-4097, 1)] {
         let object = clang_object(
             &t.path("olo.s"),
@@ -371,7 +365,6 @@ fn sparc_olo10_checks_signed_secondary_addend_and_low_part_sum() {
         set_olo_secondary(&object, secondary);
         let valid = (-4096..4096).contains(&(secondary + low));
         for threads in ["--threads=1", "--threads=4"] {
-            let image = t.path("image");
             let out = link(&image, &[&object], &[], threads);
             assert_eq!(out.status.success(), valid, "{secondary}/{low}: {out:?}");
             if valid {
@@ -384,7 +377,7 @@ fn sparc_olo10_checks_signed_secondary_addend_and_low_part_sum() {
 
 #[test]
 fn arm_defined_zero_is_a_thunk_target_but_undefined_weak_falls_through() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     for weak in [false, true] {
         let object = clang_object(
             &t.path("zero.s"),
@@ -400,7 +393,6 @@ fn arm_defined_zero_is_a_thunk_target_but_undefined_weak_falls_through() {
         );
         let script = t.write("zero.ld", "SECTIONS { .zero 0 : { *(.zero) } .caller 0x10000 : { *(.caller) } }");
         for threads in ["--threads=1", "--threads=4"] {
-            let image = t.path("image");
             success(link(&image, &[&object], &["-T", script.to_str().unwrap()], threads));
             let pc = sym_addr(&image, "_start") & !1;
             let code = read_at_va(&image, pc, 4);
@@ -420,7 +412,7 @@ fn arm_defined_zero_is_a_thunk_target_but_undefined_weak_falls_through() {
 
 #[test]
 fn arm_erratum_veneers_stop_the_preceding_unwind_description() {
-    let Some(t) = cross_fixture() else { return };
+    let Some((t, image)) = cross_fixture().map(with_image) else { return };
     let object = clang_object(
         &t.path("unwind.s"),
         ".syntax unified\n.arch armv7-a\n.fpu vfpv3-d16\n.text\n.arm\n.globl _start\n.type _start,%function\n_start:\n.fnstart\n.save {r4,lr}\nvmul.f32 s0,s1,s2\nvldr s1,[r0,#8]\nbx lr\n.fnend\n",
@@ -428,7 +420,6 @@ fn arm_erratum_veneers_stop_the_preceding_unwind_description() {
     );
     for merge in ["--merge-exidx-entries", "--no-merge-exidx-entries"] {
         for threads in ["--threads=1", "--threads=4"] {
-            let image = t.path("image");
             success(link(
                 &image,
                 &[&object],

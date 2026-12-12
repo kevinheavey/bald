@@ -43,6 +43,23 @@ fn setup(arch: &str) -> Option<tempfile::TempDir> {
     Some(dir)
 }
 
+fn targets() -> impl Iterator<Item = (&'static str, tempfile::TempDir)> {
+    ["riscv32", "riscv64"].into_iter().filter_map(|arch| setup(arch).map(|dir| (arch, dir)))
+}
+
+#[track_caller]
+fn link_static(dir: &Path, object: &str, partial: bool) -> Output {
+    let input = if partial {
+        let out = link(dir, &["-r"], &[object]);
+        assert!(out.status.success(), "{out:?}");
+        std::fs::rename(dir.join("out.elf"), dir.join("partial.o")).unwrap();
+        "partial"
+    } else {
+        object
+    };
+    link(dir, &["-static"], &[input])
+}
+
 fn source(rtype: &str, field: &str, visibility: &str) -> String {
     format!(
         ".text\n.option norvc\n.globl caller\n.type caller,@function\n\
@@ -53,8 +70,7 @@ fn source(rtype: &str, field: &str, visibility: &str) -> String {
 
 #[test]
 fn shared_direct_fields_follow_gnu_binding_rules() {
-    for arch in ["riscv32", "riscv64"] {
-        let Some(dir) = setup(arch) else { continue };
+    for (arch, dir) in targets() {
         for (rtype, field) in FORMS {
             for visibility in ["", ".weak callee"] {
                 assert!(compile(dir.path(), arch, "input", &source(rtype, field, visibility)));
@@ -93,8 +109,7 @@ fn shared_direct_fields_follow_gnu_binding_rules() {
 
 #[test]
 fn valid_labels_and_debug_fields_do_not_bypass_later_binding_checks() {
-    for arch in ["riscv32", "riscv64"] {
-        let Some(dir) = setup(arch) else { continue };
+    for (arch, dir) in targets() {
         for (rtype, field) in FORMS {
             // The same export is harmless in debug metadata, then invalid
             // in code. A successful local check also precedes the bad one.
@@ -164,8 +179,7 @@ fn displacement(rtype: &str, bytes: &[u8]) -> i64 {
 
 #[test]
 fn locally_bound_fields_keep_their_exact_targets() {
-    for arch in ["riscv32", "riscv64"] {
-        let Some(dir) = setup(arch) else { continue };
+    for (arch, dir) in targets() {
         for (rtype, field) in FORMS {
             for (visibility, flags) in [
                 (".hidden callee", &[][..]),
@@ -194,8 +208,7 @@ fn locally_bound_fields_keep_their_exact_targets() {
 
 #[test]
 fn moving_images_refuse_absolute_targets_but_keep_debug_differences() {
-    for arch in ["riscv32", "riscv64"] {
-        let Some(dir) = setup(arch) else { continue };
+    for (arch, dir) in targets() {
         assert!(compile(dir.path(), arch, "absolute", ".globl callee\n.hidden callee\ncallee=0x1010\n"));
         for (rtype, field) in FORMS {
             let source = format!(".text\n.globl caller\ncaller:\n.reloc ., {rtype}, callee\n{field}\nret\n");
@@ -224,8 +237,7 @@ fn moving_images_refuse_absolute_targets_but_keep_debug_differences() {
 
 #[test]
 fn interleaved_gp_and_tls_deletions_preserve_distinct_pcrel_pairs() {
-    for arch in ["riscv32", "riscv64"] {
-        let Some(dir) = setup(arch) else { continue };
+    for (arch, dir) in targets() {
         assert!(compile(
             dir.path(),
             arch,
@@ -266,15 +278,7 @@ tls: .word 42
 "#
         ));
         for partial in [false, true] {
-            let object = if partial {
-                let out = link(dir.path(), &["-r"], &["interleaved"]);
-                assert!(out.status.success(), "{out:?}");
-                std::fs::rename(dir.path().join("out.elf"), dir.path().join("partial.o")).unwrap();
-                "partial"
-            } else {
-                "interleaved"
-            };
-            let out = link(dir.path(), &["-static"], &[object]);
+            let out = link_static(dir.path(), "interleaved", partial);
             assert!(out.status.success(), "{arch} partial={partial}: {out:?}");
             let image = dir.path().join("out.elf");
             let first = sym_addr(&image, "first");
@@ -298,8 +302,7 @@ tls: .word 42
 
 #[test]
 fn merged_fragment_addends_resolve_pointers_and_instruction_pairs() {
-    for arch in ["riscv32", "riscv64"] {
-        let Some(dir) = setup(arch) else { continue };
+    for (arch, dir) in targets() {
         let field = if arch == "riscv32" { ".word" } else { ".quad" };
         assert!(compile(
             dir.path(),
@@ -333,15 +336,7 @@ first_pointer: {field} .rodata.str1.1
             )
         ));
         for partial in [false, true] {
-            let object = if partial {
-                let out = link(dir.path(), &["-r"], &["merged"]);
-                assert!(out.status.success(), "{out:?}");
-                std::fs::rename(dir.path().join("out.elf"), dir.path().join("partial.o")).unwrap();
-                "partial"
-            } else {
-                "merged"
-            };
-            let out = link(dir.path(), &["-static"], &[object]);
+            let out = link_static(dir.path(), "merged", partial);
             assert!(out.status.success(), "{out:?}");
             let image = dir.path().join("out.elf");
             let target = sym_addr(&image, "merged_target");

@@ -3,11 +3,9 @@
 //! words, SPARC register reservations) is patched in the object, and SH-4
 //! objects, which LLVM cannot assemble, are written directly.
 
-use crate::support::{records, success};
+use crate::support::{link_by_name as link_as, records, success, with_image};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_base::{bald_as, bald_bfd_executable};
-use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -20,10 +18,10 @@ fn test_dir() -> Option<TestDir> {
     }
 }
 
-/// bald as `ld` (GNU personality) or, through a symlink, as `ld.lld`.
-fn link_as(t: &TestDir, lld: bool, image: &Path, objects: &[&Path], flags: &[&str]) -> Output {
-    let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    uncached(program).args(["--no-fork", "--threads=1"]).args(flags).args(objects).output_file(image).output().unwrap()
+fn shared_library(t: &TestDir, emulation: &str, name: &str, lib: &Path) -> PathBuf {
+    let library = t.path(name);
+    success(link_as(t, false, &library, &[lib], &["-m", emulation, "-shared", "-soname", name]));
+    library
 }
 
 fn refused(out: Output, what: &str) {
@@ -69,13 +67,9 @@ fn section_address(image: &Path, name: &str) -> u64 {
 
 /// A shared library for `target` (`-m emulation`) exporting data `d`, so a
 /// PIE that links it is dynamic.
-fn data_library(t: &TestDir, target: &str, emulation: &[&str]) -> PathBuf {
+fn data_library(t: &TestDir, target: &str, emulation: &str) -> PathBuf {
     let lib = object(t, target, "lib.s", ".data\n.globl d\n.type d,@object\n.size d,4\nd: .long 1\n");
-    let library = t.path("libd.so");
-    let mut flags = emulation.to_vec();
-    flags.extend(["-shared", "-soname", "libd.so"]);
-    success(link_as(t, false, &library, &[&lib], &flags));
-    library
+    shared_library(t, emulation, "libd.so", &lib)
 }
 
 // Byte-level edits of objects clang assembles.
@@ -244,9 +238,7 @@ fn sh4_ready() -> bool {
 
 fn sh4_data_library(t: &TestDir) -> PathBuf {
     let lib = sh4_object(&t.path("lib.o"), &[(".data", SHF_WA, vec![1, 0, 0, 0], vec![])], &[("d", 0x11, 1, 4)]);
-    let library = t.path("libd.so");
-    success(link_as(t, false, &library, &[&lib], &["-m", "shlelf_linux", "-shared", "-soname", "libd.so"]));
-    library
+    shared_library(t, "shlelf_linux", "libd.so", &lib)
 }
 
 /// GNU ld writes a narrow absolute m68k field naming a symbol the loader may
@@ -256,20 +248,19 @@ fn sh4_data_library(t: &TestDir) -> PathBuf {
 /// both personalities.
 #[test]
 fn m68k_narrow_fields_naming_loader_bound_symbols_get_dynamic_records() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "m68k-linux-gnu";
-    let emulation = ["-m", "m68kelf"];
-    let library = data_library(&t, target, &emulation);
+    let emulation = "m68kelf";
+    let library = data_library(&t, target, emulation);
     let weak = object(&t, target, "weak.s", ".globl _start\n_start: rts\n.data\n.short w\n.byte w\n.weak w\n");
     let field = object(&t, target, "field.s", ".data\n.short abs\n.byte abs\n");
     let absolute = object(&t, target, "abs.s", ".globl abs\nabs = 0x12\n");
-    let image = t.path("image");
     for lld in [false, true] {
         for (objects, output, symbol) in
             [(vec![&weak, &library], "-pie", "w"), (vec![&field, &absolute], "-shared", "abs")]
         {
             let objects: Vec<&Path> = objects.iter().map(|path| path.as_path()).collect();
-            success(link_as(&t, lld, &image, &objects, &[&emulation[..], &[output]].concat()));
+            success(link_as(&t, lld, &image, &objects, &["-m", emulation, output]));
             for kind in ["R_68K_16", "R_68K_8"] {
                 assert!(has_record(&image, kind, symbol), "lld={lld} {output}: no {kind} {symbol}");
             }
@@ -282,7 +273,7 @@ fn m68k_narrow_fields_naming_loader_bound_symbols_get_dynamic_records() {
 /// same in both personalities (LLD has no m68k).
 #[test]
 fn m68k_narrow_absolute_fields_take_gnu_bitfield_range() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "m68k-linux-gnu";
     let fields = object(
         &t,
@@ -291,7 +282,6 @@ fn m68k_narrow_absolute_fields_take_gnu_bitfield_range() {
         ".globl _start\n_start: rts\n.data\n.globl f16,f8\nf16: .short far-32769\nf8: .byte far-129\n",
     );
     let far = object(&t, target, "far.s", ".globl far\nfar = 0\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&fields, &far], &["-m", "m68kelf", "-static"]));
         assert_eq!(read_at_va(&image, sym_addr(&image, "f16"), 2), [0x7f, 0xff], "lld={lld}");
@@ -304,11 +294,10 @@ fn m68k_narrow_absolute_fields_take_gnu_bitfield_range() {
 /// does too. ld.lld mode keeps refusing (LLD's rule elsewhere).
 #[test]
 fn m68k_gnu_pie_pc32_word_naming_undefined_weak_gets_a_dynamic_record() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "m68k-linux-gnu";
-    let library = data_library(&t, target, &["-m", "m68kelf"]);
+    let library = data_library(&t, target, "m68kelf");
     let word = object(&t, target, "word.s", ".globl _start\n_start: rts\n.data\nword: .long w - .\n.weak w\n");
-    let image = t.path("image");
     let flags = ["-m", "m68kelf", "-pie"];
     success(link_as(&t, false, &image, &[&word, &library], &flags));
     assert!(has_record(&image, "R_68K_PC32", "w"), "{:?}", records(&image, "R_68K"));
@@ -321,7 +310,7 @@ fn m68k_gnu_pie_pc32_word_naming_undefined_weak_gets_a_dynamic_record() {
 /// does bald in both personalities.
 #[test]
 fn m68k_ldo32_against_another_modules_thread_local_is_refused() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "m68k-linux-gnu";
     let lib = object(
         &t,
@@ -329,12 +318,10 @@ fn m68k_ldo32_against_another_modules_thread_local_is_refused() {
         "lib.s",
         ".section .tdata,\"awT\",@progbits\n.globl t\n.type t,@object\n.size t,4\nt: .long 42\n",
     );
-    let library = t.path("libt.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "m68kelf", "-shared", "-soname", "libt.so"]));
+    let library = shared_library(&t, "m68kelf", "libt.so", &lib);
     // clang's m68k assembler cannot spell the TLS word: retype an R_68K_32.
     let main = object(&t, target, "main.s", ".type t,@tls_object\n.globl _start\n_start: rts\n.data\n.long t\n");
     retype_elf32_be(&main, 1, 31);
-    let image = t.path("image");
     for lld in [false, true] {
         let out = link_as(&t, lld, &image, &[&main, &library], &["-m", "m68kelf", "-no-pie"]);
         refused(out, "unresolvable R_68K_TLS_LDO32 relocation against symbol `t`");
@@ -347,19 +334,18 @@ fn m68k_ldo32_against_another_modules_thread_local_is_refused() {
 /// recompile with -fPIC". bald's ld.lld mode does too; GNU ld links both.
 #[test]
 fn s390x_lld_narrow_fields_refuse_loader_bound_symbols() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "s390x-linux-gnu";
-    let emulation = ["-m", "elf64_s390"];
-    let library = data_library(&t, target, &emulation);
+    let emulation = "elf64_s390";
+    let library = data_library(&t, target, emulation);
     let absolute = object(&t, target, "abs.s", ".globl abs\nabs = 0x1234\n");
-    let image = t.path("image");
     for (directive, kind) in [(".short", "R_390_16"), (".long", "R_390_32")] {
         let weak =
             object(&t, target, "weak.s", &format!(".globl _start\n_start: br %r14\n.data\n{directive} w\n.weak w\n"));
         let field = object(&t, target, "field.s", &format!(".data\n{directive} abs\n"));
         for (objects, output, symbol) in [([&weak, &library], "-pie", "w"), ([&field, &absolute], "-shared", "abs")] {
             let objects = objects.map(|path| path.as_path());
-            let flags = [&emulation[..], &[output]].concat();
+            let flags = ["-m", emulation, output];
             success(link_as(&t, false, &image, &objects, &flags));
             let what = format!("{kind} against `{symbol}` cannot be used in a position-independent output");
             refused(link_as(&t, true, &image, &objects, &flags), &what);
@@ -374,7 +360,7 @@ fn s390x_lld_narrow_fields_refuse_loader_bound_symbols() {
 /// entry (which a protected definition refuses).
 #[test]
 fn s390x_notext_text_words_naming_protected_imports_link() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "s390x-linux-gnu";
     let lib = object(
         &t,
@@ -383,10 +369,8 @@ fn s390x_notext_text_words_naming_protected_imports_link() {
         ".data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,8\npd: .quad 7\n\
          .text\n.globl pf\n.protected pf\n.type pf,@function\npf: br %r14\n",
     );
-    let library = t.path("libpd.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "elf64_s390", "-shared", "-soname", "libpd.so"]));
+    let library = shared_library(&t, "elf64_s390", "libpd.so", &lib);
     let main = object(&t, target, "main.s", ".globl _start\n_start: br %r14\n.balign 8\n.quad pd\n.quad pf\n");
-    let image = t.path("image");
     for lld in [false, true] {
         for output in ["-no-pie", "-pie"] {
             success(link_as(&t, lld, &image, &[&main, &library], &["-m", "elf64_s390", output, "-z", "notext"]));
@@ -408,7 +392,7 @@ fn s390x_notext_text_words_naming_protected_imports_link() {
 /// the weak symbol to 0.
 #[test]
 fn s390x_nopie_pc64_words_naming_imports_hold_their_displacement() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "s390x-linux-gnu";
     let lib = object(
         &t,
@@ -417,8 +401,7 @@ fn s390x_nopie_pc64_words_naming_imports_hold_their_displacement() {
         ".data\n.globl v\n.type v,@object\n.size v,8\nv: .quad 7\n\
          .text\n.globl fn\n.type fn,@function\nfn: br %r14\n",
     );
-    let library = t.path("libv.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "elf64_s390", "-shared", "-soname", "libv.so"]));
+    let library = shared_library(&t, "elf64_s390", "libv.so", &lib);
     let main = object(
         &t,
         target,
@@ -426,7 +409,6 @@ fn s390x_nopie_pc64_words_naming_imports_hold_their_displacement() {
         ".globl _start\n_start: br %r14\n.data\n.balign 8\n.globl wv,wf,ww\n\
          wv: .quad v - .\nwf: .quad fn - .\nww: .quad w - .\n.weak w\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&main, &library], &["-m", "elf64_s390", "-no-pie"]));
         let (wv, wf, ww) = (sym_addr(&image, "wv"), sym_addr(&image, "wf"), sym_addr(&image, "ww"));
@@ -452,14 +434,12 @@ fn s390x_nopie_pc64_words_naming_imports_hold_their_displacement() {
 /// entry, LLD 23 the PLT entry's address.
 #[test]
 fn s390x_nopie_larl_plt_to_a_protected_library_function_reaches_its_plt() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "s390x-linux-gnu";
     let lib =
         object(&t, target, "lib.s", ".text\n.globl pf\n.protected pf\n.type pf,@function\npf: lghi %r2, 42\nbr %r14\n");
-    let library = t.path("libpf.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "elf64_s390", "-shared", "-soname", "libpf.so"]));
+    let library = shared_library(&t, "elf64_s390", "libpf.so", &lib);
     let main = object(&t, target, "main.s", ".globl _start\n_start:\nlarl %r1, pf@PLT\nbasr %r14, %r1\nsvc 1\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&main, &library], &["-m", "elf64_s390", "-no-pie"]));
         assert!(has_record(&image, "R_390_JMP_SLOT", "pf"), "lld={lld}");
@@ -500,8 +480,7 @@ fn sh4_gnu_pie_rel32_word_naming_undefined_weak_gets_a_dynamic_record() {
 fn sh4_ldo32_against_another_modules_thread_local_is_refused() {
     let Some(t) = sh4_ready().then(TestDir::new) else { return };
     let lib = sh4_object(&t.path("lib.o"), &[(".tdata", SHF_WAT, vec![42, 0, 0, 0], vec![])], &[("t", 0x16, 1, 4)]);
-    let library = t.path("libt.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "shlelf_linux", "-shared", "-soname", "libt.so"]));
+    let library = shared_library(&t, "shlelf_linux", "libt.so", &lib);
     let main = sh4_object(
         &t.path("main.o"),
         &[(".text", SHF_AX, SH_RETURN.to_vec(), vec![]), (".data", SHF_WA, vec![0; 4], vec![(0, 2, R_SH_TLS_LDO_32)])],
@@ -520,16 +499,14 @@ fn sh4_ldo32_against_another_modules_thread_local_is_refused() {
 /// without anything defining it, and so does bald in both personalities.
 #[test]
 fn sparc64_library_register_reservation_is_not_an_undefined_reference() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "sparc64-linux-gnu";
     let lib = object(&t, target, "lib.s", ".globl __thread_self\n.text\n.globl f\n.type f,@function\nf: retl\nnop\n");
     make_register_symbol(&lib, "__thread_self", 7, false);
-    let library = t.path("libr.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "elf64_sparc", "-shared", "-soname", "libr.so"]));
+    let library = shared_library(&t, "elf64_sparc", "libr.so", &lib);
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &library);
     assert!(dynsym.lines().any(|line| line.contains("REGISTER") && line.ends_with("__thread_self")), "{dynsym}");
     let main = object(&t, target, "main.s", ".text\n.globl _start\n_start: retl\nnop\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&main, &library], &["-m", "elf64_sparc", "-no-pie"]));
     }
@@ -568,18 +545,16 @@ fn sparc64_dynamic_register_symbols_carry_the_register_number() {
 /// `R_SPARC_64` (glibc would call resolver+8 for one).
 #[test]
 fn sparc64_nopie_ifunc_word_with_addend_is_its_canonical_plt_entry() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "sparc64-linux-gnu";
     let lib = object(&t, target, "lib.s", ".text\n.balign 4\n.globl f\n.type f,@gnu_indirect_function\nf: retl\nnop\n");
-    let library = t.path("libf.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "elf64_sparc", "-shared", "-soname", "libf.so"]));
+    let library = shared_library(&t, "elf64_sparc", "libf.so", &lib);
     let main = object(
         &t,
         target,
         "main.s",
         ".text\n.balign 4\n.globl _start\n_start: retl\nnop\n.data\n.balign 8\n.globl w\nw: .xword f+8\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&main, &library], &["-m", "elf64_sparc", "-no-pie"]));
         assert!(!has_record(&image, "R_SPARC_64", "f"), "lld={lld}: {:?}", records(&image, "R_SPARC"));
@@ -595,7 +570,7 @@ fn sparc64_nopie_ifunc_word_with_addend_is_its_canonical_plt_entry() {
 /// (LLD 23 supports none of these types).
 #[test]
 fn sparc64_gnu_narrow_absolute_fields_take_bitfield_range() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "sparc64-linux-gnu";
     let fields = object(
         &t,
@@ -606,7 +581,6 @@ fn sparc64_gnu_narrow_absolute_fields_take_bitfield_range() {
          f16: .reloc ., R_SPARC_16, far-32769\n.half 0\nfua: .reloc ., R_SPARC_UA16, far-32769\n.half 0\n",
     );
     let far = object(&t, target, "far.s", ".globl far\nfar = 0\n");
-    let image = t.path("image");
     let flags = ["-m", "elf64_sparc", "-static"];
     success(link_as(&t, false, &image, &[&fields, &far], &flags));
     assert_eq!(read_at_va(&image, sym_addr(&image, "f8"), 1), [0x7f]);
@@ -620,7 +594,7 @@ fn sparc64_gnu_narrow_absolute_fields_take_bitfield_range() {
 /// in every output kind (LLD 23 has neither type).
 #[test]
 fn sparc64_dtpoff_words_in_allocated_sections_hold_the_block_offset() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let main = object(
         &t,
         "sparc64-linux-gnu",
@@ -629,7 +603,6 @@ fn sparc64_dtpoff_words_in_allocated_sections_hold_the_block_offset() {
          w64: .reloc ., R_SPARC_TLS_DTPOFF64, y\n.xword 0\nw32: .reloc ., R_SPARC_TLS_DTPOFF32, y\n.word 0\n\
          .section .tdata,\"awT\",@progbits\n.balign 8\nx: .xword 1\ny: .xword 2\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         for output in ["-static", "-no-pie", "-pie", "-shared"] {
             success(link_as(&t, lld, &image, &[&main], &["-m", "elf64_sparc", output]));
@@ -647,10 +620,9 @@ fn sparc64_dtpoff_words_in_allocated_sections_hold_the_block_offset() {
 /// is seen; ld.lld mode refuses them as LLD 23 does ("recompile with -fPIC").
 #[test]
 fn sparc64_shared_notext_address_pieces_naming_preemptible_absolutes_stay_symbolic() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "sparc64-linux-gnu";
     let absolute = object(&t, target, "abs.s", ".globl abs\nabs = 0x1234\n");
-    let image = t.path("image");
     for (code, kinds) in [
         ("sethi %hi(abs), %o0\nor %o0, %lo(abs), %o0", &["R_SPARC_HI22", "R_SPARC_LO10"][..]),
         (
@@ -683,7 +655,7 @@ fn sparc64_shared_notext_address_pieces_naming_preemptible_absolutes_stay_symbol
 /// writes it, not a COPY (which a protected definition refuses).
 #[test]
 fn sparc64_pie_notext_text_word_naming_protected_import_stays_symbolic() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let target = "sparc64-linux-gnu";
     let lib = object(
         &t,
@@ -691,10 +663,8 @@ fn sparc64_pie_notext_text_word_naming_protected_import_stays_symbolic() {
         "lib.s",
         ".data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,8\n.balign 8\npd: .xword 7\n",
     );
-    let library = t.path("libpd.so");
-    success(link_as(&t, false, &library, &[&lib], &["-m", "elf64_sparc", "-shared", "-soname", "libpd.so"]));
+    let library = shared_library(&t, "elf64_sparc", "libpd.so", &lib);
     let main = object(&t, target, "main.s", ".text\n.balign 8\n.globl _start\n_start: retl\nnop\n.xword pd\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&main, &library], &["-m", "elf64_sparc", "-pie", "-z", "notext"]));
         assert!(has_record(&image, "R_SPARC_64", "pd"), "lld={lld}: {:?}", records(&image, "R_SPARC"));

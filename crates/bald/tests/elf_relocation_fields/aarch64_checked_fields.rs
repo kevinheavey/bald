@@ -31,13 +31,7 @@ fn prel_g3_selects_the_opcode_and_complements_negative_immediates() {
                 );
                 for mode in ["ld.bfd", "ld.lld"] {
                     for partial in [false, true] {
-                        let input = if partial {
-                            let out = t.link("partial.o", &[&object], &["-flavor", mode, "-r"]);
-                            assert!(out.status.success(), "{out:?}");
-                            t.path("partial.o")
-                        } else {
-                            object.clone()
-                        };
+                        let input = t.input(&object, partial, "partial.o", &["-flavor", mode, "-r"]);
                         let out = t.link("g3", &[&input], &["-flavor", mode, "-static"]);
                         assert!(out.status.success(), "{out:?}");
                         assert_eq!(t.word("g3"), if backward { 0x92e00000 } else { 0xd2e00000 });
@@ -53,6 +47,10 @@ fn prel_g3_selects_the_opcode_and_complements_negative_immediates() {
 }
 
 impl Fixture {
+    fn targets() -> impl Iterator<Item = Self> {
+        ["aarch64", "aarch64_be"].into_iter().filter_map(Self::new)
+    }
+
     fn new(target: &'static str) -> Option<Self> {
         if !available("clang") || !available(readelf()) {
             eprintln!("skip: clang or readelf unavailable");
@@ -90,6 +88,16 @@ impl Fixture {
             .unwrap()
     }
 
+    #[track_caller]
+    fn input(&self, object: &Path, partial: bool, name: &str, flags: &[&str]) -> PathBuf {
+        if !partial {
+            return object.to_owned();
+        }
+        let out = self.link(name, &[object], flags);
+        assert!(out.status.success(), "{out:?}");
+        self.path(name)
+    }
+
     fn word(&self, image: &str) -> u32 {
         let image = self.path(image);
         u32::from_le_bytes(read_at_va(&image, sym_addr(&image, "_start"), 4).try_into().unwrap())
@@ -98,10 +106,8 @@ impl Fixture {
 
 #[test]
 fn checked_movw_fragments_validate_the_entire_symbol_plus_addend() {
-    for target in ["aarch64", "aarch64_be"] {
-        let Some(t) = Fixture::new(target) else {
-            continue;
-        };
+    for t in Fixture::targets() {
+        let target = t.target;
         for part in 0..3 {
             let limit = 1i64 << (16 * (part + 1));
             for (value, addend) in [(0, 0), (limit - 1, 0), (limit, -1), (limit - 1, 1), (limit, 0), (0, -1)] {
@@ -111,14 +117,14 @@ fn checked_movw_fragments_validate_the_entire_symbol_plus_addend() {
                 let effective = value + addend;
                 let valid = (0..limit).contains(&effective);
                 for partial in [false, true] {
-                    let input = if partial {
-                        let out = t.link("partial.o", &[&object, &provider], &["-r"]);
+                    let inputs: &[&Path] = &[&object, &provider];
+                    let out = if partial {
+                        let out = t.link("partial.o", inputs, &["-r"]);
                         assert!(out.status.success(), "{out:?}");
-                        vec![t.path("partial.o")]
+                        t.link("exe", &[&t.path("partial.o")], &[])
                     } else {
-                        vec![object.clone(), provider.clone()]
+                        t.link("exe", inputs, &[])
                     };
-                    let out = t.link("exe", &input.iter().map(PathBuf::as_path).collect::<Vec<_>>(), &[]);
                     assert_eq!(
                         out.status.success(),
                         valid,
@@ -138,10 +144,7 @@ fn checked_movw_fragments_validate_the_entire_symbol_plus_addend() {
 
 #[test]
 fn unchecked_movw_fragments_keep_truncation_and_all_instruction_bits() {
-    for target in ["aarch64", "aarch64_be"] {
-        let Some(t) = Fixture::new(target) else {
-            continue;
-        };
+    for t in Fixture::targets() {
         for (part, suffix) in [(0, "_NC"), (1, "_NC"), (2, "_NC"), (3, "")] {
             for value in [-1i64, 0x1234_5678_9abc_def0] {
                 let object = t.object("input", &format!(
@@ -158,10 +161,8 @@ fn unchecked_movw_fragments_keep_truncation_and_all_instruction_bits() {
 
 #[test]
 fn scaled_load_store_fields_check_alignment_after_adding_the_addend() {
-    for target in ["aarch64", "aarch64_be"] {
-        let Some(t) = Fixture::new(target) else {
-            continue;
-        };
+    for t in Fixture::targets() {
+        let target = t.target;
         for (bits, shift, instruction, opcode) in [
             (16, 1, "ldrh w17,[x3]", 0x79400071),
             (32, 2, "ldr w17,[x3]", 0xb9400071),
@@ -203,10 +204,8 @@ fn scaled_load_store_fields_check_alignment_after_adding_the_addend() {
 fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
     use bald_test_support_lld::{Flavor, reference_lld};
 
-    for target in ["aarch64", "aarch64_be"] {
-        let Some(t) = Fixture::new(target) else {
-            continue;
-        };
+    for t in Fixture::targets() {
+        let target = t.target;
         let script = write_fixture(
             t.path("got.lds"),
             "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x20000; \
@@ -245,13 +244,7 @@ fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
                     ),
                 );
                 for partial in [false, true] {
-                    let input = if partial {
-                        let out = t.link("got-partial.o", &[&object], &["-flavor", "gnu", "-r"]);
-                        assert!(out.status.success(), "{out:?}");
-                        t.path("got-partial.o")
-                    } else {
-                        object.clone()
-                    };
+                    let input = t.input(&object, partial, "got-partial.o", &["-flavor", "gnu", "-r"]);
                     let flags = ["-shared", "--no-relax", "-T", script.to_str().unwrap()];
                     let out = t.link("got-bald", &[&input], &[&["-flavor", "gnu"][..], &flags[..]].concat());
                     let reference = reference_lld(Flavor::LdLld)
@@ -326,10 +319,8 @@ fn kept_traditional_tls_movw_can_end_its_section() {
         available("aarch64-linux-gnu-ld"),
         "skipping: no GNU AArch64 linker for traditional TLS comparison"
     );
-    for target in ["aarch64", "aarch64_be"] {
-        let Some(t) = Fixture::new(target) else {
-            continue;
-        };
+    for t in Fixture::targets() {
+        let target = t.target;
         for prefix in ["", "nop\n"] {
             let object = t.object(
                 "tls-movw",
@@ -340,13 +331,7 @@ fn kept_traditional_tls_movw_can_end_its_section() {
                 ),
             );
             for partial in [false, true] {
-                let input = if partial {
-                    let out = t.link("tls-partial.o", &[&object], &["-r"]);
-                    assert!(out.status.success(), "{out:?}");
-                    t.path("tls-partial.o")
-                } else {
-                    object.clone()
-                };
+                let input = t.input(&object, partial, "tls-partial.o", &["-r"]);
                 let out = t.link("tls-bald", &[&input], &["-shared", "--no-relax"]);
                 assert!(out.status.success(), "{target} partial={partial}: {out:?}");
                 Command::new("aarch64-linux-gnu-ld")
