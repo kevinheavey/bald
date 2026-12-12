@@ -232,10 +232,10 @@ pub fn complete<'a>(
     let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check(image, &changed, shelf)?;
     if let gc::Collection::Archive(selection) = gc {
-        let unused = selection.apply(image, shelf, &mut changed)?;
+        let unused = bald_par::temp_root(|par| selection.apply(par, image, shelf, &mut changed))?;
         return Ok(Completed { changed, unused, wanted: FxHashSet::default() });
     }
-    bald_elf_replace_demand::archive::transitions(shelf, image, &changed, tables)?;
+    bald_par::temp_root(|par| bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables))?;
     // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
@@ -446,7 +446,7 @@ pub fn transitions<'s>(
     }
     visible.retain(|name| new.contains(name));
     if let gc::Collection::Archive(selection) = gc {
-        selection.check_new_definitions(&new, changed)?;
+        bald_par::temp_root(|par| selection.check_new_definitions(par, &new, changed))?;
     } else {
         bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
     }

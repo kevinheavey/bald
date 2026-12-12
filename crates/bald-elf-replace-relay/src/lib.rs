@@ -54,7 +54,9 @@ impl Relaid {
             }
             let data =
                 bald_elf_replace_drops::object(shelf, &key).ok_or("an object an edit leaves unused is unreadable")?;
-            bald_elf_replace_moves::adopt(loaded, image, state, changed, &key, data, &shelf.copies)?;
+            bald_par::temp_root(|par| {
+                bald_elf_replace_moves::adopt(par, loaded, image, state, changed, &key, data, &shelf.copies)
+            })?;
             self.keys.push(key);
         }
         Ok(())

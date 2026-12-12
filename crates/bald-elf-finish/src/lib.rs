@@ -78,7 +78,7 @@ pub fn finish_link_expanded<'link>(
         args.elf.optimization.emit_relocs,
     )?;
     if args.elf.layout.content.zero_to_bss && !args.elf.output_kind.is_relocatable() {
-        bald_elf_section_edits::zero_to_bss(storage, &mut files)?;
+        bald_par::temp_root(|par| bald_elf_section_edits::zero_to_bss(par, storage, &mut files))?;
     }
     let total_file_bytes = files.iter().fold(0u64, |total, obj| total.saturating_add(obj.data.len() as u64));
     if layout_prepopulate.is_none()
@@ -145,12 +145,15 @@ pub fn finish_link_expanded<'link>(
     let bald_resolve_comdat::Discards { masks: mut discarded, dropped_bytes } = discarded?;
     let dropped_bytes = args.elf.layout.content.discard_sections.is_empty().then_some(dropped_bytes);
     if !args.elf.layout.content.discard_sections.is_empty() {
-        bald_elf_section_edits::discard_sections(
-            &files,
-            &args.elf.layout.content.discard_sections,
-            args.elf.script.script_sections.as_deref(),
-            &mut discarded,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_elf_section_edits::discard_sections(
+                par,
+                &files,
+                &args.elf.layout.content.discard_sections,
+                args.elf.script.script_sections.as_deref(),
+                &mut discarded,
+            )
+        })?;
     }
     let comdat_discarded = args.elf.diagnostics.print_dependencies.then(|| discarded.clone());
     let (phase1, gc_work) = (phase1?, gc_work?);
@@ -439,7 +442,7 @@ pub fn finish_link_expanded<'link>(
     let edit_stabs = args.elf.layout.gc_sections
         && !args.elf.linking.ld_lld
         && !args.elf.output_kind.is_relocatable()
-        && bald_elf_section_edits::stabs::needed(&files, &discarded);
+        && bald_par::temp_root(|par| bald_elf_section_edits::stabs::needed(par, &files, &discarded));
     let common_storage = (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
         && !args.elf.linking.no_define_common
         && resolution.has_common

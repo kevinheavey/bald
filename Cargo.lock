@@ -3984,6 +3984,7 @@ dependencies = [
  "bald-elf-replace-moves",
  "bald-elf-replace-state",
  "bald-input-cache-format",
+ "bald-par",
 ]
 
 [[package]]
@@ -6636,6 +6637,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-unloaded",
  "bald-layout-user-placement",
+ "bald-par",
  "bald-relink-reuse",
  "bald-resolve-types",
  "bald-script-early",

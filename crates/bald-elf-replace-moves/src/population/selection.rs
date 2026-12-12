@@ -30,7 +30,7 @@ enum MemberEdit {
 type PropertySources<'a> = Vec<(&'a str, &'a [u8])>;
 type Files<'a> = Vec<(String, Object<'a>)>;
 
-fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
+fn members<'a>(par: &bald_par::Par, archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
     let mut index = FxHashMap::default();
     let (declared, rows) = bald_ar::gnu_index(bytes)?;
     for (name, offset) in rows {
@@ -57,7 +57,7 @@ fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
             if stable(&key) != key {
                 return None;
             }
-            let object = bald_par::temp_root(|par| Object::parse(par, entry.data)).ok()?;
+            let object = Object::parse(par, entry.data).ok()?;
             if symbols(&object)?.member.definitions.iter().any(|(name, _)| index.remove(name) != Some(at)) {
                 return None;
             }
@@ -74,6 +74,7 @@ pub enum Outcome<'a> {
 }
 
 pub fn read<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'a>],
@@ -141,7 +142,7 @@ pub fn read<'a>(
             if !data.starts_with(bald_ar::ARCHIVE_MAGIC) {
                 return None;
             }
-            let files = members(path, data)?;
+            let files = members(par, path, data)?;
             if !detached.is_empty() {
                 for (_, o) in &files {
                     archive_mentions.extend(
@@ -156,7 +157,7 @@ pub fn read<'a>(
             member_positions.extend(std::iter::repeat_n(shelf.order[path], files.len()));
             archived.extend(files);
         } else {
-            all.push((path.to_owned(), bald_par::temp_root(|par| Object::parse(par, data)).ok()?));
+            all.push((path.to_owned(), Object::parse(par, data).ok()?));
             positions.push(shelf.order[path]);
         }
     }
@@ -249,7 +250,7 @@ pub fn read<'a>(
     let mut properties = image.elf.find(b".note.gnu.property").is_some();
     for (i, (key, object)) in all.iter().enumerate() {
         if selected[i] || old.contains(key.as_str()) {
-            if !plain[i] || !bald_par::temp_root(|par| ordinary::<true>(par, object)) {
+            if !plain[i] || !ordinary::<true>(par, object) {
                 return None;
             }
             properties |= object.elf.find(b".note.gnu.property").is_some();
@@ -333,7 +334,8 @@ pub fn read<'a>(
     let winners: FxHashMap<_, _> = contested.into_iter().filter_map(|n| definitions.get(n).map(|&i| (n, i))).collect();
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
     let Some(mut population) =
-        analyze(image, shelf, files, Vec::new(), required, hooks, (!winners.is_empty()).then_some(&winners)).ok()?
+        analyze(par, image, shelf, files, Vec::new(), required, hooks, (!winners.is_empty()).then_some(&winners))
+            .ok()?
     else {
         return (!winners.is_empty())
             .then_some(Outcome::FullLink("a competing symbol has no independent section ownership proof"));
@@ -370,16 +372,19 @@ impl<'a> Selection<'a> {
 
     /// Cold archive records can outlast extraction. Only a surviving
     /// relocation in a currently selected, unreplaced owner could rebind.
-    pub fn check_new_definitions(&self, names: &FxHashSet<Vec<u8>>, changed: &[Changed<'_>]) -> Result<(), String> {
+    pub fn check_new_definitions(
+        &self,
+        par: &bald_par::Par,
+        names: &FxHashSet<Vec<u8>>,
+        changed: &[Changed<'_>],
+    ) -> Result<(), String> {
         if names.is_empty() {
             return Ok(());
         }
         let whole: FxHashSet<_> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
         for input in self.population.inputs.iter().filter(|i| !whole.contains(i.key.as_str())) {
-            let object = bald_par::temp_root(|par| Object::parse(par, input.bytes))?;
-            bald_par::temp_root(|par| {
-                bald_elf_replace_reach::input::check_new_definitions(par, &object, &input.live, names)
-            })?;
+            let object = Object::parse(par, input.bytes)?;
+            bald_elf_replace_reach::input::check_new_definitions(par, &object, &input.live, names)?;
         }
         Ok(())
     }
@@ -412,6 +417,7 @@ impl<'a> Selection<'a> {
 
     pub fn apply(
         &mut self,
+        par: &bald_par::Par,
         image: &Image<'_>,
         shelf: &'a Shelf<'_, '_, '_>,
         changed: &mut Vec<Changed<'a>>,
@@ -420,22 +426,17 @@ impl<'a> Selection<'a> {
         for (key, bytes, edit) in &self.changes {
             let (old, hash) = match edit {
                 MemberEdit::Retire => {
-                    super::super::adopt(shelf.loaded, image, shelf.state, changed, key, bytes, &shelf.copies)?;
+                    super::super::adopt(par, shelf.loaded, image, shelf.state, changed, key, bytes, &shelf.copies)?;
                     let c =
                         changed.iter_mut().find(|c| &c.key == key).ok_or("cannot recover retired archive member")?;
                     c.hash = 0;
-                    c.object = bald_par::temp_root(|par| Object::parse(par, bald_elf_replace_object::empty()))?;
+                    c.object = Object::parse(par, bald_elf_replace_object::empty())?;
                     continue;
                 }
                 _ if changed.iter().any(|c| &c.key == key) => continue,
                 MemberEdit::Rewrite(hash) => {
                     let state = shelf.state.ok_or("missing archive selection state")?;
-                    (
-                        bald_par::temp_root(|par| {
-                            bald_elf_replace_old::edited_member(par, shelf.loaded, image, state, key, bytes)
-                        })?,
-                        *hash,
-                    )
+                    (bald_elf_replace_old::edited_member(par, shelf.loaded, image, state, key, bytes)?, *hash)
                 }
                 MemberEdit::Add => (Old::default(), bald_input_fingerprint::probe_hash(bytes)),
             };
@@ -443,11 +444,11 @@ impl<'a> Selection<'a> {
                 key: key.clone(),
                 rekey: None,
                 hash,
-                object: bald_par::temp_root(|par| Object::parse_in(par, bytes, &shelf.copies))?,
+                object: Object::parse_in(par, bytes, &shelf.copies)?,
                 old,
             });
         }
-        self.population.apply(image, shelf, changed, &mut unused)?;
+        self.population.apply(par, image, shelf, changed, &mut unused)?;
         self.transfer = None;
         for c in changed.iter() {
             for name in c.old.globals.keys() {

@@ -47,6 +47,7 @@ pub struct Signed {
 /// The new signature, with the commands that locate it and the image's new
 /// UUID already written to `overlay`.
 pub fn sign(
+    par: &bald_par::Par,
     file: &File,
     image: &OutputImage,
     overlay: &mut Overlay<'_, '_>,
@@ -119,16 +120,14 @@ pub fn sign(
     let hash_pages = || {
         use rayon::prelude::*;
         let overlay = &*overlay;
-        bald_par::temp_root(|par| {
-            (par.iter(&fresh))
-                .map(|&index| {
-                    let start = index as u64 * PAGE;
-                    let len = (code_limit - start).min(PAGE) as usize;
-                    let page = overlay.page_bytes(index as u64).ok_or("a page cannot be read")?;
-                    Ok((index, bald_sha256::sha256(page.get(..len).ok_or("a page is short")?)))
-                })
-                .collect::<Result<Vec<_>, String>>()
-        })
+        (par.iter(&fresh))
+            .map(|&index| {
+                let start = index as u64 * PAGE;
+                let len = (code_limit - start).min(PAGE) as usize;
+                let page = overlay.page_bytes(index as u64).ok_or("a page cannot be read")?;
+                Ok((index, bald_sha256::sha256(page.get(..len).ok_or("a page is short")?)))
+            })
+            .collect::<Result<Vec<_>, String>>()
     };
     let fresh = hash_pages()?;
     for (index, hash) in fresh {

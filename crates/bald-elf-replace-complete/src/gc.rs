@@ -38,7 +38,9 @@ pub fn preflight<'a>(
             return Ok(Demand::ArchiveEdit);
         }
     }
-    match bald_elf_replace_demand::preflight(shelf.state, changes, shelf, shelf.keys, tables) {
+    match bald_par::temp_root(|par| {
+        bald_elf_replace_demand::preflight(par, shelf.state, changes, shelf, shelf.keys, tables)
+    }) {
         Ok(()) => Ok(Demand::Admitted),
         Err(reason) if ordinary => Ok(Demand::NeedsSelection(reason)),
         Err(reason) => Err(reason),
@@ -61,7 +63,9 @@ impl<'a> Collection<'a> {
         demand: Demand,
     ) -> Result<Self, String> {
         if let Some(roots) = roots {
-            if let Some(selection) = population::selection::read(image, shelf, changed, roots, hooks) {
+            if let Some(selection) =
+                bald_par::temp_root(|par| population::selection::read(par, image, shelf, changed, roots, hooks))
+            {
                 return match selection {
                     population::selection::Outcome::Selected(s) => Ok(Self::Archive(s)),
                     population::selection::Outcome::FullLink(reason) => Err(reason.into()),
@@ -71,7 +75,9 @@ impl<'a> Collection<'a> {
                 return Err("the prior archive selection cannot be revalidated".into());
             }
             demand.unchanged()?;
-            if let Some(population) = population::read(image, shelf, changed, roots, hooks)? {
+            if let Some(population) =
+                bald_par::temp_root(|par| population::read(par, image, shelf, changed, roots, hooks))?
+            {
                 return Ok(Self::Direct(population));
             }
         } else {

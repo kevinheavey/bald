@@ -776,7 +776,9 @@ pub fn patch(
         )
     })?;
     phase("patch-linkedit");
-    let signature = bald_macho_incr_sign::sign(&file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)?;
+    let signature = bald_par::temp_root(|par| {
+        bald_macho_incr_sign::sign(par, &file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)
+    })?;
     phase("patch-sign");
 
     // Every change is proven: write it.

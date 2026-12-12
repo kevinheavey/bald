@@ -564,17 +564,20 @@ pub fn run<'link>(
         );
     }
     if resolve.allocate_common {
-        discard_common(diag, resolve.script, files, &discarded, &mut resolution)?;
+        bald_par::temp_root(|par| discard_common(par, diag, resolve.script, files, &discarded, &mut resolution))?;
     }
-    bald_elf_section_edits::check_script_discarded_references(
-        (diag, resolve.symbols.ld_lld, resolve.relocatable),
-        resolve.noinhibit_exec,
-        resolve.shared && !resolve.no_undefined,
-        (!resolve.relocatable || !resolve.symbols.ld_lld).then_some(resolve.script),
-        files,
-        &discarded,
-        &mut resolution,
-    )?;
+    bald_par::temp_root(|par| {
+        bald_elf_section_edits::check_script_discarded_references(
+            par,
+            (diag, resolve.symbols.ld_lld, resolve.relocatable),
+            resolve.noinhibit_exec,
+            resolve.shared && !resolve.no_undefined,
+            (!resolve.relocatable || !resolve.symbols.ld_lld).then_some(resolve.script),
+            files,
+            &discarded,
+            &mut resolution,
+        )
+    })?;
     bald_elf_reserved_symbols::dynamic::bind(
         &mut resolution,
         files,
