@@ -342,3 +342,6 @@ mod tests {
         assert!(!write_v4bx(&mut out, (0, 0x1000), (16, 0x300_1000), false));
     }
 }
+
+#[cfg(kani)]
+mod proofs;

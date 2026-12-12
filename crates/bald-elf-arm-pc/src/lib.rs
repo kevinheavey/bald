@@ -164,3 +164,6 @@ mod tests {
         assert_eq!(group_residual(2, 0xff), 0);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

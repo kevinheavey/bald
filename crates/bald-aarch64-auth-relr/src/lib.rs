@@ -72,3 +72,6 @@ mod tests {
         assert_eq!(still_fallback, fallback);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -46,3 +46,6 @@ fn classes_round_trip() {
     assert_eq!(class_of(MAGAZINE_LIMIT - 1), NCLASS - 1);
     assert_eq!(bucket_size(NCLASS - 1), MAGAZINE_LIMIT);
 }
+
+#[cfg(kani)]
+mod proofs;
