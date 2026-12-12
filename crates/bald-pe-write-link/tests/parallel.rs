@@ -15,8 +15,9 @@ fn image_write_overlaps_pdb_and_joins_before_error() {
     let (finish_tx, finish_rx) = mpsc::channel();
     let image_done = done.clone();
     let pdb_done = done.clone();
-    let result: anyhow::Result<()> = install(&pool, move |_| {
+    let result: anyhow::Result<()> = install(&pool, move |par| {
         alongside_image(
+            par,
             move || {
                 started_tx.send(()).unwrap();
                 finish_rx.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -38,6 +39,6 @@ fn image_write_overlaps_pdb_and_joins_before_error() {
 #[test]
 fn image_errors_propagate_in_single_worker_pool() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-    let result = install(&pool, |_| alongside_image(|| anyhow::bail!("image failure"), || Ok(42)));
+    let result = install(&pool, |par| alongside_image(par, || anyhow::bail!("image failure"), || Ok(42)));
     assert_eq!(result.unwrap_err().to_string(), "image failure");
 }

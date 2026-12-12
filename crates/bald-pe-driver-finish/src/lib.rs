@@ -660,27 +660,34 @@ pub fn finish<'link>(
                 stripped: pe_args.pdb_stripped.is_some().then_some(stripped),
             };
             let linked = if overlap_image {
-                link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
-                    objects,
-                    (&imports, names),
-                    opts,
-                    timer,
-                    writers,
-                    &write_image,
-                )?
+                bald_par::temp_root(|par| {
+                    link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
+                        par,
+                        objects,
+                        (&imports, names),
+                        opts,
+                        timer,
+                        writers,
+                        &write_image,
+                    )
+                })?
             } else {
-                link_with_pdb_output_timed(objects, (&imports, names), opts, timer, writers)?
+                bald_par::temp_root(|par| {
+                    link_with_pdb_output_timed(par, objects, (&imports, names), opts, timer, writers)
+                })?
             };
             if stats {
                 eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
             }
             linked
         } else if mapped_output {
-            link_into_output_timed(objects, (&imports, names), opts, timer, &map_output)?
+            bald_par::temp_root(|par| {
+                link_into_output_timed(par, objects, (&imports, names), opts, timer, &map_output)
+            })?
         } else {
             let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
-            link_with_pdb_timed(objects, (&imports, names), opts, timer, image)?
+            bald_par::temp_root(|par| link_with_pdb_timed(par, objects, (&imports, names), opts, timer, image))?
         })
     })
     // A failed link still reports what loading found, as lld-link and
@@ -844,7 +851,7 @@ pub fn finish<'link>(
         }
         let recorded = match pending {
             Some((pending, image, imports)) => {
-                let recorded = pending(opts, &imports, &image);
+                let recorded = pending(par, opts, &imports, &image);
                 if let Some(reuse) = &opts.replan {
                     reuse.save();
                 }

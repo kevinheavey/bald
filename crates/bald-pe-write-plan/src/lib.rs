@@ -832,7 +832,7 @@ pub struct LinkOutput<'a> {
 }
 
 /// Records an /INCREMENTAL link leaves for after the build is released.
-pub type PendingRecord<'a> = Box<dyn FnOnce(&PeOptions, &[ShortImport], &[u8]) -> Recorded + Send + 'a>;
+pub type PendingRecord<'a> = Box<dyn FnOnce(&bald_par::Par, &PeOptions, &[ShortImport], &[u8]) -> Recorded + Send + 'a>;
 /// The next patch's records: [`LinkOutput::incremental`] and its state and use counts.
 #[derive(Default)]
 pub struct Recorded {
