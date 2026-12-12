@@ -44,6 +44,7 @@ INIT27	veneer-bins/build.rs	filtered_sites_fill_exact_bin_ranges	index: call.ind
 INIT28	version-script-lex/export_list/runs.rs	split_runs_write_only_complete_export_lists	at = skip(b, at + semi + 1);	at = skip(b, at + semi);	result.is_some() == valid
 INIT3	bucket-sort	serial_publication_requires_the_counted_histogram	end != wanted	end != wanted && next[0] != items.len()	output.is_some() == (before == after)
 INIT4	bucket-sort/scatter.rs	published_scatter_matches_stable_bucket_ranks	unsafe { sorted.set_len(n) };	unsafe { sorted.set_len(n - 1) };	sorted.len() == 4
+INIT5	dso-definitions/publish_lists.rs	three_runs_preserve_base_and_versioned_owners	symbol.write(index);	symbol.write(index ^ 1);	list.symbols[at] == symbol
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
@@ -76,6 +77,7 @@ OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - residue + 1	block_size - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PDB2	pdb-msf/claims.rs	page_claims_preserve_multiplicity	if *mark {	if *mark && page < 3 {	actual == valid
+PDB3	pdb-dbi/file_info.rs	file_info_decodes_module_counts_and_unique_strings	u16::try_from(module.sources.len())	u16::try_from(module.sources.len().max(1))	word(10) == split && word(12) == 0 && word(14) == 3 - split
 PDB4	pdb-index/index/owners.rs	collision_owners_compare_complete_names	owned == bytes	owned.first() == bytes.first()	owners[0] == 0 && owners[1] == 1 && owners[2] == 2
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
