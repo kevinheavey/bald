@@ -172,8 +172,21 @@ fn once<'d, D: AsRef<[u8]>>(
     // name, not references. Godot's MSVC build shares one `vc140.pdb`
     // among all its objects, and its console wrapper, which selects none of
     // an edited library's changed members, linked in full after every edit.
-    if !servers.is_empty() && found.is_empty() && !(removed.is_empty() && gone.is_empty()) {
-        return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+    // It must still only have grown: a fresh link warns of a damaged one and
+    // drops its modules' types.
+    if !servers.is_empty() && found.is_empty() {
+        if !(removed.is_empty() && gone.is_empty()) {
+            return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+        }
+        if let Some(pdb) = &pdb {
+            let grew = || {
+                let reader = bald_pdb_msf::msf::Reader::new(pdb.bytes)?;
+                let reader = if let Some(file) = pdb.file { reader.with_file(file) } else { reader };
+                let info = reader.stream(1)?.ok_or_else(|| anyhow::anyhow!("the PDB has no info stream"))?;
+                bald_pdb_incremental_servers::unchanged_modules((&reader, &info), &servers)
+            };
+            grew().map_err(|error| Miss::from(format!("{error:#}")))?;
+        }
     }
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
     if found.is_empty() && removed.is_empty() && gone.is_empty() {
