@@ -127,45 +127,31 @@ fn restore(bytes: &[u8], i: &mut BuiltinLayout<'_, '_>) -> Option<()> {
 fn reborrow<'b, 'opts>(input: &'b mut BuiltinLayout<'_, 'opts>) -> BuiltinLayout<'b, 'opts> {
     BuiltinLayout {
         outsecs: input.outsecs,
-        order: input.order,
         segments: input.segments,
-        section_start: input.section_start,
-        control: input.control,
-        arch: input.arch,
-        magic: input.magic,
-        now: input.now,
-        got_plt_header: input.got_plt_header,
-        script_addresses: input.script_addresses,
-        scriptless: input.scriptless,
         base: input.base,
-        page: input.page,
-        bss_word: input.bss_word,
-        relro_enabled: input.relro_enabled,
-        headerless: input.headerless,
-        separate: input.separate,
-        headers_apart: input.headers_apart,
-        ld_relro: input.ld_relro,
-        gnu_insert: input.gnu_insert,
         vaddr: input.vaddr,
         off: input.off,
         relro_start: input.relro_start,
         relro_end: input.relro_end,
-        relro_pin: input.relro_pin,
+        ..*input
     }
 }
 pub fn layout(mut input: BuiltinLayout<'_, '_>, session: Option<&Session>) -> anyhow::Result<()> {
-    let key = session.map(|_| proof(&input));
+    layout_mut(&mut input, session)
+}
+fn layout_mut(input: &mut BuiltinLayout<'_, '_>, session: Option<&Session>) -> anyhow::Result<()> {
+    let key = session.map(|_| proof(input));
     if let Some((session, key)) = session.zip(key)
         && let Some(bytes) = session.probe_plan(bald_relink_reuse::PlanPhase::Layout, key)
-        && restore(&bytes, &mut input).is_some()
+        && restore(&bytes, input).is_some()
     {
         session.accept_plan(bald_relink_reuse::PlanPhase::Layout, key, bytes);
         return Ok(());
     }
     // Reborrow all destinations so the successful plan can be retained.
-    bald_layout_builtin_segments::layout_reusing(reborrow(&mut input), session)?;
+    bald_layout_builtin_segments::layout_reusing(reborrow(input), session)?;
     if let Some((session, key)) = session.zip(key)
-        && let Ok(bytes) = serde_json::to_vec(&snapshot(&input))
+        && let Ok(bytes) = serde_json::to_vec(&snapshot(input))
     {
         session.record(key, &bytes);
     }

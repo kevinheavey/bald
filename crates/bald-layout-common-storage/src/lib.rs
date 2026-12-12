@@ -23,17 +23,8 @@ pub fn tls_bytes(common_offsets: &[(GlobalId, u64)], resolution: &Resolution<'_>
         .iter()
         .filter_map(|(id, off)| {
             let g = &resolution.globals[id.index()];
-            match g.def {
-                Definition::Common { size, .. } if g.tls & bald_resolve_types::TLS_COMMON != 0 => Some(off + size),
-                Definition::Section(_)
-                | Definition::Common { .. }
-                | Definition::LinkerDefined
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. }
-                | Definition::DiscardedCommon { .. } => None,
-            }
+            let Definition::Common { size, .. } = g.def else { return None };
+            (g.tls & bald_resolve_types::TLS_COMMON != 0).then(|| off + size)
         })
         .max()
         .unwrap_or(0)
@@ -46,9 +37,10 @@ fn class_common(script: &Sections) -> bool {
         .is_some_and(|classes| classes.values().any(|class| class.inputs.iter().any(|input| input.common)))
 }
 pub fn selected(script: &Sections) -> bool {
-    if class_common(script) {
-        return true;
-    }
+    class_common(script) || selected_by_command(script)
+}
+
+fn selected_by_command(script: &Sections) -> bool {
     let specific = |spec: &bald_script_sections::InputSpec| {
         spec.common
             && (!spec.file.is_any()
@@ -71,10 +63,10 @@ fn requires_storage(script: &Sections, files: &[FileRef], resolution: &Resolutio
     if class_common(script) {
         return true;
     }
-    if !script_commons(script, resolution).is_empty() {
+    if script_commons(script, resolution).next().is_some() {
         return true;
     }
-    if !selected(script) {
+    if !selected_by_command(script) {
         return false;
     }
     let mut inputs = files.iter().filter(|file| file.symbols.iter().any(|symbol| symbol.is_common()));
@@ -168,19 +160,14 @@ pub fn owners(par: &bald_par::Par, files: &[FileRef], resolution: &Resolution) -
 }
 
 /// Find self-read COMMON definitions with indexed name probes.
-fn script_commons(script: &Sections, resolution: &Resolution) -> Vec<(GlobalId, Definition)> {
-    if !resolution.original_script_defs.values().any(|def| matches!(def, Definition::Common { .. })) {
-        return Vec::new();
-    }
-    script
-        .effective_assignments()
-        .filter_map(|assignment| {
-            let id = resolution.lookup_idx(assignment.name.as_bytes())?;
-            let definition = *resolution.original_script_defs.get(&id)?;
-            (matches!(definition, Definition::Common { .. }) && assignment.expr.reads_value(&assignment.name))
-                .then_some((id, definition))
-        })
-        .collect()
+fn script_commons(script: &Sections, resolution: &Resolution) -> impl Iterator<Item = (GlobalId, Definition)> {
+    let has_common = resolution.original_script_defs.values().any(|def| matches!(def, Definition::Common { .. }));
+    has_common.then(|| script.effective_assignments()).into_iter().flatten().filter_map(move |assignment| {
+        let id = resolution.lookup_idx(assignment.name.as_bytes())?;
+        let definition = *resolution.original_script_defs.get(&id)?;
+        (matches!(definition, Definition::Common { .. }) && assignment.expr.reads_value(&assignment.name))
+            .then_some((id, definition))
+    })
 }
 
 /// Materialize selected COMMON and original storage read by script self assignments.
@@ -196,7 +183,7 @@ fn materialize<'link>(
     let Some(script) = script.filter(|_| resolution.has_common) else {
         return Ok(Vec::new());
     };
-    let originals = script_commons(script, resolution);
+    let originals: Vec<_> = script_commons(script, resolution).collect();
     if originals.is_empty() && !selected(script) {
         return Ok(Vec::new());
     }
@@ -240,45 +227,15 @@ fn materialize_owned<'link>(
             continue;
         }
         ids.sort_by_key(|id| owners[id].sym.index());
+        let alignment = |id: &GlobalId| {
+            let Definition::Common { align, .. } = resolution.globals[id.index()].def else { unreachable!() };
+            align
+        };
         match sort {
             SortCommon::None => {}
-            SortCommon::Ascending => ids.sort_by_key(|id| match resolution.globals[id.index()].def {
-                Definition::Common { align, .. } => align,
-                Definition::Section(_)
-                | Definition::LinkerDefined
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. }
-                | Definition::DiscardedCommon { .. } => unreachable!(),
-            }),
-            SortCommon::Descending => ids.sort_by_key(|id| {
-                std::cmp::Reverse(match resolution.globals[id.index()].def {
-                    Definition::Common { align, .. } => align,
-                    Definition::Section(_)
-                    | Definition::LinkerDefined
-                    | Definition::Absolute { .. }
-                    | Definition::WeakUndef
-                    | Definition::DeferredUndef
-                    | Definition::Dynamic { .. }
-                    | Definition::DiscardedCommon { .. } => unreachable!(),
-                })
-            }),
+            SortCommon::Ascending => ids.sort_by_key(alignment),
+            SortCommon::Descending => ids.sort_by_key(|id| std::cmp::Reverse(alignment(id))),
         }
-        let block_align = ids
-            .iter()
-            .map(|id| match resolution.globals[id.index()].def {
-                Definition::Common { align, .. } => align,
-                Definition::Section(_)
-                | Definition::LinkerDefined
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. }
-                | Definition::DiscardedCommon { .. } => unreachable!(),
-            })
-            .max()
-            .unwrap_or(1);
         let source = files[owner_index];
         let file_id = FileId::from_usize_unchecked(files.len());
         if matches!(script.common_place_for(Some(source.origin.source(source.name))), Some(Place::Discard)) {
@@ -286,11 +243,12 @@ fn materialize_owned<'link>(
         }
         let mut symbols = vec![Sym::zeroed()];
         let mut strtab = vec![0];
-        let mut block_size = 0u64;
+        let (mut block_size, mut block_align) = (0u64, 1u64);
         for id in &ids {
             let global = &mut resolution.globals[id.index()];
             let Definition::Common { size, align } = global.def else { unreachable!() };
             let align = align.max(1);
+            block_align = block_align.max(align);
             if align > MAX_COMMON_ALIGN {
                 return Err(alignment_error(files, &owners, *id, global.name(), align));
             }
@@ -316,59 +274,72 @@ fn materialize_owned<'link>(
                 .ok_or_else(|| bald_error::implementation::missing("COMMON storage overflows"))?;
             global.def = Definition::Section(InputSymbolId::new(file_id, SymbolId::from_u32(symbol_index)));
         }
-        let sections = vec![
-            Shdr::zeroed(),
-            Shdr {
-                sh_name: 1,
-                sh_type: SHT_NOBITS,
-                sh_flags: SHF_ALLOC | SHF_WRITE,
-                sh_size: block_size,
-                sh_addralign: block_align.max(1),
-                ..Shdr::zeroed()
-            },
-        ];
-        let sections = storage.retain(sections).as_slice();
-        let class = storage.retain(sections.iter().map(SectionClass::of).collect::<Vec<_>>()).as_slice();
-        // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-        let object: FileRef<'link> = unsafe {
-            storage.retain_borrowed(ObjectFile {
-                cache_record: None,
-                common_storage: std::num::NonZeroU32::new(
-                    u32::try_from(owner_index).map_err(|e| int_context(e, "COMMON owner exceeds input limits"))? + 1,
-                ),
-                section_features: Default::default(),
-                has_deplibs: false,
-                attributes_section: None,
-                sections,
-                shstrtab: b"\0COMMON\0",
-                sec_name_lens: &[],
-                sec_class: class,
-                symbols: storage.retain(symbols).as_slice(),
-                strtab: storage.retain(strtab).as_slice(),
-                shndx_ext: &[],
-                first_global: 1,
-                relas: bald_input_relocations::RelaTables::empty(),
-                lazy_relas: &[],
-                alloc_rela_count: 0,
-                comdat_groups: &[],
-                comdat_order: &[],
-                gsym_meta: &[],
-                copied_bytes: 0,
-                merge_bytes: 0,
-                versioned_globals: false,
-                symbol_features: Default::default(),
-                has_merge_symbol: false,
-                may_have_link_order: false,
-                decompressed: None,
-                ..*source
-            })
-        };
+        let owner = u32::try_from(owner_index).map_err(|e| int_context(e, "COMMON owner exceeds input limits"))?;
+        let object = common_object(storage, source, owner, symbols, strtab, (block_size, block_align), false);
         resolution.file_globals.push(storage.with_arena(|arena| arena.copy_slice(&ids)));
         files.push(object);
         discarded.push(None);
         added.push(owner_index);
     }
     Ok(added)
+}
+
+/// Both COMMON kinds become a single writable NOBITS input owned by the source file.
+fn common_object<'link>(
+    storage: &'link LinkStorage,
+    source: FileRef<'link>,
+    owner: u32,
+    symbols: Vec<Sym>,
+    strtab: Vec<u8>,
+    (block_size, block_align): (u64, u64),
+    large: bool,
+) -> FileRef<'link> {
+    let sections = vec![
+        Shdr::zeroed(),
+        Shdr {
+            sh_name: 1,
+            sh_type: SHT_NOBITS,
+            sh_flags: SHF_ALLOC | SHF_WRITE | if large { 0x1000_0000 } else { 0 },
+            sh_size: block_size,
+            sh_addralign: block_align,
+            ..Shdr::zeroed()
+        },
+    ];
+    let sections = storage.retain(sections).as_slice();
+    let class = storage.retain(sections.iter().map(SectionClass::of).collect::<Vec<_>>()).as_slice();
+    // SAFETY: link storage owns every substituted array and retains source borrows.
+    // Metadata teardown drops owned containers without reading borrowed input.
+    unsafe {
+        storage.retain_borrowed(ObjectFile {
+            cache_record: None,
+            common_storage: std::num::NonZeroU32::new(owner + 1),
+            section_features: if large { source.section_features } else { Default::default() },
+            has_deplibs: false,
+            attributes_section: None,
+            sections,
+            shstrtab: if large { b"\0LARGE_COMMON\0" } else { b"\0COMMON\0" },
+            sec_name_lens: &[],
+            sec_class: class,
+            symbols: storage.retain(symbols).as_slice(),
+            strtab: storage.retain(strtab).as_slice(),
+            shndx_ext: &[],
+            first_global: 1,
+            relas: bald_input_relocations::RelaTables::empty(),
+            lazy_relas: &[],
+            alloc_rela_count: 0,
+            comdat_groups: &[],
+            comdat_order: &[],
+            gsym_meta: &[],
+            copied_bytes: 0,
+            merge_bytes: 0,
+            versioned_globals: false,
+            symbol_features: Default::default(),
+            has_merge_symbol: false,
+            may_have_link_order: false,
+            decompressed: None,
+            ..*source
+        })
+    }
 }
 
 /// COMMON remains a writable input for ONLY_IF tests even when its symbols
@@ -415,43 +386,24 @@ pub fn constrained_inputs(
 /// Ordinary and thread-local COMMONs, in global-id order. Small namespaces
 /// retain the serial single-pass partition; large ones scan over the pool.
 pub fn definitions(par: &bald_par::Par, resolution: &Resolution<'_>) -> (Vec<Common>, Vec<Common>) {
-    let mut tls = Vec::new();
-    if resolution.globals.len() < 16_384 {
-        let ordinary = resolution
-            .globals
-            .iter()
-            .enumerate()
-            .filter_map(|(index, global)| {
-                let Definition::Common { size, align, .. } = global.def else {
-                    return None;
-                };
-                let common = (GlobalId::from_usize_unchecked(index), size, align);
-                if global.tls & bald_resolve_types::TLS_COMMON == 0 {
-                    Some(common)
-                } else {
-                    tls.push(common);
-                    None
-                }
-            })
-            .collect();
-        return (ordinary, tls);
-    }
     use rayon::prelude::*;
-    let all: Vec<(GlobalId, u64, u64, bool)> = par
-        .iter(&resolution.globals)
-        .enumerate()
-        .filter_map(|(index, global)| {
-            let Definition::Common { size, align, .. } = global.def else {
-                return None;
-            };
-            Some((GlobalId::from_usize_unchecked(index), size, align, global.tls & bald_resolve_types::TLS_COMMON != 0))
-        })
-        .collect();
-    let mut ordinary = Vec::with_capacity(all.len());
-    for (global, size, align, is_tls) in all {
-        if is_tls { &mut tls } else { &mut ordinary }.push((global, size, align));
+    let common = |(index, global): (usize, &bald_resolve_types::Global<'_>)| {
+        let Definition::Common { size, align } = global.def else { return None };
+        Some((GlobalId::from_usize_unchecked(index), size, align, global.tls & bald_resolve_types::TLS_COMMON != 0))
+    };
+    fn split(entries: impl Iterator<Item = (GlobalId, u64, u64, bool)>) -> (Vec<Common>, Vec<Common>) {
+        let mut ordinary = Vec::with_capacity(entries.size_hint().0);
+        let mut tls = Vec::new();
+        for (id, size, align, is_tls) in entries {
+            if is_tls { &mut tls } else { &mut ordinary }.push((id, size, align));
+        }
+        (ordinary, tls)
     }
-    (ordinary, tls)
+    if resolution.globals.len() < 16_384 {
+        return split(resolution.globals.iter().enumerate().filter_map(common));
+    }
+    let all: Vec<_> = par.iter(&resolution.globals).enumerate().filter_map(common).collect();
+    split(all.into_iter())
 }
 
 /// A COMMON definition's id, size and alignment.
@@ -465,11 +417,8 @@ pub fn pack(commons: &[Common], start: u64, offsets: &mut Vec<(GlobalId, u64)>) 
     let (mut end, mut max_align) = (start, 1);
     for &(global, size, align) in commons {
         max_align = max_align.max(align);
-        let offset = bald_arithmetic::checked_align_up_pow2(end, align);
-        let next = offset.and_then(|offset| offset.checked_add(size));
-        let (Some(offset), Some(next)) = (offset, next) else {
-            return Err(overflow());
-        };
+        let offset = bald_arithmetic::checked_align_up_pow2(end, align).ok_or_else(overflow)?;
+        let next = offset.checked_add(size).ok_or_else(overflow)?;
         offsets.push((global, offset));
         end = next;
     }
@@ -564,10 +513,17 @@ pub fn allocate_ordered(
             }
         }
     }
+    // At equal rank, COMMONs come first in list order, then inputs in
+    // offset order, breaking ties by input section.
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum Chunk {
+        Common(usize, GlobalId),
+        Input(u64, InputSectionId),
+    }
     let mut chunks = Vec::new();
     for (ci, &(global, size, align)) in commons.iter().enumerate() {
         let rank = ranks.get(resolution.globals[global.index()].name()).copied().unwrap_or(usize::MAX);
-        chunks.push((rank, 0, ci as u64, None, Some(global), size, align));
+        chunks.push((rank, Chunk::Common(ci, global), size, align));
     }
     for (fi, table) in placements.iter().enumerate() {
         for (si, p) in table.iter().enumerate() {
@@ -576,27 +532,18 @@ pub fn allocate_ordered(
             }
             let id = InputSectionId::from_usize_unchecked(fi, si);
             let (size, align) = files[fi].section_geometry(si);
-            chunks.push((
-                input_ranks.get(&id).copied().unwrap_or(usize::MAX),
-                1,
-                p.offset,
-                Some(id),
-                None,
-                size - deletions.total(id),
-                align,
-            ));
+            let rank = input_ranks.get(&id).copied().unwrap_or(usize::MAX);
+            chunks.push((rank, Chunk::Input(p.offset, id), size - deletions.total(id), align));
         }
     }
-    chunks.sort_by_key(|&(rank, kind, old, id, _, _, _)| (rank, kind, old, id));
+    chunks.sort_by_key(|&(rank, chunk, _, _)| (rank, chunk));
     output.size = 0;
-    for (_, _, _, section, common, size, align) in chunks {
+    for (_, chunk, size, align) in chunks {
         output.align = output.align.max(align);
         output.size = bald_arithmetic::checked_align_up_pow2(output.size, align).ok_or_else(overflow)?;
-        if let Some(id) = section {
-            placements[id.file().index()][id.section().index()].offset = output.size;
-        }
-        if let Some(global) = common {
-            offsets.push((global, output.size));
+        match chunk {
+            Chunk::Common(_, global) => offsets.push((global, output.size)),
+            Chunk::Input(_, id) => placements[id.file().index()][id.section().index()].offset = output.size,
         }
         output.size = output.size.checked_add(size).ok_or_else(overflow)?;
     }

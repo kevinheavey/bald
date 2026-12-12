@@ -65,64 +65,6 @@ fn apply_section<'link>(
     if obj.lazy_relas.is_empty() && obj.relas.get(job.section.section().index()).is_empty() {
         return Ok(());
     }
-    if layout.arch.is_riscv() {
-        let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-        let state = std::cell::OnceCell::new();
-        // SAFETY: architecture appliers request only validated merge symbols, in this fixed context.
-        let merged = |sym, addend| unsafe {
-            state
-                .get_or_init(|| std::cell::RefCell::new(MergeState::<false>::new(job, obj, &merge_layout)))
-                .borrow_mut()
-                .resolve(job, obj, &merge_layout, sym, addend)
-        };
-        if layout.arch.big_endian() {
-            return riscv64::apply_section::<true>(job, dst, obj, resolution, layout, src, merged);
-        }
-        return riscv64::apply_section::<false>(job, dst, obj, resolution, layout, src, merged);
-    }
-    if layout.arch.is_ppc64() {
-        return bald_output_apply_ppc64::apply_section(job, dst, obj, resolution, layout, src);
-    }
-    if layout.arch == Arch::Ppc32 {
-        let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-        let mut merge_state = MergeState::<false>::new(job, obj, &merge_layout);
-        return bald_output_apply_ppc32::apply_section(
-            job,
-            dst,
-            obj,
-            resolution,
-            layout,
-            // SAFETY: the applier requests only validated merge symbols, in this fixed context.
-            |sym, a| unsafe { merge_state.resolve(job, obj, &merge_layout, sym, a) },
-        );
-    }
-    if layout.arch.is_loongarch() {
-        let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-        let mut merge_state = MergeState::<false>::new(job, obj, &merge_layout);
-        return bald_output_apply_loongarch64::apply_section(
-            job,
-            dst,
-            obj,
-            resolution,
-            layout,
-            src,
-            // SAFETY: the applier requests only validated merge symbols, in this fixed context.
-            |sym, addend| unsafe { merge_state.resolve(job, obj, &merge_layout, sym, addend) },
-        );
-    }
-    if layout.arch == Arch::Sparc64 {
-        let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
-        let mut merge_state = MergeState::<false>::new(job, obj, &merge_layout);
-        return bald_output_apply_sparc64::apply_section(
-            job,
-            dst,
-            obj,
-            resolution,
-            layout,
-            // SAFETY: the applier requests only validated merge symbols, in this fixed context.
-            |sym, addend| unsafe { merge_state.resolve(job, obj, &merge_layout, sym, addend) },
-        );
-    }
     macro_rules! apply_arch {
         ($target:ident) => {
             apply_arch!($target, false)
@@ -140,38 +82,60 @@ fn apply_section<'link>(
             >(job, dst, obj, resolution, layout, src, ())
         };
     }
-    if layout.arch == Arch::Aarch64 {
-        layout.veneer_route.visit(Aarch64Section::<false> { job, dst, obj, resolution, layout, src })
-    } else if layout.arch == Arch::Aarch64Be {
-        layout.veneer_route.visit(Aarch64Section::<true> { job, dst, obj, resolution, layout, src })
-    } else if layout.arch == Arch::Sh4 {
-        apply_arch!(Sh4)
-    } else if layout.arch == Arch::Sh4Be {
-        apply_arch!(Sh4Be)
-    } else if layout.arch == Arch::S390x {
-        apply_arch!(S390x)
-    } else if layout.arch == Arch::M68k {
-        apply_arch!(M68k)
-    } else if layout.arch == Arch::Arm {
-        apply_arch!(Arm)
-    } else if layout.arch == Arch::ArmBe {
-        apply_arch!(ArmBe)
-    } else if layout.arch == Arch::X86 {
-        if layout.many_merge_frags
-            && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
-        {
-            apply_arch!(X86, true)
-        } else {
-            apply_arch!(X86)
+    let merge_first = || {
+        layout.many_merge_frags && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
+    };
+    match layout.arch {
+        Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
+            let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
+            let state = std::cell::OnceCell::new();
+            // SAFETY: architecture appliers request only validated merge symbols, in this fixed context.
+            let merged = |sym, addend| unsafe {
+                state
+                    .get_or_init(|| std::cell::RefCell::new(MergeState::<false>::new(job, obj, &merge_layout)))
+                    .borrow_mut()
+                    .resolve(job, obj, &merge_layout, sym, addend)
+            };
+            if layout.arch.big_endian() {
+                return riscv64::apply_section::<true>(job, dst, obj, resolution, layout, src, merged);
+            }
+            riscv64::apply_section::<false>(job, dst, obj, resolution, layout, src, merged)
         }
-    } else if let Some(parts) = split_parts(job, dst.len(), obj, layout) {
-        apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts)
-    } else if layout.many_merge_frags
-        && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
-    {
-        apply_arch!(X86_64, true)
-    } else {
-        apply_arch!(X86_64)
+        Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1 => {
+            bald_output_apply_ppc64::apply_section(job, dst, obj, resolution, layout, src)
+        }
+        Arch::Ppc32 | Arch::Sparc64 | Arch::LoongArch32 | Arch::LoongArch64 => {
+            let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
+            let mut state = MergeState::<false>::new(job, obj, &merge_layout);
+            // SAFETY: the appliers request only validated merge symbols, in this fixed context.
+            let merged = |sym, addend| unsafe { state.resolve(job, obj, &merge_layout, sym, addend) };
+            if layout.arch == Arch::Ppc32 {
+                bald_output_apply_ppc32::apply_section(job, dst, obj, resolution, layout, merged)
+            } else if layout.arch == Arch::Sparc64 {
+                bald_output_apply_sparc64::apply_section(job, dst, obj, resolution, layout, merged)
+            } else {
+                bald_output_apply_loongarch64::apply_section(job, dst, obj, resolution, layout, src, merged)
+            }
+        }
+        Arch::Aarch64 => layout.veneer_route.visit(Aarch64Section::<false> { job, dst, obj, resolution, layout, src }),
+        Arch::Aarch64Be => layout.veneer_route.visit(Aarch64Section::<true> { job, dst, obj, resolution, layout, src }),
+        Arch::Sh4 => apply_arch!(Sh4),
+        Arch::Sh4Be => apply_arch!(Sh4Be),
+        Arch::S390x => apply_arch!(S390x),
+        Arch::M68k => apply_arch!(M68k),
+        Arch::Arm => apply_arch!(Arm),
+        Arch::ArmBe => apply_arch!(ArmBe),
+        Arch::X86 if merge_first() => apply_arch!(X86, true),
+        Arch::X86 => apply_arch!(X86),
+        Arch::X86_64 => {
+            if let Some(parts) = split_parts(job, dst.len(), obj, layout) {
+                apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts)
+            } else if merge_first() {
+                apply_arch!(X86_64, true)
+            } else {
+                apply_arch!(X86_64)
+            }
+        }
     }
 }
 /// A debug section of one huge object (a Rust fat-LTO crate's `.debug_info`:
