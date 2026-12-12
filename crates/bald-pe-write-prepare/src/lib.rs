@@ -109,6 +109,13 @@ impl Prepared<'_> {
     /// Eligibility for native metadata reservations before final output merges.
     #[inline]
     pub fn native_candidate(&self, opts: &bald_pe_write_plan::PeOptions, objects: &[CoffObject<'_>]) -> bool {
+        let has_call_graph = || {
+            !opts.call_graph_order.is_empty()
+                || !opts.call_graph_order_file
+                    && objects
+                        .iter()
+                        .any(|o| (0..o.sections.len()).any(|si| o.section_name_at(si) == b".llvm.call-graph-profile"))
+        };
         opts.incremental
         && opts.script_sections.is_none()
         && opts.section_starts.is_empty()
@@ -119,16 +126,11 @@ impl Prepared<'_> {
             section == bald_coff_types::IMAGE_SYM_ABSOLUTE || section > 0
         })
         && !opts.icf.enabled()
-        && !opts.fixed
+        && !opts.image.fixed
         // Patches assume first-copy ANY selection. An unchanged link can
         // still use the input and output proofs without a patch record.
-        && !self.autortfm_comdats(opts.machine, objects)
-        && !(opts.call_graph_profile_sort
-            && (!opts.call_graph_order.is_empty()
-                || !opts.call_graph_order_file && objects.iter().any(|o| {
-                    (0..o.sections.len())
-                        .any(|si| o.section_name_at(si) == b".llvm.call-graph-profile")
-                })))
+        && !self.autortfm_comdats(opts.image.machine, objects)
+        && (opts.no_call_graph_profile_sort || !has_call_graph())
     }
     fn autortfm_comdats(&self, machine: u16, objects: &[CoffObject<'_>]) -> bool {
         machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64

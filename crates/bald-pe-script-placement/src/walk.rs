@@ -98,8 +98,8 @@ pub fn run<'a, const STRICT: bool>(
             tables: Vec::new(),
             sizes: FxHashMap::default(),
         };
-        let mut dot = if script.default_precedes { 0 } else { opts.image_base + headers };
-        let mut image_dot = opts.image_base + headers;
+        let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
+        let mut image_dot = opts.image.base + headers;
         let mut current = None;
         let mut claimed: Vec<Vec<bool>> = objects.iter().map(|o| vec![false; o.sections.len()]).collect();
         let mut synthetic_claimed = [false; 4];
@@ -127,7 +127,7 @@ pub fn run<'a, const STRICT: bool>(
                 defined: &defined,
                 dot,
                 current,
-                base: opts.image_base,
+                base: opts.image.base,
                 headers,
                 prepared: p,
                 symbols,
@@ -178,7 +178,7 @@ pub fn run<'a, const STRICT: bool>(
                     ensure!(alignment.is_power_of_two(), "invalid PE script alignment");
                     let value = output.addr.as_ref().map(|e| bald_script_expr::eval(e, &env)).transpose()?;
                     let address = if repeated {
-                        opts.image_base + section.rva
+                        opts.image.base + section.rva
                     } else if let Some(value) = value {
                         bald_pe_script_plan::environment::align(value, p.sect_align)?
                     } else {
@@ -190,12 +190,12 @@ pub fn run<'a, const STRICT: bool>(
                     if !repeated {
                         program.starts.push((id, address));
                     }
-                    let start = opts.image_base + section.rva;
+                    let start = opts.image.base + section.rva;
                     let mut cursor = cursors.get(&id).copied().unwrap_or(0);
                     let mut fill = output.fill.as_ref().map_or_else(
                         || {
                             if section.chars & 0x20 != 0 {
-                                if opts.machine == 0xaa64 { vec![0x1f, 0x20, 0x03, 0xd5] } else { vec![0x90] }
+                                if opts.image.machine == 0xaa64 { vec![0x1f, 0x20, 0x03, 0xd5] } else { vec![0x90] }
                             } else {
                                 vec![0]
                             }
@@ -207,7 +207,7 @@ pub fn run<'a, const STRICT: bool>(
                             defined: &defined,
                             dot: start + cursor,
                             current: Some(id),
-                            base: opts.image_base,
+                            base: opts.image.base,
                             headers,
                             prepared: p,
                             symbols,

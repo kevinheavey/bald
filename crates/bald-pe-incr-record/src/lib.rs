@@ -367,8 +367,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         overflow_users: bald_pe_incr_dependencies::encode(overflow),
         symbol_shapes,
         symtab_policy,
-        machine: inputs.options.machine,
-        image_base: inputs.options.image_base,
+        machine: inputs.options.image.machine,
+        image_base: inputs.options.image.base,
         // A patch checks the output is this image: the state may outlive it.
         image_hash: bald_pe_incr_image::image::digest(par, inputs.image),
         code: inputs.code.clone(),

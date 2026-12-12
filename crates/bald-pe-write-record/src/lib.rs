@@ -70,7 +70,7 @@ pub fn record_inputs<'a>(
                 digests: &digests,
                 pdb_states: &[],
                 image: file,
-                entry: &opts.entry,
+                entry: &opts.image.entry,
                 ignore_local_imports: opts.ignore_local_imports,
                 guid_imports: (prepared.debug_plan.as_ref())
                     .is_some_and(|d| d.record_size != 0 && !d.unsigned_record)
@@ -117,7 +117,7 @@ pub fn snapshot<'a>(
                     protected,
                     patches,
                     (
-                        if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && file.len() <= 1 << 20 {
+                        if opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && file.len() <= 1 << 20 {
                             opts.incremental_inputs.as_ref()
                         } else {
                             fallback.as_ref().or(opts.incremental_inputs.as_ref())

@@ -40,21 +40,21 @@ fn check_header(pe32: bool, gnu: bool) {
     let no_seh = kani::any();
     let extra = kani::any::<u16>() & !0x4560;
     let mut opts = ManuallyDrop::new(PeOptions::default());
-    opts.machine = if pe32 { 0x14c } else { 0x8664 };
+    opts.image.machine = if pe32 { 0x14c } else { 0x8664 };
     opts.gnu_ld = gnu;
     let base = if pe32 { u64::from(kani::any::<u32>()) } else { kani::any() };
     let large = kani::any();
     let file_flags: u16 = kani::any();
-    opts.image_base = base;
-    opts.large_address_aware = large;
-    opts.file_characteristics = file_flags;
-    opts.fixed = fixed;
-    opts.dll = dll;
-    opts.nx_compat = nx;
-    opts.high_entropy_va = entropy;
-    opts.dynamic_base = dynamic;
+    opts.image.base = base;
+    opts.image.large_address_aware = large;
+    opts.image.file_characteristics = file_flags;
+    opts.image.fixed = fixed;
+    opts.image.dll = dll;
+    opts.image.nx_compat = nx;
+    opts.image.high_entropy_va = entropy;
+    opts.image.dynamic_base = dynamic;
     opts.guard_cf = guard;
-    opts.dll_characteristics = extra;
+    opts.image.dll_characteristics = extra;
     let rva: u32 = kani::any();
     let size: u32 = kani::any();
     let inputs = HeaderInputs { reloc_rva: rva.into(), reloc_size: size.into(), ..empty_inputs(&opts, no_seh) };
@@ -88,7 +88,7 @@ fn check_header(pe32: bool, gnu: bool) {
     kani::cover!(!pe32 && size == 0 && fixed && !dynamic);
 }
 
-fn empty_inputs(opts: &PeOptions, no_seh: bool) -> HeaderInputs<'static> {
+fn empty_inputs(opts: &PeOptions, no_seh: bool) -> HeaderInputs<'_> {
     HeaderInputs {
         options: header_options(opts, no_seh),
         dos_stub: None,
@@ -129,13 +129,13 @@ fn pe_version_fields_and_subsystem_reach_their_distinct_header_offsets() {
 fn check_versions(pe32: bool, gnu: bool) {
     let fields: [u16; 7] = kani::any();
     let mut opts = ManuallyDrop::new(PeOptions::default());
-    opts.machine = if pe32 { 0x14c } else { 0x8664 };
+    opts.image.machine = if pe32 { 0x14c } else { 0x8664 };
     opts.gnu_ld = gnu;
-    opts.image_base = 0x400000;
-    opts.os_version = (fields[0], fields[1]);
-    opts.image_version = (fields[2], fields[3]);
-    opts.subsystem_version = (fields[4], fields[5]);
-    opts.subsystem = fields[6];
+    opts.image.base = 0x400000;
+    opts.image.os_version = (fields[0], fields[1]);
+    opts.image.version = (fields[2], fields[3]);
+    opts.image.subsystem_version = (fields[4], fields[5]);
+    opts.image.subsystem = fields[6];
     let mut image = [0; 512];
     let inputs = empty_inputs(&opts, false);
     assert!(ManuallyDrop::new(write_headers(&mut image, &inputs)).is_ok());
@@ -171,10 +171,10 @@ fn stack_and_heap_sizes_reach_the_four_width_specific_header_fields() {
 fn check_sizes(pe32: bool, gnu: bool) {
     let fields: [u64; 4] = if pe32 { kani::any::<[u32; 4]>().map(u64::from) } else { kani::any() };
     let mut opts = ManuallyDrop::new(PeOptions::default());
-    opts.machine = if pe32 { 0x14c } else { 0x8664 };
+    opts.image.machine = if pe32 { 0x14c } else { 0x8664 };
     opts.gnu_ld = gnu;
-    opts.image_base = 0x400000;
-    [opts.stack_reserve, opts.stack_commit, opts.heap_reserve, opts.heap_commit] = fields;
+    opts.image.base = 0x400000;
+    [opts.image.stack_reserve, opts.image.stack_commit, opts.image.heap_reserve, opts.image.heap_commit] = fields;
     let mut image = [0; 512];
     assert!(ManuallyDrop::new(write_headers(&mut image, &empty_inputs(&opts, false))).is_ok());
     let pe = u32::from_le_bytes(image[0x3c..0x40].try_into().unwrap()) as usize;

@@ -281,28 +281,28 @@ fn define<'a>(
         }
     }
     // The header settings, as the emulation defines them.
-    let characteristics = u64::from(opts.dll_characteristics)
-        | if opts.high_entropy_va { 0x20 } else { 0 }
-        | if opts.dynamic_base { 0x40 } else { 0 }
-        | if opts.nx_compat { 0x100 } else { 0 }
+    let characteristics = u64::from(opts.image.dll_characteristics)
+        | if opts.image.high_entropy_va { 0x20 } else { 0 }
+        | if opts.image.dynamic_base { 0x40 } else { 0 }
+        | if opts.image.nx_compat { 0x100 } else { 0 }
         | if opts.guard_cf { 0x4000 } else { 0 };
     for (name, value) in [
         (b"__dll__".as_slice(), u64::from(opts.gnu_dll)),
         (b"__dll_characteristics__", characteristics),
-        (b"__file_alignment__", u64::from(opts.file_alignment)),
-        (b"__section_alignment__", u64::from(opts.section_alignment)),
+        (b"__file_alignment__", u64::from(opts.image.file_alignment)),
+        (b"__section_alignment__", u64::from(opts.image.section_alignment)),
         (b"__loader_flags__", 0),
-        (b"__major_image_version__", u64::from(opts.image_version.0)),
-        (b"__minor_image_version__", u64::from(opts.image_version.1)),
-        (b"__major_os_version__", u64::from(opts.os_version.0)),
-        (b"__minor_os_version__", u64::from(opts.os_version.1)),
-        (b"__major_subsystem_version__", u64::from(opts.subsystem_version.0)),
-        (b"__minor_subsystem_version__", u64::from(opts.subsystem_version.1)),
-        (b"__subsystem__", u64::from(opts.subsystem)),
-        (b"__size_of_stack_reserve__", opts.stack_reserve),
-        (b"__size_of_stack_commit__", opts.stack_commit),
-        (b"__size_of_heap_reserve__", opts.heap_reserve),
-        (b"__size_of_heap_commit__", opts.heap_commit),
+        (b"__major_image_version__", u64::from(opts.image.version.0)),
+        (b"__minor_image_version__", u64::from(opts.image.version.1)),
+        (b"__major_os_version__", u64::from(opts.image.os_version.0)),
+        (b"__minor_os_version__", u64::from(opts.image.os_version.1)),
+        (b"__major_subsystem_version__", u64::from(opts.image.subsystem_version.0)),
+        (b"__minor_subsystem_version__", u64::from(opts.image.subsystem_version.1)),
+        (b"__subsystem__", u64::from(opts.image.subsystem)),
+        (b"__size_of_stack_reserve__", opts.image.stack_reserve),
+        (b"__size_of_stack_commit__", opts.image.stack_commit),
+        (b"__size_of_heap_reserve__", opts.image.heap_reserve),
+        (b"__size_of_heap_commit__", opts.image.heap_commit),
     ] {
         if !symbols.definitions.contains_key(name) {
             symbols.absolutes.entry(name).or_insert(value);

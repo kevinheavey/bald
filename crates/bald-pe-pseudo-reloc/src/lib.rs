@@ -222,7 +222,7 @@ pub fn reserve<'a>(
                         .is_some_and(|end| end <= object.section_data(section).len()),
                     "auto-import relocation field extends past its input section"
                 );
-                if !opts.runtime_pseudo_reloc {
+                if opts.disable_runtime_pseudo_reloc {
                     let off = reloc.virtual_address as usize;
                     ensure!(
                         opts.gnu_symbols

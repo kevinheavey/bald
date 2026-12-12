@@ -340,7 +340,7 @@ pub fn resolve_with_synthetics<'a>(
     );
     resolve_aliases(&mut symbols.definitions, &mut symbols.absolutes, prepared);
     if collect_aliases {
-        let roots = std::iter::once(options.entry.as_bytes())
+        let roots = std::iter::once(options.image.entry.as_bytes())
             .chain(prepared.forced_symbols.iter().copied())
             .chain(prepared.export_requests.iter().map(|request| request.target.as_slice()));
         for root in roots {

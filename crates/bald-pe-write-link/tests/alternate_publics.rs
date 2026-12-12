@@ -98,13 +98,16 @@ fn materialized_alternates_match_reference_publics_and_function_types() {
             let objects = [CoffObject::parse("input.obj", &bytes).unwrap()];
             let pdb = dir.path().join("ours.pdb");
             let opts = PeOptions {
-                machine,
-                image_base: if machine == 0x14c { 0x400000 } else { 0x180000000 },
-                dll: true,
-                entry: String::new(),
+                image: bald_pe_write_plan::ImageOptions {
+                    machine,
+                    base: if machine == 0x14c { 0x400000 } else { 0x180000000 },
+                    dll: true,
+                    entry: String::new(),
+                    ..Default::default()
+                },
                 pdb_path: Some(pdb.to_str().unwrap().into()),
                 coff_symbols: true,
-                runtime_pseudo_reloc: false,
+                disable_runtime_pseudo_reloc: true,
                 stdcall: bald_pe_write_types::StdcallExports { msvc: true, ..Default::default() },
                 ..PeOptions::default()
             };
