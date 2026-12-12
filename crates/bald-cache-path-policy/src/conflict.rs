@@ -30,3 +30,12 @@ pub fn is(mut error: &(dyn std::error::Error + 'static)) -> bool {
         }
     }
 }
+
+/// An explicit cache path that names an existing file holding something
+/// other than a Bald cache.
+#[cold]
+pub(crate) fn not_a_cache(path: &Path) -> anyhow::Error {
+    let error =
+        anyhow::anyhow!("BALD_CACHE path {} exists and is not a Bald cache; refusing to replace it", path.display());
+    bald_error_core::mark(bald_error_core::ErrorKind::InvalidInvocation, error).into_anyhow()
+}
