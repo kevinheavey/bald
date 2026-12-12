@@ -32,6 +32,7 @@ INIT18	pdb-msf/stream.rs	reserved_gather_uses_only_the_stream_prefix	let at = pa
 INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
+INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = CandidateId::from_index(at);	ids[si] = CandidateId::from_index(at - first);	found.ids[1][0].get() == Some(1)
 INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.write(node.targets.start + index, target)	writer.write(index, target)	self.entries[at].replace(Some(observed)).is_none()
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!keys.insert_at(slot, key)
 INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_list	let key = (u64::from(global.get()) << 4) | kind as u64;	let key = (u64::from(global.get()) << 3) | kind as u64;	demands.imports.len() == count
@@ -55,6 +56,7 @@ MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	May
 MAC2.publish	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	strtab.set_len(pending.end)	strtab.set_len(pending.end - 1)	table.len == next
 MAC3	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	if slot.writes {	if slot.writes && (target.abs_diff(place) >= REACH) {	op & 0x9f00001f == 0x90000010
 MAC3.route	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	Ok(thunk)	Ok(target)	dest == if writer { target } else { thunk }
+MAC4	macho-incr-exports	terminal_prefix_lookup_follows_only_the_requested_offsets	if next.is_none() && !label.is_empty() && rest.starts_with(label) {	if next.is_none() && !label.is_empty() {	result == expected
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
 MEM1	parallel-write	three_parts_move_each_token_to_its_serial_position	for (slot, value) in slots.iter_mut().zip(part)	for (slot, value) in slots.iter_mut().skip(1).zip(part)	unsafe { output[probe].assume_init() } as usize == expected
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
