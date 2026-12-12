@@ -1,84 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::have_gcc_lto;
-use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::{gnu_ld, have, ok};
-use std::path::PathBuf;
-use std::process::Command;
-
-/// A scratch directory with `bald/ld` and, when installed, `ref/ld` (GNU ld
-/// 2.44), for `gcc -B<dir>/`.
-struct Case {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
-}
-
-impl Case {
-    fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
-        for sub in ["bald", "ref"] {
-            std::fs::create_dir_all(dir.join(sub)).unwrap();
-        }
-        bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("bald").join("ld")).unwrap();
-        if gnu_ld().is_file() {
-            bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref").join("ld")).unwrap();
-        }
-        Self { _tmp: tmp, dir }
-    }
-
-    fn write(&self, file: &str, text: &str) {
-        std::fs::write(self.dir.join(file), text).unwrap();
-    }
-
-    /// Write `file` and compile it with `gcc <flags> -c`.
-    fn compile(&self, flags: &[&str], file: &str, text: &str) {
-        self.write(file, text);
-        ok(Command::new("gcc").args(flags).args(["-c", file]).current_dir(&self.dir), "gcc");
-    }
-
-    /// `gcc -shared <args>` with the system linker.
-    fn shared(&self, args: &[&str]) {
-        ok(Command::new("gcc").arg("-shared").args(args).current_dir(&self.dir), "gcc -shared");
-    }
-
-    /// Link `args` with `gcc -B<linker>/ -o <out>`.
-    fn link(&self, linker: &str, out: &str, args: &[&str]) {
-        ok(
-            Command::new("gcc")
-                .arg(format!("-B{}/", self.dir.join(linker).display()))
-                .args(["-o", out])
-                .args(args)
-                .env("BALD_CACHE", "0")
-                .current_dir(&self.dir),
-            &format!("{linker} link of {out}"),
-        );
-    }
-
-    /// Run `program`.
-    fn run(&self, program: &str) -> String {
-        let out = Command::new(self.dir.join(program))
-            .env("LD_LIBRARY_PATH", &self.dir)
-            .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
-    }
-
-    /// The `libL*.so` entries of `out`'s `DT_NEEDED`, in order.
-    fn needed(&self, out: &str) -> Vec<String> {
-        let dynamic = ok(Command::new("readelf").args(["-dW", out]).current_dir(&self.dir), "readelf -d");
-        String::from_utf8_lossy(&dynamic.stdout)
-            .lines()
-            .filter(|line| line.contains("(NEEDED)"))
-            .filter_map(|line| line.split('[').nth(1)?.split(']').next().map(str::to_owned))
-            .filter(|name| name.starts_with("libL"))
-            .collect()
-    }
-
-    fn reference(&self) -> bool {
-        gnu_ld().is_file()
-    }
-}
+use crate::support::GnuCase as Case;
 
 /// GNU ld lets the IR reference to `f` bind the later needed library's plain
 /// `f` here: the `-u` root does not make the earlier `--as-needed` library's
@@ -90,18 +11,12 @@ impl Case {
 /// agree.
 #[test]
 fn gnu_undefined_root_beside_ir_reference_binds_a_later_needed_library() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     case.write("L1.map", "L1_1 { global: *; };\n");
     case.compile(&["-fPIC"], "l1.c", "const char *f(void) { return \"L1\"; }\n");
     case.compile(&["-fPIC"], "l0.c", "const char *f(void) { return \"L0\"; }\n");
-    case.shared(&["l1.o", "-Wl,--version-script=L1.map", "-Wl,-soname,libL1.so", "-o", "libL1.so"]);
-    case.shared(&["l0.o", "-Wl,-soname,libL0.so", "-o", "libL0.so"]);
+    case.shared_with(&["l1.o", "-Wl,--version-script=L1.map", "-Wl,-soname,libL1.so", "-o", "libL1.so"]);
+    case.shared_with(&["l0.o", "-Wl,-soname,libL0.so", "-o", "libL0.so"]);
     case.compile(
         &["-flto"],
         "m.c",
@@ -131,22 +46,16 @@ fn gnu_undefined_root_beside_ir_reference_binds_a_later_needed_library() {
 /// without `-flto` or with `--no-as-needed` both agree on `L`.
 #[test]
 fn gnu_undefined_root_is_settled_by_a_library_needed_for_other_ir_demand() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\nconst char *g(void) { return \"Lg\"; }\n");
-    case.shared(&["l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]);
+    case.shared_with(&["l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]);
     case.compile(
         &[],
         "a.c",
         "#include <stdio.h>\nconst char *f(void) { return \"A\"; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor A\"); }\n",
     );
-    ok(Command::new("ar").args(["rcs", "libA.a", "a.o"]).current_dir(&case.dir), "ar");
+    case.ar("libA.a", &["a.o"]);
     case.compile(
         &["-flto"],
         "m.c",
@@ -172,22 +81,16 @@ fn gnu_undefined_root_is_settled_by_a_library_needed_for_other_ir_demand() {
 /// `L`. With an IR `n.o` or with `--no-as-needed` both linkers print `L`.
 #[test]
 fn gnu_post_plugin_rescan_reopens_an_as_needed_library_before_a_later_archive() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\n");
-    case.shared(&["l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]);
+    case.shared_with(&["l.o", "-Wl,-soname,libL.so", "-o", "libL.so"]);
     case.compile(
         &[],
         "a.c",
         "#include <stdio.h>\nconst char *f(void) { return \"A\"; }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor A\"); }\n",
     );
-    ok(Command::new("ar").args(["rcs", "libA.a", "a.o"]).current_dir(&case.dir), "ar");
+    case.ar("libA.a", &["a.o"]);
     case.compile(&[], "n.c", "#include <stdio.h>\nconst char *f(void);\nvoid n(void) { puts(f()); }\n");
     case.compile(&["-flto"], "m.c", "void n(void);\nint main(void) { n(); return 0; }\n");
     let args = ["-flto", "m.o", "-L.", "-Wl,--as-needed", "-lL", "-lA", "n.o", "-Wl,--no-as-needed"];

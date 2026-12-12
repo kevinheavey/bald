@@ -6,7 +6,6 @@ use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use crate::elf_carrier::run_carrier;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::have_tools;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -21,11 +20,7 @@ fn vector_probe(arch: &str) -> &'static str {
 
 #[test]
 fn reordered_atoms_keep_congruence_and_aligned_loads() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let dir = t.md.dir.path();
     let order = t.path("order");
     std::fs::write(&order, "_tail\n_vector\n_odd\n_probe\n").unwrap();
@@ -86,11 +81,7 @@ fn reordered_atoms_keep_congruence_and_aligned_loads() {
 
 #[test]
 fn order_file_keeps_first_occurrence_of_repeated_symbol() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let order = t.path("order.txt");
     std::fs::write(&order, "_a\n_b\n_a\n").unwrap();
     for arch in ARCHES {
@@ -190,11 +181,7 @@ fn assert_fdes_follow_functions(path: &Path) {
 /// the FDE's pc_begin without emitting a relocation.
 #[test]
 fn implicit_fde_follows_moved_function() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let arch = "x86_64";
     let obj = t.cc(
         arch,

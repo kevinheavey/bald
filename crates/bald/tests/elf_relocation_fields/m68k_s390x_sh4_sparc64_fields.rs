@@ -10,12 +10,12 @@ use bald_test_support_base::{bald_as, bald_bfd_executable};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-fn ready() -> bool {
+fn test_dir() -> Option<TestDir> {
     if available("clang") && available("llvm-nm") {
-        true
+        Some(TestDir::new())
     } else {
         eprintln!("skipping: clang and llvm-nm required for cross ELF relocation tests");
-        false
+        None
     }
 }
 
@@ -263,10 +263,7 @@ fn sh4_data_library(t: &TestDir) -> PathBuf {
 /// both personalities.
 #[test]
 fn m68k_narrow_fields_naming_loader_bound_symbols_get_dynamic_records() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "m68k-linux-gnu";
     let emulation = ["-m", "m68kelf"];
     let library = data_library(&t, target, &emulation);
@@ -292,10 +289,7 @@ fn m68k_narrow_fields_naming_loader_bound_symbols_get_dynamic_records() {
 /// same in both personalities (LLD has no m68k).
 #[test]
 fn m68k_narrow_absolute_fields_take_gnu_bitfield_range() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "m68k-linux-gnu";
     let fields = object(
         &t,
@@ -317,10 +311,7 @@ fn m68k_narrow_absolute_fields_take_gnu_bitfield_range() {
 /// does too. ld.lld mode keeps refusing (LLD's rule elsewhere).
 #[test]
 fn m68k_gnu_pie_pc32_word_naming_undefined_weak_gets_a_dynamic_record() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "m68k-linux-gnu";
     let library = data_library(&t, target, &["-m", "m68kelf"]);
     let word = object(&t, target, "word.s", ".globl _start\n_start: rts\n.data\nword: .long w - .\n.weak w\n");
@@ -337,10 +328,7 @@ fn m68k_gnu_pie_pc32_word_naming_undefined_weak_gets_a_dynamic_record() {
 /// does bald in both personalities.
 #[test]
 fn m68k_ldo32_against_another_modules_thread_local_is_refused() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "m68k-linux-gnu";
     let lib = object(
         &t,
@@ -366,10 +354,7 @@ fn m68k_ldo32_against_another_modules_thread_local_is_refused() {
 /// recompile with -fPIC". bald's ld.lld mode does too; GNU ld links both.
 #[test]
 fn s390x_lld_narrow_fields_refuse_loader_bound_symbols() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "s390x-linux-gnu";
     let emulation = ["-m", "elf64_s390"];
     let library = data_library(&t, target, &emulation);
@@ -396,10 +381,7 @@ fn s390x_lld_narrow_fields_refuse_loader_bound_symbols() {
 /// entry (which a protected definition refuses).
 #[test]
 fn s390x_notext_text_words_naming_protected_imports_link() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "s390x-linux-gnu";
     let lib = object(
         &t,
@@ -433,10 +415,7 @@ fn s390x_notext_text_words_naming_protected_imports_link() {
 /// the weak symbol to 0.
 #[test]
 fn s390x_nopie_pc64_words_naming_imports_hold_their_displacement() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "s390x-linux-gnu";
     let lib = object(
         &t,
@@ -480,10 +459,7 @@ fn s390x_nopie_pc64_words_naming_imports_hold_their_displacement() {
 /// entry, LLD 23 the PLT entry's address.
 #[test]
 fn s390x_nopie_larl_plt_to_a_protected_library_function_reaches_its_plt() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "s390x-linux-gnu";
     let lib =
         object(&t, target, "lib.s", ".text\n.globl pf\n.protected pf\n.type pf,@function\npf: lghi %r2, 42\nbr %r14\n");
@@ -557,10 +533,7 @@ fn sh4_ldo32_against_another_modules_thread_local_is_refused() {
 /// without anything defining it, and so does bald in both personalities.
 #[test]
 fn sparc64_library_register_reservation_is_not_an_undefined_reference() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "sparc64-linux-gnu";
     let lib = object(&t, target, "lib.s", ".globl __thread_self\n.text\n.globl f\n.type f,@function\nf: retl\nnop\n");
     make_register_symbol(&lib, "__thread_self", 7, false);
@@ -582,10 +555,7 @@ fn sparc64_library_register_reservation_is_not_an_undefined_reference() {
 /// be declared using STT_REGISTER") and a `DT_SPARC_REGISTER` tag.
 #[test]
 fn sparc64_dynamic_register_symbols_carry_the_register_number() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let lib = object(
         &t,
         "sparc64-linux-gnu",
@@ -611,10 +581,7 @@ fn sparc64_dynamic_register_symbols_carry_the_register_number() {
 /// `R_SPARC_64` (glibc would call resolver+8 for one).
 #[test]
 fn sparc64_nopie_ifunc_word_with_addend_is_its_canonical_plt_entry() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "sparc64-linux-gnu";
     let lib = object(&t, target, "lib.s", ".text\n.balign 4\n.globl f\n.type f,@gnu_indirect_function\nf: retl\nnop\n");
     let library = t.path("libf.so");
@@ -641,10 +608,7 @@ fn sparc64_nopie_ifunc_word_with_addend_is_its_canonical_plt_entry() {
 /// (LLD 23 supports none of these types).
 #[test]
 fn sparc64_gnu_narrow_absolute_fields_take_bitfield_range() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "sparc64-linux-gnu";
     let fields = object(
         &t,
@@ -669,10 +633,7 @@ fn sparc64_gnu_narrow_absolute_fields_take_bitfield_range() {
 /// in every output kind (LLD 23 has neither type).
 #[test]
 fn sparc64_dtpoff_words_in_allocated_sections_hold_the_block_offset() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let main = object(
         &t,
         "sparc64-linux-gnu",
@@ -699,10 +660,7 @@ fn sparc64_dtpoff_words_in_allocated_sections_hold_the_block_offset() {
 /// is seen; ld.lld mode refuses them as LLD 23 does ("recompile with -fPIC").
 #[test]
 fn sparc64_shared_notext_address_pieces_naming_preemptible_absolutes_stay_symbolic() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "sparc64-linux-gnu";
     let absolute = object(&t, target, "abs.s", ".globl abs\nabs = 0x1234\n");
     let image = t.path("image");
@@ -738,10 +696,7 @@ fn sparc64_shared_notext_address_pieces_naming_preemptible_absolutes_stay_symbol
 /// writes it, not a COPY (which a protected definition refuses).
 #[test]
 fn sparc64_pie_notext_text_word_naming_protected_import_stays_symbolic() {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let target = "sparc64-linux-gnu";
     let lib = object(
         &t,

@@ -7,7 +7,6 @@ use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use crate::elf_carrier::run_carrier;
 use bald_test_support_macho::image::segments;
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::have_tools;
 
 /// A probe that exits 42 when `_zero`'s first and last bytes and
 /// `_common`'s first are zero.
@@ -29,11 +28,7 @@ fn zero_probe(arch: &str, amount: u64) -> String {
 
 #[test]
 fn zerofill_growth_has_no_file_payload() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let mut previous = None;
         for amount in [16u64, 131_072, 8] {

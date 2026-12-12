@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
-use crate::support::have_gcc_lto;
 use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
@@ -12,13 +11,7 @@ use std::process::Command;
 /// writes `NEEDED libS.so, libP.so` and the program prints `P`.
 #[test]
 fn gnu_deferred_versioned_library_keeps_its_as_needed_provider_for_a_later_ir_object() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     case.write("s.map", "S_1 { global: *; };\n");
     case.compile(&["-fPIC"], "s.c", "const char *f(void);\nconst char *g(void) { return f(); }\n");
     ok(
@@ -70,13 +63,7 @@ fn gnu_deferred_versioned_library_keeps_its_as_needed_provider_for_a_later_ir_ob
 /// `libL2.a` also loads a member in the first pass both linkers agree.
 #[test]
 fn gnu_rescan_member_of_an_archive_without_first_pass_loads_follows_earlier_members() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(
         &["-O1"],
         "a21.c",
@@ -110,13 +97,7 @@ fn gnu_rescan_member_of_an_archive_without_first_pass_loads_follows_earlier_memb
 /// bound `f@L0_1`.
 #[test]
 fn gnu_ir_default_version_reference_binds_the_first_library_like_a_native_one() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     case.write("L2.map", "L2_1 { global: *; };\n");
     case.write("L0.map", "L0_1 { global: *; };\n");
     case.compile(&["-fPIC"], "l2.c", "const char *f(void) { return \"L2\"; }\nconst char *h(void) { return \"h\"; }\n");
@@ -168,13 +149,7 @@ fn gnu_ir_default_version_reference_binds_the_first_library_like_a_native_one() 
 /// 2.44 bound `f@L0_1` (PR 32854).
 #[test]
 fn gnu_weak_ir_default_version_reference_binds_the_first_needed_library() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     case.write("W2.map", "L2_1 { global: *; };\n");
     case.write("W0.map", "L0_1 { global: *; };\n");
     case.compile(&["-fPIC"], "w2.c", "const char *f(void) { return \"L2\"; }\nconst char *g(void) { return \"g\"; }\n");
@@ -215,13 +190,7 @@ fn gnu_weak_ir_default_version_reference_binds_the_first_needed_library() {
 /// reference in GNU ld) correctly gives `L1` in both.
 #[test]
 fn gnu_undefined_root_beside_ir_reference_needs_the_first_versioned_library() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     case.write("L0.map", "L0_1 { global: *; };\n");
     case.compile(&["-fPIC"], "l0.c", "const char *f(void) { return \"L0\"; }\n");
     case.compile(
@@ -272,13 +241,7 @@ fn gnu_undefined_root_beside_ir_reference_needs_the_first_versioned_library() {
 /// `libA.a(a.o)` and printed `A A` (PR 32854).
 #[test]
 fn gnu_ir_reference_to_a_versioned_library_keeps_it_before_an_archive_member() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.write("V.map", "V_1 { global: *; };\n");
     case.compile(
         &["-fPIC"],
@@ -331,13 +294,7 @@ fn gnu_ir_reference_to_a_versioned_library_keeps_it_before_an_archive_member() {
 /// rescan) both linkers print `L 1`.
 #[test]
 fn gnu_post_plugin_rescan_extracts_an_archive_member_for_a_later_shared_definition() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(&["-fPIC"], "lf.c", "const char *q(void) { return \"L\"; }\nint g(void) { return 1; }\n");
     ok(
         Command::new("gcc").args(["-shared", "lf.o", "-Wl,-soname,libLF.so", "-o", "libLF.so"]).current_dir(&case.dir),
@@ -378,13 +335,7 @@ fn gnu_post_plugin_rescan_extracts_an_archive_member_for_a_later_shared_definiti
 /// with `--no-as-needed` both link and print `L0`.
 #[test]
 fn gnu_forced_weak_ir_hook_is_not_left_unresolved_after_dropping_its_as_needed_library() {
-    if !have(&["gcc"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc"], &[]) else { return };
     case.compile(&["-fPIC"], "lf.c", "const char *f(void) { return \"L0\"; }\n");
     ok(
         Command::new("gcc").args(["-shared", "lf.o", "-Wl,-soname,libF.so", "-o", "libF.so"]).current_dir(&case.dir),

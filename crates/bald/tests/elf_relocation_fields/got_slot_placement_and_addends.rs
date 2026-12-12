@@ -11,12 +11,12 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
 use std::process::Command;
 
-fn ready() -> bool {
+fn asm_links() -> Option<AsmLinks> {
     if !elf_x86_64_host() || !have(&["clang", "llvm-readelf", "qemu-aarch64-static", "qemu-riscv64-static"]) {
         eprintln!("skipping: needs clang, llvm-readelf and qemu-user on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
-    true
+    Some(AsmLinks::new())
 }
 
 fn drivers(t: &AsmLinks) -> [PathBuf; 2] {
@@ -47,10 +47,7 @@ fn quad(value: u64) -> [u8; 8] {
 
 #[test]
 fn moved_static_got_slots_and_addends_execute() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     t.write(
         "got.ld",
         "MEMORY { code (rx) : ORIGIN = 0x400000, LENGTH = 0x10000\n\
@@ -143,10 +140,7 @@ fn relocation_kinds(t: &AsmLinks, file: &str) -> Vec<String> {
 
 #[test]
 fn absolute_local_tls_and_preemptible_address_slots() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     for declaration in [
         ".globl target\n.data\ntarget:.quad 42\n",
         ".local target\n.data\ntarget:.quad 42\n",
@@ -242,10 +236,7 @@ fn absolute_local_tls_and_preemptible_address_slots() {
 
 #[test]
 fn named_local_got_load_executes() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     for value in [42, 57] {
         let obj = t.obj_for(
             "local-got",

@@ -5,11 +5,12 @@ use std::process::Command;
 
 /// The MinGW binutils the inputs are made with (GNU-style import libraries
 /// come from `dlltool`, objects from `as`).
-fn mingw() -> bool {
-    tools()
+fn mingw() -> Option<P> {
+    (tools()
         && ["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-dlltool", "i686-w64-mingw32-as", "i686-w64-mingw32-dlltool"]
             .iter()
-            .all(|tool| has(tool))
+            .all(|tool| has(tool)))
+    .then(P::new)
 }
 
 fn x64(arch: &str) -> bool {
@@ -213,10 +214,7 @@ fn two_dll_link(t: &P) -> PathBuf {
 /// IMAGE_SCN_CNT_INITIALIZED_DATA and counts towards SizeOfInitializedData.
 #[test]
 fn gnu_pe_constructor_lists_follow_binutils_2_44_rdata() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(&t, "x86_64", "s", ".text\n.globl start\nstart: ret\n");
     gnu_link(&t, "x86_64", &["-e", "start", "-o", "s.exe", "s.o"]);
     let image = Image::read(&t.path("s.exe"));
@@ -233,10 +231,7 @@ fn gnu_pe_constructor_lists_follow_binutils_2_44_rdata() {
 /// 8-byte ILT entries of PE32+ start 8-aligned.
 #[test]
 fn gnu_pep_import_lookup_table_is_8_aligned() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let object = two_dll_link(&t);
     gnu_link(&t, "x86_64", &["-e", "start", "-o", "a.exe", object.to_str().unwrap(), "-L.", "-lbravo", "-lalpha"]);
     let image = Image::read(&t.path("a.exe"));
@@ -253,10 +248,7 @@ fn gnu_pep_import_lookup_table_is_8_aligned() {
 /// `.idata$*` chunks the same way.
 #[test]
 fn gnu_import_hint_names_and_dll_names_follow_member_order() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let object = two_dll_link(&t);
     gnu_link(&t, "x86_64", &["-e", "start", "-o", "g.exe", object.to_str().unwrap(), "-L.", "-lbravo", "-lalpha"]);
     ld_lld(&t, &["-e", "start", "-o", "l.exe", object.to_str().unwrap(), "-L.", "-lbravo", "-lalpha"]);
@@ -274,10 +266,7 @@ fn gnu_import_hint_names_and_dll_names_follow_member_order() {
 /// the flags of the import-library inputs.
 #[test]
 fn gnu_pe_idata_is_read_only() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let object = two_dll_link(&t);
     gnu_link(&t, "x86_64", &["-e", "start", "-o", "a.exe", object.to_str().unwrap(), "-L.", "-lbravo", "-lalpha"]);
     let image = Image::read(&t.path("a.exe"));
@@ -291,10 +280,7 @@ fn gnu_pe_idata_is_read_only() {
 /// section (no `.idata$2` symbol narrows it).
 #[test]
 fn gnu_pe_import_directory_spans_idata() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let object = two_dll_link(&t);
     gnu_link(&t, "x86_64", &["-e", "start", "-o", "a.exe", object.to_str().unwrap(), "-L.", "-lbravo", "-lalpha"]);
     let image = Image::read(&t.path("a.exe"));
@@ -340,10 +326,7 @@ fn archive_symbols(arch: &str, archive: &Path) -> Vec<String> {
 /// DLL's imports by symbol name.
 #[test]
 fn gnu_short_imports_keep_archive_order() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let Some(lib) = t.import_lib("alpha", &["zeta", "beta", "mid"]) else {
         return;
     };
@@ -364,10 +347,7 @@ fn gnu_short_imports_keep_archive_order() {
 /// alike), referenced or not.
 #[test]
 fn ld_lld_mingw_always_emits_constructor_lists() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(&t, "x86_64", "s", ".text\n.globl start\nstart: ret\n");
     ld_lld(&t, &["-e", "start", "-o", "s.exe", "s.o"]);
     let image = Image::read(&t.path("s.exe"));
@@ -381,10 +361,7 @@ fn ld_lld_mingw_always_emits_constructor_lists() {
 /// `__CTOR_LIST__` share one address.
 #[test]
 fn ld_lld_mingw_empty_pseudo_reloc_list_takes_no_space() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -404,10 +381,7 @@ fn ld_lld_mingw_empty_pseudo_reloc_list_takes_no_space() {
 /// (`--enable-runtime-pseudo-reloc-v1`, `make_import_fixup_entry`) looks up.
 #[test]
 fn gnu_out_implib_names_data_exports_for_auto_import() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "i686",
@@ -427,10 +401,7 @@ fn gnu_out_implib_names_data_exports_for_auto_import() {
 /// (`__head_d_dll`, `_d_dll_iname`).
 #[test]
 fn gnu_out_implib_symbols_name_the_whole_dll() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(&t, "x86_64", "a", ".text\n.globl fa\nfa: ret\n");
     gas(&t, "x86_64", "b", ".text\n.globl fb\nfb: ret\n");
     gas(&t, "x86_64", "m", ".text\n.globl start\nstart: call *__imp_fa(%rip)\n call *__imp_fb(%rip)\n ret\n");
@@ -455,10 +426,7 @@ fn gnu_out_implib_symbols_name_the_whole_dll() {
 /// `_NULL_IMPORT_DESCRIPTOR`.
 #[test]
 fn gnu_auto_export_uses_gnu_exclusions() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "i686",
@@ -487,10 +455,7 @@ fn gnu_auto_export_uses_gnu_exclusions() {
 /// `.CRT$XDA`/`$XDZ`) goes after them, sorted by name.
 #[test]
 fn gnu_pe_crt_groups_follow_the_default_script() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let mut source = String::from(".text\n.globl start\nstart: ret\n");
     for (value, suffix) in ["XTA", "XDZ", "XPA", "XLA", "XIA", "XCA", "XDA", "XAB", "XZZ"].iter().enumerate() {
         source.push_str(&format!(".section .CRT${suffix},\"dw\"\n.quad {}\n", value + 1));
@@ -509,10 +474,7 @@ fn gnu_pe_crt_groups_follow_the_default_script() {
 /// Characteristics.
 #[test]
 fn gnu_pe_tls_directory_characteristics_are_left_alone() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -532,10 +494,7 @@ fn gnu_pe_tls_directory_characteristics_are_left_alone() {
 /// its `__imp_` slot; i386pep keeps them.
 #[test]
 fn gnu_i386pe_drops_unreferenced_import_stubs() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     dlltool(&t, "i686", "z", &["zz@4"]);
     gas(&t, "i686", "a", ".text\n.globl _start\n_start: call *__imp__zz@4\n ret\n");
     gnu_link(&t, "i686", &["-e", "_start", "-o", "a.exe", "a.o", "-L.", "-lz"]);
@@ -551,10 +510,7 @@ fn gnu_i386pe_drops_unreferenced_import_stubs() {
 /// (`pe.em`); each rejects the other's ("unrecognized option").
 #[test]
 fn gnu_pe_emulations_reject_each_others_options() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(&t, "i686", "a32", ".text\n.globl _start\n_start: ret\n");
     gas(&t, "x86_64", "a64", ".text\n.globl start\nstart: ret\n");
     let output = gnu_ld(&t, "i686", &["-e", "_start", "--high-entropy-va", "-o", "a32.exe", "a32.o"]);
@@ -568,10 +524,7 @@ fn gnu_pe_emulations_reject_each_others_options() {
 /// flags `PRIVATE`, `CONSTANT`, `NONAME`, `DATA`.
 #[test]
 fn gnu_output_def_matches_gnu_text() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -596,10 +549,7 @@ fn gnu_output_def_matches_gnu_text() {
 /// libmsys-2.0, libclang_rt.*, crt1u.o and crt2u.o, which only LLD filters.
 #[test]
 fn gnu_auto_export_library_filter_is_gnus() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(&t, "x86_64", "k", ".text\n.globl keep\nkeep: ret\n");
     let mut args = vec!["-shared".to_string(), "-e".into(), "keep".into(), "-o".into(), "x.dll".into(), "k.o".into()];
     args.push("--whole-archive".into());
@@ -621,10 +571,7 @@ fn gnu_auto_export_library_filter_is_gnus() {
 
 #[test]
 fn gnu_pe_tls_aaa_opens_the_template() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let mut source = String::from(".text\n.globl start\nstart: ret\n");
     for (value, suffix) in ["$ZZZ", "$B", "", "$AAA", "$A", "$", "$AA"].iter().enumerate() {
         source.push_str(&format!(".section .tls{suffix},\"dw\"\n.quad {}\n", value + 1));
@@ -651,10 +598,7 @@ fn markers(image: &Image, section: &str, max: u64) -> Vec<u64> {
 /// by name and links it, and LLD 23 (`ld.lld -m i386pep`) accepts it as well.
 #[test]
 fn gnu_linkonce_section_without_symbol_links() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -679,10 +623,7 @@ fn u64_at(bytes: &[u8], at: usize) -> u64 {
 /// precedes every `.data$`.
 #[test]
 fn gnu_pe_elf_style_text_and_data2_keep_script_order() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -701,10 +642,7 @@ fn gnu_pe_elf_style_text_and_data2_keep_script_order() {
 /// `*(.data_cygwin_nocopy)`.
 #[test]
 fn gnu_pe_init_fini_glue_and_nocopy_join_text_and_data() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -726,10 +664,7 @@ fn gnu_pe_init_fini_glue_and_nocopy_join_text_and_data() {
 /// monotonic in GNU's image).
 #[test]
 fn gnu_pe_xdata_keeps_input_order() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     gas(
         &t,
         "x86_64",
@@ -749,10 +684,7 @@ fn gnu_pe_xdata_keeps_input_order() {
 /// the relocator out of libmingw32.a.
 #[test]
 fn gnu_pe_auto_import_references_the_runtime_relocator() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     std::fs::write(t.path("v.def"), "LIBRARY v.dll\nEXPORTS\nvar DATA\n").unwrap();
     let output = Command::new("x86_64-w64-mingw32-dlltool")
         .current_dir(t.dir.path())
@@ -777,10 +709,7 @@ fn gnu_pe_auto_import_references_the_runtime_relocator() {
 
 #[test]
 fn ld_lld_mingw_header_size_counts_lld_sections() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw() else { return };
     let mut source = String::from(".text\n.globl start\nstart: ret\n.data\n.quad start\n");
     for index in 1..=10 {
         source.push_str(&format!(".section .s{index},\"dr\"\n.byte {index}\n"));

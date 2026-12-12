@@ -50,6 +50,14 @@ pub(crate) struct GnuCase {
 }
 
 impl GnuCase {
+    pub(crate) fn with_lto(tools: &[&str], cflags: &'static [&'static str]) -> Option<Self> {
+        if !bald_test_support_host_tools::have(tools) {
+            return None;
+        }
+        let case = Self::with_cflags(cflags);
+        have_gcc_lto(&case.dir).then_some(case)
+    }
+
     pub(crate) fn new() -> Self {
         Self::with_cflags(&[])
     }
@@ -83,12 +91,11 @@ impl GnuCase {
 
     /// `gcc -shared <object> -o <library>` with the system linker.
     pub(crate) fn shared(&self, object: &str, library: &str) {
-        ok(
-            Command::new("gcc")
-                .args(["-shared", object, &format!("-Wl,-soname,{library}"), "-o", library])
-                .current_dir(&self.dir),
-            "gcc -shared",
-        );
+        self.shared_with(&[object, &format!("-Wl,-soname,{library}"), "-o", library]);
+    }
+
+    pub(crate) fn shared_with(&self, args: &[&str]) {
+        ok(Command::new("gcc").arg("-shared").args(args).current_dir(&self.dir), "gcc -shared");
     }
 
     /// The `libL*.so` entries of `out`'s `DT_NEEDED`, in order.

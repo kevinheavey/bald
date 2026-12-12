@@ -4,12 +4,12 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-fn mingw() -> bool {
+fn mingw(extra: &[&str]) -> Option<P> {
     if !has("x86_64-w64-mingw32-gcc") || !has("x86_64-w64-mingw32-ar") || !has("llvm-readobj") {
         eprintln!("skipping: the x86_64 MinGW toolchain or llvm-readobj is unavailable");
-        return false;
+        return None;
     }
-    true
+    extra.iter().all(|tool| has(tool)).then(P::new)
 }
 
 fn archive(t: &P, name: &str, member: &str) {
@@ -46,10 +46,7 @@ fn check_exit(t: &P, args: &[&str], expected: i32, why: &str) {
 
 #[test]
 fn gnu_wrap_redirects_a_weak_reference() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "m", "extern int t(void) __attribute__((weak));\nint start(void) { return t ? t() : 1; }\n");
     gcc(&t, "w", "int __real_t(void);\nint __wrap_t(void) { return 40 + __real_t(); }\n");
     gcc(&t, "d", "int t(void) { return 2; }\n");
@@ -66,10 +63,7 @@ fn gnu_wrap_redirects_a_weak_reference() {
 /// define the original public name for a wrapper's strong __real_t reference.
 #[test]
 fn gnu_wrap_does_not_publish_a_native_weak_fallback_as_the_real_definition() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "m", "__attribute__((weak)) int t(void) { return 2; }\nint start(void) { return t(); }\n");
     gcc(&t, "w", "int __real_t(void);\nint __wrap_t(void) { return 100 + __real_t(); }\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
@@ -88,10 +82,7 @@ fn gnu_wrap_does_not_publish_a_native_weak_fallback_as_the_real_definition() {
 
 #[test]
 fn gnu_defsym_definition_satisfies_a_weak_reference() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "m", "extern int t(void) __attribute__((weak));\nint start(void) { return t ? t() : 1; }\n");
     gcc(&t, "q", "int t2(void) { return 42; }\n");
     check_exit(&t, &["-e", "start", "--defsym=t=t2", "m.o", "q.o"], 42, "GNU ld binds the weak t to --defsym's t2");
@@ -99,10 +90,7 @@ fn gnu_defsym_definition_satisfies_a_weak_reference() {
 
 #[test]
 fn gnu_defsym_weak_reference_requires_an_archive_target_through_an_alias_chain() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "m", "extern int t(void) __attribute__((weak));\nint start(void) { return t ? t() : 1; }\n");
     gcc(&t, "q", "int t3(void) { return 42; }\n");
     archive(&t, "libq.a", "q.o");
@@ -121,10 +109,7 @@ fn gnu_defsym_weak_reference_requires_an_archive_target_through_an_alias_chain()
 /// the program returns `t2`'s value).
 #[test]
 fn gnu_defsym_definition_is_not_replaced_by_an_archive_member() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int t(void) { return 1; }\n__declspec(dllexport) int t2(void) { return 2; }\n");
     gcc(&t, "m", "int t(void);\nint start(void) { return t(); }\n");
     gcc(&t, "i", "__declspec(dllimport) int t(void);\nint start(void) { return t(); }\n");
@@ -155,10 +140,7 @@ fn gnu_defsym_definition_is_not_replaced_by_an_archive_member() {
 /// links in either input order.
 #[test]
 fn gnu_def_imports_do_not_define_a_name_an_object_defines() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int t(void) { return 1; }\n");
     gcc(&t, "m", "__declspec(dllimport) int t(void);\nint start(void) { return t(); }\n");
     gcc(&t, "o", "int t(void) { return 5; }\n");
@@ -191,10 +173,7 @@ fn gnu_def_imports_do_not_define_a_name_an_object_defines() {
 }
 
 fn def_import_orders(defs: &[(&str, &str)], orders: [([&str; 2], &str); 2], what: &str) {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int t(void) { return 1; }\n");
     gcc(&t, "e", "__declspec(dllexport) int t(void) { return 3; }\n");
     gcc(&t, "m", "int t(void);\nint start(void) { return t(); }\n");
@@ -236,10 +215,7 @@ fn gnu_def_imports_repeated_name_imports_the_last_entry() {
 /// already registered for the same public name, including direct DLL inputs.
 #[test]
 fn gnu_def_imports_keep_the_first_position_of_an_identical_binding() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int t(void) { return 1; }\n");
     gcc(&t, "e", "__declspec(dllexport) int t(void) { return 3; }\n");
     gcc(&t, "m", "int t(void);\nint start(void) { return t(); }\n");
@@ -280,10 +256,7 @@ fn gnu_def_imports_after_a_direct_dll_import_the_name() {
 
 #[test]
 fn gnu_exclude_libs_keeps_exporting_a_comdat_a_plain_object_also_defines() {
-    if !mingw() || !has("x86_64-w64-mingw32-g++") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&["x86_64-w64-mingw32-g++"]) else { return };
     let inline = "extern \"C\" {\ninline int t(void) { return 2; }\n}\n";
     std::fs::write(
         t.path("a.cpp"),
@@ -310,10 +283,7 @@ fn gnu_exclude_libs_keeps_exporting_a_comdat_a_plain_object_also_defines() {
 
 #[test]
 fn gnu_auto_import_of_data_from_an_import_library_links() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "ds", "__declspec(dllexport) int s[1] = {7};\n");
     gcc(&t, "ms", "extern int s[];\nint start(void) { return s[0]; }\nvoid _pei386_runtime_relocator(void) {}\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");

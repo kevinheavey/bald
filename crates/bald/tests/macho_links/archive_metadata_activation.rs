@@ -13,11 +13,7 @@ use std::process::Command;
 
 #[test]
 fn language_metadata_activates_members_in_any_archive_order() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let sections = [
         ("__TEXT,__swift5_types", true),
         ("__TEXT,__swift5_proto", true),
@@ -78,11 +74,7 @@ fn provision(path: &Path) -> Provision {
 
 #[test]
 fn activated_members_and_dylib_providers_order_as_in_ld64_lld() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _provider\n");
         let dylib =

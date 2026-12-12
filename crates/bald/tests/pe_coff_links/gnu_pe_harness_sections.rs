@@ -3,12 +3,12 @@ use bald_test_support_pe::pe::{P, has, run};
 use std::path::Path;
 use std::process::Command;
 
-fn mingw() -> bool {
+fn mingw(extra: &[&str]) -> Option<P> {
     if !has("x86_64-w64-mingw32-gcc") || !has("llvm-readobj") {
         eprintln!("skipping: the x86_64 MinGW toolchain or llvm-readobj is unavailable");
-        return false;
+        return None;
     }
-    true
+    extra.iter().all(|tool| has(tool)).then(P::new)
 }
 
 /// (name, RVA, size, characteristics) of each section header.
@@ -55,10 +55,7 @@ fn import_address_tables(image: &Path) -> Vec<(String, u64)> {
 /// directory (ReactOS/Windows `LdrpSnapIAT`), which covers `.idata` alone.
 #[test]
 fn gnu_singleton_import_address_table_lies_in_a_writable_section() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int s[1] = {7};\n");
     gcc(&t, "m", "extern int s[];\nint start(void) { return s[0]; }\n");
     let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
@@ -103,10 +100,7 @@ fn gnu_singleton_import_address_table_lies_in_a_writable_section() {
 /// the object still needs to be extracted from an archive.
 #[test]
 fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported() {
-    if !mingw() || !has("llvm-ar") || !has("llvm-nm") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&["llvm-ar", "llvm-nm"]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int s[1] = {7};\n");
     gcc(&t, "m", "extern int s[];\nint start(void) { return s[0]; }\n");
     gcc(&t, "o", "int s[1] = {5};\n");
@@ -150,10 +144,7 @@ fn gnu_import_library_member_extracted_before_a_later_definition_stays_imported(
 
 #[test]
 fn gnu_import_library_definition_replaces_a_weak_default() {
-    if !mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&[]) else { return };
     gcc(&t, "d", "__declspec(dllexport) int s[1] = {7};\n");
     gcc(
         &t,

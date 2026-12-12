@@ -16,13 +16,7 @@ use std::process::Command;
 /// `EXTERN`, with clang's LLVMgold, or without `-flto` both linkers agree.
 #[test]
 fn gnu_implicit_script_extern_keeps_a_bitcode_definition_prevailing() {
-    if !have(&["gcc", "ar", "nm"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "nm"], &[]) else { return };
     case.compile(&[], "main.c", "int main(void) { return 0; }\n");
     case.compile(&["-O2", "-flto"], "irs.c", "const char *f1(void) { return \"ir\"; }\n");
     case.compile(
@@ -59,13 +53,7 @@ fn gnu_implicit_script_extern_keeps_a_bitcode_definition_prevailing() {
 /// extracts `ar.o` but drops `libLu.so`) both linkers agree.
 #[test]
 fn gnu_undefined_root_beside_ir_demand_extracts_the_member_after_an_as_needed_library() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "ar", "readelf"], &[]) else { return };
     case.compile(&["-fPIC"], "l.c", "const char *f(void) { return \"L\"; }\n");
     ok(
         Command::new("gcc").args(["-shared", "l.o", "-o", "libLu.so", "-Wl,-soname,libLu.so"]).current_dir(&case.dir),
@@ -115,13 +103,7 @@ fn versioned_library(case: &Case, name: &str) {
 /// not count the IR reference and printed `L0` (PR 32854).
 #[test]
 fn gnu_ir_default_version_reference_binds_the_first_library() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     versioned_library(&case, "L1");
     versioned_library(&case, "L0");
     case.compile(
@@ -257,13 +239,7 @@ fn gnu_post_plugin_rescan_member_joins_its_archives_earlier_members() {
 /// (`L0`), as they do without `libL0.so` (both reopen `libL1.so`).
 #[test]
 fn gnu_post_plugin_rescan_does_not_reopen_an_earlier_library_for_a_settled_dso_reference() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "readelf"], &[]) else { return };
     for (name, source) in [
         ("L1", "const char *f(void) { return \"L1\"; }\n"),
         ("L0", "const char *f(void) { return \"L0\"; }\n"),
@@ -307,13 +283,7 @@ fn gnu_post_plugin_rescan_does_not_reopen_an_earlier_library_for_a_settled_dso_r
 /// program prints `A`.
 #[test]
 fn gnu_lto_definition_shadowing_a_deferred_versioned_library_is_exported() {
-    if !have(&["gcc", "nm"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc", "nm"], &[]) else { return };
     case.compile(
         &["-O1", "-fPIC"],
         "l.c",
@@ -361,13 +331,7 @@ fn gnu_lto_definition_shadowing_a_deferred_versioned_library_is_exported() {
 /// output and both linkers agree.
 #[test]
 fn gnu_rescan_member_comdat_group_yields_to_the_bitcode_owner() {
-    if !have(&["g++", "ar"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["g++", "ar"], &[]) else { return };
     let group = |value: u32| {
         format!("template <int N> struct T1_t {{ static int v; }};\ntemplate <int N> int T1_t<N>::v = {value};\n")
     };
@@ -426,13 +390,7 @@ fn gnu_rescan_member_comdat_group_yields_to_the_bitcode_owner() {
 /// `m.o`).
 #[test]
 fn gnu_undefined_root_beside_a_pinned_ir_reference_is_not_an_ir_error() {
-    if !have(&["gcc"]) {
-        return;
-    }
-    let case = Case::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = Case::with_lto(&["gcc"], &[]) else { return };
     case.compile(
         &["-fPIC"],
         "l.c",

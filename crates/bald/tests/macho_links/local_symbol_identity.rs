@@ -5,7 +5,6 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::have_tools;
 
 fn got(image: &Image) -> (u64, u64) {
     let got = image.section("__DATA_CONST", "__got").unwrap();
@@ -14,11 +13,7 @@ fn got(image: &Image) -> (u64, u64) {
 
 #[test]
 fn local_symbol_name_does_not_reach_another_objects_global() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let local = t.cc(arch, ".data\n.globl _entry\n_entry:.quad _same\n_same:.quad 123\n.subsections_via_symbols\n");
         let global = t.cc(arch, ".data\n.globl _same\n_same:.quad _missing\n.subsections_via_symbols\n");
@@ -32,11 +27,7 @@ fn local_symbol_name_does_not_reach_another_objects_global() {
 
 #[test]
 fn private_common_can_be_dead_stripped_from_a_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = t.cc(arch, ".text\n.globl _f\n_f:ret\n.private_extern _hidden\n.comm _hidden,4096,4\n");
         for reference in [true, false] {
@@ -51,11 +42,7 @@ fn private_common_can_be_dead_stripped_from_a_dylib() {
 
 #[test]
 fn local_personalities_keep_their_object_identity() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let flags = ["-dead_strip", "-exported_symbol", "_f", "-exported_symbol", "_g"];
     for arch in ARCHES {
         let source = |name: &str, body: &str| {

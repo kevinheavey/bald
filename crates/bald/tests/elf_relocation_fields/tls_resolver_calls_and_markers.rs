@@ -1,7 +1,7 @@
 //! i386 and PowerPC64 TLS sequences: what relaxes, and the resolver calls,
 //! `tls_index` setups and initial-exec loads a rewrite must keep.
 
-use crate::support::{assembly_image, link_assembly, ready};
+use crate::support::{asm_links, assembly_image, link_assembly};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 
 const I386: &str = "i386-linux-gnu";
@@ -11,10 +11,7 @@ const PPC64_TDATA: &str = ".section .tdata,\"awT\",@progbits\n.globl var\n.type 
 
 #[test]
 fn i386_negated_tls_offset_adds_the_relocation_addend() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     let source = format!(".text\n.globl _start\n_start: .long 7\n.reloc _start,R_386_TLS_LE_32,var\n{I386_TDATA}");
     assert_eq!(assembly_image(&t, I386, &source, &[]).words(".text")[0], 11);
 }
@@ -28,10 +25,7 @@ fn i386_lea(gd: bool) -> (&'static str, usize, &'static str) {
 /// observable.
 #[test]
 fn i386_dynamic_tls_rewrites_keep_calls_they_do_not_recognize() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     for gd in [true, false] {
         let (lea, field, family) = i386_lea(gd);
         let relocations = |callee: &str| {
@@ -66,10 +60,7 @@ fn i386_dynamic_tls_rewrites_keep_calls_they_do_not_recognize() {
 
 #[test]
 fn i386_versioned_resolver_still_relaxes() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     for gd in [true, false] {
         let (lea, field, family) = i386_lea(gd);
         let source = format!(
@@ -90,19 +81,14 @@ fn ppc64_words(t: &AsmLinks, body: &str) -> Vec<u32> {
 
 #[test]
 fn ppc64_complete_initial_exec_sequence_still_relaxes() {
-    if !ready() {
-        return;
-    }
-    let words = ppc64_words(&AsmLinks::new(), "ld 3,var@got@tprel(2)\nadd 3,3,var@tls\n");
+    let Some(t) = asm_links() else { return };
+    let words = ppc64_words(&t, "ld 3,var@got@tprel(2)\nadd 3,3,var@tls\n");
     assert_eq!(words[..2], [0x3c6d0000, 0x38639000]);
 }
 
 #[test]
 fn ppc64_mixed_marked_and_unmarked_resolver_calls_keep_both_indices() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     for kind in ["tlsgd", "tlsld"] {
         for versioned in [false, true] {
             let unmarked = if versioned { "legacy" } else { "__tls_get_addr" };
@@ -138,10 +124,7 @@ fn ppc64_mixed_marked_and_unmarked_resolver_calls_keep_both_indices() {
 
 #[test]
 fn ppc64_initial_exec_loads_without_a_rewritable_use_are_kept() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = asm_links() else { return };
     let unmarked = "ld 3,var@got@tprel(2)\nadd 3,3,13\n";
     for (body, loads) in
         [(unmarked.to_owned(), &[0][..]), (format!("ld 3,var@got@tprel(2)\nadd 3,3,var@tls\n{unmarked}"), &[0, 2])]

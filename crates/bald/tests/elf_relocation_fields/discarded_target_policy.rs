@@ -47,12 +47,12 @@ fn link_as(
         .output()
         .unwrap()
 }
-fn ready() -> bool {
+fn test_dir() -> Option<TestDir> {
     if available("clang") {
-        true
+        Some(TestDir::new())
     } else {
         eprintln!("skipping: clang required for cross ELF discard tests");
-        false
+        None
     }
 }
 fn group() -> &'static str {
@@ -81,10 +81,7 @@ fn symbol_value(t: &TestDir, name: &str) -> u64 {
     u64::from_str_radix(row.split_whitespace().nth(1).unwrap(), 16).unwrap()
 }
 fn allocated(target: Target) {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let a = object(&t, "a.s", target, group());
     for relocation in ["lost", ".text.foo+4"] {
         let b = object(
@@ -103,10 +100,7 @@ fn allocated(target: Target) {
     }
 }
 fn debug(target: Target) {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let a = object(&t, "a.s", target, group());
     for (name, value) in [(".debug_ranges", 1), (".debug_loc", 1), (".debug_info", 0)] {
         let b = object(
@@ -141,10 +135,7 @@ fn debug(target: Target) {
     assert_eq!(section_word(&t, ".debug_ranges", target), 0);
 }
 fn twin(target: Target) {
-    if !ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = test_dir() else { return };
     let prefix = object(&t, "prefix.s", target, ".section .debug_macro,\"\",@progbits\n.fill 16,1,0\n");
     let source = ".section .debug_macro,\"G\",@progbits,macro_sig,comdat\n.local macro_body\nmacro_body: .quad 42\n";
     let a = object(&t, "a.s", target, source);

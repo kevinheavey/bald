@@ -79,6 +79,10 @@ pub(crate) struct DylibLinks {
 }
 
 impl DylibLinks {
+    pub(crate) fn with_tools() -> Option<Self> {
+        Some(Self { md: Md::with_tools()?, serial: Cell::default() })
+    }
+
     pub(crate) fn new() -> Self {
         Self::default()
     }

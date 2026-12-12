@@ -4,7 +4,6 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::have_tools;
 use std::path::Path;
 
 /// The address `pointer` holds, after checking `expected` is there.
@@ -25,11 +24,7 @@ fn strings_merged(path: &Path) -> bool {
 
 #[test]
 fn interior_and_empty_strings_and_cross_section_merging_match_reference() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let objects = [
             t.cc(
@@ -61,11 +56,7 @@ fn interior_and_empty_strings_and_cross_section_merging_match_reference() {
 
 #[test]
 fn string_aliases_survive_renames_merges_and_edits() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let renames: [&[&str]; 3] = [
         &[],
         &["-rename_section", "__TEXT", "__other", "__TEXT", "__cstring"],

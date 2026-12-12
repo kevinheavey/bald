@@ -4,7 +4,7 @@
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_base::bald_executable;
-use bald_test_support_macho::macho::{have_tools, ld64, llvm_tool};
+use bald_test_support_macho::macho::{ld64, llvm_tool};
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -43,11 +43,7 @@ fn exports(arch: &str, symbols: &str) -> String {
 
 #[test]
 fn directives_at_version_endpoints_keep_libraries_and_ordinals() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _value\n");
         for directive in [
@@ -70,11 +66,7 @@ fn directives_at_version_endpoints_keep_libraries_and_ordinals() {
 
 #[test]
 fn previous_provider_fulfils_only_referenced_explicit_linkage() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let stub =
             t.stub(arch, "original", &exports(arch, "_value, _other, \"$ld$previous$/prior$2.0$1$11.0$12.0$_value$\""));
@@ -123,11 +115,7 @@ fn previous_provider_fulfils_only_referenced_explicit_linkage() {
 
 #[test]
 fn previous_provider_identity_survives_shared_install_names() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let original =
             t.stub(arch, "original", &exports(arch, "_value, \"$ld$previous$/prior$2.0$1$11.0$12.0$_value$\""));
@@ -152,11 +140,7 @@ fn previous_provider_identity_survives_shared_install_names() {
 
 #[test]
 fn hide_add_weak_and_malformed_directives_match_reference() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     let out = t.path("forms.dylib");
     for arch in ARCHES {
         let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _value\n");
@@ -208,11 +192,7 @@ fn hide_add_weak_and_malformed_directives_match_reference() {
 
 #[test]
 fn inlined_directives_preserve_umbrella_ownership() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = DylibLinks::new();
+    let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _value,_own\n");
         for directive in ["$ld$install_name$os11$/changed-sub", "$ld$previous$/prior$2$1$11$12$_value$"] {

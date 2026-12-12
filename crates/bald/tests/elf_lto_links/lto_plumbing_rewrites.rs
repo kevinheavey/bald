@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use crate::support::{GnuCase, have_gcc_lto};
-use bald_test_support_host_tools::{have, ok};
+use crate::support::GnuCase;
+use bald_test_support_host_tools::ok;
 use std::process::Command;
 
 /// GNU ld extracts an archive member only for a symbol that is still undefined.
@@ -13,13 +13,7 @@ use std::process::Command;
 /// in the ld.lld personality (LLD 23), bald agrees.
 #[test]
 fn gnu_undefined_root_satisfied_by_a_preempted_ir_member_extracts_no_later_member() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = GnuCase::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = GnuCase::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(&[], "main.c", "int main(void) { return 0; }\n");
     case.compile(&["-flto"], "ir.c", "__attribute__((weak)) const char *f1(void) { return \"ir\"; }\n");
     case.compile(
@@ -52,13 +46,7 @@ fn gnu_undefined_root_satisfied_by_a_preempted_ir_member_extracts_no_later_membe
 /// shared library instead of the member.
 #[test]
 fn gnu_shared_post_plugin_rescan_extracts_a_member_for_a_shared_library_reference() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = GnuCase::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = GnuCase::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(&["-flto", "-fPIC"], "plugin.c", "int plugin_entry(void) { return 1; }\n");
     case.compile(&["-fPIC"], "help.c", "int helper(void) { return 42; }\n");
     case.ar("libhelp.a", &["help.o"]);
@@ -110,13 +98,7 @@ fn gnu_shared_post_plugin_rescan_extracts_a_member_for_a_shared_library_referenc
 /// it.
 #[test]
 fn gnu_weak_reference_left_after_lto_stays_a_weak_dynamic_import() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = GnuCase::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = GnuCase::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(
         &["-flto"],
         "main.c",
@@ -159,13 +141,7 @@ fn gnu_weak_reference_left_after_lto_stays_a_weak_dynamic_import() {
 /// `-ls`, or without `-flto`, both linkers print `v1=1`.
 #[test]
 fn gnu_native_weak_reference_after_ir_demand_leaves_an_as_needed_library_unneeded() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = GnuCase::new();
-    if !have_gcc_lto(&case.dir) {
-        return;
-    }
+    let Some(case) = GnuCase::with_lto(&["gcc", "ar"], &[]) else { return };
     case.compile(
         &["-flto"],
         "main.c",
