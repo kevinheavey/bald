@@ -4,7 +4,7 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use bald_test_support_base::wait_child;
+use bald_test_support_drivers::wait_child;
 
 use super::{python, run, successful, workspace};
 

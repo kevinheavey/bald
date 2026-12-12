@@ -368,7 +368,7 @@ fn gnu_guarded_read_of_a_provided_symbol_settles() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let status = bald_test_support_base::wait_child(&mut child, std::time::Duration::from_secs(60));
+    let status = bald_test_support_drivers::wait_child(&mut child, std::time::Duration::from_secs(60));
     let status = status.expect("bald hangs planning the script's symbol reads");
     let mut stderr = String::new();
     std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut stderr).unwrap();

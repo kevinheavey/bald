@@ -12,8 +12,21 @@ pub fn skip<T>(reason: &str) -> Option<T> {
     None
 }
 
+/// The links a test runs inherit `.cargo/config.toml`'s `[env]`; a test binary
+/// started by hand has none, and its links would take production defaults.
+fn require_test_environment() {
+    static CHECKED: bald_par::Once<()> = bald_par::Once::new();
+    CHECKED.get_or_init(|| {
+        let names = ["BALD_INTERNAL_REPLACE_SPACING", "BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"];
+        let missing: Vec<&str> = names.into_iter().filter(|name| std::env::var_os(name).is_none()).collect();
+        let advice = "run tests through cargo, or set them as .cargo/config.toml does";
+        assert!(missing.is_empty(), "{} unset: {advice}", missing.join(" and "));
+    });
+}
+
 /// Locate the `bald` binary Cargo builds alongside its integration tests.
 pub fn bald_executable() -> PathBuf {
+    require_test_environment();
     if let Some(path) = std::env::var_os("CARGO_BIN_EXE_bald") {
         return path.into();
     }
@@ -46,21 +59,6 @@ pub fn stage_bfd_linker(binary: impl AsRef<Path>, linker: impl AsRef<Path>) -> s
     bald_test_support_lld::stage_gcc_linker(binary.as_ref(), linker.as_ref())
 }
 pub mod bytes;
-
-pub fn wait_child(child: &mut std::process::Child, timeout: std::time::Duration) -> Option<std::process::ExitStatus> {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            return Some(status);
-        }
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-}
 
 /// `dir/name`, a link to bald, so Bald runs as the named driver.
 pub fn bald_as(dir: &Path, name: &str) -> PathBuf {

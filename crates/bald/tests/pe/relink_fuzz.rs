@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use bald_test_support_base::{bald_executable, wait_child};
+use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::wait_child;
 use bald_test_support_pe::pe::pdb_streams_without_invocation;
 use bald_test_support_relink::exec::{available, checked};
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
