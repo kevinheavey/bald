@@ -6132,6 +6132,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-wasm-binary",
  "bald-wasm-compress",
+ "bald-wasm-const-expr",
  "bald-wasm-object",
  "bald-wasm-partial-types",
  "bald-wasm-values",
@@ -6314,6 +6315,7 @@ name = "bald-wasm-replace-state"
 version = "2.0.0"
 dependencies = [
  "bald-atomic-write",
+ "bald-cache-codec",
  "bald-input-cache-io",
  "bald-input-name",
  "bald-wasm-room",
