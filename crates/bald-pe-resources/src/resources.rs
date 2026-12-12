@@ -61,7 +61,7 @@ pub fn build_inputs(
     // The direct manifest path never touches the filesystem. In particular,
     // creating and deleting a temporary directory can cost more than emitting
     // this small COFF object on Windows.
-    let temp = (!files.is_empty() || !opts.manifest_inputs.is_empty() || merge)
+    let temp = (!files.is_empty() || merge)
         .then(tempfile::tempdir)
         .transpose()
         .context("cannot create resource conversion directory")?;
@@ -69,21 +69,14 @@ pub fn build_inputs(
     let mut resource_inputs: Vec<Vec<u8>> = files.iter().map(|(_, data)| data.to_vec()).collect();
     if opts.manifest_embed {
         let id = opts.manifest_id.unwrap_or(if dll { 2 } else { 1 });
-        let xml = default_manifest(objects, opts)?;
-        if files.is_empty() && opts.manifest_inputs.is_empty() && !merge {
-            return Ok(Some(manifest_object(xml.as_bytes(), id, machine, opts.timestamp, opts.lld_link)?));
-        }
-        let temp = temp.as_ref().expect("resource conversion needs a directory");
-        let default = temp.path().join("default.manifest");
-        let merged = temp.path().join("merged.manifest");
-        std::fs::write(&default, &xml)?;
-        let mut manifest = xml.into_bytes();
+        let mut manifest = default_manifest(objects, opts)?.into_bytes();
         if !opts.manifest_inputs.is_empty() {
-            manifest = merge_manifests(&manifest, &default, &merged, opts, cache)?;
+            manifest = merge_manifests(&manifest, opts, cache)?;
         }
         if files.is_empty() && !merge {
             return Ok(Some(manifest_object(&manifest, id, machine, opts.timestamp, opts.lld_link)?));
         }
+        let temp = temp.as_ref().expect("resource conversion needs a directory");
         let path = temp.path().join("manifest.res");
         let resource = manifest_resource(&manifest, id)?;
         std::fs::write(&path, &resource)?;
@@ -152,15 +145,14 @@ pub fn build_inputs(
     Ok(Some(object))
 }
 
-/// Merge the generated manifest with the `/MANIFESTINPUT` files with the
-/// SDK merger. Its result depends only on those bytes, which the relink
-/// cache records as inputs, so it is kept beside the cache under a digest of
-/// them: a relink with the same manifests neither runs the merger nor loses
-/// its null-link and patch proofs.
+/// Merge the generated manifest with the `/MANIFESTINPUT` files: in
+/// process (`bald_pe_manifest_merge`) where the outcome is certain, else
+/// with the SDK merger. The SDK merger's result depends only on those bytes,
+/// which the relink cache records as inputs, so it is kept beside the cache
+/// under a digest of them: a relink with the same manifests neither runs the
+/// merger nor loses its null-link and patch proofs.
 fn merge_manifests(
     generated: &[u8],
-    default: &std::path::Path,
-    merged: &std::path::Path,
     opts: &PeArgs,
     cache: bald_input_cache_state::CacheRecorder<'_>,
 ) -> Result<Vec<u8>> {
@@ -172,6 +164,7 @@ fn merge_manifests(
     // then refuses (LLD #58444): merge each distinct manifest once.
     let mut seen = std::collections::HashSet::new();
     let mut inputs = Vec::new();
+    let mut documents = vec![generated.to_vec()];
     for input in &opts.manifest_inputs {
         let bytes = std::fs::read(input).with_context(|| format!("cannot read manifest {}", input.display()))?;
         if !seen.insert(bytes.clone()) {
@@ -180,6 +173,11 @@ fn merge_manifests(
         key.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
         key.extend_from_slice(&bytes);
         inputs.push(input);
+        documents.push(bytes);
+    }
+    let documents: Vec<&[u8]> = documents.iter().map(Vec::as_slice).collect();
+    if let Some(manifest) = bald_pe_manifest_merge::merge(&documents) {
+        return Ok(manifest);
     }
     let digest = twox_hash::XxHash3_128::oneshot(&key).to_le_bytes();
     let memo = (cache.read().cache_path()).map(|path| bald_input_cache_io::side_file(path, ".manifest"));
@@ -188,14 +186,17 @@ fn merge_manifests(
     {
         return Ok(manifest.to_vec());
     }
+    let temp = tempfile::tempdir().context("cannot create manifest merge directory")?;
+    let (default, merged) = (temp.path().join("default.manifest"), temp.path().join("merged.manifest"));
+    std::fs::write(&default, generated)?;
     let mut command = Command::new(if cfg!(windows) { "mt.exe" } else { "llvm-mt" });
-    command.arg("/nologo").arg("/manifest").arg(default);
+    command.arg("/nologo").arg("/manifest").arg(&default);
     for input in inputs {
         command.arg("/manifest").arg(input);
     }
     command.arg(format!("/out:{}", merged.display()));
     run(&mut command)?;
-    let manifest = std::fs::read(merged)?;
+    let manifest = std::fs::read(&merged)?;
     match memo {
         Some(path) => {
             let mut saved = digest.to_vec();

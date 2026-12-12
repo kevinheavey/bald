@@ -16,6 +16,7 @@ bald-coff-directive-option.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-resource-values.workspace = true
 bald-pe-resources-read.workspace = true
+bald-pe-manifest-merge.workspace = true
 bald-input-cache-io.workspace = true
 bald-binary-read.workspace = true
 tempfile.workspace = true

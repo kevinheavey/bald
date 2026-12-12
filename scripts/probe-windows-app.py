@@ -99,8 +99,10 @@ def functional_cases(name: str, fixture: Path, directory: Path | None = None) ->
     if name == 'ninja':
         if directory is None:
             raise ValueError('Ninja validation needs an independent output directory')
+        # A fresh build directory: the build step must have work to do.
         work = directory / 'ninja-check'
-        work.mkdir(exist_ok=True)
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir()
         base = ['-C', str(work), '-f', str(fixture / 'build.ninja')]
         return [{'arguments': ['--version'], 'exit_code': 0, 'stdout': '1.13.2\n'},
                 {'arguments': [*base, '-j', '2'], 'exit_code': 0, 'stdout_contains_all': ['WRITE out-a.txt', 'COPY out-b.txt']},

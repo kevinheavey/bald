@@ -17739,6 +17739,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-manifest-merge"
+version = "1.0.0"
+
+[[package]]
 name = "bald-pe-map"
 version = "1.0.0"
 dependencies = [
@@ -18020,6 +18024,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-par",
+ "bald-pe-manifest-merge",
  "bald-pe-msvc-dirs",
  "bald-pe-resource-values",
  "bald-pe-resources-read",
