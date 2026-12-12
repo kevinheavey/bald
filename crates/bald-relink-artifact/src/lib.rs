@@ -179,13 +179,14 @@ pub fn after_publish(cache: CacheRead<'_>, output: &Path, map: &Path, transactio
 
 /// Recreate the map even if a build system deleted or edited its old copy.
 pub fn replay(
+    par: &bald_par::Par,
     cache: CacheRead<'_>,
     output: &Path,
     map: &Path,
     bytes: &[u8],
     transaction: &bald_output_io::OutputTransaction,
 ) -> anyhow::Result<()> {
-    bald_par::temp_root(|par| bald_output_io::write_artifact(par, map, bytes, transaction))?;
+    bald_output_io::write_artifact(par, map, bytes, transaction)?;
     after_publish(cache, output, map, transaction);
     Ok(())
 }

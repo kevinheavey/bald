@@ -676,21 +676,26 @@ fn write_inner(
             .is_some();
     let metadata_job = || bald_par::temp_root(|par| symbol_metadata(par, &layout.symbols.symtab, tiny_metadata));
     let open_job = move || {
-        open_and_plan(OpenPlanRequest {
-            output_transaction,
-            storage,
-            cache,
-            path,
-            files,
-            job_layout: bald_output_build::JobLayout::of(layout),
-            file_data_end: layout.image.file_data_end,
-            slots: layout.image.slots
-                && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
-            merge_writes: &layout.sections.merge_writes,
-            prepared_output,
-            ordered_chunk_bytes,
-            streaming_write,
-            giant_write,
+        bald_par::temp_root(|par| {
+            open_and_plan(
+                par,
+                OpenPlanRequest {
+                    output_transaction,
+                    storage,
+                    cache,
+                    path,
+                    files,
+                    job_layout: bald_output_build::JobLayout::of(layout),
+                    file_data_end: layout.image.file_data_end,
+                    slots: layout.image.slots
+                        && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
+                    merge_writes: &layout.sections.merge_writes,
+                    prepared_output,
+                    ordered_chunk_bytes,
+                    streaming_write,
+                    giant_write,
+                },
+            )
         })
     };
     let (metadata, open_plan) = if tiny_metadata {
@@ -841,20 +846,25 @@ fn write_inner(
     if output_transaction.staging().prefers_fresh_sparse() {
         bald_output_prepare::allocate_sections(&file, &layout.sections.outsecs, (symtab_off, total_size))?;
     }
-    let MappedOutput { mut map, prepared_covers_output, population } = map_output(MapRequest {
-        compare_reused,
-        path,
-        file: &file,
-        prepared_map,
-        total_size,
-        symtab_off,
-        section_bytes: section_file_bytes(&layout.sections.outsecs),
-        sparse_output: output_transaction.staging().prefers_fresh_sparse(),
-        reused,
-        streaming_write,
-        upfront: &upfront,
-        upfront_code: (&upfront_code, layout.target.arch, layout.target.lld),
-        stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
+    let MappedOutput { mut map, prepared_covers_output, population } = bald_par::temp_root(|par| {
+        map_output(
+            par,
+            MapRequest {
+                compare_reused,
+                path,
+                file: &file,
+                prepared_map,
+                total_size,
+                symtab_off,
+                section_bytes: section_file_bytes(&layout.sections.outsecs),
+                sparse_output: output_transaction.staging().prefers_fresh_sparse(),
+                reused,
+                streaming_write,
+                upfront: &upfront,
+                upfront_code: (&upfront_code, layout.target.arch, layout.target.lld),
+                stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
+            },
+        )
     })?;
     let out: &mut [u8] = &mut map[..total_size as usize];
 

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-env.workspace = true
 bald-error.workspace = true
 serde = { version = "1", features = ["derive"] }

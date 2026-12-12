@@ -190,7 +190,9 @@ impl<'tracking> Chosen<'tracking> {
         Self { order: DrainOrder::Scan((0..inputs).map(|input| lazy.order().read(input)).collect()), ..Self::default() }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
     pub fn in_scan_order_seeded<T, R>(
+        par: &bald_par::Par,
         keys: &'tracking bald_input_name::NameHashKeys,
         files: &[T],
         lazy: &bald_resolve_lazy_table::LazyTable,
@@ -207,25 +209,23 @@ impl<'tracking> Chosen<'tracking> {
         for (visit, file) in chosen.visits_mut().unwrap().iter_mut().zip(files) {
             *visit = visit.with_group_pass(file.group_event_pass());
         }
-        bald_par::temp_root(|par| chosen.map_walk.track_commons(par, keys, files, lazy, rename));
-        bald_par::temp_root(|par| {
-            chosen.map_walk.track_weak(
-                par,
-                keys,
-                files,
-                lazy,
-                seeds
-                    .iter()
-                    .enumerate()
-                    .map(|(index, seed)| (index, seed.weak_undefined.as_slice(), seed.queue.as_slice())),
-            )
-        });
+        chosen.map_walk.track_commons(par, keys, files, lazy, rename);
+        chosen.map_walk.track_weak(
+            par,
+            keys,
+            files,
+            lazy,
+            seeds
+                .iter()
+                .enumerate()
+                .map(|(index, seed)| (index, seed.weak_undefined.as_slice(), seed.queue.as_slice())),
+        );
         // Seeding reads only the inputs and the table's fixed facts, so a
         // replay after `reset_states` reuses the first seeded tracker.
         chosen.group_passes = groups
             .get_or_init(|| {
                 let mut groups = bald_resolve_group_passes::tracking::GroupTracking::default();
-                bald_par::temp_root(|par| groups.seed(par, files, lazy, roots, keys, rename));
+                groups.seed(par, files, lazy, roots, keys, rename);
                 groups
             })
             .clone();
@@ -801,11 +801,12 @@ where
 
 /// Reset only per-attempt table state and extraction reporting.
 pub fn forget_attempt(
+    par: &bald_par::Par,
     lazy: &LazyTable,
     why: Option<&mut Vec<bald_resolve_extract_types::WhyExtract<'_>>>,
     recorded: usize,
 ) {
-    bald_par::temp_root(|par| lazy.reset_states(par));
+    lazy.reset_states(par);
     if let Some(records) = why {
         records.truncate(recorded);
     }

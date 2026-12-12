@@ -102,31 +102,34 @@ fn rebind_missing<'link>(
     // already emitted for unrelated unresolved names during initial resolution.
     let undefined = std::mem::replace(&mut resolution.undefined, vec![id]);
     let tail = std::mem::replace(&mut resolution.undefined_tail, resolution.globals.len());
-    let result = bald_resolve_run::diagnose_live_undefined(
-        diagnostics,
-        resolution,
-        bald_resolve_run::UndefinedDiagnosticInputs {
-            gc_sections: args.elf.layout.gc_sections,
-            pic: args.elf.output_kind.is_pie(),
-            relocatable: false,
-            script: inputs.options.script.sections,
-            discarded: inputs.discarded,
-            files: inputs.files,
-            unresolved: bald_args_elf::Unresolved::ReportAll,
-            undef_action: match args.elf.linking.undef_action {
-                UndefAction::ReportOnly => UndefAction::ReportOnly,
-                UndefAction::Warn | UndefAction::Fail => UndefAction::Fail,
+    let result = bald_par::temp_root(|par| {
+        bald_resolve_run::diagnose_live_undefined(
+            par,
+            diagnostics,
+            resolution,
+            bald_resolve_run::UndefinedDiagnosticInputs {
+                gc_sections: args.elf.layout.gc_sections,
+                pic: args.elf.output_kind.is_pie(),
+                relocatable: false,
+                script: inputs.options.script.sections,
+                discarded: inputs.discarded,
+                files: inputs.files,
+                unresolved: bald_args_elf::Unresolved::ReportAll,
+                undef_action: match args.elf.linking.undef_action {
+                    UndefAction::ReportOnly => UndefAction::ReportOnly,
+                    UndefAction::Warn | UndefAction::Fail => UndefAction::Fail,
+                },
+                ignore_unresolved: &args.elf.linking.ignore_unresolved,
+                // ELF finish checks explicit header requirements after the final layout.
+                require_defined: &[],
+                shared: false,
+                no_undefined: args.elf.linking.no_undefined,
+                ld_lld: false,
+                debug: bald_layout_bin_names::DebugOutput::new(args.common.strip_debug, false, false)
+                    .with_gdb_only(args.common.strip_debug_gdb),
             },
-            ignore_unresolved: &args.elf.linking.ignore_unresolved,
-            // ELF finish checks explicit header requirements after the final layout.
-            require_defined: &[],
-            shared: false,
-            no_undefined: args.elf.linking.no_undefined,
-            ld_lld: false,
-            debug: bald_layout_bin_names::DebugOutput::new(args.common.strip_debug, false, false)
-                .with_gdb_only(args.common.strip_debug_gdb),
-        },
-    );
+        )
+    });
     resolution.undefined = undefined;
     resolution.undefined_tail = tail;
     if id.index() < tail && !resolution.undefined.contains(&id) {

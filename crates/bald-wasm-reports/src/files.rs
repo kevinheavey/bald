@@ -194,7 +194,7 @@ pub fn finish(
     );
     check_inputs(&keys, dependencies)?;
     if let Some(path) = trace.as_deref() {
-        bald_timing::write_time_trace(path, 0, timer.samples(), transaction)?;
+        bald_par::temp_root(|par| bald_timing::write_time_trace(par, path, 0, timer.samples(), transaction))?;
     }
     if let Some(path) = &opts.reproduce {
         let argv: Vec<_> = opts.command_line.iter().map(String::as_str).collect();

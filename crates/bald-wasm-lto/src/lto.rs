@@ -615,7 +615,8 @@ impl<'a> Lto<'a> {
                     name.push(index.to_string());
                     name.into()
                 };
-                opts.write_report(&path, bytes).with_context(|| format!("writing LTO object {}", path.display()))?;
+                bald_par::temp_root(|par| opts.write_report(par, &path, bytes))
+                    .with_context(|| format!("writing LTO object {}", path.display()))?;
             }
         }
         if let Some(mut replay) = replay {
