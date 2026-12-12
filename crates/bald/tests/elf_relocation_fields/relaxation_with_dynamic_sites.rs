@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use crate::support::threaded_command;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
@@ -47,15 +48,13 @@ fn weak_large_model_calls_use_the_plt_without_acquiring_a_canonical_address() {
                             continue;
                         }
                         let image = t.path("consumer");
-                        let mut command = Command::new(&linker);
-                        command.env("BALD_CACHE", "0").args([pie, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]);
-                        if linker == bald_bfd_executable() {
-                            command.args(["--no-fork", threads]);
-                        }
+                        let mut command = threaded_command(
+                            &linker,
+                            threads,
+                            &[pie, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"],
+                        );
                         command.arg(&object);
-                        if linked_provider {
-                            command.arg(&library);
-                        }
+                        command.args(linked_provider.then_some(&library));
                         command.arg("-o").arg(&image).checked_as("link weak PLTOFF call");
                         let output = Command::new(&image).env("LD_PRELOAD", &library).output().unwrap();
                         assert_eq!(
@@ -134,16 +133,11 @@ fn link_riscv(t: &TestDir, source: &str, check: impl Fn(&Path, bool, bool)) {
                 for relaxed in [false, true] {
                     for threads in ["--threads=1", "--threads=4"] {
                         let image = t.path("image");
-                        let mut command = Command::new(&linker);
-                        command.env("BALD_CACHE", "0").args(["-flavor", personality]).args([
-                            mode,
-                            "-Bsymbolic",
-                            "-z",
-                            "notext",
-                        ]);
-                        if linker == bald_bfd_executable() {
-                            command.args(["--no-fork", threads]);
-                        }
+                        let mut command = threaded_command(
+                            &linker,
+                            threads,
+                            &["-flavor", personality, mode, "-Bsymbolic", "-z", "notext"],
+                        );
                         if packed {
                             command.args(["-z", "pack-relative-relocs"]);
                             if mode == "-shared" {
@@ -193,11 +187,7 @@ fn symbolic_relocations_in_relaxed_code_follow_their_sites() {
     for mode in ["-no-pie", "-pie", "-shared"] {
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("consumer");
-            let mut command = Command::new(&linker);
-            command.env("BALD_CACHE", "0").args([mode, "-z", "notext"]);
-            if linker == bald_bfd_executable() {
-                command.args(["--no-fork", threads]);
-            }
+            let mut command = threaded_command(&linker, threads, &[mode, "-z", "notext"]);
             command.arg(&object).arg(&library).arg("-o").arg(&image).checked_as("link relaxed symbolic site");
             assert_eq!(sym_addr(&image, "pointer") - sym_addr(&image, "_start"), 8);
             let relocs = readelf_stdout(&["-rW"], &image);

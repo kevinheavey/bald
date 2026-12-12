@@ -1,11 +1,8 @@
 #![cfg(target_os = "linux")]
-use crate::support::{link_as, records, refused, success, test_dir};
+use crate::support::{cross_object as object, link_as, records, refused, success, test_dir, with_image};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use std::path::{Path, PathBuf};
-fn object(t: &TestDir, target: &str, name: &str, source: &str) -> PathBuf {
-    clang_object(&t.path(name), source, &["-target", target])
-}
 /// A GNU-mode shared library named `name` built from `source`.
 fn library(t: &TestDir, target: &str, name: &str, source: &str) -> PathBuf {
     let input = object(t, target, &format!("{name}.s"), source);
@@ -23,9 +20,8 @@ fn place_and_symbol(record: &str) -> (u64, &str) {
 /// to fit") and LLD ("out of range") refuse it rather than wrap the field.
 #[test]
 fn i386_pc16_against_undefined_weak_out_of_range_is_refused() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let input = object(&t, "i386-linux-gnu", "pc16.s", ".globl _start\n_start: ret\n.word w - .\n.weak w\n");
-    let image = t.path("image");
     for lld in [false, true] {
         refused(link_as(&t, lld, &image, &[&input], &["-m", "elf_i386", "-static"]), "out of range for R_386_PC16");
     }
@@ -39,7 +35,7 @@ const LOONGARCH: &str = "loongarch64-linux-gnu";
 /// whose symbol stays unbound, dropping the addend (without `-z notext`).
 #[test]
 fn loongarch64_nopie_weak_data_word_keeps_its_addend_without_a_record() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library = library(&t, LOONGARCH, "libf", ".text\n.globl f\n.type f,@function\nf: ret\n");
     let input = object(
         &t,
@@ -47,7 +43,6 @@ fn loongarch64_nopie_weak_data_word_keeps_its_addend_without_a_record() {
         "weak.s",
         ".text\n.globl _start\n_start: ret\n.data\n.globl word\nword: .dword w+8\n.weak w\n",
     );
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&input, &library], &["-no-pie"]));
         assert!(readelf_stdout(&["-dW"], &image).contains("NEEDED"), "lld={lld}: not a dynamic executable");
@@ -62,12 +57,11 @@ fn loongarch64_nopie_weak_data_word_keeps_its_addend_without_a_record() {
 /// PLT entry, which the protected function would refuse.
 #[test]
 fn loongarch64_notext_text_word_naming_protected_library_function_stays_symbolic() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library =
         library(&t, LOONGARCH, "libpf", ".text\n.globl pf\n.protected pf\n.type pf,@function\npf: li.w $a0, 42\nret\n");
     let input =
         object(&t, LOONGARCH, "text.s", ".text\n.globl _start\n_start: ret\n.balign 8\n.globl word\nword: .dword pf\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&input, &library], &["-no-pie", "-z", "notext"]));
         let symbolic = records(&image, "R_LARCH_64");
@@ -86,11 +80,10 @@ const PPC32: &str = "powerpc-linux-gnu";
 /// the protected variable would refuse).
 #[test]
 fn ppc32_notext_text_word_naming_protected_library_data_stays_symbolic() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library =
         library(&t, PPC32, "libpd", ".data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,4\npd: .long 7\n");
     let input = object(&t, PPC32, "text.s", ".text\n.globl _start\n_start: blr\n.globl word\nword: .long pd\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&input, &library], &["-no-pie", "-z", "notext"]));
         let word = sym_addr(&image, "word");
@@ -108,11 +101,10 @@ fn ppc32_notext_text_word_naming_protected_library_data_stays_symbolic() {
 /// as GNU ld and LLD write it.
 #[test]
 fn ppc32_data_word_naming_protected_library_data_takes_one_record() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     let library =
         library(&t, PPC32, "libpd", ".data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,4\npd: .long 7\n");
     let input = object(&t, PPC32, "data.s", ".text\n.globl _start\n_start: blr\n.data\n.globl word\nword: .long pd\n");
-    let image = t.path("image");
     for lld in [false, true] {
         success(link_as(&t, lld, &image, &[&input, &library], &["-no-pie"]));
         let symbolic = records(&image, "R_PPC_ADDR32");
@@ -188,7 +180,7 @@ fn ppc32_gnu_dtprel32_words_naming_preemptible_thread_locals_take_loader_records
 /// links both, and so does GNU mode.
 #[test]
 fn ppc32_lld_address_halves_refuse_loader_bound_symbols() {
-    let Some(t) = test_dir() else { return };
+    let Some((t, image)) = test_dir().map(with_image) else { return };
     // A shared library on the link line makes the PIE's weak reference the
     // loader's to bind.
     let library = library(&t, PPC32, "libf", ".text\n.globl f\n.type f,@function\nf: blr\n");
@@ -196,7 +188,6 @@ fn ppc32_lld_address_halves_refuse_loader_bound_symbols() {
     let code = object(&t, PPC32, "code.s", ".text\n.globl g\ng: lis 3, a@ha\naddi 3, 3, a@l\nblr\n");
     // In another object, so the assembler leaves the fields to the link.
     let absolute = object(&t, PPC32, "abs.s", ".globl a\n.set a, 0x1234\n");
-    let image = t.path("image");
     let cases: [(&[&Path], &str, &str); 2] =
         [(&[&weak, &library], "-pie", "`w`"), (&[&code, &absolute], "-shared", "`a`")];
     for (inputs, output, symbol) in cases {

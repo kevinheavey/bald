@@ -10,24 +10,28 @@ use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::Output;
 
 pub(crate) fn link(input: &Path, output: &Path, flags: &[&str]) -> Output {
     let mut command = Command::new(bald_bfd_executable());
     let flags = bald_test_support_lld::take_elf_flavor(&mut command, flags);
-    command
-        .env("BALD_CACHE", "0")
-        .args(["--no-fork", "--threads=1"])
-        .args(flags)
-        .input_output(input, output)
-        .output()
-        .unwrap()
+    command.env("BALD_CACHE", "0");
+    link_objects(command, output, &[input], &flags)
 }
 
 pub(crate) fn test_dir() -> Option<TestDir> {
     ready().then(TestDir::new)
+}
+
+pub(crate) fn with_image(t: TestDir) -> (TestDir, PathBuf) {
+    let image = t.path("image");
+    (t, image)
+}
+
+pub(crate) fn cross_object(t: &TestDir, target: &str, name: &str, source: &str) -> PathBuf {
+    bald_test_support_base::elf_tools::clang_object(&t.path(name), source, &["-target", target])
 }
 
 pub(crate) fn asm_links() -> Option<AsmLinks> {
@@ -60,14 +64,29 @@ pub(crate) fn success(out: Output) {
 /// Select GNU or LLD explicitly, independent of the default or inherited environment.
 pub(crate) fn link_as(t: &TestDir, lld: bool, image: &Path, inputs: &[&Path], flags: &[&str]) -> Output {
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    uncached(program)
-        .args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }])
-        .args(["--no-fork", "--threads=1"])
-        .args(flags)
-        .args(inputs)
-        .output_file(image)
-        .output()
-        .unwrap()
+    let mut command = uncached(program);
+    command.args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }]);
+    link_objects(command, image, inputs, flags)
+}
+
+/// Select the dialect by executable name alone, either `ld` or `ld.lld`.
+pub(crate) fn link_by_name(t: &TestDir, lld: bool, image: &Path, inputs: &[&Path], flags: &[&str]) -> Output {
+    let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
+    link_objects(uncached(program), image, inputs, flags)
+}
+
+pub(crate) fn link_objects(mut command: Command, image: &Path, inputs: &[&Path], flags: &[&str]) -> Output {
+    command.args(["--no-fork", "--threads=1"]).args(flags).args(inputs).output_file(image).output().unwrap()
+}
+
+/// Keep Bald's thread controls out of reference linker invocations.
+pub(crate) fn threaded_command(linker: &Path, threads: &str, flags: &[&str]) -> Command {
+    let mut command = uncached(linker);
+    command.args(flags);
+    if linker == bald_bfd_executable() {
+        command.args(["--no-fork", threads]);
+    }
+    command
 }
 
 pub(crate) fn link_assembly(t: &AsmLinks, target: &str, source: &str, flags: &[&str]) -> Output {

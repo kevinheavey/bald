@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use crate::support::threaded_command;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
@@ -56,15 +57,11 @@ fn check_legacy_slots(count: u64) {
                 for threads in ["--threads=1", "--threads=4"] {
                     for linker in [Path::new("ld").to_path_buf(), bald_bfd_executable()] {
                         let image = t.path("hooks");
-                        let mut command = Command::new(&linker);
-                        command.env("BALD_CACHE", "0").args([
-                            "-pie",
-                            "--dynamic-linker",
-                            "/lib64/ld-linux-x86-64.so.2",
-                        ]);
-                        if linker == bald_bfd_executable() {
-                            command.args(["--no-fork", threads]);
-                        }
+                        let mut command = threaded_command(
+                            &linker,
+                            threads,
+                            &["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"],
+                        );
                         if packed {
                             command.args(["-z", "pack-relative-relocs"]);
                         }
