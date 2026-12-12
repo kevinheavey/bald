@@ -82,7 +82,8 @@ fn pr_15864_incremental_link_without_plt() {
             let out = f.gold(&args);
             let text = no_crash(&out, "incremental link without PLT");
             assert!(out.status.success(), "{args:?}: {text}");
-            assert_eq!(f.exec(exe).status.code(), Some(5), "{exe}");
+            let run = if emulation == Some("elf_i386") { f.exec_i386(exe) } else { f.exec(exe) };
+            assert_eq!(run.status.code(), Some(5), "{exe}");
         }
     }
     let out = f.gold(&["--incremental", "t64.o", "-e", "_sysInit", "-o", "plain"]);

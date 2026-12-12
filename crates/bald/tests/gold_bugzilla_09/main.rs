@@ -7,10 +7,11 @@
 #![cfg(not(windows))]
 
 mod support;
+use support::elf64_sections;
 
 use std::path::Path;
 
-use support::{Fixture, elf64_sections, no_crash, rejected, stderr, stdout};
+use bald_test_support_gold::{Fixture, no_crash, rejected, stderr, stdout};
 
 mod relocs;
 mod scripts;

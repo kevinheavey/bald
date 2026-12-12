@@ -74,6 +74,7 @@ dependencies = [
  "bald-test-support-dynamic",
  "bald-test-support-elf",
  "bald-test-support-elf-rewrite",
+ "bald-test-support-gold",
  "bald-test-support-host-tools",
  "bald-test-support-incremental",
  "bald-test-support-installed-lto",
@@ -19644,6 +19645,13 @@ dependencies = [
  "sha2",
  "shlex",
  "tempfile",
+]
+
+[[package]]
+name = "bald-test-support-gold"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-base",
 ]
 
 [[package]]
