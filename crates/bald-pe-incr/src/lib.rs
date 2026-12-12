@@ -129,8 +129,9 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
     bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
-    let (mut found, archives, gone, selection_proven, moved) =
-        expand::changed_objects(&state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
+    let (mut found, archives, gone, selection_proven, moved) = bald_par::temp_root(|par| {
+        expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))
+    })?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
     if selection_proven {
@@ -437,7 +438,8 @@ fn finish(
 ) -> Result<Patched, Miss> {
     // What the changed objects refer to is used from now on, by them. A
     // definition only objects of this patch refer to may move freely.
-    let auto_scope_changes = bald_pe_incr_pseudo_live::scope::refer(&mut state, &objects)?;
+    let auto_scope_changes =
+        bald_par::temp_root(|par| bald_pe_incr_pseudo_live::scope::refer(par, &mut state, &objects))?;
     let auto_definitions = bald_pe_incr_pseudo_live::definitions::prepare(
         &mut state,
         &objects,
@@ -684,7 +686,7 @@ fn finish(
     bald_pe_incr_metadata::rewrite(&mut state, headers, &objects, &layouts, &mut image)?;
     bald_pe_incr_metadata::guard::rewrite(&state, headers, &mut image)?;
     bald_pe_incr_directories::pdata::rewrite(&mut state, headers, &mut image, &removed, &pdata)?;
-    bald_pe_incr_directories::relocs::rewrite(headers, &mut image, &removed, &bases)?;
+    bald_par::temp_root(|par| bald_pe_incr_directories::relocs::rewrite(par, headers, &mut image, &removed, &bases))?;
     let mut debug_bindings = tables.absolute.debug_bindings(&imported);
     if pdb.is_some() && state.pseudo.is_some() {
         let publics = bald_pe_incr_pseudo_live::definitions::publics(&state, &objects);

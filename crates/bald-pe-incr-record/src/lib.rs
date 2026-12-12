@@ -97,7 +97,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     let direct = p.weak_aliases.is_empty() && p.directive_aliases.is_empty();
     let observed = ObservedLock::new(Vec::new());
     let mut names: Vec<Named> =
-        bald_pe_incr_root_record::observations::collect(inputs.definitions, &observed, |batch, (name, def)| {
+        bald_pe_incr_root_record::observations::collect(par, inputs.definitions, &observed, |batch, (name, def)| {
             let source = def.source();
             if !direct || public_boundary || source.is_none() {
                 batch.observe(inputs.objects, direct, name, *def);

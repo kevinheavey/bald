@@ -11,12 +11,12 @@ pub const PDB_KEPT: &str = ".pdb-output";
 /// rustc deletes them. Run once the outputs are in place. Only Windows keeps
 /// the image: the side-output proof needs its file identity, which only a
 /// hard link preserves, so a restored copy would still link in full.
-pub fn retain_outputs(output: &Path, pdb: Option<&Path>, cache: &Path) {
+pub fn retain_outputs(par: &bald_par::Par, output: &Path, pdb: Option<&Path>, cache: &Path) {
     if cfg!(windows) {
-        bald_par::temp_root(|par| bald_output_retain::retain(par, output, cache));
+        bald_output_retain::retain(par, output, cache);
     }
     if let Some(pdb) = pdb {
-        bald_par::temp_root(|par| bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT));
+        bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT);
     }
 }
 
@@ -59,6 +59,7 @@ fn written(ok: bool) -> anyhow::Result<()> {
 /// and written last, so a crash leaves no reusable proof for a partly
 /// written image.
 pub fn commit(
+    par: &bald_par::Par,
     c: &Commit<'_, '_, '_, '_, '_>,
     timer: &mut bald_timing::Timer,
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
@@ -77,8 +78,8 @@ pub fn commit(
     } else {
         None
     };
-    let side_outputs = bald_par::temp_root(|par| Proof::read(par, c.cache.read(), request))
-        .ok_or("the side outputs changed during patch preparation")?;
+    let side_outputs =
+        Proof::read(par, c.cache.read(), request).ok_or("the side outputs changed during patch preparation")?;
     // Open all destinations and recheck identities before modifying anything.
     let raced = "the output or PDB changed during the patch";
     let file = std::fs::OpenOptions::new()
@@ -122,7 +123,7 @@ pub fn commit(
     }
     let tx = Transaction::open(c.cache).ok_or(CACHE)?;
     let result = (|| -> anyhow::Result<()> {
-        bald_par::temp_root(|par| side_outputs.stage(par, request))?;
+        side_outputs.stage(par, request)?;
         // Disown the output before mutation, as every format's commit does:
         // until the final identity below, no proof can reuse this cache for
         // a partly written image, PDB or patch state.
@@ -143,17 +144,14 @@ pub fn commit(
             let kept = cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT));
             stage(path, pdb, bald_output_io::OutputMode::Regular, kept)?;
         }
-        bald_par::temp_root(|par| -> std::io::Result<()> {
-            bald_output_patch_write::write_mapped(par, &file, &c.writes, c.len)?;
-            if let Some((_, pdb, writes)) = &pdb_file {
-                bald_output_patch_write::write_mapped(par, pdb, &writes.writes, Some(writes.len as u64))?;
-            }
-            Ok(())
-        })?;
-        bald_par::temp_root(|par| request.output_transaction.publish(par))?;
+        bald_output_patch_write::write_mapped(par, &file, &c.writes, c.len)?;
+        if let Some((_, pdb, writes)) = &pdb_file {
+            bald_output_patch_write::write_mapped(par, pdb, &writes.writes, Some(writes.len as u64))?;
+        }
+        request.output_transaction.publish(par)?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
-            bald_par::temp_root(|par| digests.note_patched(par, request.output, &dirty));
+            digests.note_patched(par, request.output, &dirty);
         }
         // No fsync, as full links write without one: the next link proves the
         // outputs by identity and hash. Syncing flushed every page a recent
@@ -195,7 +193,7 @@ pub fn commit(
         }
         if valid
             && let Some(repaired) = repaired
-            && let Some(identity) = bald_par::temp_root(|par| patched_identity(par, c.cache, request.output, None))
+            && let Some(identity) = patched_identity(par, c.cache, request.output, None)
         {
             let tx = repaired.prepare_pe(
                 manifest.as_ref(),
@@ -222,7 +220,7 @@ pub fn commit(
             request.output,
         )?;
         if let Some(cache_path) = c.cache.cache_path() {
-            retain_outputs(request.output, request.options.pdb.as_deref(), cache_path);
+            retain_outputs(par, request.output, request.options.pdb.as_deref(), cache_path);
             // Reuse the verified ledger when neither input replay nor metadata
             // changed its contents. A failed previous write leaves an absent
             // ledger, which the next attempt already rejects before patching.

@@ -74,12 +74,13 @@ impl Proved {
 /// `budget` bytes of them link faster in full
 /// (`bald_pe_incr_files::Costs::changed_budget`).
 pub fn changed_objects<'d, D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     state: &State,
     changed: &'d BTreeMap<String, D>,
     selected: Option<&bald_pe_incr_selection::Selected>,
     (proved, budget): (&Proved, Option<u64>),
 ) -> Result<Expanded<'d>, Refusal> {
-    let selected = selected.filter(|proof| bald_par::temp_root(|par| proof.matches(par, state, changed)));
+    let selected = selected.filter(|proof| proof.matches(par, state, changed));
     let mut bytes: BTreeMap<String, &'d [u8]> = BTreeMap::new();
     let mut rebuilt = Vec::new();
     let mut present = rustc_hash::FxHashSet::default();
@@ -96,7 +97,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         if data.starts_with(b"MZ") {
             return Err(format!("{path}, a DLL linked directly, changed").into());
         }
-        let archive = bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data))
+        let archive = bald_coff_archive::Archive::parse(par, data)
             .map_err(|_| format!("{path} is no longer a readable archive"))?;
         if let Some((_, _, index)) = state.indexes.iter().find(|(recorded, ..)| recorded == path) {
             let thin = archive.members.iter().any(|(_, member)| matches!(member, bald_coff_archive::Member::Thin(_)));
@@ -173,38 +174,34 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     }
     // A rebuilt Debug library holds hundreds of MiB of members to compare.
     use rayon::prelude::*;
-    let found = bald_par::temp_root(|par| {
-        par.into_iter(candidates)
-            .filter_map(|(index, data)| {
-                let object = &state.objects[index];
-                if proved.contains(index, data) {
-                    return None;
-                }
-                // The same contents are the same object; no need to parse it.
-                if bald_pe_write_plan::coff_bytes_digest(data) == Some(object.digest) {
-                    proved.insert(index, data);
-                    return None;
-                }
-                // Compiled IR leaves an empty source view beside generated owners.
-                // Its new native header, if any, cannot update generated users.
-                if object.ranges.iter().all(|run| run.2 == 0)
-                    && object
-                        .detail
-                        .as_ref()
-                        .is_none_or(|detail| detail.sections.iter().all(|section| section.len == 0))
-                    && bald_pe_incr_pull::source::has_lto(state)
-                {
-                    return Some(Err(format!("{} requires LTO code generation", object.name)));
-                }
-                // Its digest, of these same bytes, differs: it changed. (Hashing
-                // them again after parsing doubled this pass.)
-                match bald_coff::CoffObject::parse(object.name.clone(), data) {
-                    Ok(_) => Some(Ok((index, data))),
-                    Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
-                }
-            })
-            .collect::<Result<Vec<_>, String>>()
-    })?;
+    let found = par
+        .into_iter(candidates)
+        .filter_map(|(index, data)| {
+            let object = &state.objects[index];
+            if proved.contains(index, data) {
+                return None;
+            }
+            // The same contents are the same object; no need to parse it.
+            if bald_pe_write_plan::coff_bytes_digest(data) == Some(object.digest) {
+                proved.insert(index, data);
+                return None;
+            }
+            // Compiled IR leaves an empty source view beside generated owners.
+            // Its new native header, if any, cannot update generated users.
+            if object.ranges.iter().all(|run| run.2 == 0)
+                && object.detail.as_ref().is_none_or(|detail| detail.sections.iter().all(|section| section.len == 0))
+                && bald_pe_incr_pull::source::has_lto(state)
+            {
+                return Some(Err(format!("{} requires LTO code generation", object.name)));
+            }
+            // Its digest, of these same bytes, differs: it changed. (Hashing
+            // them again after parsing doubled this pass.)
+            match bald_coff::CoffObject::parse(object.name.clone(), data) {
+                Ok(_) => Some(Ok((index, data))),
+                Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
+            }
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let bytes: u64 = found.iter().map(|(_, data)| data.len() as u64).sum();
     if budget.is_some_and(|budget| bytes > budget) {
         return Err(Refusal {
@@ -247,10 +244,8 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         // Unchanged members the index moved inert names to or from.
         if selected.is_none() && !members.is_subset(&changed_members) {
             let unpatched: rustc_hash::FxHashSet<u64> = members.difference(&changed_members).copied().collect();
-            let archive = changed
-                .get(path)
-                .and_then(|data| bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data.as_ref())).ok());
-            let changes = changes.get_or_insert_with(|| moves::Changed::new(&found));
+            let archive = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(par, data.as_ref()).ok());
+            let changes = changes.get_or_insert_with(|| moves::Changed::new(par, &found));
             let old = (bald_pe_incr_archive::selection::split(old)).map_or(&[][..], |(_, members)| members);
             let new = (bald_pe_incr_archive::selection::split(new)).map_or(&[][..], |(_, members)| members);
             if let (Some(archive), Some(changes)) = (archive, changes.as_ref())
@@ -263,12 +258,12 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         }
         if selected.is_none()
             && !members.is_subset(&changed_members)
-            && !unlinked_changes_select_alike(state, path, changed, &found, members, &changed_members)
+            && !unlinked_changes_select_alike(par, state, path, changed, &found, members, &changed_members)
         {
             // Name the members, as far as the new archive has them.
             let names: Vec<String> = changed
                 .get(path)
-                .and_then(|data| bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data.as_ref())).ok())
+                .and_then(|data| bald_coff_archive::Archive::parse(par, data.as_ref()).ok())
                 .map(|archive| {
                     archive
                         .names
@@ -301,7 +296,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         })
         .map(|(path, _)| path.as_str())
         .collect();
-    if !bald_par::temp_root(|par| bald_pe_incr_pull::source::external_paths(par, state, &unknown)) {
+    if !bald_pe_incr_pull::source::external_paths(par, state, &unknown) {
         return Err(format!("{} is not an object or archive of the last link", unknown[0]).into());
     }
     Ok((found, updates, gone, selected.is_some(), moved))
@@ -409,6 +404,7 @@ fn index_changes(
 /// resolves nowhere yet, was given up by a re-placed member of the same
 /// archive (a patch moves it), or is a COMDAT, whose copies are alike.
 fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     state: &State,
     path: &str,
     changed: &BTreeMap<String, D>,
@@ -416,9 +412,7 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
     members: &rustc_hash::FxHashSet<u64>,
     changed_members: &rustc_hash::FxHashSet<u64>,
 ) -> bool {
-    let Some(archive) = changed
-        .get(path)
-        .and_then(|data| bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data.as_ref())).ok())
+    let Some(archive) = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(par, data.as_ref()).ok())
     else {
         return false;
     };
