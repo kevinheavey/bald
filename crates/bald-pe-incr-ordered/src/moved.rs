@@ -50,12 +50,11 @@ pub(crate) fn commit(state: &mut State) -> Result<(), Decline> {
     let is_moved = |row: &&Row| moved.contains(row.owner);
     let mut moves = Vec::new();
     let mut rows: Vec<(Row, Row)> = Vec::new();
+    // Hundreds of thousands of rows in a large link: found by hash.
+    let projected: rustc_hash::FxHashMap<(u32, u32), &Row> =
+        groups.projected.iter().map(|row| ((row.owner, row.ordinal), row)).collect();
     for old in groups.previous.iter().filter(is_moved).filter(|row| group(&row.name) == Some(CALLBACKS)) {
-        let new = groups
-            .projected
-            .iter()
-            .find(|row| row.owner == old.owner && row.ordinal == old.ordinal)
-            .ok_or("a kept-out table row has no projected place")?;
+        let new = *projected.get(&(old.owner, old.ordinal)).ok_or("a kept-out table row has no projected place")?;
         if new.output != old.output {
             return Err("a kept-out table row changed output section".into());
         }
@@ -125,10 +124,14 @@ pub(crate) fn commit(state: &mut State) -> Result<(), Decline> {
             None => groups.proof.owner_rows(owner, TLS).ok_or_else(|| "ordered owner proof is unreadable".into()),
         }
     };
+    let mut by_owner: rustc_hash::FxHashMap<u32, Vec<usize>> = rustc_hash::FxHashMap::default();
+    for (at, (old, _)) in rows.iter().enumerate() {
+        by_owner.entry(old.owner).or_default().push(at);
+    }
     let mut updates = Vec::new();
     for &owner in moved.ids() {
         let shape = groups.owner(owner).ok_or("ordered owner proof is unreadable")?;
-        let callbacks: Vec<Row> = rows.iter().filter(|r| r.0.owner == owner).map(|r| r.1.clone()).collect();
+        let callbacks: Vec<Row> = by_owner.get(&owner).into_iter().flatten().map(|&at| rows[at].1.clone()).collect();
         updates.push((owner, shape, [proof_rows(owner)?, callbacks]));
     }
     for (old, new) in &rows {
@@ -158,7 +161,7 @@ pub(crate) fn commit(state: &mut State) -> Result<(), Decline> {
             }
             runs.extend(pieces.into_iter().map(|(a, b)| (out, a, b - a)));
         }
-        for (old, new) in rows.iter().filter(|r| r.0.owner == owner && r.1.len != 0) {
+        for (old, new) in by_owner.get(&owner).into_iter().flatten().map(|&at| &rows[at]).filter(|r| r.1.len != 0) {
             let fixed = if bald_pe_incr_refs::policy::fixed_position(&old.name) { FIXED_RUN } else { 0 };
             runs.push((new.output | fixed, new.offset, new.len));
         }
