@@ -30,12 +30,44 @@ pub fn relaxed(
         && adr_pair::<true>(relas, index, section).is_some()
 }
 
+/// Register 31 changes meaning across ADRP and ADD, so is never a rewrite target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct GeneralRegister(u8);
+
+impl GeneralRegister {
+    pub fn bits(self) -> u32 {
+        u32::from(self.0)
+    }
+}
+
+/// Only the original instruction and relocation checks below construct this proof.
+/// ```compile_fail
+/// use bald_aarch64_got_relax::add_replacing;
+/// add_replacing(0xf940_0463, 0x1234);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValidatedAdrPair<const GOT: bool> {
+    first: bool,
+    register: GeneralRegister,
+}
+impl<const GOT: bool> ValidatedAdrPair<GOT> {
+    pub fn parts(self) -> (bool, GeneralRegister) {
+        (self.first, self.register)
+    }
+}
+const _: () = assert!(size_of::<Option<ValidatedAdrPair<true>>>() <= 2);
+
 /// An ADRP/ADD pair LLD may replace with NOP/ADR, or its already-relaxed
 /// ADRP/LDR GOT form. Inspect original bytes so both halves make the same
 /// decision even after the first instruction has been rewritten.
 /// Returns whether this is the first half and the pair's register.
 #[inline]
-pub fn adr_pair<const GOT: bool>(relas: &Relocations<'_>, index: usize, section: &[u8]) -> Option<(bool, u32)> {
+pub fn adr_pair<const GOT: bool>(
+    relas: &Relocations<'_>,
+    index: usize,
+    section: &[u8],
+) -> Option<ValidatedAdrPair<GOT>> {
     use bald_elf_types::{R_AARCH64_ADD_ABS_LO12_NC, R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADR_PREL_PG_HI21_NC};
     let row = relas.get(index)?;
     let current = row.rtype();
@@ -80,7 +112,7 @@ pub fn adr_pair<const GOT: bool>(relas: &Relocations<'_>, index: usize, section:
     };
     // Register 31 discards the ADRP result, but as an LDR/ADD base
     // it denotes SP. The replacement ADD would also write SP.
-    (valid && register != 31).then_some((first, register))
+    (valid && register != 31).then_some(ValidatedAdrPair { first, register: GeneralRegister(register as u8) })
 }
 
 /// A standard initial-exec pair at relocation `index`. The caller already
@@ -124,8 +156,8 @@ const fn got_load(adrp: u32, ldr: u32) -> bool {
 }
 
 /// The `add xN, xN, #:lo12:address` that replaces `ldr xN, [xN, ...]`.
-pub const fn add_replacing(ldr: u32, address: u64) -> u32 {
-    let register = ldr & 0x1f;
+pub fn add_replacing(pair: ValidatedAdrPair<true>, address: u64) -> u32 {
+    let register = pair.register.bits();
     0x9100_0000 | ((address as u32 & 0xfff) << 10) | (register << 5) | register
 }
 
@@ -194,7 +226,11 @@ mod tests {
     #[test]
     fn add_keeps_the_register_and_takes_the_low_twelve_bits() {
         // ldr x3, [x3, #8] becomes add x3, x3, #0x234.
-        assert_eq!(add_replacing(0xf940_0463, 0x1234), 0x9108_d063);
+        let rows = [rela(0, R_AARCH64_ADR_GOT_PAGE, 7, 0), rela(4, R_AARCH64_LD64_GOT_LO12_NC, 7, 0)];
+        let mut original = CODE;
+        original[5] = 4;
+        let pair = adr_pair::<true>(&Relocations::Full(&rows), 1, &original).unwrap();
+        assert_eq!(add_replacing(pair, 0x1234), 0x9108_d063);
     }
 }
 
@@ -227,7 +263,10 @@ mod adr_tests {
         let compact = records.map(|row| CompactRela::encode(row).unwrap());
         for relas in [Relocations::Full(records), Relocations::Compact(&compact)] {
             for index in 0..2 {
-                assert_eq!(adr_pair::<GOT>(&relas, index, bytes), expected.map(|register| (index == 0, register)));
+                assert_eq!(
+                    adr_pair::<GOT>(&relas, index, bytes).map(|p| (p.first, p.register.bits())),
+                    expected.map(|register| (index == 0, register))
+                );
             }
             assert_eq!(adr_pair::<GOT>(&relas, 2, bytes), None);
         }

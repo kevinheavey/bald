@@ -152,6 +152,23 @@ pub fn apply_with_mode<const BE: bool>(
     lld: bool,
     err: &dyn Fn(&str) -> Error,
 ) -> Result<()> {
+    apply_resolved::<BE>(dst, input, lld, None, err)
+}
+
+#[derive(Clone, Copy)]
+enum GotResolution {
+    Slot(u64),
+    Relaxed(bald_aarch64_got_relax::ValidatedAdrPair<true>),
+}
+
+#[inline(always)]
+pub fn apply_resolved<const BE: bool>(
+    dst: &mut [u8],
+    input: ApplyInput,
+    lld: bool,
+    pair: Option<bald_aarch64_got_relax::ValidatedAdrPair<true>>,
+    err: &dyn Fn(&str) -> Error,
+) -> Result<()> {
     let ApplyInput {
         offset: off,
         rtype,
@@ -256,26 +273,32 @@ pub fn apply_with_mode<const BE: bool>(
             }
             Le::put_at::<u32>(dst, off, patch_adr(read32(dst, off), v));
         }
-        // GOT-relative: ADRP to the GOT slot's page, then a 64-bit load at
-        // its 12-bit offset (>>3 for an 8-byte slot). The addend adjusts the
-        // slot address, rather than the symbol stored in that slot.
-        // Without a slot the scan relaxed this ADRP+LDR pair: the ADRP
-        // addresses the symbol's page and the LDR becomes an ADD of its
-        // low 12 bits (see bald-aarch64-got-relax).
-        R_AARCH64_ADR_GOT_PAGE => {
-            let target = got_slot.map_or(sa, |slot| slot.wrapping_add_signed(a) as i64);
-            let v = pg(target).wrapping_sub(pg(p)) >> 12;
-            if !(-(1 << 20)..(1 << 20)).contains(&v) {
-                return Err(err("GOT page out of ±4GB range"));
-            }
-            Le::put_at::<u32>(dst, off, patch_adr(read32(dst, off), v));
-        }
-        R_AARCH64_LD64_GOT_LO12_NC => {
-            if let Some(slot) = got_slot {
-                load_slot(dst, off, slot.wrapping_add_signed(a), err)?;
+        // A missing slot alone cannot authorize a rewrite.
+        R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC => {
+            let resolved = match (got_slot, pair) {
+                (Some(slot), None) => GotResolution::Slot(slot.wrapping_add_signed(a)),
+                (None, Some(pair)) if pair.parts().0 == (rtype == R_AARCH64_ADR_GOT_PAGE) && a == 0 => {
+                    GotResolution::Relaxed(pair)
+                }
+                _ => return Err(err("needs a GOT slot or a validated relaxation pair")),
+            };
+            if rtype == R_AARCH64_ADR_GOT_PAGE {
+                let target = match resolved {
+                    GotResolution::Slot(at) => at as i64,
+                    GotResolution::Relaxed(_) => sa,
+                };
+                let v = pg(target).wrapping_sub(pg(p)) >> 12;
+                if !(-(1 << 20)..(1 << 20)).contains(&v) {
+                    return Err(err("GOT page out of ±4GB range"));
+                }
+                Le::put_at::<u32>(dst, off, patch_adr(read32(dst, off), v));
             } else {
-                let insn = bald_aarch64_got_relax::add_replacing(read32(dst, off), sa as u64);
-                Le::put_at::<u32>(dst, off, insn);
+                match resolved {
+                    GotResolution::Slot(at) => load_slot(dst, off, at, err)?,
+                    GotResolution::Relaxed(pair) => {
+                        Le::put_at::<u32>(dst, off, bald_aarch64_got_relax::add_replacing(pair, sa as u64))
+                    }
+                }
             }
         }
         // TLS initial-exec: the GOT slot holds the symbol's TP-relative

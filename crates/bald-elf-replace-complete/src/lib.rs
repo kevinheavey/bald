@@ -1,7 +1,4 @@
-//! The changed objects a re-placing patch needs besides the relink's own:
-//! the unchanged objects that define what the changed ones newly use, where
-//! a full link dropped it. And the globals the changed objects may stop
-//! defining, which nothing else uses.
+//! Complete the changed object set and identify unused globals.
 use bald_elf_replace::Changed;
 use bald_elf_replace_dynsym::imports::NewImport;
 use bald_elf_replace_image::Image;
@@ -204,20 +201,18 @@ pub fn report(changed: &[Changed<'_>], named: usize, miss: &impl std::fmt::Debug
     );
 }
 
-/// What [`complete`] finds.
 pub struct Completed<'a> {
     /// The relink's changed objects with the unchanged ones their new uses need.
-    pub changed: Vec<Changed<'a>>,
+    pub changed: sooner::TemplateChecked<'a>,
     /// The globals they may stop defining.
     pub unused: FxHashSet<Vec<u8>>,
     /// The names they use that no object of the link defines.
     pub wanted: FxHashSet<Vec<u8>>,
 }
-/// `changed` with the unchanged objects its new uses need, and the globals
-/// it may stop defining.
+/// Add unchanged objects needed by new references.
 pub fn complete<'a>(
     image: &Image<'_>,
-    mut changed: Vec<Changed<'a>>,
+    sooner::TemplateChecked(mut changed): sooner::TemplateChecked<'a>,
     shelf: &'a Shelf<'_, '_, '_>,
     tables: &std::cell::OnceCell<Tables<'a>>,
     unexports: bool,
@@ -227,7 +222,7 @@ pub fn complete<'a>(
     sooner::check_arrays(image, &changed)?;
     if let gc::Collection::Archive(selection) = gc {
         let unused = selection.apply(image, shelf, &mut changed)?;
-        return Ok(Completed { changed, unused, wanted: FxHashSet::default() });
+        return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted: FxHashSet::default() });
     }
     bald_elf_replace_demand::archive::transitions(shelf, image, &changed, tables)?;
     // The unchanged objects' symbols, read once, when first needed.
@@ -242,7 +237,7 @@ pub fn complete<'a>(
             .cloned()
             .collect();
         if fresh.is_empty() {
-            return Ok(Completed { changed, unused, wanted });
+            return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted });
         }
         // A patch that rebuilds the dynamic symbol table drops them there.
         let exported =
@@ -313,7 +308,7 @@ pub fn complete<'a>(
             }
         }
         if pulled.is_empty() {
-            return Ok(Completed { changed, unused, wanted });
+            return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted });
         }
         // Past this, laying out what an edit reaches costs more than a full
         // link (scripts/bench-replace-sessions.py measures where).
