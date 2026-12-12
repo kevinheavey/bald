@@ -272,6 +272,10 @@ pub fn write(
             }
             continue;
         }
+        // A `--cache` path belongs to the original build: a replay that kept
+        // it would read and rewrite that build's cache, outside the archive
+        // (and the reference linkers refuse it). The cache never changes
+        // what a link writes.
         if matches!(
             head,
             "--rsp-quoting"
@@ -282,7 +286,8 @@ pub fn write(
                 | "-repro"
                 | "--chroot"
                 | "-chroot"
-        ) || ["--rsp-quoting=", "-rsp-quoting=", "--reproduce=", "-reproduce=", "--chroot=", "-chroot="]
+                | "--cache"
+        ) || ["--rsp-quoting=", "-rsp-quoting=", "--reproduce=", "-reproduce=", "--chroot=", "-chroot=", "--cache="]
             .iter()
             .any(|prefix| head.starts_with(prefix))
             || lld_link_reproduce(head)
