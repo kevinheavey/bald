@@ -68,7 +68,8 @@ fn pr_12392_static_links_define_iplt_bounds_without_ifuncs() {
     {
         let (start, end) = (f.symbol(exe, start), f.symbol(exe, end));
         assert!(start.is_some() && start == end, "{exe}: IPLT bounds {start:x?} {end:x?}");
-        assert_eq!(f.exec(exe).status.code(), Some(0), "{exe}: the IRELATIVE range must be empty");
+        let run = if exe == "ip32" { f.exec_i386(exe) } else { f.exec(exe) };
+        assert_eq!(run.status.code(), Some(0), "{exe}: the IRELATIVE range must be empty");
     }
 }
 

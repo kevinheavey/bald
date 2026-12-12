@@ -32,7 +32,7 @@ fn pr_14726_ppc64_init_descriptor_survives_gc_sections() {
     f.write("v.map", "{ local: *; };\n");
     f.write("a.c", "int f(void) { return 1; }\n");
     // Bald links ppc64 ELFv1 in its ld.bfd personality only.
-    f.bfd_driver_link_ok(
+    f.driver_link_bfd_ok(
         "powerpc64-linux-gnu-gcc",
         &["-fPIC", "-shared", "-Wl,--gc-sections", "-Wl,--version-script=v.map", "a.c", "-o", "liba.so"],
     );

@@ -6,9 +6,7 @@
 
 #![cfg(not(windows))]
 
-mod support;
-
-use support::{Fixture, have, no_crash, rejected, stderr, stdout};
+use bald_test_support_gold::{Fixture, have, no_crash, rejected, stderr, stdout};
 
 mod arm;
 mod inputs;
