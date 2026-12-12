@@ -1,10 +1,18 @@
 /// A COMDAT group lives or dies as a unit, as in GNU ld and lld: each
 /// member's slot names the next member, round the group, so marking one
-/// marks them all. Empty for a file without groups; `u32::MAX` outside one.
+/// marks them all. A file without any groups uses an empty vector.
+pub struct GroupRing(Vec<u32>);
+impl GroupRing {
+    #[inline]
+    pub fn next(&self, section: SectionId) -> Option<SectionId> {
+        let &next = self.0.get(section.index())?;
+        (next != u32::MAX).then(|| SectionId::from_u32(next))
+    }
+}
 #[inline]
-pub fn group_ring(obj: &FileRef) -> Vec<u32> {
+pub fn group_ring(obj: &FileRef) -> GroupRing {
     if obj.comdat_groups.is_empty() {
-        return Vec::new();
+        return GroupRing(Vec::new());
     }
     let mut next = vec![u32::MAX; obj.sections.len()];
     for group in obj.comdat_groups {
@@ -15,5 +23,5 @@ pub fn group_ring(obj: &FileRef) -> Vec<u32> {
             }
         }
     }
-    next
+    GroupRing(next)
 }

@@ -2,6 +2,7 @@
 //! replaced by their current ones, locals before globals.
 
 mod definition;
+mod locals;
 
 use bald_elf_replace_elf::{STV_DEFAULT, Symbol, string};
 use bald_elf_replace_headers::{self as headers, Symbols};
@@ -274,10 +275,10 @@ pub fn rewrite(
         let laid = &plan.objects[k];
         // STT_FILE has no placement of its own. Carry it with the first
         // surviving local from each source file, even when slots move.
-        let mut source = None;
+        let mut output = locals::Input::new(&mut locals, strings, &mut added);
         for (i, symbol) in object.symbols.iter().enumerate().skip(1) {
             if symbol.kind() == STT_FILE {
-                source = Some((i, *symbol));
+                output.marker(i, *symbol);
                 continue;
             }
             let pin = |name: &[u8]| plan.defined[k].get(name).map(|p| p.address);
@@ -287,19 +288,6 @@ pub fn rewrite(
                 continue;
             };
             let name = definition.name;
-            let local = symbol.binding() == STB_LOCAL;
-            if local && let Some((file, mut marker)) = source.take() {
-                let file_name = object.symbol_name(file);
-                if !locals.last().is_some_and(|s| s.kind() == STT_FILE && string(strings, s.name) == Some(file_name)) {
-                    marker.name = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
-                    added.extend_from_slice(file_name);
-                    added.push(0);
-                    locals.push(marker);
-                }
-            }
-            let offset = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
-            added.extend_from_slice(name);
-            added.push(0);
             let tls_location = |value| {
                 let start =
                     plan.template.map(|t| t.start).or(image.tls.map(|t| t.start)).ok_or("missing TLS template")?;
@@ -316,6 +304,15 @@ pub fn rewrite(
                     .ok_or("TLS symbol has no output section")?;
                 Ok((value.wrapping_sub(start), section as u32))
             };
+            if symbol.binding() == STB_LOCAL {
+                output.local(
+                    name,
+                    |file| object.symbol_name(file),
+                    |offset| definition.rows(offset, &section_of, tls_location).map(|(entry, _)| entry),
+                )?;
+                continue;
+            }
+            let offset = output.name(name)?;
             let (mut entry, exported) = definition.rows(offset, &section_of, tls_location)?;
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
@@ -328,28 +325,23 @@ pub fn rewrite(
                 () => bindings.hidden,
             };
             let uncalled = bindings.called.iter().any(|(called, now)| !*now && called.as_slice() == name);
-            let kept = was_local.get(name).copied().filter(|_| !local && !uncalled);
-            if let Some(&hidden) = was_hidden.get(name).filter(|_| !local && symbol.visibility() == 0) {
+            let kept = was_local.get(name).copied().filter(|_| !uncalled);
+            if let Some(&hidden) = was_hidden.get(name).filter(|_| symbol.visibility() == 0) {
                 entry.other = (entry.other & !3) | hidden;
             }
-            if kept.is_some() || (!local && bindings.scripted.contains(name)) {
+            if kept.is_some() || bindings.scripted.contains(name) {
                 entry.info = (STB_LOCAL << 4) | symbol.kind();
                 entry.other =
                     kept.unwrap_or(if bindings.hidden == Hidden::Local { entry.other } else { entry.other & !3 });
-                locals.push(entry);
-            } else if !local && matches!(entry.visibility(), 1 | 2) && form == Hidden::Global {
+                output.localized(entry);
+            } else if matches!(entry.visibility(), 1 | 2) && form == Hidden::Global {
                 globals.push(entry);
-            } else if !local && matches!(symbol.visibility(), 1 | 2) {
+            } else if matches!(symbol.visibility(), 1 | 2) {
                 entry.info = (STB_LOCAL << 4) | symbol.kind();
                 if form == Hidden::LocalDefault {
                     entry.other &= !3;
                 }
-                locals.push(entry);
-            } else if local {
-                // Match full-link local symbols: hidden output locals otherwise
-                // look like localized globals to the next replacement proof.
-                entry.other = STV_DEFAULT;
-                locals.push(entry);
+                output.localized(entry);
             } else {
                 defined.push((name.to_vec(), exported));
                 globals.push(entry);

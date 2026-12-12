@@ -17,7 +17,7 @@ fn frame(encoding: u8, pc: u32, lsda: u32) -> [u8; 48] {
 #[test]
 fn absent_lsda_survives_movement() {
     let data = frame(0x1b, 512, 0);
-    let out = moved(&data, &parse(&data).unwrap(), 0x1000, 0x1100).unwrap();
+    let out = moved(&parse(&data).unwrap(), 0x1000, 0x1100).unwrap();
     let mut expected = data;
     expected[28..32].copy_from_slice(&256u32.to_le_bytes());
     assert_eq!(out, expected);
@@ -33,7 +33,7 @@ fn an_unrepresentable_pointer_declines_the_move() {
         (0x1b, 64, 32, 0x1000, 0x1020),
     ] {
         let data = frame(encoding, pc, lsda);
-        assert!(moved(&data, &parse(&data).unwrap(), from, to).is_none());
+        assert!(moved(&parse(&data).unwrap(), from, to).is_none());
     }
 }
 
@@ -48,7 +48,7 @@ fn a_full_width_code_pointer_survives_a_move_beyond_four_gib() {
     data[45..53].copy_from_slice(&(1u64 << 35).to_le_bytes());
     let frames = parse(&data).unwrap();
     let delta = 1i64 << 33;
-    let out = moved(&data, &frames, 0x1000, 0x1000 + delta as u64).unwrap();
+    let out = moved(&frames, 0x1000, 0x1000 + delta as u64).unwrap();
     let mut expected = data;
     expected[28..36].copy_from_slice(&(-512 - delta).to_le_bytes());
     expected[45..53].copy_from_slice(&((1i64 << 35) - delta).to_le_bytes());
@@ -58,6 +58,6 @@ fn a_full_width_code_pointer_survives_a_move_beyond_four_gib() {
 #[test]
 fn absolute_fields_are_independent_of_the_frame_address() {
     let data = frame(0x03, 512, 1024);
-    let out = moved(&data, &parse(&data).unwrap(), 0x1000, 1 << 35).unwrap();
+    let out = moved(&parse(&data).unwrap(), 0x1000, 1 << 35).unwrap();
     assert_eq!(out, data);
 }

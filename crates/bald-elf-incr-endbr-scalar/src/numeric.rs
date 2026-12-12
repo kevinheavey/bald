@@ -68,16 +68,22 @@ impl Scalar {
     }
 }
 
-/// Difference of two selected symbol-plus-addend expressions. Each sum fits
-/// in 66 signed bits, so their difference fits comfortably in i128.
+/// Keep both 66-bit address-plus-addend sums wide through subtraction.
 pub(super) struct TargetDelta(i128);
-
 impl TargetDelta {
     #[inline]
-    pub(super) fn between(old: u64, old_addend: i64, new: u64, new_addend: i64) -> Self {
-        Self(i128::from(new) - i128::from(old) + i128::from(new_addend) - i128::from(old_addend))
+    pub(super) fn between(old: super::BoundTarget, new: super::BoundTarget) -> Self {
+        let target = |t: super::BoundTarget| i128::from(t.address) + i128::from(t.addend);
+        Self(target(new) - target(old))
     }
 }
 
 #[cfg(kani)]
 mod proofs;
+#[test]
+fn wide_delta_uses_both_addends_before_narrowing() {
+    let old = super::BoundTarget { address: 0, addend: i64::MIN };
+    let new = super::BoundTarget { address: u64::MAX, addend: i64::MAX };
+    assert_eq!(TargetDelta::between(old, new).0, i128::from(u64::MAX) * 2);
+    assert_eq!(TargetDelta::between(new, old).0, -i128::from(u64::MAX) * 2);
+}

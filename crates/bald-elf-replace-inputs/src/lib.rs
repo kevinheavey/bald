@@ -305,12 +305,12 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         names: &FxHashSet<Vec<u8>>,
         skip: &FxHashSet<usize>,
     ) -> (Seen, Vec<Held<'t>>) {
-        let incomplete = tables.incomplete.clone();
+        let incomplete = tables.incomplete().map(str::to_owned);
         // Each name's symbols, by the index.
-        let mut found: Vec<Found> = vec![(Vec::new(), Vec::new(), false); tables.tables.len()];
+        let mut found: Vec<Found> = vec![(Vec::new(), Vec::new(), false); tables.tables().len()];
         for name in names {
             for (k, global) in tables.named(par, name_hash(name)) {
-                let table = &tables.tables[k];
+                let table = &tables.tables()[k];
                 if skip.contains(&(table.member.data.as_ptr() as usize)) {
                     continue;
                 }
@@ -328,10 +328,10 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 }
             }
         }
-        for &k in &tables.lookup(par).unreadable {
-            found[k].2 = !skip.contains(&(tables.tables[k].member.data.as_ptr() as usize));
+        for &k in tables.lookup(par).unreadable() {
+            found[k].2 = !skip.contains(&(tables.tables()[k].member.data.as_ptr() as usize));
         }
-        let objects: Vec<&Member<'_>> = tables.tables.iter().map(|t| &t.member).collect();
+        let objects: Vec<&Member<'_>> = tables.tables().iter().map(|t| &t.member).collect();
         let mut seen = Seen { incomplete, ..Seen::default() };
         let mut held = Vec::new();
         let mut strength: FxHashMap<Vec<u8>, bool> = FxHashMap::default();
@@ -393,7 +393,7 @@ impl Shelf<'_, '_, '_> {
             return Ok(());
         }
         let tables = tables.get_or_init(|| self.tables(par));
-        if let Some(input) = &tables.incomplete {
+        if let Some(input) = tables.incomplete() {
             return Err(format!("an archive selection input is unreadable: {input}"));
         }
         // A member whose demand goes stays if a full link still selects it; so must one
@@ -418,7 +418,7 @@ impl Shelf<'_, '_, '_> {
                 |hash| risky.contains(&hash),
             )
         };
-        let risked: Vec<_> = par.iter(&tables.tables).map(risked).collect();
+        let risked: Vec<_> = par.iter(tables.tables()).map(risked).collect();
         let mut selected = None;
         // GNU ld takes a name from the first archive after what asks for it,
         // not from the first there is. A member stays this archive's while
@@ -427,14 +427,14 @@ impl Shelf<'_, '_, '_> {
         // has: GNU ld meets that name undefined here and takes this member.
         // Otherwise who asks first is a full link's to find out.
         let disputed = |k: usize| {
-            let (globals, at) = (&tables.lookup(par).globals, |key: &str| self.order.get(&stable(key)).copied());
-            let Some(place) = at(&tables.tables[k].member.path) else { return true };
+            let (globals, at) = (tables.lookup(par).globals(), |key: &str| self.order.get(&stable(key)).copied());
+            let Some(place) = at(&tables.tables()[k].member.path) else { return true };
             let ahead = |key: &str| at(key).is_some_and(|key| key < place);
             let mine: FxHashSet<u64> =
                 globals[k].iter().filter(|global| global.defined).map(|global| global.hash).collect();
             let changed_keys: FxHashSet<String> = changed.iter().map(|c| stable(&c.key)).collect();
             let (mut asked, mut met) = (FxHashSet::default(), FxHashSet::default());
-            let loose = tables.tables.iter().zip(globals).filter(|(t, _)| {
+            let loose = tables.tables().iter().zip(globals).filter(|(t, _)| {
                 t.member.name.is_none() && ahead(&t.member.path) && !changed_keys.contains(&stable(&t.member.path))
             });
             for global in loose.flat_map(|(_, globals)| globals).filter(|global| mine.contains(&global.hash)) {
@@ -454,12 +454,12 @@ impl Shelf<'_, '_, '_> {
             let later = |&(j, other): &(usize, bald_elf_replace_index::Global)| {
                 j == k
                     || !other.defined
-                    || tables.tables[j].member.name.is_none()
-                    || at(&tables.tables[j].member.path).is_some_and(|there| place < there)
+                    || tables.tables()[j].member.name.is_none()
+                    || at(&tables.tables()[j].member.path).is_some_and(|there| place < there)
             };
             !asked.iter().any(|&hash| !met.contains(&hash) && tables.named(par, hash).all(|copy| later(&copy)))
         };
-        for (k, (table, risked)) in tables.tables.iter().zip(risked).enumerate() {
+        for (k, (table, risked)) in tables.tables().iter().zip(risked).enumerate() {
             let goes = table.member.recorded.as_deref().is_some_and(|key| defined.contains(&stable(key)));
             let name = risked?;
             if table.member.name.is_none() || table.member.recorded.is_none() || !goes && name.is_none() {

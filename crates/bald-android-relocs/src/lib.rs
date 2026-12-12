@@ -63,28 +63,39 @@ fn skip_long_sleb(bytes: &[u8], cursor: &mut usize) -> Result<()> {
     Ok(())
 }
 
-fn word(bytes: &[u8], at: usize, width: usize) -> u64 {
-    match width {
-        4 => u64::from(Le::get_at::<u32>(bytes, at)),
-        8 => Le::get_at::<u64>(bytes, at),
-        _ => unreachable!("APS2 input words are four or eight bytes"),
+#[derive(Clone, Copy)]
+struct Format {
+    wide: bool,
+    rela: bool,
+}
+impl Format {
+    fn stride(self) -> usize {
+        let layout = Layout::of(self.wide);
+        if self.rela { layout.rela_size } else { layout.rel_size }
+    }
+
+    #[inline]
+    fn word(self, bytes: &[u8], index: usize) -> u64 {
+        if self.wide { Le::get_at::<u64>(bytes, index * 8) } else { u64::from(Le::get_at::<u32>(bytes, index * 4)) }
     }
 }
 
 /// The ordinary writer supplies little-endian ELF records, before its
 /// final target-endian conversion. APS2 itself has no target byte order.
 pub fn encode(raw: &[u8], wide: bool, rela: bool) -> Result<Vec<u8>> {
-    let width = if wide { 8 } else { 4 };
-    let stride = width * if rela { 3 } else { 2 };
+    let format = Format { wide, rela };
+    let stride = format.stride();
     ensure!(raw.len().is_multiple_of(stride), "partial Android relocation");
     let mut out = Vec::with_capacity(raw.len());
     out.extend_from_slice(b"APS2");
-    fields(raw, width, rela, stride, |x| sleb(&mut out, x));
+    fields(raw, format, |x| sleb(&mut out, x));
     Ok(out)
 }
 
 #[inline(always)]
-fn fields(raw: &[u8], width: usize, rela: bool, stride: usize, mut emit: impl FnMut(i64)) {
+fn fields(raw: &[u8], format: Format, mut emit: impl FnMut(i64)) {
+    let stride = format.stride();
+    let rela = format.rela;
     let count = raw.len() / stride;
     emit(count as i64);
     emit(0);
@@ -94,16 +105,13 @@ fn fields(raw: &[u8], width: usize, rela: bool, stride: usize, mut emit: impl Fn
     emit(if rela { 8 } else { 0 });
     let (mut offset, mut addend) = (0u64, 0i64);
     for record in raw.chunks_exact(stride) {
-        let next = word(record, 0, width);
+        let next = format.word(record, 0);
         emit(next.wrapping_sub(offset) as i64);
         offset = next;
-        emit(word(record, width, width) as i64);
+        emit(format.word(record, 1) as i64);
         if rela {
-            let next = if width == 8 {
-                word(record, 2 * width, width) as i64
-            } else {
-                word(record, 2 * width, width) as u32 as i32 as i64
-            };
+            let next =
+                if format.wide { format.word(record, 2) as i64 } else { format.word(record, 2) as u32 as i32 as i64 };
             emit(next.wrapping_sub(addend));
             addend = next;
         }
@@ -180,8 +188,7 @@ fn set_section_size(image: &mut [u8], shoff: usize, index: usize, wide: bool, bi
 }
 
 pub fn pack_into(image: &mut [u8], offset: u64, reservation: u64, count: u64, wide: bool, rela: bool) -> Result<u64> {
-    let layout = Layout::of(wide);
-    let stride = if rela { layout.rela_size } else { layout.rel_size };
+    let stride = Format { wide, rela }.stride();
     let start = offset as usize;
     let end = start + count as usize * stride;
     let packed = encode(&image[start..end], wide, rela)?;
@@ -249,10 +256,10 @@ mod tests {
         let (mut address, mut addend) = (0u64, 0i64);
         for record in raw.as_chunks::<24>().0 {
             address = address.wrapping_add(read_sleb(&encoded, &mut cursor).unwrap() as u64);
-            assert_eq!(address, word(record, 0, 8));
-            assert_eq!(read_sleb(&encoded, &mut cursor).unwrap() as u64, word(record, 8, 8));
+            assert_eq!(address, Le::get_at::<u64>(record, 0));
+            assert_eq!(read_sleb(&encoded, &mut cursor).unwrap() as u64, Le::get_at::<u64>(record, 8));
             addend = addend.wrapping_add(read_sleb(&encoded, &mut cursor).unwrap());
-            assert_eq!(addend as u64, word(record, 16, 8));
+            assert_eq!(addend as u64, Le::get_at::<u64>(record, 16));
         }
         assert_eq!(encoded_len(&encoded, true).unwrap(), encoded.len());
     }
@@ -260,3 +267,24 @@ mod tests {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn both_word_sizes_and_addend_modes() {
+    for wide in [false, true] {
+        for rela in [false, true] {
+            let format = Format { wide, rela };
+            let raw = vec![0xff; format.stride()];
+            assert!(encode(&raw[1..], wide, rela).is_err());
+            let encoded = encode(&raw, wide, rela).unwrap();
+            let mut at = 4;
+            let word = if wide { -1 } else { i64::from(u32::MAX) };
+            for n in [1, 0, 1, if rela { 8 } else { 0 }, word, word] {
+                assert_eq!(read_sleb(&encoded, &mut at).unwrap(), n);
+            }
+            if rela {
+                assert_eq!(read_sleb(&encoded, &mut at).unwrap(), -1);
+            }
+            assert_eq!(at, encoded.len());
+        }
+    }
+}

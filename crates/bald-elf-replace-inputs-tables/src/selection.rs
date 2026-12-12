@@ -15,10 +15,10 @@ pub fn selected<const PROVIDER_ONLY: bool>(
     changed: &[Changed<'_>],
 ) -> Result<FxHashSet<usize>, String> {
     let lookup = tables.lookup(par);
-    if !lookup.unreadable.is_empty() {
+    if !lookup.unreadable().is_empty() {
         return Err("an archive symbol table is unreadable".into());
     }
-    let names = lookup.globals.iter().map(Vec::len).sum(); // sized once: a million names grew it twenty times
+    let names = lookup.globals().iter().map(Vec::len).sum(); // sized once: a million names grew it twenty times
     let mut settled: FxHashSet<u64> = FxHashSet::with_capacity_and_hasher(names, Default::default());
     let mut wanted: Vec<u64> = Vec::new();
     for (k, table) in tables.tables.iter().enumerate() {
@@ -26,7 +26,7 @@ pub fn selected<const PROVIDER_ONLY: bool>(
             continue;
         }
         let shared = table.member.data.get(16) == Some(&3);
-        for global in &lookup.globals[k] {
+        for global in &lookup.globals()[k] {
             if global.defined {
                 settled.insert(global.hash);
             } else if !global.weak && !shared && table.member.recorded.is_some() {
@@ -66,7 +66,7 @@ pub fn selected<const PROVIDER_ONLY: bool>(
         if !selected.insert(k) {
             continue;
         }
-        for global in &lookup.globals[k] {
+        for global in &lookup.globals()[k] {
             if global.defined {
                 settled.insert(global.hash);
             } else if !global.weak {

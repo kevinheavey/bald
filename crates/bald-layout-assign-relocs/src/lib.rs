@@ -203,7 +203,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     let legacy =
                         bald_layout_placement::legacy::Array::for_section(obj, shndx, &outsecs[output_section], lld)?;
                     let relas = obj.relas_for(shndx)?;
-                    let mut relative_fields = None;
+                    let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
                     let mut lui_pairs = None;
                     let mut ppc64_tls = ppc64_tls::Records::default();
                     for (relocation_index, rela) in relas.iter().enumerate() {
@@ -287,14 +287,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                 && Arch::from_header(obj.e_machine, obj.elf32, obj.big_endian, obj.e_flags)
                                     .and_then(|arch| bald_output_eh_reloc::kind::<true>(arch, rtype, lld))
                                     .is_some_and(|kind| kind.absolute())
-                                && bald_eh_frame_policy::converted_field(
-                                    obj,
-                                    shndx,
-                                    rela,
-                                    resolution,
-                                    resolution.file_globals[fi],
-                                    &mut relative_fields,
-                                )?
+                                && relative_fields.contains(rela, resolution, resolution.file_globals[fi])?
                         {
                             buckets[slot].push(Rela {
                                 r_offset: sec_addr + p.offset + r_offset,

@@ -125,10 +125,12 @@ fn unresolved_names_do_not_stop_archive_provider_selection() {
         symbols[2 * SYMBOL_SIZE + 4] = STB_GLOBAL << 4;
         let mut provider = symbols.clone();
         provider[SYMBOL_SIZE + 6] = 1;
-        let mut tables = fixture(&symbols, &strings);
-        tables.tables[0].member.name = None;
-        tables.tables[1].symtab = &provider;
-        tables.tables.push(Table {
+        let tables = fixture(&symbols, &strings);
+        let _ = tables.lookup(par);
+        let (mut rows, incomplete) = tables.into_parts();
+        rows[0].member.name = None;
+        rows[1].symtab = &provider;
+        rows.push(Table {
             member: Member {
                 path: String::new(),
                 name: Some("competitor.o"),
@@ -139,6 +141,8 @@ fn unresolved_names_do_not_stop_archive_provider_selection() {
             strtab: &strings,
             first_global: 1,
         });
+        let tables = Tables::new(rows, incomplete);
+        assert!(tables.lookup.get().is_none());
         let selected = super::selection::selected::<true>(par, &tables, &[]).unwrap();
         assert_eq!(selected, [1].into_iter().collect());
         tables.named(par, name_hash(b"wanted")).count();

@@ -147,9 +147,9 @@ fn check(
         .find(|&i| admitted(i) && inputs[i].note == Note::Missing)
         .filter(|_| header && !explicit && default_exec && !notes_only)
         .map(|i| names[i]);
-    assert_eq!(actual.header, header);
-    assert_eq!(actual.exec, explicit || missing.is_some());
-    assert_eq!(actual.missing, missing);
+    assert_eq!(actual.header(), header);
+    assert_eq!(actual.exec(), explicit || missing.is_some());
+    assert_eq!(actual.missing(), missing);
     (header, explicit, missing)
 }
 

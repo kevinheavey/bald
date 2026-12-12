@@ -21,7 +21,10 @@ fn delta_is_difference_of_fresh_targets() {
     let (old_addend, new_addend): (i64, i64) = kani::any();
     let old_target = i128::from(old) + i128::from(old_addend);
     let new_target = i128::from(new) + i128::from(new_addend);
-    let delta = TargetDelta::between(old, old_addend, new, new_addend);
+    let delta = TargetDelta::between(
+        crate::BoundTarget { address: old, addend: old_addend },
+        crate::BoundTarget { address: new, addend: new_addend },
+    );
     assert_eq!(delta.0, new_target - old_target);
 }
 

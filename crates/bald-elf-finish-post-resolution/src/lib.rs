@@ -86,10 +86,13 @@ pub fn apply(
         timer
             .exclude(|| write_symbol_counts(par, path, output_transaction, files, dsos, resolution, archive_counts))?;
     }
-    let folds = compute_icf(par, diagnostics, options.icf, files, (dsos, needed), resolution, discarded, arch)?;
-    if options.icf.mode != IcfArg::None && !options.icf.relocatable {
-        timer.phase("icf");
-    }
+    let mode = match (options.icf.mode, options.icf.relocatable) {
+        (IcfArg::None, _) | (_, true) => return Ok(Vec::new()),
+        (IcfArg::Safe, false) => bald_icf_types::IcfMode::Safe,
+        (IcfArg::All, false) => bald_icf_types::IcfMode::All,
+    };
+    let folds = compute_icf(par, diagnostics, options.icf, mode, files, (dsos, needed), resolution, discarded, arch)?;
+    timer.phase("icf");
     Ok(folds)
 }
 
@@ -123,20 +126,13 @@ fn compute_icf(
     par: &bald_par::Par,
     diagnostics: &Diagnostics,
     options: IcfOptions<'_>,
+    mode: bald_icf_types::IcfMode,
     files: &[FileRef<'_>],
     (dsos, needed): (&[bald_dynamic::SharedObject<'_>], &[bald_dynamic::SharedObject<'_>]),
     resolution: &mut resolve::Resolution<'_>,
     discarded: &mut [Option<Vec<bool>>],
     arch: bald_elf_types::Arch,
 ) -> Result<Vec<SectionFold>> {
-    if options.mode == IcfArg::None || options.relocatable {
-        return Ok(Vec::new());
-    }
-    let mode = match options.mode {
-        IcfArg::Safe => bald_icf_types::IcfMode::Safe,
-        IcfArg::All => bald_icf_types::IcfMode::All,
-        IcfArg::None => unreachable!(),
-    };
     // Share GC's answers, including misses, with the later dynamic export scan. Without GC, ICF performs those same lookups early, once.
     if !options.exports_all
         && (mode == bald_icf_types::IcfMode::Safe || !options.ignore_data_address_equality)

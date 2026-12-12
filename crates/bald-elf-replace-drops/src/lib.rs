@@ -265,7 +265,7 @@ fn loader_entries(image: &Image<'_>, mut loaded: Vec<(u64, u64, String)>) -> Res
     places.chain(packed).filter_map(|rela| within(rela.offset)).for_each(&mut note);
     if let Some(frames) = image.elf.find(b".eh_frame") {
         let (data, address) = (image.elf.bytes(frames).unwrap_or_default(), image.elf.sections[frames].addr);
-        for fde in &bald_elf_replace_eh::parse(data)?.fdes {
+        for fde in bald_elf_replace_eh::parse(data)?.fdes() {
             let unwinds = bald_elf_replace_eh::range_of(data, fde).is_some_and(|range| range != 0);
             let at = bald_elf_replace_eh::initial_location(data, fde, address);
             at.filter(|_| unwinds).and_then(within).into_iter().for_each(&mut note);

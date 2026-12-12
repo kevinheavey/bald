@@ -130,3 +130,14 @@ fn shared_real_alias_mentions_cannot_inherit_literal_option_force() {
     });
     assert!(globals[foo.index()].strong_ref().is_none());
 }
+
+#[test]
+fn diagnostics_require_an_actual_origin() {
+    use DiagnosticOrigin::{Expression, File};
+    let from_reference = DiagnosticOrigin::from_reference;
+    let original = FileId::from_usize_unchecked(7);
+    assert_eq!(from_reference(StrongReference::Forced, None), None);
+    assert_eq!(from_reference(StrongReference::Forced, Some(7)), Some(File(original)));
+    assert_eq!(from_reference(StrongReference::File(original), Some(1)), Some(File(original)));
+    assert_eq!(from_reference(StrongReference::Expression, Some(1)), Some(Expression));
+}

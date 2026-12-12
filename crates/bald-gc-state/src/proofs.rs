@@ -23,14 +23,14 @@ fn generated_ring_visits_just_the_roots_group() {
     let groups = [group(&members[..split]), group(&members[split..end])];
     let file = File { sections: [(); 4], comdat_groups: &groups };
     let links = group_ring(&&file);
-    assert!(links.len() == 4);
+    assert!(links.0.len() == 4);
 
     // Index roots by position in the permutation. This oracle builds sets
     // directly from the input partition, without constructing next pointers.
     let at = kani::any_where(|n: &usize| *n < 4);
     let root = usize::from(order[at]);
     if at >= end {
-        assert!(links[root] == u32::MAX);
+        assert!(links.next(members[at]).is_none());
         kani::cover!(end == 2, "outside both groups");
         return;
     }
@@ -46,7 +46,7 @@ fn generated_ring_visits_just_the_roots_group() {
             break;
         }
         seen |= 1 << cur;
-        cur = links[cur] as usize;
+        cur = links.next(SectionId::from_u32(cur as u32)).unwrap().index();
         assert!(cur < 4);
     }
     assert!(seen == expected);

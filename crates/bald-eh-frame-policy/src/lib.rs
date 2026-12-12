@@ -307,48 +307,60 @@ where
     })
 }
 
-/// Called only for GNU PIC absolute fields. Decode this section once, lazily.
-pub fn converted_field(
-    object: &bald_input_types::ObjectFile<'_>,
+/// The offsets are meaningful only within the input section that supplied them.
+/// Decoding stays lazy even when many sections are scanned.
+pub struct ConvertedFields<'a> {
+    object: &'a bald_input_types::ObjectFile<'a>,
     section: usize,
-    relocation: bald_elf_abi::Rela,
-    resolution: &Resolution<'_>,
-    globals: &[bald_input_types::GlobalId],
-    fields: &mut Option<Vec<u64>>,
-) -> Result<bool> {
-    // These ELF32 ABIs all number their native absolute-word relocation 1.
-    let native32 = object.elf32
-        && relocation.rtype() == 1
-        && matches!(
-            object.e_machine,
-            bald_elf_types::EM_RISCV
-                | bald_elf_types::EM_LOONGARCH
-                | bald_elf_types::EM_PPC
-                | bald_elf_types::EM_68K
-                | bald_elf_types::EM_SH
-        );
-    if !native32 && !absolute_cfi(object.e_machine, relocation.rtype()) {
-        return Ok(false);
+    fields: Option<Vec<u64>>,
+}
+impl<'a> ConvertedFields<'a> {
+    #[inline]
+    pub fn new(object: &'a bald_input_types::ObjectFile<'a>, section: usize) -> Self {
+        Self { object, section, fields: None }
     }
-    let symbol = relocation.sym() as usize;
-    let defined = if symbol < object.first_global {
-        object.sym_real_section(symbol).is_some()
-    } else {
-        globals
-            .get(symbol - object.first_global)
-            .is_some_and(|global| matches!(resolution.globals[global.index()].def, Definition::Section(_)))
-    };
-    if !defined {
-        return Ok(false);
+
+    pub fn contains(
+        &mut self,
+        relocation: bald_elf_abi::Rela,
+        resolution: &Resolution<'_>,
+        globals: &[GlobalId],
+    ) -> Result<bool> {
+        let Self { object, section, fields } = self;
+        // These ELF32 ABIs all number their native absolute-word relocation 1.
+        let native32 = object.elf32
+            && relocation.rtype() == 1
+            && matches!(
+                object.e_machine,
+                bald_elf_types::EM_RISCV
+                    | bald_elf_types::EM_LOONGARCH
+                    | bald_elf_types::EM_PPC
+                    | bald_elf_types::EM_68K
+                    | bald_elf_types::EM_SH
+            );
+        if !native32 && !absolute_cfi(object.e_machine, relocation.rtype()) {
+            return Ok(false);
+        }
+        let symbol = relocation.sym() as usize;
+        let defined = if symbol < object.first_global {
+            object.sym_real_section(symbol).is_some()
+        } else {
+            globals
+                .get(symbol - object.first_global)
+                .is_some_and(|global| matches!(resolution.globals[global.index()].def, Definition::Section(_)))
+        };
+        if !defined {
+            return Ok(false);
+        }
+        if fields.is_none() {
+            *fields = Some(bald_eh_frame_rewrite::fields(
+                object.section_bytes(*section)?,
+                if object.elf32 { 4 } else { 8 },
+                object.big_endian,
+            )?);
+        }
+        Ok(fields.as_ref().unwrap().binary_search(&{ relocation.r_offset }).is_ok())
     }
-    if fields.is_none() {
-        *fields = Some(bald_eh_frame_rewrite::fields(
-            object.section_bytes(section)?,
-            if object.elf32 { 4 } else { 8 },
-            object.big_endian,
-        )?);
-    }
-    Ok(fields.as_ref().unwrap().binary_search(&{ relocation.r_offset }).is_ok())
 }
 
 /// Input EH presence and personality for linker-generated unwind policy.

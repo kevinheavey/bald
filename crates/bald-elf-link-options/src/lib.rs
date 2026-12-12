@@ -482,10 +482,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
     {
         let first_missing =
             arch.is_aarch64() || files.first().is_some_and(|file| file.section_features.stack_note().is_none());
-        let mut stack = bald_elf_stack_policy::gnu(files, arch.e_machine(), 0, true);
-        stack.exec |= first_missing && exec;
-        stack.header |= first_missing;
-        gnu_stack = Some(stack);
+        let stack = bald_elf_stack_policy::gnu(files, arch.e_machine(), 0, true);
+        gnu_stack = Some(if first_missing { stack.with_partial_request(exec) } else { stack });
     }
     let build_id = args.elf.layout.build_id.as_ref();
     let image = ImageOptions {
@@ -500,8 +498,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
                 && (args.common.entry.from_script()
                     || args.elf.script.script_sections.as_ref().is_none_or(|sc| sc.insert().is_some()))),
         pie: args.elf.output_kind.is_pie(),
-        execstack: gnu_stack.map(|stack| stack.exec).or(args.elf.layout.execstack),
-        missing_stack_note: gnu_stack.and_then(|stack| stack.missing),
+        execstack: gnu_stack.map(|stack| stack.exec()).or(args.elf.layout.execstack),
+        missing_stack_note: gnu_stack.and_then(|stack| stack.missing()),
         just_symbols: &args.elf.linking.just_symbols,
         // A raw image has no note to find a build ID by (gold PR 21518).
         build_id: build_id.filter(|_| args.elf.optimization.oformat.is_none()),
@@ -530,7 +528,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         dead_reloc: &args.elf.linking.z_flags.dead_reloc,
         s390_pgste: arch == Arch::S390x
             && args.elf.linking.target_options.contains(&bald_args_targets::TargetOption::S390Pgste),
-        gnu_stack: (!args.elf.linking.z_flags.nognustack && gnu_stack.is_none_or(|stack| stack.header))
+        gnu_stack: (!args.elf.linking.z_flags.nognustack && gnu_stack.is_none_or(|stack| stack.header()))
             .then(|| args.elf.linking.z_flags.stack_size.unwrap_or(0)),
         shared: args.elf.output_kind.is_shared(),
         incremental: args.elf.linking.incremental

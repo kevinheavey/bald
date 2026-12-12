@@ -73,6 +73,33 @@ pub struct Member {
     pub references: Vec<Reference>,
     pub owner: Option<u32>,
 }
+/// Only the two low bits have meaning in the BENDMRTB member header.
+#[derive(Clone, Copy)]
+struct RowFormat {
+    wide: bool,
+    values: bool,
+}
+impl RowFormat {
+    const fn stride(self) -> usize {
+        (if self.wide { 8 } else { 4 }) + 5 + if self.values { 8 } else { 0 }
+    }
+    fn tag(self) -> u8 {
+        u8::from(self.values) | (u8::from(self.wide) << 1)
+    }
+    fn parse(tag: u8) -> Option<Self> {
+        (tag <= 3).then_some(Self { wide: tag & 2 != 0, values: tag & 1 != 0 })
+    }
+    fn write(self, out: &mut Vec<u8>, heads: &[Head], base: u64) {
+        out.push(self.tag());
+        out.extend_from_slice(&base.to_le_bytes());
+        match (self.wide, self.values) {
+            (false, false) => rows::<9, false, false>(out, heads, base),
+            (false, true) => rows::<17, false, true>(out, heads, base),
+            (true, false) => rows::<13, true, false>(out, heads, base),
+            (true, true) => rows::<21, true, true>(out, heads, base),
+        }
+    }
+}
 pub fn encode(members: &[Member]) -> Vec<u8> {
     let size = 16 + members.iter().map(|member| 25 + member.name.len() + 21 * member.heads.len()).sum::<usize>();
     let mut out = Vec::with_capacity(size);
@@ -87,14 +114,7 @@ pub fn encode(members: &[Member]) -> Vec<u8> {
             .last()
             .is_some_and(|head| head.offset.checked_sub(base).is_none_or(|delta| delta > u64::from(u32::MAX)));
         let values = member.heads.iter().any(|head| head.value != 0);
-        out.push(u8::from(values) | (u8::from(wide) << 1));
-        out.extend_from_slice(&base.to_le_bytes());
-        match (wide, values) {
-            (false, false) => rows::<9, false, false>(&mut out, &member.heads, base),
-            (false, true) => rows::<17, false, true>(&mut out, &member.heads, base),
-            (true, false) => rows::<13, true, false>(&mut out, &member.heads, base),
-            (true, true) => rows::<21, true, true>(&mut out, &member.heads, base),
-        }
+        RowFormat { wide, values }.write(&mut out, &member.heads, base);
         for head in &member.heads {
             if head.baseline.count != 0 {
                 out.extend_from_slice(&head.baseline.count.to_le_bytes());
@@ -125,6 +145,7 @@ pub fn encode(members: &[Member]) -> Vec<u8> {
     out
 }
 fn rows<const N: usize, const WIDE: bool, const VALUES: bool>(out: &mut Vec<u8>, heads: &[Head], base: u64) {
+    const { assert!(N == RowFormat { wide: WIDE, values: VALUES }.stride()) };
     let start = out.len();
     out.resize(start + N * heads.len(), 0);
     for (slot, head) in out[start..].as_chunks_mut::<N>().0.iter_mut().zip(heads) {
@@ -150,14 +171,10 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Member>> {
     let members = c.list::<25, _>(|c| {
         let name = c.string()?;
         let count = c.num()?;
-        let flags = c.array::<1>()?[0];
-        if flags & !3 != 0 {
-            return None;
-        }
-        let (wide, values) = (flags & 2 != 0, flags & 1 != 0);
+        let format = RowFormat::parse(c.array::<1>()?[0])?;
+        let RowFormat { wide, values } = format;
         let base = u64::from_le_bytes(c.array()?);
-        let width = if wide { 8 } else { 4 };
-        let stride = width + 5 + if values { 8 } else { 0 };
+        let stride = format.stride();
         if count > c.remaining_len() / stride {
             return None;
         }
@@ -241,4 +258,38 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Member>> {
         Some(Member { bindings, name, heads, references, owner })
     })?;
     c.is_done().then_some(members)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn four_row_formats_match_the_wire_and_reject_truncation() {
+        for (tag, stride) in [(0, 9), (1, 17), (2, 13), (3, 21)] {
+            let format = RowFormat::parse(tag).unwrap();
+            assert_eq!(format.tag(), tag);
+            assert_eq!(format.stride(), stride);
+            let head = |offset| Head {
+                offset,
+                section: 7,
+                value: if format.values { 3 } else { 0 },
+                rewritten: true,
+                complete: false,
+                baseline: Target { count: 0, hard: true, raw: false },
+            };
+            let heads = vec![head(5), head(5 + u64::from(u32::MAX) + u64::from(format.wide))];
+            let members =
+                vec![Member { name: String::new(), heads, bindings: vec![], references: vec![], owner: None }];
+            let mut bytes = encode(&members);
+            assert_eq!(bytes[32], tag);
+            assert_eq!(bytes.len(), 41 + 2 * stride + 24);
+            assert_eq!(decode(&bytes), Some(members));
+            for end in 0..bytes.len() {
+                assert!(decode(&bytes[..end]).is_none());
+            }
+            bytes[32] |= 4;
+            assert!(decode(&bytes).is_none());
+        }
+    }
 }

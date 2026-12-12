@@ -9,7 +9,7 @@ impl<'a> Tables<'a> {
     /// not (a copy that lost names the winner): each one's recorded key
     /// and bytes, in input order. `None` if an input cannot be read.
     pub fn users(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Option<Vec<(String, &'a [u8])>> {
-        if self.incomplete.is_some() || !self.lookup(par).unreadable.is_empty() {
+        if self.incomplete.is_some() || !self.lookup(par).unreadable().is_empty() {
             return None;
         }
         let mut users = FxHashMap::default();
@@ -45,7 +45,7 @@ impl<'a> Tables<'a> {
         names: &FxHashSet<Vec<u8>>,
         skip: &FxHashSet<usize>,
     ) -> Option<FxHashMap<Vec<u8>, bool>> {
-        if self.incomplete.is_some() || !self.lookup(par).unreadable.is_empty() {
+        if self.incomplete.is_some() || !self.lookup(par).unreadable().is_empty() {
             return None;
         }
         let mut views = FxHashMap::default();

@@ -37,9 +37,9 @@ fn check_header<const COUNT: usize>(live: u8) -> Option<[(u64, u64); 2]> {
             count += 1;
         }
     }
-    let frames = Frames { cies: Default::default(), fdes: fdes.to_vec(), end: data.len() };
+    let frames = Frames { data: &data, cies: Default::default(), fdes: fdes.to_vec(), end: data.len() };
     let mut rows = Vec::with_capacity(2);
-    append_header_entries(&data, &frames, FRAME, &mut rows).unwrap();
+    append_header_entries(&frames, FRAME, &mut rows).unwrap();
     assert_eq!(count, COUNT);
     assert_eq!(rows.len(), COUNT);
     // The size of the serialized table is fixed for each harness.

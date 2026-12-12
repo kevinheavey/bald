@@ -6,13 +6,16 @@ use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_script_name::Name;
 type Definition = (Vec<u8>, usize, bool);
 
+#[derive(Default)]
+struct Observations {
+    reference: bool,
+    defined: bool,
+    pending: bool,
+}
+
 /// Whether an input has already introduced a name; unselected members do not.
-fn observations<'link, T: ExtractionInput<'link>>(
-    files: &[T],
-    live: Option<&[bool]>,
-    name: &[u8],
-) -> (bool, bool, bool) {
-    let (mut reference, mut definition, mut pending) = (false, false, false);
+fn observations<'link, T: ExtractionInput<'link>>(files: &[T], live: Option<&[bool]>, name: &[u8]) -> Observations {
+    let mut seen = Observations::default();
     for (index, file) in files.iter().enumerate() {
         if live.is_some_and(|live| !live[index]) {
             continue;
@@ -21,8 +24,8 @@ fn observations<'link, T: ExtractionInput<'link>>(
             ExtractionView::Object(object) => {
                 for symbol in &object.symbols[object.first_global..] {
                     if object.sym_name(symbol) == name {
-                        reference |= symbol.is_undef();
-                        definition |= !symbol.is_undef();
+                        seen.reference |= symbol.is_undef();
+                        seen.defined |= !symbol.is_undef();
                     }
                 }
             }
@@ -34,21 +37,21 @@ fn observations<'link, T: ExtractionInput<'link>>(
                     };
                     if symbol_name == name {
                         if lazy && live.is_none() {
-                            pending = true;
+                            seen.pending = true;
                         } else {
-                            reference |= !defined;
-                            definition |= defined;
+                            seen.reference |= !defined;
+                            seen.defined |= defined;
                         }
                     }
                 }
             }
             ExtractionView::Dso(dso) => {
-                definition |= dso.defs.contains_key(name) && !dso.as_needed;
-                reference |= dso.strong_undefs.iter().any(|(n, _)| *n == name);
+                seen.defined |= dso.defs.contains_key(name) && !dso.as_needed;
+                seen.reference |= dso.strong_undefs.iter().any(|(n, _)| *n == name);
             }
         }
     }
-    (reference, definition, pending)
+    seen
 }
 
 pub fn prepare<'link, T: ExtractionInput<'link>>(
@@ -68,8 +71,8 @@ pub fn prepare<'link, T: ExtractionInput<'link>>(
     for (name, position, provide) in ordered {
         if provide {
             let prefix = &files[..position.min(files.len())];
-            let (mut reference, mut defined, pending) = observations(prefix, None, &name);
-            if pending && !defined {
+            let mut seen = observations(prefix, None, &name);
+            if seen.pending && !seen.defined {
                 let preceding: Vec<_> =
                     accepted.iter().map(|(name, position, _)| (name.clone(), *position, false)).collect();
                 if plain_prefix
@@ -77,18 +80,18 @@ pub fn prepare<'link, T: ExtractionInput<'link>>(
                     && expressions.is_none_or(|plan| plan.reads.is_empty())
                     && let Some(observed) = crate::prefix::observations(prefix, undefined, forced, &name)
                 {
-                    (reference, defined) = observed;
+                    (seen.reference, seen.defined) = observed;
                 } else {
                     let live = select(prefix, &preceding)?;
-                    (reference, defined, _) = observations(prefix, Some(&live), &name);
+                    seen = observations(prefix, Some(&live), &name);
                 }
             }
-            reference |= forced.iter().any(|forced| forced.as_bytes() == name)
+            seen.reference |= forced.iter().any(|forced| forced.as_bytes() == name)
                 || expressions.is_some_and(|plan| {
                     plan.reads.iter().any(|read| read.position <= position && read.name.as_bytes() == name)
                 });
-            defined |= accepted.iter().any(|(prior, _, _)| *prior == name);
-            if !reference || defined {
+            seen.defined |= accepted.iter().any(|(prior, _, _)| *prior == name);
+            if !seen.reference || seen.defined {
                 continue;
             }
         }

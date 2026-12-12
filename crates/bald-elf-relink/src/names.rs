@@ -4,61 +4,54 @@ use bald_input_cache_patch::{BuildIdDescriptor, FieldWrite, PatchPlan};
 use bald_input_cache_state::CacheRead;
 use bald_input_types::SymbolId;
 
+/// Only a null proof needs promotion. An existing output plan owns all
+/// earlier repairs, including entries that precede any renames.
 #[inline]
-pub fn prepare(cache: CacheRead<'_>, verdict: &mut FastVerdict) {
-    let renamed = match &*verdict {
-        FastVerdict::Null(plan) => plan.rename.is_some(),
-        FastVerdict::Patch(plan) => plan.cache.rename.is_some(),
-        FastVerdict::Full(_) => false,
+pub fn prepare(cache: CacheRead<'_>, verdict: FastVerdict) -> FastVerdict {
+    let rename = match &verdict {
+        FastVerdict::Null(plan) => &plan.rename,
+        FastVerdict::Patch(plan) => &plan.cache.rename,
+        FastVerdict::Full(_) => return verdict,
     };
-    if renamed {
-        prepare_renamed(cache, verdict);
-    }
-}
-#[inline(never)]
-fn prepare_renamed(cache: CacheRead<'_>, verdict: &mut FastVerdict) {
-    let rename = match &*verdict {
-        FastVerdict::Null(plan) => plan.rename.as_ref(),
-        FastVerdict::Patch(plan) => plan.cache.rename.as_ref(),
-        FastVerdict::Full(_) => return,
-    };
-    let Some(rename) = rename else { return };
+    let Some(rename) = rename else { return verdict };
     let Some(repairs) = repairs(cache, &rename.renamed) else {
-        *verdict = FastVerdict::Full(FastRelinkMiss::InputProofFailed);
-        return;
+        return FastVerdict::Full(FastRelinkMiss::InputProofFailed);
     };
     if repairs.is_empty() {
-        return;
+        return verdict;
     }
+    apply_repairs(cache, verdict, repairs)
+}
+
+#[inline(never)]
+fn apply_repairs(cache: CacheRead<'_>, verdict: FastVerdict, repairs: Vec<FieldWrite>) -> FastVerdict {
     match verdict {
-        FastVerdict::Patch(plan) => plan.output.repairs.extend(repairs),
-        FastVerdict::Null(_) => {
-            let FastVerdict::Null(plan) =
-                std::mem::replace(verdict, FastVerdict::Full(FastRelinkMiss::CacheUnavailable))
-            else {
-                unreachable!()
-            };
-            let Some(loaded) = cache.loaded() else { return };
-            *verdict = FastVerdict::Patch(FastPatchPlan {
-                output: PatchPlan {
-                    lld: false,
-                    repairs,
-                    originals: Vec::new(),
-                    code_rewrites: Vec::new(),
-                    metadata: None,
-                    files: Vec::new(),
-                    build_id: (loaded.bid_kind == 1)
-                        .then_some(BuildIdDescriptor { output_offset: loaded.bid_off, len: loaded.bid_len }),
-                },
-                cache: plan,
-            });
+        FastVerdict::Patch(mut plan) => {
+            plan.output.repairs.extend(repairs);
+            FastVerdict::Patch(plan)
         }
-        FastVerdict::Full(_) => unreachable!(),
+        FastVerdict::Null(plan) => {
+            let Some(loaded) = cache.loaded() else { return FastVerdict::Full(FastRelinkMiss::CacheUnavailable) };
+            let output = PatchPlan {
+                lld: false,
+                repairs,
+                originals: Vec::new(),
+                code_rewrites: Vec::new(),
+                metadata: None,
+                files: Vec::new(),
+                build_id: (loaded.bid_kind == 1)
+                    .then_some(BuildIdDescriptor { output_offset: loaded.bid_off, len: loaded.bid_len }),
+            };
+            FastVerdict::Patch(FastPatchPlan { cache: plan, output })
+        }
+        full @ FastVerdict::Full(_) => full,
     }
 }
+
 fn basename(path: &str) -> &[u8] {
     path.rsplit(['/', '\\']).next().unwrap_or(path).as_bytes()
 }
+#[inline(never)]
 fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<FieldWrite>> {
     use std::io::Read as _;
     let loaded = cache.loaded()?;
@@ -167,4 +160,24 @@ fn names_own_file(path: &std::path::Path) -> Option<bool> {
     // SAFETY: a read-only view of an input the relink proof already read.
     let data = unsafe { memmap2::Mmap::map(&file) }.ok()?;
     bald_elf_image_headers::names_own_file(&data)
+}
+
+#[test]
+fn a_failed_rename_proof_is_distinct_from_an_earlier_miss() {
+    let cache = bald_input_cache_state::CacheRecorder::disabled().read();
+    assert!(matches!(
+        prepare(cache, FastVerdict::Full(FastRelinkMiss::CommandChanged)),
+        FastVerdict::Full(FastRelinkMiss::CommandChanged)
+    ));
+    let unchanged = bald_fast_relink_plan::CacheUpdatePlan::default();
+    assert!(matches!(prepare(cache, FastVerdict::Null(unchanged)), FastVerdict::Null(_)));
+    let rename = bald_fast_relink_plan::CacheRenamePlan {
+        key_checks: vec![],
+        writes: vec![],
+        renamed: vec![("a".into(), "b".into())],
+        args_hash: 0,
+        rename_args_hash: 0,
+    };
+    let changed = bald_fast_relink_plan::CacheUpdatePlan { rename: Some(rename), ..Default::default() };
+    assert!(matches!(prepare(cache, FastVerdict::Null(changed)), FastVerdict::Full(FastRelinkMiss::InputProofFailed)));
 }

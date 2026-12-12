@@ -379,10 +379,10 @@ pub fn scan_eh_frame(
     name: fn(u32) -> String,
     field: impl Fn(u32) -> EhField,
 ) -> Result<()> {
-    let relas = cx.obj.relas_for(shndx)?;
+    let mut section = EhSection::new(cx, shndx)?;
+    let relas = section.relas();
     // Below this, `r_info` names a local symbol.
     let first_global = (cx.obj.first_global as u64) << 32;
-    let mut relative_fields = None;
     let mut scan = |range: std::ops::Range<usize>| -> Result<()> {
         for index in range {
             if relas.at(index).r_info >= first_global
@@ -391,7 +391,7 @@ pub fn scan_eh_frame(
                     && bald_eh_frame_policy::absolute_cfi(cx.obj.e_machine, relas.at(index).rtype())
             {
                 let field = field(relas.at(index).rtype());
-                eh_frame_relocation(cx, shndx, relas, index, (field, &mut relative_fields), name, out)?;
+                section.relocation(index, field, name, out)?;
             }
         }
         Ok(())
@@ -411,62 +411,66 @@ pub fn scan_eh_frame(
     scan(chunks * 16..relas.len())
 }
 
-/// One `.eh_frame` relocation that may need something: see
-/// [`scan_eh_frame`].
-#[cold]
-#[inline(never)]
-pub fn eh_frame_relocation(
-    cx: &FileCx<'_>,
+/// Keep both the relocation table and lazy conversion decisions attached to
+/// the same input. Scanners may still skip batches before visiting a site.
+pub struct EhSection<'a> {
+    cx: &'a FileCx<'a>,
     shndx: usize,
-    relas: &Relocations<'_>,
-    index: usize,
-    field: (EhField, &mut Option<Vec<u64>>),
-    name: fn(u32) -> String,
-    out: &mut Demands,
-) -> Result<()> {
-    let (field, relative_fields) = field;
-    let site = Site { cx, shndx, relas, index, rela: &relas.at(index), alloc: true };
-    match field {
-        EhField::Indirect if site.dso().is_some() => {
-            if site.rela.r_addend == 0 {
-                out.got_address(&site);
-            } else {
-                out.got.push(GotEntry::AddrAt(
-                    cx.file,
-                    bald_input_types::SectionRelocationId::from_usize_unchecked(shndx, index),
-                ));
-                if let Some(global) = site.interposable() {
-                    out.import(global, ImportKind::Got);
+    relas: &'a Relocations<'a>,
+    relative_fields: bald_eh_frame_policy::ConvertedFields<'a>,
+}
+impl<'a> EhSection<'a> {
+    #[inline]
+    pub fn new(cx: &'a FileCx<'a>, shndx: usize) -> Result<Self> {
+        let relative_fields = bald_eh_frame_policy::ConvertedFields::new(cx.obj, shndx);
+        Ok(Self { cx, shndx, relas: cx.obj.relas_for(shndx)?, relative_fields })
+    }
+    #[inline]
+    pub fn relas(&self) -> &'a Relocations<'a> {
+        self.relas
+    }
+
+    /// One relocation that may need something. See [`scan_eh_frame`].
+    #[cold]
+    #[inline(never)]
+    pub fn relocation(
+        &mut self,
+        index: usize,
+        field: EhField,
+        name: fn(u32) -> String,
+        out: &mut Demands,
+    ) -> Result<()> {
+        let (cx, shndx, relas) = (self.cx, self.shndx, self.relas);
+        let site = Site { cx, shndx, relas, index, rela: &relas.at(index), alloc: true };
+        match field {
+            EhField::Indirect if site.dso().is_some() => {
+                if site.rela.r_addend == 0 {
+                    out.got_address(&site);
+                } else {
+                    let id = SectionRelocationId::from_usize_unchecked(shndx, index);
+                    out.got.push(GotEntry::AddrAt(cx.file, id));
+                    if let Some(global) = site.interposable() {
+                        out.import(global, ImportKind::Got);
+                    }
                 }
+                Ok(())
             }
-            Ok(())
-        }
-        EhField::Absolute | EhField::Indirect => {
-            let mut pic = cx.common.pic;
-            if pic
-                && !cx.common.lld
-                && bald_eh_frame_policy::converted_field(
-                    cx.obj,
-                    shndx,
-                    *site.rela,
-                    cx.common.resolution,
-                    cx.globals,
-                    relative_fields,
-                )?
-            {
-                pic = false;
-            }
-            if pic && !cx.common.lld && bald_eh_frame_policy::absolute_cfi(cx.obj.e_machine, site.rtype()) {
-                if site.moves() || site.interposable().is_some() {
-                    out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
-                    out.absolute_word(&site);
+            EhField::Absolute | EhField::Indirect => {
+                let common = cx.common;
+                let pic = common.pic
+                    && (common.lld || !self.relative_fields.contains(*site.rela, common.resolution, cx.globals)?);
+                if pic && !cx.common.lld && bald_eh_frame_policy::absolute_cfi(cx.obj.e_machine, site.rtype()) {
+                    if site.moves() || site.interposable().is_some() {
+                        out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
+                        out.absolute_word(&site);
+                    }
+                    return Ok(());
                 }
-                return Ok(());
+                out.absolute_field(&site, pic, name)
             }
-            out.absolute_field(&site, pic, name)
+            EhField::PcRelative => out.pc_relative(&site, name),
+            EhField::Other => Ok(()),
         }
-        EhField::PcRelative => out.pc_relative(&site, name),
-        EhField::Other => Ok(()),
     }
 }
 

@@ -46,14 +46,36 @@ fn default_execstack(machine: u16) -> bool {
 
 /// What GNU ld decides for a link without `-z execstack`/`-z noexecstack`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GnuStack<'link> {
-    /// Some contributor has a `.note.GNU-stack`, or a stack size was given:
-    /// the output has a stack header.
-    pub header: bool,
-    pub exec: bool,
-    /// The last contributor without the note, when that alone made the
-    /// stack executable (GNU ld names it in its warning).
-    pub missing: Option<&'link str>,
+pub enum GnuStack<'link> {
+    Absent,
+    NonExecutable,
+    /// The last missing note is reported only when it caused execution.
+    Executable {
+        missing: Option<&'link str>,
+    },
+}
+impl<'link> GnuStack<'link> {
+    pub fn header(self) -> bool {
+        !matches!(self, Self::Absent)
+    }
+    pub fn exec(self) -> bool {
+        matches!(self, Self::Executable { .. })
+    }
+    pub fn missing(self) -> Option<&'link str> {
+        match self {
+            Self::Executable { missing } => missing,
+            Self::Absent | Self::NonExecutable => None,
+        }
+    }
+    /// For partial links, an explicit request can add a header but cannot
+    /// cancel an executable input note.
+    pub fn with_partial_request(self, exec: bool) -> Self {
+        match (self, exec) {
+            (Self::Executable { .. }, _) => self,
+            (_, true) => Self::Executable { missing: None },
+            (_, false) => Self::NonExecutable,
+        }
+    }
 }
 
 /// Whether `file` takes part: a regular input with a section BFD would
@@ -78,20 +100,35 @@ pub fn gnu<'link>(files: &[FileRef<'link>], machine: u16, stack_size: u64, notes
         // The parser's header walk recorded the note.
         match file.section_features.stack_note() {
             Some(true) => {
-                return GnuStack { header: true, exec: true, missing: None };
+                return GnuStack::Executable { missing: None };
             }
             Some(false) => note = true,
             None if implied => missing = Some(file.name),
             None => {}
         }
     }
-    let header = note || stack_size > 0;
-    GnuStack { header, exec: header && missing.is_some(), missing: missing.filter(|_| header) }
+    if !note && stack_size == 0 {
+        GnuStack::Absent
+    } else if missing.is_some() {
+        GnuStack::Executable { missing }
+    } else {
+        GnuStack::NonExecutable
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_requests_preserve_an_explicit_execution_note() {
+        use GnuStack::{Absent, Executable, NonExecutable};
+        let explicit = Executable { missing: None };
+        assert_eq!(Absent.with_partial_request(false), NonExecutable);
+        assert_eq!(Absent.with_partial_request(true), explicit);
+        assert_eq!(NonExecutable.with_partial_request(true), explicit);
+        assert_eq!(explicit.with_partial_request(false), explicit);
+    }
 
     #[test]
     fn only_the_listed_backends_lack_the_default() {

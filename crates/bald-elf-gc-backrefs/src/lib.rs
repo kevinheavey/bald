@@ -69,8 +69,27 @@ impl ProviderHorizon {
         !self.regular && referrer != 0 && self.rank < referrer && self.until <= referrer
     }
 }
+/// Absence is represented by a missing map entry. Only a unique source can
+/// prove that a reference came exclusively from the input being considered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Referrers {
+    Only(std::num::NonZeroUsize),
+    Multiple,
+}
+impl Referrers {
+    fn only(input: usize) -> Self {
+        // A slice index can never reach usize::MAX.
+        Self::Only(std::num::NonZeroUsize::new(input + 1).unwrap())
+    }
+    fn note(&mut self, input: usize) {
+        if *self != Self::only(input) {
+            *self = Self::Multiple;
+        }
+    }
+}
+const _: () = assert!(size_of::<Referrers>() == size_of::<usize>());
 struct Facts<'link> {
-    external: FxHashMap<&'link [u8], usize>,
+    external: FxHashMap<&'link [u8], Referrers>,
     providers: FxHashMap<&'link [u8], ProviderHorizon>,
 }
 
@@ -83,12 +102,8 @@ fn references<'link, T: ExtractionInput<'link>>(files: &[T]) -> Facts<'link> {
     let mut note = |name: &'link [u8], source: usize| {
         names
             .entry(plain(name))
-            .and_modify(|old| {
-                if *old != source {
-                    *old = usize::MAX;
-                }
-            })
-            .or_insert(source);
+            .and_modify(|old: &mut Referrers| old.note(source))
+            .or_insert_with(|| Referrers::only(source));
     };
     let mut define = |name: &'link [u8], lazy, rank, until| {
         // A non-default version does not supply the plain spelling.
@@ -308,4 +323,14 @@ mod tests {
         unknown.add(true, 0, 0);
         assert!(!unknown.passed(8), "unknown command positions stay conservative");
     }
+}
+
+#[test]
+fn repeated_demands_from_the_same_file_do_not_count_as_foreign() {
+    let mut sources = Referrers::only(0);
+    sources.note(0);
+    assert!(sources == Referrers::only(0));
+    sources.note(1);
+    sources.note(0);
+    assert!(sources == Referrers::Multiple);
 }
