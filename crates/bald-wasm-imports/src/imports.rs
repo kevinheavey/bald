@@ -29,7 +29,7 @@ pub struct ImportsInputs<'ctx, 'a> {
     pub memory64: bool,
     pub objects: Vec<bald_wasm_object::object::Object<'a>>,
     pub opts: &'ctx Options,
-    pub pointer_type: u8,
+
     pub resolution_cache: bald_wasm_values::values::ResolutionCache,
     pub shared_definitions: hashbrown::HashMap<String, usize>,
     pub table64: bool,
@@ -85,7 +85,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         memory64,
         objects,
         opts,
-        pointer_type,
+
         resolution_cache,
         shared_definitions,
         table64,
@@ -97,6 +97,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         stubs,
         linker_names,
     } = input;
+    let pointer_type = if memory64 { 0x7eu8 } else { 0x7fu8 };
     let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(&objects, &defs, r));
     let mut imports = Vec::<(Import, u32)>::new();
     let mut import_ids = HashMap::new();
@@ -341,7 +342,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
             (0, "__wasm_init_tls") if opts.multithreaded() => {
                 ensure!(
-                    function_signature_is(&objects, *r, &[if memory64 { 0x7e } else { 0x7f }])?,
+                    function_signature_is(&objects, *r, &[u32::from(pointer_type)])?,
                     "invalid __wasm_init_tls signature"
                 );
                 init_tls = true;

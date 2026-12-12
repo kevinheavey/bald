@@ -45,16 +45,29 @@ pub struct Patcher<'ctx, 'a> {
     /// globals, by name.
     pub synthetic_global_indices: &'ctx hashbrown::HashMap<String, u64>,
 }
-/// The tombstone wasm-ld writes for relocations against dead symbols in the
-/// custom section `name`; 0 means the relocation's addend is used instead.
-/// -1 would end a .debug_ranges/.debug_loc list, so those use -2.
-pub fn tombstone(name: &str) -> u64 {
-    if name == ".debug_ranges" || name == ".debug_loc" {
-        u64::MAX - 1
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tombstone {
+    Addend,
+    MinusOne,
+    MinusTwo,
+}
+impl Tombstone {
+    pub fn value(self, addend: u64) -> u64 {
+        match self {
+            Self::Addend => addend,
+            Self::MinusOne => u64::MAX,
+            Self::MinusTwo => u64::MAX - 1,
+        }
+    }
+}
+pub fn tombstone(name: &str) -> Tombstone {
+    // Minus one would end a range or location list.
+    if matches!(name, ".debug_ranges" | ".debug_loc") {
+        Tombstone::MinusTwo
     } else if name.starts_with(".debug_") || name.starts_with("llvm.func_attr.") {
-        u64::MAX
+        Tombstone::MinusOne
     } else {
-        0
+        Tombstone::Addend
     }
 }
 /// wasm-ld writes 32-bit fields as the low half of the computed value.
@@ -76,7 +89,7 @@ impl Patcher<'_, '_> {
         &self,
         oi: usize,
         c: &Chunk<'_>,
-        tombstone: Option<u64>,
+        tombstone: Option<Tombstone>,
         code_offsets: &Locations,
         bytes: &mut [u8],
     ) -> Result<()> {
@@ -89,7 +102,7 @@ impl Patcher<'_, '_> {
         oi: usize,
         c: &Chunk<'_>,
         data_index: Option<usize>,
-        tombstone: Option<u64>,
+        tombstone: Option<Tombstone>,
         code_offsets: &Locations,
         destination: Destination<'_>,
     ) -> Result<()> {
@@ -216,8 +229,7 @@ impl Patcher<'_, '_> {
                         .and_then(|symbol| self.synthetic_global_indices.get(symbol.name));
                     let value = match index {
                         Some(&index) => index,
-                        None if tombstone == 0 => r.addend as u64,
-                        None => tombstone,
+                        None => tombstone.value(r.addend as u64),
                     };
                     r.write_value(field, truncate(r.width(), value))?;
                     continue;
@@ -423,7 +435,13 @@ impl Patcher<'_, '_> {
             _ => None,
         }
     }
-    pub fn patch(&self, oi: usize, c: &Chunk<'_>, tombstone: Option<u64>, code_offsets: &Locations) -> Result<Vec<u8>> {
+    pub fn patch(
+        &self,
+        oi: usize,
+        c: &Chunk<'_>,
+        tombstone: Option<Tombstone>,
+        code_offsets: &Locations,
+    ) -> Result<Vec<u8>> {
         let mut bytes = c.bytes.to_vec();
         self.in_place(oi, c, tombstone, code_offsets, &mut bytes)?;
         Ok(bytes)
@@ -440,5 +458,14 @@ impl Patcher<'_, '_> {
         let mut bytes = chunk.bytes.to_vec();
         self.apply(oi, chunk, Some(di), None, code_offsets, Destination { bytes: &mut bytes, offsets: Some(offsets) })?;
         Ok(bytes)
+    }
+}
+
+#[test]
+fn custom_fallback_distinguishes_addends_and_list_terminators() {
+    for (name, want) in
+        [(".debug_ranges", u64::MAX - 1), (".debug_loc", u64::MAX - 1), (".debug_info", u64::MAX), ("custom", 7)]
+    {
+        assert_eq!(tombstone(name).value(7), want);
     }
 }

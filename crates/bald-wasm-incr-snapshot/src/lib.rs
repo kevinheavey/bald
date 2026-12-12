@@ -155,8 +155,8 @@ impl Snapshot {
                     MemberKind::Linked(object) => {
                         write_u64(&mut out, 1);
                         write_u64(&mut out, object.structure);
-                        write_usize(&mut out, object.segments.0.len());
-                        for &(element, input, output) in &object.segments.0 {
+                        write_usize(&mut out, object.segments.rows().len());
+                        for (element, input, output) in object.segments.rows() {
                             write_u64(&mut out, u64::from(element));
                             write_u64(&mut out, u64::from(input));
                             write_u64(&mut out, u64::from(output));
@@ -221,16 +221,13 @@ impl Snapshot {
                     1 => {
                         let structure = input.word()?;
                         let bindings = input.list::<24, _>(|input| {
-                            Some((
+                            Some(bald_wasm_incr_state::segments::Binding::from_wire(
                                 input.flag()?,
                                 u32::try_from(input.word()?).ok()?,
                                 u32::try_from(input.word()?).ok()?,
                             ))
                         })?;
-                        if !bindings.windows(2).all(|w| (w[0].0, w[0].1) < (w[1].0, w[1].1)) {
-                            return None;
-                        }
-                        let segments = bald_wasm_incr_state::segments::Plan(bindings);
+                        let segments = bald_wasm_incr_state::segments::Plan::from_sorted(bindings)?;
                         let code = read_code(input)?;
                         let data = input.list::<16, _>(read_chunk)?;
                         MemberKind::Linked(ObjectRecord { structure, segments, code, data })

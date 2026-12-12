@@ -23,7 +23,7 @@ impl Sink for Globals {
         self.references.push(GlobalRef {
             start: r.start - self.start,
             end: r.end - self.start,
-            kind: r.kind,
+            kind: r.kind.code(),
             index: r.index,
         });
     }

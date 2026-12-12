@@ -28,7 +28,11 @@ fn snapshots_round_trip_and_reject_truncation() {
                         content: 8,
                         kind: MemberKind::Linked(ObjectRecord {
                             structure: 1,
-                            segments: bald_wasm_incr_state::segments::Plan(vec![(false, 0, 130), (true, 1, 131)]),
+                            segments: bald_wasm_incr_state::segments::Plan::from_sorted(vec![
+                                bald_wasm_incr_state::segments::Binding::from_wire(false, 0, 130),
+                                bald_wasm_incr_state::segments::Binding::from_wire(true, 1, 131),
+                            ])
+                            .unwrap(),
                             code: vec![
                                 CodeRecord {
                                     chunk: chunk(2, Place::At(6)),

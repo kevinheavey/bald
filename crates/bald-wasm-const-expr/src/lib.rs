@@ -7,12 +7,27 @@ mod instruction;
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::binary::{Reader, uint};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operand {
+    Function,
+    Global,
+    TypeIndex,
+    SignedHeapType,
+}
+impl Operand {
+    fn code(self) -> u8 {
+        match self {
+            Self::Function => 0,
+            Self::Global => 2,
+            Self::TypeIndex | Self::SignedHeapType => 6,
+        }
+    }
+}
 struct Reference {
     start: usize,
     end: usize,
-    kind: u8, // linking symbol kinds: function=0, global=2; type=6
+    kind: Operand,
     index: u32,
-    signed: bool,
 }
 
 #[derive(Default)]
@@ -66,7 +81,7 @@ impl Expression {
         };
         for reference in &decoded.references {
             let index = reference.index as usize;
-            match reference.kind {
+            match reference.kind.code() {
                 6 => ensure!(index < types, "invalid element type index"),
                 kind => ensure!(
                     index < if kind == 0 { functions } else { globals },
@@ -91,18 +106,18 @@ impl Expression {
         // Resolve everything before mutating, preserving the expression on error.
         let mut bound = Vec::new();
         for reference in &decoded.references {
-            if reference.kind == 6 {
+            if reference.kind.code() == 6 {
                 ensure!((reference.index as usize) < type_count, "invalid element type index");
             } else {
                 let index = *symbols
-                    .get(&(reference.kind, reference.index))
+                    .get(&(reference.kind.code(), reference.index))
                     .context("passive element reference has no linking symbol")?;
-                bound.push((reference.kind, index));
+                bound.push((reference.kind.code(), index));
             }
         }
         let mut indices = bound.iter();
         for reference in &mut decoded.references {
-            if reference.kind != 6 {
+            if reference.kind.code() != 6 {
                 reference.index = indices.next().expect("resolved above").1;
             }
         }
@@ -123,12 +138,12 @@ impl Expression {
         let mut copied = 0;
         for reference in &decoded.references {
             out.extend_from_slice(&decoded.bytes[copied..reference.start]);
-            let index = if reference.kind == 6 {
+            let index = if reference.kind.code() == 6 {
                 *types.get(reference.index as usize).context("invalid element type index")?
             } else {
                 symbol(reference.index)?
             };
-            if reference.signed {
+            if reference.kind == Operand::SignedHeapType {
                 bald_binary_write::write_sleb128(out, i64::from(index));
             } else {
                 uint(out, index);

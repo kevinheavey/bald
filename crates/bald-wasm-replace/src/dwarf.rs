@@ -101,7 +101,7 @@ pub(crate) fn plan(
         }
         for custom in object.custom.iter().filter(|c| c.name.starts_with(".debug_") && c.name != STR) {
             let mut contents = custom.chunk.bytes.to_vec();
-            let tombstone = bald_wasm_patch::tombstone(&custom.name);
+            let tombstone = bald_wasm_patch::tombstone(&custom.name).value(0);
             for r in object.relocs(&custom.chunk).iter() {
                 let symbol = object.symbols.get(r.index()).ok_or("a debug relocation names no symbol")?;
                 let value = match r.kind {

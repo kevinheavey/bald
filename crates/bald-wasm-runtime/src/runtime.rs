@@ -21,15 +21,16 @@ pub struct Tls<'a> {
     pub stores: &'a [(u64, crate::shared::Address)],
 }
 impl Tls<'_> {
-    fn update_got(&self, body: &mut Vec<u8>, memory64: bool) {
+    fn update_got(&self, body: &mut Vec<u8>, memory64: bool) -> Checked<()> {
         for &(global, offset) in self.got {
             body.push(0x23);
             uint(body, self.global);
-            ptr(body, offset, memory64);
+            ptr(body, offset, memory64)?;
             body.push(if memory64 { 0x7c } else { 0x6a });
             body.push(0x24);
             uint(body, global);
         }
+        Ok(())
     }
 }
 
@@ -37,24 +38,41 @@ fn i32(out: &mut Vec<u8>, value: u32) {
     out.push(0x41);
     sint(out, value as i32);
 }
-fn ptr(out: &mut Vec<u8>, value: u64, memory64: bool) {
-    if memory64 {
-        out.push(0x42);
-        bald_binary_write::write_sleb128(out, value as i64);
-    } else {
-        i32(out, value.try_into().expect("checked wasm32 address"));
+type Checked<T> = Result<T, std::num::TryFromIntError>;
+enum Pointer {
+    Narrow(u32),
+    Wide(u64),
+}
+impl Pointer {
+    fn checked(value: u64, memory64: bool) -> Checked<Self> {
+        Ok(if memory64 { Self::Wide(value) } else { Self::Narrow(value.try_into()?) })
+    }
+    fn emit(self, out: &mut Vec<u8>) {
+        match self {
+            Self::Narrow(n) => i32(out, n),
+            Self::Wide(n) => {
+                out.push(0x42);
+                bald_binary_write::write_sleb128(out, n as i64);
+            }
+        }
     }
 }
+#[inline]
+fn ptr(out: &mut Vec<u8>, value: u64, memory64: bool) -> Checked<()> {
+    Pointer::checked(value, memory64)?.emit(out);
+    Ok(())
+}
 /// Push `offset`, relative to the `memory_base` global when there is one.
-fn address(out: &mut Vec<u8>, memory_base: Option<u32>, offset: u64, memory64: bool) {
+fn address(out: &mut Vec<u8>, memory_base: Option<u32>, offset: u64, memory64: bool) -> Checked<()> {
     if let Some(base) = memory_base {
         out.push(0x23);
         uint(out, base);
     }
-    ptr(out, offset, memory64);
+    ptr(out, offset, memory64)?;
     if memory_base.is_some() {
         out.push(if memory64 { 0x7c } else { 0x6a });
     }
+    Ok(())
 }
 fn atomic<const OPCODE: u8>(out: &mut Vec<u8>) {
     out.extend([0xfe, OPCODE, 2, 0]); // natural alignment, no offset
@@ -73,41 +91,41 @@ pub fn init_memory(
     tls: &Tls<'_>,
     memory64: bool,
     memory_base: Option<u32>,
-) -> Vec<u8> {
+) -> Checked<Vec<u8>> {
     let address = |body: &mut Vec<u8>, offset| address(body, memory_base, offset, memory64);
     let mut body = vec![0]; // no locals
     // Match the structured atomic-once form recognized by Emscripten's passive
     // segment metadata reader. States are 0 (unclaimed), 1 (busy), 2 (complete).
     body.extend([0x02, 0x40, 0x02, 0x40, 0x02, 0x40]); // done, wait, initialize
-    address(&mut body, flag);
+    address(&mut body, flag)?;
     i32(&mut body, 0);
     i32(&mut body, 1);
     atomic::<0x48>(&mut body); // i32.atomic.rmw.cmpxchg
     body.extend([0x0e, 2, 0, 1, 2, 0x0b]); // dispatch old state; close initialize
     for segment in segments {
-        address(&mut body, segment.address);
+        address(&mut body, segment.address)?;
         if let Some(index) = segment.index {
             copy(&mut body, index, segment.size);
         } else {
             i32(&mut body, 0);
-            ptr(&mut body, segment.size.into(), memory64);
+            ptr(&mut body, segment.size.into(), memory64)?;
             body.extend([0xfc, 11, 0]);
         }
     }
     if segments.iter().any(|s| s.tls) {
-        address(&mut body, tls.base);
+        address(&mut body, tls.base)?;
         body.push(0x24);
         uint(&mut body, tls.global);
-        tls.update_got(&mut body, memory64);
+        tls.update_got(&mut body, memory64)?;
     }
-    address(&mut body, flag);
+    address(&mut body, flag)?;
     i32(&mut body, 2);
     atomic::<0x17>(&mut body); // i32.atomic.store publishes initialized bytes
-    address(&mut body, flag);
+    address(&mut body, flag)?;
     i32(&mut body, u32::MAX);
     atomic::<0>(&mut body); // memory.atomic.notify all waiters
     body.extend([0x1a, 0x0c, 1, 0x0b]); // drop notify count, skip wait; close wait
-    address(&mut body, flag);
+    address(&mut body, flag)?;
     i32(&mut body, 1);
     body.extend([0x42, 0x7f]); // i64.const -1: infinite timeout
     atomic::<1>(&mut body); // wait, or return immediately if already complete
@@ -121,7 +139,7 @@ pub fn init_memory(
         }
     }
     body.push(0x0b);
-    body
+    Ok(body)
 }
 
 /// A start function calling each of `functions` in turn.
@@ -135,7 +153,7 @@ pub fn start(functions: &[u32]) -> Vec<u8> {
     body
 }
 
-pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Vec<u8> {
+pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Checked<Vec<u8>> {
     let mut body = vec![0];
     if tls.size != 0 {
         body.extend([0x20, 0]); // save the allocation address as the TLS base
@@ -147,7 +165,7 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Vec<u8> 
             uint(&mut body, tls.global);
         }
         if tls.set.is_none() {
-            tls.update_got(&mut body, memory64);
+            tls.update_got(&mut body, memory64)?;
         }
         // Clear alignment gaps and anything left out of the template,
         // including reused allocations, unless one segment covers the block.
@@ -159,7 +177,7 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Vec<u8> 
         if !covered {
             body.extend([0x20, 0]);
             i32(&mut body, 0);
-            ptr(&mut body, tls.size, memory64);
+            ptr(&mut body, tls.size, memory64)?;
             body.extend([0xfc, 11, 0]); // memory.fill
         }
         for segment in segments.iter().filter(|s| s.tls) {
@@ -168,41 +186,42 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Vec<u8> 
             // Cooperative threading copies the first template as wasm-ld
             // does, to the TLS base itself.
             if tls.set.is_none() || segment.address != tls.base {
-                ptr(&mut body, segment.address - tls.base, memory64);
+                ptr(&mut body, segment.address - tls.base, memory64)?;
                 body.push(if memory64 { 0x7c } else { 0x6a });
             }
             copy(&mut body, index, segment.size);
         }
     }
     if tls.set.is_some() {
-        cooperative_fixups(&mut body, tls, memory64);
+        cooperative_fixups(&mut body, tls, memory64)?;
     } else {
         crate::shared::emit_stores(&mut body, tls.stores, Some(tls.global), memory64);
     }
     body.push(0x0b);
-    body
+    Ok(body)
 }
 
 /// With cooperative threading, a thread's TLS GOT entries and the pointers
 /// its block holds are relative to the block address in local 0: there is
 /// no TLS base global to read.
-fn cooperative_fixups(body: &mut Vec<u8>, tls: &Tls<'_>, memory64: bool) {
+fn cooperative_fixups(body: &mut Vec<u8>, tls: &Tls<'_>, memory64: bool) -> Checked<()> {
     let add = if memory64 { 0x7c } else { 0x6a };
     for &(global, offset) in tls.got {
         body.extend([0x20, 0]);
-        ptr(body, offset, memory64);
+        ptr(body, offset, memory64)?;
         body.extend([add, 0x24]);
         uint(body, global);
     }
     for (offset, value) in tls.stores {
         body.extend([0x20, 0]);
-        ptr(body, *offset, memory64);
+        ptr(body, *offset, memory64)?;
         body.push(add);
         value.emit(body, memory64);
         body.push(if memory64 { 0x37 } else { 0x36 }); // pointer store
         uint(body, if memory64 { 3 } else { 2 });
         uint(body, 0);
     }
+    Ok(())
 }
 
 /// With cooperative threading, the start function copies the main thread's
@@ -215,16 +234,17 @@ pub fn init_memory_cooperative(
     clear_bss: bool,
     memory64: bool,
     memory_base: Option<u32>,
-) -> Vec<u8> {
+) -> Checked<Vec<u8>> {
     let add = if memory64 { 0x7c } else { 0x6a };
     // As in wasm-ld: the address, then the module's base.
-    let address = |body: &mut Vec<u8>, offset| {
-        ptr(body, offset, memory64);
+    let address = |body: &mut Vec<u8>, offset| -> Checked<()> {
+        ptr(body, offset, memory64)?;
         if let Some(base) = memory_base {
             body.push(0x23);
             uint(body, base);
             body.push(add);
         }
+        Ok(())
     };
     // PIC output keeps the TLS block's address in a local, and also sets
     // __init_tls_base from it.
@@ -233,14 +253,14 @@ pub fn init_memory_cooperative(
     for segment in segments {
         match segment.index {
             Some(index) if segment.tls => {
-                address(&mut body, segment.address);
+                address(&mut body, segment.address)?;
                 let set = tls.set.expect("cooperative TLS base setter");
                 if segment.address == tls.base {
                     if pic_tls {
                         body.extend([0x22, 0, 0x20, 0, 0x24]);
                         uint(&mut body, tls.global);
                     } else {
-                        address(&mut body, segment.address);
+                        address(&mut body, segment.address)?;
                     }
                     body.push(0x10);
                     uint(&mut body, set);
@@ -250,32 +270,40 @@ pub fn init_memory_cooperative(
                 }
                 copy(&mut body, index, segment.size);
                 if pic_tls && segment.address == tls.base {
-                    cooperative_fixups(&mut body, tls, memory64);
+                    cooperative_fixups(&mut body, tls, memory64)?;
                 }
             }
             None if clear_bss && !segment.tls => {
-                address(&mut body, segment.address);
+                address(&mut body, segment.address)?;
                 i32(&mut body, 0);
-                ptr(&mut body, segment.size.into(), memory64);
+                ptr(&mut body, segment.size.into(), memory64)?;
                 body.extend([0xfc, 11, 0]);
             }
             _ => {}
         }
     }
     body.push(0x0b);
-    body
+    Ok(body)
 }
 
 /// Imported, unshared memory may already contain data. Clear only omitted BSS
 /// ranges on every instantiation, after the engine applies active segments.
-pub fn init_bss(segments: &[Segment], memory64: bool, memory_base: Option<u32>) -> Vec<u8> {
+pub fn init_bss(segments: &[Segment], memory64: bool, memory_base: Option<u32>) -> Checked<Vec<u8>> {
     let mut body = vec![0];
     for segment in segments.iter().filter(|s| s.index.is_none()) {
-        address(&mut body, memory_base, segment.address, memory64);
+        address(&mut body, memory_base, segment.address, memory64)?;
         i32(&mut body, 0);
-        ptr(&mut body, segment.size.into(), memory64);
+        ptr(&mut body, segment.size.into(), memory64)?;
         body.extend([0xfc, 11, 0]);
     }
     body.push(0x0b);
-    body
+    Ok(body)
+}
+
+#[test]
+fn pointer_limits() {
+    let n = u64::from(u32::MAX);
+    assert!(Pointer::checked(n, false).is_ok());
+    assert!(Pointer::checked(n + 1, false).is_err());
+    assert!(Pointer::checked(n + 1, true).is_ok());
 }

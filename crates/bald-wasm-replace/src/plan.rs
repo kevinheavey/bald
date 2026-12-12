@@ -83,7 +83,7 @@ pub fn plan<'a>(
                     // A slot keeps its type: a function of another, as a
                     // renumbered closure has, goes last.
                     let typed = |slot: &u32| {
-                        let ty = image.function_types.get(*slot as usize).copied();
+                        let ty = image.body_type(BodyIndex(*slot));
                         ty.is_some_and(|t| object.type_info.equivalent(object.functions[ci], &image.types, t))
                     };
                     if let Some(slot) = slot.filter(typed).filter(|&slot| taken.insert(slot)) {
@@ -131,7 +131,7 @@ pub fn plan<'a>(
     for placing in &mut placings {
         for ci in 0..placing.object.code.len() {
             let Some(slot) = placing.bodies[ci] else { continue };
-            let (at, len) = image.bodies[slot.index().0 as usize];
+            let (at, len) = image.body(slot.index()).ok_or("missing retained function body")?;
             let old_body = &bytes[at..at + len];
             let chunk = &placing.object.code[ci];
             let Some(new) = padded(chunk.bytes, len) else { continue };
@@ -171,13 +171,13 @@ pub fn plan<'a>(
                     }
                     (0, Some(s)) if !s.undefined() && (s.local() || !s.weak()) => {
                         let Some(ci2) = (s.index as usize).checked_sub(placing.object.imports.len()) else { continue };
-                        let body = u32::try_from(value).ok().and_then(|i| FunctionIndex(i).body(image.import_count));
+                        let body = u32::try_from(value).ok().and_then(|i| image.defined(FunctionIndex(i)));
                         match (placing.bodies[ci2], body) {
                             (Some(have), Some(body)) => same &= have.index() == body,
                             // Only a slot the replaced inputs had: another's stays theirs.
                             (None, Some(BodyIndex(body)))
                                 if owned.contains(&body)
-                                    && image.function_types.get(body as usize).is_some_and(|&t| {
+                                    && image.body_type(BodyIndex(body)).is_some_and(|t| {
                                         placing.object.type_info.equivalent(
                                             placing.object.functions[ci2],
                                             &image.types,
@@ -253,7 +253,7 @@ pub fn plan<'a>(
         }
     }
     // New functions follow the last body.
-    let mut next = image.bodies.len() as u32;
+    let mut next = image.body_count() as u32;
     let mut appended: Vec<(usize, usize)> = Vec::new();
     for (oi, placing) in placings.iter_mut().enumerate() {
         for ci in 0..placing.bodies.len() {
@@ -302,10 +302,10 @@ pub fn plan<'a>(
         bald_wasm_replace_check::signatures(&p.object, &image.types, &image.imports, &image.import_types, |name| {
             let kept = || bald_wasm_replace_image::kept(&old.functions, &old.replaced, name).map(BodyIndex);
             let body = bald_wasm_replace_check::binding(resolver.functions.get(name).copied(), kept)?.0 as usize;
-            if let Some(&ty) = image.function_types.get(body) {
+            if let Some(ty) = image.body_type(BodyIndex(body as u32)) {
                 return Some((&image.types, ty));
             }
-            let &(oi, ci) = appended.get(body.checked_sub(image.bodies.len())?)?;
+            let &(oi, ci) = appended.get(body.checked_sub(image.body_count())?)?;
             let target = &placings[oi].object;
             Some((&target.type_info, target.functions[ci]))
         })?;
@@ -331,7 +331,7 @@ pub fn plan<'a>(
                 }
                 Placement::Retained(body) => body.0,
             };
-            let (at, len) = image.bodies[body as usize];
+            let (at, len) = image.body(BodyIndex(body)).ok_or("missing function body")?;
             let slot = padded(&new, len);
             if placing.same[ci] && slot.as_deref() == Some(&bytes[at..at + len]) {
                 continue;
@@ -346,7 +346,7 @@ pub fn plan<'a>(
                     outgrown.insert(body, target);
                     let call = thunk(
                         &image,
-                        image.function_types[body as usize],
+                        image.body_type(BodyIndex(body)).ok_or("missing function type")?,
                         BodyIndex(target).function(image.import_count).0,
                         len,
                     )
@@ -380,7 +380,7 @@ pub fn plan<'a>(
         .enumerate()
         .map(|(n, &(oi, ci))| {
             let placing = &placings[oi];
-            let index = u64::from(image.import_count) + (image.bodies.len() + n) as u64;
+            let index = u64::from(image.import_count) + (image.body_count() + n) as u64;
             let name = (placing.object.symbols.iter())
                 .find(|s| s.kind == 0 && !s.undefined() && s.index as usize == ci + placing.object.imports.len())
                 .map_or("", |s| s.name);
@@ -393,7 +393,7 @@ pub fn plan<'a>(
     let code_payload = image.section::<10>().ok_or("no CODE")?.payload;
     let offset = |body: u32| -> Option<u64> {
         let body = outgrown.get(&body).copied().unwrap_or(body);
-        let at = placed_at.get(&body).copied().or_else(|| image.bodies.get(body as usize).map(|b| b.0))?;
+        let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
         Some((at - code_payload) as u64)
     };
     let debug_writes = writes.len();

@@ -1,29 +1,31 @@
 //! Loader-time address fixups for position-independent libraries and executables.
 use bald_wasm_binary::binary::{pointer, uint};
 
-pub struct Address {
-    pub global: Option<u32>,
-    pub offset: u64,
-    /// `global` is a GOT entry, which needs no added 0 (as in wasm-ld).
-    pub got: bool,
+pub enum Address {
+    Absolute(u64),
+    BasePlus { global: u32, offset: u64 },
+    GotPlus { global: u32, offset: u64 },
 }
 impl Address {
     pub fn emit(&self, body: &mut Vec<u8>, memory64: bool) {
-        if let Some(global) = self.global {
-            body.push(0x23); // global.get
+        let (base, offset) = match *self {
+            Self::Absolute(offset) => (None, offset),
+            Self::BasePlus { global, offset } | Self::GotPlus { global, offset } => (Some(global), offset),
+        };
+        if let Some(global) = base {
+            body.push(0x23);
             uint(body, global);
-            if self.got && self.offset == 0 {
+            if matches!(self, Self::GotPlus { offset: 0, .. }) {
                 return;
             }
         }
-        pointer(body, self.offset, memory64);
-        body.pop(); // expression continues after the constant
-        if self.global.is_some() {
-            body.push(if memory64 { 0x7c } else { 0x6a }); // pointer add
+        pointer(body, offset, memory64);
+        body.pop();
+        if base.is_some() {
+            body.push(if memory64 { 0x7c } else { 0x6a });
         }
     }
 }
-
 /// Recompute from symbols and addends, so repeated application is idempotent.
 /// Store addresses are relative to global `base` (`__memory_base`), or
 /// absolute without one.
@@ -58,5 +60,17 @@ pub fn emit_stores(body: &mut Vec<u8>, stores: &[(u64, Address)], base: Option<u
         body.push(if memory64 { 0x37 } else { 0x36 }); // pointer store
         uint(body, if memory64 { 3 } else { 2 });
         uint(body, 0);
+    }
+}
+
+#[test]
+fn only_got_omits_zero_addend() {
+    for wide in [false, true] {
+        let mut body = Vec::new();
+        Address::GotPlus { global: 2, offset: 0 }.emit(&mut body, wide);
+        assert_eq!(body, [0x23, 2]);
+        body.clear();
+        Address::BasePlus { global: 2, offset: 0 }.emit(&mut body, wide);
+        assert_eq!(body, [0x23, 2, if wide { 0x42 } else { 0x41 }, 0, if wide { 0x7c } else { 0x6a }]);
     }
 }
