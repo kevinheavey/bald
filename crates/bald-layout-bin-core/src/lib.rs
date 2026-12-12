@@ -24,6 +24,7 @@ pub enum MergePreparation<'a, 'link> {
 }
 #[expect(clippy::too_many_arguments, reason = "the binning phase boundary has eight independent narrow inputs")]
 pub fn bin_core<'link>(
+    par: &bald_par::Par,
     diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
     storage: &'link LinkStorage,
     cache: bald_input_cache_state::CacheRecorder<'link>,
@@ -47,28 +48,25 @@ pub fn bin_core<'link>(
     };
     // The classification pre-pass gathers the same contracts while it has
     // each header and name in cache; a second walk only re-misses them.
-    let settled = opts.script.is_none()
-        && pre.as_ref().is_some_and(|pre| bald_par::temp_root(|par| pre.contracts_agree(par, opts.naming())));
+    let settled = opts.script.is_none() && pre.as_ref().is_some_and(|pre| pre.contracts_agree(par, opts.naming()));
     if opts.mode.lld() && !settled {
-        bald_par::temp_root(|par| {
-            bald_elf_section_contracts::validate_lld(
-                par,
-                files,
-                discarded,
-                opts.script,
-                opts.mode.relocatable(),
-                opts.keep_text_section_prefix,
-                opts.mode.merge_sections(),
-                diagnostics,
-            )
-        })?;
+        bald_elf_section_contracts::validate_lld(
+            par,
+            files,
+            discarded,
+            opts.script,
+            opts.mode.relocatable(),
+            opts.keep_text_section_prefix,
+            opts.mode.merge_sections(),
+            diagnostics,
+        )?;
     }
     let total_sections: usize = files.iter().map(|object| object.sections.len()).sum();
     let parallel = bald_performance_policy::merge::PRODUCTION.parallel_bin(total_sections);
     let unique = opts.unique.is_some() || opts.orphan_policy.unique();
     let mbind = !opts.mode.lld() && files.iter().any(|file| file.section_features.has_gnu_mbind());
     let mut core = if !opts.mode.relocatable() && parallel && !unique && !mbind {
-        bald_par::temp_root(|par| match (prescanned, pre) {
+        match (prescanned, pre) {
             (prescanned @ (None | Some(MergePreparation::Pipeline { .. })), Some(pre)) => {
                 let pipeline = match prescanned {
                     Some(MergePreparation::Pipeline { loaded_indices, scans }) => Some((loaded_indices, scans)),
@@ -92,7 +90,7 @@ pub fn bin_core<'link>(
             (prescanned, pre) => {
                 parallel::bin(par, storage, cache, files, discarded, opts, deletions, pre.as_ref(), prescanned)
             }
-        })
+        }
     } else {
         let mut core = if files.last().is_some_and(|file| file.common_storage.is_some()) {
             serial::bin::<true>(storage, files, discarded, opts, deletions)?
@@ -100,9 +98,7 @@ pub fn bin_core<'link>(
             serial::bin::<false>(storage, files, discarded, opts, deletions)?
         };
         if let Some(MergePreparation::Deduplicated(ps)) = prescanned {
-            core.prescanned = Some(bald_par::temp_root(|par| {
-                ps.reconcile(par, storage, cache, files, &core.merge_inputs, opts.naming())
-            })?);
+            core.prescanned = Some(ps.reconcile(par, storage, cache, files, &core.merge_inputs, opts.naming())?);
         }
         Ok(core)
     }?;

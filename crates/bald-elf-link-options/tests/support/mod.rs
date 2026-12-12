@@ -13,7 +13,7 @@ pub fn dso_link<T>(
     flags: u32,
     big_endian: bool,
     configure: impl FnOnce(&mut ElfArgs),
-    read: impl FnOnce(Options<'_>) -> T,
+    read: impl FnOnce(Options<'_>) -> T + Send,
 ) -> anyhow::Result<T> {
     // Only normalized DSO target metadata participates in this selection.
     let mut header = Header([0; 64]);
@@ -36,20 +36,25 @@ pub fn dso_link<T>(
     };
     configure(&mut parsed.elf);
     let args = LinkArgs { common: &parsed.common, elf: &parsed.elf };
-    build(LinkOptionsInputs {
-        diagnostics: &Default::default(),
-        early_defined: None,
-        tuning: Default::default(),
-        args: &args,
-        files: &[],
-        dsos: &libraries,
-        needed: &Default::default(),
-        file_indices: &[],
-        dso_indices: &[0],
-        excluded_lto_symbols: &Default::default(),
-        has_lto: false,
-        rpath: None,
-        merge_strings_checked: false,
+    bald_test_support_par::par(|par| {
+        build(
+            par,
+            LinkOptionsInputs {
+                diagnostics: &Default::default(),
+                early_defined: None,
+                tuning: Default::default(),
+                args: &args,
+                files: &[],
+                dsos: &libraries,
+                needed: &Default::default(),
+                file_indices: &[],
+                dso_indices: &[0],
+                excluded_lto_symbols: &Default::default(),
+                has_lto: false,
+                rpath: None,
+                merge_strings_checked: false,
+            },
+        )
+        .map(read)
     })
-    .map(read)
 }

@@ -2222,6 +2222,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-symbol-types",
  "bald-test-support-output-section",
+ "bald-test-support-par",
  "bald-test-support-resolution",
  "rustc-hash",
 ]
@@ -3670,6 +3671,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -8482,6 +8484,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-script-walk",
  "bald-layout-segments",
+ "bald-par",
  "bald-relink-reuse",
  "bald-script-class-spill",
  "bald-script-early",

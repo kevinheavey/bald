@@ -130,7 +130,7 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
-    if !bald_arm_exidx::refine(files, placements, outsecs, plans, (merge, deletions)) {
+    if !bald_par::temp_root(|par| bald_arm_exidx::refine(par, files, placements, outsecs, plans, (merge, deletions))) {
         return Ok(assigned);
     }
     inputs.object_symbols = assigned.object_symbols;

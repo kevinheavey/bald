@@ -127,30 +127,33 @@ pub fn assign_addresses<'link>(
         }
     }
     if options.no_cross_refs {
-        bald_elf_cross_refs::record(
-            resolution,
-            bald_elf_cross_refs::OwnerInputs {
-                files,
-                placements: &layout.sections.placements,
-                script: options.sections.script,
-                page: options.sections.page_size,
-                header_size: if options.sections.headerless {
-                    0
-                } else {
-                    bald_layout_placement::ehdr_size(options.sections.arch)
+        bald_par::temp_root(|par| {
+            bald_elf_cross_refs::record(
+                par,
+                resolution,
+                bald_elf_cross_refs::OwnerInputs {
+                    files,
+                    placements: &layout.sections.placements,
+                    script: options.sections.script,
+                    page: options.sections.page_size,
+                    header_size: if options.sections.headerless {
+                        0
+                    } else {
+                        bald_layout_placement::ehdr_size(options.sections.arch)
+                    },
+                    symbols: Some(bald_layout_script_state::ScriptSymbols {
+                        values: &symbols.script_syms,
+                        sections: &symbols.script_sym_sections,
+                    }),
+                    sections: &layout.sections.outsecs,
+                    commons: &symbols.common_offsets,
+                    common: symbols.common_sec,
+                    tls_common: symbols.tls_common_sec,
+                    lld: options.sections.lld,
+                    dynamic: layout.synthetic.dyn_info.as_ref(),
                 },
-                symbols: Some(bald_layout_script_state::ScriptSymbols {
-                    values: &symbols.script_syms,
-                    sections: &symbols.script_sym_sections,
-                }),
-                sections: &layout.sections.outsecs,
-                commons: &symbols.common_offsets,
-                common: symbols.common_sec,
-                tls_common: symbols.tls_common_sec,
-                lld: options.sections.lld,
-                dynamic: layout.synthetic.dyn_info.as_ref(),
-            },
-        )?;
+            )
+        })?;
     }
     if let Some(session) = reuse {
         session.save();

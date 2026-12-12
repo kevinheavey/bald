@@ -70,8 +70,9 @@ pub fn stands<'a>(
     }
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     let narrowed = std::cell::OnceCell::new();
-    let tables = shelf.asked(tables, &narrowed, &wanted);
-    let users = tables.users(&wanted).ok_or("an input that may load an exported name is unreadable")?;
+    let tables = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &wanted));
+    let users = bald_par::temp_root(|par| tables.users(par, &wanted))
+        .ok_or("an input that may load an exported name is unreadable")?;
     for (recorded, data) in users {
         let key = stable(&recorded);
         // An object a patch laid out tells the sections it placed, as it
@@ -156,9 +157,10 @@ pub fn attributes<'a>(
     if changed.iter().all(|c| section(&c.object.elf).is_some_and(|bytes| merged(&[bytes]).as_deref() == has)) {
         return Ok(());
     }
-    let tables = tables.get_or_init(|| shelf.tables());
+    let tables = tables.get_or_init(|| bald_par::temp_root(|par| shelf.tables(par)));
     let none = FxHashSet::default();
-    tables.users(&none).ok_or("an input whose RISC-V attributes a full link merges is unreadable")?;
+    bald_par::temp_root(|par| tables.users(par, &none))
+        .ok_or("an input whose RISC-V attributes a full link merges is unreadable")?;
     let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let mut all: Vec<&[u8]> = Vec::new();
     for (_, data) in tables.recorded(&|key| !held.contains(stable(key).as_str())) {

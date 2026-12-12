@@ -27,7 +27,13 @@ pub fn supports(image: &Image<'_>) -> Result<(), String> {
     }
     Ok(())
 }
-pub fn check(image: &Image<'_>, state: Option<&State>, changes: &ForeignChanges, gc: bool) -> Result<(), String> {
+pub fn check(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    state: Option<&State>,
+    changes: &ForeignChanges,
+    gc: bool,
+) -> Result<(), String> {
     // Said before any input is read: on a large image that reading is
     // most of a full link.
     bald_elf_replace::collectable(image, gc)?;
@@ -48,7 +54,7 @@ pub fn check(image: &Image<'_>, state: Option<&State>, changes: &ForeignChanges,
     for input in &changes.files {
         // Archive membership and pinning need the full proof. A loose object
         // with only local definitions cannot reuse a pinned section address.
-        let Ok(object) = bald_par::temp_root(|par| Object::parse(par, input.data)) else {
+        let Ok(object) = Object::parse(par, input.data) else {
             continue;
         };
         if object.symbols.iter().any(|s| s.binding() != STB_LOCAL && s.in_section()) {

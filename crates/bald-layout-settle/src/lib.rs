@@ -47,6 +47,7 @@ const PASSES: usize = 16;
 /// sites and `.eh_frame_hdr` reaches its addresses, keeping the RELR
 /// encoding for output. Growing either can move the other's addresses.
 pub fn settle<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     resolution: &mut Resolution<'link>,
     mut layout: Layout<'link>,
@@ -71,7 +72,7 @@ pub fn settle<'link>(
         let relr = layout.dynamic.info.as_ref().and_then(|info| info.layout.relr_dyn_sec);
         let words = match relr {
             Some(relr) => {
-                let words = bald_par::temp_root(|par| bald_reloc::relr_words(par, files, resolution, &layout, word))?;
+                let words = bald_reloc::relr_words(par, files, resolution, &layout, word)?;
                 let size = layout.sections.outsecs[relr].size;
                 let needed = words.len() as u64 * word;
                 relr_fits = needed <= size;
@@ -90,7 +91,7 @@ pub fn settle<'link>(
         let reserved = layout.synthetic.eh.fde_count;
         let unique = layout.target.lld && layout.synthetic.eh.table == bald_eh_frame_policy::Table::Unique;
         let counted = unwind::needed(&layout);
-        let count = if counted && !unique { unwind::count(files, resolution, &layout)? } else { None };
+        let count = if counted && !unique { unwind::count(par, files, resolution, &layout)? } else { None };
         let eh_fits = count.is_none_or(|n| n == reserved || unique && n < reserved);
         let plt_unwind = if let (Some(plan), Some(section)) = (&layout.synthetic.eh.generated, layout.synthetic.eh_sec)
         {
@@ -133,7 +134,7 @@ pub fn settle<'link>(
         }
         hints.plt_unwind = plt_unwind;
         hints.wide_eh_frame_hdr = wide;
-        hints.eh_count = if counted && unique { unwind::count(files, resolution, &layout)? } else { count };
+        hints.eh_count = if counted && unique { unwind::count(par, files, resolution, &layout)? } else { count };
         hints.absolute = absolute;
         layout = relayout(resolution, hints.clone())?;
     }

@@ -98,8 +98,10 @@ fn dependents<'a>(
     names: &FxHashSet<Vec<u8>>,
 ) -> Result<(), String> {
     let narrowed = std::cell::OnceCell::new();
-    let tables = tables.get().unwrap_or_else(|| narrowed.get_or_init(|| shelf.holding(names)));
-    let users = tables.users(names).ok_or("data moves, and an input that may read it is unreadable")?;
+    let tables =
+        tables.get().unwrap_or_else(|| narrowed.get_or_init(|| bald_par::temp_root(|par| shelf.holding(par, names))));
+    let users = bald_par::temp_root(|par| tables.users(par, names))
+        .ok_or("data moves, and an input that may read it is unreadable")?;
     let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let reached = held.len() + users.iter().filter(|(recorded, _)| !held.contains(stable(recorded).as_str())).count();
     let most = PRODUCTION.replace_sooner_objects(image.elf.data.len() as u64, bald_elf_replace_old::rustc(loaded));

@@ -406,6 +406,7 @@ pub fn run<'link>(
                     let merge = merge_pipeline
                         .map(|(loaded_indices, scans)| MergePreparation::Pipeline { loaded_indices, scans });
                     Ok(Some(PreLayout::Core(Box::new(bald_layout_bin_core::bin_core(
+                        par,
                         Some(diag),
                         input_context.storage(),
                         input_context.cache_recorder(),

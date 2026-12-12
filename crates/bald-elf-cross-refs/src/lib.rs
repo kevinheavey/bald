@@ -182,11 +182,15 @@ pub struct OwnerInputs<'a, 'link> {
 
 /// Only invoked for a requested check. Ordinary links neither allocate nor
 /// walk symbols for this diagnostic. Explicit absolutes block bound fallback.
-pub fn record<'link>(resolution: &mut Resolution<'link>, input: OwnerInputs<'_, 'link>) -> Result<()> {
+pub fn record<'link>(
+    par: &bald_par::Par,
+    resolution: &mut Resolution<'link>,
+    input: OwnerInputs<'_, 'link>,
+) -> Result<()> {
     use bald_script_env::SectionRef;
     use bald_script_expr::eval::SymbolSection;
     let mut owners = CrossRefOwners::default();
-    common::record(&input, resolution, &mut owners);
+    common::record(par, &input, resolution, &mut owners);
     if let Some(dynamic) = input.dynamic {
         common::imports(&input, dynamic, resolution, &mut owners);
     }
@@ -256,6 +260,7 @@ pub struct PartialPolicy<'a> {
 }
 
 pub fn partial<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     resolution: &mut Resolution<'link>,
     bin: &bald_layout_bin_types::Bin<'link>,
@@ -266,6 +271,7 @@ pub fn partial<'link>(
         return Ok(());
     }
     record(
+        par,
         resolution,
         OwnerInputs {
             files,

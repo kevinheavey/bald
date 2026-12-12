@@ -264,15 +264,15 @@ pub fn complete<'a>(
             let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
             // Names that go which nothing else names, defined or not, are used
             // by nothing: the cache's records say so, with no input read.
-            if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(&fresh, &keys).is_empty() {
+            if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
                 unused.extend(fresh);
                 continue;
             }
             let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
             // Read for these names alone, unless every object's are read already.
             let narrowed = std::cell::OnceCell::new();
-            let tables = shelf.asked(tables, &narrowed, &fresh);
-            let (seen, held) = shelf.scan(tables, &fresh, &skip);
+            let tables = shelf.asked(par, tables, &narrowed, &fresh);
+            let (seen, held) = shelf.scan(par, tables, &fresh, &skip);
             let candidates: FxHashSet<Vec<u8>> =
                 seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
             if candidates.iter().any(|name| seen.competing.contains(name)) {
@@ -486,12 +486,13 @@ pub fn transitions<'s>(
     // On the first patch every object is one the cache recorded, with the
     // hashes of the names it uses, and which of them it defines itself: an
     // object's own `__data_start` is no use of the linker's.
-    let recorded = || !shelf.may_use(&queried);
+    let recorded = || !bald_par::temp_root(|par| shelf.may_use(par, &queried));
     if !queried.is_empty() && !bounds_unused.unwrap_or_else(recorded) {
         let narrowed = std::cell::OnceCell::new();
-        let tables = shelf.asked(tables, &narrowed, &queried);
+        let tables = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &queried));
         let skip = changed.iter().map(|c| c.object.identity).collect();
-        let used = tables.references(&queried, &skip).ok_or("an unchanged binding input is unreadable")?;
+        let used = bald_par::temp_root(|par| tables.references(par, &queried, &skip))
+            .ok_or("an unchanged binding input is unreadable")?;
         if let Some(name) = used.iter().find(|n| queried.contains(*n)) {
             return Err(format!("{} is bound in unchanged code", lossy(name)));
         }
