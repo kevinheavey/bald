@@ -87,7 +87,7 @@ def caught(case, status, log):
     return False
 
 
-def replay(root, case):
+def replay(root, case, verified):
     crate = case.proof.parts[1]
     # These proofs need integration tests or cfg(test) helpers.
     target = "--tests" if crate in {"bald-elf-relr", "bald-input-cache-index", "bald-parallel-write"} else "--lib"
@@ -98,7 +98,13 @@ def replay(root, case):
     path = root / case.source
     original = path.read_text()
     print(f"{case.name} checking {case.harness}", flush=True)
+    # Within one archive every mutation starts from exactly the same
+    # tree. Never reuse a baseline across invocations or harnesses.
+    key = case.proof, case.harness
     for changed in (False, True):
+        if not changed and key in verified:
+            print(f"{case.name} reusing verified baseline", flush=True)
+            continue
         try:
             if changed:
                 path.write_text(original.replace(case.before, case.after))
@@ -113,6 +119,7 @@ def replay(root, case):
         if not ok:
             print(log[-4000:])
             raise SystemExit(f"{case.name} inconclusive {'mutation' if changed else 'baseline'}")
+    verified.add(key)
     print(f"{case.name} caught at {case.assertion}", flush=True)
 
 
@@ -138,9 +145,10 @@ def main():
         names = set(cases) | {key.partition(".")[0] for key in cases}
         if unknown := set(args.selectors) - names:
             parser.error(f"Unknown cases {sorted(unknown)}")
+        verified = set()
         for name, case in cases.items():
             if not args.selectors or name in args.selectors or name.partition(".")[0] in args.selectors:
-                replay(root, case)
+                replay(root, case, verified)
 
 
 if __name__ == "__main__":
