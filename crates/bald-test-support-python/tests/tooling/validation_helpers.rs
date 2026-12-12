@@ -184,3 +184,34 @@ for code, message in [(101, ""), (-11, ""), (139, ""), (1, "panicked"), (124, ""
     assert_eq!(&result.as_array().unwrap()[..4], &[json!(true), json!(true), json!(false), json!(false)]);
     assert!(result.as_array().unwrap()[4..].iter().all(|entry| entry == true));
 }
+
+#[test]
+#[ignore = "requires managed Python"]
+fn mutation_cleanup_keeps_distinct_timeouts_and_replayable_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = evaluate(
+        r#"
+from pathlib import Path
+import contextlib, io, subprocess, sys
+from unittest.mock import patch
+import fuzz_support as support
+root = Path(data["root"])
+clean = root / "clean"
+clean.mkdir()
+seen = {}
+command = [sys.executable, "-c", "import sys; print(open(sys.argv[1], 'rb').read().hex(), sys.argv[2])",
+           "@IN@", "one"]
+with contextlib.redirect_stdout(io.StringIO()):
+    assert support.finish_mutations(1, {}, clean) == 0 and not clean.exists()
+    with patch.object(support, "run_crash_command", return_value=("HANG", b"")):
+        for content, mode in [(b"a", "one"), (b"a", "one"), (b"a", "two"), (b"b", "one")]:
+            command[-1] = mode
+            support.run_mutation(str(root), seen, command, content, suffix=".a")
+    assert support.finish_mutations(4, seen, root) == 1
+result = sorted(subprocess.check_output([sys.executable, script], text=True).strip()
+                for script in (root / "crashes").glob("*.py"))
+"#,
+        json!({"root": temp.path()}),
+    );
+    assert_eq!(result, json!(["61 one", "61 two", "62 one"]));
+}
