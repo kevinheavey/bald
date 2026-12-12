@@ -74,7 +74,7 @@ pub struct Layout {
     pub placed: Vec<Placed>,
     /// Contributions with external definitions that can be retained as COMDATs.
     pub shared: Vec<bool>,
-    /// `.pdata` sections, relocated into the image's sorted table.
+    /// `.pdata` sections in increasing input index order, searched by the symbol-table proof.
     pub pdata: Vec<usize>,
     /// Each input section's output section, if placed.
     pub outs: Vec<Option<u32>>,

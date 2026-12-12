@@ -59,6 +59,22 @@ fn layout(detail: ObjectDetail) -> Layout {
 }
 
 #[test]
+fn indexed_geometry_checks_late_sections_even_when_slots_are_reordered() {
+    bald_test_support_par::par(|par| {
+        let bytes = data(128, 2, true);
+        let object = CoffObject::parse("many.obj", &bytes).unwrap();
+        let old = detail(par, &object);
+        let mut new = layout(detail(par, &object));
+        new.detail.sections.reverse();
+        assert!(geometry_fixed(par, Some(&old), &object, &new));
+        new.detail.sections[0].off += 1;
+        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+        new.detail.sections.remove(0);
+        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+    })
+}
+
+#[test]
 fn repeated_section_proofs_keep_rejections_and_missing_slots() {
     bald_test_support_par::par(|par| {
         for interleaved in [false, true] {
