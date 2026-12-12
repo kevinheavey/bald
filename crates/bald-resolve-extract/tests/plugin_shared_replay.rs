@@ -81,7 +81,10 @@ fn relocated_ir_shared_history_still_obeys_archive_order_and_surviving_codegen_d
                     },
                     ..Default::default()
                 };
-                let selected = select_live_pipelined(&storage, &native, roots, None, None, None).unwrap();
+                let selected = bald_test_support_par::par(|par| {
+                    select_live_pipelined(par, &storage, &native, roots, None, None, None)
+                })
+                .unwrap();
                 assert_eq!(
                     selected.live[archive],
                     referenced && !settled && archive == 1,

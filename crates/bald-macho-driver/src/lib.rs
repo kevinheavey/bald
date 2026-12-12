@@ -286,8 +286,7 @@ fn link_inner(
                 // of an incremental output follows it.
                 if incremental && let Some(cache) = input_context.cache_read().cache_path() {
                     let (output, cache) = (output.to_owned(), cache.to_owned());
-                    input_context
-                        .defer(move |_| bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)));
+                    input_context.defer(move |par, _| bald_output_retain::retain(par, &output, &cache));
                 }
                 if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
                     bald_par::temp_root(|par| {
@@ -421,15 +420,18 @@ fn link_inner(
                         }
                     }
                 } else {
-                    bald_macho_patch::patch::patch(
-                        &bald_macho_patch::patch::PatchRequest {
-                            context: input_context,
-                            cache: cache_commit,
-                            output,
-                            transaction: output_transaction,
-                        },
-                        &changes,
-                    )
+                    bald_par::temp_root(|par| {
+                        bald_macho_patch::patch::patch(
+                            par,
+                            &bald_macho_patch::patch::PatchRequest {
+                                context: input_context,
+                                cache: cache_commit,
+                                output,
+                                transaction: output_transaction,
+                            },
+                            &changes,
+                        )
+                    })
                     .map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
@@ -910,7 +912,11 @@ fn link_inner(
             })
             .collect::<Vec<_>>()
     });
-    let run = || macho_layout::link(output, &options, objects, dylibs, &dylib_uses, &mut |phase| timer.phase(phase));
+    let run = || {
+        bald_par::temp_root(|par| {
+            macho_layout::link(par, output, &options, objects, dylibs, &dylib_uses, &mut |phase| timer.phase(phase))
+        })
+    };
     #[expect(clippy::disallowed_methods, reason = "a root: a large macOS link runs on the wide pool built here for it")]
     let mut linked = match &wide_pool {
         Some(pool) => bald_par::Par::install(pool, |_| run()),
@@ -926,7 +932,7 @@ fn link_inner(
         }
         // Saving hashes and writes every retained plan: a forked link does it after returning.
         let reuse = reuse.clone();
-        input_context.defer_before_cache(move |_| reuse.save());
+        input_context.defer_before_cache(move |_, _| reuse.save());
     }
     for warning in &linked.warnings {
         diagnostics.warn(format_args!("{warning}"));

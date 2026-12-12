@@ -37,7 +37,7 @@ impl Ticket {
     pub fn store(self, context: &InputContext<'_>, rows: &Rows) {
         let bytes = encode(rows, self.identity, &self.key);
         if bytes.len() <= super::MAX {
-            context.defer(move |_| {
+            context.defer(move |_, _| {
                 let _ = bald_atomic_write::replace(&self.path, &bytes);
             });
         }

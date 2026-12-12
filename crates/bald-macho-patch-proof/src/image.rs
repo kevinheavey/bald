@@ -147,6 +147,7 @@ impl<'a, 'input> Pages<'a, 'input> {
     /// hash slot, and the UUID.
     pub(crate) fn sign(
         mut self,
+        par: &bald_par::Par,
         image: &OutputImage,
         early: Option<&crate::EarlyBody<'_>>,
         cached: &mut Vec<[u8; 32]>,
@@ -210,7 +211,7 @@ impl<'a, 'input> Pages<'a, 'input> {
                             .filter(|(i, _)| !uuid_pages.contains(i))
                             .map(|&(i, b)| (i * PAGE, b))
                             .collect();
-                        if early(self.overlay.file(), &body) {
+                        if early(par, self.overlay.file(), &body) {
                             prewritten = Some((
                                 uuid_pages.start() * PAGE,
                                 ((uuid_pages.end() + 1) * PAGE).min(image.code_limit),

@@ -310,7 +310,7 @@ fn add_gdb_index_in_place(
         let image = unsafe { memmap2::MmapOptions::new().map(&file) }
             .map_err(|error| io_msg(error, format!("cannot map {} to rehash it", output.display())))?;
         let at = usize::try_from(tail.at).context("ELF tail offset exceeds usize")?;
-        let digest = build_id.redigest(&image, at);
+        let digest = bald_par::temp_root(|par| build_id.redigest(par, &image, at));
         drop(image);
         file.seek(SeekFrom::Start(descriptor)).map_err(|error| io_lit(error, "cannot seek to the build ID"))?;
         file.write_all(&digest)
@@ -444,7 +444,7 @@ pub fn post_process_debug(
     }
     if rewritten && let Some(build_id) = build_id {
         let start = build_id.descriptor;
-        let digest = build_id.redigest(&image, 0);
+        let digest = bald_par::temp_root(|par| build_id.redigest(par, &image, 0));
         image[start..start + digest.len()].copy_from_slice(&digest);
     }
     match separate_debug_file {

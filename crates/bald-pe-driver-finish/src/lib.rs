@@ -615,7 +615,7 @@ pub fn finish<'link>(
     // the inputs outlive the link's storage, which holds them until the link ends.
     let (objects, opts): (&'link Vec<coff::CoffObject<'link>>, &'link PeOptions) =
         unsafe { (input_context.storage().retain_borrowed(objects), input_context.storage().retain_borrowed(opts)) };
-    selection_facts.into_iter().for_each(|record| input_context.defer(move |_| record(objects)));
+    selection_facts.into_iter().for_each(|record| input_context.defer(move |_, _| record(objects)));
     // Released first, the archives' record joins the deferred one; worked out
     // beside the link, it took cores and memory bandwidth the link needs.
     let (archive_sender, late_archive_sender) =
@@ -827,7 +827,7 @@ pub fn finish<'link>(
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
     let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
-    input_context.defer_before_cache(move |context| {
+    input_context.defer_before_cache(move |_, context| {
         if let Some((sender, paths, datas)) = late_archives {
             let _ =
                 sender.send(bald_pe_incr_archive::record(&paths, &datas, delay_load, auto_import, auto_import_linear));
@@ -853,7 +853,7 @@ pub fn finish<'link>(
         if patch.is_some()
             && let Some((output, pdb, cache)) = retained
         {
-            context.defer(move |_| bald_pe_driver_relink_commit::retain_outputs(&output, pdb.as_deref(), &cache));
+            context.defer(move |_, _| bald_pe_driver_relink_commit::retain_outputs(&output, pdb.as_deref(), &cache));
         }
     });
     timer.phase("pe-write");

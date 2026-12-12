@@ -229,7 +229,7 @@ fn attempt(
                 veto_null(context.cache_recorder());
             }
             if let Some(payload) = payload {
-                context.defer_before_cache(move |context| payload.save(context.cache_read()));
+                context.defer_before_cache(move |_, context| payload.save(context.cache_read()));
             }
         }
     }

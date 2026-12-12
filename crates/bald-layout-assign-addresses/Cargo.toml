@@ -51,6 +51,7 @@ bald-error.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-output-section-bits = { path = "../bald-output-section-bits" }
 bald-output-patch.workspace = true
 bald-layout-section-init.workspace = true

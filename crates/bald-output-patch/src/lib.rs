@@ -72,7 +72,13 @@ pub struct ElfHeaderLayout<'a> {
     pub s390_pgste: bool,
 }
 
-pub fn write_elf_headers(out: &mut [u8], layout: ElfHeaderLayout<'_>, shoff: u64, shnum: u64) -> Result<()> {
+pub fn write_elf_headers(
+    par: &bald_par::Par,
+    out: &mut [u8],
+    layout: ElfHeaderLayout<'_>,
+    shoff: u64,
+    shnum: u64,
+) -> Result<()> {
     // Everything below is built as 64-bit ELF and narrowed on the way out,
     // so there is one description of the image and one place where its class
     // is decided.
@@ -122,7 +128,7 @@ pub fn write_elf_headers(out: &mut [u8], layout: ElfHeaderLayout<'_>, shoff: u64
     // A script's PHDRS command replaces the whole table: it named the
     // segments, their types, their order and what goes in them.
     if let Some(script) = layout.script_phdrs {
-        return write_headers(out, (arch, layout.gnu_pie_executable), &ehdr, layout.phnum, script);
+        return write_headers(par, out, (arch, layout.gnu_pie_executable), &ehdr, layout.phnum, script);
     }
     // PT_PHDR and PT_INTERP must precede the LOADs.
     let mut phdrs: Vec<Phdr> = Vec::with_capacity(
@@ -304,7 +310,7 @@ pub fn write_elf_headers(out: &mut [u8], layout: ElfHeaderLayout<'_>, shoff: u64
     for _ in 0..layout.spare_program_headers {
         phdrs.push(Phdr { p_type: PT_NULL, ..bytemuck::Zeroable::zeroed() });
     }
-    write_headers(out, (arch, layout.gnu_pie_executable), &ehdr, layout.phnum, &phdrs)
+    write_headers(par, out, (arch, layout.gnu_pie_executable), &ehdr, layout.phnum, &phdrs)
 }
 
 /// PT_GNU_STACK's p_align: BFD's `elf_backend_stack_align`, 16 unless a
@@ -386,6 +392,7 @@ fn encoded_section_counts(shnum: u64) -> Result<(u16, u16)> {
 /// Narrow both header tables and validate their one contiguous output range
 /// before mutating the output image.
 fn write_headers(
+    par: &bald_par::Par,
     out: &mut [u8],
     (arch, gnu_pie_executable): (Arch, bool),
     ehdr: &Ehdr,
@@ -431,10 +438,8 @@ fn write_headers(
     if arch.big_endian() {
         let class = bald_elf_byteorder::Class::of(arch.is_32bit());
         ehdr_out[bald_elf_types::EI_DATA] = bald_elf_types::ELFDATA2MSB;
-        bald_par::temp_root(|par| {
-            bald_elf_byteorder::swap_records(par, ehdr_out, class.ehdr);
-            bald_elf_byteorder::swap_records(par, phdr_out, class.phdr);
-        });
+        bald_elf_byteorder::swap_records(par, ehdr_out, class.ehdr);
+        bald_elf_byteorder::swap_records(par, phdr_out, class.phdr);
     }
     Ok(())
 }
@@ -448,18 +453,20 @@ fn write_headers(
 /// with the descriptor zeroed, replicating the full link's hash-then-write
 /// order.
 pub fn patch_output_mode(
+    par: &bald_par::Par,
     path: &std::path::Path,
     plan: &bald_input_cache_patch::PatchPlan,
     output_transaction: &bald_output_io::OutputTransaction,
     mode: bald_output_io::OutputMode,
 ) -> Result<Vec<std::ops::Range<usize>>> {
-    patch_output_beside(path, plan, output_transaction, mode, None)
+    patch_output_beside(par, path, plan, output_transaction, mode, None)
 }
 
 /// [`patch_output_mode`] for the output `cache` describes: a content-hash
 /// build ID is then brought up to date from the chunk digests kept beside
 /// the cache, rather than by hashing the whole file again.
 pub fn patch_output_beside(
+    par: &bald_par::Par,
     path: &std::path::Path,
     plan: &bald_input_cache_patch::PatchPlan,
     output_transaction: &bald_output_io::OutputTransaction,
@@ -491,19 +498,17 @@ pub fn patch_output_beside(
     }
     bald_output_io::stage_for_patch(path, &file, output_transaction, mode)?;
     #[cfg(target_os = "linux")]
-    bald_par::temp_root(|par| {
-        bald_output_patch_write::populate_writes::<{ bald_input_patch_bytes::MAP_ABOVE_BYTES }>(
-            par,
-            &map,
-            operations.iter().filter_map(|op| match op {
-                ValidatedPatchOperation::Window(patch) => Some(patch.output().as_range()),
-                ValidatedPatchOperation::CodeRewrites(_)
-                | ValidatedPatchOperation::Gaps(_)
-                | ValidatedPatchOperation::FieldWrite(_)
-                | ValidatedPatchOperation::Resize(_) => None,
-            }),
-        )
-    });
+    bald_output_patch_write::populate_writes::<{ bald_input_patch_bytes::MAP_ABOVE_BYTES }>(
+        par,
+        &map,
+        operations.iter().filter_map(|op| match op {
+            ValidatedPatchOperation::Window(patch) => Some(patch.output().as_range()),
+            ValidatedPatchOperation::CodeRewrites(_)
+            | ValidatedPatchOperation::Gaps(_)
+            | ValidatedPatchOperation::FieldWrite(_)
+            | ValidatedPatchOperation::Resize(_) => None,
+        }),
+    );
     let refill = |map: &mut [u8], from: usize, to: usize| {
         if to <= from {
             return;
@@ -514,7 +519,7 @@ pub fn patch_output_beside(
             map[from..to].fill(0);
         }
     };
-    let parallel = bald_par::temp_root(|par| bald_output_patch_windows::parallel_windows(par, &mut map, &operations));
+    let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);
     let mut dirty = Vec::with_capacity(operations.len() * 2 + 1);
     for operation in &operations {
         match operation {
@@ -563,10 +568,8 @@ pub fn patch_output_beside(
         let old = map[range.as_range()].to_vec();
         map[range.as_range()].fill(0);
         let digest = match cache.filter(|_| bald_build_id_ledger::covers(range.len())) {
-            Some(cache) => bald_par::temp_root(|par| {
-                bald_build_id_ledger::patched(par, cache, &map, (map.len(), &old), range.as_range(), &dirty)
-            }),
-            None => build_id_bytes(&map, range.len()),
+            Some(cache) => bald_build_id_ledger::patched(par, cache, &map, (map.len(), &old), range.as_range(), &dirty),
+            None => build_id_bytes(par, &map, range.len()),
         };
         map[range.as_range()].copy_from_slice(&digest);
         dirty.push(range.as_range());
@@ -602,13 +605,13 @@ pub struct RetainedBuildId {
 impl RetainedBuildId {
     /// The build ID of `file`, whose bytes changed only in chunk 0 and from
     /// `tail_at` on, hashed with the descriptor zeroed: `len` bytes.
-    pub fn redigest(mut self, file: &[u8], tail_at: usize) -> Vec<u8> {
+    pub fn redigest(mut self, par: &bald_par::Par, file: &[u8], tail_at: usize) -> Vec<u8> {
         let descriptor = self.descriptor..self.descriptor + self.len;
         if self.len > bald_layout_types::BUILD_ID_LEN {
             // SHA-256 keeps no partial state: hash the file again.
             let mut owned = file.to_vec();
             owned[descriptor].fill(0);
-            return build_id_bytes(&owned, self.len);
+            return build_id_bytes(par, &owned, self.len);
         }
         let chunk = |k: usize| {
             let range = k * DIGEST_CHUNK..((k + 1) * DIGEST_CHUNK).min(file.len());
@@ -627,17 +630,17 @@ impl RetainedBuildId {
             self.partials[0] = chunk(0);
         }
         let chunks = file.len().div_ceil(DIGEST_CHUNK);
-        bald_par::temp_root(|par| par.extend(&mut self.partials, par.into_iter(keep..chunks).map(chunk)));
+        par.extend(&mut self.partials, par.into_iter(keep..chunks).map(chunk));
         digest_finish(&self.partials, file.len())[..self.len].to_vec()
     }
 }
 
 /// The `len`-byte build ID of `data`, whose descriptor is zero: bald's own
 /// digest, or for `--build-id=sha256`'s 32 bytes a real SHA-256.
-pub fn build_id_bytes(data: &[u8], len: usize) -> Vec<u8> {
+pub fn build_id_bytes(par: &bald_par::Par, data: &[u8], len: usize) -> Vec<u8> {
     if len > bald_layout_types::BUILD_ID_LEN {
         bald_sha256::sha256(data)[..len].to_vec()
     } else {
-        bald_par::temp_root(|par| build_id_digest(par, data))[..len].to_vec()
+        build_id_digest(par, data)[..len].to_vec()
     }
 }

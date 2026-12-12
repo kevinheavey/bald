@@ -20,11 +20,11 @@ fn failed_links_discard_jobs_without_executing_them() {
         let context = InputContext::new(&storage, cache.recorder(), false, false, None);
         let first = Released(dropped.clone());
         let second = Released(dropped.clone());
-        context.defer(move |_| {
+        context.defer(move |_, _| {
             drop(first);
             panic!("job ran after failure");
         });
-        context.defer_before_cache(move |_| {
+        context.defer_before_cache(move |_, _| {
             drop(second);
             panic!("job ran after failure");
         });

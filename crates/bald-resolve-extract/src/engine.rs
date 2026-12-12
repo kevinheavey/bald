@@ -60,16 +60,14 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                     roots.expressions,
                     &mut selection.live,
                     |libraries, live| {
-                        bald_par::temp_root(|par| {
-                            bald_resolve_extract_demand::as_needed_libraries_demanded(
-                                par,
-                                storage.name_hash().keys(),
-                                files,
-                                libraries,
-                                live,
-                                &mut None,
-                            )
-                        })
+                        bald_resolve_extract_demand::as_needed_libraries_demanded(
+                            par,
+                            storage.name_hash().keys(),
+                            files,
+                            libraries,
+                            live,
+                            &mut None,
+                        )
                     },
                 );
                 selection.live
@@ -132,30 +130,26 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     expressions::configure_table(&mut lazy, ld_lld, skip_backward, skip_backward_from_dsos, keep_commons);
     // The final selection's table and rows stay with the link (`bald_resolve_name_keys`).
     let lazy = bald_resolve_name_keys::keep(storage, lazy, !provisional);
-    let mut scan = bald_par::temp_root(|par| {
-        DemandScan::for_candidates(
-            par,
-            name_hash_keys,
-            files,
-            &lazy,
-            &wrap_rename,
-            lto.library_rescan.is_some(),
-            values,
-        )
-    });
+    let mut scan = DemandScan::for_candidates(
+        par,
+        name_hash_keys,
+        files,
+        &lazy,
+        &wrap_rename,
+        lto.library_rescan.is_some(),
+        values,
+    );
     let common_names = bald_resolve_extract_shadows::common_names::potential(name_hash_keys, files, &lazy);
-    let mut file_seeds = bald_par::temp_root(|par| {
-        collect_eager_seeds(
-            par,
-            name_hash_keys,
-            files,
-            &lazy,
-            &rename,
-            !wrap_rename.is_empty(),
-            why.is_some(),
-            (scan.as_ref(), &common_names),
-        )
-    });
+    let mut file_seeds = collect_eager_seeds(
+        par,
+        name_hash_keys,
+        files,
+        &lazy,
+        &rename,
+        !wrap_rename.is_empty(),
+        why.is_some(),
+        (scan.as_ref(), &common_names),
+    );
     let (ordinary_reads, late_reads) = bald_resolve_extract_types::expressions::split_reads(expressions);
     let reads = bald_resolve_script_opening::Reads::new(files, &ordinary_reads, ld_lld);
     let expression_names = if expressions.is_some() {
@@ -453,22 +447,18 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
         if !selected.load_at.is_empty() {
-            bald_par::temp_root(|par| {
-                activation::eager(par, name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan)
-            });
+            activation::eager(par, name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan);
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
-        while bald_par::temp_root(|par| {
-            activation::update(
-                par,
-                name_hash_keys,
-                files,
-                &file_seeds,
-                &selected.live,
-                (&mut active, &mut activated, &mut activation_scan),
-                (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
-            )
-        }) {
+        while activation::update(
+            par,
+            name_hash_keys,
+            files,
+            &file_seeds,
+            &selected.live,
+            (&mut active, &mut activated, &mut activation_scan),
+            (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
+        ) {
             if !newly_shadowed(
                 par,
                 files,
@@ -733,23 +723,20 @@ where
                 references.release(par, name_hash_keys, files, want_why, &mut worklist, demand_live)
             }) || needed
         };
-        if !chosen.needs_restart()
-            && !released
-            && bald_par::temp_root(|par| {
-                expressions::globs::stage(
-                    par,
-                    storage,
-                    name_hash_keys,
-                    files,
-                    &mut globs,
-                    &mut scripts,
-                    (&worklist.live, &worklist.order, chosen.lld_frontiers.as_deref()),
-                    (lazy, &mut worklist.queue, &mut worklist.causes),
-                    wrap,
-                    want_why,
-                )
-            })
-        {
+        if !chosen.needs_restart() && !released && {
+            expressions::globs::stage(
+                par,
+                storage,
+                name_hash_keys,
+                files,
+                &mut globs,
+                &mut scripts,
+                (&worklist.live, &worklist.order, chosen.lld_frontiers.as_deref()),
+                (lazy, &mut worklist.queue, &mut worklist.causes),
+                wrap,
+                want_why,
+            )
+        } {
             continue;
         }
         if !chosen.needs_restart() && !released && codegen_pending {
@@ -834,7 +821,7 @@ where
 {
     let Pipeline { pre, parsed_scheduled, archive_bytes, on_parsed, why, chosen } = pipeline;
     match pre {
-        Some(parsed) => par.scope(|_, scope| {
+        Some(parsed) => par.scope(|par, scope| {
             let spawned = Cell::new(false);
             let schedule = |member: usize, name: &'link str, data: &'link [u8]| {
                 if EXTRACTION.spawn_parsed_member(archive_bytes, data.len())
@@ -868,13 +855,14 @@ where
                     }
                 }
             }
-            drain(files, resolved, rename, want_why, (why, chosen), worklist, &spawned, schedule)
+            drain(par, files, resolved, rename, want_why, (why, chosen), worklist, &spawned, schedule)
         }),
-        None => drain(files, resolved, rename, want_why, (why, chosen), worklist, &Cell::new(false), |_, _, _| {}),
+        None => drain(par, files, resolved, rename, want_why, (why, chosen), worklist, &Cell::new(false), |_, _, _| {}),
     }
 }
 #[expect(clippy::too_many_arguments, reason = "the drain keeps its tables, reporting and pool choice explicit")]
 fn drain<'link, 'table, T, R, S>(
+    par: &bald_par::Par,
     files: &[T],
     resolved: &ResolvedMembers<'_, 'link, 'table>,
     rename: &R,
@@ -914,7 +902,7 @@ where
         ExtractionView::Summary { syms, lazy: true, .. } => Some(syms),
         ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
     };
-    if bald_par::temp_root(|par| {
+    if {
         bald_resolve_extract_unordered::drain(
             par,
             worklist.lazy,
@@ -927,27 +915,25 @@ where
             (&worklist.read_definitions, Some(&mut |member| schedule(member))),
             &mut on_extract,
         )
-    })? {
+    }? {
         return Ok(());
     }
-    let drained = bald_par::temp_root(|par| {
-        bald_resolve_extract_drain::drain(
-            par,
-            &members,
-            rename,
-            want_why,
-            DrainState {
-                lazy: worklist.lazy,
-                queue: &mut worklist.queue,
-                causes: &mut worklist.causes,
-                live: &mut worklist.live,
-                chosen,
-                own_pool,
-                read_definitions: &worklist.read_definitions,
-            },
-            on_extract,
-        )
-    });
+    let drained = bald_resolve_extract_drain::drain(
+        par,
+        &members,
+        rename,
+        want_why,
+        DrainState {
+            lazy: worklist.lazy,
+            queue: &mut worklist.queue,
+            causes: &mut worklist.causes,
+            live: &mut worklist.live,
+            chosen,
+            own_pool,
+            read_definitions: &worklist.read_definitions,
+        },
+        on_extract,
+    );
     // A verified plan must match what the ordered drain loaded.
     bald_resolve_extract_unordered::check_plan(&worklist.live);
     drained

@@ -66,7 +66,7 @@ pub fn parse(
     let parsed = raw(path_in, &stable, arch, metadata)?;
     let bytes = wire::encode(&parsed, identity, &key);
     if bytes.len() <= MAX {
-        context.defer(move |_| {
+        context.defer(move |_, _| {
             let _ = bald_atomic_write::replace(&cache, &bytes);
         });
     }

@@ -21,7 +21,7 @@ pub struct Input<'ctx, 'a> {
     pub output_data_count: u32,
     pub output_segments: &'ctx [bald_wasm_segments::segments::Output<'ctx>],
 }
-pub fn emit(input: Input<'_, '_>) -> Result<()> {
+pub fn emit(par: &bald_par::Par, input: Input<'_, '_>) -> Result<()> {
     let Input {
         code_offset,
         function_count,
@@ -132,7 +132,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<()> {
             if part == 1 {
                 code_out.extend_from_slice(code_middle);
             }
-            bald_par::temp_root(|par| {
+            {
                 bald_wasm_emit::emit::code_bodies(
                     par,
                     code_out,
@@ -185,7 +185,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<()> {
                     },
                     archive_pool.as_deref(),
                 )
-            })?;
+            }?;
         }
     }
     code_out.extend(code_tail?);

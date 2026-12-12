@@ -39,7 +39,10 @@ fn output_executor_observes_every_alias_before_rewriting_any_alias() {
             build_id: None,
         };
         let transaction = OutputTransaction::default();
-        bald_output_patch::patch_output_mode(&path, &plan, &transaction, OutputMode::Regular).unwrap();
+        bald_test_support_par::par(|par| {
+            bald_output_patch::patch_output_mode(par, &path, &plan, &transaction, OutputMode::Regular)
+        })
+        .unwrap();
         bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
         for group in groups {
             assert_eq!(group.observed.get().unwrap(), &[kind.pad()]);

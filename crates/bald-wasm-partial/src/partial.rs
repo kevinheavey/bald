@@ -5,6 +5,7 @@ use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 pub fn link<'a>(
+    par: &bald_par::Par,
     opts: &Options,
     objects: &[Object<'a>],
     active: &[bool],
@@ -66,9 +67,8 @@ pub fn link<'a>(
     } else {
         None
     };
-    let mut linked = bald_wasm_output::output::Linked::new(bald_par::temp_root(|par| {
-        bald_wasm_partial_emit::emit(par, opts, objects, active, roots, plan)
-    })?);
+    let mut linked =
+        bald_wasm_output::output::Linked::new(bald_wasm_partial_emit::emit(par, opts, objects, active, roots, plan)?);
     linked.placed = placed;
     Ok(linked)
 }

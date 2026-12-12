@@ -12,7 +12,7 @@ fn workers_inherit_their_call_budget_and_nested_pools_restore_the_host() {
         let before = rayon::current_thread_index();
         {
             let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
-            install(|| {
+            install(|_| {
                 assert!(embedded());
                 let pool = build(rayon::ThreadPoolBuilder::new().num_threads(16)).unwrap();
                 assert_eq!(pool.current_num_threads(), 2);
@@ -57,7 +57,7 @@ fn concurrent_scopes_have_independent_limits() {
 fn unwinding_restores_the_callers_policy() {
     let result = std::panic::catch_unwind(|| {
         let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
-        install(|| panic!("failed link")).unwrap();
+        install(|_| panic!("failed link")).unwrap();
     });
     assert!(result.is_err());
     assert!(!embedded());
@@ -66,7 +66,7 @@ fn unwinding_restores_the_callers_policy() {
 #[test]
 fn sidecar_jobs_keep_the_callers_budget_and_report_unjoined_panics() {
     let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
-    install(|| {
+    install(|_| {
         bald_execution::threads::scope(|threads| {
             let job = threads.spawn(|| {
                 assert!(embedded());

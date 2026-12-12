@@ -16,7 +16,7 @@ pub struct PatchRequest<'a, 'link, 'cache> {
 
 /// Patch the output for `changes` and commit the cache, or say why the
 /// link must run in full. Nothing is written unless every change is proven.
-pub fn patch(request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Result<(), String> {
+pub fn patch(par: &bald_par::Par, request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Result<(), String> {
     if changes.churn.is_some() {
         return Err("codegen units came and went, which only an incremental image's patch follows".into());
     }
@@ -25,30 +25,27 @@ pub fn patch(request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Re
     {
         let prepared = bald_par::Mutex::new(None);
         let plan = {
-            let early = |file: &std::fs::File, writes: &[(usize, &[u8])]| {
-                let Some(ready) = prepare_dense(request, file, writes) else {
+            let early = |par: &bald_par::Par, file: &std::fs::File, writes: &[(usize, &[u8])]| {
+                let Some(ready) = prepare_dense(par, request, file, writes) else {
                     return false;
                 };
                 prepared.with(|prepared| *prepared = Some(ready));
                 true
             };
-            bald_par::temp_root(|par| {
-                bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, Some(&early))
-            })?
+            bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, Some(&early))?
         };
-        commit_prepared(request, changes, plan, prepared.into_inner())
+        commit_prepared(par, request, changes, plan, prepared.into_inner())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let plan = bald_par::temp_root(|par| {
-            bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, None)
-        })?;
-        commit(request, changes, plan)
+        let plan = bald_macho_patch_proof::prove(par, request.context, cache_path, request.output, changes, None)?;
+        commit(par, request, changes, plan)
     }
 }
 
 #[cfg(target_os = "macos")]
 fn prepare_dense(
+    par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
     source: &std::fs::File,
     writes: &[(usize, &[u8])],
@@ -57,9 +54,7 @@ fn prepare_dense(
     if bald_input_cache_io::output_digest::needed(source) {
         return None;
     }
-    let pending =
-        bald_par::temp_root(|par| bald_output_io::prepare_signed_patch(par, request.output, None, request.transaction))
-            .ok()??;
+    let pending = bald_output_io::prepare_signed_patch(par, request.output, None, request.transaction).ok()??;
     let ready = pending.finish().ok()??;
     let ranges: Vec<_> = writes.iter().map(|&(at, bytes)| (at as u64, bytes)).collect();
     bald_output_clone::rewrite(ready.file(), source, &ranges, source.metadata().ok()?.len()).ok()?;
@@ -67,14 +62,16 @@ fn prepare_dense(
 }
 
 pub(crate) fn commit(
+    par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
     changes: &ForeignChanges,
     plan: bald_macho_patch_proof::Plan<'_>,
 ) -> Result<(), String> {
-    commit_prepared(request, changes, plan, None)
+    commit_prepared(par, request, changes, plan, None)
 }
 
 fn commit_prepared(
+    par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
     changes: &ForeignChanges,
     plan: bald_macho_patch_proof::Plan<'_>,
@@ -137,18 +134,17 @@ fn commit_prepared(
     {
         return Err("a borrowed patch input changed before publication".into());
     }
-    bald_par::temp_root(|par| request.transaction.publish(par))
-        .map_err(|error| format!("the output cannot be published: {error}"))?;
+    request.transaction.publish(par).map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| String::from("the output cannot be touched"))?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at..at + bytes.len()).collect();
-    bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, request.cache, changes, &dirty));
+    bald_fast_relink_commit::commit_foreign(par, request.cache, changes, &dirty);
     snapshot.uuid = uuid;
     let output = request.output.to_owned();
     // A copy kept for rustc's deletion of the output must follow the patch,
     // or the next link restores the output as it was before it.
     let kept =
         request.cache.cache_path().map(Path::to_owned).filter(|cache| bald_output_retain::path_beside(cache).exists());
-    request.context.defer(move |_| {
+    request.context.defer(move |par, _| {
         // APFS pushes a written file's dirty pages as it closes: close the
         // published file after the link.
         drop(replacement);
@@ -157,7 +153,7 @@ fn commit_prepared(
             let _ = std::fs::remove_file(&snapshot_path);
         }
         if let Some(cache) = kept {
-            bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache));
+            bald_output_retain::retain(par, &output, &cache);
         }
     });
     Ok(())

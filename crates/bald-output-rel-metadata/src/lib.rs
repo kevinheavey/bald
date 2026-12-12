@@ -226,7 +226,7 @@ pub fn finish_build_id(
             } else {
                 bin.outsecs.secs[metadata.section].size as usize - metadata.value.len()
             };
-        let digest = bald_output_patch::build_id_bytes(out, metadata.value.len());
+        let digest = bald_par::temp_root(|par| bald_output_patch::build_id_bytes(par, out, metadata.value.len()));
         copy(out, at, &digest)?;
     }
     Ok(())

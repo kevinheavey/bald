@@ -53,15 +53,18 @@ pub fn patch(
             #[cfg(not(unix))]
             return Err("no incremental state".into());
             #[cfg(unix)]
-            return bald_macho_patch::patch::patch(
-                &bald_macho_patch::patch::PatchRequest {
-                    context: request.context,
-                    cache: request.cache,
-                    output: request.output,
-                    transaction: request.transaction,
-                },
-                changes,
-            )
+            return bald_par::temp_root(|par| {
+                bald_macho_patch::patch::patch(
+                    par,
+                    &bald_macho_patch::patch::PatchRequest {
+                        context: request.context,
+                        cache: request.cache,
+                        output: request.output,
+                        transaction: request.transaction,
+                    },
+                    changes,
+                )
+            })
             .map_err(bald_relink_reason::Decline::proof);
         }
         Err(_) => return Err("no incremental state".into()),
@@ -104,17 +107,20 @@ pub fn patch(
     let mut declined: Option<Box<Snapshot>> = None;
     #[cfg(unix)]
     if changes.churn.is_none()
-        && let Some(result) = bald_macho_patch::incremental::patch(
-            &bald_macho_patch::patch::PatchRequest {
-                context: request.context,
-                cache: request.cache,
-                output: request.output,
-                transaction: request.transaction,
-            },
-            changes,
-            &state,
-            &mut declined,
-        )
+        && let Some(result) = bald_par::temp_root(|par| {
+            bald_macho_patch::incremental::patch(
+                par,
+                &bald_macho_patch::patch::PatchRequest {
+                    context: request.context,
+                    cache: request.cache,
+                    output: request.output,
+                    transaction: request.transaction,
+                },
+                changes,
+                &state,
+                &mut declined,
+            )
+        })
     {
         phase("patch-plain");
         return result.map_err(Into::into);
@@ -834,7 +840,7 @@ pub fn patch(
     snapshot.uuid = new_uuid;
     // The next state is built after the link: it copies every name.
     let (retained_output, retained_cache) = (request.output.to_owned(), cache_path.to_owned());
-    request.context.defer(move |context| {
+    request.context.defer(move |par, context| {
         // APFS pushes a written file's dirty pages as it closes (8 ms for
         // rust-analyzer's): close the published file after the link.
         drop(replacement);
@@ -882,14 +888,12 @@ pub fn patch(
             }
         };
         bald_output_clone::warm(&retained_output);
-        bald_par::temp_root(|par| {
-            bald_output_clone::cleanup::with_retention(
-                par,
-                context.mac_cleanup_executor(),
-                || bald_par::temp_root(|par| bald_output_retain::retain(par, &retained_output, &retained_cache)),
-                record,
-            )
-        });
+        bald_output_clone::cleanup::with_retention(
+            par,
+            context.mac_cleanup_executor(),
+            |par| bald_output_retain::retain(par, &retained_output, &retained_cache),
+            |_| record(),
+        );
     });
     Ok(())
 }

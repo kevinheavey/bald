@@ -206,7 +206,7 @@ fn link_impl<'a>(
         stubs,
         files: input_files,
         skipped_members,
-    } = bald_wasm_load::load::run(inputs)?;
+    } = bald_par::temp_root(|par| bald_wasm_load::load::run(par, inputs))?;
     for member in skipped_members {
         diagnostics.warn(format_args!("archive member '{member}' is neither Wasm object file nor LLVM bitcode"));
     }
@@ -315,23 +315,28 @@ fn link_impl<'a>(
         }
         timer.phase("wasm-partial-prepare");
         let features = features::collect_after(opts, &objects, &active, export_errors)?;
-        let result = partial::link(opts, &objects, &active, &defs, &roots, features);
+        let result = bald_par::temp_root(|par| partial::link(par, opts, &objects, &active, &defs, &roots, features));
         timer.phase("wasm-partial-link");
         return result;
     }
-    let (prepared, features) = bald_wasm_gc_roots::prepare(bald_wasm_gc_types::LiveInputs {
-        active,
-        archive_pool,
-        definition_stubs,
-        defs,
-        diagnostics,
-        libraries,
-        objects,
-        opts,
-        roots,
-        storage,
-        suppressed_exports,
-        timer,
+    let (prepared, features) = bald_par::temp_root(|par| {
+        bald_wasm_gc_roots::prepare(
+            par,
+            bald_wasm_gc_types::LiveInputs {
+                active,
+                archive_pool,
+                definition_stubs,
+                defs,
+                diagnostics,
+                libraries,
+                objects,
+                opts,
+                roots,
+                storage,
+                suppressed_exports,
+                timer,
+            },
+        )
     })?;
     let bald_wasm_gc_types::Live {
         selection:
@@ -366,7 +371,7 @@ fn link_impl<'a>(
         type_maps,
         types,
         void_type,
-    } = bald_wasm_gc_walk::walk(prepared)?;
+    } = bald_par::temp_root(|par| bald_wasm_gc_walk::walk(par, prepared))?;
     reports::garbage_collection(opts, &objects, &active, &live_code, &live_data, &live_globals, &live_tags);
     let bald_wasm_imports::imports::Imports {
         active,

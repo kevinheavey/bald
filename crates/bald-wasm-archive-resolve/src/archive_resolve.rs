@@ -82,7 +82,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
         ids: member_ids,
         lengths: member_lengths,
         count: provider_names,
-    } = bald_wasm_archive_index::intern(&lazy, archive_pool.as_ref());
+    } = bald_par::temp_root(|par| bald_wasm_archive_index::intern(par, &lazy, archive_pool.as_ref()));
     let mut remaining = member_ids.as_slice();
     let member_definitions: Vec<_> = member_lengths
         .into_iter()
@@ -472,32 +472,35 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
                             }
                             continue;
                         }
-                        match bald_wasm_archive_lto::compile(Round {
-                            opts,
-                            environment,
-                            diagnostics,
-                            storage,
-                            timer,
-                            archive_pool: &archive_pool,
-                            objects: &mut objects,
-                            active: &mut active,
-                            lazy: &lazy,
-                            lto: &mut lto,
-                            names: &mut names,
-                            native: &mut native,
-                            referenced: &mut referenced,
-                            processed: &mut processed,
-                            comdats: &mut comdats,
-                            extraction: &extraction,
-                            shared_definitions: &shared_definitions,
-                            input_order: &parsed_order,
-                            first_met: &first_met,
-                            shared_weak: &shared_weak,
-                            file_parse: &order.file_parse,
-                            bitcode_parse: &order.bitcode_parse,
-                            roots: &roots,
-                            runtime: &mut runtime,
-                        })? {
+                        match bald_wasm_archive_lto::compile(
+                            par,
+                            Round {
+                                opts,
+                                environment,
+                                diagnostics,
+                                storage,
+                                timer,
+                                archive_pool: &archive_pool,
+                                objects: &mut objects,
+                                active: &mut active,
+                                lazy: &lazy,
+                                lto: &mut lto,
+                                names: &mut names,
+                                native: &mut native,
+                                referenced: &mut referenced,
+                                processed: &mut processed,
+                                comdats: &mut comdats,
+                                extraction: &extraction,
+                                shared_definitions: &shared_definitions,
+                                input_order: &parsed_order,
+                                first_met: &first_met,
+                                shared_weak: &shared_weak,
+                                file_parse: &order.file_parse,
+                                bitcode_parse: &order.bitcode_parse,
+                                roots: &roots,
+                                runtime: &mut runtime,
+                            },
+                        )? {
                             Action::SelectMore => continue,
                             Action::IndexOnly => return Ok(None),
                             Action::Generated => incremental_needed = false,
