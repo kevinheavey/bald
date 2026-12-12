@@ -120,7 +120,9 @@ fn incremental_custom_data_sections_report_their_content_size() {
             );
             let (cached, log) = link(false);
             let (fresh, _) = link(true);
-            if entries > 1 {
+            // Mach-O patches are Unix-only (bald-macho-patch-proof); elsewhere the
+            // edit links in full, and the sizes still match.
+            if entries > 1 && cfg!(unix) {
                 assert!(log.contains("patch-link:"), "arm={arm}: {log}");
             }
             let size = |image| bald_test_support_macho::image::section_size(image, "__regs");

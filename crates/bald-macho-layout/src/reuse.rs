@@ -14,6 +14,8 @@ struct Section<S = String> {
     flags: u32,
     align: u32,
     size: u64,
+    /// The reserve past the end `section_64` reports (`OutSec::private_tail`).
+    private_tail: u64,
     addr: u64,
     offset: u32,
     zerofill: bool,
@@ -28,6 +30,7 @@ impl<'a> Section<&'a str> {
             flags: s.flags,
             align: s.align_pow2,
             size: s.size,
+            private_tail: s.private_tail,
             addr: s.addr,
             offset: s.offset,
             zerofill: s.zerofill,
@@ -43,6 +46,7 @@ impl Section {
         s.flags = self.flags;
         s.align_pow2 = self.align;
         s.size = self.size;
+        s.private_tail = self.private_tail;
         s.addr = self.addr;
         s.offset = self.offset;
         s.zerofill = self.zerofill;
