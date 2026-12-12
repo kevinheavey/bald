@@ -1,8 +1,4 @@
 use crate::support::accepted::accepted;
-use std::ffi::OsStr;
-
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 
 #[test]
 fn section_addresses_follow_the_selected_frontend_on_every_route() {
@@ -81,14 +77,7 @@ fn image_base_does_not_trim_significant_spelling() {
 }
 
 fn image_base(program: &str, options: &[&str]) -> Option<u64> {
-    match bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            options.iter().copied().chain(["input.o"]),
-            Some(OsStr::new(program)),
-        )
-    }) {
+    match crate::support::driver(program, options.iter().copied().chain(["input.o"])) {
         Ok(std::ops::ControlFlow::Continue(args)) => args.common.image_base,
         Ok(std::ops::ControlFlow::Break(_)) | Err(_) => None,
     }

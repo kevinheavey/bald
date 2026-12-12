@@ -1,21 +1,11 @@
-use bald_args::parse_with_diagnostics_and_program;
 use bald_args_common::InputKind;
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 #[test]
 fn lld_ignores_empty_standalone_tokens_but_preserves_empty_values() {
     for program in ["ld.lld", "ld.bfd"] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["", "-rpath", "", "a.o", ""].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) = crate::support::driver(program, ["", "-rpath", "", "a.o", ""]).unwrap()
+        else {
             panic!("unexpected print request")
         };
         let paths: Vec<_> = args
@@ -37,15 +27,9 @@ fn lld_ignores_empty_standalone_tokens_but_preserves_empty_values() {
 #[test]
 fn lld_link_ignores_empty_positionals_before_its_output_options() {
     for program in ["lld-link", "bald"] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["", "a.obj", "", "/entry:main", "/out:a.exe"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) =
+            crate::support::driver(program, ["", "a.obj", "", "/entry:main", "/out:a.exe"]).unwrap()
+        else {
             panic!("unexpected print request")
         };
         assert_eq!(args.common.inputs.len(), 1);

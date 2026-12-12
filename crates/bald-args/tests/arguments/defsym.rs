@@ -1,14 +1,5 @@
-use bald_args::parse_with_diagnostics_and_program;
-
 fn parse<'a>(args: impl Iterator<Item = &'a str> + Send) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
-    bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &bald_args_diagnostics::Diagnostics::default(),
-            args,
-            Some(std::ffi::OsStr::new("ld.bfd")),
-        )
-    })
+    crate::support::driver("ld.bfd", args)
 }
 use bald_args_types::Args;
 use std::ops::ControlFlow;
@@ -38,18 +29,8 @@ fn overwritten_invalid_expressions_are_still_rejected() {
 
 #[test]
 fn assignment_names_obey_script_token_boundaries() {
-    use bald_args::parse_with_diagnostics_and_program;
-    use bald_args_diagnostics::Diagnostics;
-    use std::ffi::OsStr;
     fn parse_one<'a>(program: &str, text: &'a str) -> anyhow::Result<ControlFlow<String, Args<'a>>> {
-        Ok(bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--defsym", text, "a.o"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })?)
+        Ok(crate::support::driver(program, ["--defsym", text, "a.o"])?)
     }
     for program in ["ld.bfd", "ld.lld"] {
         for text in ["foo /* comment */ =42", "foo# comment\n=42", "foo\n/* comment */=42"] {
@@ -88,14 +69,6 @@ fn gnu_invalid_name_bytes_warn_without_joining_tokens() {
         assert!(diagnostics.warnings() > 0);
     }
     for text in ["fooébar=42", "foo@bar=42"] {
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--defsym", text, "a.o"].into_iter(),
-                Some(OsStr::new("ld.bfd"))
-            ))
-            .is_err()
-        );
+        assert!(crate::support::driver("ld.bfd", ["--defsym", text, "a.o"]).is_err());
     }
 }

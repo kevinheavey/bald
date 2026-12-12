@@ -20,29 +20,15 @@ ARCH = "sparc64"
 MASK64 = (1 << 64) - 1
 SIZES = {"data": 32, "func": 32, "tls": 8, "ifunc": 32}
 RTYPES = {"HIPLT22": 25, "LOPLT10": 26, "PCPLT32": 27, "PCPLT22": 28, "PCPLT10": 29}
-
-
-def magic(name):
-    return K.magic(name, 64)
+magic, data_def, tls_def = K.word_defs(64, ".xword")
 
 
 def li64(reg, value):
     return f"    setx {value & MASK64:#x}, %g1, {reg}\n"
 
-
-def finisher(sym):
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    ldx [%o0], %o0\n", magic(sym)
-    if k in ("func", "ifunc"):
-        return "    call %o0\n    nop\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub %o0, %l0, %o0\n", 0
-    raise ValueError(sym)
+finisher = K.finisher(magic, kind_of,
+                      load="    ldx [%o0], %o0\n", call="    call %o0\n    nop\n",
+                      site="    sub %o0, %l0, %o0\n")
 
 
 def pcaddr(reg, label):
@@ -307,11 +293,6 @@ def cell_source(c):
     return source, 1 if narrow_object else expected
 
 
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, @object\n"
-            f"    .size {name}, 32\n{name}:\n    .xword {magic(name):#x}\n    .zero 24\n")
-
-
 def func_def(name, vis=None, glob=True):
     return (f"    .text\n    .balign 8\n{K.head(name, vis, glob)}    .type {name}, @function\n"
             f"    .size {name}, 32\n{name}:\n{li64('%o0', magic(name))}    retl\n    nop\n")
@@ -323,12 +304,6 @@ def ifunc_def(name, vis=None, glob=True):
             f"    rd %pc, %g5\n    sethi %pc22({name}_impl+4), %g1\n"
             f"    or %g1, %pc10({name}_impl+8), %g1\n    retl\n    add %g5, %g1, %o0\n"
             f"    .balign 8\n{name}_impl:\n{li64('%o0', magic(name))}    retl\n    nop\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    return (f"    .section .tdata,\"awT\",@progbits\n    .balign 8\n{K.head(name, vis, glob)}"
-            f"    .type {name}, @tls_object\n    .size {name}, 8\n{name}:\n"
-            f"    .xword {magic(name):#x}\n")
 
 
 # start.o names %g7 as glibc's crt1.o does (ccgas.py): bald refuses the

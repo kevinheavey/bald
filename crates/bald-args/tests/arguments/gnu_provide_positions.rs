@@ -1,14 +1,5 @@
-use bald_args::parse_with_diagnostics_and_program;
-
 fn parse<'a>(args: impl Iterator<Item = &'a str> + Send) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
-    bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &bald_args_diagnostics::Diagnostics::default(),
-            args,
-            Some(std::ffi::OsStr::new("ld.bfd")),
-        )
-    })
+    crate::support::driver("ld.bfd", args)
 }
 use std::ops::ControlFlow;
 

@@ -6,14 +6,7 @@ use bald_args_types::Args;
 use std::{ffi::OsStr, ops::ControlFlow};
 
 fn parse_as<'a>(program: &str, options: &'a [&'a str]) -> anyhow::Result<Args<'a>> {
-    match bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            options.iter().copied(),
-            Some(OsStr::new(program)),
-        )
-    })? {
+    match crate::support::driver(program, options.iter().copied())? {
         ControlFlow::Continue(args) => Ok(args),
         ControlFlow::Break(_) => panic!("unexpected informational option"),
     }

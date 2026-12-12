@@ -60,14 +60,7 @@ fn library_directories_preserve_native_filename_bytes() {
             let mut argv = argv.clone();
             argv.push("entry.o".into());
             let argv = transport(argv).unwrap();
-            let parsed = bald_test_support_par::par(|par| {
-                bald_args::parse_with_diagnostics_and_program(
-                    par,
-                    &bald_args_diagnostics::Diagnostics::default(),
-                    argv.iter().map(String::as_str),
-                    Some(std::ffi::OsStr::new(program)),
-                )
-            });
+            let parsed = crate::support::driver(program, argv.iter().map(String::as_str));
             let Ok(ControlFlow::Continue(args)) = parsed else { panic!("{program}") };
             let dirs: Vec<_> = args.common.lib_dirs.iter().map(|dir| dir.as_os_str().as_bytes()).collect();
             assert!(dirs.contains(&b"raw\xff".as_slice()), "{program}: {dirs:?}");

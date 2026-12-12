@@ -1,14 +1,5 @@
-use bald_args::parse_with_diagnostics_and_program;
-
 fn parse<'a>(args: impl Iterator<Item = &'a str> + Send) -> bald_error_core::Result<bald_args::ParseOutcome<'a>> {
-    bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &bald_args_diagnostics::Diagnostics::default(),
-            args,
-            Some(std::ffi::OsStr::new("ld.bfd")),
-        )
-    })
+    crate::support::driver("ld.bfd", args)
 }
 use bald_args_types::Args;
 use std::ops::ControlFlow;
@@ -59,15 +50,7 @@ fn graph_files_and_native_def_paths_accept_each_option_spelling() {
     std::fs::write(&definition, "EXPORTS\nfoo\n").unwrap();
     for prefix in ["-", "/"] {
         let flag = format!("{prefix}def:{}", definition.display());
-        let outcome = bald_test_support_par::par(|par| {
-            bald_args::parse_with_diagnostics_and_program(
-                par,
-                &bald_args_diagnostics::Diagnostics::default(),
-                [flag.as_str(), "a.obj"].into_iter(),
-                Some(std::ffi::OsStr::new("lld-link")),
-            )
-        })
-        .unwrap();
+        let outcome = crate::support::driver("lld-link", [flag.as_str(), "a.obj"]).unwrap();
         let ControlFlow::Continue(args) = outcome else { panic!("print request") };
         assert!(args.pe.definitions.contains(&definition));
     }
@@ -78,15 +61,7 @@ fn graph_files_and_native_def_paths_accept_each_option_spelling() {
 fn lld_two_dash_only_names_keep_short_joined_interpretations() {
     for program in ["ld.lld", "ld.lld-23", "ld.lld.exe"] {
         let argv = ["-output=a.out", "-library-path=/tmp", "-library=foo", "-lto-partitions=2", "a.o"];
-        let outcome = bald_test_support_par::par(|par| {
-            bald_args::parse_with_diagnostics_and_program(
-                par,
-                &bald_args_diagnostics::Diagnostics::default(),
-                argv.into_iter(),
-                Some(std::ffi::OsStr::new(program)),
-            )
-        })
-        .unwrap();
+        let outcome = crate::support::driver(program, argv).unwrap();
         let ControlFlow::Continue(args) = outcome else { panic!("print request") };
         assert_eq!(args.common.output, std::path::Path::new("utput=a.out"));
         assert!(
@@ -123,15 +98,7 @@ fn start_stop_gc_defaults_off_and_last_explicit_option_wins() {
             (vec!["-z", "nostart-stop-gc"], false),
             (vec!["-z", "start-stop-gc", "-z", "nostart-stop-gc"], false),
         ] {
-            let outcome = bald_test_support_par::par(|par| {
-                bald_args::parse_with_diagnostics_and_program(
-                    par,
-                    &bald_args_diagnostics::Diagnostics::default(),
-                    flags.iter().copied().chain(["a.o"]),
-                    Some(std::ffi::OsStr::new(program)),
-                )
-            })
-            .unwrap();
+            let outcome = crate::support::driver(program, flags.iter().copied().chain(["a.o"])).unwrap();
             let ControlFlow::Continue(args) = outcome else { panic!("print request") };
             assert_eq!(args.elf.linking.z_flags.symbols.start_stop_gc, expected);
         }

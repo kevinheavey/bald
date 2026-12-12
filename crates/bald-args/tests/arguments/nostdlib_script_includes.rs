@@ -1,13 +1,9 @@
 //! GNU ld 2.44 applies -nostdlib when SEARCH_DIR is parsed, including INCLUDE lookup.
-use bald_args::{ParseOutcome, parse_with_diagnostics_and_program};
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
+use bald_args::ParseOutcome;
 use std::ops::ControlFlow;
 
 fn parse<'a>(words: &[&'a str]) -> bald_error_core::Result<ParseOutcome<'a>> {
-    bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(par, &Diagnostics::default(), words.iter().copied(), Some(OsStr::new("ld")))
-    })
+    crate::support::driver("ld", words.iter().copied())
 }
 
 #[test]

@@ -1,8 +1,6 @@
 #![cfg(unix)]
-use bald_args::parse_with_diagnostics_and_program;
 #[cfg(target_os = "linux")]
 use bald_args_common::InputKind;
-use bald_args_diagnostics::Diagnostics;
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
 #[cfg(target_os = "linux")]
@@ -30,15 +28,10 @@ fn explicit_input_uses_dialect_lookup_and_the_resolved_include_source() {
             std::fs::write(&top, if included { b"INCLUDE child-f330.ld".as_slice() } else { &body }).unwrap();
             std::fs::write(&child, &body).unwrap();
             for program in ["ld.bfd", "ld.lld"] {
-                let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                    parse_with_diagnostics_and_program(
-                        par,
-                        &Diagnostics::default(),
-                        ["-L", lib.to_str().unwrap(), "-T", top.to_str().unwrap()].into_iter(),
-                        Some(OsStr::new(program)),
-                    )
-                })
-                .unwrap() else {
+                let ControlFlow::Continue(args) =
+                    crate::support::driver(program, ["-L", lib.to_str().unwrap(), "-T", top.to_str().unwrap()])
+                        .unwrap()
+                else {
                     panic!("unexpected informational option")
                 };
                 let directory = if program == "ld.bfd" || included { &lib } else { &sub };
@@ -74,15 +67,9 @@ fn explicit_input_uses_dialect_lookup_and_the_resolved_include_source() {
 fn gnu_literal_producers_capture_final_input_switches_without_explicit_sections() {
     for program in ["ld.bfd", "ld.lld"] {
         for (last, whole) in [("--whole-archive", true), ("--no-whole-archive", false)] {
-            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-                parse_with_diagnostics_and_program(
-                    par,
-                    &Diagnostics::default(),
-                    ["--whole-archive", "positional.ld", last].into_iter(),
-                    Some(OsStr::new(program)),
-                )
-            })
-            .unwrap() else {
+            let ControlFlow::Continue(args) =
+                crate::support::driver(program, ["--whole-archive", "positional.ld", last]).unwrap()
+            else {
                 panic!("unexpected informational option")
             };
             let mode = args.elf.script.literal_input_mode;

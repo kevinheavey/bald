@@ -23,20 +23,9 @@ def magic(name):
 
 SIZES = {"data": 32, "func": 11, "tls": 8, "ifunc": 8}
 
-
-def finisher(sym):
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    mov (%rax), %rax\n", magic(sym)
-    if k in ("func", "ifunc"):
-        return "    call *%rax\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub %rsi, %rax\n", 0
-    raise ValueError(sym)
+finisher = K.finisher(magic, kind_of,
+                      load="    mov (%rax), %rax\n", call="    call *%rax\n",
+                      site="    sub %rsi, %rax\n")
 
 
 # type -> (width, signed load, reconstruct kind)
@@ -510,10 +499,7 @@ def cell_source(c):
 
 def ifunc_def(name, vis=None, glob=True):
     s = "    .text\n"
-    if glob:
-        s += f"    .globl {name}\n"
-    if vis:
-        s += f"    .{vis} {name}\n"
+    s += K.head(name, vis, glob)
     s += (f"    .type {name}, @gnu_indirect_function\n{name}:\n    lea {name}_impl(%rip), %rax\n"
           f"    ret\n    .size {name}, 8\n{name}_impl:\n    movabs ${magic(name):#x}, %rax\n"
           "    ret\n")
@@ -522,30 +508,21 @@ def ifunc_def(name, vis=None, glob=True):
 
 def data_def(name, vis=None, glob=True, section=".data"):
     s = f"    .section {section},\"aw\"\n    .balign 8\n"
-    if glob:
-        s += f"    .globl {name}\n"
-    if vis:
-        s += f"    .{vis} {name}\n"
+    s += K.head(name, vis, glob)
     s += f"    .type {name}, @object\n    .size {name}, 32\n{name}:\n    .quad {magic(name):#x}\n    .zero 24\n"
     return s
 
 
 def func_def(name, vis=None, glob=True):
     s = "    .text\n"
-    if glob:
-        s += f"    .globl {name}\n"
-    if vis:
-        s += f"    .{vis} {name}\n"
+    s += K.head(name, vis, glob)
     s += f"    .type {name}, @function\n{name}:\n    movabs ${magic(name):#x}, %rax\n    ret\n    .size {name}, .-{name}\n"
     return s
 
 
 def tls_def(name, vis=None, glob=True):
     s = "    .section .tdata,\"awT\",@progbits\n    .balign 8\n"
-    if glob:
-        s += f"    .globl {name}\n"
-    if vis:
-        s += f"    .{vis} {name}\n"
+    s += K.head(name, vis, glob)
     s += f"    .type {name}, @tls_object\n    .size {name}, 8\n{name}:\n    .quad {magic(name):#x}\n"
     return s
 

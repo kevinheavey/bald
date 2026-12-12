@@ -1,21 +1,13 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use bald_args_types::Args;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::Path;
 
 fn parse<'a>(program: &str, flags: &[&'a str]) -> Args<'a> {
     let target = if program == "ld64.lld" { &["-arch", "x86_64"][..] } else { &[] };
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            flags.iter().copied().chain(target.iter().copied()).chain(["input.o"]),
-            Some(OsStr::new(program)),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(args) =
+        crate::support::driver(program, flags.iter().copied().chain(target.iter().copied()).chain(["input.o"]))
+            .unwrap()
+    else {
         panic!("unexpected print request")
     };
     args
@@ -92,16 +84,9 @@ fn thread_operands_work_with_each_native_driver() {
 #[test]
 fn gold_full_incremental_mode_is_rejected_instead_of_disabling_incremental_linking() {
     for program in ["bald", "ld.gold", "ld.lld", "lld-link", "ld64.lld"] {
-        let error = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["--incremental-full", "input.o"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .err()
-        .expect("unsupported gold mode was accepted");
+        let error = crate::support::driver(program, ["--incremental-full", "input.o"])
+            .err()
+            .expect("unsupported gold mode was accepted");
         assert!(error.to_string().contains("not supported"), "{program}: {error}");
         assert!(error.to_string().contains("use --incremental"), "{program}: {error}");
     }
@@ -116,16 +101,7 @@ fn lto_runtime_override_does_not_depend_on_driver_or_argument_order() {
             assert_eq!(args.pe.lto_library.as_deref(), Some(Path::new("runtime")), "{program}");
         }
         for flag in ["--lto-library=", "--lto-adapter="] {
-            assert!(
-                bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                    par,
-                    &Diagnostics::default(),
-                    [flag, "input.o"].into_iter(),
-                    Some(OsStr::new(program)),
-                ))
-                .is_err(),
-                "{program} {flag}"
-            );
+            assert!(crate::support::driver(program, [flag, "input.o"]).is_err(), "{program} {flag}");
         }
     }
     for flags in [["--lto-library=runtime", "-arch", "arm64"], ["-arch", "arm64", "--lto-library=runtime"]] {
@@ -161,24 +137,8 @@ fn lld_native_layout_controls_preserve_their_effects() {
 
 #[test]
 fn elf_native_layout_controls_do_not_become_macho_options() {
-    assert!(
-        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["-arch", "x86_64", "--spare-program-headers=4", "input.o"].into_iter(),
-            Some(OsStr::new("ld64.lld")),
-        ))
-        .is_err()
-    );
-    assert!(
-        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["-dylib", "input.o"].into_iter(),
-            Some(OsStr::new("ld.lld")),
-        ))
-        .is_err()
-    );
+    assert!(crate::support::driver("ld64.lld", ["-arch", "x86_64", "--spare-program-headers=4", "input.o"]).is_err());
+    assert!(crate::support::driver("ld.lld", ["-dylib", "input.o"]).is_err());
 }
 
 #[test]

@@ -17,45 +17,24 @@ fn strict_gnu_clusters_keep_warning_policy_and_pe_long_option_precedence() {
         assert!(args.common.strip_all);
         assert_eq!(diagnostics.warnings(), warnings);
     }
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            ["-m", "i386pep", "-disable-nxcompat", "-heap", "0x200000", "input.o"].into_iter(),
-            Some(OsStr::new("ld")),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(args) =
+        crate::support::driver("ld", ["-m", "i386pep", "-disable-nxcompat", "-heap", "0x200000", "input.o"]).unwrap()
+    else {
         panic!()
     };
     assert!(!args.pe.header.nx_compat);
     assert_eq!(args.pe.header.heap_reserve, 0x200000);
     for (program, flag) in [("ld", "-sLfoo"), ("ld.lld", "-sx"), ("ld", "-sectcreate")] {
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                [flag, "input.o"].into_iter(),
-                Some(OsStr::new(program)),
-            ))
-            .is_err(),
-            "{program} {flag}"
-        );
+        assert!(crate::support::driver(program, [flag, "input.o"]).is_err(), "{program} {flag}");
     }
 }
 
 #[test]
 fn native_separator_keeps_literal_files_but_strict_gnu_discards_the_tail() {
     for (program, count) in [("bald", 3), ("ld", 1)] {
-        let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                ["input.o", "--", "--not-an-option", "tail.o"].into_iter(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(args) =
+            crate::support::driver(program, ["input.o", "--", "--not-an-option", "tail.o"]).unwrap()
+        else {
             panic!()
         };
         assert_eq!(args.common.inputs.len(), count);
@@ -75,30 +54,13 @@ fn gnu_discarded_native_tail_is_accounted_without_weakening_operand_validation()
     use std::os::unix::ffi::OsStringExt;
     let tail = OsString::from_vec(b"-ignored-\xff.o".to_vec());
     let argv = transport(vec!["input.o".into(), "--".into(), tail]).unwrap();
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            argv.iter().map(String::as_str),
-            Some(OsStr::new("ld")),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(args) = crate::support::driver("ld", argv.iter().map(String::as_str)).unwrap() else {
         panic!()
     };
     assert_eq!(args.common.inputs.len(), 1);
     for option in ["-e", "--library"] {
         let operand = OsString::from_vec(b"invalid-operand-\xff".to_vec());
         let argv = transport(vec![option.into(), operand, "input.o".into(), "--".into(), "ignored.o".into()]).unwrap();
-        assert!(
-            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                argv.iter().map(String::as_str),
-                Some(OsStr::new("ld")),
-            ))
-            .is_err(),
-            "{option}"
-        );
+        assert!(crate::support::driver("ld", argv.iter().map(String::as_str)).is_err(), "{option}");
     }
 }

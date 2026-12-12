@@ -1,19 +1,10 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::Path;
 
 fn parse<'a>(program: &str, flags: &[&'a str]) -> bald_args_types::Args<'a> {
-    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
-        parse_with_diagnostics_and_program(
-            par,
-            &Diagnostics::default(),
-            flags.iter().copied().chain(["input.o"]),
-            Some(OsStr::new(program)),
-        )
-    })
-    .unwrap() else {
+    let ControlFlow::Continue(args) =
+        crate::support::driver(program, flags.iter().copied().chain(["input.o"])).unwrap()
+    else {
         panic!("unexpected print request")
     };
     args

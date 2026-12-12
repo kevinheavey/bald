@@ -15,7 +15,7 @@ _SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cells_riscv64.p
 REWRITES = [
     ('ARCH = "riscv64"', 'ARCH = "riscv32"'),
     ("MASK64 = (1 << 64) - 1", "MASK64 = (1 << 32) - 1"),
-    ("return K.magic(name, 64)", "return K.magic(name, 32)"),
+    ('K.word_defs(64, ".dword")', 'K.word_defs(32, ".word", tls_size=8, tls_pad="    .zero 4\\n")'),
     ('    "64": (8, False, "abs"),\n', ""),
     ('    "ADD64+SUB64": (8, False, "pc"),\n', ""),
     ('    "TLS_DTPREL64": (8, False, "dtp"),\n', ""),
@@ -25,8 +25,6 @@ REWRITES = [
     ("K.field_addends(width, rk, sym, 8, ", "K.field_addends(width, rk, sym, 4, "),
     ("    ld ", "    lw "),
     ("    sd ", "    sw "),
-    (".dword {magic(name):#x}\\n    .zero 24", ".word {magic(name):#x}\\n    .zero 28"),
-    (".dword {magic(name):#x}\\n\")", ".word {magic(name):#x}\\n    .zero 4\\n\")"),
 ]
 
 

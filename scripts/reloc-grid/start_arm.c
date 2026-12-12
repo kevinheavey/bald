@@ -7,7 +7,8 @@
 typedef unsigned int u32;
 typedef unsigned long long u64;
 typedef unsigned char u8;
-extern u32 observe(void);
+typedef u32 word;
+extern word observe(void);
 
 static long sys3(long n, long a, long b, long c) {
   register long r7 __asm__("r7") = n;
@@ -53,36 +54,9 @@ static void apply_irelative(void) {
 }
 #endif
 
-static void out(u32 v, int code) {
-  char buf[24] = "V ";
-  u64 w = v;
-  for (int i = 0; i < 16; i++) buf[2 + i] = "0123456789abcdef"[(w >> (60 - 4 * i)) & 15];
-  buf[18] = '\n';
-  sys3(4, 1, (long)buf, 19);
-  sys3(248, code, 0, 0); /* exit_group */
-}
-
-__attribute__((visibility("hidden"), used)) void cmain(u32 *sp) {
-  long argc = (long)sp[0];
-  u32 *p = sp + 1 + argc + 1;
-  while (*p) p++;
-  p++;
-  u32 phdr = 0, phnum = 0, base = 0;
-  for (; p[0]; p += 2) {
-    if (p[0] == 3) phdr = p[1];
-    if (p[0] == 5) phnum = p[1];
-    if (p[0] == 7) base = p[1];
-  }
-#ifdef STATIC_START
-  if (!base) {
-    setup_static_tls(phdr, phnum);
-    apply_irelative();
-  }
-#else
-  (void)phdr, (void)phnum, (void)base;
-#endif
-  out(observe(), 0);
-}
+enum { WRITE_NR = 4, EXIT_NR = 248 }; /* exit_group */
+__attribute__((visibility("hidden"), used)) void cmain(word *sp);
+#include "start.h"
 
 __asm__(".globl _start\n.type _start,%function\n.arm\n"
         "_start: mov fp, #0\n mov lr, #0\n mov r0, sp\n bic sp, sp, #7\n bl cmain\n b .\n");

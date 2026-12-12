@@ -1,7 +1,4 @@
-use bald_args::parse_with_diagnostics_and_program;
-use bald_args_diagnostics::Diagnostics;
 use std::collections::HashSet;
-use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -30,14 +27,7 @@ fn positional_layouts_compose_with_explicit_layouts_in_document_order() {
                 if partial {
                     options.push("-r");
                 }
-                let result = bald_test_support_par::par(|par| {
-                    parse_with_diagnostics_and_program(
-                        par,
-                        &Diagnostics::default(),
-                        options.iter().copied(),
-                        Some(OsStr::new(program)),
-                    )
-                });
+                let result = crate::support::driver(program, options.iter().copied());
                 std::fs::remove_file(&path).unwrap();
                 if program == "ld.lld" && first == "before = 7; INSERT AFTER .text;" {
                     assert!(result.is_err(), "LLD requires INSERT immediately after SECTIONS");
@@ -98,15 +88,7 @@ fn explicit_and_positional_insert_groups_keep_independent_source_ranges() {
         ));
         std::fs::write(&path, "SECTIONS { .old : { old = .; BYTE(1); } } INSERT AFTER .text;").unwrap();
         let options = ["-T", path.to_str().unwrap(), "--defsym=seam=1", "new.ld", "base.ld", "input.o"];
-        let ControlFlow::Continue(mut args) = bald_test_support_par::par(|par| {
-            parse_with_diagnostics_and_program(
-                par,
-                &Diagnostics::default(),
-                options.iter().copied(),
-                Some(OsStr::new(program)),
-            )
-        })
-        .unwrap() else {
+        let ControlFlow::Continue(mut args) = crate::support::driver(program, options.iter().copied()).unwrap() else {
             panic!("unexpected informational option")
         };
         std::fs::remove_file(&path).unwrap();

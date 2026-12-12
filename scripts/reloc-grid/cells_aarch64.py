@@ -13,10 +13,8 @@ from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, TLS, TLS_LOCAL, e
 
 ARCH = "aarch64"
 MASK64 = (1 << 64) - 1
-
-
-def magic(name):
-    return K.magic(name, 64)
+# 16-byte TLS alignment keeps the LDST128 TP/DTP-relative forms encodable.
+magic, data_def, tls_def = K.word_defs(64, ".xword", at="%", tls_align=16, tls_pad="    .xword 0\n")
 
 
 SIZES = {"data": 32, "func": 20, "tls": 8, "ifunc": 12}
@@ -30,20 +28,10 @@ def mov64(reg, value):
     return s
 
 
-def finisher(sym):
-    """Turns x0 = address of sym into the observed value."""
-    k = kind_of(sym)
-    if k in ("data", "tls"):
-        return "    ldr x0, [x0]\n", magic(sym)
-    if k in ("func", "ifunc"):
-        return "    blr x0\n", magic(sym)
-    if k == "abs_sym":
-        return "", ABS_VALUE
-    if k == "wu":
-        return "", 0
-    if k == "site":
-        return "    sub x0, x0, x19\n", 0
-    raise ValueError(sym)
+# Turns x0 = address of sym into the observed value.
+finisher = K.finisher(magic, kind_of,
+                      load="    ldr x0, [x0]\n", call="    blr x0\n",
+                      site="    sub x0, x0, x19\n")
 
 
 FIELD = {
@@ -404,8 +392,8 @@ def insn_addends(form, spec, sym):
     return spec[4] if sym != "wu" else [0]
 
 
-def enumerate_cells():
-    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, insn_addends)
+def enumerate_cells(arch=ARCH):
+    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN, insn_addends)
 
 
 PROLOGUE = [
@@ -425,11 +413,6 @@ def cell_source(c):
                             at="%", text_site=False)
 
 
-def data_def(name, vis=None, glob=True):
-    return (f"    .data\n    .balign 16\n{K.head(name, vis, glob)}    .type {name}, %object\n"
-            f"    .size {name}, 32\n{name}:\n    .xword {magic(name):#x}\n    .zero 24\n")
-
-
 def func_def(name, vis=None, glob=True):
     return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, %function\n"
             f"{name}:\n{mov64('x0', magic(name))}    ret\n    .size {name}, .-{name}\n")
@@ -440,13 +423,6 @@ def ifunc_def(name, vis=None, glob=True):
             f"    .type {name}, %gnu_indirect_function\n{name}:\n"
             f"    adrp x0, {name}_impl\n    add x0, x0, :lo12:{name}_impl\n    ret\n"
             f"    .size {name}, 12\n{name}_impl:\n{mov64('x0', magic(name))}    ret\n")
-
-
-def tls_def(name, vis=None, glob=True):
-    # 16-byte aligned so that the LDST128 TP/DTP-relative forms are encodable.
-    return (f"    .section .tdata,\"awT\",%progbits\n    .balign 16\n{K.head(name, vis, glob)}"
-            f"    .type {name}, %tls_object\n    .size {name}, 8\n{name}:\n"
-            f"    .xword {magic(name):#x}\n    .xword 0\n")
 
 
 NOTE = '    .section .note.GNU-stack,"",%progbits\n'
