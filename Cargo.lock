@@ -14743,6 +14743,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-icf-partition",
+ "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-icf-types",
  "bald-pe-write-types",
