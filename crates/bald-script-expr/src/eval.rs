@@ -642,3 +642,5 @@ pub fn eval_dot(
 ) -> bald_error_core::Result<(u64, SymbolSection)> {
     evaluate_with::<true>(e, env, section).map_err(malformed)
 }
+#[cfg(kani)]
+include!("../tests/kani/binary.rs");

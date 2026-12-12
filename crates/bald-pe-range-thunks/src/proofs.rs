@@ -67,7 +67,7 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
     // would otherwise be invisible after both sites finish.
     let initial: [[u8; 12]; 2] = kani::any();
     let mut effects = initial;
-    let mut branches = [0u64; 2];
+    let reaches = |site: u64| i16::try_from(effective as i64 - site as i64).is_ok();
     for i in 0..2 {
         let Ok(rva) = route(
             SharedMut::new(&mut effects[i]),
@@ -81,15 +81,16 @@ fn two_reserved_sites_have_one_writer_and_one_destination() {
         };
         let delta = rva.wrapping_add_signed(i64::from(addend)).wrapping_sub(sites[i]) as i64;
         assert!(i16::try_from(delta).is_ok() && delta % 4 == 0);
-        branches[i] = sites[i].wrapping_add_signed(i64::from(delta as i16));
-        // Through the shared thunk, or straight to a target in reach.
-        assert!(branches[i] == section.rva || branches[i] == effective);
+        let branch = sites[i].wrapping_add_signed(i64::from(delta as i16));
+        let expected = if reaches(sites[i]) { effective } else { section.rva };
+        assert!(branch == expected);
     }
     let probe = kani::any_where(|k: &usize| *k < 12);
     assert!(effects[1 - writer][probe] == initial[1 - writer][probe]);
     assert!(destination(&effects[writer], section.rva) == effective);
-    let reaches = |site: u64| i16::try_from(effective as i64 - site as i64).is_ok();
     kani::cover!(writer == 0 && reaches(sites[0]) && !reaches(sites[1]), "near writer, far peer");
     kani::cover!(writer == 1 && reaches(sites[1]) && !reaches(sites[0]), "other writer, far peer");
+    kani::cover!(effective == sites[0] - 32768, "most negative direct displacement");
+    kani::cover!(effective == sites[1] + 32768, "first positive overflow");
     kani::cover!(effective < 4096 && addend < 0, "negative page and addend");
 }

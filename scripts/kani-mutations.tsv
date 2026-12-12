@@ -1,4 +1,5 @@
 case	source	harness	before	after	expected assertion
+DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
 DRV7	call-graph-sort/cdsort.rs	total_score_order	Self(order, src, dst, edge)	Self(order, dst, src, edge)	first.cmp(&second) == (-a).total_cmp(&-b).then(x.cmp(&y))
@@ -22,6 +23,7 @@ INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	a
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
+INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.write(node.targets.start + index, target)	writer.write(index, target)	self.entries[at].replace(Some(observed)).is_none()
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!filter.seen_or_insert(slot, key)
 INIT23.caller	reloc-scan-loop/demands.rs	colliding_imports_reach_the_demand_list	let key = ((global.get() as u64) << 4) | kind as u64;	let key = ((global.get() as u64) << 3) | kind as u64;	demands.imports.len() == count
 INIT25	symbol-insertion/populate.rs	paired_keys_and_entries_follow_part_order	entry.write((position, kind, false));	entry.write((position, kind, true));	keys.0[i].0 == Some(u32::from(expected)) && pos as usize == i + 1 && !object
@@ -31,6 +33,7 @@ INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_publish
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY3	layout-script-regions/checks.rs	relaxed_placements_use_only_final_extents	r.used > r.length	r.used >= r.length	result.is_ok() == (end <= limit)
+LAY4	script-expr/eval.rs	add_sub_bases_and_wrapped_coordinates	if !self.data {	if self.data {	result.is_err() == (expected == E)
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
 LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
@@ -53,7 +56,8 @@ PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - re
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PDB5	pdb-dbi	checksum_positions_follow_serialized_order	module_end + 4 + 28 * k + 20	module_end + 4 + 28 * k + 16	result[i][0] + expected[i] == pos
 PE1	pe-write-reloc	ordinary_amd64_rel32_writes_only_representable_displacements	target as i64 - site as i64 - 4 - i64::from(extra)	target as i64 - site as i64 - 4 + i64::from(extra)	result.is_ok() == fits
-PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branches[i] == section.rva || branches[i] == effective
+PE2.direct	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	|| fits_signed(delta, bits)	|| thunk.is_none() && fits_signed(delta, bits)	branch == expected
+PE2.route	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	Ok(thunk_rva.wrapping_sub_signed(addend))	Ok(thunk_rva)	branch == expected
 PE2.writer	pe-range-thunks/route.rs	two_reserved_sites_have_one_writer_and_one_destination	&& thunk.writes()	&& thunk.writes() && !fits_signed(effective.wrapping_sub(site_rva) as i64, bits)	destination(&effects[writer], section.rva) == effective
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
