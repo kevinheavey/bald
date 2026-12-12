@@ -202,3 +202,6 @@ mod tests {
         assert_eq!(patch_lo12_i(0x3be03, 2048), 0x8003_be03);
     }
 }
+
+#[cfg(kani)]
+mod proofs;
