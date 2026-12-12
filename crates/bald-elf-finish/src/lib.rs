@@ -938,35 +938,39 @@ pub fn finish_link_expanded<'link>(
     let retained_build_id = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
     let write = || {
-        bald_elf_replan::write(
-            output::WriteRequest {
-                report_errors: args.elf.linking.noinhibit_exec.then_some((diagnostics, opts.dynamic.text)),
-                image_edits: bald_output_image_edits::ImageEdits {
-                    record_a53: opts.target.errata.a53_843419 || opts.target.errata.a53_835769,
-                    rewrite_endbr: opts.image.cet.rewrite_endbr,
-                    arm_exidx: arch.is_arm(),
-                    arm_be8: arch == bald_elf_types::Arch::ArmBe,
+        bald_par::temp_root(|par| {
+            bald_elf_replan::write(
+                par,
+                output::WriteRequest {
+                    report_errors: args.elf.linking.noinhibit_exec.then_some((diagnostics, opts.dynamic.text)),
+                    image_edits: bald_output_image_edits::ImageEdits {
+                        record_a53: opts.target.errata.a53_843419 || opts.target.errata.a53_835769,
+                        rewrite_endbr: opts.image.cet.rewrite_endbr,
+                        arm_exidx: arch.is_arm(),
+                        arm_be8: arch == bald_elf_types::Arch::ArmBe,
+                    },
+                    apply_dynamic_relocs: bald_elf_link_options::apply_dynamic_relocs(args, arch),
+                    output_transaction,
+                    storage,
+                    cache: input_context.cache_recorder(),
+                    path: &args.common.output,
+                    files: &files,
+                    resolution: &resolution,
+                    layout: &layout,
+                    strip_all: args.common.strip_all
+                        && !(args.elf.optimization.emit_relocs && !args.elf.linking.ld_lld),
+                    dynamic_linker: effective_interp,
+                    debug_blobs: &debug_blobs,
+                    prepared_output: layout_prepopulate,
+                    tail_follows: bald_elf_link_options::omit_gnu_pubnames(args, arch),
+                    retained_build_id: Some(&retained_build_id),
+                    final_bytes: bald_elf_link_options::output_final_at_write(args),
+                    defer_close: cfg!(target_os = "macos") && args.common.fork && storage.is_one_shot(),
+                    teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
                 },
-                apply_dynamic_relocs: bald_elf_link_options::apply_dynamic_relocs(args, arch),
-                output_transaction,
-                storage,
-                cache: input_context.cache_recorder(),
-                path: &args.common.output,
-                files: &files,
-                resolution: &resolution,
-                layout: &layout,
-                strip_all: args.common.strip_all && !(args.elf.optimization.emit_relocs && !args.elf.linking.ld_lld),
-                dynamic_linker: effective_interp,
-                debug_blobs: &debug_blobs,
-                prepared_output: layout_prepopulate,
-                tail_follows: bald_elf_link_options::omit_gnu_pubnames(args, arch),
-                retained_build_id: Some(&retained_build_id),
-                final_bytes: bald_elf_link_options::output_final_at_write(args),
-                defer_close: cfg!(target_os = "macos") && args.common.fork && storage.is_one_shot(),
-                teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
-            },
-            args.common.stats,
-        )
+                args.common.stats,
+            )
+        })
     };
     let collect_pubs = || {
         bald_elf_link_options::omit_gnu_pubnames(args, arch)

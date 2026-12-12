@@ -9,13 +9,13 @@ thread_local! {
     static OBSERVED: RefCell<Option<Vec<PathBuf>>> = const { RefCell::new(None) };
 }
 
-fn probe(paths: &mut dyn Iterator<Item = &Path>) -> bool {
+fn probe(_: &bald_par::Par, paths: &mut dyn Iterator<Item = &Path>) -> bool {
     OBSERVED.set(Some(paths.map(Path::to_owned).collect()));
     false
 }
 
 fn inputs(words: &[&str]) -> Vec<PathBuf> {
-    assert!(parse_detected(words, false, probe).is_none());
+    assert!(bald_test_support_par::par(|par| parse_detected(par, words, false, probe)).is_none());
     OBSERVED.take().expect("format detection must visit the actual parsed inputs")
 }
 

@@ -11,23 +11,34 @@ struct Universal;
 impl NativeBackend for Universal {
     fn rejected_elf_inputs(
         &self,
+        par: &bald_par::Par,
         inputs: bald_args_native::rejected::RejectedElfInputs<'_>,
         diagnostics: &bald_args_diagnostics::Diagnostics,
         error: bald_error_core::Error,
     ) -> bald_error_core::Error {
-        bald_elf_frontend::Backend.rejected_elf_inputs(inputs, diagnostics, error)
+        bald_elf_frontend::Backend.rejected_elf_inputs(par, inputs, diagnostics, error)
     }
 
-    fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {
+    fn link<'arg: 'link, 'link>(
+        &self,
+        par: &bald_par::Par,
+        request: LinkRequest<'arg, 'link, '_>,
+    ) -> bald_error_core::Result<()> {
         match request.input_format {
-            InputFormat::Elf => bald_elf_frontend::Backend.link(request),
-            InputFormat::Macho => bald_macho_frontend::Backend.link(request),
-            InputFormat::Coff => bald_pe_frontend::Backend.link(request),
+            InputFormat::Elf => bald_elf_frontend::Backend.link(par, request),
+            InputFormat::Macho => bald_macho_frontend::Backend.link(par, request),
+            InputFormat::Coff => bald_pe_frontend::Backend.link(par, request),
             InputFormat::Wasm => unreachable!("Wasm dispatch precedes native link setup"),
         }
     }
 
-    fn wasm(&self, argv: &[&str], invocation: Invocation, probe: bool) -> Option<Result<Completion, CliFailure>> {
+    fn wasm(
+        &self,
+        par: &bald_par::Par,
+        argv: &[&str],
+        invocation: Invocation,
+        probe: bool,
+    ) -> Option<Result<Completion, CliFailure>> {
         if bald_args_spelling::program::flavor(invocation.program()).is_some()
             || invocation.program().is_some_and(bald_args_spelling::names_ld_bfd)
         {
@@ -35,8 +46,8 @@ impl NativeBackend for Universal {
         }
         let process = invocation.is_one_shot();
         let parsed = if probe {
-            bald_wasm_args::parse_detected(argv, process, |paths| {
-                bald_par::temp_root(|par| bald_input_format::detect_paths(par, paths)) == Some(InputFormat::Wasm)
+            bald_wasm_args::parse_detected(par, argv, process, |par, paths| {
+                bald_input_format::detect_paths(par, paths) == Some(InputFormat::Wasm)
             })?
         } else {
             bald_wasm_args::parse_link(argv, process)
@@ -48,9 +59,7 @@ impl NativeBackend for Universal {
         Some(
             parsed
                 .and_then(|parsed| match parsed {
-                    Some(parsed) => {
-                        bald_par::temp_root(|par| bald_wasm_frontend::run_impl(par, argv, process, Some(parsed)))
-                    }
+                    Some(parsed) => bald_wasm_frontend::run_impl(par, argv, process, Some(parsed)),
                     None => Ok(()),
                 })
                 .map(|()| Completion::default())

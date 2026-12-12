@@ -28,12 +28,12 @@ pub struct Plan<'cmd> {
     replace: Option<bald_elf_replace_relink::Attempt<'cmd>>,
 }
 
-pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Plan<'cmd> {
+pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Plan<'cmd> {
     let cache = context.cache_read();
     let mut retry = None;
     let replaced = unmoved::Replaced::new(cache);
-    let (mut verdict, lazy) = match bald_par::temp_root(|par| bald_relink_lazy_patch::prepare(par, cache, args)) {
-        None => (prove(cache, args, &mut retry, &replaced), None),
+    let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(par, cache, args) {
+        None => (prove(par, cache, args, &mut retry, &replaced), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (FastVerdict::Null(plan), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Patch(patch))) => (FastVerdict::Null(Default::default()), Some(patch)),
         Some(Err(reason)) => (FastVerdict::Full(reason), None),
@@ -52,7 +52,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     names::prepare(cache, &mut verdict);
     if let FastVerdict::Patch(plan) = &mut verdict
         && !args.elf.linking.ld_lld
-        && bald_par::temp_root(|par| bald_elf_ctf::relink::prepare(par, context, &mut plan.output)).is_err()
+        && bald_elf_ctf::relink::prepare(par, context, &mut plan.output).is_err()
     {
         verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
     }
@@ -155,7 +155,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     }
     let mut map = None;
     if args.common.map_file.is_some() && !matches!(verdict, FastVerdict::Full(_)) {
-        map = bald_par::temp_root(|par| bald_relink_artifact::load(par, cache)).and_then(|bytes| match &verdict {
+        map = bald_relink_artifact::load(par, cache).and_then(|bytes| match &verdict {
             FastVerdict::Null(plan) if plan.rename.is_none() => Some(bytes),
             FastVerdict::Patch(plan) if plan.cache.rename.is_none() => map::rewrite(&bytes, plan),
             FastVerdict::Full(_) | FastVerdict::Null(_) | FastVerdict::Patch(_) => None,
@@ -164,8 +164,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
             verdict = FastVerdict::Full(FastRelinkMiss::MapNeedsRebuild);
         }
     }
-    let replace = match bald_par::temp_root(|par| bald_elf_replace_relink::prepare(par, context, args, &verdict, retry))
-    {
+    let replace = match bald_elf_replace_relink::prepare(par, context, args, &verdict, retry) {
         Ok(attempt) => Some(attempt),
         Err(Some(reason)) if args.common.stats => {
             eprintln!("bald: incremental re-place not tried: {reason}");
@@ -194,21 +193,20 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
 
 #[expect(clippy::wildcard_enum_match_arm)]
 fn prove<'arg: 'r, 'link: 'r, 'r>(
+    par: &bald_par::Par,
     cache: input_cache::CacheRead<'link>,
     args: &LinkArgs<'_, 'arg>,
     retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
     replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {
-        bald_par::temp_root(|par| {
-            cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
-        })
+        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
     } else if args.elf.dynamic.version_exports_section.is_some() {
         // Discarded .exports bytes determine visibility and version metadata.
         // Reject both byte patches and re-placement when their input changes.
-        bald_par::temp_root(|par| cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed))
+        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed)
     } else if args.elf.diagnostics.debug_names {
-        bald_par::temp_root(|par| cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed))
+        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
     } else if bald_elf_replace_relink::active(cache) {
         // After a re-placing patch few edits are patched in place
         // (`unmoved`): the proof of one is made only of the few bytes such
@@ -216,25 +214,20 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
         let routes = args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable();
         let declined =
             |check: &bald_fast_relink_plan::input::FileCheck<'_>, data: &[u8]| replaced.declines(check, data);
-        match bald_par::temp_root(|par| {
-            cached_fast_relink_within::<{ unmoved::MOST }>(par, cache, &args.common.inputs, routes, retry, &declined)
-        }) {
+        match cached_fast_relink_within::<{ unmoved::MOST }>(par, cache, &args.common.inputs, routes, retry, &declined)
+        {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
-            ) => bald_par::temp_root(|par| {
-                cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
-            }),
+            ) => cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),
             verdict => verdict,
         }
     } else {
-        bald_par::temp_root(|par| {
-            cached_fast_relink_with_routes(
-                par,
-                cache,
-                &args.common.inputs,
-                args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
-            )
-        })
+        cached_fast_relink_with_routes(
+            par,
+            cache,
+            &args.common.inputs,
+            args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
+        )
     };
     if !renames_are_name_free(&verdict, cache.chroot()) {
         return FastVerdict::Full(FastRelinkMiss::InputProofFailed);
@@ -301,6 +294,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
 
 #[expect(clippy::too_many_arguments, reason = "Completes the fast-relink inputs with optional map output")]
 pub fn complete(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: input_cache::CacheCommit<'_>,
     plan: Plan<'_>,
@@ -313,7 +307,7 @@ pub fn complete(
 ) -> Option<Result<()>> {
     if let Some(lazy) = plan.lazy {
         let warnings = lazy.warnings().to_vec();
-        match bald_par::temp_root(|par| lazy.apply(par, cache, output, transaction)) {
+        match lazy.apply(par, cache, output, transaction) {
             Ok(()) => {
                 for warning in warnings {
                     diagnostics.replay_warning(&warning);
@@ -335,9 +329,7 @@ pub fn complete(
         }
     }
     if let Some(attempt) = &plan.replace {
-        match bald_par::temp_root(|par| {
-            bald_elf_replace_relink::run(par, attempt, context, cache, output, transaction, timer)
-        }) {
+        match bald_elf_replace_relink::run(par, attempt, context, cache, output, transaction, timer) {
             Ok(()) => return Some(Ok(())),
             Err(reason) => {
                 // What the attempt cost before the full link.
@@ -349,19 +341,17 @@ pub fn complete(
         }
     }
     let null = matches!(&plan.verdict, FastVerdict::Null(_));
-    let result = bald_par::temp_root(|par| {
-        bald_fast_relink::complete_fast_relink_mode(
-            par,
-            cache,
-            plan.verdict,
-            output,
-            transaction,
-            plan.mode,
-            diagnostics,
-            stats,
-            timer,
-        )
-    });
+    let result = bald_fast_relink::complete_fast_relink_mode(
+        par,
+        cache,
+        plan.verdict,
+        output,
+        transaction,
+        plan.mode,
+        diagnostics,
+        stats,
+        timer,
+    );
     let Some(result) = result else {
         // The output restored for a patch that was then refused is written
         // over like any other: its pages are in memory, where a fresh file's
@@ -388,19 +378,17 @@ pub fn complete(
             session.save();
         }
         if let Some(map) = map {
-            bald_par::temp_root(|par| {
-                bald_relink_artifact::replay(
-                    par,
-                    cache.read(),
-                    output,
-                    map,
-                    plan.map.as_deref().context("the recorded map became unavailable")?,
-                    transaction,
-                )
-            })?;
+            bald_relink_artifact::replay(
+                par,
+                cache.read(),
+                output,
+                map,
+                plan.map.as_deref().context("the recorded map became unavailable")?,
+                transaction,
+            )?;
         }
         if null {
-            bald_par::temp_root(|par| bald_elf_replace_relink::verified::preserve_null(par, cache));
+            bald_elf_replace_relink::verified::preserve_null(par, cache);
         }
         Ok(())
     }))

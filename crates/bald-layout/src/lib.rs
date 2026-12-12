@@ -726,13 +726,16 @@ fn prepare_base<'link>(
             bald_layout_dyn_scan::scan_prepare(par, files, dsos, resolution, scan_options.prepare)
         });
         let mut scan_prepare = scan_prepare?;
-        bald_layout_build_options::exports::check(
-            &mut scan_prepare,
-            (files, dsos),
-            resolution,
-            (discarded, inputs.folds),
-            (bin_finish.gc_sections, &dynamic_options),
-        )?;
+        bald_par::temp_root(|par| {
+            bald_layout_build_options::exports::check(
+                par,
+                &mut scan_prepare,
+                (files, dsos),
+                resolution,
+                (discarded, inputs.folds),
+                (bin_finish.gc_sections, &dynamic_options),
+            )
+        })?;
         let flags: Vec<u64> = bin.outsecs.secs.iter().map(|s| s.flags).collect();
         let views: Vec<(usize, usize)> = bin.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
         let scanned = bald_par::temp_root(|par| {
@@ -797,13 +800,16 @@ fn prepare_base<'link>(
     });
     let core = core?;
     let mut scan_prepare = scan_prepare?;
-    bald_layout_build_options::exports::check(
-        &mut scan_prepare,
-        (files, dsos),
-        resolution,
-        (discarded, inputs.folds),
-        (bin_finish.gc_sections, &dynamic_options),
-    )?;
+    bald_par::temp_root(|par| {
+        bald_layout_build_options::exports::check(
+            par,
+            &mut scan_prepare,
+            (files, dsos),
+            resolution,
+            (discarded, inputs.folds),
+            (bin_finish.gc_sections, &dynamic_options),
+        )
+    })?;
     let flags: Vec<u64> = core.outsecs.secs.iter().map(|s| s.flags).collect();
     let views: Vec<(usize, usize)> = core.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
     let scan_order = bald_layout_script_merge::scan_order(

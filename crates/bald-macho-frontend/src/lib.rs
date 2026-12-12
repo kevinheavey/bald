@@ -10,7 +10,11 @@ pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFail
 pub struct Backend;
 
 impl NativeBackend for Backend {
-    fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {
+    fn link<'arg: 'link, 'link>(
+        &self,
+        par: &bald_par::Par,
+        request: LinkRequest<'arg, 'link, '_>,
+    ) -> bald_error_core::Result<()> {
         let LinkRequest {
             input_context, diagnostics, output_transaction, args, timer, execution, cache_commit, ..
         } = request;
@@ -55,10 +59,8 @@ impl NativeBackend for Backend {
             stats: args.common.stats,
             incremental: args.elf.linking.incremental,
         };
-        let run = || {
-            bald_par::temp_root(|par| {
-                bald_macho_driver::link(par, input_context, cache_commit, diagnostics, request, timer)
-            })
+        let run = |par: &bald_par::Par| {
+            bald_macho_driver::link(par, input_context, cache_commit, diagnostics, request, timer)
         };
         if execution.defer_pool {
             let one_shot = input_context.storage().is_one_shot();
@@ -89,7 +91,7 @@ impl NativeBackend for Backend {
                 run,
             )
         } else {
-            run()
+            run(par)
         }
     }
 }

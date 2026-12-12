@@ -208,64 +208,67 @@ pub fn prepare_link_expanded<'link>(
                 && !args.elf.output_kind.is_relocatable()
                 && lto::summaries::needed(&raw))
             .then(|| raw.clone());
-            let mut result = lto::run(
-                input_context,
-                raw,
-                lto::RunOptions {
-                    check_targets: check_bitcode_targets,
-                    plugin: bald_link_lto_plugin::PluginOptions {
-                        path: args.elf.linking.plugin.as_deref(),
-                        previous: &args.elf.linking.plugins,
-                        arguments: &args.elf.linking.plugin_opts,
-                        output: &args.common.output_name,
-                        kind: lto_output_kind,
-                        save_temps: args.elf.diagnostics.save_temps,
-                        lld: args.elf.linking.ld_lld,
-                        script: args.elf.script.script_sections.as_ref().is_some_and(|script| {
-                            script.insert().is_none() && script.commands().iter().any(|c| c.output().is_some())
-                        }),
+            let mut result = bald_par::temp_root(|par| {
+                lto::run(
+                    par,
+                    input_context,
+                    raw,
+                    lto::RunOptions {
+                        check_targets: check_bitcode_targets,
+                        plugin: bald_link_lto_plugin::PluginOptions {
+                            path: args.elf.linking.plugin.as_deref(),
+                            previous: &args.elf.linking.plugins,
+                            arguments: &args.elf.linking.plugin_opts,
+                            output: &args.common.output_name,
+                            kind: lto_output_kind,
+                            save_temps: args.elf.diagnostics.save_temps,
+                            lld: args.elf.linking.ld_lld,
+                            script: args.elf.script.script_sections.as_ref().is_some_and(|script| {
+                                script.insert().is_none() && script.commands().iter().any(|c| c.output().is_some())
+                            }),
+                        },
+                        symbols: lto::SymbolOptions {
+                            duplicate_warnings: args.elf.linking.noinhibit_exec.then_some(diagnostics),
+                            extraction_reports: args.elf.diagnostics.why_extract.is_some()
+                                || args.elf.diagnostics.print_archive_stats.is_some()
+                                || args.elf.diagnostics.print_symbol_counts.is_some()
+                                || args.common.map_file.is_some()
+                                || args.elf.diagnostics.print_map
+                                || args.common.trace != 0
+                                || diagnostics.backrefs_exclude().is_some(),
+                            backrefs: diagnostics.backrefs_exclude().map(|_| diagnostics),
+                            trace_symbols: &args.elf.diagnostics.trace_symbols,
+                            entry: args.common.entry.as_bytes(),
+                            init_fini: [args.common.init.as_deref(), args.elf.linking.fini.as_deref()],
+                            undefined: &lto_roots,
+                            undefined_globs: &args.elf.dynamic.undefined_glob,
+                            wrap: &args.elf.dynamic.wrap,
+                            defsyms: &args.elf.dynamic.defsyms,
+                            defsym_aliases: &args.elf.dynamic.defsym_aliases,
+                            script: args.elf.script.script_sections.as_deref(),
+                            exclude_libs: &args.elf.dynamic.exclude_libs,
+                            version_script: args.elf.dynamic.version_script.as_ref(),
+                            no_undefined_version: args.elf.dynamic.no_undefined_version,
+                            exports_all: args.elf.output_kind.is_shared()
+                                || args.elf.exports_dynamic(has_dsos)
+                                || !args.elf.linking.ld_lld && args.elf.linking.export_dynamic
+                                || args.elf.output_kind.is_relocatable(),
+                            allow_multiple_definitions: args.common.allow_multiple_def,
+                            demangle: diagnostics.demangles(),
+                            dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, has_dsos),
+                            needed: &needed.libraries,
+                            extraction: bald_resolve_extract_types::Roots { undefined: &lto_roots, ..roots },
+                        },
+                        libraries: bald_link_lto_generated::LibraryOptions {
+                            directories: &args.common.lib_dirs,
+                            // Plugin libraries inherit final flags, including
+                            // positional -Bstatic (also passed by GCC -static).
+                            link_static: args.elf.linking.late_static,
+                            static_output: bald_elf_driver_inputs::static_output(args),
+                        },
                     },
-                    symbols: lto::SymbolOptions {
-                        duplicate_warnings: args.elf.linking.noinhibit_exec.then_some(diagnostics),
-                        extraction_reports: args.elf.diagnostics.why_extract.is_some()
-                            || args.elf.diagnostics.print_archive_stats.is_some()
-                            || args.elf.diagnostics.print_symbol_counts.is_some()
-                            || args.common.map_file.is_some()
-                            || args.elf.diagnostics.print_map
-                            || args.common.trace != 0
-                            || diagnostics.backrefs_exclude().is_some(),
-                        backrefs: diagnostics.backrefs_exclude().map(|_| diagnostics),
-                        trace_symbols: &args.elf.diagnostics.trace_symbols,
-                        entry: args.common.entry.as_bytes(),
-                        init_fini: [args.common.init.as_deref(), args.elf.linking.fini.as_deref()],
-                        undefined: &lto_roots,
-                        undefined_globs: &args.elf.dynamic.undefined_glob,
-                        wrap: &args.elf.dynamic.wrap,
-                        defsyms: &args.elf.dynamic.defsyms,
-                        defsym_aliases: &args.elf.dynamic.defsym_aliases,
-                        script: args.elf.script.script_sections.as_deref(),
-                        exclude_libs: &args.elf.dynamic.exclude_libs,
-                        version_script: args.elf.dynamic.version_script.as_ref(),
-                        no_undefined_version: args.elf.dynamic.no_undefined_version,
-                        exports_all: args.elf.output_kind.is_shared()
-                            || args.elf.exports_dynamic(has_dsos)
-                            || !args.elf.linking.ld_lld && args.elf.linking.export_dynamic
-                            || args.elf.output_kind.is_relocatable(),
-                        allow_multiple_definitions: args.common.allow_multiple_def,
-                        demangle: diagnostics.demangles(),
-                        dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, has_dsos),
-                        needed: &needed.libraries,
-                        extraction: bald_resolve_extract_types::Roots { undefined: &lto_roots, ..roots },
-                    },
-                    libraries: bald_link_lto_generated::LibraryOptions {
-                        directories: &args.common.lib_dirs,
-                        // Plugin libraries inherit final flags, including
-                        // positional -Bstatic (also passed by GCC -static).
-                        link_static: args.elf.linking.late_static,
-                        static_output: bald_elf_driver_inputs::static_output(args),
-                    },
-                },
-            )?;
+                )
+            })?;
             if let Some(mut original) = replay {
                 // LLVM codegen can discover inputs absent from summaries.
                 // Re-run original IR so they affect final LTO resolution.

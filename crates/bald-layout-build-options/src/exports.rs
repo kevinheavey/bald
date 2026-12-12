@@ -4,6 +4,7 @@ use bald_input_types::{FileRef, SectionFold};
 use bald_resolve_types::Resolution;
 
 pub fn check<'link>(
+    par: &bald_par::Par,
     scan: &mut bald_layout_dyn_scan::ScanPrepare,
     (files, dsos): (&[FileRef<'link>], &[bald_dynamic::SharedObject<'link>]),
     resolution: &Resolution<'link>,
@@ -21,18 +22,16 @@ pub fn check<'link>(
         // GNU dependency decisions precede GC. Reuse the same selector and
         // its recorded strong-reference chronology only on this cold path.
         let selection = dynamic.selection;
-        let needed = bald_par::temp_root(|par| {
-            bald_layout_dyn_select::selection::select_needed(
-                par,
-                files,
-                dsos,
-                resolution,
-                selection,
-                &bald_layout_dyn_select::ImportFlags::default(),
-                &[],
-                &[],
-            )
-        })?;
+        let needed = bald_layout_dyn_select::selection::select_needed(
+            par,
+            files,
+            dsos,
+            resolution,
+            selection,
+            &bald_layout_dyn_select::ImportFlags::default(),
+            &[],
+            &[],
+        )?;
         Ok(needed.used_dsos.is_empty())
     })
 }

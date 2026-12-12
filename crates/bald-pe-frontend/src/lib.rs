@@ -12,7 +12,11 @@ pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFail
 pub struct Backend;
 
 impl NativeBackend for Backend {
-    fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {
+    fn link<'arg: 'link, 'link>(
+        &self,
+        par: &bald_par::Par,
+        request: LinkRequest<'arg, 'link, '_>,
+    ) -> bald_error_core::Result<()> {
         let LinkRequest {
             input_context,
             diagnostics,
@@ -169,7 +173,7 @@ impl NativeBackend for Backend {
         // What the full link took, for patches to be measured against.
         let incremental = request.incremental;
         let started = std::time::Instant::now();
-        let run = || {
+        let run = |_: &bald_par::Par| {
             let linked = bald_pe_driver::link(input_context, cache_commit, request, timer);
             if incremental && linked.is_ok() {
                 let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
@@ -204,7 +208,7 @@ impl NativeBackend for Backend {
                 run,
             )
         } else {
-            run()
+            run(par)
         }
     }
 }
