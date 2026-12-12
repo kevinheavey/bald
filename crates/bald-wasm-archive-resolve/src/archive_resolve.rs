@@ -413,14 +413,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 for id in wrappers.decide(wraps.names(), &mut names, &mut needed, unresolved) {
                     queue.push(&extraction, id);
                 }
-            } else if lto.dirty() {
-                if bald_wasm_archive_lto::stubs::preserve_runtime(&lto, &mut stubs, &mut roots)? {
-                    continue;
-                }
-                use bald_wasm_archive_lto::{Action, Round};
-                let (first_met, shared_weak, order) = first_met(Sources {
+            } else {
+                let sources = Sources {
                     opts,
-                    active: &active,
                     names: &names,
                     eager,
                     positions: &lazy_positions,
@@ -431,79 +426,85 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     bitcode_positions: &bitcode_positions,
                     bitcode_members: &member_bitcode,
                     selected_for: &selected_for,
-                    lto: &lto,
                     shared: (&shared_definitions, &library_positions),
                     runtime_roots: &runtime.selected_roots,
                     wrapped: wraps.names(),
-                });
-                if !order.unselected.is_empty() {
-                    unselected.extend(order.unselected.into_iter().rev());
-                    continue;
-                }
-                // Include runtime IR and post-codegen native providers that
-                // replay could not reach from pre-LTO references.
-                let parsed_order = bald_wasm_archive_lto::order::parse_ranks(&objects, &lto, &order.file_parse);
-                let unreached = order.unreached;
-                extract_as_wasm_ld(&mut active, &member_objects, &unreached);
-                extraction_rows.retain(|(member, _)| !unreached.contains(member));
-                // Return unreached bitcode members to their archives, last
-                // input first, and replay without them.
-                let mut returned = (unreached.iter())
-                    .filter_map(|&member| Some((member_bitcode[member]?, member)))
-                    .collect::<Vec<_>>();
-                returned.sort_unstable_by(|a, b| b.cmp(a));
-                for &(input, member) in &returned {
-                    lazy[member].bitcode_metadata = Some(lto.remove(input));
-                    member_bitcode[member] = None;
-                    for later in member_bitcode.iter_mut().flatten() {
-                        *later -= usize::from(*later > input);
+                };
+                if lto.dirty() {
+                    if bald_wasm_archive_lto::stubs::preserve_runtime(&lto, &mut stubs, &mut roots)? {
+                        continue;
                     }
-                    extraction.deselect(member);
-                    queue.invalidate();
-                }
-                if !returned.is_empty() {
-                    if lto.input_count() == 0 {
-                        // Nothing is left to compile.
-                        for object in lto.retire_generated() {
-                            active[object] = false;
+                    use bald_wasm_archive_lto::{Action, Round};
+                    let (first_met, shared_weak, order) = first_met(&sources, &active, &lto);
+                    if !order.unselected.is_empty() {
+                        unselected.extend(order.unselected.into_iter().rev());
+                        continue;
+                    }
+                    // Include runtime IR and post-codegen native providers that
+                    // replay could not reach from pre-LTO references.
+                    let parsed_order = bald_wasm_archive_lto::order::parse_ranks(&objects, &lto, &order.file_parse);
+                    let unreached = order.unreached;
+                    extract_as_wasm_ld(&mut active, &member_objects, &unreached);
+                    extraction_rows.retain(|(member, _)| !unreached.contains(member));
+                    // Return unreached bitcode members to their archives, last
+                    // input first, and replay without them.
+                    let mut returned = (unreached.iter())
+                        .filter_map(|&member| Some((member_bitcode[member]?, member)))
+                        .collect::<Vec<_>>();
+                    returned.sort_unstable_by(|a, b| b.cmp(a));
+                    for &(input, member) in &returned {
+                        lazy[member].bitcode_metadata = Some(lto.remove(input));
+                        member_bitcode[member] = None;
+                        for later in member_bitcode.iter_mut().flatten() {
+                            *later -= usize::from(*later > input);
                         }
+                        extraction.deselect(member);
+                        queue.invalidate();
+                    }
+                    if !returned.is_empty() {
+                        if lto.input_count() == 0 {
+                            // Nothing is left to compile.
+                            for object in lto.retire_generated() {
+                                active[object] = false;
+                            }
+                        }
+                        continue;
+                    }
+                    match bald_wasm_archive_lto::compile(
+                        par,
+                        Round {
+                            opts,
+                            environment,
+                            diagnostics,
+                            storage,
+                            timer,
+                            archive_pool: &archive_pool,
+                            objects: &mut objects,
+                            active: &mut active,
+                            lazy: &lazy,
+                            lto: &mut lto,
+                            names: &mut names,
+                            native: &mut native,
+                            referenced: &mut referenced,
+                            processed: &mut processed,
+                            comdats: &mut comdats,
+                            extraction: &extraction,
+                            shared_definitions: &shared_definitions,
+                            input_order: &parsed_order,
+                            first_met: &first_met,
+                            shared_weak: &shared_weak,
+                            file_parse: &order.file_parse,
+                            bitcode_parse: &order.bitcode_parse,
+                            roots: &roots,
+                            runtime: &mut runtime,
+                        },
+                    )? {
+                        Action::SelectMore => continue,
+                        Action::IndexOnly => return Ok(None),
+                        Action::Generated => incremental_needed = false,
                     }
                     continue;
                 }
-                match bald_wasm_archive_lto::compile(
-                    par,
-                    Round {
-                        opts,
-                        environment,
-                        diagnostics,
-                        storage,
-                        timer,
-                        archive_pool: &archive_pool,
-                        objects: &mut objects,
-                        active: &mut active,
-                        lazy: &lazy,
-                        lto: &mut lto,
-                        names: &mut names,
-                        native: &mut native,
-                        referenced: &mut referenced,
-                        processed: &mut processed,
-                        comdats: &mut comdats,
-                        extraction: &extraction,
-                        shared_definitions: &shared_definitions,
-                        input_order: &parsed_order,
-                        first_met: &first_met,
-                        shared_weak: &shared_weak,
-                        file_parse: &order.file_parse,
-                        bitcode_parse: &order.bitcode_parse,
-                        roots: &roots,
-                        runtime: &mut runtime,
-                    },
-                )? {
-                    Action::SelectMore => continue,
-                    Action::IndexOnly => return Ok(None),
-                    Action::Generated => incremental_needed = false,
-                }
-            } else {
                 let mut first_definitions = Vec::new();
                 let mut unreached = Vec::new();
                 // wasm-ld extracts a member for a reference it meets before
@@ -522,29 +523,16 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     || contested()
                     || !opts.trace_symbols.is_empty())
                     && let Some(order) = wasm_ld_order(Reorder {
+                        sources,
                         report_order: &mut report_order,
                         extraction_rows: &mut extraction_rows,
                         lazy: &lazy,
-                        opts,
                         objects: &mut objects,
                         active: &mut active,
-                        names: &names,
-                        eager,
-                        positions: &lazy_positions,
-                        definitions: &member_definitions,
-                        providers: &extraction,
-                        members: &member_objects,
-                        symbols: &symbol_ids,
-                        bitcode_positions: &bitcode_positions,
-                        bitcode_members: &member_bitcode,
-                        selected_for: &selected_for,
                         lto: &mut lto,
-                        shared: (&shared_definitions, &library_positions),
                         first_definitions: &mut first_definitions,
                         unselected: &mut unselected,
                         unreached: &mut unreached,
-                        runtime_roots: &runtime.selected_roots,
-                        wrapped: wraps.names(),
                     })
                     && let Some(slots) = &mut retained_definitions
                     && replay_definitions(
@@ -637,24 +625,13 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     }))
 }
 struct Reorder<'x, 'a> {
+    sources: Sources<'x, 'a>,
     extraction_rows: &'x mut Vec<bald_wasm_why_replay::Row>,
     report_order: &'x mut Vec<(usize, Option<usize>)>,
     lazy: &'x [Lazy<'a>],
-    opts: &'x Options,
     objects: &'x mut Vec<Object<'a>>,
     active: &'x mut Vec<bool>,
-    names: &'x bald_wasm_names::names::Names<'a>,
-    eager: usize,
-    positions: &'x [usize],
-    definitions: &'x [&'x [usize]],
-    providers: &'x bald_archive_providers::IdMemberOrder,
-    members: &'x [Option<usize>],
-    symbols: &'x load_order::Symbols,
-    bitcode_positions: &'x [(usize, usize)],
-    bitcode_members: &'x [Option<usize>],
-    selected_for: &'x [Option<usize>],
     lto: &'x mut bald_wasm_lto::lto::Lto<'a>,
-    shared: Shared<'x>,
     /// Set to the definitions wasm-ld met first although another definition
     /// of their name is listed before them, at the new object indices.
     first_definitions: &'x mut Vec<(usize, usize)>,
@@ -663,8 +640,6 @@ struct Reorder<'x, 'a> {
     unselected: &'x mut Vec<(usize, usize)>,
     /// Set to Order::unreached, whose objects are deactivated.
     unreached: &'x mut Vec<usize>,
-    runtime_roots: &'x [usize],
-    wrapped: &'x [String],
 }
 /// Names shared libraries define, each with the first library to define it,
 /// and where each library is among the inputs.
@@ -672,7 +647,6 @@ type Shared<'x> = (&'x HashMap<String, usize>, &'x [(usize, usize, usize)]);
 /// What wasm-ld's load order replays, as archive resolution has it.
 struct Sources<'x, 'a> {
     opts: &'x Options,
-    active: &'x [bool],
     names: &'x bald_wasm_names::names::Names<'a>,
     eager: usize,
     positions: &'x [usize],
@@ -683,16 +657,20 @@ struct Sources<'x, 'a> {
     bitcode_positions: &'x [(usize, usize)],
     bitcode_members: &'x [Option<usize>],
     selected_for: &'x [Option<usize>],
-    lto: &'x bald_wasm_lto::lto::Lto<'a>,
     shared: Shared<'x>,
     runtime_roots: &'x [usize],
     wrapped: &'x [String],
 }
 /// Replay wasm-ld's load order, with `generated` LTO objects last.
-fn replay(sources: &Sources<'_, '_>, generated: &[usize], mut spelled: Option<&mut Vec<String>>) -> load_order::Order {
+fn replay(
+    sources: &Sources<'_, '_>,
+    active: &[bool],
+    lto: &bald_wasm_lto::lto::Lto<'_>,
+    generated: &[usize],
+    mut spelled: Option<&mut Vec<String>>,
+) -> load_order::Order {
     let &Sources {
         opts,
-        active,
         names,
         eager,
         positions,
@@ -703,7 +681,6 @@ fn replay(sources: &Sources<'_, '_>, generated: &[usize], mut spelled: Option<&m
         bitcode_positions,
         bitcode_members,
         selected_for,
-        lto,
         shared,
         runtime_roots,
         wrapped,
@@ -791,13 +768,17 @@ fn replay(sources: &Sources<'_, '_>, generated: &[usize], mut spelled: Option<&m
 /// taking part, the file defining it first: an LTO input, or None for an
 /// object. Between equally weak definitions LTO keeps that one, as wasm-ld
 /// does. Also the replayed order, for its unselected and unreached members.
-fn first_met(sources: Sources<'_, '_>) -> (HashMap<String, Option<usize>>, HashSet<String>, load_order::Order) {
+fn first_met(
+    sources: &Sources<'_, '_>,
+    active: &[bool],
+    lto: &bald_wasm_lto::lto::Lto<'_>,
+) -> (HashMap<String, Option<usize>>, HashSet<String>, load_order::Order) {
     let mut spelled = Vec::new();
-    let mut order = replay(&sources, &[], Some(&mut spelled));
-    let objects = sources.active.len();
+    let mut order = replay(sources, active, lto, &[], Some(&mut spelled));
+    let objects = active.len();
     let interned = sources.names.symbol_count();
     let mut first = (std::mem::take(&mut order.contested).into_iter())
-        .filter(|&(_, first)| first < objects + sources.lto.input_count())
+        .filter(|&(_, first)| first < objects + lto.input_count())
         .map(|(id, first)| {
             let name = match id.checked_sub(interned) {
                 Some(index) => spelled[index].clone(),
@@ -806,10 +787,10 @@ fn first_met(sources: Sources<'_, '_>) -> (HashMap<String, Option<usize>>, HashS
             (name, first.checked_sub(objects))
         })
         .collect();
-    bald_wasm_archive_lto::stubs::comdat_order(sources.lto, &order.bitcode_parse, &mut first);
+    bald_wasm_archive_lto::stubs::comdat_order(lto, &order.bitcode_parse, &mut first);
     let mut shared_weak = HashSet::new();
     if !sources.shared.0.is_empty() {
-        let inputs: Vec<_> = sources.lto.input_symbols().collect();
+        let inputs: Vec<_> = lto.input_symbols().collect();
         for &(file, symbol) in &order.shared_weak {
             if let Some(input) = file.checked_sub(objects) {
                 shared_weak.insert(String::from_utf8_lossy(&inputs[input][symbol].0).into_owned());
@@ -823,52 +804,19 @@ fn first_met(sources: Sources<'_, '_>) -> (HashMap<String, Option<usize>>, HashS
 /// changed.
 fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<Vec<usize>> {
     let Reorder {
+        sources,
         extraction_rows,
         report_order,
         lazy,
-        opts,
         objects,
         active,
-        names,
-        eager,
-        positions,
-        definitions,
-        providers,
-        members,
-        symbols,
-        bitcode_positions,
-        bitcode_members,
-        selected_for,
         lto,
-        shared,
         first_definitions,
         unselected,
         unreached,
-        runtime_roots,
-        wrapped,
     } = input;
-    let order = replay(
-        &Sources {
-            opts,
-            active,
-            names,
-            eager,
-            positions,
-            definitions,
-            providers,
-            members,
-            symbols,
-            bitcode_positions,
-            bitcode_members,
-            selected_for,
-            lto,
-            shared,
-            runtime_roots,
-            wrapped,
-        },
-        &lto.generated,
-        None,
-    );
+    let order = replay(&sources, active, lto, &lto.generated, None);
+    let Sources { opts, names, symbols, members, bitcode_members, .. } = sources;
     if !order.unselected.is_empty() {
         *unselected = order.unselected;
         return None;

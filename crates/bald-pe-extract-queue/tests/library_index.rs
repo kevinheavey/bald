@@ -1,4 +1,4 @@
-use bald_pe_extract_queue::{Parsed, Step, Walk, walk};
+use bald_pe_extract_queue::{Parsed, Step, Walk, outcome_differs, walk, walk_with_optional};
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use bald_pe_library_index::{LibraryIndex, library_index};
 use std::sync::Arc;
@@ -75,4 +75,51 @@ fn members_too_large_to_pack_still_load() {
     let slot = 1 << 20;
     assert_eq!(loads_at(&archive, slot, 2), [(slot, 3), (slot, far)]);
     assert_eq!(loads_at(&archive, 1, 2), [(1, 3), (1, far)]);
+}
+
+#[test]
+fn resume_keeps_pending_fetches_ahead_of_a_new_default_library() {
+    let first = archive(vec![(b"a", 10), (b"b", 20)], vec![0, 1], false);
+    let extra = archive(vec![(b"c", 30)], vec![2], false);
+    let libraries = [library_index(&first, 0, false, |_| None), library_index(&extra, 1, false, |_| None)];
+    let object = parsed(vec![], vec![0, 1]);
+    let member = |unloaded| {
+        Arc::new(Parsed {
+            symbols: Arc::new(ArchiveSymbols { defined: vec![0], undefined: vec![2], ..Default::default() }),
+            libraries: if unloaded { vec![] } else { vec![1] },
+            requests_unloaded: unloaded,
+            ..Default::default()
+        })
+    };
+    let run = |symbol_count, resume| {
+        let plan = Walk {
+            symbol_count,
+            defined: vec![],
+            command_line: vec![Step::Object(&object), Step::Library(0)],
+            deferred_libraries: &[],
+            stage_two: &[],
+            fallbacks: false,
+            banned: &Default::default(),
+        };
+        let mut loads = Vec::new();
+        let lookups = (|slot: usize| libraries.get(slot), |_, _| b"".as_slice());
+        let result = walk_with_optional(
+            plan,
+            &[],
+            lookups,
+            |at, &id, _| {
+                loads.push(at);
+                Ok(if id == 0 { member(symbol_count == 2) } else { parsed(vec![id], vec![]) })
+            },
+            resume,
+        )
+        .unwrap();
+        (result, loads)
+    };
+    let ((_, checkpoint), _) = run(2, None);
+    let ((resumed, _), loads) = run(3, Some((checkpoint.unwrap(), member(false))));
+    let ((fresh, _), _) = run(3, None);
+    assert_eq!(loads, [(0, 20), (1, 30)]);
+    assert_eq!(resumed.order, [(0, 10), (0, 20), (1, 30)]);
+    assert_eq!(outcome_differs(&fresh, &resumed), Vec::<&str>::new());
 }
