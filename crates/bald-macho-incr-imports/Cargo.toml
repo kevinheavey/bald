@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-macho-incr-import-declarations.workspace = true
 bald-macho-dylib-search.workspace = true
 bald-macho-dylib-directives.workspace = true
 bald-macho-stub-prepare.workspace = true

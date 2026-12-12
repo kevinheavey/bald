@@ -266,3 +266,21 @@ mod tests {
         assert_eq!(data_crc(file, 0, 4), u32::MAX);
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContributionAt {
+    pub section: u16,
+    pub offset: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resize {
+    pub at: ContributionAt,
+    pub old: u32,
+    pub new: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UpdateCrc {
+    pub at: ContributionAt,
+    pub size: u32,
+    pub crc: u32,
+}

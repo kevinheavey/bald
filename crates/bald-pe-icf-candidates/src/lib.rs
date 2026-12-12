@@ -1,9 +1,9 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_ALIGN_MASK, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_WRITE, IMAGE_SCN_TYPE_NO_PAD};
 use bald_icf_partition::partition;
+use bald_parallel_write::UninitVec;
 use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::{Candidates, Node};
-use bald_parallel_write::UninitVec;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHasher;
@@ -50,18 +50,24 @@ pub fn build_reusing<'a>(
                 let alignment = object.sections[si].characteristics & (IMAGE_SCN_ALIGN_MASK | IMAGE_SCN_TYPE_NO_PAD);
                 found.alignment_and &= alignment;
                 found.alignment_or |= alignment;
-                found.targets = found.targets.checked_add(object.relocs(si).len()).expect("too many PE ICF relocations");
+                found.targets =
+                    found.targets.checked_add(object.relocs(si).len()).expect("too many PE ICF relocations");
             }
             found
         })
         .collect();
     // Where each object's nodes and targets start.
     let mut starts = Vec::with_capacity(objects.len());
+    use bald_pe_icf_types::CandidateId;
+    struct Starts {
+        node: usize,
+        target: usize,
+    }
     let (mut node_count, mut target_count) = (0usize, 0usize);
     let mut alignment_and = u32::MAX;
     let mut alignment_or = 0;
     for found in &found {
-        starts.push((node_count, target_count));
+        starts.push(Starts { node: node_count, target: target_count });
         node_count += found.sections.len();
         target_count = target_count.checked_add(found.targets).expect("too many PE ICF relocations");
         alignment_and &= found.alignment_and;
@@ -70,20 +76,23 @@ pub fn build_reusing<'a>(
     u32::try_from(node_count).expect("too many PE ICF candidates");
     let mut nodes = UninitVec::new(node_count);
     let writer = nodes.writer();
-    let ids: Vec<Vec<u32>> = (par.iter(objects).zip(&found).zip(&starts).enumerate())
-        .map(|(oi, ((object, found), &(first, mut target)))| {
-            let mut ids = vec![u32::MAX; object.sections.len()];
+    let ids: Vec<Vec<CandidateId>> = (par.iter(objects).zip(&found).zip(&starts).enumerate())
+        .map(|(oi, ((object, found), &Starts { node: first, mut target }))| {
+            let mut ids = vec![CandidateId::ABSENT; object.sections.len()];
             for (at, &si) in (first..).zip(&found.sections) {
-                ids[si] = at as u32;
+                ids[si] = CandidateId::from_index(at);
                 let end = target + object.relocs(si).len();
                 // SAFETY: each object writes only its own range of node slots,
                 // and the ranges cover every slot exactly once.
                 unsafe {
-                    writer.write(at, Node {
-                        input: InputSectionRef::from_indices_unchecked(oi, si),
-                        targets: target..end,
-                        children: Vec::new(),
-                    })
+                    writer.write(
+                        at,
+                        Node {
+                            input: InputSectionRef::from_indices_unchecked(oi, si),
+                            targets: target..end,
+                            children: Vec::new(),
+                        },
+                    )
                 };
                 target = end;
             }
@@ -116,11 +125,11 @@ pub fn build_reusing<'a>(
     };
     let seeds: Vec<u64> = par
         .iter(&nodes)
-        .map(|node| {
+        .enumerate()
+        .map(|(i, node)| {
             let input = node.input;
             let object = &objects[input.object().index()];
             retained::seed(reuse, object, input.section().index(), || {
-                let i = ids[input.object().index()][input.section().index()] as usize;
                 let mut h = FxHasher::default();
                 base(i).hash(&mut h);
                 for r in relocs(i) {

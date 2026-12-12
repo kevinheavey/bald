@@ -428,8 +428,9 @@ fn place(
             return Err("an edit takes the address of a function the link folded".into());
         }
     }
-    let moved =
-        |name: &bald_elf_replace_state::Name| (name.body != name.address).then(|| (name.name.clone(), name.address));
+    let moved = |name: &bald_elf_replace_state::Name| {
+        (name.body.0 != name.address.0).then(|| (name.name.clone(), name.address.0))
+    };
     parsed.pinned =
         state.iter().flat_map(|state| &state.objects).flat_map(|o| o.names.iter().filter_map(moved)).collect();
     if attempt.localizes {

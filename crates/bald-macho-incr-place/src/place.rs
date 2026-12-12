@@ -4,9 +4,10 @@ use bald_macho_incr_changed::Changed;
 use bald_macho_incr_live::match_atoms::{
     ClaimInputs, anchor_atoms, claim_old_selves, literal, literal_index, resolve_names, skipped,
 };
-use bald_macho_incr_live::placement::{Gone, defines_external, extend_tails, raise_alignment, slot};
+use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment, slot};
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::implicit_addresses;
+use bald_macho_incr_state::gone::Gone;
 use bald_macho_incr_state::{AtomState, GlobalState, StateView};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
@@ -37,9 +38,7 @@ pub struct Mini {
     pub dead_strip: bool,
     pub arch: bald_macho_core::Arch,
     pub objects: Vec<MachoObject<'static>>,
-    /// Which recorded object each replaces; one past the state's objects is
-    /// new.
-    pub old: Vec<usize>,
+    pub old: bald_macho_incr_live::ObjectMap,
     /// Recorded objects that are gone, replaced by nothing.
     pub removed: Vec<usize>,
     pub names: NameTable<'static>,
@@ -142,23 +141,23 @@ pub fn prepare(
         bald_macho_atoms::split_weak_functions::<true>(par, &mut objects, false);
     }
     bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects);
-    let old: Vec<usize> = changed.iter().map(|object| object.index).collect();
+    let old = bald_macho_incr_live::ObjectMap::new(changed.iter().map(|object| object.index).collect(), state);
     // The recorded objects this patch replaces: the changed ones, then the
     // ones an archive lost, whose slots and names it takes over too.
-    let old_all: Vec<usize> = old.iter().chain(removed).copied().collect();
-    let old_set: FxHashSet<u32> = old_all.iter().map(|&index| index as u32).collect();
-    bald_macho_incr_refs::commons::check(state, &objects, &old, removed).map_err(Refusal::from)?;
+    let old_all: Vec<usize> = old.owners().iter().chain(removed).copied().collect();
+    let old_set: FxHashSet<u32> = old.recorded().chain(removed).map(|&index| index as u32).collect();
+    bald_macho_incr_refs::commons::check(state, &objects, old.previous(), removed).map_err(Refusal::from)?;
     // The globals some object that did not change refers to: those keep
     // their definition and address. Each global counts the objects that
     // refer to it, the changed ones' old selves among them.
     let mut changed_users: FxHashMap<usize, u32> = FxHashMap::default();
-    for &index in &old_all {
+    for &index in old.recorded().chain(removed) {
         for global in state.refs(index) {
             *changed_users.entry(global).or_default() += 1;
         }
     }
     // An unchanged object's losing weak copy refers to the winner too.
-    let copies = bald_macho_incr_live::weak::Copies::new(state, &old_all);
+    let copies = bald_macho_incr_live::weak::Copies::new(state, old.recorded().chain(removed).copied());
     let used = |global: usize| {
         state.users(global) > changed_users.get(&global).copied().unwrap_or(0)
             || copies.outside(state, global).copies != 0
@@ -280,7 +279,7 @@ pub fn prepare(
             return fail(format!("{} changes its absolute binding, which retained consumers use", global.name));
         }
     }
-    for index in old_all.iter().flat_map(|&object| state.defines(object)) {
+    for index in old.recorded().chain(removed).flat_map(|&object| state.defines(object)) {
         let global = state.global_at(index);
         if !defined.contains(&index) && (used(index) || required(global.name)) {
             return fail(format!("{} is no longer defined, and retained consumers require it", global.name));
@@ -453,7 +452,11 @@ pub fn prepare(
     let mut placed = Vec::new();
     let mut old_ranges = Vec::new();
     let mut literals: FxHashMap<usize, FxHashMap<Vec<u8>, u64>> = FxHashMap::default();
-    let mut old_atoms: Vec<Vec<AtomState>> = (old_all.iter()).map(|&index| state.atoms(index).collect()).collect();
+    let mut old_atoms: Vec<Vec<AtomState>> = old
+        .previous()
+        .chain(removed.iter().copied().map(Some))
+        .map(|owner| owner.map(|index| state.atoms(index).collect()).unwrap_or_default())
+        .collect();
     if !bald_macho_incr_live::placement::attributes_preserved(&objects, &live, &old_atoms, &out_secs, state, &old_all) {
         return fail("the changed objects change section attributes");
     }
@@ -473,7 +476,7 @@ pub fn prepare(
         state,
         &out_secs,
     );
-    let mut gone = Gone::new(&old_atoms, old.len());
+    let mut gone = Gone::new(&old_atoms, objects.len());
     for (object_index, object) in objects.iter().enumerate() {
         let by_atom = &symbols_by_atom[object_index];
         // Atoms keyed by contents may share a key: each has a list.

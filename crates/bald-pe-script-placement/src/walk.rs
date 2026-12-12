@@ -263,7 +263,7 @@ pub fn run<'a, const STRICT: bool>(
                                     for (si, header) in object.sections.iter().enumerate() {
                                         let pl = p.placements[oi][si];
                                         if claimed[oi][si]
-                                            || pl.dropped
+                                            || pl.dropped()
                                             || pl.out != id
                                             || !spec.matches(
                                                 object.origin.source(&object.name),
@@ -359,7 +359,7 @@ pub fn run<'a, const STRICT: bool>(
                     for (oi, object) in objects.iter().enumerate() {
                         for (si, h) in object.sections.iter().enumerate() {
                             let pl = p.placements[oi][si];
-                            if !claimed[oi][si] && !pl.dropped && pl.out == id {
+                            if !claimed[oi][si] && !pl.dropped() && pl.out == id {
                                 size = size.max(pl.off + u64::from(h.size_of_raw_data.max(h.virtual_size)));
                             }
                         }

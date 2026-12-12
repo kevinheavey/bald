@@ -3,7 +3,6 @@
 //! or the first weak provider if none is strong. One from a public library that is
 //! re-exported but not loaded needs a full link, which loads it.
 
-mod declarations;
 pub mod policy;
 pub mod strength;
 
@@ -452,27 +451,15 @@ fn find_providers(
 /// dylib plan. A later strong export replaces an earlier weak one regardless
 /// of whether either symbol came from the dependency itself or a re-export.
 fn select_provider(libraries: &[Exports], name: &[u8]) -> Result<(Option<usize>, bool), ()> {
-    let mut chosen = None;
-    let mut weak_choice = false;
-    for (index, library) in libraries.iter().enumerate() {
-        if (library.own.contains(name) || library.reexported.contains(name)) && (chosen.is_none() || weak_choice) {
-            let weak = library.weak.contains(name);
-            if chosen.is_none() || !weak {
-                chosen = Some(index);
-                weak_choice = weak;
-            }
-        }
-        // Public re-exports have their own load commands. Only defer when
-        // their lookup position can affect the provider being selected.
-        if (chosen.is_none() || weak_choice) && library.public.contains(name) {
-            return Err(());
-        }
-        if chosen.is_some() && !weak_choice {
-            break;
-        }
-    }
-    Ok((chosen, weak_choice))
+    provider::choose(
+        libraries,
+        |lib| lib.own.contains(name) || lib.reexported.contains(name),
+        |lib| lib.weak.contains(name),
+        |lib| lib.public.contains(name),
+    )
 }
+
+mod provider;
 
 /// Binding ordinals and the provider identities used to update load policy.
 pub struct Resolution {
@@ -544,7 +531,7 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
             }
             NewSlots::Import(import) => {
                 let got = import.got.at;
-                if let Some(stub) = import.stub {
+                if let bald_macho_incr_slots::Cell::Regular { stub: Some(stub) } = import.kind {
                     let mut code = vec![0; image.arch.stub_size()];
                     bald_macho_core::write_stub(&mut code, image.arch, 0, stub, got);
                     writes.push((image.file_offset(stub).ok_or("a stub lies outside the file")?, code));
@@ -561,11 +548,16 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
                 if !local.got.new {
                     continue;
                 }
-                writes.push((got_offset(local.got.at)?, local.target.to_le_bytes().to_vec()));
-                if local.rebased {
-                    let target = local.target - image.base();
-                    fixups.push((local.got.at, Fixup::Rebase { target, auth: None }));
-                }
+                use bald_macho_incr_slots::LocalTarget;
+                let value = match local.target {
+                    LocalTarget::Absolute(value) => value,
+                    LocalTarget::ImageAddress(address) => {
+                        let target = address - image.base();
+                        fixups.push((local.got.at, Fixup::Rebase { target, auth: None }));
+                        address
+                    }
+                };
+                writes.push((got_offset(local.got.at)?, value.to_le_bytes().to_vec()));
             }
         }
     }
@@ -604,11 +596,15 @@ pub fn validate_types(
                 }
             });
         if let Some(previous) = previous {
-            if previous != slot.tlv {
+            if previous != matches!(slot.kind, bald_macho_incr_slots::Cell::Tlv) {
                 return Err("new TLS relocation kind disagrees with the recorded import".into());
             }
         } else {
-            references.push((slot.name.as_slice(), slot.ordinal, slot.tlv));
+            references.push((
+                slot.name.as_slice(),
+                slot.ordinal,
+                matches!(slot.kind, bald_macho_incr_slots::Cell::Tlv),
+            ));
         }
     }
     for (name, &ordinal) in new_imports {

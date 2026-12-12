@@ -91,7 +91,7 @@ fn mingw_bounds<'a>(
                     continue;
                 };
                 let placement = prepared.placements[oi][si];
-                if placement.dropped {
+                if placement.dropped() {
                     continue;
                 }
                 let rva = prepared.outsecs[placement.out.index()].rva + placement.off;
@@ -230,7 +230,8 @@ fn define<'a>(
                 for (oi, object) in objects.iter().enumerate() {
                     for (si, section) in object.sections.iter().enumerate() {
                         let placement = prepared.placements[oi][si];
-                        if placement.dropped || placement.out != crt || !object.section_name_at(si).starts_with(group) {
+                        if placement.dropped() || placement.out != crt || !object.section_name_at(si).starts_with(group)
+                        {
                             continue;
                         }
                         let rva = prepared.outsecs[crt.index()].rva + placement.off;

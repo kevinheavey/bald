@@ -59,30 +59,49 @@ pub fn extend_tails(
                 || section.segname != atom.segname
                 || section.sectname != atom.sectname
                 || atom.alignment_padding(before.addr) != 0
-                || before.addr.checked_add(before.slot) != section.addr.checked_add(cursors[out])
             {
                 continue;
             }
-            let need = slot(atom, patch_slack(section.extent.allocated()));
-            let Some(end) = before
-                .addr
-                .checked_add(need)
-                .and_then(|v| v.checked_sub(section.addr))
-                .filter(|&end| end <= section.extent.allocated())
-            else {
-                continue;
-            };
-            // Even a zero-sized atom at the old cursor owns that address.
-            // An unchanged alias there must not become an interior label.
-            let boundary = before.addr + before.slot;
-            if (0..state.object_count())
-                .any(|index| state.atoms(index).any(|other| other.out_sec == before.out_sec && other.addr >= boundary))
-            {
-                continue;
-            }
-            cursors[out] = end;
-            before.slot = need;
+            let allocated = section.extent.allocated();
+            let out_sec = before.out_sec;
+            extend_tail(
+                before,
+                &mut cursors[out],
+                section.addr,
+                allocated,
+                || slot(atom, patch_slack(allocated)),
+                |boundary| {
+                    (0..state.object_count())
+                        .any(|index| state.atoms(index).any(|other| other.out_sec == out_sec && other.addr >= boundary))
+                },
+            );
         }
+    }
+}
+
+// Even a zero-sized atom at the old cursor owns that address. An
+// unchanged alias there must not become an interior label.
+#[inline(always)]
+fn extend_tail(
+    before: &mut AtomState,
+    cursor: &mut u64,
+    base: u64,
+    allocated: u64,
+    need: impl FnOnce() -> u64,
+    occupied: impl FnOnce(u64) -> bool,
+) {
+    let Some(boundary) = before.addr.checked_add(before.slot) else { return };
+    if base.checked_add(*cursor) != Some(boundary) {
+        return;
+    }
+    let need = need();
+    let Some(end) = before.addr.checked_add(need).and_then(|v| v.checked_sub(base)).filter(|&end| end <= allocated)
+    else {
+        return;
+    };
+    if !occupied(boundary) {
+        *cursor = end;
+        before.slot = need;
     }
 }
 
@@ -196,75 +215,4 @@ pub fn frees_fixed_entry(old: &[Vec<AtomState>], taken: &[Vec<bool>], sections: 
                     != bald_macho_types::SectionPolicy::Expandable
         })
     })
-}
-
-/// The old atoms of objects a patch removes (rustc codegen units that are
-/// gone) that no new atom has taken back: their slots are free for the
-/// added units' atoms, which are mostly the same items under another unit's
-/// name. An edit that moves items between units then reuses their room in
-/// place of the section's reserve, which each such edit used to drain by
-/// the size of everything that moved (a 29 KiB constant of ripgrep's
-/// moved back and forth on each of its dev edit loop's add-function and
-/// revert steps, and every third such pair linked in full).
-pub struct Gone {
-    /// By section and key: the same item, or one of the same contents.
-    by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>>,
-    /// By section, smallest slot first.
-    by_slot: rustc_hash::FxHashMap<u32, Vec<(u64, usize, usize)>>,
-}
-
-impl Gone {
-    /// `old` holds every replaced object's old atoms, the removed ones'
-    /// from `first`. A pinned atom (one defining a name others reach) and
-    /// one another object's copy was folded into are never offered.
-    pub fn new(old: &[Vec<AtomState>], first: usize) -> Self {
-        let mut by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>> = rustc_hash::FxHashMap::default();
-        let mut by_slot: rustc_hash::FxHashMap<u32, Vec<(u64, usize, usize)>> = rustc_hash::FxHashMap::default();
-        for (object, atoms) in old.iter().enumerate().skip(first) {
-            for (index, atom) in atoms.iter().enumerate() {
-                if atom.pinned || atom.shared {
-                    continue;
-                }
-                by_key.entry((atom.out_sec, atom.key)).or_default().push((object, index));
-                by_slot.entry(atom.out_sec).or_default().push((atom.slot, object, index));
-            }
-        }
-        by_slot.values_mut().for_each(|slots| slots.sort_unstable());
-        Self { by_key, by_slot }
-    }
-
-    /// A free old atom with this `key` in section `out` whose slot holds
-    /// `size` bytes at an address `fits`, marked `taken`.
-    pub fn same(
-        &self,
-        (out, key, size): (u32, u64, u64),
-        old: &[Vec<AtomState>],
-        taken: &mut [Vec<bool>],
-        fits: impl Fn(u64) -> bool,
-    ) -> Option<(usize, usize)> {
-        let found = (self.by_key.get(&(out, key))?.iter().copied()).find(|&(object, index)| {
-            !taken[object][index] && old[object][index].slot >= size && fits(old[object][index].addr)
-        })?;
-        taken[found.0][found.1] = true;
-        Some(found)
-    }
-
-    /// The smallest free old slot in section `out` that holds `size` bytes
-    /// at an address `fits`, marked `taken`.
-    pub fn smallest(
-        &mut self,
-        (out, size): (u32, u64),
-        old: &[Vec<AtomState>],
-        taken: &mut [Vec<bool>],
-        fits: impl Fn(u64) -> bool,
-    ) -> Option<(usize, usize)> {
-        let slots = self.by_slot.get_mut(&out)?;
-        // (Slots taken since are dropped as they are met.)
-        slots.retain(|&(_, object, index)| !taken[object][index]);
-        let first = slots.partition_point(|&(slot, _, _)| slot < size);
-        let at = (first..slots.len()).find(|&at| fits(old[slots[at].1][slots[at].2].addr))?;
-        let (_, object, index) = slots.remove(at);
-        taken[object][index] = true;
-        Some((object, index))
-    }
 }

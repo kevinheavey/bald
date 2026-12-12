@@ -43,7 +43,7 @@ pub fn finish(
             Place::Dead | Place::Fixed => false,
         })
     });
-    let moved_fields = fields.iter().any(|(&old, &(body, relative))| old != body + relative);
+    let moved_fields = fields.iter().any(|(&old, field)| old.0 != field.body.0 + field.offset.0);
     if !resized && !moved_fields && snapshot.offsets.iter().all(|r| r.delta == r.previous_delta) {
         writes.extend(bodies);
         return Ok(Reflow { size: old_size, map: None });
@@ -112,7 +112,10 @@ pub fn finish(
             &image[old..cursor]
         };
         uint(&mut framed, u32::try_from(body.len()).map_err(|_| "body size overflow")?);
-        places.insert(old as u64, (framed.len() as u64, body.len() as u64, len as u64));
+        places.insert(
+            OldBody(old as u64),
+            Body { offset: CodeOffset(framed.len() as u64), size: body.len() as u64, old_span: len as u64 },
+        );
         framed.extend_from_slice(body);
     }
     if cursor != end || used != bodies.len() {
@@ -123,11 +126,12 @@ pub fn finish(
             .map_err(|e| format!("{e:#}"))?;
     for reference in &mut snapshot.offsets {
         if reference.width == 0 {
-            reference.body = layout.offset(reference.body).ok_or("partial function target is outside CODE")?;
+            reference.body =
+                layout.offset(OldOffset(reference.body)).ok_or("partial function target is outside CODE")?.0;
             continue;
         }
-        let at = layout.offset(reference.at).ok_or("function offset field is outside retained sections")?;
-        let body = layout.offset(reference.body).ok_or("function offset target is outside CODE")?;
+        let at = layout.offset(OldOffset(reference.at)).ok_or("function offset field is outside retained sections")?.0;
+        let body = layout.offset(OldOffset(reference.body)).ok_or("function offset target is outside CODE")?.0;
         let value = reference.value(body, layout.code_base).map_err(|e| e.to_string())?;
         let at_index = usize::try_from(at).map_err(|_| "function offset place overflow")?;
         rebuilt
@@ -140,7 +144,7 @@ pub fn finish(
     let map = map.map(|bytes| super::map::rewrite(bytes, &layout)).transpose()?;
     let shift = |place: &mut Place| -> Result<(), String> {
         if let Place::At(at) = place {
-            *at = layout.offset(*at).ok_or("a recorded placement is outside retained sections")?;
+            *at = layout.offset(OldOffset(*at)).ok_or("a recorded placement is outside retained sections")?.0;
         }
         Ok(())
     };
@@ -150,9 +154,9 @@ pub fn finish(
         };
         for code in &mut object.code {
             if let Place::At(at) = code.chunk.place
-                && let Some(&(_, size, _)) = layout.bodies.get(&at)
+                && let Some(body) = layout.bodies.get(&OldBody(at))
             {
-                code.span = size;
+                code.span = body.size;
             }
             shift(&mut code.chunk.place)?;
         }
@@ -164,3 +168,5 @@ pub fn finish(
     *writes = vec![(0, rebuilt)];
     Ok(Reflow { size: len, map })
 }
+
+use bald_wasm_incr_reframe::{Body, CodeOffset, OldBody, OldOffset};

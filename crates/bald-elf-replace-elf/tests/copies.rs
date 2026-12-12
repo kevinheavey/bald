@@ -9,7 +9,11 @@ fn check_copies<const N: usize>(ops: [(usize, usize, usize); 2]) -> [u8; 4] {
     out[..retained].copy_from_slice(&old[..retained]);
     let mut expected = out;
     for (src, dst, size) in ops {
-        writes.copy(src as u64, dst as u64, size as u64);
+        writes.copy(
+            bald_elf_replace_elf::OriginalOffset(src as u64),
+            bald_elf_replace_elf::OutputOffset(dst as u64),
+            size as u64,
+        );
         expected[dst..dst + size].copy_from_slice(&old[src..src + size]);
     }
     let mut dirty = Vec::new();
@@ -76,7 +80,11 @@ fn three_ordered_copies_match_an_immutable_image() {
                     actual.resize(len, 0);
                     let mut expected = actual.clone();
                     for (src, dst, size) in [a, b, c] {
-                        writes.copy(src as u64, dst as u64, size as u64);
+                        writes.copy(
+                            bald_elf_replace_elf::OriginalOffset(src as u64),
+                            bald_elf_replace_elf::OutputOffset(dst as u64),
+                            size as u64,
+                        );
                         expected[dst..dst + size].copy_from_slice(&old[src..src + size]);
                     }
                     let mut dirty = Vec::new();
@@ -98,7 +106,11 @@ fn forward_copy_past_the_old_chunk_boundary_then_byte_write() {
     let chunk = 4 << 20;
     let mut file: Vec<u8> = (0..chunk + 127).map(|i| (i % 251) as u8).collect();
     let mut writes = Writes::default();
-    writes.copy(0, 7, (file.len() - 7) as u64);
+    writes.copy(
+        bald_elf_replace_elf::OriginalOffset(0),
+        bald_elf_replace_elf::OutputOffset(7),
+        (file.len() - 7) as u64,
+    );
     writes.put(chunk as u64, b"ELF".to_vec());
     let mut expected = file.clone();
     expected[7..].copy_from_slice(&file[..file.len() - 7]);
@@ -116,12 +128,12 @@ fn invalid_copies_and_mismatched_output_are_rejected() {
     let original = *b"abcd";
     for (src, dst, size) in [(4, 0, 1), (2, 3, 2), (u64::MAX, 1, 2), (1, u64::MAX, 2)] {
         let mut writes = Writes::default();
-        writes.copy(1, 0, 1);
-        writes.copy(src, dst, size);
+        writes.copy(bald_elf_replace_elf::OriginalOffset(1), bald_elf_replace_elf::OutputOffset(0), 1);
+        writes.copy(bald_elf_replace_elf::OriginalOffset(src), bald_elf_replace_elf::OutputOffset(dst), size);
         assert!(writes.prepare_copies(&original, 4).is_err());
     }
     let mut writes = Writes::default();
-    writes.copy(1, 0, 1);
+    writes.copy(bald_elf_replace_elf::OriginalOffset(1), bald_elf_replace_elf::OutputOffset(0), 1);
     let mut out = *b"abc";
     let mut dirty = Vec::new();
     assert!(writes.prepare_copies(&original, 4).unwrap().store_in(&mut out, &mut dirty).is_err());

@@ -91,7 +91,7 @@ impl Prepared<'_> {
     pub fn statement_only(&self) -> Vec<bool> {
         let counted = |out: &OutSec| matches!(out.name.as_slice(), b".idata" | b".reloc");
         let mut only: Vec<bool> = self.outsecs.iter().map(|out| self.gnu_ld && !counted(out)).collect();
-        let fed = self.placements.iter().flatten().filter(|p| !p.dropped).map(|p| p.out);
+        let fed = self.placements.iter().flatten().filter(|p| !p.dropped()).map(|p| p.out);
         let tables = [self.edata_idx, self.debug_plan.as_ref().map(|d| d.out), self.common_out, self.text_idx];
         let imports = [self.idata_section.map(IdataSection::id)]
             .into_iter()
@@ -348,7 +348,7 @@ pub fn prepare_timed<'a>(
     let input_edata = objects.iter().enumerate().any(|(oi, o)| {
         o.sections.iter().enumerate().any(|(si, h)| {
             o.section_name_at(si) == b".edata"
-                && !sections.placements[oi][si].dropped
+                && !sections.placements[oi][si].dropped()
                 && h.size_of_raw_data.max(h.virtual_size) > 0
         })
     });

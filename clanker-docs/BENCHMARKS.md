@@ -574,9 +574,9 @@ time, then the link step alone in brackets:
 | Godot 4.4.1 editor `dev_build`, SCons (two links) | 10.9 s (0.589) | 11.3 s (1.722) | 16.5 s (6.871) | 12.2 s (2.576) |
 
 Godot's edit time is mostly SCons and the compiler. `cargo test` binaries
-stay on full links: patching cut ruff_linter's test link from 0.41-0.45 s to
-0.137 s, only 5.8 against 6.2 s per edit, while bulk test rebuilds would pay
-for the patch layout and relink caches. Scripts and findings are in
+stay on full links; the measurement that decided it (the layout made
+rebuilds after an edit faster, but scratch builds slower and larger) is in
+the performance notes. Scripts and findings are in
 [performance notes](performance-notes.md#windows-developer-edit-loops-ryzen-7700x-2026-12-12).
 
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured

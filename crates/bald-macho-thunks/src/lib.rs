@@ -25,8 +25,22 @@ const REACH: u64 = 1 << 27;
 /// `adrp`, `add` and `br` through x16, which a call may clobber.
 /// Reject unaligned addresses and targets outside ADRP's signed page reach.
 pub fn code(at: u64, target: u64) -> Result<[u8; THUNK_SIZE as usize]> {
+    match encode(at, target) {
+        Ok(bytes) => Ok(bytes),
+        Err(EncodingError::Alignment) => bail!("ARM64 branch thunk at {at:#x} has an unaligned target {target:#x}"),
+        Err(EncodingError::Range) => bail!("ARM64 branch thunk at {at:#x} cannot reach {target:#x}"),
+    }
+}
+
+enum EncodingError {
+    Alignment,
+    Range,
+}
+
+#[inline(always)]
+fn encode(at: u64, target: u64) -> Result<[u8; THUNK_SIZE as usize], EncodingError> {
     if (at | target) & 3 != 0 {
-        bail!("ARM64 branch thunk at {at:#x} has an unaligned target {target:#x}");
+        return Err(EncodingError::Alignment);
     }
     let distance = i128::from(target) - i128::from(at);
     let words: [u32; 3] = if (-i128::from(REACH)..i128::from(REACH)).contains(&distance) {
@@ -36,7 +50,7 @@ pub fn code(at: u64, target: u64) -> Result<[u8; THUNK_SIZE as usize]> {
         // ADRP counts pages: a byte-distance check loses the edge pages.
         let pages = (i128::from(target & !0xfff) - i128::from(at & !0xfff)) >> 12;
         if !(-(1 << 20)..(1 << 20)).contains(&pages) {
-            bail!("ARM64 branch thunk at {at:#x} cannot reach {target:#x}");
+            return Err(EncodingError::Range);
         }
         [
             bald_aarch64_encoding::patch_adr(0x9000_0010, pages as i64),
@@ -420,3 +434,6 @@ mod tests {
         assert_eq!(bald_aarch64_encoding::adr_immediate(adrp), -(1 << 20));
     }
 }
+
+#[cfg(kani)]
+mod proofs;

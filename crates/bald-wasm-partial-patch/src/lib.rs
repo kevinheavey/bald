@@ -93,7 +93,7 @@ impl Patcher<'_, '_> {
             let old_offset = rel.offset;
             rel.offset = bytes.len();
             // A type index (R_WASM_TYPE_INDEX_LEB) has no symbol to resolve.
-            let r = if rel.kind == 6 { None } else { Some(resolve((oi, rel.index()))) };
+            let r = rel.symbol_index().map(|index| resolve((oi, index.0 as usize)));
             if r.is_some_and(|target| !symbol_ids.contains_key(&target)) {
                 ensure!(DEBUG, "live relocation targets a discarded symbol");
                 let start = bytes.len();

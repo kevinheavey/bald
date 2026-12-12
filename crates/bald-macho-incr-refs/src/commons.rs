@@ -54,11 +54,11 @@ pub fn retained_shape(state: &StateView<'_>, object: &MachoObject<'_>) -> u64 {
 pub fn check(
     state: &StateView<'_>,
     objects: &[MachoObject<'_>],
-    old: &[usize],
+    old: impl Iterator<Item = Option<usize>>,
     removed: &[usize],
 ) -> Result<(), String> {
-    for (object, &index) in objects.iter().zip(old) {
-        let before = if index < state.object_count() { state.object_commons(index) } else { 0 };
+    for (object, index) in objects.iter().zip(old) {
+        let before = index.map_or(0, |id| state.object_commons(id));
         let mut archive = None;
         let after = shape(object, |name| {
             let global = std::str::from_utf8(name).ok().and_then(|name| state.global(name));

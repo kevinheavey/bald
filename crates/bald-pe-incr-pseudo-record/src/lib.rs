@@ -101,7 +101,7 @@ pub fn record(
                                     .placements
                                     .get(owner)
                                     .and_then(|p| p.get(symbol.section_number as usize - 1))
-                                    .is_some_and(|p| !p.dropped)))
+                                    .is_some_and(|p| !p.dropped())))
                     {
                         real.insert(key);
                     }

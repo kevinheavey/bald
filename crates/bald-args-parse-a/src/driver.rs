@@ -55,8 +55,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         // GNU interprets a directory as an rpath. LLD always treats -R as an rpath.
         "-R" | "--just-symbols" => {
-            let rpath = state.common.mode.lld() && arg == "-R";
-            just_symbols_or_rpath(next(arg)?.to_string(), rpath, &mut state);
+            let value = next(arg)?.to_string();
+            let rpath = state.common.mode.lld()
+                && arg == "-R"
+                && (!state.common.gold
+                    || !bald_args_script::r_is_just_symbols(
+                        state.common.chroot.as_deref(),
+                        &value,
+                        &mut state.common.aux_hash,
+                    ));
+            just_symbols_or_rpath(value, rpath, &mut state);
         }
         value if value.starts_with("--just-symbols=") => {
             just_symbols_or_rpath(value["--just-symbols=".len()..].to_string(), false, &mut state);

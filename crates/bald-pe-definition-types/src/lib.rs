@@ -79,18 +79,35 @@ pub struct DefSection {
     pub flags: String,
 }
 /// GNU IMPORTS: [internal=] module[.ext].(name|ordinal) [==its_name].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DefImport {
-    /// The name the link refers to it by; the import's own name if none.
-    pub internal: Option<BString>,
     pub module: BString,
-    pub name: Option<BString>,
-    pub ordinal: Option<u16>,
+    pub lookup: ImportLookup,
     pub its_name: Option<BString>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportLookup {
+    Name { internal: Option<BString>, name: BString },
+    Ordinal { internal: BString, ordinal: u16 },
 }
 impl DefImport {
     pub fn symbol(&self) -> &BStr {
-        (self.internal.as_ref().map(|s| s.as_bstr())).or(self.name.as_ref().map(|s| s.as_bstr())).unwrap_or_default()
+        match &self.lookup {
+            ImportLookup::Name { internal, name } => internal.as_ref().unwrap_or(name).as_bstr(),
+            ImportLookup::Ordinal { internal, .. } => internal.as_bstr(),
+        }
+    }
+    pub fn name(&self) -> Option<&BString> {
+        match &self.lookup {
+            ImportLookup::Name { name, .. } => Some(name),
+            ImportLookup::Ordinal { .. } => None,
+        }
+    }
+    pub fn ordinal(&self) -> Option<u16> {
+        match self.lookup {
+            ImportLookup::Ordinal { ordinal, .. } => Some(ordinal),
+            ImportLookup::Name { .. } => None,
+        }
     }
 }
 // Most DEF files populate only a few of the lists. Skip the append machinery

@@ -159,7 +159,17 @@ pub fn plan<'a>(
     }
     // A PE32 image's lookup and address entries are 4 bytes.
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    let mut delay = import::delay::plan_with_guard(&delayed, machine == IMAGE_FILE_MACHINE_ARM64, i386, guard_cf)?;
+    let mut delay = import::delay::plan_for(
+        &delayed,
+        if machine == IMAGE_FILE_MACHINE_ARM64 {
+            import::delay::Machine::Arm64
+        } else if i386 {
+            import::delay::Machine::I386
+        } else {
+            import::delay::Machine::Amd64
+        },
+        guard_cf,
+    )?;
     if unload {
         delay = delay.with_unload()?;
     }
@@ -222,7 +232,7 @@ fn select_relocation_imports(
             // symbols thousands of times): look at each symbol once.
             let mut visited = vec![false; object.symbols.len()];
             for (section_index, _) in object.sections.iter().enumerate() {
-                if placements[object_index][section_index].dropped {
+                if placements[object_index][section_index].dropped() {
                     continue;
                 }
                 for relocation in object.relocs(section_index) {
@@ -306,7 +316,7 @@ fn merge_traditional_imports<'a>(
 fn shift_placements(placements: &mut [Vec<Placement>], output: OutputSectionId, start: u64, amount: u64) -> Result<()> {
     for object_placements in placements {
         for placement in object_placements {
-            if !placement.dropped && placement.out == output && placement.off >= start {
+            if !placement.dropped() && placement.out == output && placement.off >= start {
                 placement.off = placement.off.checked_add(amount).context("mixed import layout exceeds 64 bits")?;
             }
         }

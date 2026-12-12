@@ -1737,12 +1737,44 @@ loads 23 ms longer than on the 32-worker ELF-sized pool it had before
 the PE route; a merge pool on the idle hardware threads did not shorten
 the wait.
 
-`cargo test` binaries keep rustc's full links (the dev-link exception needs
-`CARGO_BIN_NAME` and excludes tests and build scripts). With incremental
-forced on, ruff_linter's test binary patched in 0.137 s against 0.41-0.45 s
-full, but each edit took 5.8 against 6.2 s because compiling dominates, and a
-change that rebuilds many test binaries would pay for each one's patch
-layout and relink cache. Cross-linker edit-loop numbers are in
+### Cargo test binaries: kept on full links
+
+`cargo test` binaries keep rustc's full links: the dev-link exception needs
+`CARGO_BIN_NAME`, which Cargo sets only for binaries and examples. An
+experimental build of 28b76aeb6a also gave the layout to Cargo executables
+without it (not build scripts or DLLs). It was measured on ruff 0.14.9's
+whole workspace: `cargo test --workspace`, 87 test executables. The bars,
+set beforehand, were: scratch builds under 5% slower, rebuilds after an edit
+faster, caches modest, and an identical test suite. Two failed:
+
+| ruff workspace tests | Full links (baseline) | Layout for tests |
+|---|---:|---:|
+| Relink all 87 from scratch, wall (3 rounds) | 24.2-29.3 s | 30.9-44.3 s |
+| Same, summed link time | 150-162 s | 228-312 s |
+| Edit `ruff_python_ast` (68 relinks), warm wall | 27.3-33.6 s | 17.5-20.1 s once patching |
+| Same, summed link time | 97-132 s | 26-40 s |
+| Executables, PDBs and caches, hard links counted once | 13.7 GB | 20.5 GB |
+| `cargo test --workspace` | 5986 passed, 4 failed | identical, from 38 of 68 patched |
+
+Of those two builds' other 60 links, 23 were null links, 26 full under the
+performance policy, and the rest full without a stated decline. Rebuilds were about 40% faster once patching. Every full
+relink cost 30-60% more: the first build, and the first build after anything
+that forces full links. The target directory also grew by half (images
+1.5 to 2.9 GB, PDBs 10.5 to 13.2 GB, cache state 0.26 to 2.9 GB). macOS
+measured the layout 21% slower over 351 test binaries
+(`bald_args_incremental::finish`); Windows patches save more because its full
+links write PDBs.
+
+There is no opt-in yet. `BALD_INCREMENTAL=1` does not override rustc's
+explicit `/OPT:REF` (0 of 68 patched), as `/INCREMENTAL` would not in
+`link.exe`. Only `-C link-arg=/INCREMENTAL -C link-arg=/OPT:NOREF`
+in `RUSTFLAGS` turns the layout on, and that applies to every target.
+
+Harness pitfalls: Bald's worker keeps writing a link's cache after the link
+returns, so a script must wait for it before deleting caches or timing the
+next build. Recopying the linker binary invalidates every cache. Concurrent
+wrapper processes appending to one log must write each record in one call.
+Cross-linker edit-loop numbers are in
 [BENCHMARKS](BENCHMARKS.md#pecoff-windows).
 
 ## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
@@ -1804,3 +1836,36 @@ of mapping them was not attempted:
 Besides extraction, loading's serial stretches are short: the largest
 archive index's tail (about 10 ms on O3DE) and about 20 ms of
 single-thread interning and default-library lookup before extraction.
+
+## Serial stretches around PE ICF and the GUID wait (EPYC 9254, 2026-12-12)
+
+Untraced `--stats` with BALD_CACHE=0 showed two serial stretches inside
+`pe-icf-base` and an idle wait at `pe-sections`:
+
+| Stretch | Before | After |
+|---|---|---|
+| Safe ICF's address-significance closure (`addrsig::keep_unique`): 192 shard vectors per object freed serially, a serial alias merge, sections of the first round marked one at a time | O3DE 135 ms, Blender 72, Clang 28 | 89, 42, 16 (214169dcd9) |
+| ICF candidate ids, target ranges and nodes, one serial loop | O3DE 20-43 ms, Blender 10 | per object in parallel (28b76aeb6a) |
+| Planning waiting for the ahead GUID digests while its pool sat idle | uv 56 ms, Clang 41 | planning claims the unhashed objects (2ea0d5057a): uv 16-29, Clang 26-31 |
+| Placement's offset scan writing each offset to its placement, then folded inputs copying their representatives', all serial (`pe-section-layout`) | Godot 14.5 ms, O3DE 27, Clang 16 | offsets scanned into a dense vector, then written in parallel (44e6be5a5a): 6.5, 15, 6.5 |
+| ICF representatives chosen by alignment, one serial pass over every node | O3DE 5.8 ms, Blender 3 | an atomic maximum per class (8b8bd802ca); O3DE's `pe-icf` 19-20 -> 16-17 ms |
+
+Each change's own A/B was favorable (see its commit), but the first three
+together against 35b23bf1ab (6 rounds, paired wall ratios) were only
+clear on Blender, 0.934 (rounds 0.911-0.958); Clang 0.986, O3DE 1.000, uv
+1.000, Godot 1.007, LLD 1.018, each with rounds on both sides of 1. The phases
+shrank as listed, but on this host the round-to-round spread (up to
++-8%) hides gains of 1-3%. Measured and not kept:
+256 address-significance shards instead of 64 (Blender's pass 42 -> 63
+ms; 24 workers balance 64 shards well enough, and the scan's per-run
+vectors grow fourfold).
+
+What remains largest on these links: `pe-archive-extract` (page faults,
+see above), O3DE's `pe-icf-refine` (63-78 ms), uv's `pe-pdb-modules` and
+`pe-pdb-collect-modules` (85-90 ms each), Blender's `pe-symbol-plan`
+(70 ms at about 16 CPUs). O3DE's `pe-icf` tail still collects its
+459,000 folds in parallel (5.5 ms) and inserts them into one map serially
+(5.8 ms) before freeing the candidates (3.4 ms). The first `pe-archive-index` (O3DE 48 ms,
+Blender 27) is the parallel archive parse bounded by the largest archive
+(22 and 13 ms), then `ArchiveNames::intern_all` (18 and 9.5 ms) over
+every archive's names; the rest is under 6 ms.

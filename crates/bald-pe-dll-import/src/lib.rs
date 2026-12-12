@@ -206,8 +206,8 @@ pub fn definition_imports(
             continue;
         }
         let symbol = import.symbol().to_owned();
-        let imported = import.its_name.as_deref().or(import.name.as_deref());
-        let renames = (import.ordinal.is_none() && imported != Some(&*symbol)).then(|| {
+        let imported = import.its_name.as_deref().or(import.name().map(|s| &**s));
+        let renames = (import.ordinal().is_none() && imported != Some(&*symbol)).then(|| {
             Box::new(bald_pe_write_types::ExportRenames {
                 export_as: imported.map(|s| BString::from(s.as_slice())),
                 ..Default::default()
@@ -216,10 +216,10 @@ pub fn definition_imports(
         let export = ExportSymbol {
             name: symbol,
             symbol: None,
-            ordinal: import.ordinal.unwrap_or(0),
-            explicit_ordinal: import.ordinal.is_some(),
+            ordinal: import.ordinal().unwrap_or(0),
+            explicit_ordinal: import.ordinal().is_some(),
             is_data: false,
-            noname: import.ordinal.is_some(),
+            noname: import.ordinal().is_some(),
             private: false,
             is_constant: false,
             forwarder: None,

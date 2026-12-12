@@ -106,7 +106,15 @@ fn edits_preserve_opaque_records_and_match_independent_wire_bytes() {
                         }
                     }
                     let (expected, expected_size) = stream(&expected);
-                    let sizes = if resized { vec![(1, 32, 16, 24)] } else { vec![] };
+                    let sizes = if resized {
+                        vec![bald_pdb_model::Resize {
+                            at: bald_pdb_model::ContributionAt { section: 1, offset: 32 },
+                            old: 16,
+                            new: 24,
+                        }]
+                    } else {
+                        vec![]
+                    };
                     let result = linker_stream(
                         &old,
                         size,

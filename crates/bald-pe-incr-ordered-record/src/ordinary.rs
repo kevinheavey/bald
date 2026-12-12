@@ -18,7 +18,7 @@ pub fn runs(
         .enumerate()
         .flat_map_iter(|(oi, (object, placements))| {
             placements.iter().enumerate().filter_map(move |(si, placement)| {
-                if placement.dropped || placement.folded || exception_records(object.section_name_at(si)) {
+                if placement.dropped() || placement.folded || exception_records(object.section_name_at(si)) {
                     return None;
                 }
                 let size = if hot[oi] {

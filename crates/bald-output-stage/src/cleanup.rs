@@ -234,8 +234,7 @@ pub fn sweep_leftovers(paths: &[std::path::PathBuf]) {
             continue;
         };
         let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
-        let mut prefix = std::ffi::OsString::from(".");
-        prefix.push(name);
+        let mut prefix = crate::working_prefix(name);
         prefix.push(".bald-");
         let Some(prefix) = prefix.to_str() else {
             continue;

@@ -13,6 +13,6 @@ fn trailing_cli_definition_stays_outside_insert_group() {
     };
     bald_args_script::apply_implicit_scripts(&mut a.common, &mut a.elf, Vec::new()).unwrap();
     let s = a.elf.script.script_sections.as_ref().unwrap();
-    assert_eq!(s.inserts[0].end, 1);
+    assert_eq!(s.inserts[0].commands.end, 1);
     assert_eq!(s.insert_trailing(), 1..2);
 }

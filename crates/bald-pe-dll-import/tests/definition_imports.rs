@@ -1,10 +1,14 @@
 use bald_coff_archive::{Archive, Member, parse_short_import};
-use bald_pe_definition_types::DefImport;
+use bald_pe_definition_types::{DefImport, ImportLookup};
 use bald_pe_dll_import::{deferred, definition_imports};
 use std::path::PathBuf;
 
 fn entry(symbol: &str, module: &str, name: &str) -> DefImport {
-    DefImport { internal: Some(symbol.into()), module: module.into(), name: Some(name.into()), ..Default::default() }
+    DefImport {
+        module: module.into(),
+        lookup: ImportLookup::Name { internal: Some(symbol.into()), name: name.into() },
+        its_name: None,
+    }
 }
 
 #[test]
@@ -88,10 +92,9 @@ fn a_name_keeps_its_first_target_within_each_dll() {
     assert_eq!(generated.len(), 1);
     assert_eq!(generated[0].0, "e.dll");
     let mut first = entry("t", "d.dll", "unused");
-    first.name = None;
-    first.ordinal = Some(1);
+    first.lookup = ImportLookup::Ordinal { internal: "t".into(), ordinal: 1 };
     let mut second = first.clone();
-    second.ordinal = Some(2);
+    second.lookup = ImportLookup::Ordinal { internal: "t".into(), ordinal: 2 };
     let generated = definition_imports(0x8664, &[first, second]).unwrap();
     let archive = bald_test_support_par::par(|par| Archive::parse(par, &generated[0].1)).unwrap();
     let imports = archive

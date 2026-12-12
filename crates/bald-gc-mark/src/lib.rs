@@ -120,7 +120,23 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
 /// `NO_TARGET` for a global with no input section, else the `GcTarget`.
 struct TargetCache<'link>(&'link [AtomicU64]);
 
-const NO_TARGET: u64 = u64::MAX;
+#[repr(transparent)]
+struct CachedTarget(u64);
+impl CachedTarget {
+    const NO_TARGET: u64 = u64::MAX;
+    #[inline]
+    fn decode(self) -> Option<GcTarget> {
+        match self.0 {
+            0 => None,
+            Self::NO_TARGET => Some(GcTarget(0)),
+            raw => Some(GcTarget(raw)),
+        }
+    }
+    #[inline]
+    fn resolved(target: GcTarget) -> Self {
+        Self(if target.0 == 0 { Self::NO_TARGET } else { target.0 })
+    }
+}
 
 const _: () = assert!(
     std::mem::size_of::<u64>() == std::mem::size_of::<AtomicU64>()
@@ -156,15 +172,12 @@ impl<'link> TargetCache<'link> {
         let Some(slot) = self.0.get(key) else {
             return resolve().map_or(GcTarget(0), GcTarget::resolved);
         };
-        match slot.load(Ordering::Relaxed) {
-            0 => {
-                let target = resolve().map_or(GcTarget(0), GcTarget::resolved);
-                slot.store(if target.0 == 0 { NO_TARGET } else { target.0 }, Ordering::Relaxed);
-                target
-            }
-            NO_TARGET => GcTarget(0),
-            word => GcTarget(word),
+        if let Some(target) = CachedTarget(slot.load(Ordering::Relaxed)).decode() {
+            return target;
         }
+        let target = resolve().map_or(GcTarget(0), GcTarget::resolved);
+        slot.store(CachedTarget::resolved(target).0, Ordering::Relaxed);
+        target
     }
 }
 
@@ -769,6 +782,10 @@ pub fn gc_finish<'link>(
         drain_pre(par, graph, &live, &mut worklist);
         fde_fixpoint(par, graph, &live, &fdes, &mut worklist);
     }
+    // Discard unrooted frames before deciding which files still own live data.
+    if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
+        bald_gc_state::script_frames::sweep(&live, files, discarded);
+    }
     if !lld {
         bald_gc_state::sweep_metadata(par, &pre, &live, files, resolution, discarded);
     }
@@ -784,9 +801,6 @@ pub fn gc_finish<'link>(
     } else {
         Vec::new()
     };
-    if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
-        bald_gc_state::script_frames::sweep(&live, files, discarded);
-    }
     bald_gc_state::sweep_link_order(par, files, discarded);
     (live.into_parents().map(Box::new), dead)
 }
@@ -825,11 +839,7 @@ fn dead_globals(par: &bald_par::Par, cache: &TargetCache<'_>, pre: &GcPre<'_>, l
     let mut dead = vec![0u64; cache.0.len().div_ceil(64)];
     par.iter_mut(&mut dead).enumerate().for_each(|(word, bits)| {
         for (offset, slot) in cache.0[word * 64..((word + 1) * 64).min(cache.0.len())].iter().enumerate() {
-            let target = slot.load(Ordering::Relaxed);
-            if target == 0 || target == NO_TARGET {
-                continue;
-            }
-            let Some(section) = GcTarget(target).section() else {
+            let Some(section) = CachedTarget(slot.load(Ordering::Relaxed)).decode().and_then(GcTarget::section) else {
                 continue;
             };
             let index = section.section().index();

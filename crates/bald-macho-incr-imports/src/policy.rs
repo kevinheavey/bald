@@ -73,7 +73,7 @@ pub fn rewrite(
         }
     }
     if flat {
-        let declarations = super::declarations::flat(state, mini);
+        let declarations = bald_macho_incr_import_declarations::flat(state, mini);
         let mut names = Vec::new();
         for (name, &weak) in &declarations {
             if let Some(provider) = source.2.get(name) {
@@ -97,7 +97,7 @@ pub fn rewrite(
     } else {
         for (&ordinal, usage) in &mut optional {
             if !usage.0 {
-                usage.0 = super::declarations::library(state, mini, ordinal).1;
+                usage.0 = bald_macho_incr_import_declarations::library(state, mini, ordinal).1;
             }
         }
     }

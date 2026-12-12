@@ -647,6 +647,7 @@ fn build_common_args<'arg>(
         llvm_grammar: _,
         cross_driver_options: _,
         gold_or_mold: _,
+        gold: _,
         generic_ppc: _,
         information: _,
     } = state;

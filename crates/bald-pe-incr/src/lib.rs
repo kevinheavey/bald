@@ -5,7 +5,7 @@ pub mod replay;
 use bald_pe_incr_emit as emit;
 use bald_pe_incr_permissions as policy;
 use bald_pe_incr_weak_state::native as weak;
-mod unwinds;
+
 use bald_pe_incr_cold as cold;
 use bald_pe_incr_directories::{guid, imports};
 use bald_pe_incr_expand as expand;
@@ -177,11 +177,37 @@ fn once<'d, D: AsRef<[u8]>>(
     // name, not references. Godot's MSVC build shares one `vc140.pdb`
     // among all its objects, and its console wrapper, which selects none of
     // an edited library's changed members, linked in full after every edit.
-    if !servers.is_empty() && found.is_empty() && !(removed.is_empty() && gone.is_empty()) {
-        return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+    // It must still only have grown: a fresh link warns of a damaged one and
+    // drops its modules' types.
+    #[derive(PartialEq, Eq)]
+    enum Changes {
+        Unchanged,
+        RemovalsOnly,
+        Selected,
+    }
+    let changes = if !found.is_empty() {
+        Changes::Selected
+    } else if removed.is_empty() && gone.is_empty() {
+        Changes::Unchanged
+    } else {
+        Changes::RemovalsOnly
+    };
+    if !servers.is_empty() && changes != Changes::Selected {
+        if changes == Changes::RemovalsOnly {
+            return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+        }
+        if let Some(pdb) = &pdb {
+            let grew = || {
+                let reader = bald_pdb_msf::msf::Reader::new(pdb.bytes)?;
+                let reader = if let Some(file) = pdb.file { reader.with_file(file) } else { reader };
+                let info = reader.stream(par, 1)?.ok_or_else(|| anyhow::anyhow!("the PDB has no info stream"))?;
+                bald_pdb_incremental_servers::unchanged_modules(par, (&reader, &info), &servers)
+            };
+            grew().map_err(|error| Miss::from(format!("{error:#}")))?;
+        }
     }
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
-    if found.is_empty() && removed.is_empty() && gone.is_empty() {
+    if changes == Changes::Unchanged {
         // Rebuilt inputs whose objects are all unchanged: nothing to write.
         state.revision = bald_cache_generation::fresh();
         return Ok(Patched {
@@ -471,7 +497,7 @@ fn finish(
     // does not lay out again.
     let in_patch = &state.in_patch;
     bald_pe_incr_suffix_order::begin(&mut state.suffix_runs, |owner| in_patch.contains(&(owner as usize)));
-    let records = unwinds::Records::new(&state, &image);
+    let records = bald_pe_incr_unwinds::Records::new(&state, &image);
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
         let invariants = tables.invariants.get(position).copied();

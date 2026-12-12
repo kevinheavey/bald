@@ -422,13 +422,14 @@ impl<'a> Image<'a> {
             .collect()
     }
 
-    /// Where `.dynsym` has the definition called `name`, by the table the
-    /// loader finds one by; `Some(None)` if it has none. None if the image
-    /// has no such table, or the name twice: the entries are read in turn.
-    pub fn exported(&self, name: &[u8]) -> Option<Option<usize>> {
-        let table = self.dynsym?;
-        let (symbols, names) = (self.elf.bytes(table)?, self.elf.bytes(self.elf.sections[table].link as usize)?);
-        bald_elf_replace_elf::hashed(self.elf.bytes(self.elf.find(b".gnu.hash")?)?, symbols, names, name)
+    /// A miss is conclusive only when the hash table covers the lookup.
+    pub fn exported(&self, name: &[u8]) -> Result<Option<usize>, bald_elf_replace_elf::ScanRequired> {
+        use bald_elf_replace_elf::ScanRequired;
+        let table = self.dynsym.ok_or(ScanRequired)?;
+        let symbols = self.elf.bytes(table).ok_or(ScanRequired)?;
+        let names = self.elf.bytes(self.elf.sections[table].link as usize).ok_or(ScanRequired)?;
+        let hash = self.elf.find(b".gnu.hash").and_then(|i| self.elf.bytes(i)).ok_or(ScanRequired)?;
+        bald_elf_replace_elf::hashed(hash, symbols, names, name)
     }
 
     pub fn imports(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
@@ -462,7 +463,7 @@ impl<'a> Image<'a> {
         // hundred thousand, and a patch asks this half a dozen times.
         let hash = self.elf.find(b".gnu.hash").and_then(|index| self.elf.bytes(index));
         let quick: Option<Vec<usize>> = hash.and_then(|hash| match DEFINED {
-            true => (names.iter().map(|name| bald_elf_replace_elf::hashed(hash, symbols, strings, name)))
+            true => (names.iter().map(|name| bald_elf_replace_elf::hashed(hash, symbols, strings, name).ok()))
                 .collect::<Option<Vec<_>>>()
                 .map(|found| found.into_iter().flatten().collect()),
             false => bald_elf_replace_elf::u32_at(hash, 4).map(|first| (1..count.min(first as usize)).collect()),

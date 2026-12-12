@@ -73,7 +73,7 @@ pub fn linker_stream(
     stream: &[u8],
     symbols_size: usize,
     headers: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
-    sizes: &[(u16, u32, u32, u32)],
+    sizes: &[bald_pdb_model::Resize],
     groups: &[CoffGroup],
 ) -> Result<Option<(Vec<u8>, u32)>> {
     let old = records(stream, symbols_size)?;
@@ -105,7 +105,12 @@ pub fn linker_stream(
                     continue;
                 }
                 let mut end = offset + size;
-                for &(at_section, at, old, resized) in sizes {
+                for &bald_pdb_model::Resize {
+                    at: bald_pdb_model::ContributionAt { section: at_section, offset: at },
+                    old,
+                    new: resized,
+                } in sizes
+                {
                     if at_section == section && offset <= at && end == at + old {
                         end = at + resized;
                     }
@@ -292,10 +297,36 @@ mod tests {
         bald_pdb_linker::group_record(&mut text, &group(1, b".text", 0, 0x40)).unwrap();
         let (old, size) = stream(&[section(1), text, section(2)]);
         // The last section of `.text` grows from 0x10 to 0x18 bytes.
-        let (new, new_size) = linker_stream(&old, size, None, &[(1, 0x30, 0x10, 0x18)], &[]).unwrap().unwrap();
+        let (new, new_size) = linker_stream(
+            &old,
+            size,
+            None,
+            &[bald_pdb_model::Resize {
+                at: bald_pdb_model::ContributionAt { section: 1, offset: 0x30 },
+                old: 0x10,
+                new: 0x18,
+            }],
+            &[],
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(groups_of(&new, new_size as usize), [(1, b".text".to_vec(), 0, 0x48)]);
         // One in the middle changes nothing.
-        assert!(linker_stream(&old, size, None, &[(1, 0x10, 0x10, 0x18)], &[]).unwrap().is_none());
+        assert!(
+            linker_stream(
+                &old,
+                size,
+                None,
+                &[bald_pdb_model::Resize {
+                    at: bald_pdb_model::ContributionAt { section: 1, offset: 0x10 },
+                    old: 0x10,
+                    new: 0x18
+                }],
+                &[]
+            )
+            .unwrap()
+            .is_none()
+        );
         let (new, new_size) = linker_stream(
             &old,
             size,

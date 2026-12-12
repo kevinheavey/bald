@@ -30,7 +30,7 @@ fn invalid_comment_bytes_preserve_unicode_imports_and_sections() {
     data.extend_from_slice("\"mód.foo\"\nSECTIONS\n\".é\" READ WRITE\n".as_bytes());
     let def = parse_module_definition("unicode.def", &data, true).unwrap();
     assert_eq!(def.imports[0].module, "mód.dll");
-    assert_eq!(def.imports[0].name.as_ref().unwrap().as_slice(), b"foo");
+    assert_eq!(def.imports[0].name().unwrap().as_slice(), b"foo");
     assert_eq!(def.directives, ["/section:.é,RW"]);
 }
 

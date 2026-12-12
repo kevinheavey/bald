@@ -19,7 +19,7 @@ fn full_width_maximum_and_forced_missing_have_distinct_status() {
     };
     let real = resolve_name(b"real", &context, || None).unwrap();
     let missing = resolve_name(b"missing", &context, || None).unwrap();
-    assert!(real.absolute && missing.absolute);
+    assert!(real.absolute() && missing.absolute());
     assert_eq!((real.rva, missing.rva), (u64::MAX, u64::MAX));
-    assert!(!real.unresolved && missing.unresolved);
+    assert!(!real.unresolved() && missing.unresolved());
 }

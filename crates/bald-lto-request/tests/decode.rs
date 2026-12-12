@@ -16,7 +16,7 @@ fn request(symbols: &Resolutions) -> Vec<u8> {
 fn roundtrip_named_and_ordered() {
     let ordered = request(&Resolutions::Ordered((0..32).collect()));
     let q = decode(&ordered).unwrap();
-    assert_eq!(q.settings, [0, 2, 3, 0, 1]);
+    assert_eq!(q.settings.words(), [0, 2, 3, 0, 1]);
     assert_eq!(q.modules[0].identifier, b"module");
     assert!(matches!(&q.modules[0].symbols, Symbols::Ordered(bits) if *bits == (0..32).collect::<Vec<u8>>()));
     let named = request(&Resolutions::Named(BTreeMap::from([("answer".into(), 7)])));
@@ -64,7 +64,12 @@ fn maps_skipped_paths_in_prefix_then_suffix_order() {
         &Config {
             partitions: 1,
             skipped: &skipped,
-            strings: ["", "", "", "", "old/", "out/", "", ".o;.bc", "", "", "", "", ""],
+            strings: bald_lto_request::Strings {
+                old_prefix: "old/",
+                new_prefix: "out/",
+                suffix_replace: ".o;.bc",
+                ..Default::default()
+            },
             ..Default::default()
         },
         &[],

@@ -53,11 +53,11 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
         let local_rvas = [vec![NO_RVA]];
         let image_base = 0x140000000;
         for target in [
-            RelocTarget { unresolved: false, absolute: false, rva: 0x3010, out: Some(OutputSectionId::from_u32(0)) },
-            RelocTarget { unresolved: false, absolute: false, rva: 0x3020, out: None }, // IAT
-            RelocTarget { unresolved: false, absolute: false, rva: 0x3030, out: None }, // thunk
-            RelocTarget { unresolved: false, absolute: true, rva: 42, out: None },
-            RelocTarget { unresolved: false, absolute: false, rva: 0, out: None }, // header
+            RelocTarget::image(0x3010, Some(OutputSectionId::from_u32(0))),
+            RelocTarget::image(0x3020, None), // IAT
+            RelocTarget::image(0x3030, None), // thunk
+            RelocTarget::absolute_value(42),
+            RelocTarget::image(0, None), // header
         ] {
             let fallback = |_, _| Some(target);
             let context = Context {
@@ -74,12 +74,12 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
             Le::put_at(&mut fields, 4, 2u16);
             fields[6..].copy_from_slice(&7u32.to_le_bytes());
             relocate(&object, 0, &mut fields, 0, &context).unwrap();
-            let mapped = !target.absolute && target.rva >= 0x3000;
+            let mapped = !target.absolute() && target.rva >= 0x3000;
             assert_eq!(word(&fields, 0), if mapped { (target.rva - 0x3000) as u32 + 7 } else { 7 });
             assert_eq!(Le::get_at::<u16>(&fields, 4), if mapped { 5 } else { 6 });
             assert_eq!(
                 word(&fields, 6),
-                if target.absolute {
+                if target.absolute() {
                     target.rva.wrapping_sub(image_base).wrapping_add(7) as u32
                 } else {
                     (target.rva + 7) as u32

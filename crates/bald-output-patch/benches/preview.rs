@@ -53,14 +53,14 @@ fn plan(size: usize, windows: Vec<PatchWindow>) -> PatchPlan {
             data: (0..size).map(|i| (i * 17) as u8).collect::<Vec<_>>().into(),
             input_size: size as u64,
             secs: vec![PatchSec {
-                out_off: Some(0x200),
-                size: size as u64,
-                src_off: 0,
-                mode: PatchMode::Window { windows: windows.into(), zero_to: 0 },
-                sechash_field_off: None,
-                new_sechash: 0,
-                winhash_field_off: None,
-                new_winhash: 0,
+                output: Some(bald_input_cache_patch::OutputPatch {
+                    out_off: Some(0x200),
+                    size: size as u64,
+                    src_off: 0,
+                    mode: PatchMode::Window { windows: windows.into(), zero_to: 0 },
+                }),
+                section_hash: None,
+                window_hash: None,
             }],
             drifted: Vec::new(),
             symsize_commits: Vec::new(),
@@ -122,14 +122,14 @@ fn main() {
         let count: usize = count.parse().unwrap();
         plan.files[0].secs = (0..count)
             .map(|i| PatchSec {
-                out_off: Some(0x200 + i as u64 * 128),
-                size: 128,
-                src_off: i * 128,
-                mode: PatchMode::Window { windows: Vec::new().into(), zero_to: 0 },
-                sechash_field_off: None,
-                new_sechash: 0,
-                winhash_field_off: None,
-                new_winhash: 0,
+                output: Some(bald_input_cache_patch::OutputPatch {
+                    out_off: Some(0x200 + i as u64 * 128),
+                    size: 128,
+                    src_off: i * 128,
+                    mode: PatchMode::Window { windows: Vec::new().into(), zero_to: 0 },
+                }),
+                section_hash: None,
+                window_hash: None,
             })
             .collect();
     }

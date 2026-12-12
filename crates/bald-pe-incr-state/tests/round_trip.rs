@@ -338,11 +338,11 @@ fn loader_facts_preserve_full_width_flags_and_validate_provider_ownership() {
 
 fn pseudo(owner: u32, output: u32, rva: u32, capacity: u32) -> Vec<u8> {
     let site = bald_pe_incr_pseudo_state::Site {
-        import: 11,
-        source: 12,
-        section: 13,
+        import: bald_pe_incr_pseudo_state::IatKey(11),
+        source: bald_pe_incr_pseudo_state::SourceKey(12),
+        section: bald_pe_incr_pseudo_state::SectionKey(13),
         offset: 0,
-        bits: 64,
+        bits: bald_pe_incr_pseudo_state::Width::new(64).expect("supported pseudo-relocation width"),
         rva: 0x1010,
         ordinal: 0,
     };

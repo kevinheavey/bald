@@ -28,7 +28,14 @@ pub struct Input<'ctx, 'lto, 'a> {
     pub force_multiple: bool,
     /// Set to a GNU walk's end state, to continue with auto-import's object,
     /// and to an lld-link walk's checkpoint, for the next round to resume.
-    pub resume: (&'ctx mut Option<Box<bald_pe_extract_resume::Snapshot<'a>>>, &'ctx mut Option<LldResume<'a>>),
+    pub resume: &'ctx mut Checkpoint<'a>,
+}
+#[derive(Default)]
+pub enum Checkpoint<'a> {
+    #[default]
+    Empty,
+    Gnu(Box<bald_pe_extract_resume::Snapshot<'a>>),
+    Lld(LldResume<'a>),
 }
 type LldResume<'a> = Box<bald_pe_extract_member::walk::Resume<'a>>;
 pub fn extract<'a>(
@@ -47,7 +54,7 @@ pub fn extract<'a>(
         requesters,
         library_indexes,
         force_multiple,
-        resume: (resume, lld_resume),
+        resume,
     } = input;
     let ExtractionCache {
         names,
@@ -406,7 +413,15 @@ pub fn extract<'a>(
         };
         // A test build walks a resumed round afresh too, from the state before it.
         let mut before = (bald_env::test_hooks() && first).then(|| held.state());
-        let lld_from = lld_resume.take_if(|_| first).and_then(|resume| {
+        let lld_from = (if first && matches!(resume, Checkpoint::Lld(_)) {
+            match std::mem::take(resume) {
+                Checkpoint::Lld(saved) => Some(saved),
+                Checkpoint::Gnu(_) | Checkpoint::Empty => None,
+            }
+        } else {
+            None
+        })
+        .and_then(|resume| {
             let kept = |loc| cached_objects.contains_key(&loc);
             resume.resume(&mut held, requesters, kept, |object, symbols| parsed(object, symbols, names))
         });
@@ -501,9 +516,10 @@ pub fn extract<'a>(
                 anyhow::ensure!(differs.is_empty(), "a resumed selection walk differs: {}", differs.join(", "));
             }
             if first {
-                *lld_resume = checkpoint
+                *resume = checkpoint
                     .zip(taken)
-                    .map(|(checkpoint, loaded)| Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded }));
+                    .map(|(checkpoint, loaded)| Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded }))
+                    .map_or(Checkpoint::Empty, Checkpoint::Lld);
             }
             missing_definers.extend(outcome.missed);
             // Where lld-link would report a duplicate (LLD #31950), leave the
@@ -647,7 +663,8 @@ pub fn extract<'a>(
             let (inputs, providers) = (datas.len(), gnu);
             let walk = bald_pe_extract_resume::Walk { inputs, entry, eager: eager_count, state, providers, loads };
             let cached = (&*missing_definers, names.import_names().len(), archives.len());
-            *resume = bald_pe_extract_resume::Snapshot::new(walk, (walked, &summaries), cached).map(Box::new);
+            *resume = bald_pe_extract_resume::Snapshot::new(walk, (walked, &summaries), cached)
+                .map_or(Checkpoint::Empty, |s| Checkpoint::Gnu(Box::new(s)));
         }
     }
     if let Some(selection) = selection {

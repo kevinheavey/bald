@@ -1,11 +1,11 @@
-//! Re-chain the chained fixups of every page a patch touches: the image's
-//! other pointers on those pages keep their encoding, the changed objects'
-//! old ones go, and their new ones join the page's chain.
+// Re-chain the chained fixups of every page a patch touches: the image's
+// other pointers on those pages keep their encoding, the changed objects'
+// old ones go, and their new ones join the page's chain.
 
 use crate::relocate::Fixup;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_chain_encoding::{
-    DYLD_CHAINED_PTR_START_NONE, ImportRecordId, PreparedFixupKind, inline_bind_addend_fits, join_link, next_max, pack,
+    DYLD_CHAINED_PTR_START_NONE, ImportRecordId, PreparedFixupKind, Stride, inline_bind_addend_fits, join_link, pack,
     pack_arm64e, split_link,
 };
 use bald_macho_incr_image::image::OutputImage;
@@ -113,7 +113,7 @@ pub fn rechain(
         if !segment.arm64e && auth.is_some() {
             return Err("authenticated pointer requires arm64e chains".into());
         }
-        let packed = if segment.arm64e { pack_arm64e(kind, auth, 0) } else { pack(kind, 0) }
+        let packed = if segment.arm64e { pack_arm64e(kind, auth, Stride::END) } else { pack(kind, Stride::END) }
             .map_err(|error| error.to_string())?;
         pages.entry(page).or_default().push((*address, packed));
     }
@@ -122,7 +122,7 @@ pub fn rechain(
     for ((segment_index, page), added) in pages {
         let segment = &segments[segment_index];
         let stride = if segment.arm64e { 8 } else { 4 };
-        let next_max = next_max(segment.arm64e);
+
         let page_address = base + segment.offset + page * segment.page_size;
         // A zerofill page, which a freed range may reach, holds no pointers.
         let Some(file) = image.file_offset(page_address) else {
@@ -161,16 +161,42 @@ pub fn rechain(
             entries.insert(address - page_address, packed);
         }
         let offsets: Vec<u64> = entries.keys().copied().collect();
-        for (index, &offset) in offsets.iter().enumerate() {
-            let next = offsets.get(index + 1).map_or(0, |&following| (following - offset) / stride);
-            if offset % stride != 0 || next > next_max {
-                return Err("a fixup chain cannot reach its next pointer".into());
-            }
-            let value = join_link(entries[&offset], next);
-            overlay.write(file + offset, &value.to_le_bytes()).ok_or("a fixup lies outside the file")?;
-        }
-        let start = offsets.first().map_or(DYLD_CHAINED_PTR_START_NONE, |&offset| offset as u16);
+        let start = relink(
+            &offsets,
+            segment.arm64e,
+            |offset| entries[&offset],
+            |offset, value| overlay.write(file + offset, &value.to_le_bytes()),
+        )?;
         Le::put_at::<u16>(blob, start_at, start);
     }
     Ok(())
+}
+
+// Offsets are the sorted keys after dropping freed entries and inserting
+// replacements. Link each payload to its immediate successor in that order.
+#[inline(always)]
+fn relink(
+    offsets: &[u64],
+    arm64e: bool,
+    lookup: impl Fn(u64) -> u64,
+    mut write: impl FnMut(u64, u64) -> Option<()>,
+) -> Result<u16, &'static str> {
+    let stride = if arm64e { 8 } else { 4 };
+    for (index, &offset) in offsets.iter().enumerate() {
+        let next = offsets.get(index + 1).map_or(0, |&following| (following - offset) / stride);
+        let error = "a fixup chain cannot reach its next pointer";
+        if offset % stride != 0 {
+            return Err(error);
+        }
+        let payload = lookup(offset);
+        let value = if arm64e {
+            join_link(payload, Stride::<true>::checked(next).ok_or(error)?)
+        } else {
+            join_link(payload, Stride::<false>::checked(next).ok_or(error)?)
+        };
+        write(offset, value).ok_or("a fixup lies outside the file")?;
+    }
+    let start = offsets.first().map_or(DYLD_CHAINED_PTR_START_NONE, |&offset| offset as u16);
+
+    Ok(start)
 }

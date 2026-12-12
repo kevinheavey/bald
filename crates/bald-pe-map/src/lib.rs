@@ -148,7 +148,7 @@ fn write<'a>(
                     .iter()
                     .zip(&coff.sections)
                     .enumerate()
-                    .filter(move |(_, (p, _))| !p.dropped && !p.folded && position[p.out.index()] != usize::MAX)
+                    .filter(move |(_, (p, _))| !p.dropped() && !p.folded && position[p.out.index()] != usize::MAX)
                     .map(move |(section, (p, header))| {
                         let chars = header.characteristics;
                         Row {
@@ -175,7 +175,7 @@ fn write<'a>(
     // section the representative's, which shares its placement.
     let row_of = |object: usize, section: usize| -> Option<usize> {
         let placement = prepared.placements.get(object)?.get(section)?;
-        if placement.dropped {
+        if placement.dropped() {
             return None;
         }
         if !placement.folded {

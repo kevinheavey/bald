@@ -76,10 +76,11 @@ Each script's `--help` (or docstring) has its options.
 | Read Bald debug output with RAD | `cargo test --locked -p bald-test-support-drivers --test rad_reader rad_reads_elf -- --ignored` | Set `BALD_RAD_BINARY`, `BALD_RAD_READER`, and `BALD_RAD_WORK`. Select `rad_reads_pdb` for PE. The [RAD debugger compatibility workflow](../.github/workflows/deep-rad.yml) checks ELF on Linux and PDB on Windows. |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
 | Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`). `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
-| Fuzz symbol resolution | `scripts/fuzz-symbolized-elf.py`, `fuzz-symbolized-pe.py`, `fuzz-symbolized-macho.py` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
-| Fuzz PE semantics | `scripts/fuzz-gc-semantic-pe.py`, `fuzz-icf-semantic-pe.py`, `fuzz-init-order-pe.py`, `fuzz-tls-semantic-pe.py`, `fuzz-unwind-semantic-pe.py` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
-| Fuzz linker-script layouts | `scripts/fuzz-script-exact.py`, then `--reduce WORK/c<seed> --symbol NAME` | |
-| Fuzz Lua incremental relinks | `scripts/fuzz-incremental-lua.py` | |
+| Build the Rust correctness drivers | `cargo build --locked --profile ci-test -p bald-test-support-fuzz --examples` | The Rust driver names below refer to executables under `target/ci-test/examples/`. Run one with `--help` for its arguments. |
+| Fuzz symbol resolution | `fuzz-symbolized-elf`, `fuzz-symbolized-pe`, `fuzz-symbolized-macho` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
+| Fuzz PE semantics | `fuzz-gc-semantic-pe`, `fuzz-icf-semantic-pe`, `fuzz-init-order-pe`, `fuzz-tls-semantic-pe`, `fuzz-unwind-semantic-pe` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
+| Fuzz linker-script layouts | `fuzz-script-exact`, then `--reduce WORK/c<seed> --symbol NAME` | |
+| Fuzz Lua incremental relinks | `fuzz-incremental-lua` | |
 | Fuzz Mach-O and COFF inputs | `scripts/fuzz-link-inputs.py BALD OUT --seconds 600` | Use `-C overflow-checks=on -C debug-assertions=on` to catch silent wraparound. |
 | Check Mach-O relocations | `scripts/verify-macho-relocs.py OUTPUT MAP` | Link with `-map MAP`. |
 | Check PE relocations | `scripts/verify-coff-relocs.py IMAGE MAP [ARCHIVE...]` | Link with `/lldmap:MAP /demangle:no`. |
@@ -90,7 +91,7 @@ Each script's `--help` (or docstring) has its options.
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_`, `macho_`, `wasm_relink_fuzz`) | See [Relink fuzzing](#relink-fuzzing). |
 | Incremental fallback coverage | `BALD_TEST_LINKER=target/ci-test/bald BALD_TEST_FALLBACK_WORK=/tmp/bald-fallbacks cargo test --locked -p bald-test-support-python --test incremental_fallbacks -- --ignored --nocapture` | See [Incremental fallback matrix](#incremental-fallback-matrix) for case selection and policy checks. |
 | Run a PE program without Windows | `uv run --managed-python --script scripts/pe-emulate.py IMAGE [--relocate]` | Unicorn with a stand-in kernel32/msvcrt. |
-| Fuzz PE `/incremental` by behaviour | `uv run --managed-python --script scripts/fuzz-pe-relink-behavior.py --arch x64\|arm64\|i386` | |
+| Fuzz PE `/incremental` by behaviour | `fuzz-pe-relink-behavior --arch x64\|arm64\|i386` | |
 
 The gold, ld64 and RAD runners rerun the reference on each invocation;
 reference failures stay visible but are not Bald findings. Without `--expect`,

@@ -34,7 +34,7 @@ pub fn cold(
                 continue;
             }
             let placement = inputs.prepared.placements[oi][si];
-            if placement.dropped || placement.folded {
+            if placement.dropped() || placement.folded {
                 return None;
             }
             let output = inputs.prepared.outsecs.get(placement.out.index())?;

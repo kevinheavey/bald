@@ -48,12 +48,19 @@ fn threads(count: usize) -> usize {
     if count < PARALLEL_FROM { 1 } else { std::thread::available_parallelism().map_or(1, usize::from).min(8) }
 }
 
+/// A bad key can be skipped, while malformed record geometry invalidates the index.
+pub enum Decision<T> {
+    Index(T),
+    Skip,
+    Invalid,
+}
+
 impl<'k, V: Send + Sync> Index<'k, V> {
     /// Index what `decode` gives for each of `0..count`. `decode` saying
-    /// None fails the whole; an entry it skips (`Some(None)`) is not indexed.
+    /// Invalid fails the whole, while Skip leaves the row out.
     pub fn decoded(
         count: usize,
-        decode: impl Fn(usize) -> Option<Option<(&'k [u8], V)>> + Sync,
+        decode: impl Fn(usize) -> Decision<(&'k [u8], V)> + Sync,
         repeated: impl Fn(&mut V) + Sync,
     ) -> Option<Self> {
         let mut entries: Vec<Option<(&'k [u8], V)>> = Vec::with_capacity(count);
@@ -68,8 +75,9 @@ impl<'k, V: Send + Sync> Index<'k, V> {
             let fill = move |first: usize, slots: &mut [Unset<'k, V>], hashes: &mut [u64]| {
                 for (at, (slot, hash_slot)) in slots.iter_mut().zip(hashes.iter_mut()).enumerate() {
                     let entry = match decode(first + at) {
-                        Some(entry) => entry,
-                        None => {
+                        Decision::Index(entry) => Some(entry),
+                        Decision::Skip => None,
+                        Decision::Invalid => {
                             failed.store(true, std::sync::atomic::Ordering::Relaxed);
                             None
                         }
@@ -205,7 +213,7 @@ impl<'a, 'k, V> IntoIterator for &'a Index<'k, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::Index;
+    use super::{Decision, Index};
 
     fn check(count: usize) {
         // Every fifth entry repeats the path of the one five before it; every seventh is skipped.
@@ -213,7 +221,7 @@ mod tests {
             (0..count).map(|at| format!("lib.a(m{}.o)", if at % 5 == 4 { at - 4 } else { at })).collect();
         let index = Index::decoded(
             count,
-            |at| Some((at % 7 != 6).then(|| (paths[at].as_bytes(), at))),
+            |at| if at % 7 != 6 { Decision::Index((paths[at].as_bytes(), at)) } else { Decision::Skip },
             |value| *value += 1_000_000,
         )
         .unwrap();
@@ -242,7 +250,17 @@ mod tests {
 
     #[test]
     fn an_entry_that_fails_to_decode_fails_the_whole() {
-        assert!(Index::<u32>::decoded(3, |at| (at != 1).then_some(Some((&b"x"[..], 0))), |_| ()).is_none());
-        assert!(Index::<u32>::decoded(40_000, |at| (at != 30_000).then_some(None), |_| ()).is_none());
+        assert!(
+            Index::<u32>::decoded(
+                3,
+                |at| if at == 1 { Decision::Invalid } else { Decision::Index((&b"x"[..], 0)) },
+                |_| ()
+            )
+            .is_none()
+        );
+        assert!(
+            Index::<u32>::decoded(40_000, |at| if at == 30_000 { Decision::Invalid } else { Decision::Skip }, |_| ())
+                .is_none()
+        );
     }
 }

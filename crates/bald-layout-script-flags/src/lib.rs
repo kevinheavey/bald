@@ -197,7 +197,7 @@ pub fn insert_flags(script: &Sections, sections: &[OutputSection]) -> u64 {
     script
         .insert()
         .filter(|_| script.lld)
-        .and_then(|insert| sections.iter().find(|section| section.name.as_ref() == insert.section.as_bytes()))
+        .and_then(|insert| sections.iter().find(|section| section.name.as_ref() == insert.anchor_bytes()))
         .map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE))
 }
 

@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_chain_encoding::{
-    DYLD_CHAINED_IMPORT, DYLD_CHAINED_IMPORT_ADDEND, DYLD_CHAINED_IMPORT_ADDEND64, DYLD_CHAINED_PTR_START_NONE, Fixup,
-    FixupKind, Import, ImportId, SegmentSpan,
+    DYLD_CHAINED_IMPORT, DYLD_CHAINED_IMPORT_ADDEND, DYLD_CHAINED_IMPORT_ADDEND64, DYLD_CHAINED_PTR_START_NONE,
+    FileOffset, Fixup, FixupKind, Import, ImportId, RuntimeOffset, SegmentSpan,
 };
 use bald_macho_chained::build;
 use bald_macho_ids::DylibOrdinal;
@@ -10,7 +10,7 @@ use bald_macho_ids::DylibOrdinal;
 const TAGGED: u64 = 0x8000_0000_0000_1234;
 
 fn span(offset: u64, size: u64) -> SegmentSpan {
-    SegmentSpan { offset, size, file_offset: offset }
+    SegmentSpan { offset: RuntimeOffset(offset), size, file_offset: FileOffset(offset) }
 }
 
 fn rebase(offset: u64, target: u64) -> Fixup {
@@ -256,7 +256,8 @@ fn rejects_page_counts_that_do_not_fit_the_format() {
 #[test]
 fn pages_stop_at_the_last_fixup_and_slots_land_at_file_offsets() {
     let mut image = vec![0u8; 0x8000];
-    let segments = [SegmentSpan { offset: 0x4000_0000, size: 0x4000_0000, file_offset: 0x4000 }];
+    let segments =
+        [SegmentSpan { offset: RuntimeOffset(0x4000_0000), size: 0x4000_0000, file_offset: FileOffset(0x4000) }];
     let mut fixups = one_rebase(0x4000_0010);
     let blob = build(&mut image, &segments, &mut fixups, &[], 0x4000, false).unwrap();
     assert_ne!(u64_at(&image, 0x4010), 0, "the slot is not at its file offset");
@@ -313,7 +314,7 @@ fn old_target_uses_absolute_rebases_and_legacy_pointer_format() {
 fn high_segment_addresses_chain_without_overflow() {
     let base = u64::MAX - 511;
     let mut image = vec![0u8; 512];
-    let segments = [SegmentSpan { offset: base, size: 511, file_offset: 0 }];
+    let segments = [SegmentSpan { offset: RuntimeOffset(base), size: 511, file_offset: FileOffset(0) }];
     let mut fixups = [rebase(base + 16, 0x30), rebase(base + 8, 0x20), rebase(base, 0x10)];
     let blob = build(&mut image, &segments, &mut fixups, &[], 0x1000, false).unwrap();
     assert_eq!(fixups.map(|fixup| fixup.offset), [base, base + 8, base + 16]);
@@ -337,6 +338,6 @@ fn segment_records_stay_eight_byte_aligned() {
     assert_eq!(u16_at(&blob, starts + offsets[0] + 20), 2, "page_count");
     for (i, &offset) in offsets.iter().enumerate() {
         assert_eq!((starts + offset) % 8, 0, "segment {i} record is misaligned");
-        assert_eq!(u64_at(&blob, starts + offset + 8), segs[i].offset);
+        assert_eq!(u64_at(&blob, starts + offset + 8), segs[i].offset.0);
     }
 }

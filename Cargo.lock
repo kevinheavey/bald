@@ -1166,8 +1166,8 @@ name = "bald-atomic-write"
 version = "2.0.0"
 dependencies = [
  "bald-output-rename",
- "bald-output-stage",
  "bald-par",
+ "bald-path-exchange",
  "tempfile",
 ]
 
@@ -11358,6 +11358,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-incr-import-declarations"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-incr-place",
+ "bald-macho-incr-state",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-incr-imports"
 version = "1.0.0"
 dependencies = [
@@ -11371,6 +11380,7 @@ dependencies = [
  "bald-macho-dylib-directives",
  "bald-macho-dylib-search",
  "bald-macho-incr-image",
+ "bald-macho-incr-import-declarations",
  "bald-macho-incr-objc",
  "bald-macho-incr-place",
  "bald-macho-incr-slots",
@@ -14666,6 +14676,7 @@ dependencies = [
  "bald-output-rename",
  "bald-output-reservation",
  "bald-par",
+ "bald-path-exchange",
  "libc",
  "tempfile",
  "windows-sys",
@@ -14825,6 +14836,13 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+]
+
+[[package]]
+name = "bald-path-exchange"
+version = "1.0.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -15857,6 +15875,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-name",
  "bald-par",
+ "bald-pdb-uses",
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-types",
  "bald-pe-incr",
@@ -16201,6 +16220,7 @@ dependencies = [
  "bald-coff-types",
  "bald-execution",
  "bald-par",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -16328,6 +16348,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-pdb-uses",
  "bald-pe-export",
  "bald-pe-image-layout",
  "bald-pe-import",
@@ -16431,6 +16452,7 @@ dependencies = [
 name = "bald-pe-incr"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-cache-generation",
  "bald-coff",
  "bald-coff-archive",
@@ -16439,6 +16461,8 @@ dependencies = [
  "bald-input-cache-state",
  "bald-par",
  "bald-parallel-reads",
+ "bald-pdb-incremental-servers",
+ "bald-pdb-msf",
  "bald-pe-incr-absolute",
  "bald-pe-incr-budget",
  "bald-pe-incr-cold",
@@ -16469,6 +16493,7 @@ dependencies = [
  "bald-pe-incr-symbol-policy",
  "bald-pe-incr-symtab",
  "bald-pe-incr-tables",
+ "bald-pe-incr-unwinds",
  "bald-pe-incr-weak-state",
  "bald-pe-write-plan",
  "bald-rayon",
@@ -17432,6 +17457,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-incr-unwinds"
+version = "1.0.0"
+dependencies = [
+ "bald-pe-incr-image",
+ "bald-pe-incr-place",
+ "bald-pe-incr-state",
+]
+
+[[package]]
 name = "bald-pe-incr-weak-frontier"
 version = "2.0.0"
 dependencies = [
@@ -18152,6 +18186,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-section-plan",
  "bald-pe-warning",
@@ -18491,6 +18526,7 @@ dependencies = [
  "bald-incremental-slots",
  "bald-par",
  "bald-pdb-type-server",
+ "bald-pdb-uses",
  "bald-pe-export-request",
  "bald-pe-guid",
  "bald-pe-image-buf",
@@ -21582,6 +21618,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-fuzz"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-par",
+ "bald-test-support-host-tools",
+ "bald-test-support-incremental",
+ "bald-test-support-lld",
+ "libc",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shlex",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-test-support-host-tools"
 version = "1.0.0"
 dependencies = [
@@ -22157,6 +22211,8 @@ dependencies = [
  "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-sections",
+ "bald-wasm-types",
+ "bald-wasm-value-types",
  "hashbrown 0.15.5",
 ]
 

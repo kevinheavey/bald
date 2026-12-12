@@ -9,12 +9,25 @@ pub enum PackingFormat {
     Invalid(String),
 }
 
-pub struct ResolvedPacking {
-    pub relr: bool,
-    pub android: bool,
-    pub glibc: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolvedPacking {
+    None,
+    Android,
+    Relr,
+    AndroidRelr,
+    Glibc,
 }
-
+impl ResolvedPacking {
+    pub fn relr(self) -> bool {
+        matches!(self, Self::Relr | Self::AndroidRelr | Self::Glibc)
+    }
+    pub fn android(self) -> bool {
+        matches!(self, Self::Android | Self::AndroidRelr)
+    }
+    pub fn glibc(self) -> bool {
+        self == Self::Glibc
+    }
+}
 impl PackingFormat {
     pub fn set<'a>(&mut self, mode: &'a str, lld: bool) -> Result<(), &'a str> {
         *self = match mode {
@@ -30,15 +43,14 @@ impl PackingFormat {
 
     pub fn resolve(&self, glibc: bool) -> Result<ResolvedPacking, &str> {
         if glibc {
-            return Ok(ResolvedPacking { relr: true, android: false, glibc });
+            return Ok(ResolvedPacking::Glibc);
         }
-        if let Self::Invalid(mode) = self {
-            return Err(mode);
-        }
-        Ok(ResolvedPacking {
-            relr: matches!(self, Self::Relr | Self::AndroidRelr),
-            android: matches!(self, Self::Android | Self::AndroidRelr),
-            glibc,
+        Ok(match self {
+            Self::None => ResolvedPacking::None,
+            Self::Android => ResolvedPacking::Android,
+            Self::Relr => ResolvedPacking::Relr,
+            Self::AndroidRelr => ResolvedPacking::AndroidRelr,
+            Self::Invalid(mode) => return Err(mode),
         })
     }
 }

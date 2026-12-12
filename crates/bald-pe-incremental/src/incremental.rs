@@ -230,7 +230,7 @@ fn record_object(
             .iter()
             .any(|prefix| name == *prefix || name.strip_prefix(*prefix).is_some_and(|tail| tail.starts_with(b"$")));
         if !editable
-            || placement.dropped
+            || placement.dropped()
             || placement.folded
             || sh.size_of_raw_data == 0
             || sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0

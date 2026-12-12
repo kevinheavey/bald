@@ -28,7 +28,7 @@ pub fn update(
         let before = i64::from(state.strong_import_users(index));
         let after = before + strong_delta;
         if state.import_users(index) == 0 && users == 0 && import.ordinal() > 0 && (before == 0 || after == 0) {
-            let (was_declared, declared) = super::declarations::library(state, mini, import.ordinal());
+            let (was_declared, declared) = bald_macho_incr_import_declarations::library(state, mini, import.ordinal());
             if was_declared && !declared {
                 // Implicit re-export loads can appear/disappear here. Changing
                 // their ordinal namespace needs the full load-command planner.

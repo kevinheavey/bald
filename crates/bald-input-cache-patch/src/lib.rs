@@ -72,23 +72,26 @@ pub struct FieldWrite {
 
 const _: [(); std::mem::size_of::<(u64, u64, u8)>()] = [(); std::mem::size_of::<FieldWrite>()];
 
-/// One drifted section to patch: copy from `data[src_off..]` of the NEW
-/// object to output offset `out_off` per `mode`.
+/// Output work is absent for a metadata-only refresh.
 pub struct PatchSec {
+    pub output: Option<OutputPatch>,
+    pub section_hash: Option<SectionHash>,
+    pub window_hash: Option<WindowHash>,
+}
+pub struct OutputPatch {
     pub out_off: Option<u64>,
     pub size: u64,
     pub src_off: usize,
     pub mode: PatchMode,
-    /// Absolute cache-file offset of this section's stored sechash, and
-    /// the new value to store on commit; `None` when absent or unchanged.
-    pub sechash_field_off: Option<usize>,
-    pub new_sechash: u64,
-    /// Stored-winhash refresh (resized sections move their windows); `None`
-    /// when absent or unchanged.
-    pub winhash_field_off: Option<usize>,
-    pub new_winhash: u64,
 }
-
+pub struct SectionHash {
+    pub offset: usize,
+    pub value: u64,
+}
+pub struct WindowHash {
+    pub offset: usize,
+    pub value: u64,
+}
 impl PatchSec {
     fn refresh_only(
         sechash_field_off: Option<usize>,
@@ -97,18 +100,12 @@ impl PatchSec {
         new_winhash: u64,
     ) -> Self {
         Self {
-            out_off: None,
-            size: 0,
-            src_off: 0,
-            mode: PatchMode::Window { windows: WindowUnion::default(), zero_to: 0 },
-            sechash_field_off,
-            new_sechash,
-            winhash_field_off,
-            new_winhash,
+            output: None,
+            section_hash: sechash_field_off.map(|offset| SectionHash { offset, value: new_sechash }),
+            window_hash: winhash_field_off.map(|offset| WindowHash { offset, value: new_winhash }),
         }
     }
 }
-
 pub struct PatchFile {
     pub protected_tails: Vec<bald_input_patch_spans::ProtectedTail>,
     /// Numeric-equivalent routes awaiting authoritative target proof.
@@ -171,6 +168,10 @@ pub fn is_gdb_index_source(name: &[u8]) -> bool {
 }
 
 impl PatchFile {
+    pub fn outputs(&self) -> impl Iterator<Item = &OutputPatch> {
+        self.secs.iter().filter_map(|s| s.output.as_ref())
+    }
+
     /// Option-specific facts are needed only by the corresponding ELF guard.
     pub fn facts(&self) -> bald_elf_drift::Facts {
         let Some(members) = self.member_drifts.as_deref() else {
@@ -240,7 +241,9 @@ impl PatchPlan {
     /// Whether the plan resizes a section in its slot, which moves the
     /// relocations past the resize that `--emit-relocs` wrote out.
     pub fn resizes(&self) -> bool {
-        (self.files.iter().flat_map(|file| &file.secs)).any(|section| matches!(section.mode, PatchMode::Resize { .. }))
+        (self.files.iter().flat_map(|file| &file.secs))
+            .filter_map(|s| s.output.as_ref())
+            .any(|section| matches!(section.mode, PatchMode::Resize { .. }))
     }
 }
 
@@ -459,14 +462,14 @@ pub fn build_patch_file(
                 }
                 patched[i] = true;
                 secs.push(PatchSec {
-                    out_off: Some(out_off),
-                    size: job_size,
-                    src_off: sec.body.offset,
-                    mode: PatchMode::Gaps { copies: gap_copies(&windows, deletions, sec.body.len)?, zero_to: 0 },
-                    sechash_field_off,
-                    new_sechash: sec.sechash,
-                    winhash_field_off,
-                    new_winhash: sec.winhash,
+                    output: Some(OutputPatch {
+                        out_off: Some(out_off),
+                        size: job_size,
+                        src_off: sec.body.offset,
+                        mode: PatchMode::Gaps { copies: gap_copies(&windows, deletions, sec.body.len)?, zero_to: 0 },
+                    }),
+                    section_hash: sechash_field_off.map(|offset| SectionHash { offset, value: sec.sechash }),
+                    window_hash: winhash_field_off.map(|offset| WindowHash { offset, value: sec.winhash }),
                 });
                 continue;
             }
@@ -483,17 +486,17 @@ pub fn build_patch_file(
             // recorded sizes track it, so a shrink takes the resize path.
             patched[i] = true;
             secs.push(PatchSec {
-                out_off: Some(out_off),
-                size: sec.body.len as u64,
-                src_off: sec.body.offset,
-                mode: match comparison {
-                    Comparison::Gaps(copies) => PatchMode::Gaps { copies, zero_to: 0 },
-                    Comparison::Unchanged | Comparison::Changed => PatchMode::Window { windows, zero_to: 0 },
-                },
-                sechash_field_off,
-                new_sechash: sec.sechash,
-                winhash_field_off,
-                new_winhash: sec.winhash,
+                output: Some(OutputPatch {
+                    out_off: Some(out_off),
+                    size: sec.body.len as u64,
+                    src_off: sec.body.offset,
+                    mode: match comparison {
+                        Comparison::Gaps(copies) => PatchMode::Gaps { copies, zero_to: 0 },
+                        Comparison::Unchanged | Comparison::Changed => PatchMode::Window { windows, zero_to: 0 },
+                    },
+                }),
+                section_hash: sechash_field_off.map(|offset| SectionHash { offset, value: sec.sechash }),
+                window_hash: winhash_field_off.map(|offset| WindowHash { offset, value: sec.winhash }),
             });
             continue;
         }
@@ -587,20 +590,20 @@ pub fn build_patch_file(
         resized[i] = true;
         patched[i] = true;
         secs.push(PatchSec {
-            out_off: Some(out_off),
-            size: old_size,
-            src_off: sec.body.offset,
-            mode: PatchMode::Resize {
-                new_size: sec.body.len as u64,
-                slot,
-                transplants,
-                snapshot_file_off: patch_blob_file_off + snapshot.offset,
-                new_rela: new_rela.to_vec(),
-            },
-            sechash_field_off,
-            new_sechash: sec.sechash,
-            winhash_field_off,
-            new_winhash: sec.winhash,
+            output: Some(OutputPatch {
+                out_off: Some(out_off),
+                size: old_size,
+                src_off: sec.body.offset,
+                mode: PatchMode::Resize {
+                    new_size: sec.body.len as u64,
+                    slot,
+                    transplants,
+                    snapshot_file_off: patch_blob_file_off + snapshot.offset,
+                    new_rela: new_rela.to_vec(),
+                },
+            }),
+            section_hash: sechash_field_off.map(|offset| SectionHash { offset, value: sec.sechash }),
+            window_hash: winhash_field_off.map(|offset| WindowHash { offset, value: sec.winhash }),
         });
     }
     // Deferred rela-table drifts: sound only when the target was approved
@@ -750,20 +753,17 @@ pub fn build_patch_file(
         symsize_commits.extend(symbol_sizes);
         let hash_fields = pb.hash_field_offsets(symtab_section)?;
         secs.push(PatchSec {
-            out_off: None,
-            size: 0,
-            src_off: 0,
-            mode: PatchMode::FieldWrites { writes },
-            sechash_field_off: hash_fields
+            output: Some(OutputPatch { out_off: None, size: 0, src_off: 0, mode: PatchMode::FieldWrites { writes } }),
+            section_hash: hash_fields
                 .section
                 .filter(|_| fp.secs[i].sechash != pb.sechash[i])
-                .map(|offset| patch_blob_file_off + offset),
-            new_sechash: fp.secs[i].sechash,
-            winhash_field_off: hash_fields
+                .map(|offset| patch_blob_file_off + offset)
+                .map(|offset| SectionHash { offset, value: fp.secs[i].sechash }),
+            window_hash: hash_fields
                 .relocation_window
                 .filter(|_| fp.secs[i].winhash != pb.winhash[i])
-                .map(|offset| patch_blob_file_off + offset),
-            new_winhash: fp.secs[i].winhash,
+                .map(|offset| patch_blob_file_off + offset)
+                .map(|offset| WindowHash { offset, value: fp.secs[i].winhash }),
         });
     }
     if defer_eh {
@@ -842,20 +842,22 @@ pub fn build_patch_file(
                 windows.push(PatchWindow { start: rel, end: rel + width as usize });
             }
             secs.push(PatchSec {
-                out_off: Some(out_off),
-                size: len as u64,
-                src_off: sec.body.offset + in_off,
-                mode: PatchMode::Window { windows: windows.into(), zero_to: 0 },
-                sechash_field_off: hash_fields
+                output: Some(OutputPatch {
+                    out_off: Some(out_off),
+                    size: len as u64,
+                    src_off: sec.body.offset + in_off,
+                    mode: PatchMode::Window { windows: windows.into(), zero_to: 0 },
+                }),
+                section_hash: hash_fields
                     .section
                     .filter(|_| sec.sechash != pb.sechash[i])
-                    .map(|offset| patch_blob_file_off + offset),
-                new_sechash: sec.sechash,
-                winhash_field_off: hash_fields
+                    .map(|offset| patch_blob_file_off + offset)
+                    .map(|offset| SectionHash { offset, value: sec.sechash }),
+                window_hash: hash_fields
                     .relocation_window
                     .filter(|_| sec.winhash != pb.winhash[i])
-                    .map(|offset| patch_blob_file_off + offset),
-                new_winhash: sec.winhash,
+                    .map(|offset| patch_blob_file_off + offset)
+                    .map(|offset| WindowHash { offset, value: sec.winhash }),
             });
         }
         // All FDEs skipped (nothing emitted): still refresh the hashes.

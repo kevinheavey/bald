@@ -16,7 +16,7 @@ fn ppc64_insert_fragments_stay_on_the_correct_side_of_the_slot_table() {
         let mut script = Sections::from_parsed(
             vec![Command::Output(Box::new(OutputSection { name: ".marker".into(), ..Default::default() }))],
             vec![],
-            vec![Insert { start: 0, end: 1, after, section: anchor.into() }],
+            vec![Insert::relative(0..1, after, anchor.into()).unwrap()],
             vec![],
             vec![],
             vec![],

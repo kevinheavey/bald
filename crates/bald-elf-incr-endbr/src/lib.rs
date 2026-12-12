@@ -166,6 +166,7 @@ pub fn prepare(
             .secs
             .iter()
             .filter_map(|section| {
+                let section = section.output.as_ref()?;
                 let start = section.out_off?;
                 let len = match section.mode {
                     PatchMode::Window { zero_to, .. } | PatchMode::Gaps { zero_to, .. } => section.size.max(zero_to),

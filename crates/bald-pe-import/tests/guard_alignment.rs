@@ -22,3 +22,8 @@ fn every_guarded_delay_thunk_has_its_own_aligned_call_target() {
         assert_eq!(plan.code_chunks().text.len(), needed.len() + 2);
     }
 }
+
+#[test]
+fn contradictory_machine_flags_are_rejected_before_planning() {
+    assert!(bald_pe_import::delay::plan_with_guard(&[], true, true, false).is_err());
+}

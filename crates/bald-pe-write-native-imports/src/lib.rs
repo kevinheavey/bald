@@ -12,7 +12,7 @@ pub fn refresh(objects: &[CoffObject<'_>], prepared: &mut bald_pe_write_prepare:
     for (oi, object) in objects.iter().enumerate() {
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
-            if placement.dropped || placement.out != import.out || section.size_of_raw_data == 0 {
+            if placement.dropped() || placement.out != import.out || section.size_of_raw_data == 0 {
                 continue;
             }
             let bounds = match object.section_name_at(si) {

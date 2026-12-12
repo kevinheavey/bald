@@ -92,7 +92,7 @@ pub(crate) fn holds(replaced: &Replaced<'_>, plan: &FastPatchPlan) -> bool {
             && file.symsize_commits.is_empty()
             && !file.branches_changed
             && !file.symbol_sizes_changed
-            && file.secs.iter().all(|section| matches!(section.mode, PatchMode::Window { .. } | PatchMode::Gaps { .. }))
+            && file.outputs().all(|section| matches!(section.mode, PatchMode::Window { .. } | PatchMode::Gaps { .. }))
     };
     if !plain || !output.files.iter().all(bytes_only) {
         return false;

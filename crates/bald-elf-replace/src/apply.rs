@@ -205,8 +205,8 @@ pub fn apply(
     }
     for &own in &plan.thread_own {
         let word = bald_elf_replace_tls::refill(machine, own).1;
-        if own.made {
-            put(writes, own.slot, &[0; 16][..if word.is_some() || !own.pair { 8 } else { 16 }])?;
+        if own.created() {
+            put(writes, own.slot, &[0; 16][..if word.is_some() || !own.pair() { 8 } else { 16 }])?;
         }
         if let Some((at, word)) = word {
             put(writes, at, &word.to_le_bytes())?;
@@ -294,13 +294,15 @@ pub fn record(
         .iter()
         .map(|(name, pinned)| Name {
             name: name.clone(),
-            address: pinned.address,
+            address: bald_elf_replace_state::EntryAddress(pinned.address),
             room: pinned.room,
             function: pinned.function,
             weak: pinned.weak,
             shared: pinned.shared,
             visibility: pinned.visibility.unwrap_or(0),
-            body: plan.thunks.iter().find(|&&(at, _)| at == pinned.address).map_or(pinned.address, |&(_, to)| to),
+            body: bald_elf_replace_state::BodyAddress(
+                plan.thunks.iter().find(|&&(at, _)| at == pinned.address).map_or(pinned.address, |&(_, to)| to),
+            ),
         })
         .collect();
     let (undefined, weak_undefined) = bald_elf_replace_state::undefined_names(

@@ -123,17 +123,20 @@ mod tests {
         let find =
             |symbols: &[u8], name: &str| bald_elf_replace_elf::hashed(&table, symbols, &strings, name.as_bytes());
         for (n, name) in names.iter().enumerate() {
-            assert_eq!(find(&symbols, name), Some(Some(3 + n)));
+            assert_eq!(find(&symbols, name), Ok(Some(3 + n)));
         }
-        assert_eq!(find(&symbols, "name40"), Some(None));
-        assert_eq!(find(&symbols, ""), Some(None));
+        assert_eq!(find(&symbols, "name40"), Ok(None));
+        assert_eq!(find(&symbols, ""), Ok(None));
         // One of a table that ends early is not told by it, nor is a name
         // the table has twice.
-        assert_eq!(find(&symbols[..symbols.len() - 1], names.last().unwrap()), None);
+        assert_eq!(find(&symbols[..symbols.len() - 1], names.last().unwrap()), Err(bald_elf_replace_elf::ScanRequired));
         names.insert(5, names[5].clone());
         let (table, symbols, strings) = tables(&names);
-        assert_eq!(bald_elf_replace_elf::hashed(&table, &symbols, &strings, names[5].as_bytes()), None);
-        assert_eq!(bald_elf_replace_elf::hashed(&table, &symbols, &strings, names[4].as_bytes()), Some(Some(7)));
+        assert_eq!(
+            bald_elf_replace_elf::hashed(&table, &symbols, &strings, names[5].as_bytes()),
+            Err(bald_elf_replace_elf::ScanRequired)
+        );
+        assert_eq!(bald_elf_replace_elf::hashed(&table, &symbols, &strings, names[4].as_bytes()), Ok(Some(7)));
     }
 
     #[test]

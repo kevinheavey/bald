@@ -416,7 +416,7 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
             // GNU uses the symbol type; LLD uses the section permissions.
             let data = if symbol.section_number > 0 {
                 let input = symbol.section_number as usize - 1;
-                if placements[object_index].get(input).is_none_or(|placement| placement.dropped) {
+                if placements[object_index].get(input).is_none_or(|placement| placement.dropped()) {
                     continue;
                 }
                 if !filter.lld {

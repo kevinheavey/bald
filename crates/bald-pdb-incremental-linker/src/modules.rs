@@ -192,10 +192,10 @@ pub fn refresh(
     dbi: &mut [u8],
     streams: &mut BTreeMap<usize, Vec<u8>>,
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
-    sizes: &[(u16, u32, u32, u32)],
+    sizes: &[bald_pdb_model::Resize],
     groups: &[bald_pdb_model::CoffGroup],
 ) -> Result<()> {
-    if sections.is_none() && groups.is_empty() && sizes.iter().all(|s| s.2 == s.3) {
+    if sections.is_none() && groups.is_empty() && sizes.iter().all(|s| s.old == s.new) {
         return Ok(());
     }
     let at = module_record(dbi, module_count(dbi)? - 1)?;

@@ -29,12 +29,12 @@ impl Binding {
         Self {
             symbol,
             module: import.module.clone(),
-            name: if import.ordinal.is_some() {
+            name: if import.ordinal().is_some() {
                 BString::default()
             } else {
-                import.its_name.as_ref().or(import.name.as_ref()).cloned().unwrap_or_default()
+                import.its_name.as_ref().or(import.name()).cloned().unwrap_or_default()
             },
-            ordinal: import.ordinal,
+            ordinal: import.ordinal(),
         }
     }
     fn short(import: ShortImport) -> Self {

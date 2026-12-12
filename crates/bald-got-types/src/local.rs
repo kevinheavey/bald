@@ -1,11 +1,11 @@
 //! A bounded index for dense address demands from one input symbol namespace.
-use crate::{GotEntry, GotTarget, NO_ADDRESS};
+use crate::{AddressSlot, GotEntry, GotTarget};
 use bald_input_types::FileId;
 #[derive(Clone)]
 pub(super) struct Slots {
     file: FileId,
     first: usize,
-    pub values: Vec<u64>,
+    pub values: Vec<AddressSlot>,
 }
 impl Slots {
     pub fn new(sample: &[GotEntry]) -> Option<Self> {
@@ -20,7 +20,7 @@ impl Slots {
             last = last.max(symbol.index());
         }
         let span = last.checked_sub(first)?.checked_add(1)?;
-        (span <= sample.len().saturating_mul(4)).then(|| Self { file, first, values: vec![NO_ADDRESS; span] })
+        (span <= sample.len().saturating_mul(4)).then(|| Self { file, first, values: vec![AddressSlot::EMPTY; span] })
     }
     #[inline(always)]
     fn index(&self, target: GotTarget) -> Option<usize> {
@@ -28,11 +28,11 @@ impl Slots {
         (file == self.file).then(|| symbol.index().wrapping_sub(self.first))
     }
     #[inline(always)]
-    pub fn get(&self, target: GotTarget) -> Option<&u64> {
+    pub fn get(&self, target: GotTarget) -> Option<&AddressSlot> {
         self.values.get(self.index(target)?)
     }
     #[inline]
-    pub fn get_mut(&mut self, target: GotTarget) -> Option<&mut u64> {
+    pub fn get_mut(&mut self, target: GotTarget) -> Option<&mut AddressSlot> {
         let index = self.index(target)?;
         self.values.get_mut(index)
     }
@@ -41,13 +41,13 @@ impl Slots {
 /// Both dense namespaces share the table's existing nullable index pointer.
 #[derive(Clone)]
 pub(super) enum Addresses {
-    Global(Vec<u64>),
+    Global(Vec<AddressSlot>),
     Local(Slots),
-    ThreadOffsets(Vec<u64>),
+    ThreadOffsets(Vec<AddressSlot>),
 }
 impl Addresses {
     #[inline(always)]
-    pub fn get(&self, target: GotTarget) -> Option<&u64> {
+    pub fn get(&self, target: GotTarget) -> Option<&AddressSlot> {
         match (self, target) {
             (Self::Global(values), GotTarget::Global(global)) => values.get(global.index()),
             (Self::Local(slots), target) => slots.get(target),
@@ -55,7 +55,7 @@ impl Addresses {
         }
     }
     #[inline]
-    pub fn get_mut(&mut self, target: GotTarget) -> Option<&mut u64> {
+    pub fn get_mut(&mut self, target: GotTarget) -> Option<&mut AddressSlot> {
         match (self, target) {
             (Self::Global(values), GotTarget::Global(global)) => values.get_mut(global.index()),
             (Self::Local(slots), target) => slots.get_mut(target),
@@ -63,20 +63,20 @@ impl Addresses {
         }
     }
     #[inline(always)]
-    pub fn thread_offset(&self, global: crate::GlobalId) -> Option<&u64> {
+    pub fn thread_offset(&self, global: crate::GlobalId) -> Option<&AddressSlot> {
         match self {
             Self::ThreadOffsets(values) => values.get(global.index()),
             Self::Global(_) | Self::Local(_) => None,
         }
     }
     #[inline]
-    pub fn thread_offset_mut(&mut self, global: crate::GlobalId) -> Option<&mut u64> {
+    pub fn thread_offset_mut(&mut self, global: crate::GlobalId) -> Option<&mut AddressSlot> {
         match self {
             Self::ThreadOffsets(values) => values.get_mut(global.index()),
             Self::Global(_) | Self::Local(_) => None,
         }
     }
-    pub fn values_mut(&mut self) -> &mut Vec<u64> {
+    pub fn values_mut(&mut self) -> &mut Vec<AddressSlot> {
         match self {
             Self::Global(values) | Self::ThreadOffsets(values) => values,
             Self::Local(slots) => &mut slots.values,

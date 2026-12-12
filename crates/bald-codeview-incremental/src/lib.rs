@@ -50,7 +50,11 @@ pub fn cycles(records: &Records, members: &[usize]) -> Result<Vec<(usize, usize)
         let mut done: Vec<bool> = member.iter().map(|&m| !m).collect();
         bald_graph_components::components::<anyhow::Error>(
             &mut done,
-            |i, k| Ok(targets[spans[i].0 as usize..spans[i].1 as usize].get(k).map(|&t| Some(t))),
+            |i, k| {
+                Ok(targets[spans[i].0 as usize..spans[i].1 as usize]
+                    .get(k)
+                    .map_or(bald_graph_components::Edge::End, |&t| bald_graph_components::Edge::Target(t)))
+            },
             |cycle, cyclic| {
                 if cyclic && cycle[cycle.len() - 1] - cycle[0] + 1 == cycle.len() {
                     found.push((cycle[0], cycle.len()));

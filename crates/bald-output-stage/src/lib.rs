@@ -28,9 +28,10 @@ pub fn aside_path_of(path: &Path, pid: u32) -> Option<PathBuf> {
     suffixed(path, &format!(".bald-old-{pid}"))
 }
 
+use bald_output_rename::working_prefix;
+
 fn suffixed(path: &Path, suffix: &str) -> Option<PathBuf> {
-    let mut name = std::ffi::OsString::from(".");
-    name.push(path.file_name()?);
+    let mut name = working_prefix(path.file_name()?);
     name.push(suffix);
     Some(path.with_file_name(name))
 }
@@ -39,8 +40,7 @@ fn suffixed(path: &Path, suffix: &str) -> Option<PathBuf> {
 /// it cannot swap the two: tagged like the working file (`<pid>` or
 /// `<pid>-<n>`), so two links of one output in one process never share it.
 fn aside_path(path: &Path, working: &Path) -> Option<PathBuf> {
-    let mut prefix = std::ffi::OsString::from(".");
-    prefix.push(path.file_name()?);
+    let mut prefix = working_prefix(path.file_name()?);
     prefix.push(".bald-");
     let tag = working
         .file_name()
@@ -107,7 +107,7 @@ pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> 
     let vanished = |error: &std::io::Error| {
         error.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(working).is_ok()
     };
-    match exchange(working, path) {
+    match bald_path_exchange::exchange(working, path) {
         Ok(()) => return Ok(Some(working.to_owned())),
         Err(error) if vanished(&error) => {
             rename(working, path)?;
@@ -128,41 +128,6 @@ pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> 
         return Err(error);
     }
     Ok(Some(aside))
-}
-
-#[cfg(windows)]
-/// Atomically exchange two path entries where supported; never emulates a swap.
-pub fn exchange(_a: &Path, _b: &Path) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
-
-#[cfg(unix)]
-/// Atomically exchange two path entries where supported; never emulates a swap.
-pub fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt as _;
-    let c = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes());
-    let (a, b) = (c(a)?, c(b)?);
-    #[cfg(target_os = "linux")]
-    // SAFETY: two NUL-terminated paths; renameat2 reads them only.
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_renameat2,
-            libc::AT_FDCWD,
-            a.as_ptr(),
-            libc::AT_FDCWD,
-            b.as_ptr(),
-            libc::RENAME_EXCHANGE,
-        ) as libc::c_int
-    };
-    #[cfg(target_os = "macos")]
-    // SAFETY: two NUL-terminated paths; renamex_np reads them only.
-    let result = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let result = {
-        let _ = (a, b);
-        return Err(std::io::ErrorKind::Unsupported.into());
-    };
-    if result == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

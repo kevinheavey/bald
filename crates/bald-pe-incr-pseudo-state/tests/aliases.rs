@@ -12,7 +12,15 @@ fn fixture() -> Vec<u8> {
         127,
         &BTreeMap::from([(
             1,
-            vec![Site { import: 17, source: 11, section: 3, offset: 0, bits: 64, rva: 0x1000, ordinal: 0 }],
+            vec![Site {
+                import: bald_pe_incr_pseudo_state::IatKey(17),
+                source: bald_pe_incr_pseudo_state::SourceKey(11),
+                section: bald_pe_incr_pseudo_state::SectionKey(3),
+                offset: 0,
+                bits: bald_pe_incr_pseudo_state::Width::new(64).expect("supported pseudo-relocation width"),
+                rva: 0x1000,
+                ordinal: 0,
+            }],
         )]),
         &[Alias { source: 12, base: 11, import: 17, owned: true, pinned: false }, base(19, 23), base(11, 17)],
     )
@@ -43,7 +51,7 @@ fn real_definition_overrides_survive_rebinding_and_runtime_row_replacement() {
     let view = View::parse(&rebound).unwrap();
     assert!(!view.aliases().get(11).unwrap().owned);
     assert!(view.aliases().get(12).unwrap().owned);
-    assert_eq!(view.sites(1).unwrap()[0].source, 11);
+    assert_eq!(view.sites(1).unwrap()[0].source.0, 11);
     let replaced = view.replace(Table { used: 0, ..view.table }, &BTreeMap::from([(1, vec![])])).unwrap();
     let view = View::parse(&replaced).unwrap();
     assert!(!view.aliases().get(11).unwrap().owned);

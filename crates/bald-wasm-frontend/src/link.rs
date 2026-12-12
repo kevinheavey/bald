@@ -121,8 +121,11 @@ pub fn link(
     }
     let failed_before_publish = linked.is_err();
     let result = linked.and_then(|mut linked| {
-        if opts.reserves_room() && linked.staged.is_none() {
-            linked.bytes = bald_wasm_room::reserve(&linked.bytes).unwrap_or(linked.bytes);
+        if opts.reserves_room()
+            && let bald_wasm_output::output::Image::Full(bytes) = &mut linked.image
+            && let Some(reserved) = bald_wasm_room::reserve(bytes)
+        {
+            *bytes = reserved;
         }
         let placed = linked.placed.take().map(|placed| (placed, linked.data_end));
         let digests = bald_input_cache_state::output_digests(cache.commit().read());

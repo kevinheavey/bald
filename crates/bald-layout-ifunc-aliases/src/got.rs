@@ -109,8 +109,8 @@ fn merge_all_global_addresses_in(
     };
     // Each unset global's first demand, as (file, position); then its slot.
     let point = |file: usize, position: usize| ((file as u64) << 32) | position as u64;
-    let first: Vec<AtomicU64> = par.iter(&*slots).map(|&slot| AtomicU64::new(slot)).collect();
-    let taken: Vec<bool> = par.iter(&*slots).map(|&slot| slot != bald_got_types::NO_ADDRESS).collect();
+    let first: Vec<AtomicU64> = par.iter(&*slots).map(|&slot| AtomicU64::new(slot.word())).collect();
+    let taken: Vec<bool> = par.iter(&*slots).map(|&slot| slot.occupied()).collect();
     par.iter(tables).enumerate().for_each(|(file, table)| {
         for (position, entry) in table.iter().enumerate() {
             let index = global(entry);
@@ -153,7 +153,9 @@ fn merge_all_global_addresses_in(
     });
     // Then each new slot's offset replaces its global's first demand.
     par.iter(&entries[base..]).for_each(|(entry, offset)| first[global(entry)].store(*offset, Relaxed));
-    par.iter_mut(&mut *slots).zip(par.iter(&first)).for_each(|(slot, value)| *slot = value.load(Relaxed));
+    par.iter_mut(&mut *slots)
+        .zip(par.iter(&first))
+        .for_each(|(slot, value)| *slot = bald_got_types::AddressSlot::from_word(value.load(Relaxed)));
     *size = start + total as u64 * word;
     true
 }

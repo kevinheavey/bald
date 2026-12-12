@@ -526,8 +526,8 @@ impl Final<'_, '_> {
         let mut add = |oi: usize, rel: &Reloc, section: u32, label: &str, offset: usize| -> Result<()> {
             let mut new = rel.clone();
             new.offset = offset;
-            if rel.kind == 6 {
-                new.index = self.type_maps[oi][rel.index()];
+            if let Some(index) = rel.type_index() {
+                new.index = self.type_maps[oi][index.0 as usize];
             } else if rel.kind == 9 {
                 let input_section = self.objects[oi].symbols[rel.index()].index as usize;
                 let input = self.objects[oi]

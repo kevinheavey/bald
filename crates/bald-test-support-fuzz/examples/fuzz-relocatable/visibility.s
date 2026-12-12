@@ -1,0 +1,39 @@
+.text
+.globl visibility_probe
+.type visibility_probe,@function
+visibility_probe:
+  mov visibility_hidden(%rip),%eax
+  add visibility_protected(%rip),%eax
+  add visibility_internal(%rip),%eax
+  add visibility_weak_decl_defined(%rip),%eax
+  mov visibility_weak_hidden@GOTPCREL(%rip),%rdx
+  test %rdx,%rdx
+  setne %dl
+  movzbl %dl,%edx
+  add %edx,%eax
+  mov visibility_weak_protected@GOTPCREL(%rip),%rdx
+  test %rdx,%rdx
+  setne %dl
+  movzbl %dl,%edx
+  add %edx,%eax
+  ret
+.size visibility_probe,.-visibility_probe
+.globl visibility_hidden
+.hidden visibility_hidden
+.type visibility_hidden,@object
+.globl visibility_protected
+.protected visibility_protected
+.type visibility_protected,@object
+.globl visibility_internal
+.internal visibility_internal
+.type visibility_internal,@object
+.weak visibility_weak_hidden
+.hidden visibility_weak_hidden
+.type visibility_weak_hidden,@object
+.weak visibility_weak_protected
+.protected visibility_weak_protected
+.type visibility_weak_protected,@object
+.weak visibility_weak_decl_defined
+.hidden visibility_weak_decl_defined
+.type visibility_weak_decl_defined,@object
+.section .note.GNU-stack,"",@progbits

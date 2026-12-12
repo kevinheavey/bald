@@ -60,7 +60,7 @@ pub(super) fn targets(
                     let Some(placement) = sections.placements[oi].get(section) else {
                         continue;
                     };
-                    if placement.dropped || placement.local_only {
+                    if placement.dropped() || placement.local_only {
                         continue;
                     }
                     Definition::Input(Location { object: oi, section, value: symbol.value })
@@ -92,7 +92,7 @@ pub(super) fn targets(
                 let symbol = objects[object].symbols.get(symbol)?;
                 let section = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
                 let placement = sections.placements[object].get(section)?;
-                (!placement.dropped).then_some(Destination::Input(Location { object, section, value: symbol.value }))
+                (!placement.dropped()).then_some(Destination::Input(Location { object, section, value: symbol.value }))
             }
             Target::Absolute(..) | Target::Unique(_) => None,
         })

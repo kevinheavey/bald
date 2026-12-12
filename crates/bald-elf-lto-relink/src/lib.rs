@@ -83,7 +83,15 @@ fn recorded<'a>(
     let (reads, wrapper) = if gcc {
         (Vec::new(), gcc::classify(options)?)
     } else {
-        (options.iter().map(|option| options::classify(option)).collect::<Option<Vec<_>>>()?, None)
+        let mut reads = Vec::new();
+        for option in options {
+            match options::classify(option) {
+                options::Effect::CodegenOnly => {}
+                options::Effect::ReadsProfile(path) => reads.push(path),
+                options::Effect::Decline => return None,
+            }
+        }
+        (reads, None)
     };
     let cache = context.cache_recorder();
     // A renamed input is a differently named module to the plugin.
@@ -96,7 +104,7 @@ fn recorded<'a>(
         gcc::record(context, Path::new(plugin), wrapper)?;
     } else {
         runtime(context, Path::new(plugin), &data, |name| name.windows(4).any(|w| w == b"LLVM"))?;
-        for path in reads.into_iter().flatten() {
+        for path in reads {
             // Profiles are inputs: an unchanged rewrite keeps the output.
             bald_input_probe::record_file_probe(par, context, Path::new(path)).ok()?;
         }

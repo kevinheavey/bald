@@ -119,7 +119,7 @@ pub struct PeOptions {
     pub incremental: bool,
     pub incremental_record: bool,
     /// The build is released before the link's deferred jobs run: hand the
-    /// recording of the next patch's state to one ([`LinkOutput::pending_record`]).
+    /// recording of the next patch's state to one ([`LinkOutput::recording`]).
     pub defer_incremental_record: bool,
     pub incremental_generation: [u8; 16],
     /// Objects eligible for changed-object patches, by name: loose inputs
@@ -425,32 +425,24 @@ impl Default for PeOptions {
     }
 }
 
-/// Deterministic identity shared by the PE CodeView record and PDB stream 1,
-/// and the per-object digests it mixes, which an incremental snapshot records
-/// too: as a link worked it out ahead (`bald_pe_guid::ahead`), if it did.
-pub fn codeview_guid_and_digests(
-    par: &bald_par::Par,
-    objects: &[CoffObject],
-    imports: &[ShortImport],
-) -> ([u8; 16], Vec<[u8; 16]>) {
-    bald_pe_guid::ahead::take(identity_key(objects)).unwrap_or_else(|| codeview_identity(par, objects, imports))
-}
-
 /// What a link registers its ahead-of-time identity under.
 pub fn identity_key(objects: &[CoffObject]) -> (usize, usize) {
     (objects.as_ptr() as usize, objects.len())
 }
 
-/// `codeview_guid_and_digests`, always worked out here.
-pub fn codeview_identity(
+/// Deterministic identity shared by the PE CodeView record and PDB stream 1,
+/// and the per-object digests it mixes, which an incremental snapshot records
+/// too: as a link worked them out ahead (`bald_pe_guid::ahead`), if it did.
+pub fn codeview_guid_and_digests(
     par: &bald_par::Par,
     objects: &[CoffObject],
     imports: &[ShortImport],
 ) -> ([u8; 16], Vec<[u8; 16]>) {
     // `collect` keeps input order, so the identity does not depend on
     // scheduling. The COFF timestamp is excluded for reproducible builds.
-    let object_digests: Vec<[u8; 16]> = par.iter(objects).map(coff_content_digest).collect();
-
+    let object_digests =
+        bald_pe_guid::ahead::take(par, identity_key(objects), &|index| coff_content_digest(&objects[index]))
+            .unwrap_or_else(|| par.iter(objects).map(coff_content_digest).collect());
     let mut hash = GuidHash::new();
     for (object, digest) in objects.iter().zip(&object_digests) {
         hash.object(&object.name, digest);
@@ -715,14 +707,7 @@ pub struct TraditionalImportPlan {
 }
 
 pub struct LinkOutput<'a> {
-    /// What remains to record for the next patch, when deferred: it takes
-    /// the link's options, imports and image.
-    pub pending_record: Option<PendingRecord<'a>>,
-    pub incremental: Option<Vec<u8>>,
-    /// The re-placing patch's state (`bald_pe_incr_state`), with `incremental`.
-    pub incremental_state: Option<Vec<u8>>,
-    /// The use-count tables (`bald_pdb_uses`) beside `incremental_state`.
-    pub incremental_uses: Option<[Vec<u8>; 2]>,
+    pub recording: Recording<PendingRecord<'a>>,
     pub image: bald_pe_image_buf::ImageBuf,
     pub pdb: Option<Vec<u8>>,
     pub exports: Vec<ExportSymbol>,
@@ -738,14 +723,29 @@ pub struct LinkOutput<'a> {
 
 /// Records an /INCREMENTAL link leaves for after the build is released.
 pub type PendingRecord<'a> = Box<dyn FnOnce(&bald_par::Par, &PeOptions, &[ShortImport], &[u8]) -> Recorded + Send + 'a>;
-/// The next patch's records: [`LinkOutput::incremental`] and its state and use counts.
+pub enum Recording<P> {
+    Deferred(P),
+    Ready(Recorded),
+}
 #[derive(Default)]
 pub struct Recorded {
     pub incremental: Option<Vec<u8>>,
-    pub state: Option<Vec<u8>>,
-    pub uses: Option<[Vec<u8>; 2]>,
+    pub state: Option<RecordedState>,
+}
+pub struct RecordedState {
+    pub bytes: Vec<u8>,
+    pub uses: Option<bald_pdb_uses::uses::UseTables<Vec<u8>>>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Disposition {
+    #[default]
+    Retained,
+    Discarded,
+    /// Selected before GC, so definitions still conflict under /OPT:REF.
+    Collected,
+}
 /// Where an input section landed: (out-section index, offset within it).
 #[derive(Clone, Copy, Default)]
 pub struct Placement {
@@ -753,10 +753,7 @@ pub struct Placement {
     pub script_sequence: u32,
     pub out: OutputSectionId,
     pub off: u64,
-    pub dropped: bool,
-    /// A selected COMDAT that /OPT:REF collected. Its definitions still
-    /// conflict with other definitions, as lld-link resolves before GC.
-    pub collected: bool,
+    pub disposition: Disposition,
     /// Symbols stay live, but the representative owns the bytes and relocations.
     pub folded: bool,
     /// A displaced earlier COMDAT retains local addresses, not external definitions.
@@ -767,7 +764,13 @@ impl Placement {
     /// Dropped by COMDAT selection or as a droppable section, rather than
     /// collected by /OPT:REF: it has no address, and its definitions lost.
     pub fn discarded(&self) -> bool {
-        self.dropped && !self.collected
+        self.disposition == Disposition::Discarded
+    }
+    pub fn dropped(&self) -> bool {
+        self.disposition != Disposition::Retained
+    }
+    pub fn collected(&self) -> bool {
+        self.disposition == Disposition::Collected
     }
 }
 
@@ -805,17 +808,7 @@ impl Def {
     }
 }
 
-/// A relocation target may be a section-backed definition or an absolute /
-/// synthesized address. Section-relative relocations require the former.
-#[derive(Clone, Copy)]
-pub struct RelocTarget {
-    pub absolute: bool,
-    /// A GNU --noinhibit-exec placeholder, distinct from every u64 absolute.
-    pub unresolved: bool,
-    pub rva: u64,
-    pub out: Option<OutputSectionId>,
-}
-
+pub type RelocTarget = bald_pe_write_types::RelocTarget;
 /// Find a loader-visible section for a synthetic address. Hidden merged
 /// ranges share the parent's section number; the earliest RVA is the parent.
 pub fn section_at_rva(sections: &[OutSec], numbers: &[u16], rva: u64) -> Option<OutputSectionId> {

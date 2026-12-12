@@ -154,6 +154,17 @@ pub fn find_framework(
     let binaries: &[&str] = if suffix.is_empty() { &[name] } else { &[&suffixed, name] };
     for dir in search.dirs(fw_dirs, ["Library/Frameworks", "System/Library/Frameworks"]) {
         let base = dir.join(format!("{name}.framework"));
+        // A versioned framework may only expose the unsuffixed symlink.
+        if !suffix.is_empty()
+            && let Ok(real) = std::fs::canonicalize(base.join(name))
+        {
+            let mut candidate = real.into_os_string();
+            candidate.push(suffix);
+            let candidate = PathBuf::from(candidate);
+            if search.probe(input_context, &candidate) {
+                return Some(candidate);
+            }
+        }
         for binary in binaries {
             for cand in [base.join(format!("{binary}.tbd")), base.join(binary)] {
                 if search.probe(input_context, &cand) {

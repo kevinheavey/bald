@@ -136,7 +136,7 @@ fn unresolved<'a>(
                     symbol.section_number > 0
                         && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (placements.get(symbol.section_number as usize - 1))
-                            .is_some_and(|placement| placement.collected)
+                            .is_some_and(|placement| placement.collected())
                 })
                 .map(|symbol| object.symbol_name(symbol))
         })
@@ -150,11 +150,11 @@ fn unresolved<'a>(
             let mut failed = Vec::new();
             for (section, placement) in prepared.placements[object_index].iter().enumerate() {
                 let scanned =
-                    if placement.dropped { collected && placement.collected } else { live && !placement.folded };
+                    if placement.dropped() { collected && placement.collected() } else { live && !placement.folded };
                 if !scanned {
                     continue;
                 }
-                let imports = if placement.dropped { collected_imports() } else { imports };
+                let imports = if placement.dropped() { collected_imports() } else { imports };
                 let context = RelocTargetContext {
                     objects,
                     absolutes: &symbols.absolutes,
@@ -177,14 +177,14 @@ fn unresolved<'a>(
                         continue;
                     }
                     // A collected COMDAT's own definitions have no address.
-                    if placement.collected
+                    if placement.collected()
                         && (symbol.section_number != 0 || collected_names.contains(object.symbol_name(symbol)))
                     {
                         continue;
                     }
                     if resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err() {
                         let name = object.symbol_name(symbol);
-                        if placement.dropped && reaches_collected(name, prepared, &collected_names) {
+                        if placement.dropped() && reaches_collected(name, prepared, &collected_names) {
                             continue;
                         }
                         failed.push(name);

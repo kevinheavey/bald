@@ -29,7 +29,7 @@ fn main() {
         let mut discovered = fixture(count, sources);
         if place {
             for (object, row) in discovered.placements.iter().enumerate() {
-                for (section, p) in row.iter().enumerate().filter(|(_, p)| !p.dropped) {
+                for (section, p) in row.iter().enumerate().filter(|(_, p)| !p.dropped()) {
                     discovered.contributions.push((InputSectionRef::from_indices_unchecked(object, section), p.out, 0));
                 }
             }

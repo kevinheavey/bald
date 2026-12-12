@@ -190,7 +190,7 @@ pub fn group_order(sc: &Sections, arch: Arch) -> anyhow::Result<std::borrow::Cow
     let groups: Vec<_> = sc.insert_groups().collect();
     let mut edges = vec![None; groups.len()];
     for (i, (insert, own)) in groups.iter().enumerate() {
-        let anchor = insert.section.as_bytes();
+        let anchor = insert.anchor_bytes();
         if default_anchor(arch, anchor) {
             continue;
         }
@@ -253,8 +253,8 @@ pub fn effective_anchor<'a>(
             };
             return (output.name.as_bytes(), preceding.is_some());
         }
-        anchor = insert.section.as_bytes();
-        after = insert.after;
+        anchor = insert.anchor_bytes();
+        after = insert.after();
     }
     (anchor, after)
 }
@@ -449,16 +449,16 @@ pub fn inserted_position(
     let mut command = command;
     for _ in sc.insert_groups() {
         let (insert, _) = sc.insert_groups().find(|(_, range)| range.contains(&command))?;
-        let name = insert.section.as_bytes();
+        let name = insert.anchor_bytes();
         if let Some((other, _)) = sc.commands().iter().enumerate().find(|(index, entry)| {
             *index != command && matches!(entry, Command::Output(output) if output.name.as_bytes() == name)
         }) {
             command = other;
         } else {
-            if !sc.lld && name == b".got.plt" && !insert.after {
+            if !sc.lld && name == b".got.plt" && !insert.after() {
                 return Some((GOT_ORDER, true));
             }
-            if !sc.lld && name == b".tdata" && !insert.after {
+            if !sc.lld && name == b".tdata" && !insert.after() {
                 let preceding =
                     [b".eh_frame".as_slice(), b".sframe", b".gnu_extab", b".gcc_except_table", b".exception_ranges"]
                         .into_iter()
@@ -467,13 +467,13 @@ pub fn inserted_position(
                         .max();
                 return Some((preceding.unwrap_or(DATA_START_ORDER - 1), true));
             }
-            let order = if duplicate_unwind(name) && !insert.after {
+            let order = if duplicate_unwind(name) && !insert.after() {
                 default_order(name, 0, 0)
             } else {
                 existing(name)
                     .unwrap_or_else(|| target_order(arch, (!sc.lld).then_some(sc.z.now && !sc.z.norelro), name, 0, 0))
             };
-            return Some((order, insert.after));
+            return Some((order, insert.after()));
         }
     }
     None
