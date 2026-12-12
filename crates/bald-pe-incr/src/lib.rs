@@ -381,15 +381,24 @@ fn once<'d, D: AsRef<[u8]>>(
         return Err(Miss::proof(reason, cold));
     }
     state.vacated = pull::vacated(&state, &objects, &given_up);
+    // Each given-up name's first definer among the changed objects, in one
+    // pass: searching the objects per name took ruff's repartitioned units
+    // 1.8 s each attempt.
+    let mut definers: rustc_hash::FxHashMap<u128, usize> = rustc_hash::FxHashMap::default();
+    if !given_up.is_empty() {
+        for (index, object) in &objects {
+            for s in &object.symbols {
+                if s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 {
+                    let key = name_key(object.symbol_name(s));
+                    if given_up.contains_key(&key) {
+                        definers.entry(key).or_insert(*index);
+                    }
+                }
+            }
+        }
+    }
     for (key, pin) in given_up {
-        let owner = objects.iter().find(|(_, object)| {
-            object.symbols.iter().any(|s| {
-                s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                    && s.section_number > 0
-                    && name_key(object.symbol_name(s)) == key
-            })
-        });
-        let Some(&(index, _)) = owner else {
+        let Some(&index) = definers.get(&key) else {
             // Native archive extraction ran first. Generated aliases whose
             // real provider disappeared now require their exact ledger replay.
             if bald_pe_incr_pseudo_live::lifecycle::managed(&state, key) {
