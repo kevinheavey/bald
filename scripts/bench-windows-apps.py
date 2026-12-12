@@ -228,7 +228,8 @@ def blender_runtime(manifest: dict, directory: Path, cache: Path | None = None) 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
-    parser.add_argument('--only', nargs='+', choices=['godot', 'ripgrep', 'sqlite', 'clang', 'lld', 'blender', 'zstd', 'cpython', 'curl', 'uv', 'cmake', 'duckdb', 'o3de'],
+    parser.add_argument('--only', nargs='+', choices=['godot', 'ripgrep', 'sqlite', 'clang', 'lld', 'blender', 'zstd', 'cpython', 'curl', 'uv', 'cmake', 'duckdb', 'o3de',
+                                                   'rust-analyzer', 'protoc', 'ninja'],
                         default=['sqlite', 'ripgrep', 'godot', 'clang', 'lld', 'blender', 'o3de'])
     parser.add_argument('--rounds', type=int, help='A multiple of the balanced block: 6 rounds, or 8 with LLD (default: 12, or 8 with LLD)')
     parser.add_argument('--include-lld', action='store_true', help='Also time LLD')
