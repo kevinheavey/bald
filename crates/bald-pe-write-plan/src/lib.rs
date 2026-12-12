@@ -868,3 +868,6 @@ pub fn aligned_size(value: u64, alignment: u64) -> Result<u64> {
 pub type ImageWriter<'a> = dyn Fn(&bald_par::Par, &[u8]) -> anyhow::Result<()> + Sync + 'a;
 /// Where the image is built: given its length and room to grow, the output file's mapping.
 pub type ImageTarget<'a> = dyn Fn(&bald_par::Par, usize, usize) -> Option<bald_pe_image_buf::ImageBuf> + Sync + 'a;
+
+#[cfg(kani)]
+mod proofs;
