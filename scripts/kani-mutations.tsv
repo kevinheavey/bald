@@ -9,17 +9,24 @@ ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	
 ELF4	aarch64-memtag	all_descriptor_widths_match_wide_endpoints	uleb(granules - 1, bytes);	uleb(granules, bytes);	granules * 16 == u128::from(size)
 ELF5	aarch64-memtag	late_restart_with_extended_fields_matches_fresh_bytes	            last = 0;	            last = 16;	bytes[at] == 128 + (number % 128) as u8
 ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } else { 2 };	at += 2;	actual == expected
+ELF7	veneer-bins	between_returns_every_overlapping_bin	upper.saturating_sub(1).max(lower)	upper.max(lower)	count == actual.len()
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
 INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
+INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	hashes_out.write(run * RUN + index,	hashes_out.write(run + index,	self.0[i].replace(Some(value)).is_none()
+INIT13.copy	layout-dyn-info/dynsym.rs	raw_name_copy_preserves_neighbors	destination.add(name.len()).write(0);	destination.add(name.len()).write(1);	bytes[i] == 0
 INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	self.prepared.install(fm.prepare_offset_map());	if self.last_sym.0 == usize::MAX { self.prepared.install(fm.prepare_offset_map()); }	value == offset + if sym == 0 { 329 } else { 113 }
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
+INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
+INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!filter.seen_or_insert(slot, key)
 INIT23.caller	reloc-scan-loop/demands.rs	colliding_imports_reach_the_demand_list	let key = ((global.get() as u64) << 4) | kind as u64;	let key = ((global.get() as u64) << 3) | kind as u64;	demands.imports.len() == count
 INIT25	symbol-insertion/populate.rs	paired_keys_and_entries_follow_part_order	entry.write((position, kind, false));	entry.write((position, kind, true));	keys.0[i].0 == Some(u32::from(expected)) && pos as usize == i + 1 && !object
+INIT27	veneer-bins/build.rs	filtered_sites_fill_exact_bin_ranges	index: call.index + base	index: call.index + base.saturating_sub(1)	row.index as usize == i && row.site == site(i) && row.target == site(i) + 1024
+INIT28	version-script-lex/export_list/runs.rs	split_runs_write_only_complete_export_lists	at = skip(b, at + semi + 1);	at = skip(b, at + semi);	result.is_some() == valid
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
@@ -64,6 +71,7 @@ PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entri
 PUB5	input-cache-format	two_records_require_the_entire_wire_range	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN)?)	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN - 1)?)	decoded.is_some() == (start + WIDTH as u128 <= len as u128)
 PUB5.fields	input-cache-format	selected_record_matches_every_field	patch_len: rd_u32(entry, ENTRY_PATCH_LEN)? as usize	patch_len: rd_u32(entry, ENTRY_MERGESCAN_LEN)? as usize	record.patch_len == short(144) as usize
 PUB5.path	input-cache-format	cache_path_matches_wide_endpoint	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> { let offset = offset.saturating_add(1);	path.is_some() == (end <= 32)
+PUB5.read	input-cache-format/span.rs	read_spans_require_alignment_and_a_complete_range	if !offset.is_multiple_of(align) {	if !offset.is_multiple_of(align.min(4)) {	span.is_some() == (aligned && end <= extent as u128)
 PUB6	relink-artifact/retained.rs	retained_map_requires_both_generation_identities	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() {	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() && false {	admitted.is_some() == expected
 RES1	resolve-shards	ordinary_shards_preserve_file_order_and_winner	($fg + i) as u32	(i + 1 + $fg) as u32	row.sym as usize == i + 1
 RES1.local	resolve-occ	ordinary_shards_preserve_file_order_and_winner	(self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32	self.identity_or_wrapped.load(Ordering::Relaxed) as u32	actual == first_strong.or(first_weak)

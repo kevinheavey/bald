@@ -578,7 +578,6 @@ impl CacheEntryRecord {
         mtime_field_offset - ENTRY_MTIME + ENTRY_STAMP
     }
 }
-
 fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {
     data.get(offset..offset.checked_add(len)?)
 }
@@ -793,12 +792,7 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
     if !bald_input_cache_notes::environment::valid_notes(notes) {
         return None;
     }
-    let span = |offset: usize, len: usize, align: usize| -> Option<&'link [u8]> {
-        if !offset.is_multiple_of(align) {
-            return None;
-        }
-        data.get(offset..offset.checked_add(len)?)
-    };
+    let span = include!("span.rs");
     use bald_input_cache_index::Decision;
     let decode = |i: usize| -> Option<Decision<(&'link [u8], EntryView<'link>)>> {
         let DecodedCacheEntry { wire_offset: entry_off, record: entry } = CacheEntryRecord::decode_at(data, i)?;
