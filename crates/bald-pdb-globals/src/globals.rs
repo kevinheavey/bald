@@ -531,6 +531,18 @@ pub struct PublicAliases<'a> {
     pub name_key: fn(&[u8]) -> u128,
 }
 
+struct PendingAlias<'a> {
+    spelling: &'a [u8],
+    address: (u16, u32),
+    target: u128,
+    fallback: bool,
+}
+impl<'a> PendingAlias<'a> {
+    fn finish(self, resolved: Option<bool>) -> PublicSymbol<'a> {
+        let (section, offset) = self.address;
+        PublicSymbol { name: self.spelling, section, offset, function: resolved.unwrap_or(self.fallback) }
+    }
+}
 impl<'a> PublicAliases<'a> {
     /// Prefer this patch's definitions, then binary-search the old PSI address
     /// map. Only records at the alias's address need their names checked.
@@ -549,11 +561,11 @@ impl<'a> PublicAliases<'a> {
             ensure!(u16_at(record, 2)? == 0x110e, "expected S_PUB32");
             Ok(((u16_at(record, 12)?, u32_at(record, 8)?), record))
         };
-        for (mut public, target) in symbols {
-            if let Some(function) = changed[&(target, public.section, public.offset)] {
-                public.function = function;
-            } else {
-                let address = (public.section, public.offset);
+        for (PublicSymbol { name: spelling, section, offset, function: fallback }, target) in symbols {
+            let pending = PendingAlias { spelling, address: (section, offset), target, fallback };
+            let mut resolved = changed[&(pending.target, section, offset)];
+            if resolved.is_none() {
+                let address = pending.address;
                 let (mut lo, mut hi) = (0, map.len());
                 while lo < hi {
                     let mid = lo + (hi - lo) / 2;
@@ -568,13 +580,13 @@ impl<'a> PublicAliases<'a> {
                     if at != address {
                         break;
                     }
-                    if name_key(name(bytes, 14)?) == target {
-                        public.function = u32_at(bytes, 4)? & 2 != 0;
+                    if name_key(name(bytes, 14)?) == pending.target {
+                        resolved = Some(u32_at(bytes, 4)? & 2 != 0);
                         break;
                     }
                 }
             }
-            publics.push(public);
+            publics.push(pending.finish(resolved));
         }
         Ok(())
     }

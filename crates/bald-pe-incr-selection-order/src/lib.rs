@@ -226,6 +226,11 @@ fn active(state: &State<'_>) -> Option<Active> {
 fn archive<'a>(name: &'a str, state: &'a State<'_>) -> Option<&'a str> {
     state.archives.iter().find_map(|(path, _)| name.strip_prefix(path)?.starts_with('(').then_some(path.as_str()))
 }
+struct DirtyOwners {
+    retired: bool,
+    independent: bool,
+}
+
 /// Whether a dirty owner retired, and whether every dirty owner's native
 /// order is independent. Only dirty owners are inspected. The cold directory
 /// authenticates the unchanged graph's absence of order-sensitive data/eager
@@ -234,7 +239,7 @@ fn dirty_owners(
     state: &State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     needs_guid_order: bool,
-) -> Result<(bool, bool), Decline> {
+) -> Result<DirtyOwners, Decline> {
     let retired = objects.iter().any(|(oi, _)| state.objects[*oi].is_removed());
     if retired && needs_guid_order {
         return Err(Decline::because(
@@ -246,7 +251,7 @@ fn dirty_owners(
         .iter()
         .filter(|(oi, _)| semantic(&state.objects[*oi].name))
         .all(|(_, object)| namespace::order_independent_with(object, &state.archives));
-    Ok((retired, independent))
+    Ok(DirtyOwners { retired, independent })
 }
 /// Native append paths prove new CGU/member bytes and bindings. Only new
 /// slots beyond the authenticated old owner ceiling may initialize rows.
@@ -488,7 +493,7 @@ fn prepare_present(
         Some([0]) => false,
         _ => return Err("selected namespace witness mode is invalid".into()),
     };
-    let (retired, independent) = dirty_owners(state, objects, needs_guid_order)?;
+    let DirtyOwners { retired, independent } = dirty_owners(state, objects, needs_guid_order)?;
     let native_selection = !needs_guid_order && independent && tree.get(8).flatten().as_deref() == Some(&[1]);
     let mut valid = tree.get(6).flatten().as_deref() == Some(&[1]) && !retired;
     let mut born = false;

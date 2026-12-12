@@ -13,8 +13,38 @@ pub struct Names<'a>(Bytes<'a>);
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
     pub key: u128,
-    pub resolved: Resolved,
-    pub owner: Option<u32>,
+    resolved: Resolved,
+    owner: Option<DefinitionOwner>,
+}
+
+/// The 24-bit tag stores one plus the owner index, reserving zero for
+/// definitions without recorded ownership.
+#[derive(Debug, Clone, Copy)]
+pub struct DefinitionOwner(u32);
+impl DefinitionOwner {
+    #[inline]
+    pub fn new(index: u32) -> Option<Self> {
+        (index < 0x00ff_ffff).then_some(Self(index))
+    }
+}
+impl Entry {
+    #[inline]
+    pub fn unowned(key: u128, resolved: Resolved) -> Self {
+        Self { key, resolved, owner: None }
+    }
+
+    #[inline]
+    pub fn definition(key: u128, rva: u64, out: u32, owner: DefinitionOwner) -> Self {
+        Self { key, resolved: Resolved::Defined { rva, out }, owner: Some(owner) }
+    }
+
+    pub fn owner(&self) -> Option<u32> {
+        self.owner.map(|owner| owner.0)
+    }
+
+    pub fn resolved(&self) -> Resolved {
+        self.resolved
+    }
 }
 impl Default for Names<'_> {
     fn default() -> Self {
@@ -33,9 +63,7 @@ impl Names<'static> {
                 Resolved::Address(value) => (2, value),
                 Resolved::Gone => (3, 0),
             };
-            if tag & 255 == 0
-                && let Some(owner) = entry.owner.filter(|&o| o < 0x00ff_ffff)
-            {
+            if let Some(DefinitionOwner(owner)) = entry.owner {
                 tag |= (u64::from(owner) + 1) << 40;
             }
             Le::put_at::<u64>(&mut row, 16, tag);
@@ -47,7 +75,7 @@ impl Names<'static> {
 }
 impl From<Vec<(u128, Resolved)>> for Names<'static> {
     fn from(rows: Vec<(u128, Resolved)>) -> Self {
-        Self::record(rows.into_iter().map(|(key, resolved)| Entry { key, resolved, owner: None }))
+        Self::record(rows.into_iter().map(|(key, resolved)| Entry::unowned(key, resolved)))
     }
 }
 fn number(bytes: &[u8]) -> u64 {

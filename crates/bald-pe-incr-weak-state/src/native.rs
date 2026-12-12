@@ -73,14 +73,18 @@ fn seed_cold_present(
     }
     Ok(())
 }
+pub enum ArchiveChange {
+    Unchanged,
+    Proven,
+    Unproven,
+}
 #[inline(always)]
 pub fn selection(
     root: Id,
-    proven: bool,
-    archive_changed: bool,
+    change: ArchiveChange,
     selected: Option<&bald_pe_incr_selection::Selected>,
 ) -> Result<(), String> {
-    if root != [0; 16] && ((archive_changed && !proven) || selected.is_some_and(|s| s.has_imports())) {
+    if root != [0; 16] && (matches!(change, ArchiveChange::Unproven) || selected.is_some_and(|s| s.has_imports())) {
         return Err("weak election needs its exact selected-input order and import scope".into());
     }
     Ok(())
@@ -446,4 +450,13 @@ fn public_delta(groups: &Tree<'_>, strength: &Tree<'_>, old: &[(u128, Id)], new:
         b += usize::from(current.is_some());
     }
     Some(true)
+}
+
+#[test]
+fn election_rejects_unproven_changes_only_for_present_roots() {
+    use ArchiveChange::{Proven, Unchanged, Unproven};
+    assert!(selection([0; 16], Unproven, None).is_ok());
+    assert!(selection([1; 16], Unchanged, None).is_ok());
+    assert!(selection([1; 16], Proven, None).is_ok());
+    assert!(selection([1; 16], Unproven, None).is_err());
 }

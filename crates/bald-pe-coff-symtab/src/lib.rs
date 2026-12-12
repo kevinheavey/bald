@@ -218,10 +218,29 @@ fn long_section_name(offset: usize) -> Vec<u8> {
     name
 }
 
+// A site's GNU fallback must never be emitted as an absolute definition.
+// A real absolute can also have all bits set.
+enum LinkerValue {
+    Undefined,
+    Absolute(u64),
+}
+
+impl LinkerValue {
+    fn classify(value: u64, name: &[u8], unresolved: &FxHashSet<&[u8]>) -> Self {
+        if value == u64::MAX && unresolved.contains(name) { Self::Undefined } else { Self::Absolute(value) }
+    }
+
+    fn fields(self) -> (u64, i16) {
+        match self {
+            Self::Undefined => (0, 0),
+            Self::Absolute(value) => (value, bald_coff_types::IMAGE_SYM_ABSOLUTE as i16),
+        }
+    }
+}
+
 /// The inputs' named symbols where they stand in the image, then the
 /// linker's: its own definitions, absolute values and import entries.
 fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_>) {
-    const IMAGE_SYM_ABSOLUTE: i16 = -1;
     const FUNCTION: u16 = 0x20;
     let mut aliases = FxHashSet::default();
     let mut weak_symbols = Vec::new();
@@ -374,13 +393,7 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
             && !aliases.contains(name)
             && !(inputs.referenced_only && matches!(name, b"@feat.00" | b"@comp.id"))
         {
-            // GNU partial links keep missing names undefined in the table;
-            // their site-dependent relocation fallback is not an ABS value.
-            let (value, section) = if value == u64::MAX && inputs.unresolved.contains(name) {
-                (0, 0)
-            } else {
-                (value, IMAGE_SYM_ABSOLUTE)
-            };
+            let (value, section) = LinkerValue::classify(value, name, inputs.unresolved).fields();
             linker.push((Cow::Borrowed(name), value, section, 0));
         }
     }
@@ -628,8 +641,7 @@ fn paired_imports(
     }
     for (&name, &value) in inputs.absolutes {
         if !inputs.definitions.contains_key(name) {
-            let (value, section) =
-                if value == u64::MAX && inputs.unresolved.contains(name) { (0, 0) } else { (value, -1) };
+            let (value, section) = LinkerValue::classify(value, name, inputs.unresolved).fields();
             ordinary.push((Cow::Borrowed(name), value, section, 0));
         }
     }
@@ -722,6 +734,15 @@ fn sort_linker(rows: &mut [LinkerSymbol<'_>]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_unresolved_max_is_undefined() {
+        let mut missing = FxHashSet::default();
+        missing.insert(b"unknown".as_slice());
+        assert_eq!(LinkerValue::classify(u64::MAX, b"unknown", &missing).fields(), (0, 0));
+        assert_eq!(LinkerValue::classify(u64::MAX, b"abs", &missing).fields(), (u64::MAX, -1));
+        assert_eq!(LinkerValue::classify(0, b"unknown", &missing).fields(), (0, -1));
+    }
+
     #[test]
     fn suffix_strings_keep_each_original_offset() {
         let bytes = b"\0\0\0\0abc_longname1\0c_longname1\0zzzzzzzzzzz\0aaaaaaaaaaaaa\0mainCRTStartup\0";

@@ -100,6 +100,24 @@ fn growing_and_shrinking_update_live_bounds_and_retire_only_written_bytes() {
     assert_eq!(plan.clear, Some(0x3000..0x3018));
     let bindings: BTreeMap<_, _> = plan.bindings::<false>().into_iter().collect();
     assert_eq!(bindings.len(), 7);
+    let changes: Vec<_> = plan.binding_changes().collect();
+    assert_eq!(
+        changes[0],
+        (
+            symbol_key(b"__RUNTIME_PSEUDO_RELOC_LIST__"),
+            Resolved::Defined { rva: 0x3000, out: 2 },
+            Resolved::Defined { rva: 0x6000, out: 4 }
+        )
+    );
+    assert_eq!(
+        changes[3],
+        (
+            symbol_key(b"___RUNTIME_PSEUDO_RELOC_LIST_END__"),
+            Resolved::Defined { rva: 0x3018, out: 2 },
+            Resolved::Defined { rva: 0x6024, out: 4 }
+        )
+    );
+    assert_eq!(changes[6], (symbol_key(b"__rt_psrelocs_size"), Resolved::Absolute(24), Resolved::Absolute(36)));
     assert_eq!(bindings[&symbol_key(b"__RUNTIME_PSEUDO_RELOC_LIST__")], Resolved::Defined { rva: 0x6000, out: 4 });
     assert_eq!(bindings[&symbol_key(b"__rt_psrelocs_end")], Resolved::Defined { rva: 0x6024, out: 4 });
     assert_eq!(bindings[&symbol_key(b"__rt_psrelocs_size")], Resolved::Absolute(36));
@@ -125,6 +143,8 @@ fn changed_iat_locations_rewrite_runtime_words_without_new_source_rows() {
         into_plan(prepare::<true>(View::parse(&bytes).unwrap(), &BTreeMap::new(), |_| None, |_| Some(0x8000)).unwrap());
     assert_eq!(plan.ledger, bytes);
     assert_eq!(plan.bindings::<false>().len(), 4);
+    assert_eq!(plan.binding_changes().count(), 4);
+    assert!(plan.binding_changes().all(|(_, old, new)| old == new));
     assert_eq!(Le::get_at::<u32>(&plan.bytes, 12), 0x8000);
     assert!(plan.clear.is_none());
 }

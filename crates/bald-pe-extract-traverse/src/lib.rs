@@ -11,6 +11,17 @@ use bald_pe_extract_types::{
 };
 mod export_roots;
 use bald_pe_extract_scan::providers as gnu;
+enum PreparedWalk<'a> {
+    Gnu(&'a gnu::Providers, bald_pe_extract_scan::events::Reads),
+    Lld {
+        symbol_count: usize,
+        eager_parsed: Vec<bald_pe_extract_queue::Parsed>,
+        queue_defined: Vec<usize>,
+        stage_two: Vec<usize>,
+        lto_output: Vec<bool>,
+    },
+}
+
 pub struct Input<'ctx, 'lto, 'a> {
     pub paths: &'ctx [std::path::PathBuf],
     pub datas: &'ctx [&'a [u8]],
@@ -334,29 +345,22 @@ pub fn extract<'a>(
             Some(state) => state,
             None => archive_extract::IdState::new(names.symbol_count())?,
         };
-        let gnu_reads = gnu.as_ref().map(|g| {
+        let walk = if let Some(g) = &gnu {
             let timed: Vec<_> = gnu_exports
                 .iter()
                 .copied()
                 .chain(alternate_roots.ordered.iter().map(|&id| (g.reference(id), id, false)))
                 .collect();
-            bald_pe_extract_scan::events::Reads::new(
+            let reads = bald_pe_extract_scan::events::Reads::new(
                 g,
                 &initial,
                 (&slots, &objects, &definition_slots, eager_count),
                 &eager,
                 command_line,
                 &timed,
-            )
-        });
-        let definer = |id| {
-            let member = gnu.as_ref().map_or_else(|| ar_index.get(id).copied().flatten(), |g| g.resolve(id, ar_index));
-            if member.is_none() {
-                missing_definers.insert(id);
-            }
-            member
-        };
-        let queue_inputs = (!exports.gnu).then(|| {
+            );
+            PreparedWalk::Gnu(g, reads)
+        } else {
             let known = &*names;
             bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
                 known.lookup(name)
@@ -395,8 +399,14 @@ pub fn extract<'a>(
                 .filter(|id| !(alternate_roots.ordered.contains(id) && queued.contains(id)))
                 .chain(helper_root)
                 .collect();
-            (names.symbol_count(), eager_parsed, defined, stage_two, lto_output)
-        });
+            PreparedWalk::Lld {
+                symbol_count: names.symbol_count(),
+                eager_parsed,
+                queue_defined: defined,
+                stage_two,
+                lto_output,
+            }
+        };
         // The last round's checkpoint, where its loads are still this round's.
         let (walk_base, import_base) = (objects.len(), imports.len());
         let first =
@@ -447,94 +457,110 @@ pub fn extract<'a>(
             speculated: &mut speculated,
             loads: loads.as_mut(),
         };
-        let (_, mut live_state) = if let Some(gnu) = &gnu {
-            let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-                let load =
-                    bald_pe_extract_member::load(par, &mut held, (&inputs, &mut caches), loc, *reason, frontier)?;
-                Ok(load.symbols().clone())
-            };
-            bald_pe_extract_scan::walk::extend_with_retry(
-                state,
-                gnu_reads.unwrap(),
-                definer,
-                load,
-                |loc, id| gnu.arrival(id, loc.0),
-                |name, member| gnu.direct_after_import(name, member, ar_index),
-            )
-        } else {
-            let (symbol_count, eager_parsed, queue_defined, stage_two, lto_output) =
-                queue_inputs.expect("lld-link mode prepares its queue");
-            use bald_pe_extract_queue as queue;
-            let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
-            let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
-                .map(|i| {
-                    (if lto_output[i] { slots[i] } else { definition_slots[i] }, queue::Step::Object(&eager_parsed[i]))
-                })
-                .chain(archives.keys().filter(|slot| !defaults.contains(slot)).map(|&s| (s, queue::Step::Library(s))))
-                .collect();
-            steps.sort_by_key(|&(slot, _)| slot);
-            let walk = queue::Walk {
-                symbol_count,
-                defined: queue_defined,
-                command_line: steps.into_iter().map(|(_, step)| step).collect(),
-                deferred_libraries: &deferred_libraries,
-                stage_two: &stage_two,
-                // Each round replays the queue with every library known so far,
-                // so the last round alone decides, with fallbacks in place.
-                fallbacks: true,
-                banned: &banned,
-            };
-            let archives = &*archives;
-            let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
-            let mut taken = None;
-            let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-                let step = (loc, *reason, frontier);
-                let loaded = bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)?;
-                if first
-                    && let bald_pe_extract_member::QueueLoad::LoadedObject(entry) = &loaded
-                    && entry.requests_unloaded
-                    && taken.is_none()
-                {
-                    let view = held.view((walk_base, import_base), requesters.len());
-                    taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
-                }
-                Ok(loaded.into_entry())
-            };
-            let shadow = (bald_env::test_hooks() && lld_from.is_some()).then(|| walk.clone());
-            let (outcome, checkpoint) = queue::walk_with_optional(walk, &optional, lookups, load, lld_from)?;
-            if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
-                // The same selection and state as walking afresh, or the checkpoint missed state.
-                let mut fresh = before.walk();
+        let (_, mut live_state) = match walk {
+            PreparedWalk::Gnu(gnu, reads) => {
+                let definer = |id| {
+                    let member = gnu.resolve(id, ar_index);
+                    if member.is_none() {
+                        missing_definers.insert(id);
+                    }
+                    member
+                };
+                let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
+                    let load =
+                        bald_pe_extract_member::load(par, &mut held, (&inputs, &mut caches), loc, *reason, frontier)?;
+                    Ok(load.symbols().clone())
+                };
+                bald_pe_extract_scan::walk::extend_with_retry(
+                    state,
+                    reads,
+                    definer,
+                    load,
+                    |loc, id| gnu.arrival(id, loc.0),
+                    |name, member| gnu.direct_after_import(name, member, ar_index),
+                )
+            }
+            PreparedWalk::Lld { symbol_count, eager_parsed, queue_defined, stage_two, lto_output } => {
+                use bald_pe_extract_queue as queue;
+                let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
+                let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
+                    .map(|i| {
+                        (
+                            if lto_output[i] { slots[i] } else { definition_slots[i] },
+                            queue::Step::Object(&eager_parsed[i]),
+                        )
+                    })
+                    .chain(
+                        archives.keys().filter(|slot| !defaults.contains(slot)).map(|&s| (s, queue::Step::Library(s))),
+                    )
+                    .collect();
+                steps.sort_by_key(|&(slot, _)| slot);
+                let walk = queue::Walk {
+                    symbol_count,
+                    defined: queue_defined,
+                    command_line: steps.into_iter().map(|(_, step)| step).collect(),
+                    deferred_libraries: &deferred_libraries,
+                    stage_two: &stage_two,
+                    // Each round replays the queue with every library known so far,
+                    // so the last round alone decides, with fallbacks in place.
+                    fallbacks: true,
+                    banned: &banned,
+                };
+                let archives = &*archives;
+                let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
+                let mut taken = None;
                 let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                     let step = (loc, *reason, frontier);
-                    Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?
-                        .into_entry())
+                    let loaded =
+                        bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)?;
+                    if first
+                        && let bald_pe_extract_member::QueueLoad::LoadedObject(entry) = &loaded
+                        && entry.requests_unloaded
+                        && taken.is_none()
+                    {
+                        let view = held.view((walk_base, import_base), requesters.len());
+                        taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
+                    }
+                    Ok(loaded.into_entry())
                 };
-                let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
-                let mut differs = held.differs(&fresh);
-                differs.extend(queue::outcome_differs(&outcome, &walked));
-                anyhow::ensure!(differs.is_empty(), "a resumed selection walk differs: {}", differs.join(", "));
+                let shadow = (bald_env::test_hooks() && lld_from.is_some()).then(|| walk.clone());
+                let (outcome, checkpoint) = queue::walk_with_optional(walk, &optional, lookups, load, lld_from)?;
+                if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
+                    // The same selection and state as walking afresh, or the checkpoint missed state.
+                    let mut fresh = before.walk();
+                    let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
+                        let step = (loc, *reason, frontier);
+                        Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?
+                            .into_entry())
+                    };
+                    let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
+                    let mut differs = held.differs(&fresh);
+                    differs.extend(queue::outcome_differs(&outcome, &walked));
+                    anyhow::ensure!(differs.is_empty(), "a resumed selection walk differs: {}", differs.join(", "));
+                }
+                if first {
+                    *resume = checkpoint
+                        .zip(taken)
+                        .map(|(checkpoint, loaded)| {
+                            Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded })
+                        })
+                        .map_or(Checkpoint::Empty, Checkpoint::Lld);
+                }
+                missing_definers.extend(outcome.missed);
+                // Where lld-link would report a duplicate (LLD #31950), leave the
+                // member out and run the pass again: links it accepts never do.
+                let eager = (&objects[..eager_count], &summaries[..eager_count]);
+                let suspects =
+                    bald_pe_selection_facts::replay::parse_suspects(outcome.suspects, force_multiple, cached_objects)?;
+                for found in queue::duplicates(suspects.into_iter(), eager, |loc| cached_objects.get(&loc), names) {
+                    banned_more |= banned.insert(found);
+                }
+                // The objects loaded before the late roots lead the result; imports are not objects.
+                let early = outcome.order[..outcome.stage_one].iter().filter(|loc| cached_objects.contains_key(loc));
+                cache.stage_one = Some((eager_count + early.count(), Vec::new()));
+                selection = Some(outcome.order);
+                Ok((Default::default(), outcome.state))
             }
-            if first {
-                *resume = checkpoint
-                    .zip(taken)
-                    .map(|(checkpoint, loaded)| Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded }))
-                    .map_or(Checkpoint::Empty, Checkpoint::Lld);
-            }
-            missing_definers.extend(outcome.missed);
-            // Where lld-link would report a duplicate (LLD #31950), leave the
-            // member out and run the pass again: links it accepts never do.
-            let eager = (&objects[..eager_count], &summaries[..eager_count]);
-            let suspects =
-                bald_pe_selection_facts::replay::parse_suspects(outcome.suspects, force_multiple, cached_objects)?;
-            for found in queue::duplicates(suspects.into_iter(), eager, |loc| cached_objects.get(&loc), names) {
-                banned_more |= banned.insert(found);
-            }
-            // The objects loaded before the late roots lead the result; imports are not objects.
-            let early = outcome.order[..outcome.stage_one].iter().filter(|loc| cached_objects.contains_key(loc));
-            cache.stage_one = Some((eager_count + early.count(), Vec::new()));
-            selection = Some(outcome.order);
-            Ok((Default::default(), outcome.state))
         }?;
         if std::mem::take(&mut banned_more) {
             previous_state = None;

@@ -50,7 +50,7 @@ pub fn patch<D: AsRef<[u8]>>(
     }
     let mut state = State::decode(encoded)?;
     if state.machine != machine
-        || incremental::recorded_generation(snapshot) != Some(state.revision)
+        || incremental::recorded_revision(snapshot) != Some(incremental::Revision::new(state.revision))
         || snapshot.get(48..64)? != state.image_hash
     {
         return None;
@@ -84,21 +84,25 @@ pub fn patch<D: AsRef<[u8]>>(
         }
         state.objects[index].digest = bald_pe_write_plan::coff_content_digest(&object);
     }
-    let pdb = match pdb {
-        None => None,
+    let (mut plan, pdb) = match pdb {
+        None => (plan.into_image(), None),
         Some(pdb) => {
             let reader = bald_pe_pdb::PatchReader::new(pdb.bytes)?;
             let at = reader.guid_offset()?;
             let old_guid = pdb.bytes.get(at..at + 16)?;
             let tables = pdb.uses?;
             let mut uses = bald_pdb_uses::uses::Uses::decode(tables.types(), tables.globals(), old_guid)?;
-            let writes = incremental::prepare_pdb(par, &mut plan, pdb.bytes, pdb.page_size, phase).ok()?;
-            Some(PdbWrites {
-                writes: writes.writes,
-                len: writes.len,
-                states: Vec::new(),
-                uses: Some(uses.table_writes(plan.guid)),
-            })
+            let (plan, writes) = incremental::prepare_pdb(par, plan, pdb.bytes, pdb.page_size, phase).ok()?;
+            let guid = plan.guid;
+            (
+                plan,
+                Some(PdbWrites {
+                    writes: writes.writes,
+                    len: writes.len,
+                    states: Vec::new(),
+                    uses: Some(uses.table_writes(guid)),
+                }),
+            )
         }
     };
     let mut image = Image::new(output);

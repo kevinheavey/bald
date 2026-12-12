@@ -271,12 +271,24 @@ pub struct Outcome {
     pub stage_one: usize,
 }
 
+#[derive(Clone, Copy)]
+struct FallbackRound {
+    discovered: bool,
+    pending: bool,
+}
+
+impl FallbackRound {
+    fn settled(self) -> bool {
+        !self.discovered && !self.pending
+    }
+}
+
 /// Only the fallback round can resume with aliases and unfinished work.
 #[derive(Clone)]
 enum Point {
     Initial,
     Deferred,
-    Fallback { stage_one: usize, aliased: FxHashSet<usize>, new: bool, busy: bool },
+    Fallback { stage_one: usize, aliased: FxHashSet<usize>, round: FallbackRound },
 }
 
 /// A walk's queue just before it parsed a member that requests a library
@@ -572,7 +584,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     // Fallbacks are set before the queue runs again, each round; a queued
     // fetch still leaves its name undefined until the member loads.
     let (stage_one, mut aliased, mut round) = match resumed {
-        Some(Point::Fallback { stage_one, aliased, new, busy }) => (stage_one, aliased, Some((new, busy))),
+        Some(Point::Fallback { stage_one, aliased, round }) => (stage_one, aliased, Some(round)),
         _ => {
             for &id in stage_two {
                 queue.reference(id)?;
@@ -582,14 +594,14 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     };
     let mut first_round = true;
     loop {
-        let (new, busy) = match round.take() {
+        let progress = match round.take() {
             Some(flags) => flags,
             None => fallback_round(&mut queue, &mut aliased, (fallbacks, optional))?,
         };
-        let point = first_round.then(|| Point::Fallback { stage_one, aliased: aliased.clone(), new, busy });
+        let point = first_round.then(|| Point::Fallback { stage_one, aliased: aliased.clone(), round: progress });
         drain(&mut queue, point.as_ref())?;
         first_round = false;
-        if !new && !busy {
+        if progress.settled() {
             break;
         }
     }
@@ -638,7 +650,7 @@ fn fallback_round(
     queue: &mut Queue<'_>,
     aliased: &mut FxHashSet<usize>,
     (fallbacks, optional): (bool, &[usize]),
-) -> Result<(bool, bool)> {
+) -> Result<FallbackRound> {
     let mut new = false;
     for (_, from, to) in sorted(&queue.selection.declared) {
         if !fallbacks || !queue.selection.state.referenced_undefined(from) || aliased.contains(&from) {
@@ -657,7 +669,7 @@ fn fallback_round(
         new = true;
     }
     reference_optional(queue, optional)?;
-    Ok((new, !queue.tasks.is_empty()))
+    Ok(FallbackRound { discovered: new, pending: !queue.tasks.is_empty() })
 }
 
 /// Fetch each of `optional` that is undefined and that a read library
@@ -756,4 +768,14 @@ fn library_file_name(name: &[u8]) -> Vec<u8> {
         file.extend_from_slice(b".lib");
     }
     file
+}
+
+#[test]
+fn fallback_round_exhausts_both_sources_of_progress() {
+    for discovered in [false, true] {
+        for pending in [false, true] {
+            let round = FallbackRound { discovered, pending };
+            assert_eq!(round.settled(), (discovered, pending) == (false, false));
+        }
+    }
 }

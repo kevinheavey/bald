@@ -167,11 +167,10 @@ pub struct Prepared {
 }
 pub(crate) fn prepare(
     state: &mut State<'_>,
-    objects: &[(usize, CoffObject<'_>)],
-    invariants: &[u64],
+    objects: &plan::CheckedObjects<'_, '_>,
     cache: CacheRead<'_>,
 ) -> Result<Prepared, Decline> {
-    if !objects.iter().zip(invariants).any(|((owner, _), digest)| state.objects[*owner].invariants != *digest) {
+    if !objects.iter().any(|((owner, _), digest)| state.objects[*owner].invariants != *digest) {
         return Ok(Prepared::default());
     }
     // Only a fixed-binding transition opens this session; ordinary body edits
@@ -196,7 +195,7 @@ pub(crate) fn prepare(
     let mut prior = Vec::new();
     let mut affected = BTreeSet::new();
     let mut rows = Vec::new();
-    for ((owner, object), &guard) in objects.iter().zip(invariants) {
+    for ((owner, object), &guard) in objects.iter() {
         if state.objects[*owner].invariants == guard {
             continue;
         }
@@ -383,7 +382,7 @@ pub(crate) fn prepare(
             let names = spellings.get_or_init(|| {
                 objects
                     .iter()
-                    .flat_map(|(_, o)| {
+                    .flat_map(|((_, o), _)| {
                         o.symbols
                             .iter()
                             .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL)
@@ -409,14 +408,14 @@ pub(crate) fn prepare(
             });
         } else {
             values.push((name, definers.first().map_or(Resolved::Gone, |r| Resolved::Absolute(u64::from(r.value)))));
-            if before.is_some() {
-                common_changes.push(bald_pe_incr_common::Change { before, after: None });
+            if let Some(before) = before {
+                common_changes.push(bald_pe_incr_common::Change::Removed(before));
             }
         }
         rows.push((key(state.generation, b"definers", name), codec::encode_selection(alignment, &definers, &aligners)));
     }
     // Update only after every owner, competing definition and directive proves.
-    for ((owner, object), &digest) in objects.iter().zip(invariants) {
+    for ((owner, object), &digest) in objects.iter() {
         if changed.contains_key(owner) {
             state.objects[*owner].invariants = digest;
             state.objects[*owner].has_directives = object

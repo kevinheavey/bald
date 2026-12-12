@@ -216,3 +216,36 @@ fn exact_numeric_scopes_cover_absent_roots_but_preserve_unknown_obligations() {
     assert!(roots.covered(1));
     assert!(!roots.covered(2));
 }
+
+#[test]
+fn every_wire_tag_agrees_with_borrowed_lookup() {
+    let actions = [
+        Action::Unknown,
+        Action::Selection,
+        Action::Entry,
+        Action::Export(u32::MAX),
+        Action::Pointer(8),
+        Action::Alias(42),
+        Action::Required,
+        Action::PrivateSection { owner: 1, section: 2 },
+        Action::BoundarySource { owner: 1, section: 3, symbol: None },
+        Action::SectionBoundary { owner: 2, section: 4, symbol: Some(2) },
+        Action::Topology { owner: 1, output: 2, alignment: 1 << 31, shape: 3 },
+        Action::TopologyOutput { output: 2, alignment: 16 },
+        Action::Conditional,
+    ];
+    let roots = Roots::record(actions.iter().enumerate().map(|(i, &action)| Root { key: i as u128, action }));
+    let mut bytes = Vec::new();
+    roots.encode(&mut bytes);
+    let decoded = Roots::parse(&mut Cursor::new(&bytes)).unwrap();
+    assert!(decoded.all().map(|root| root.action).eq(actions));
+    for (tag, at, bad) in [(0, 16, 13), (3, 28, 1), (7, 21, 1), (10, 23, 32), (11, 28, 3), (11, 32, 1), (12, 24, 1)] {
+        let mut damaged = bytes.clone();
+        damaged[8 + 40 * tag + at] = bad;
+        assert!(Roots::parse(&mut Cursor::new(&damaged)).is_none());
+    }
+    let duplicates = Roots::record([1, 2].into_iter().map(|target| Root { key: 5, action: Action::Alias(target) }));
+    bytes.clear();
+    duplicates.encode(&mut bytes);
+    assert!(Roots::parse(&mut Cursor::new(&bytes)).is_none());
+}

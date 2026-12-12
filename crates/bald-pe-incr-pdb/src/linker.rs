@@ -49,13 +49,13 @@ pub fn edits(
         let Ok(at) = names.binary_search_by_key(&name_key(name), |entry| entry.0) else {
             continue;
         };
-        let entry = names[at].1;
+        let entry = state.importable.entry(at);
         let (Some(spec), Some((section, offset, characteristics))) =
-            (state.importable.specs.get((entry >> 1) as usize), new.place(*rva))
+            (state.importable.specs.get(entry.spec() as usize), new.place(*rva))
         else {
             continue;
         };
-        if entry & 1 == 0 {
+        if !entry.is_thunk() {
             continue;
         }
         edits.thunks.push(NewThunk {
@@ -147,13 +147,13 @@ pub fn common(
         })
     };
     for change in changes {
-        if change.before == change.after {
+        if change.before() == change.after() {
             continue;
         }
-        if let Some(before) = change.before {
+        if let Some(before) = change.before() {
             edits.removed.push(contribution(before)?);
         }
-        if let Some(after) = change.after {
+        if let Some(after) = change.after() {
             let value = contribution(after)?;
             if groups {
                 let (_, name, characteristics, _, _) = Group::Common.member(value.section, value.offset, value.size);

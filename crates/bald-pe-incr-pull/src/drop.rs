@@ -9,6 +9,7 @@ use bald_pe_incr_refs::policy::refers;
 use bald_pe_incr_state::state::{PATCHED, State, name_key};
 use rustc_hash::FxHashSet;
 
+/// Return imports to retire only after checking the patch can keep its archive members.
 /// Why the patch must link in full: a name only the patch's objects
 /// referred to, which they no longer refer to, is an archive member's,
 /// and some member of the image has effects beyond its code and data
@@ -17,9 +18,9 @@ pub fn dropped(
     par: &bald_par::Par,
     state: &State,
     objects: &[(usize, CoffObject<'_>)],
-    retiring: &mut FxHashSet<u32>,
     managed_import: impl Fn(u128) -> bool,
-) -> Option<String> {
+) -> Result<FxHashSet<u32>, String> {
+    let mut retiring = FxHashSet::default();
     let mut in_patch = vec![0u64; state.objects.len().div_ceil(64)];
     for &(index, _) in objects {
         if let Some(word) = in_patch.get_mut(index / 64) {
@@ -80,14 +81,14 @@ pub fn dropped(
             && users.iter().all(|&user| gone(user))
             && !names.iter().any(|&key| now.contains(&key) || outside(key))
         {
-            return Some(format!(
+            return Err(format!(
                 "{} would no longer be pulled in, nor its exports made",
                 state.objects[*object as usize].name
             ));
         }
     }
     if keys.is_empty() {
-        return None;
+        return Ok(retiring);
     }
     let member = |index: usize| {
         if !state.objects[index].is_member() {
@@ -117,14 +118,14 @@ pub fn dropped(
     };
     // Retire individual imports, but rebuild when the set of DLLs
     // loaded (and hence initialized) by the executable changes.
-    let local = |key: u128| (state.local_imports).binary_search(&(key, u32::MAX)).is_ok();
+    let local = |key: u128| bald_pe_incr_model::LocalImportOwner::is_local(&state.local_imports, key);
     // The imports still referred to, by spec, and the DLLs they load.
     let live = std::cell::OnceCell::new();
     let live = || {
         live.get_or_init(|| {
-            let specs: FxHashSet<u32> = (state.importable.names.iter())
+            let specs: FxHashSet<u32> = (state.importable.entries())
                 .filter(|(key, _)| !unreferenced(*key))
-                .map(|(_, entry)| entry >> 1)
+                .map(|(_, entry)| entry.spec())
                 .collect();
             let dlls: FxHashSet<Vec<u8>> = (specs.iter())
                 .filter_map(|&spec| state.importable.specs.get(spec as usize))
@@ -151,7 +152,7 @@ pub fn dropped(
             .names
             .binary_search_by_key(&key, |entry| entry.0)
             .ok()
-            .map(|at| state.importable.names[at].1 >> 1);
+            .map(|at| state.importable.entry(at).spec());
         let Some(spec) = alias else {
             return Some("an import would no longer be referenced");
         };
@@ -165,7 +166,7 @@ pub fn dropped(
         (!loaded).then_some("the last import from a DLL would no longer be referenced")
     });
     if let Some(reason) = retired {
-        return Some(reason.into());
+        return Err(reason.into());
     }
     // Whether the name's definer was its only user: a member's own use,
     // such as of a string literal's COMDAT, never pulled the member in.
@@ -209,7 +210,7 @@ pub fn dropped(
     };
     // Most names something else still refers to; only the rest need their
     // definer looked up.
-    let owner = keys.into_iter().find_map(|key| {
+    let Some(owner) = keys.into_iter().find_map(|key| {
         if !unreferenced(key) {
             return None;
         }
@@ -218,7 +219,9 @@ pub fn dropped(
         };
         let owner = state.owner_of(rva)?;
         (member(owner) && !self_only(key, owner as u32) && !still_pulled(owner)).then_some(owner)
-    })?;
+    }) else {
+        return Ok(retiring);
+    };
     let effects = (0..state.objects.len()).any(|index| {
         let object = &state.objects[index];
         member(index)
@@ -230,10 +233,11 @@ pub fn dropped(
                     .flat_map(|d| &d.sections)
                     .any(|s| bald_pe_incr_model::keys::fixed_position(&s.key)))
     });
-    effects.then(|| {
-        format!(
+    if effects {
+        return Err(format!(
             "{} may no longer be needed, and a member's directives, initializers or TLS callbacks would go with it",
             state.objects[owner].name
-        )
-    })
+        ));
+    }
+    Ok(retiring)
 }

@@ -296,9 +296,7 @@ pub fn place(
     if let Some(name) = (object.symbols.iter().zip(&symbol_keys)).find_map(|(s, &k)| {
         (s.section_number == 0
             && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && (state.local_imports).binary_search(&(k, u32::MAX)).is_ok()
-            && (state.local_imports).binary_search(&(k, u32::MAX - 1)).is_err()
-            && (state.local_imports).binary_search(&(k, oi as u32)).is_err())
+            && bald_pe_incr_model::LocalImportOwner::warns(&state.local_imports, k, oi))
         .then(|| object.symbol_name(s))
     }) {
         return Err(format!(

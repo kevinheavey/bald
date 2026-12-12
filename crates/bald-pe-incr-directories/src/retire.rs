@@ -65,11 +65,9 @@ fn imports_present(
             .names
             .binary_search_by_key(&key, |row| row.0)
             .map_err(|_| "retired IAT has no archive provider proof")?;
-        let entry = state.importable.names[index].1;
-        if entry & 1 != 0 {
-            return Err("an import thunk was mistaken for a data IAT cell".into());
-        }
-        let spec = state.importable.specs.get((entry >> 1) as usize).ok_or("missing retired import specification")?;
+        let cell =
+            state.importable.entry(index).cell_spec().ok_or("an import thunk was mistaken for a data IAT cell")?;
+        let spec = state.importable.specs.get(cell as usize).ok_or("missing retired import specification")?;
         if wanted.insert(rva, spec).is_some_and(|old| old != spec) {
             return Err("conflicting retired IAT specifications".into());
         }

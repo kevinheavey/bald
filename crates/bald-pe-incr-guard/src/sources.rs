@@ -37,6 +37,16 @@ fn difference(old: &[u32], new: &[u32], changes: &mut BTreeMap<u32, i64>) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct GuardOwner(u32);
+impl GuardOwner {
+    const ROOT: Self = Self(u32::MAX);
+    fn object(index: usize) -> Option<Self> {
+        let id = u32::try_from(index).ok()?;
+        (id != Self::ROOT.0).then_some(Self(id))
+    }
+}
+
 pub fn update_kind(
     guard: &mut Guard<'_>,
     state: &State,
@@ -63,17 +73,18 @@ pub fn update_kind(
         }
         values.sort_unstable();
         let new = Rows::sorted(&values);
-        let original = initial.owner(*oi as u32).ok_or("guard contributor extent is malformed")?;
-        let old = guard.owners[kind].get(&(*oi as u32)).unwrap_or(&original);
+        let owner = GuardOwner::object(*oi).ok_or("invalid guard contributor index")?;
+        let original = initial.owner(owner.0).ok_or("guard contributor extent is malformed")?;
+        let old = guard.owners[kind].get(&owner.0).unwrap_or(&original);
         if old.same(&new) {
             continue;
         }
         let old = old.values().ok_or("guard contributor rows failed their committed identity")?;
         difference(&old, &values, &mut changes);
         if new.same(&original) {
-            guard.owners[kind].remove(&(*oi as u32));
+            guard.owners[kind].remove(&owner.0);
         } else {
-            guard.owners[kind].insert(*oi as u32, new);
+            guard.owners[kind].insert(owner.0, new);
         }
     }
     if kind == 0
@@ -112,15 +123,15 @@ pub fn update_kind(
         }
         values.sort_unstable();
         let new = Rows::sorted(&values);
-        let original = initial.owner(u32::MAX).ok_or("guard root extent is malformed")?;
-        let old = guard.owners[kind].get(&u32::MAX).unwrap_or(&original);
+        let original = initial.owner(GuardOwner::ROOT.0).ok_or("guard root extent is malformed")?;
+        let old = guard.owners[kind].get(&GuardOwner::ROOT.0).unwrap_or(&original);
         if !old.same(&new) {
             let old = old.values().ok_or("guard root identity failed")?;
             difference(&old, &values, &mut changes);
             if new.same(&original) {
-                guard.owners[kind].remove(&u32::MAX);
+                guard.owners[kind].remove(&GuardOwner::ROOT.0);
             } else {
-                guard.owners[kind].insert(u32::MAX, new);
+                guard.owners[kind].insert(GuardOwner::ROOT.0, new);
             }
         }
     }
@@ -143,4 +154,11 @@ pub fn update_kind(
         }
     }
     Ok(delta)
+}
+
+#[test]
+fn root_is_never_an_object_contributor() {
+    assert_eq!(GuardOwner::object(u32::MAX as usize), None);
+    assert_eq!(GuardOwner::object(u32::MAX as usize - 1).unwrap().0, u32::MAX - 1);
+    assert_eq!(GuardOwner::object(0).unwrap().0, 0);
 }

@@ -45,14 +45,24 @@ pub struct PdbWrites {
     pub uses: Option<bald_pdb_uses::uses::UseTables<bald_pdb_uses::uses::FileWrites>>,
 }
 
+/// Disjoint public edits for aliases outside the auto-import ledger.
+#[derive(Default)]
+pub struct AliasEdits {
+    added: Vec<Vec<u8>>,
+    retired: rustc_hash::FxHashSet<u128>,
+}
+
+impl AliasEdits {
+    pub fn apply(self, retired: &mut rustc_hash::FxHashSet<u128>) -> Vec<Vec<u8>> {
+        retired.extend(self.retired);
+        self.added
+    }
+}
+
 /// An /alternatename fallback can exist before its first caller. Only
 /// retire a public if this patch owns all its previous object references.
-pub fn alias_edits(
-    state: &State,
-    objects: &[(usize, CoffObject<'_>)],
-    retired: &mut rustc_hash::FxHashSet<u128>,
-) -> Vec<Vec<u8>> {
-    let Some(roots) = state.roots.as_ref().filter(|r| r.has_aliases()) else { return Vec::new() };
+pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasEdits {
+    let Some(roots) = state.roots.as_ref().filter(|r| r.has_aliases()) else { return AliasEdits::default() };
     let mut aliases = rustc_hash::FxHashSet::default();
     let mut previous = rustc_hash::FxHashSet::default();
     // The auto-import ledger already publishes these names, including
@@ -71,7 +81,7 @@ pub fn alias_edits(
         }
     }
     if aliases.is_empty() {
-        return Vec::new();
+        return AliasEdits::default();
     }
     let mut added = Vec::new();
     for (_, object) in objects {
@@ -86,8 +96,7 @@ pub fn alias_edits(
             }
         }
     }
-    retired.extend(previous);
-    added
+    AliasEdits { added, retired: previous }
 }
 
 pub struct Bindings<'a> {
@@ -249,7 +258,7 @@ pub fn update(
                     .names
                     .binary_search_by_key(&key, |entry| entry.0)
                     .ok()
-                    .is_some_and(|at| state.importable.names[at].1 & 1 != 0);
+                    .is_some_and(|at| state.importable.entry(at).is_thunk());
             let alias_function = pdb_input.code_publics
                 && code(*out)
                 && matches!(state.resolve_key(key), Some(Resolved::Defined { .. }))

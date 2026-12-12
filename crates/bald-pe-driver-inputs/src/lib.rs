@@ -244,6 +244,11 @@ pub fn retain_optional_definitions<'a, 'root>(
     if optional.into_iter().next().is_none() {
         return Ok(());
     }
+    let Some(machine) =
+        objects.first().map(|object| object.header.machine).or_else(|| imports.first().map(|i| i.machine))
+    else {
+        return Ok(());
+    };
     let imported: rustc_hash::FxHashSet<Vec<u8>> = imports
         .iter()
         .flat_map(|import| {
@@ -280,11 +285,6 @@ pub fn retain_optional_definitions<'a, 'root>(
         .map(|name| bald_coff_directive_option::DirectiveOption::Include.spell(name))
         .collect();
     if !directives.is_empty() {
-        let machine = objects
-            .first()
-            .map(|object| object.header.machine)
-            .or_else(|| imports.first().map(|i| i.machine))
-            .expect("an optional root definition has an input machine");
         let bytes = bald_pe_driver_directives::object_bytes(machine, directives.iter().map(Vec::as_slice))?;
         let bytes = context.storage().retain(bytes).as_slice();
         // A leading command-line object remains outside PDB compilands.

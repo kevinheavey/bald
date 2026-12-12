@@ -2,9 +2,14 @@ use bald_coff::CoffObject;
 use bald_coff_types::SymbolId;
 use bald_coff_types::{IMAGE_REL_AMD64_SECREL, IMAGE_REL_AMD64_SECTION, IMAGE_SYM_ABSOLUTE};
 
-/// A jump from `old` to `new`: `b` on ARM64, `jmp rel32` on x86-64.
-fn jump(arm64: bool, old: u64, new: u64) -> Result<Vec<u8>, String> {
-    let delta = new as i64 - old as i64;
+struct Jump {
+    entry: u64,
+    body: u64,
+}
+
+/// Encode a branch from the pinned entry to the relocated body.
+fn jump(arm64: bool, target: Jump) -> Result<Vec<u8>, String> {
+    let delta = target.body as i64 - target.entry as i64;
     if arm64 {
         if delta % 4 != 0 || !(-(1 << 27)..(1 << 27)).contains(&delta) {
             return Err("a jump is out of range".into());
@@ -53,11 +58,38 @@ fn file_offset(state: &State, rva: u64) -> Option<usize> {
         .find_map(|o| (rva >= o.rva && rva < o.rva + o.size).then(|| (o.file_off + rva - o.rva) as usize))
 }
 
+use bald_pe_write_types::{OutputSectionId, RelocTarget as Target};
+
+/// A pinned entry may differ from its relocated body. Never recover a
+/// direct entry by comparing addresses belonging to different symbols.
 #[derive(Clone, Copy)]
-struct Target {
-    absolute: bool,
-    rva: u64,
-    out: Option<u32>,
+struct SymbolRvas<'a> {
+    layout: &'a Layout,
+    index: usize,
+}
+impl<'a> SymbolRvas<'a> {
+    #[inline]
+    fn at(layout: &'a Layout, index: usize) -> Self {
+        Self { layout, index }
+    }
+    // Most relocations need only one column. Keep its lookup lazy.
+    #[inline]
+    fn body(self) -> u64 {
+        self.layout.actual[self.index]
+    }
+    #[inline]
+    fn public(self) -> u64 {
+        self.layout.public[self.index]
+    }
+    #[inline]
+    fn direct(self) -> bool {
+        let body = self.body();
+        body != NO_RVA && body == self.public()
+    }
+    #[inline]
+    fn contains_direct(layout: &Layout, rva: u64) -> bool {
+        rva != NO_RVA && layout.actual.iter().zip(&layout.public).any(|(&body, &public)| body == rva && public == rva)
+    }
 }
 
 fn resolve(
@@ -70,11 +102,12 @@ fn resolve(
     let symbol =
         object.symbols.get(index).ok_or_else(|| format!("{}: a relocation names a missing symbol", object.name))?;
     if symbol.section_number > 0 {
-        let rva = if unwind { layout.actual[index] } else { layout.public[index] };
+        let symbol_rvas = SymbolRvas::at(layout, index);
+        let rva = if unwind { symbol_rvas.body() } else { symbol_rvas.public() };
         if rva != NO_RVA {
             let si = symbol.section_number as usize - 1;
             let out = layout.outs.get(si).copied().flatten();
-            return Ok(Target { absolute: false, rva, out });
+            return Ok(Target::image(rva, out.map(OutputSectionId::from_u32)));
         }
         if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
             return Err(format!("{}: a relocation refers to a section this link leaves out", object.name));
@@ -82,31 +115,31 @@ fn resolve(
     } else if symbol.section_number == IMAGE_SYM_ABSOLUTE
         && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
     {
-        return Ok(Target { absolute: true, rva: u64::from(symbol.value), out: None });
+        return Ok(Target::absolute_value(u64::from(symbol.value)));
     }
     let mut name = object.symbol_name(symbol);
     let mut fallback = object.weak_fallback_index(SymbolId::from_usize_unchecked(index));
     loop {
         match state.resolve(name) {
             Some(Resolved::Defined { rva, out }) => {
-                return Ok(Target { absolute: false, rva, out: Some(out) });
+                return Ok(Target::image(rva, Some(OutputSectionId::from_u32(out))));
             }
             Some(Resolved::Absolute(value)) => {
-                return Ok(Target { absolute: true, rva: value, out: None });
+                return Ok(Target::absolute_value(value));
             }
             Some(Resolved::Address(rva)) => {
-                return Ok(Target { absolute: false, rva, out: None });
+                return Ok(Target::image(rva, None));
             }
             Some(Resolved::Gone) | None => {}
         }
         if matches!(name, b"__ImageBase" | b"___ImageBase" | b"__image_base__") {
-            return Ok(Target { absolute: false, rva: 0, out: None });
+            return Ok(Target::image(0, None));
         }
         match fallback.take() {
             Some(next) => {
                 let next = &object.symbols[next.index()];
                 if next.section_number == IMAGE_SYM_ABSOLUTE {
-                    return Ok(Target { absolute: true, rva: u64::from(next.value), out: None });
+                    return Ok(Target::absolute_value(u64::from(next.value)));
                 }
                 name = object.symbol_name(next);
             }
@@ -128,13 +161,7 @@ pub fn debug_target(
     layout: &Layout,
     index: usize,
 ) -> Option<bald_pe_write_plan::RelocTarget> {
-    let target = resolve(state, object, layout, index, true).ok()?;
-    use bald_pe_write_plan::RelocTarget;
-    Some(if target.absolute {
-        RelocTarget::absolute_value(target.rva)
-    } else {
-        RelocTarget::image(target.rva, target.out.map(bald_pe_write_types::OutputSectionId::from_u32))
-    })
+    resolve(state, object, layout, index, true).ok()
 }
 
 // An unchanged contribution still containing this named entry has no jump
@@ -204,12 +231,13 @@ fn relocate(
         }
         if bald_pe_incr_refs::is_address(state.machine, r.rtype) {
             let index = r.symbol.index();
-            let own = layout.actual[index] != NO_RVA;
+            let symbol_rvas = SymbolRvas::at(layout, index);
+            let own = symbol_rvas.body() != NO_RVA;
             let private = object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
             if own && private && !unwind && layout.shared[si] {
                 if target
-                    .out
-                    .is_some_and(|out| state.outputs[out as usize].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0)
+                    .out()
+                    .is_some_and(|out| state.outputs[out.index()].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0)
                 {
                     if state.code.retained.binary_search(&target.rva).is_err() {
                         emitted.code.retained.push(target.rva);
@@ -218,20 +246,16 @@ fn relocate(
                     emitted.private_data = true;
                 }
             } else if target
-                .out
-                .is_some_and(|out| state.outputs[out as usize].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0)
+                .out()
+                .is_some_and(|out| state.outputs[out.index()].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0)
                 && !(own && (unwind || private))
                 && bald_pe_incr_refs::has_addend(state.machine, r, &bytes)
                 && state.code.entry.binary_search(&target.rva).is_err()
             {
-                let direct = own && layout.actual[index] == layout.public[index]
+                let direct = symbol_rvas.direct()
                     || state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
-                        && (layouts.iter().any(|l| {
-                            l.actual
-                                .iter()
-                                .zip(&l.public)
-                                .any(|(&actual, &public)| actual == target.rva && public == target.rva)
-                        }) || unchanged_entry(state, object.symbol_name(&object.symbols[index]), target.rva));
+                        && (layouts.iter().any(|l| SymbolRvas::contains_direct(l, target.rva))
+                            || unchanged_entry(state, object.symbol_name(&object.symbols[index]), target.rva));
                 if direct {
                     emitted.code.entry.push(target.rva);
                 } else {
@@ -239,8 +263,8 @@ fn relocate(
                 }
             }
         }
-        let out = target.out.or_else(|| {
-            (!target.absolute && section_relative(state.arm64(), r.rtype))
+        let out = target.out().map(OutputSectionId::get).or_else(|| {
+            (!target.absolute() && section_relative(state.arm64(), r.rtype))
                 .then(|| {
                     state
                         .outputs
@@ -270,7 +294,7 @@ fn relocate(
         apply_reloc_with_weak(
             &mut bytes,
             RelocInput {
-                target_absolute: target.absolute,
+                target_absolute: target.absolute(),
                 machine: state.machine,
                 field: r.virtual_address as usize,
                 rtype: r.rtype,
@@ -404,7 +428,7 @@ pub fn emit(
 pub fn jumps(state: &State, layout: &Layout, image: &mut bald_pe_incr_image::image::Image<'_>) -> Result<(), String> {
     for &(old, new) in &layout.thunks {
         let at = file_offset(state, old).ok_or("a jump's address is outside the image")?;
-        image.write(at, &jump(state.arm64(), old, new)?)?;
+        image.write(at, &jump(state.arm64(), Jump { entry: old, body: new })?)?;
     }
     Ok(())
 }
@@ -452,4 +476,55 @@ mod padding_tests {
             assert_eq!(&bytes[5..], &[expected; 12]);
         }
     }
+}
+
+#[test]
+fn direct_entry_requires_a_real_undisplaced_body() {
+    let mut layout = Layout {
+        features: 0,
+        placed: vec![],
+        shared: vec![],
+        pdata: vec![],
+        outs: vec![],
+        actual: vec![12, 18, NO_RVA, 19],
+        public: vec![12, 19, NO_RVA, 18],
+        thunks: vec![],
+        freed: vec![],
+        old_ranges: vec![],
+        detail: bald_pe_incr_model::ObjectDetail { sections: vec![], pinned: vec![], pdb_state: vec![] },
+        new_names: vec![],
+        gone_names: vec![],
+        comdats: (0, 0),
+    };
+    assert!(SymbolRvas::at(&layout, 0).direct());
+    assert!(!SymbolRvas::at(&layout, 1).direct());
+    assert!(!SymbolRvas::at(&layout, 2).direct());
+    assert!(SymbolRvas::contains_direct(&layout, 12));
+    assert!(!SymbolRvas::contains_direct(&layout, 18));
+    assert!(!SymbolRvas::contains_direct(&layout, NO_RVA));
+    layout.public.clear();
+    assert_eq!(SymbolRvas::at(&layout, 1).body(), 18);
+    assert!(!SymbolRvas::at(&layout, 2).direct());
+    layout.actual.clear();
+    layout.public.push(12);
+    assert_eq!(SymbolRvas::at(&layout, 0).public(), 12);
+}
+#[test]
+fn named_target_cache_preserves_target_kinds() {
+    let section = OutputSectionId::from_u32(3);
+    let absolute = Target::absolute_value(12);
+    assert!(absolute.absolute());
+    assert!(absolute.out().is_none());
+    assert!(!Target::image(12, None).absolute());
+    assert_eq!(Target::image(12, Some(section)).out(), Some(section));
+    assert_eq!(size_of::<Option<Target>>(), 16);
+}
+#[test]
+fn branch_from_entry_to_relocated_body_in_either_direction() {
+    let forward = Jump { entry: 0x100, body: 0x108 };
+    let backward = Jump { entry: 0x108, body: 0x100 };
+    assert_eq!(jump(false, forward).unwrap(), [0xe9, 3, 0, 0, 0]);
+    assert_eq!(jump(false, backward).unwrap(), [0xe9, 0xf3, 0xff, 0xff, 0xff]);
+    assert_eq!(jump(true, Jump { entry: 0x100, body: 0x108 }).unwrap(), 0x1400_0002u32.to_le_bytes());
+    assert_eq!(jump(true, Jump { entry: 0x108, body: 0x100 }).unwrap(), 0x17ff_fffeu32.to_le_bytes());
 }

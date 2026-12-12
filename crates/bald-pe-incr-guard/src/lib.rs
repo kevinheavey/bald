@@ -28,7 +28,15 @@ fn read(state: &State, image: &Image<'_>, table: Table) -> Result<Vec<u32>, Stri
     }
     Ok(values)
 }
-fn allocate(state: &mut State, count: usize) -> Result<Table, Decline> {
+/// The count and reservation must be checked together before publication.
+struct Occupied(Table);
+impl Occupied {
+    fn fit(rva: u32, capacity: u32, entries: usize) -> Option<Self> {
+        let count = u32::try_from(entries).ok()?;
+        (count <= capacity && (rva == 0) == (capacity == 0)).then_some(Self(Table { rva, count, capacity }))
+    }
+}
+fn allocate(state: &mut State, count: usize) -> Result<Occupied, Decline> {
     let len = (count as u64).checked_mul(4).ok_or("guard table size overflows")?;
     let out = state
         .outputs
@@ -48,13 +56,12 @@ fn allocate(state: &mut State, count: usize) -> Result<Table, Decline> {
         ));
     }
     let capacity = bald_incremental_slots::incremental_slot_of(len).min(available) & !3;
+    let rva = u32::try_from(out.rva.checked_add(at).ok_or("guard table RVA overflows")?)
+        .map_err(|_| "guard table RVA exceeds u32")?;
+    let slots = u32::try_from(capacity / 4).map_err(|_| "guard capacity exceeds u32")?;
+    let table = Occupied::fit(rva, slots, count).ok_or("guard table count exceeds allocation")?;
     out.cursor = at + capacity;
-    Ok(Table {
-        rva: u32::try_from(out.rva.checked_add(at).ok_or("guard table RVA overflows")?)
-            .map_err(|_| "guard table RVA exceeds u32")?,
-        count: u32::try_from(count).map_err(|_| "guard table count exceeds u32")?,
-        capacity: u32::try_from(capacity / 4).map_err(|_| "guard capacity exceeds u32")?,
-    })
+    Ok(table)
 }
 fn change(state: &mut State, name: &[u8], value: Resolved, changed: &mut Vec<u128>) {
     let key = name_key(name);
@@ -177,10 +184,11 @@ pub fn prepare(
         let old = guard.tables[i];
         let mut table = old;
         if let Some(values) = values.as_ref() {
-            if values.len() > old.capacity as usize {
-                table = allocate(state, values.len())?;
-            }
-            table.count = u32::try_from(values.len()).map_err(|_| "guard table count exceeds u32")?;
+            let Occupied(next) = match Occupied::fit(old.rva, old.capacity, values.len()) {
+                Some(reused) => reused,
+                None => allocate(state, values.len())?,
+            };
+            table = next;
             if !values.is_empty() {
                 let at = state
                     .file_offset(u64::from(table.rva), values.len() as u64 * 4)
@@ -231,4 +239,14 @@ pub fn prepare(
     }
     state.guard = Some(guard);
     Ok(changed)
+}
+
+#[test]
+fn occupied_table_respects_reserved_slot_count() {
+    assert_eq!(Occupied::fit(0, 0, 0).unwrap().0, Table::default());
+    assert!(Occupied::fit(0, 2, 1).is_none());
+    assert!(Occupied::fit(16, 0, 0).is_none());
+    assert_eq!(Occupied::fit(16, 2, 0).unwrap().0.capacity, 2);
+    assert_eq!(Occupied::fit(16, 2, 2).unwrap().0.count, 2);
+    assert!(Occupied::fit(16, 2, 3).is_none());
 }

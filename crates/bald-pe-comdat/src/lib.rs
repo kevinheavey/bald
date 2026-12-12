@@ -129,12 +129,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
         if info[sidx].is_some() {
             bail!("{}: COMDAT section {} has multiple section-definition symbols", o.name, sidx + 1);
         }
-        // link.exe takes selection 0, which some vendor libraries carry, as
-        // LARGEST (LLD #211317 rejects it).
-        let selection = match aux[14] {
-            0 => IMAGE_COMDAT_SELECT_LARGEST,
-            selection => selection,
-        };
+        let selection = aux[14];
         if selection == IMAGE_COMDAT_SELECT_ASSOCIATIVE {
             // Only bigobj's 20-byte aux record has a high half (bytes
             // 16-17); in an ordinary 18-byte one those bytes are padding.
@@ -144,15 +139,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 bail!("{}: COMDAT section {} has invalid associative parent {}", o.name, sidx + 1, parent);
             }
             info[sidx] = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent - 1) });
-        } else if matches!(
-            selection,
-            IMAGE_COMDAT_SELECT_NODUPLICATES
-                | IMAGE_COMDAT_SELECT_ANY
-                | IMAGE_COMDAT_SELECT_SAME_SIZE
-                | IMAGE_COMDAT_SELECT_EXACT_MATCH
-                | IMAGE_COMDAT_SELECT_LARGEST
-                | 7 // IMAGE_COMDAT_SELECT_NEWEST: BFD keeps the first; LLD rejects below.
-        ) {
+        } else if let Some(selection) = LeaderSelection::decode(selection) {
             // LLVM/MSVC normally place the external leader immediately after
             // the section-definition symbol and its aux record. GNU COFF puts
             // all section definitions in one block and the external leaders
@@ -194,7 +181,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
                 (leaders[sidx].0 != u32::MAX).then(|| &o.symbols[leaders[sidx].0 as usize])
             };
             let (key, autortfm) = if let Some(leader) = leader {
-                let autortfm = selection == IMAGE_COMDAT_SELECT_ANY && autortfm::has_prefix(o, sidx, leader);
+                let autortfm = selection == LeaderSelection::Any && autortfm::has_prefix(o, sidx, leader);
                 (o.symbol_name(leader), autortfm)
             } else if o.symbols.get(leader_idx).is_some_and(|leader| {
                 leader.section_number as usize == sidx + 1
@@ -221,7 +208,7 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
             if key.is_empty() {
                 bail!("{}: COMDAT section {} has an empty key", o.name, sidx + 1);
             }
-            info[sidx] = Some(Comdat::Leader { key, selection, autortfm });
+            info[sidx] = Some(Comdat::Leader { key, selection: selection as u8, autortfm });
         } else {
             return Err(bald_error::unsupported(format!(
                 "{}: COMDAT section {} has unsupported selection {}",
@@ -306,17 +293,45 @@ pub fn has_autortfm_prefix(object: &CoffObject<'_>) -> bool {
     autortfm::in_object(object)
 }
 
+// Keep the wire byte in public and recorded roles. Only validated leaders
+// reach duplicate resolution. Associative sections have a parent instead.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum LeaderSelection {
+    NoDuplicates = IMAGE_COMDAT_SELECT_NODUPLICATES,
+    Any = IMAGE_COMDAT_SELECT_ANY,
+    SameSize = IMAGE_COMDAT_SELECT_SAME_SIZE,
+    ExactMatch = IMAGE_COMDAT_SELECT_EXACT_MATCH,
+    Largest = IMAGE_COMDAT_SELECT_LARGEST,
+    Newest = 7,
+    // Only the candidate map may tag an ANY copy for the slow path.
+    AutoRtfmAny = u8::MAX,
+}
+
+impl LeaderSelection {
+    fn decode(raw: u8) -> Option<Self> {
+        match raw {
+            IMAGE_COMDAT_SELECT_NODUPLICATES => Some(Self::NoDuplicates),
+            IMAGE_COMDAT_SELECT_ANY => Some(Self::Any),
+            IMAGE_COMDAT_SELECT_SAME_SIZE => Some(Self::SameSize),
+            IMAGE_COMDAT_SELECT_EXACT_MATCH => Some(Self::ExactMatch),
+            // link.exe accepts zero as LARGEST in some vendor libraries.
+            0 | IMAGE_COMDAT_SELECT_LARGEST => Some(Self::Largest),
+            7 => Some(Self::Newest),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ComdatWinner {
     input: InputSectionRef,
-    selection: u8,
+    selection: LeaderSelection,
     autortfm: bool,
     mixed: bool,
 }
 
-// Internal to the candidate map. Tagged copies take the slow path, leaving
-// ordinary ANY comparisons at two selection checks and no section reads.
-const AUTORTFM_ANY: u8 = u8::MAX;
+const _: () = assert!(size_of::<LeaderSelection>() == 1 && size_of::<ComdatWinner>() == 12);
 
 fn merge_comdat(
     previous: &mut ComdatWinner,
@@ -327,7 +342,7 @@ fn merge_comdat(
 ) -> Result<()> {
     // ANY retains the first definition without inspecting either contribution.
     // Avoid chasing section metadata for the common duplicate-template case.
-    if previous.selection == IMAGE_COMDAT_SELECT_ANY && candidate.selection == IMAGE_COMDAT_SELECT_ANY {
+    if previous.selection == LeaderSelection::Any && candidate.selection == LeaderSelection::Any {
         return Ok(());
     }
     let object = &objects[candidate.input.object().index()];
@@ -341,44 +356,45 @@ fn merge_comdat(
     // RTTI settings are valid; use LARGEST regardless of input order.
     if matches!(
         (previous.selection, candidate.selection),
-        (IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_LARGEST) | (IMAGE_COMDAT_SELECT_LARGEST, IMAGE_COMDAT_SELECT_ANY)
+        (LeaderSelection::Any, LeaderSelection::Largest) | (LeaderSelection::Largest, LeaderSelection::Any)
     ) {
-        previous.selection = IMAGE_COMDAT_SELECT_LARGEST;
-        candidate.selection = IMAGE_COMDAT_SELECT_LARGEST;
+        previous.selection = LeaderSelection::Largest;
+        candidate.selection = LeaderSelection::Largest;
     }
     // GCC marks typeinfo SAME_SIZE where clang writes ANY. lld in MinGW mode
     // merges the two as SAME_SIZE, including the auxiliary-length fallback.
     if mingw
         && matches!(
             (previous.selection, candidate.selection),
-            (IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_SAME_SIZE)
-                | (IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_COMDAT_SELECT_ANY)
+            (LeaderSelection::Any, LeaderSelection::SameSize) | (LeaderSelection::SameSize, LeaderSelection::Any)
         )
     {
-        previous.selection = IMAGE_COMDAT_SELECT_SAME_SIZE;
-        candidate.selection = IMAGE_COMDAT_SELECT_SAME_SIZE;
+        previous.selection = LeaderSelection::SameSize;
+        candidate.selection = LeaderSelection::SameSize;
     }
     if previous.selection != candidate.selection {
         bail!(
             "conflicting COMDAT selection for `{}`: {} in {} and {} in {}",
             String::from_utf8_lossy(key),
-            previous.selection,
+            previous.selection as u8,
             objects[previous_object].name,
-            candidate.selection,
+            candidate.selection as u8,
             object.name
         );
     }
     let old = &objects[previous_object].sections[previous_section];
     let new = &object.sections[section_index];
     match candidate.selection {
-        IMAGE_COMDAT_SELECT_NODUPLICATES => bail!(
+        LeaderSelection::NoDuplicates => bail!(
             "duplicate COMDAT `{}` in {} and {}",
             String::from_utf8_lossy(key),
             objects[previous_object].name,
             object.name
         ),
-        IMAGE_COMDAT_SELECT_ANY => {}
-        IMAGE_COMDAT_SELECT_SAME_SIZE => {
+        // GNU keeps the first NEWEST. AutoRTFM preference is handled
+        // separately, after all potential LARGEST promotions.
+        LeaderSelection::Any | LeaderSelection::AutoRtfmAny | LeaderSelection::Newest => {}
+        LeaderSelection::SameSize => {
             let auxiliary_length = |object: &CoffObject<'_>, section: usize| {
                 object.symbols.iter().enumerate().find_map(|(i, symbol)| {
                     (symbol.storage_class == IMAGE_SYM_CLASS_STATIC
@@ -406,7 +422,7 @@ fn merge_comdat(
                 );
             }
         }
-        IMAGE_COMDAT_SELECT_EXACT_MATCH => {
+        LeaderSelection::ExactMatch => {
             if old.size_of_raw_data != new.size_of_raw_data
                 || object.section_data(new) != objects[previous_object].section_data(old)
             {
@@ -418,18 +434,17 @@ fn merge_comdat(
                 );
             }
         }
-        IMAGE_COMDAT_SELECT_LARGEST => {
+        LeaderSelection::Largest => {
             if new.size_of_raw_data > old.size_of_raw_data {
                 *previous = candidate;
             }
         }
-        _ => unreachable!(),
     }
     Ok(())
 }
 
 /// Select every leader before output placement. This is necessarily a
-/// separate pass: IMAGE_COMDAT_SELECT_LARGEST may replace an earlier input,
+/// separate pass: LARGEST may replace an earlier input,
 /// and all associative sections must follow the final winner rather than the
 /// first candidate encountered. `mingw` (a GNU-style link) merges ANY with
 /// SAME_SIZE as lld's MinGW mode does; lld-link refuses the mix. Given
@@ -518,51 +533,45 @@ fn select_comdats_policy(
     gnu: Option<&mut Vec<bald_pe_warning::Warning>>,
     displaced: Option<&mut Vec<InputSectionRef>>,
 ) -> Result<Vec<Vec<bool>>> {
+    // Decode public roles and record the candidates in the same walk that
+    // initializes kept. Invalid selections must fail even without duplicates.
+    let mut groups = vec![Vec::new(); info.len()];
     let mut kept: Vec<Vec<bool>> = par
         .iter(info)
+        .zip(par.iter_mut(&mut groups))
         .enumerate()
-        .map(|(object, roles)| {
+        .map(|(object, (roles, group))| {
             roles
                 .iter()
                 .enumerate()
                 .map(|(section, role)| {
-                    if gnu.is_none() && matches!(role, Some(Comdat::Leader { selection: 7, .. })) {
-                        return Err(bald_error::unsupported(format!(
-                            "{}: COMDAT section {} has unsupported selection 7",
-                            objects[object].name,
-                            section + 1
-                        )));
+                    if let Some(Comdat::Leader { key, selection, autortfm }) = role {
+                        let Some(kind) = LeaderSelection::decode(*selection)
+                            .filter(|&kind| kind != LeaderSelection::Newest || gnu.is_some())
+                        else {
+                            return Err(bald_error::unsupported(format!(
+                                "{}: COMDAT section {} has unsupported selection {}",
+                                objects[object].name,
+                                section + 1,
+                                selection
+                            )));
+                        };
+                        let autortfm = !mingw && *autortfm;
+                        group.push((
+                            *key,
+                            ComdatWinner {
+                                input: InputSectionRef::from_indices_unchecked(object, section),
+                                selection: if autortfm { LeaderSelection::AutoRtfmAny } else { kind },
+                                autortfm,
+                                mixed: false,
+                            },
+                        ));
                     }
                     Ok(role.is_none() || matches!(role, Some(Comdat::Unique)))
                 })
                 .collect::<Result<Vec<_>>>()
         })
         .collect::<Result<Vec<_>>>()?;
-    let groups: Vec<_> = par
-        .iter(info)
-        .enumerate()
-        .map(|(object, roles)| {
-            roles
-                .iter()
-                .enumerate()
-                .filter_map(|(section, role)| {
-                    let Some(Comdat::Leader { key, selection, autortfm }) = role else {
-                        return None;
-                    };
-                    let autortfm = !mingw && *autortfm;
-                    Some((
-                        *key,
-                        ComdatWinner {
-                            input: InputSectionRef::from_indices_unchecked(object, section),
-                            selection: if autortfm { AUTORTFM_ANY } else { *selection },
-                            autortfm,
-                            mixed: false,
-                        },
-                    ))
-                })
-                .collect()
-        })
-        .collect();
     // Each name's candidates retain input order even when independent names
     // are merged concurrently. Preserve the earliest input-order diagnostic.
     let error = bald_par::Mutex::new(None::<((usize, usize), anyhow::Error)>);
@@ -572,16 +581,16 @@ fn select_comdats_policy(
     let preferences = bald_par::Mutex::new(Vec::new());
     let mut winners = names::NameMap::from_groups(par, &groups, |previous, mut candidate| {
         if gnu.is_some()
-            && previous.selection != IMAGE_COMDAT_SELECT_NODUPLICATES
-            && candidate.selection != IMAGE_COMDAT_SELECT_NODUPLICATES
+            && previous.selection != LeaderSelection::NoDuplicates
+            && candidate.selection != LeaderSelection::NoDuplicates
         {
-            if matches!(candidate.selection, IMAGE_COMDAT_SELECT_SAME_SIZE | IMAGE_COMDAT_SELECT_EXACT_MATCH) {
+            if matches!(candidate.selection, LeaderSelection::SameSize | LeaderSelection::ExactMatch) {
                 let (old_object, old_section) = (previous.input.object().index(), previous.input.section().index());
                 let (new_object, new_section) = (candidate.input.object().index(), candidate.input.section().index());
                 let old = &objects[old_object].sections[old_section];
                 let new = &objects[new_object].sections[new_section];
                 if old.size_of_raw_data != new.size_of_raw_data
-                    || candidate.selection == IMAGE_COMDAT_SELECT_EXACT_MATCH
+                    || candidate.selection == LeaderSelection::ExactMatch
                         && objects[old_object].section_data(old) != objects[new_object].section_data(new)
                 {
                     let warning = format!(
@@ -593,22 +602,22 @@ fn select_comdats_policy(
             }
             return;
         }
-        if previous.selection == IMAGE_COMDAT_SELECT_ANY && candidate.selection == IMAGE_COMDAT_SELECT_ANY {
+        if previous.selection == LeaderSelection::Any && candidate.selection == LeaderSelection::Any {
             return;
         }
-        if previous.selection == AUTORTFM_ANY {
-            previous.selection = IMAGE_COMDAT_SELECT_ANY;
+        if previous.selection == LeaderSelection::AutoRtfmAny {
+            previous.selection = LeaderSelection::Any;
         }
-        if candidate.selection == AUTORTFM_ANY {
-            candidate.selection = IMAGE_COMDAT_SELECT_ANY;
-            if previous.selection == IMAGE_COMDAT_SELECT_ANY && !previous.autortfm && !previous.mixed {
+        if candidate.selection == LeaderSelection::AutoRtfmAny {
+            candidate.selection = LeaderSelection::Any;
+            if previous.selection == LeaderSelection::Any && !previous.autortfm && !previous.mixed {
                 let (oi, si) = (candidate.input.object().index(), candidate.input.section().index());
                 let Some(Comdat::Leader { key, .. }) = info[oi][si] else { unreachable!() };
                 preferences.with(|preferences| preferences.push((key, candidate)));
                 previous.autortfm = true;
             }
         }
-        if previous.selection == IMAGE_COMDAT_SELECT_ANY && candidate.selection == IMAGE_COMDAT_SELECT_ANY {
+        if previous.selection == LeaderSelection::Any && candidate.selection == LeaderSelection::Any {
             return;
         }
         let old_input = previous.input;
@@ -767,6 +776,8 @@ mod comdat_key_tests {
         bytes
     }
 
+    include!("../tests/unit/leader_selection.rs");
+
     #[test]
     fn gnu_newest_keeps_first() {
         bald_test_support_par::par(|par| {
@@ -830,6 +841,8 @@ mod comdat_key_tests {
             let largest = IMAGE_COMDAT_SELECT_LARGEST;
             for (cases, winner) in [
                 (vec![(any, 7), (any, 9), (largest, 8)], 2),
+                (vec![(any, 1), (0, 2)], 1),
+                (vec![(0, 1), (any, 2)], 1),
                 (vec![(any, 4), (largest, 1), (any, 3)], 0),
                 (vec![(any, 1), (largest, 2), (any, 3)], 2),
                 (vec![(largest, 4), (any, 2), (any, 3)], 0),

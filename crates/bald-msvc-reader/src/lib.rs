@@ -46,6 +46,10 @@ impl State {
         Some(state.arena.name(valid, name))
     }
 }
+struct Extensions {
+    restrict: bool,
+    unaligned: bool,
+}
 struct Reader<'a, 's> {
     input: &'a str,
     full_len: usize,
@@ -357,14 +361,14 @@ impl Reader<'_, '_> {
             }
         })
     }
-    fn extensions(&mut self) -> (bool, bool) {
+    fn extensions(&mut self) -> Extensions {
         self.eat(b"E");
         let restrict = self.eat(b"I");
         let unaligned = self.eat(b"F");
-        (restrict, unaligned)
+        Extensions { restrict, unaligned }
     }
     fn this_suffix(&mut self) -> Result<Suffix> {
-        let (restrict, unaligned) = self.extensions();
+        let Extensions { restrict, unaligned } = self.extensions();
         let reference = if self.eat(b"G") {
             1
         } else if self.eat(b"H") {
@@ -479,7 +483,7 @@ impl Reader<'_, '_> {
                 };
                 self.error = false;
                 let extension_start = self.pos;
-                let (restrict, unaligned) = self.extensions();
+                let Extensions { restrict, unaligned } = self.extensions();
                 if self.peek() == b'6' && self.pos != extension_start {
                     return None;
                 }

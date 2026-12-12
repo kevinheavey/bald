@@ -586,7 +586,7 @@ fn rewrite(
                     state.importable.names.binary_search_by_key(&key, |entry| entry.0).ok().map_or(
                         if name.starts_with(b"__imp_") { 0 } else { 0x20 },
                         |i| {
-                            if state.importable.names[i].1 & 1 != 0 { 0x20 } else { 0 }
+                            if state.importable.entry(i).is_thunk() { 0x20 } else { 0 }
                         },
                     )
                 } else {
@@ -618,7 +618,7 @@ fn rewrite(
                     .importable
                     .names
                     .binary_search_by_key(&name_key(name), |entry| entry.0)
-                    .is_ok_and(|at| state.importable.names[at].1 & 1 != 0)
+                    .is_ok_and(|at| state.importable.entry(at).is_thunk())
                     && matches!(state.resolve(name), Some(Resolved::Address(_)))
                 {
                     0x20

@@ -147,3 +147,36 @@ fn bitmap_scan_preserves_error_order_and_truncation_behavior() {
         check(&wire(&records, &[(0, starts[0]), (32, starts[1])], 0));
     }
 }
+
+#[test]
+fn alias_flags_follow_the_named_provider_at_a_shared_address() {
+    use bald_pdb_globals::globals::PublicAliases;
+    use bald_pdb_model::PublicSymbol;
+    fn key(name: &[u8]) -> u128 {
+        u128::from(name[0])
+    }
+    let public = |name: &'static [u8], function| PublicSymbol { name, function, section: 1, offset: 9 };
+    let mut publics = vec![public(b"a", false), public(b"b", true)];
+    let mut records = Vec::new();
+    let mut psi = vec![0; 28];
+    Le::put_at::<u32>(&mut psi, 4, 12);
+    for (name, flags) in [(b'a', 2u32), (b'c', 0), (b'd', 2)] {
+        psi.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        records.extend_from_slice(&[14, 0, 0x0e, 0x11]);
+        records.extend_from_slice(&flags.to_le_bytes());
+        records.extend_from_slice(&[9, 0, 0, 0, 1, 0, name, 0]);
+    }
+    PublicAliases {
+        symbols: vec![
+            (public(b"x", true), key(b"a")),
+            (public(b"y", false), key(b"b")),
+            (public(b"z", true), key(b"c")),
+            (public(b"q", false), key(b"d")),
+            (public(b"r", true), key(b"missing")),
+        ],
+        name_key: key,
+    }
+    .append(&mut publics, &psi, &records)
+    .unwrap();
+    assert_eq!(publics[2..].iter().map(|p| p.function).collect::<Vec<_>>(), [false, true, false, true, true]);
+}

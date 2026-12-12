@@ -8,6 +8,67 @@ type Member = (usize, u64);
 /// Each name's providers beyond its first definer, in archive order.
 pub type Candidates = bald_pe_extract_types::ProviderCandidates;
 
+// A live scan counts rows while filtering. A cached scan borrows its
+// already-filtered entries. Both preserve the archive order within each ID.
+struct CandidateRows<E> {
+    entries: E,
+    starts: Vec<usize>,
+}
+
+impl CandidateRows<Vec<(usize, Member)>> {
+    fn new(size: usize) -> Self {
+        Self { entries: Vec::new(), starts: vec![0; size + 1] }
+    }
+
+    fn push(&mut self, id: usize, member: Member) {
+        self.starts[id + 1] += 1;
+        self.entries.push((id, member));
+    }
+}
+
+impl<'a> CandidateRows<&'a [(usize, Member)]> {
+    fn borrowed(entries: &'a [(usize, Member)], size: usize) -> Self {
+        let mut starts = vec![0; size + 1];
+        for &(id, _) in entries {
+            starts[id + 1] += 1;
+        }
+        Self { entries, starts }
+    }
+}
+
+impl<E: AsRef<[(usize, Member)]>> CandidateRows<E> {
+    fn finish(self, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
+        let Self { entries, mut starts } = self;
+        for id in 1..starts.len() {
+            starts[id] += starts[id - 1];
+        }
+        let entries = entries.as_ref();
+        let (mut members, mut next) = (vec![(0, 0); entries.len()], starts.clone());
+        for &(id, member) in entries {
+            members[next[id]] = member;
+            next[id] += 1;
+        }
+        Candidates { starts, members, repeats }
+    }
+}
+
+#[test]
+fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
+    let entries = [(2, (1, 10)), (0, (2, 11)), (2, (3, 12))];
+    let mut live = CandidateRows::new(3);
+    for (id, member) in entries {
+        live.push(id, member);
+    }
+    let mut repeats = FxHashMap::default();
+    repeats.insert(0, vec![4]);
+    repeats.insert(1, vec![5, 6]);
+    for rows in [live.finish(repeats.clone()), Providers::from_entries(&entries, 3, repeats)] {
+        assert_eq!(rows.starts, [0, 1, 1, 3]);
+        assert_eq!(rows.providers(1, None).next(), None);
+        assert_eq!(rows.providers(2, Some((0, 9))).collect::<Vec<_>>(), [(1, 10), (3, 12), (4, 9), (5, 10), (6, 10)]);
+    }
+}
+
 pub struct Providers {
     candidates: Arc<Candidates>,
     auto_imports: FxHashMap<usize, usize>,
@@ -69,19 +130,7 @@ impl Providers {
 
     /// `entries` (ID, provider), in slot order, as candidates by ID.
     pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
-        let mut starts = vec![0usize; size + 1];
-        for &(id, _) in entries {
-            starts[id + 1] += 1;
-        }
-        for id in 0..size {
-            starts[id + 1] += starts[id];
-        }
-        let (mut members, mut next) = (vec![(0, 0); entries.len()], starts.clone());
-        for &(id, member) in entries {
-            members[next[id]] = member;
-            next[id] += 1;
-        }
-        Candidates { starts, members, repeats }
+        CandidateRows::borrowed(entries, size).finish(repeats)
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
     pub fn cached_aliases<'c>(
@@ -119,27 +168,17 @@ impl Providers {
         // Counted by ID, then placed: a flat array, not a vector per name.
         let size =
             ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
-        let (mut last, mut starts, mut accepted) = (vec![usize::MAX; size], vec![0usize; size + 1], Vec::new());
+        let (mut last, mut accepted) = (vec![usize::MAX; size], CandidateRows::new(size));
         for (&slot, archive) in ordered {
             for (&(_, offset), &id) in archive.index.iter().zip(archive.index_ids.iter()) {
                 if last[id] == slot || fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
                     continue;
                 }
                 last[id] = slot;
-                starts[id + 1] += 1;
-                accepted.push((id, (slot, offset)));
+                accepted.push(id, (slot, offset));
             }
         }
-        for id in 0..size {
-            starts[id + 1] += starts[id];
-        }
-        let mut members = vec![(0, 0); accepted.len()];
-        let mut next = starts.clone();
-        for (id, member) in accepted {
-            members[next[id]] = member;
-            next[id] += 1;
-        }
-        Candidates { starts, members, repeats }
+        accepted.finish(repeats)
     }
 
     pub fn new(

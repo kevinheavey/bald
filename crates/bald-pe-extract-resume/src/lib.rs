@@ -20,6 +20,24 @@ type Member = (usize, u64);
 /// A load's place in walk order: event, pass, archive, member offset, name.
 pub type Key = (u64, usize, usize, u64, usize);
 
+#[derive(Default)]
+enum LoadOrder {
+    #[default]
+    Empty,
+    Ordered(Key),
+    Unordered,
+}
+
+impl LoadOrder {
+    fn record(&mut self, key: Key) {
+        *self = match self {
+            Self::Unordered => return,
+            Self::Ordered(last) if key < *last => Self::Unordered,
+            Self::Empty | Self::Ordered(_) => Self::Ordered(key),
+        };
+    }
+}
+
 /// A walk's member loads, recorded as it makes them.
 #[derive(Default)]
 pub struct Loads {
@@ -29,14 +47,12 @@ pub struct Loads {
     imports: Vec<Key>,
     /// The other members, in the order the walk loaded them.
     objects: Vec<Member>,
-    last: Option<Key>,
-    unordered: bool,
+    order: LoadOrder,
 }
 impl Loads {
     pub fn load(&mut self, member: Member, name: usize, frontier: &Frontier<'_>, import: bool) {
         let key = (frontier.event(), frontier.pass(), member.0, member.1, name);
-        self.unordered |= self.last.is_some_and(|last| key < last);
-        self.last = Some(key);
+        self.order.record(key);
         self.first.entry(member).or_insert(key);
         if import {
             self.imports.push(key);
@@ -83,7 +99,7 @@ impl<'a> Snapshot<'a> {
         (missing, import_names, archives): (&FxHashSet<usize>, usize, usize),
     ) -> Option<Self> {
         let Walk { inputs, entry, eager, state, providers, loads } = walk;
-        (!loads.unordered).then(|| Self {
+        (!matches!(loads.order, LoadOrder::Unordered)).then(|| Self {
             inputs,
             entry: entry.to_owned(),
             eager,
@@ -295,4 +311,16 @@ fn plan(
         loads.push((key, member, import, [key.4, public, indirect]));
     }
     Some(Plan { loads, claims, missing })
+}
+
+#[test]
+fn a_load_inversion_cannot_be_hidden_by_later_ordered_members() {
+    let mut order = LoadOrder::default();
+    let second = (1, 0, 2, 0, 0);
+    order.record(second);
+    order.record(second);
+    assert!(matches!(order, LoadOrder::Ordered(_)));
+    order.record((1, 0, 1, 0, 0));
+    order.record(second);
+    assert!(matches!(order, LoadOrder::Unordered));
 }

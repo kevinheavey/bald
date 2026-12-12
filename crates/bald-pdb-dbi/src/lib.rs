@@ -78,21 +78,38 @@ pub struct DbiExtra<'a> {
 }
 
 pub fn dbi_stream(par: &Par, machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
-    write_dbi::<false>(machine, modules, extra, || build_file_info(par, modules))
+    write_dbi(machine, modules, extra, Full(par))
 }
 
 /// Keep module names and contributions while omitting their private streams.
 pub fn stripped_dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
-    write_dbi::<true>(machine, modules, extra, || unreachable!("a stripped DBI stream has no source-file table"))
+    write_dbi(machine, modules, extra, Stripped)
 }
 
-/// `file_info` builds the source-file table of an unstripped stream.
-fn write_dbi<const STRIPPED: bool>(
-    machine: u16,
-    modules: &[DbiModule<'_>],
-    extra: &DbiExtra<'_>,
-    file_info: impl FnOnce() -> Result<Vec<u8>>,
-) -> Result<Vec<u8>> {
+trait Recipe {
+    const STRIPPED: bool;
+    fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>>;
+}
+struct Full<'a>(&'a Par);
+struct Stripped;
+
+impl Recipe for Full<'_> {
+    const STRIPPED: bool = false;
+    fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
+        build_file_info(self.0, modules)
+    }
+}
+
+impl Recipe for Stripped {
+    const STRIPPED: bool = true;
+    fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
+        let mut info = file_info_header(modules.len())?;
+        info.resize(4 + 4 * modules.len(), 0);
+        Ok(info)
+    }
+}
+
+fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>, recipe: R) -> Result<Vec<u8>> {
     let mut out = vec![0u8; 64];
     for module in modules {
         let start = out.len();
@@ -100,7 +117,7 @@ fn write_dbi<const STRIPPED: bool>(
         if let Some(first) = &module.first {
             out[start + 4..start + 32].copy_from_slice(first);
         }
-        if STRIPPED {
+        if R::STRIPPED {
             Le::put_at::<u16>(&mut out, start + 34, u16::MAX);
         } else {
             Le::put_at::<u16>(&mut out, start + 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index.get()));
@@ -121,13 +138,7 @@ fn write_dbi<const STRIPPED: bool>(
         pad4(&mut out);
     }
 
-    let file_info = if STRIPPED {
-        let mut info = file_info_header(modules.len())?;
-        info.resize(4 + 4 * modules.len(), 0);
-        info
-    } else {
-        file_info()?
-    };
+    let file_info = recipe.file_info(modules)?;
     let modules_size = out.len() - 64;
     Le::put_at::<u32>(&mut out, 0, u32::MAX); // version signature
     Le::put_at::<u32>(&mut out, 4, 19_990_903); // V70 DBI
@@ -162,7 +173,7 @@ fn write_dbi<const STRIPPED: bool>(
         52,
         u32::try_from(ec_names.len()).map_err(|e| int_context(e, "PDB EC name table is too large"))?,
     );
-    if STRIPPED {
+    if R::STRIPPED {
         Le::put_at::<u16>(&mut out, 56, 2); // DBI IsStripped
     }
     Le::put_at::<u16>(&mut out, 58, machine);
@@ -276,19 +287,19 @@ fn build_file_info(par: &Par, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
     }
     let candidates: Vec<(u64, &[u8])> =
         par.iter(modules).flat_map_iter(|module| module.sources.iter().map(hashed)).collect();
-    let first = bald_pdb_index::index::first_occurrences(par, &candidates);
-    append_names(&mut out, offsets_at, &candidates, &first)
+    append_names(par, &mut out, offsets_at, &candidates)
         .map_err(|e| int_context(e, "PDB source names exceed 4 GiB"))?;
     Ok(out)
 }
 
 #[inline(always)]
 fn append_names(
+    par: &Par,
     out: &mut Vec<u8>,
     offsets_at: usize,
     candidates: &[(u64, &[u8])],
-    first: &[u32],
 ) -> Result<(), std::num::TryFromIntError> {
+    let first = bald_pdb_index::index::first_occurrences(par, candidates);
     // Each duplicate refers to an earlier row, so its offset is already
     // in the output table. Append unique strings directly after that table.
     let names_at = out.len();
@@ -326,7 +337,11 @@ mod tests {
             first: None,
             ec_name: 0,
         });
-        let table = bald_test_support_par::par(|par| build_file_info(par, &modules)).unwrap();
+        let table = bald_test_support_par::par(|par| Full(par).file_info(&modules)).unwrap();
+        let stripped = Stripped.file_info(&modules).unwrap();
+        assert_eq!(stripped.len(), 16);
+        assert_eq!(Le::get_at::<u16>(&stripped, 0), 3);
+        assert!(stripped[10..].iter().all(|&byte| byte == 0));
         assert_eq!([0, 2, 10, 12, 14].map(|at| Le::get_at::<u16>(&table, at)), [3, 3, 2, 0, 2]);
         assert_eq!([16, 20, 24, 28].map(|at| Le::get_at::<u32>(&table, at)), [0, 3, 5, 3]);
         assert_eq!(&table[32..], b"ab\0c\0d\0\0");
@@ -345,7 +360,7 @@ mod tests {
                 ec_name: 0,
             })
             .collect();
-        let table = bald_test_support_par::par(|par| build_file_info(par, &modules)).unwrap();
+        let table = bald_test_support_par::par(|par| Full(par).file_info(&modules)).unwrap();
         let read16 = |at| Le::get_at::<u16>(&table, at);
         assert_eq!(read16(0), 2);
         assert_eq!(read16(2), 40_000);

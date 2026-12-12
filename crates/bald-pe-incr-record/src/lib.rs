@@ -247,12 +247,16 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 .map(move |s| name_key(object.symbol_name(s)))
         }),
     );
-    let mut names =
-        bald_pe_incr_names::Names::record(order.into_iter().map(|(key, index)| bald_pe_incr_names::Entry {
-            key,
-            resolved: names[index].1,
-            owner: names[index].3,
-        }));
+    let mut names = bald_pe_incr_names::Names::record(order.into_iter().map(|(key, index)| {
+        use bald_pe_incr_names::{DefinitionOwner, Entry};
+        let resolved = names[index].1;
+        if let Resolved::Defined { rva, out } = resolved
+            && let Some(owner) = names[index].3.and_then(DefinitionOwner::new)
+        {
+            return Entry::definition(key, rva, out, owner);
+        }
+        Entry::unowned(key, resolved)
+    }));
     let hot: Vec<bool> = inputs.objects.iter().map(|object| inputs.hot.contains(&object.name)).collect();
     let registries = groups(par, inputs);
     let (mut ranges, ordered) = bald_pe_incr_ordered_record::record(par, inputs.objects, p, &hot, &registries);
@@ -557,16 +561,16 @@ fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32
     if names.is_empty() {
         return Vec::new();
     }
-    // `u32::MAX - 1`: /IGNORE:4217, which warns of none.
-    let marks: &[u32] = if inputs.ignore_local_imports { &[u32::MAX, u32::MAX - 1] } else { &[u32::MAX] };
-    let mut out: Vec<(u128, u32)> = (names.iter()).flat_map(|n| marks.iter().map(|&m| (name_key(n), m))).collect();
+    use bald_pe_incr_model::LocalImportOwner as Owner;
+    let marks: &[Owner] = if inputs.ignore_local_imports { &[Owner::LOCAL, Owner::IGNORED] } else { &[Owner::LOCAL] };
+    let mut out: Vec<(u128, u32)> = names.iter().flat_map(|n| marks.iter().map(|m| m.row(name_key(n)))).collect();
     for (oi, object) in inputs.objects.iter().enumerate() {
         out.extend(
             (object.symbols.iter())
                 .filter(|s| s.section_number == 0 && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL)
                 .map(|s| object.symbol_name(s))
                 .filter(|name| names.contains(name))
-                .map(|name| (name_key(name), oi as u32)),
+                .filter_map(|name| Owner::object(oi).map(|owner| owner.row(name_key(name)))),
         );
     }
     out.sort_unstable();

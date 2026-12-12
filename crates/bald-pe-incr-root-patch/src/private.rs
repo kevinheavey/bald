@@ -7,14 +7,37 @@ use bald_pe_incr_roots::Action;
 use bald_pe_incr_state::state::{State, name_key};
 use std::collections::BTreeMap;
 
-fn symbols(object: &CoffObject<'_>, rules: &[bald_pe_incr_roots::Root]) -> Vec<Option<usize>> {
+struct Boundary {
+    key: u128,
+    section: u128,
+    symbol: Option<u32>,
+    owned: bool,
+}
+
+fn boundary_rule(root: bald_pe_incr_roots::Root) -> Option<Boundary> {
+    let (section, symbol, owned) = match root.action {
+        Action::BoundarySource { section, symbol, .. } => (section, symbol, false),
+        Action::SectionBoundary { section, symbol, .. } => (section, symbol, true),
+        Action::Selection
+        | Action::Conditional
+        | Action::Unknown
+        | Action::Alias(_)
+        | Action::PrivateSection { .. }
+        | Action::Topology { .. }
+        | Action::TopologyOutput { .. }
+        | Action::Required
+        | Action::Entry
+        | Action::Export(_)
+        | Action::Pointer(_) => return None,
+    };
+    Some(Boundary { key: root.key, section, symbol, owned })
+}
+
+fn symbols(object: &CoffObject<'_>, rules: &[Boundary]) -> Vec<Option<usize>> {
     let mut index = None;
     rules
         .iter()
         .map(|rule| {
-            let (Action::BoundarySource { symbol, .. } | Action::SectionBoundary { symbol, .. }) = rule.action else {
-                unreachable!()
-            };
             let matches = |i: usize| {
                 object.symbols.get(i).is_some_and(|s| {
                     s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
@@ -22,7 +45,7 @@ fn symbols(object: &CoffObject<'_>, rules: &[bald_pe_incr_roots::Root]) -> Vec<O
                         && name_key(object.symbol_name(s)) == rule.key
                 })
             };
-            if let Some(i) = symbol.map(|i| i as usize).filter(|&i| matches(i)) {
+            if let Some(i) = rule.symbol.map(|i| i as usize).filter(|&i| matches(i)) {
                 return Some(i);
             }
             let names = index.get_or_insert_with(|| {
@@ -114,10 +137,7 @@ fn prepare_present(
                 return Err("a new owner changes a private boundary's namespace".into());
             }
         }
-        let rules: Vec<_> = roots
-            .sources_for_owner(*oi as u32)
-            .filter(|r| matches!(r.action, Action::BoundarySource { .. } | Action::SectionBoundary { .. }))
-            .collect();
+        let rules: Vec<_> = roots.sources_for_owner(*oi as u32).filter_map(boundary_rule).collect();
         if rules.is_empty() {
             continue;
         }
@@ -125,9 +145,6 @@ fn prepare_present(
         let mut hashes = BTreeMap::new();
         let mut updates = Vec::new();
         for (rule, symbol) in rules.iter().zip(found) {
-            let (Action::BoundarySource { section, .. } | Action::SectionBoundary { section, .. }) = rule.action else {
-                unreachable!()
-            };
             let Some(symbol) = symbol else {
                 updates.push((rule.key, true, None));
                 continue;
@@ -135,14 +152,12 @@ fn prepare_present(
             let symbol = &object.symbols[symbol];
             let si = symbol.section_number as usize - 1;
             let header = &object.sections[si];
-            if !matches!(rule.action, Action::SectionBoundary { .. })
-                && (header.size_of_raw_data != 0 || header.virtual_size != 0)
-            {
+            if !rule.owned && (header.size_of_raw_data != 0 || header.virtual_size != 0) {
                 updates.push((rule.key, true, None));
                 continue;
             }
             let hash = *hashes.entry(si).or_insert_with(|| section_hash(par, object, &roles, si));
-            if hash != section {
+            if hash != rule.section {
                 return Err("a private boundary changed its section identity".into());
             }
             let (old_value, offset) = roots.boundary(rule.key).ok_or("private boundary lacks its source value")?;
@@ -189,9 +204,8 @@ fn bindings_present(
         let roots = state.roots.as_ref().unwrap();
         let mut rules: BTreeMap<_, _> = roots
             .private_for_owner(*oi as u32)
-            .map(|r| {
-                let Action::PrivateSection { section, .. } = r.action else { unreachable!() };
-                (section, r.key)
+            .filter_map(|r| {
+                if let Action::PrivateSection { section, .. } = r.action { Some((section, r.key)) } else { None }
             })
             .collect();
         if rules.is_empty() {
@@ -240,7 +254,8 @@ fn sync_present(state: &mut State, objects: &[(usize, CoffObject<'_>)], layouts:
         let roots = state.roots.as_ref().unwrap();
         let rules: Vec<_> = roots
             .sources_for_owner(*oi as u32)
-            .filter(|r| !roots.suppressed(r.key) && matches!(r.action, Action::BoundarySource { .. }))
+            .filter_map(boundary_rule)
+            .filter(|r| !r.owned && !roots.suppressed(r.key))
             .collect();
         if rules.is_empty() {
             continue;
@@ -266,11 +281,8 @@ fn sync_present(state: &mut State, objects: &[(usize, CoffObject<'_>)], layouts:
                 return Err("private boundaries disagree about their shared section base".into());
             }
             placed.move_boundary(off);
-            let (Action::BoundarySource { section, .. } | Action::SectionBoundary { section, .. }) = rule.action else {
-                unreachable!()
-            };
             for slot in &mut layout.detail.sections {
-                if name_key(&slot.key) == section {
+                if name_key(&slot.key) == rule.section {
                     slot.off = off;
                     slot.out = out;
                     slot.capacity = 0;
@@ -295,4 +307,13 @@ fn sync_present(state: &mut State, objects: &[(usize, CoffObject<'_>)], layouts:
         state.note_placed(*oi, &layout.detail);
     }
     Ok(())
+}
+
+#[test]
+fn boundary_projection_preserves_ownership_and_ignores_topology() {
+    let rule = |action| boundary_rule(bald_pe_incr_roots::Root { key: 4, action });
+    assert!(rule(Action::Topology { owner: 1, output: 0, alignment: 1, shape: 0 }).is_none());
+    let source = rule(Action::BoundarySource { owner: 1, section: 2, symbol: Some(3) }).unwrap();
+    assert_eq!((source.key, source.section, source.symbol, source.owned), (4, 2, Some(3), false));
+    assert!(rule(Action::SectionBoundary { owner: 1, section: 2, symbol: None }).unwrap().owned);
 }

@@ -11,9 +11,45 @@ use bald_pe_write_debug::{ModuleMetadata, collect_pdb_modules_with_metadata};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::ExportSymbol;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
+
+#[derive(Clone, Copy)]
+enum DebugPatches<'a> {
+    Disabled,
+    All,
+    Selected(&'a FxHashSet<String>),
+}
+impl<'a> DebugPatches<'a> {
+    fn resolve(incremental: bool, record: bool, icf: bool, selected: Option<&'a FxHashSet<String>>) -> Self {
+        if incremental && record && !icf { selected.map_or(Self::All, Self::Selected) } else { Self::Disabled }
+    }
+
+    fn enabled(self) -> bool {
+        !matches!(self, Self::Disabled)
+    }
+
+    fn selected(self) -> Option<&'a FxHashSet<String>> {
+        match self {
+            Self::Disabled | Self::All => None,
+            Self::Selected(inputs) => Some(inputs),
+        }
+    }
+}
+
+#[test]
+fn patch_selection_distinguishes_unrestricted_from_empty_and_disabled() {
+    let empty = FxHashSet::default();
+    let all = DebugPatches::resolve(true, true, false, None);
+    assert!(all.enabled() && all.selected().is_none());
+    let none = DebugPatches::resolve(true, true, false, Some(&empty));
+    assert!(none.enabled() && none.selected().unwrap().is_empty());
+    for (link, record, icf) in [(false, true, false), (true, false, false), (true, true, true)] {
+        let disabled = DebugPatches::resolve(link, record, icf, Some(&empty));
+        assert!(!disabled.enabled() && disabled.selected().is_none());
+    }
+}
 
 /// Write the export table. A target resolves as an undefined reference to
 /// it would: to a definition, the image base (RVA 0), or an import's thunk
@@ -281,7 +317,12 @@ pub fn pdb<'a>(
             crcs: Vec::new(),
         });
     };
-    let record_patches = options.incremental && options.incremental_record && !options.icf.enabled();
+    let patches = DebugPatches::resolve(
+        options.incremental,
+        options.incremental_record,
+        options.icf.enabled(),
+        options.incremental_inputs.as_ref(),
+    );
     let debug_target = |oi: usize, reloc: bald_coff_types::Reloc| {
         let object = &objects[oi];
         bald_pe_resolve_target::resolve_target(
@@ -307,10 +348,10 @@ pub fn pdb<'a>(
         &prepared.outsecs,
         section_numbers,
         ModuleMetadata {
-            record_patches,
+            record_patches: patches.enabled(),
             relocation_target: &debug_target,
             image_base: options.image.base,
-            patch_inputs: options.incremental_inputs.as_ref(),
+            patch_inputs: patches.selected(),
             comdats: Some(&prepared.comdats),
             public_sources: symbols.public_sources.as_deref(),
             code_publics: options.gnu_symbols,
@@ -460,7 +501,7 @@ pub fn pdb<'a>(
         linker_contributions: &synthetic.contributions,
         groups: &synthetic.groups,
         imports: &synthetic.imports,
-        incremental_inputs: record_patches.then_some(options.incremental_inputs.as_ref()).flatten(),
+        incremental_inputs: patches.selected(),
         page_size: options.pdb_page_size,
         type_server_dir: options.type_server_dir.as_deref(),
         type_server_inputs: &options.type_server_inputs,

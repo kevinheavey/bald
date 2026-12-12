@@ -179,12 +179,24 @@ impl Default for Proof<'_> {
 fn hash(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
 }
+struct OrderedOwners<'a>(&'a [Owner<NonEmptyGroups>]);
+impl<'a> OrderedOwners<'a> {
+    fn checked(rows: &'a [Owner<NonEmptyGroups>]) -> Option<Self> {
+        if rows.last().is_some_and(|r| r.id == u32::MAX) || rows.windows(2).any(|w| w[0].id >= w[1].id) {
+            return None;
+        }
+        Some(Self(rows))
+    }
+}
+
 impl Proof<'static> {
     pub fn record(groups: [&[Row]; 2], owners: &[Owner<NonEmptyGroups>]) -> Self {
+        Self::record_ordered(groups, OrderedOwners::checked(owners).expect("sorted, unique, nonreserved PE owners"))
+    }
+    fn record_ordered(groups: [&[Row]; 2], OrderedOwners(owners): OrderedOwners<'_>) -> Self {
         if groups.iter().all(|rows| rows.is_empty()) && owners.is_empty() {
             return Self::default();
         }
-        assert!(owners.windows(2).all(|w| w[0].id < w[1].id));
         let mut encoded: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
         let mut offsets: [std::collections::BTreeMap<u32, (u64, u64)>; 2] = std::array::from_fn(|_| Default::default());
         for id in OrderedGroup::ALL {
@@ -204,7 +216,6 @@ impl Proof<'static> {
         }
         let mut directory = Vec::with_capacity(owners.len() * 72);
         for owner in owners {
-            assert!(owner.id != u32::MAX);
             directory.extend_from_slice(&owner.id.to_le_bytes());
             directory.extend_from_slice(&[owner.groups.0.mask(), 0, 0, 0]);
             for shape in owner.shapes {
@@ -678,3 +689,13 @@ fn move_requires_a_callbacks_reflow_only() {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn only_strict_nonreserved_owner_directories_can_be_written() {
+    let owner = |id| Owner { id, groups: ActiveGroups::from_mask(3).unwrap(), shapes: [[0; 16]; 2] }.base().unwrap();
+    assert!(OrderedOwners::checked(&[]).is_some());
+    assert!(OrderedOwners::checked(&[owner(0), owner(u32::MAX - 1)]).is_some());
+    assert!(OrderedOwners::checked(&[owner(2), owner(2)]).is_none());
+    assert!(OrderedOwners::checked(&[owner(2), owner(1)]).is_none());
+    assert!(OrderedOwners::checked(&[owner(u32::MAX)]).is_none());
+}

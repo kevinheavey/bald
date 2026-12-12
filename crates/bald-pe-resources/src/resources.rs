@@ -61,22 +61,19 @@ pub fn build_inputs(
     // The direct manifest path never touches the filesystem. In particular,
     // creating and deleting a temporary directory can cost more than emitting
     // this small COFF object on Windows.
-    let temp = (!files.is_empty() || merge)
-        .then(tempfile::tempdir)
-        .transpose()
-        .context("cannot create resource conversion directory")?;
+    let id = opts.manifest_id.unwrap_or(if dll { 2 } else { 1 });
+    let build_manifest = || -> Result<Vec<u8>> {
+        let manifest = default_manifest(objects, opts)?.into_bytes();
+        if opts.manifest_inputs.is_empty() { Ok(manifest) } else { merge_manifests(&manifest, opts, cache) }
+    };
+    if files.is_empty() && !merge {
+        return Ok(Some(manifest_object(&build_manifest()?, id, machine, opts.timestamp, opts.lld_link)?));
+    }
+    let temp = tempfile::tempdir().context("cannot create resource conversion directory")?;
     let mut inputs: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
     let mut resource_inputs: Vec<Vec<u8>> = files.iter().map(|(_, data)| data.to_vec()).collect();
     if opts.manifest_embed {
-        let id = opts.manifest_id.unwrap_or(if dll { 2 } else { 1 });
-        let mut manifest = default_manifest(objects, opts)?.into_bytes();
-        if !opts.manifest_inputs.is_empty() {
-            manifest = merge_manifests(&manifest, opts, cache)?;
-        }
-        if files.is_empty() && !merge {
-            return Ok(Some(manifest_object(&manifest, id, machine, opts.timestamp, opts.lld_link)?));
-        }
-        let temp = temp.as_ref().expect("resource conversion needs a directory");
+        let manifest = build_manifest()?;
         let path = temp.path().join("manifest.res");
         let resource = manifest_resource(&manifest, id)?;
         std::fs::write(&path, &resource)?;
@@ -113,7 +110,7 @@ pub fn build_inputs(
         return Ok(Some(object));
     }
     ensure!(!merge, "cannot merge precompiled COFF resources with .res inputs that need cvtres");
-    let temp = temp.as_ref().expect("resource files need a conversion directory").path();
+    let temp = temp.path();
     // The converter reads files: give it an archive member's bytes as one.
     for (at, (path, data)) in inputs.iter_mut().zip(&resource_inputs).enumerate() {
         if !path.is_file() {

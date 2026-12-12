@@ -75,10 +75,10 @@ pub(super) fn candidate(par: &bald_par::Par, inputs: &Inputs<'_, '_>, name: &[u8
     })
 }
 
-pub(super) struct Seeds {
-    pub added: Vec<(u128, Resolved)>,
-    pub boundaries: Vec<(u128, u32, u32)>,
-    pub sizes: Vec<(u128, u32)>,
+struct Seeds {
+    added: Vec<(u128, Resolved)>,
+    boundaries: Vec<(u128, u32, u32)>,
+    sizes: Vec<(u128, u32)>,
 }
 /// The names in empty sections nothing relocates against, through any chain
 /// of aliases, and no root of the link names (the CRT's `memcpy_$fo$`, in an
@@ -134,7 +134,27 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
     unused
 }
 
-pub(super) fn record(
+/// Only the initial recording can populate the immutable seed directory.
+/// Applying later patches leaves the sealed seeds intact.
+pub(super) fn finish(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_, '_>,
+    candidates: Vec<Candidate>,
+    mut rows: Vec<Root>,
+) -> crate::Recorded {
+    let seeds = record(par, inputs, candidates, &mut rows);
+    let mut roots = bald_pe_incr_roots::Roots::record(rows.into_iter());
+    for (key, size) in seeds.sizes {
+        roots.set_private_size(key, size);
+    }
+    for (key, symbol, offset) in seeds.boundaries {
+        roots.set_boundary(key, symbol, offset);
+    }
+    roots.seal();
+    crate::Recorded { roots: (!roots.is_empty()).then(|| Box::new(roots)), added: seeds.added }
+}
+
+fn record(
     par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
     mut candidates: Vec<Candidate>,

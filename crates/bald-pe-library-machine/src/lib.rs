@@ -2,19 +2,35 @@
 
 use std::path::PathBuf;
 
-/// The machine of the first object a library holds, as GNU ld judges a
-/// library's compatibility: `u16::MAX` for ELF, `None` when unknown (LLVM
-/// bitcode, a linker script, no object, unreadable). `read` fills a buffer
-/// from an offset in the library.
-fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option<u16> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Machine {
+    Elf,
+    Coff(u16),
+}
+
+impl Machine {
+    fn coff(self) -> Option<u16> {
+        match self {
+            Self::Coff(machine) => Some(machine),
+            Self::Elf => None,
+        }
+    }
+    fn legacy(self) -> u16 {
+        self.coff().unwrap_or(u16::MAX)
+    }
+}
+
+/// Probe the first object in a library. Bitcode, scripts and unreadable
+/// inputs give no answer. ELF is incompatible but cannot select a COFF target.
+fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option<Machine> {
     let machine = |head: &[u8; 8]| {
         let machine = match head {
-            [0x7f, b'E', b'L', b'F', ..] => return Some(u16::MAX),
+            [0x7f, b'E', b'L', b'F', ..] => return Some(Machine::Elf),
             // A short import or a bigobj names its machine after its signature.
             [0, 0, 0xff, 0xff, _, _, low, high] | [low, high, ..] => u16::from_le_bytes([*low, *high]),
         };
         // i386, ARMNT, AMD64, ARM64.
-        matches!(machine, 0x014c | 0x01c4 | 0x8664 | 0xaa64).then_some(machine)
+        matches!(machine, 0x014c | 0x01c4 | 0x8664 | 0xaa64).then_some(Machine::Coff(machine))
     };
     let mut head = [0; 8];
     read(0, &mut head)?;
@@ -45,8 +61,7 @@ fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option
     None
 }
 
-/// `library_machine` of the file at `path`, reading only what it needs.
-pub fn library_file_machine(path: &std::path::Path) -> Option<u16> {
+fn file_machine(path: &std::path::Path) -> Option<Machine> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     library_machine(|at, buffer| {
@@ -55,13 +70,32 @@ pub fn library_file_machine(path: &std::path::Path) -> Option<u16> {
     })
 }
 
-/// Whether the library at `path` is for a machine other than `machine`.
-pub fn library_file_mismatch(path: &std::path::Path, machine: Option<u16>) -> bool {
-    machine.is_some_and(|machine| library_file_machine(path).is_some_and(|found| found != machine))
+/// COFF machine for target inference. An ELF input cannot select a machine.
+pub fn coff_file_machine(path: &std::path::Path) -> Option<u16> {
+    file_machine(path).and_then(Machine::coff)
 }
 
-/// `library_machine` of a library in memory.
+/// Machine number of the file, preserving the historical ELF sentinel.
+pub fn library_file_machine(path: &std::path::Path) -> Option<u16> {
+    file_machine(path).map(Machine::legacy)
+}
+
+/// Whether the library at `path` is for a machine other than `machine`.
+pub fn library_file_mismatch(path: &std::path::Path, machine: Option<u16>) -> bool {
+    machine.is_some_and(|machine| file_machine(path).is_some_and(|found| found != Machine::Coff(machine)))
+}
+
+/// Machine number in memory, preserving the historical ELF sentinel.
 pub fn library_data_machine(data: &[u8]) -> Option<u16> {
+    data_machine(data).map(Machine::legacy)
+}
+
+/// COFF machine for target inference and COFF-specific diagnostics.
+pub fn coff_data_machine(data: &[u8]) -> Option<u16> {
+    data_machine(data).and_then(Machine::coff)
+}
+
+fn data_machine(data: &[u8]) -> Option<Machine> {
     library_machine(|at, buffer| {
         let at = usize::try_from(at).ok()?;
         buffer.copy_from_slice(data.get(at..at.checked_add(buffer.len())?)?);
@@ -88,4 +122,34 @@ pub fn retarget_sysroot(dirs: &mut [PathBuf], provisional: &[PathBuf], machine: 
             dir.push(replacement);
         }
     }
+}
+
+#[test]
+fn foreign_members_cannot_supply_a_coff_machine() {
+    let elf = *b"\x7fELF\x02\x01\0\0";
+    let i386 = [0x4c, 1, 0, 0, 0, 0, 0, 0];
+    assert_eq!([elf, i386].iter().find_map(|data| coff_data_machine(data)), Some(0x14c));
+    for (member, expected) in [
+        (elf, Some(Machine::Elf)),
+        (i386, Some(Machine::Coff(0x14c))),
+        (*b"BC\xc0\xde\0\0\0\0", None),
+        ([0, 0, 0xff, 0xff, 0, 0, 0x64, 0x86], Some(Machine::Coff(0x8664))),
+    ] {
+        let mut archive = b"!<arch>\n".to_vec();
+        archive.resize(68, b' ');
+        archive[8..10].copy_from_slice(b"a/");
+        archive[56] = b'8';
+        archive.extend_from_slice(&member);
+        let mut reads = 0;
+        let actual = library_machine(|pos, bytes| {
+            reads += 1;
+            bytes.copy_from_slice(&archive[pos as usize..][..bytes.len()]);
+            Some(())
+        });
+        assert_eq!(reads, 3);
+        assert_eq!(actual, expected);
+        assert_eq!(data_machine(&archive), expected);
+        assert_eq!(coff_data_machine(&archive), expected.and_then(Machine::coff));
+    }
+    assert_eq!(library_data_machine(&elf), Some(u16::MAX));
 }

@@ -23,11 +23,8 @@ pub fn resolve<'a>(
     let section_target = include!("ranges.rs");
     let mut definitions = if let Some(shared) = shared_definitions {
         let definitions = shared.into_icf(par, kept, |definition| match definition {
-            gc::Definition::Section(input, value) => section_target(input, value),
-            gc::Definition::Absolute(value) => Target::Absolute(value),
-            gc::Definition::Common | gc::Definition::Alternatives(_) => {
-                unreachable!("shared ICF map contains only live sections and absolutes")
-            }
+            gc::LiveDefinition::Section(input, value) => section_target(input, value),
+            gc::LiveDefinition::Absolute(value) => Target::Absolute(value),
         });
         phase("pe-icf-reused-definitions");
         definitions

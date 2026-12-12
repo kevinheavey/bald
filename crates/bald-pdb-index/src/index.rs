@@ -261,7 +261,8 @@ pub fn global_records(stream: &[u8], size: u32) -> Result<Vec<GlobalRecord<'_>>>
     let mut selected = Vec::new();
     let mut depth = 0usize;
     let mut offset = 4usize;
-    for record in record_iter(&stream[4..size as usize]) {
+    let symbols = stream.get(4..size as usize).context("invalid PDB module symbol size")?;
+    for record in record_iter(symbols) {
         let record = record?;
         let kind = u16_at(record, 2)?;
         let record_name = match kind {
@@ -354,6 +355,7 @@ pub fn build(
     module_globals: &[Vec<u8>],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Streams> {
+    ensure!(sizes.len() == streams.len(), "symbol sizes do not match the module streams");
     ensure!(module_globals.len() == streams.len(), "global-only record lists do not match the module streams");
     // Sized once: regrowing these large vectors costs more than filling them.
     let count = modules.iter().map(|m| m.symbols.len()).sum::<usize>() + linker_publics.len();
@@ -814,3 +816,25 @@ mod tests {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn module_symbol_ranges_must_exist() {
+    let stream = vec![4, 0, 0, 0, 0, 0, 0, 0];
+    assert!(global_records(&stream, 3).is_err());
+    assert!(global_records(&stream, 9).is_err());
+    assert!(global_records(&stream, 4).unwrap().is_empty());
+    for sizes in [&[][..], &[4, 4][..]] {
+        assert!(
+            bald_test_support_par::par(|par| build(
+                par,
+                &[],
+                &[],
+                std::slice::from_ref(&stream),
+                sizes,
+                &[Vec::new()],
+                &mut |_| {}
+            ))
+            .is_err()
+        );
+    }
+}

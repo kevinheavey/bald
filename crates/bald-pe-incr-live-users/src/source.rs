@@ -5,11 +5,23 @@ use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub struct Input {
-    pub name: String,
+    name: String,
     digest: [u8; 16],
     archive: Option<String>,
 }
 impl Input {
+    /// Recorded identity used for deduplication. The resolver may remap the
+    /// source path, but the name is bound to the original digest.
+    ///
+    /// ```compile_fail,E0616
+    /// fn rename(mut input: bald_pe_incr_live_users::source::Input) {
+    ///     input.name = "different.obj".to_owned();
+    /// }
+    /// ```
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     pub fn recorded(state: &State, owner: u32) -> Option<Self> {
         let object = state.objects.get(owner as usize)?;
         let archive = state

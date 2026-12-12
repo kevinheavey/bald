@@ -24,8 +24,35 @@ struct Reloc {
     kind: u16,
     absolute: bool,
     rva: u64,
-    offset: Option<u64>,
-    number: Option<u16>,
+    place: Place,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    Section { offset: u64, number: u16 },
+    NumberOnly(u16),
+    None,
+}
+impl Place {
+    fn offset(self) -> Option<u64> {
+        if let Self::Section { offset, .. } = self { Some(offset) } else { None }
+    }
+    fn number(self) -> Option<u16> {
+        match self {
+            Self::Section { number, .. } | Self::NumberOnly(number) => Some(number),
+            Self::None => None,
+        }
+    }
+    fn read(kind: u16, absolute: bool, offset: usize, number: usize) -> Option<Self> {
+        let section_number = matches!(kind, 10 | 13);
+        if number == usize::MAX {
+            return (offset == usize::MAX && !section_number).then_some(Self::None);
+        }
+        let number = u16::try_from(number).ok()?;
+        if offset == usize::MAX {
+            return section_number.then_some(Self::NumberOnly(number));
+        }
+        (!absolute).then_some(Self::Section { offset: offset as u64, number })
+    }
 }
 struct Section {
     placement: Placement,
@@ -272,8 +299,8 @@ fn apply(o: &CoffObject<'_>, si: usize, c: &Context) -> Option<Vec<u8>> {
                 rtype: r.rtype,
                 target_absolute: target.absolute,
                 target_rva: target.rva,
-                target_section_offset: target.offset,
-                target_section_number: target.number,
+                target_section_offset: target.place.offset(),
+                target_section_number: target.place.number(),
                 site_rva: out.rva + section.placement.off + u64::from(r.virtual_address),
                 image_base: c.image_base,
             },
@@ -393,13 +420,15 @@ pub fn record(
                 let target =
                     resolve_target(o, symbol, r.symbol, &targets, bald_pe_resolve_target::DiscardedLocal::Winner)
                         .ok()?;
-                let (offset, number) = if let Some(id) = target.out() {
-                    (Some(target.rva.checked_sub(p.outsecs[id.index()].rva)?), Some(numbers[id.index()]))
+                let place = if let Some(id) = target.out() {
+                    Place::Section {
+                        offset: target.rva.checked_sub(p.outsecs[id.index()].rva)?,
+                        number: numbers[id.index()],
+                    }
+                } else if matches!(r.rtype, 10 | 13) {
+                    Place::NumberOnly(numbers.iter().copied().max().unwrap_or(0).wrapping_add(1))
                 } else {
-                    (
-                        None,
-                        matches!(r.rtype, 10 | 13).then(|| numbers.iter().copied().max().unwrap_or(0).wrapping_add(1)),
-                    )
+                    Place::None
                 };
                 relocs.push(Reloc {
                     call: sh.characteristics & IMAGE_SCN_CNT_CODE != 0
@@ -408,8 +437,7 @@ pub fn record(
                     kind: r.rtype,
                     absolute: target.absolute(),
                     rva: target.rva,
-                    offset,
-                    number,
+                    place,
                 });
             }
         }
@@ -554,8 +582,8 @@ fn encode(c: &Context) -> Vec<u8> {
                 r.kind as usize,
                 usize::from(r.absolute),
                 r.rva as usize,
-                r.offset.map_or(usize::MAX, |n| n as usize),
-                r.number.map_or(usize::MAX, usize::from),
+                r.place.offset().map_or(usize::MAX, |n| n as usize),
+                r.place.number().map_or(usize::MAX, usize::from),
             ] {
                 put(&mut out, n);
             }
@@ -662,15 +690,7 @@ fn decode(bytes: &[u8]) -> Option<Context> {
             let rva = c.num()? as u64;
             let offset = c.num()?;
             let number = c.num()?;
-            Some(Reloc {
-                call,
-                symbol,
-                kind,
-                absolute,
-                rva,
-                offset: (offset != usize::MAX).then_some(offset as u64),
-                number: if number == usize::MAX { None } else { Some(u16::try_from(number).ok()?) },
-            })
+            Some(Reloc { call, symbol, kind, absolute, rva, place: Place::read(kind, absolute, offset, number)? })
         })?;
         let protected = c.ranges(len)?;
         let proof = c.array::<16>()?;
@@ -887,4 +907,20 @@ pub fn reindex_types(encoded: &[u8], repair: &incremental::reindex::Reindex) -> 
         context.state = incremental::reindex::rewrite_state(&context.state, repair)?;
     }
     Some(encode(&context))
+}
+
+#[test]
+fn cached_relocation_place_rejects_unrecordable_combinations() {
+    let absent = usize::MAX;
+    assert_eq!(Place::read(3, false, 11, 2), Some(Place::Section { offset: 11, number: 2 }));
+    assert_eq!(Place::read(3, true, absent, absent), Some(Place::None));
+    assert_eq!(Place::read(3, false, 11, absent), None);
+    assert_eq!(Place::read(3, false, absent, 1), None);
+    assert_eq!(Place::read(3, true, 0, 1), None);
+    for kind in [10, 13] {
+        assert_eq!(Place::read(kind, true, absent, 7), Some(Place::NumberOnly(7)));
+        assert_eq!(Place::read(kind, false, absent, 0), Some(Place::NumberOnly(0)));
+        assert_eq!(Place::read(kind, false, 1, 7), Some(Place::Section { offset: 1, number: 7 }));
+        assert_eq!(Place::read(kind, false, absent, absent), None);
+    }
 }

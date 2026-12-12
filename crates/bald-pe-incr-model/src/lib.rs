@@ -199,3 +199,45 @@ pub fn output_for(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8
         .or_else(|| merges.iter().find(|(merged, _)| merged == base).map(|(_, out)| *out))
         .or_else(|| (first.1.chars & mask == chars & mask).then(|| u32::try_from(first.0).ok()).flatten())
 }
+
+/// Local-import references use two otherwise unavailable owner words.
+/// Constructors and queries share the wire encoding used by State.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalImportOwner(u32);
+
+impl LocalImportOwner {
+    pub const LOCAL: Self = Self(u32::MAX);
+    pub const IGNORED: Self = Self(u32::MAX - 1);
+
+    #[inline]
+    pub fn object(oi: usize) -> Option<Self> {
+        (oi < Self::IGNORED.0 as usize).then_some(Self(oi as u32))
+    }
+    #[inline]
+    pub fn row(self, key: u128) -> (u128, u32) {
+        (key, self.0)
+    }
+    #[inline]
+    pub fn is_local(rows: &[(u128, u32)], key: u128) -> bool {
+        rows.binary_search(&Self::LOCAL.row(key)).is_ok()
+    }
+    #[inline]
+    pub fn warns(rows: &[(u128, u32)], key: u128, oi: usize) -> bool {
+        Self::is_local(rows, key)
+            && rows.binary_search(&Self::IGNORED.row(key)).is_err()
+            && Self::object(oi).is_none_or(|owner| rows.binary_search(&owner.row(key)).is_err())
+    }
+}
+
+#[test]
+fn local_warning_owners_do_not_alias_policy_markers() {
+    type Owner = LocalImportOwner;
+    assert_eq!(Owner::object(u32::MAX as usize), None);
+    assert_eq!(Owner::object((u32::MAX - 1) as usize), None);
+    let oi = (u32::MAX - 2) as usize;
+    let rows = [Owner::object(oi).unwrap().row(1), Owner::LOCAL.row(1), Owner::IGNORED.row(2), Owner::LOCAL.row(2)];
+    assert!(!Owner::warns(&rows, 1, oi));
+    assert!(Owner::warns(&rows, 1, 0));
+    assert!(!Owner::warns(&rows, 2, 0));
+    assert!(!Owner::warns(&rows, 3, 0));
+}

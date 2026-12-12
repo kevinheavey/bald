@@ -56,7 +56,7 @@ pub(crate) fn bindings(state: &bald_pe_incr_state::state::State, keys: &[u128]) 
                         && bald_coff_types::SyntheticObject::AutoImport.is(&state.objects[oi as usize].name))
             }) {
                 let input = Input::recorded(state, oi).ok_or("unresolved metadata user has no recorded owner")?;
-                inputs.insert(input.name.clone(), input);
+                inputs.insert(input.name().to_owned(), input);
             }
         }
         if let Some(roots) = &state.roots
@@ -70,7 +70,7 @@ pub(crate) fn bindings(state: &bald_pe_incr_state::state::State, keys: &[u128]) 
                         && bald_coff_types::SyntheticObject::AutoImport.is(&state.objects[owner as usize].name))
                 {
                     let input = Input::recorded(state, owner).ok_or("private boundary has no recorded source")?;
-                    inputs.insert(input.name.clone(), input);
+                    inputs.insert(input.name().to_owned(), input);
                 }
             }
         }
@@ -87,7 +87,7 @@ pub(crate) fn bindings(state: &bald_pe_incr_state::state::State, keys: &[u128]) 
             )));
         };
         for input in users {
-            inputs.insert(input.name.clone(), input);
+            inputs.insert(input.name().to_owned(), input);
         }
     }
     if inputs.is_empty() {
@@ -124,7 +124,7 @@ pub fn patch<D: AsRef<[u8]>>(
         let Some(inputs) = miss.replay.take() else {
             return Err(miss);
         };
-        let inputs: Vec<_> = inputs.into_iter().filter(|input| forced.insert(input.name.clone())).collect();
+        let inputs: Vec<_> = inputs.into_iter().filter(|input| forced.insert(input.name().to_owned())).collect();
         // Each retry adds a new recorded owner; a repeated request cannot
         // spin or silently ignore an unproved root.
         if inputs.is_empty() {

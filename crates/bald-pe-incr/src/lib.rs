@@ -136,7 +136,14 @@ fn once<'d, D: AsRef<[u8]>>(
     let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
-    weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
+    let change = if archives.is_empty() {
+        weak::ArchiveChange::Unchanged
+    } else if selection_proven {
+        weak::ArchiveChange::Proven
+    } else {
+        weak::ArchiveChange::Unproven
+    };
+    weak::selection(state.binding_root, change, source.selected.as_ref())?;
     if selection_proven {
         source.selected.as_ref().unwrap().refresh_guid(&mut state);
     }
@@ -342,12 +349,12 @@ fn once<'d, D: AsRef<[u8]>>(
         }
         phase("pe-replace-pull");
     }
-    let mut retiring = rustc_hash::FxHashSet::default();
-    if let Some(reason) = pull::drop::dropped(par, &state, &objects, &mut retiring, |key| {
+    let retiring = match pull::drop::dropped(par, &state, &objects, |key| {
         bald_pe_incr_pseudo_live::lifecycle::managed(&state, key)
     }) {
-        return Err(Miss::proof(reason, cold));
-    }
+        Ok(retiring) => retiring,
+        Err(reason) => return Err(Miss::proof(reason, cold)),
+    };
     state.vacated = pull::vacated(&state, &objects, &given_up);
     // Each given-up name's first definer among the changed objects, in one
     // pass: searching the objects per name took ruff's repartitioned units
@@ -478,8 +485,11 @@ fn finish(
 ) -> Result<Patched, Miss> {
     // What the changed objects refer to is used from now on, by them. A
     // definition only objects of this patch refer to may move freely.
-    let alias_names =
-        if pdb.is_some() { bald_pe_incr_pdb::alias_edits(&state, &objects, &mut tables.retired) } else { Vec::new() };
+    let alias_names = if pdb.is_some() {
+        bald_pe_incr_pdb::alias_edits(&state, &objects).apply(&mut tables.retired)
+    } else {
+        Vec::new()
+    };
     let auto_scope_changes = bald_pe_incr_pseudo_live::scope::refer(par, &mut state, &objects)?;
     let auto_definitions = bald_pe_incr_pseudo_live::definitions::prepare(
         &mut state,
@@ -604,11 +614,11 @@ fn finish(
         // Invalidate both the thunk and cell bindings. Only the cells
         // have entries in the loader's import table.
         let mut gone = Vec::new();
-        for &(key, entry) in &state.importable.names {
-            if tables.retiring.contains(&(entry >> 1))
+        for (key, entry) in state.importable.entries() {
+            if tables.retiring.contains(&entry.spec())
                 && let Some(Resolved::Address(rva)) = state.resolve_key(key)
             {
-                if entry & 1 == 0 {
+                if !entry.is_thunk() {
                     auto_lifecycle.retired_slots.push((key, rva));
                 }
                 tables.retired.insert(key);
@@ -660,7 +670,7 @@ fn finish(
                 .importable
                 .names
                 .binary_search_by_key(&name_key(name), |entry| entry.0)
-                .is_ok_and(|at| state.importable.names[at].1 & 1 == 0)
+                .is_ok_and(|at| !state.importable.entry(at).is_thunk())
             {
                 let start = u32::try_from(*rva).map_err(|_| "import slot RVA exceeds u32")?;
                 let width = if state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 { 4 } else { 8 };
@@ -687,7 +697,7 @@ fn finish(
     aliases.extend(bald_pe_incr_root_patch::aliases::update(&mut state, changed.iter().copied())?);
     let pseudo = bald_pe_incr_pseudo_live::prepare(par, &mut state, &objects, &layouts)?;
     if let Some(plan) = &pseudo {
-        for ((key, old), (_, new)) in plan.bindings::<true>().into_iter().zip(plan.bindings::<false>()) {
+        for (key, old, new) in plan.binding_changes() {
             if old != new {
                 changed.push(key);
             }

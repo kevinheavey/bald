@@ -38,6 +38,13 @@ pub enum Definition {
     Alternatives(usize),
 }
 
+/// The only definitions that can participate in ICF after collection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveDefinition {
+    Section(InputSectionRef, u32),
+    Absolute(u64),
+}
+
 impl Definition {
     fn section(self) -> Option<InputSectionRef> {
         match self {
@@ -135,7 +142,7 @@ impl<'a> Definitions<'a> {
         self,
         par: &bald_par::Par,
         kept: &[Vec<bool>],
-        map: impl Fn(Definition) -> T + Sync,
+        map: impl Fn(LiveDefinition) -> T + Sync,
     ) -> bald_pe_names::names::NameMap<'a, T> {
         let Self { by_id, names, alternatives } = self;
         let icf = |definition: Definition| {
@@ -164,33 +171,29 @@ impl<'a> Definitions<'a> {
     }
 
     #[cfg(test)]
-    fn icf(&self, name: &[u8], kept: &[Vec<bool>]) -> Option<Definition> {
+    fn icf(&self, name: &[u8], kept: &[Vec<bool>]) -> Option<LiveDefinition> {
         Self::first_live(self.candidates(self.get(name, None)?), kept)
     }
 
-    fn first_live(candidates: &[Definition], kept: &[Vec<bool>]) -> Option<Definition> {
-        candidates
-            .iter()
-            .copied()
-            .find(|definition| match definition {
-                Definition::Section(input, _) => kept[input.object().index()][input.section().index()],
-                Definition::Absolute(_) | Definition::Common | Definition::Alternatives(_) => false,
-            })
-            .or_else(|| candidates.iter().copied().find(|definition| matches!(definition, Definition::Absolute(_))))
+    fn first_live(candidates: &[Definition], kept: &[Vec<bool>]) -> Option<LiveDefinition> {
+        let mut absolute = None;
+        for &candidate in candidates {
+            match candidate {
+                Definition::Section(input, value) => {
+                    if kept[input.object().index()][input.section().index()] {
+                        return Some(LiveDefinition::Section(input, value));
+                    }
+                }
+                Definition::Absolute(value) => {
+                    absolute.get_or_insert(LiveDefinition::Absolute(value));
+                }
+                Definition::Common | Definition::Alternatives(_) => {}
+            }
+        }
+        absolute
     }
 }
 
-#[cfg(test)]
-fn retain_reachable<'a>(
-    par: &bald_par::Par,
-    objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat>>],
-    kept: &mut [Vec<bool>],
-    options: GcOptions<'_>,
-    phase: &mut dyn FnMut(&str),
-) -> Result<Definitions<'a>> {
-    retain_reachable_reusing(par, objects, roles, kept, options, phase, None)
-}
 pub fn retain_reachable_reusing<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
@@ -334,13 +337,14 @@ pub fn retain_reachable_reusing<'a>(
     // Temporary per-symbol targets are dropped by each worker after its graph
     // is complete; the walk then reads only object-qualified section IDs.
     let total_symbols: usize = objects.iter().map(|object| object.symbols.len()).sum();
-    let graphs: Option<Vec<RelocationGraph>> =
-        (reuse.is_some() || (total_symbols >= 16384 && rayon::current_num_threads() > 1)).then(|| {
-            par.iter(objects)
-                .enumerate()
-                .map(|(oi, object)| relocation_graph(object, oi, &kept[oi], &roles[oi], &bindings))
-                .collect()
-        });
+    let graphs = (reuse.is_some() || (total_symbols >= 16384 && rayon::current_num_threads() > 1)).then(|| {
+        let graphs: Vec<_> = par
+            .iter(objects)
+            .enumerate()
+            .map(|(oi, object)| relocation_graph(object, oi, &kept[oi], &roles[oi], &bindings))
+            .collect();
+        (reuse, graphs)
+    });
 
     phase("pe-gc-targets");
     let mut live: Vec<Vec<bool>> = kept.iter().map(|sections| vec![false; sections.len()]).collect();
@@ -426,8 +430,7 @@ pub fn retain_reachable_reusing<'a>(
         }
     }
     phase("pe-gc-roots");
-    if let Some(session) = reuse {
-        let graphs = graphs.as_ref().expect("retained reachability has graphs");
+    if let Some((Some(session), graphs)) = graphs {
         let (ids, starts) = bald_incremental_graph::section_identities(
             objects.iter().map(|object| (object.name.as_bytes(), object.sections.len())),
         );
@@ -450,15 +453,11 @@ pub fn retain_reachable_reusing<'a>(
             for (s, marked) in row.iter_mut().enumerate() {
                 *marked = result.live[starts[o] + s];
                 if *marked {
-                    match graphs[o].invalid[s] {
-                        0 => {}
-                        1 => anyhow::bail!("COFF relocation target names a missing input section"),
-                        _ => anyhow::bail!("COFF relocation symbol is outside the symbol table"),
-                    }
+                    graphs[o].status[s].check()?;
                 }
             }
         }
-    } else if let Some(graphs) = graphs {
+    } else if let Some((None, graphs)) = graphs {
         use std::sync::atomic::{AtomicBool, Ordering};
         let marked: Vec<Vec<_>> =
             live.iter().map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
@@ -476,11 +475,7 @@ pub fn retain_reachable_reusing<'a>(
                     let oi = section.object().index();
                     let si = section.section().index();
                     let graph = &graphs[oi];
-                    match graph.invalid[si] {
-                        0 => {}
-                        1 => anyhow::bail!("COFF relocation target names a missing input section"),
-                        _ => anyhow::bail!("COFF relocation symbol is outside the symbol table"),
-                    }
+                    graph.status[si].check()?;
                     for &target in &graph.targets[graph.offsets[si]..graph.offsets[si + 1]] {
                         enqueue(target);
                     }
@@ -573,11 +568,34 @@ fn replacement(role: &Option<Comdat<'_>>, bindings: &Bindings<'_, '_>) -> Option
     if let Some(Comdat::Leader { key, .. }) = role { bindings.resolve(key) } else { None }
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EdgeStatus {
+    Valid,
+    MissingSection,
+    BadSymbol,
+}
+
+impl EdgeStatus {
+    #[inline]
+    fn or(self, next: Self) -> Self {
+        if self == Self::Valid { next } else { self }
+    }
+    #[inline]
+    fn check(self) -> Result<()> {
+        match self {
+            Self::Valid => Ok(()),
+            Self::MissingSection => anyhow::bail!("COFF relocation target names a missing input section"),
+            Self::BadSymbol => anyhow::bail!("COFF relocation symbol is outside the symbol table"),
+        }
+    }
+}
+
 struct RelocationGraph {
     offsets: Vec<usize>,
     targets: Vec<InputSectionRef>,
     // Invalid local section references matter only if their source is reached.
-    invalid: Vec<u8>,
+    status: Vec<EdgeStatus>,
 }
 
 fn relocation_graph(
@@ -590,7 +608,7 @@ fn relocation_graph(
     let mut graph = RelocationGraph {
         offsets: Vec::with_capacity(selected.len() + 1),
         targets: Vec::new(),
-        invalid: vec![0; selected.len()],
+        status: vec![EdgeStatus::Valid; selected.len()],
     };
     let mut targets = vec![None; object.symbols.len()];
     let mut seen = [usize::MAX; 256];
@@ -603,9 +621,7 @@ fn relocation_graph(
         for relocation in object.relocs(si) {
             let index = relocation.symbol.index();
             let Some(symbol) = object.symbols.get(index) else {
-                if graph.invalid[si] == 0 {
-                    graph.invalid[si] = 2;
-                }
+                graph.status[si] = graph.status[si].or(EdgeStatus::BadSymbol);
                 continue;
             };
             let target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
@@ -621,9 +637,7 @@ fn relocation_graph(
                         }
                     }
                     None => {
-                        if graph.invalid[si] == 0 {
-                            graph.invalid[si] = 1;
-                        }
+                        graph.status[si] = graph.status[si].or(EdgeStatus::MissingSection);
                         None
                     }
                 }
@@ -759,7 +773,7 @@ mod tests {
                 imports: &[],
             };
             let definitions = bald_test_support_par::par(|par| {
-                retain_reachable(par, &objects, &roles, &mut kept, options, &mut |_| {})
+                retain_reachable_reusing(par, &objects, &roles, &mut kept, options, &mut |_| {}, None)
             })
             .unwrap();
             let expected_gc = cases
@@ -775,13 +789,13 @@ mod tests {
                     .enumerate()
                     .find_map(|(object, &(section, value))| match section {
                         1 if kept[object][0] => {
-                            Some(Definition::Section(InputSectionRef::from_indices_unchecked(object, 0), value))
+                            Some(LiveDefinition::Section(InputSectionRef::from_indices_unchecked(object, 0), value))
                         }
                         _ => None,
                     })
                     .or_else(|| {
                         cases.iter().find_map(|&(section, value)| {
-                            (section == -1).then_some(Definition::Absolute(u64::from(value)))
+                            (section == -1).then_some(LiveDefinition::Absolute(u64::from(value)))
                         })
                     });
                 assert_eq!(definitions.icf(b"target", &kept), expected, "{cases:?}");
@@ -810,6 +824,13 @@ mod tests {
     }
 
     #[test]
+    fn recorded_failure_is_one_byte_and_keeps_the_first_diagnostic() {
+        assert_eq!(std::mem::size_of::<EdgeStatus>(), 1);
+        let status = EdgeStatus::Valid.or(EdgeStatus::BadSymbol).or(EdgeStatus::MissingSection);
+        assert_eq!(status, EdgeStatus::BadSymbol);
+    }
+
+    #[test]
     fn graph_records_invalid_targets_without_failing_unvisited_sections() {
         let mut bytes = vec![0; 96];
         Le::put_at::<u16>(&mut bytes, 0, 0x8664u16);
@@ -834,7 +855,7 @@ mod tests {
             table: None,
             symbol_ids: Vec::new(),
         };
-        for (symbol_index, error) in [(0u32, 1), (1, 2)] {
+        for (symbol_index, error) in [(0u32, EdgeStatus::MissingSection), (1, EdgeStatus::BadSymbol)] {
             Le::put_at::<u32>(&mut bytes, 68, symbol_index);
             let mut object = CoffObject::parse("invalid.obj", &bytes).unwrap();
             // Parsing rejects this on disk; exercise defensive graph handling
@@ -844,7 +865,8 @@ mod tests {
                 let graph = relocation_graph(&object, 0, &[eligible], &[None], &bindings);
                 assert_eq!(graph.offsets, [0, 0]);
                 assert!(graph.targets.is_empty());
-                assert_eq!(graph.invalid, [if eligible { error } else { 0 }]);
+                assert_eq!(graph.status, [if eligible { error } else { EdgeStatus::Valid }]);
+                assert_eq!(graph.status[0].check().is_err(), eligible);
             }
         }
     }

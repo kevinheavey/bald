@@ -242,10 +242,19 @@ pub fn apply_reloc_with_weak(
     }
     result
 }
+/// Retry a failed relocation only for a forced unresolved symbol.
+/// An absolute zero with the same numeric address must still fail.
+#[cold]
+pub fn apply_unresolved(file: &mut [u8], input: RelocInput, target: bald_pe_write_plan::RelocTarget) -> Result<bool> {
+    Ok(target.unresolved()
+        && target.rva == input.target_rva
+        && (apply_unresolved_rva(file, input)? || apply_unresolved_relative(file, input)?))
+}
+
 /// Preserve an unresolved RVA only in explicitly requested inspection output.
 /// The caller must prove that the target was missing under /FORCE:UNRESOLVED;
 /// an ordinary defined absolute zero is not such a target.
-pub fn apply_unresolved_rva(file: &mut [u8], input: RelocInput) -> Result<bool> {
+fn apply_unresolved_rva(file: &mut [u8], input: RelocInput) -> Result<bool> {
     if !input.target_absolute
         || input.target_rva != 0
         || !matches!(
@@ -263,7 +272,7 @@ pub fn apply_unresolved_rva(file: &mut [u8], input: RelocInput) -> Result<bool> 
 /// Preserve LLD's truncated relative field only in forced inspection output.
 /// The caller must prove /FORCE:UNRESOLVED left this target missing; a defined
 /// absolute zero remains subject to the ordinary signed displacement check.
-pub fn apply_unresolved_relative(file: &mut [u8], input: RelocInput) -> Result<bool> {
+fn apply_unresolved_relative(file: &mut [u8], input: RelocInput) -> Result<bool> {
     if !input.target_absolute
         || input.target_rva != 0
         || input.machine != IMAGE_FILE_MACHINE_AMD64
