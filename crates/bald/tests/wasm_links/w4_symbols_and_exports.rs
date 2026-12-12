@@ -379,11 +379,17 @@ fn command_destructor_wrapper() {
 }
 
 #[test]
-fn unused_unsupported_archive_member() {
+fn unused_archive_member_does_not_require_its_imports() {
     let Some(t) = W::with(&["llvm-ar"]) else { return };
     let a = t.obj("a", "extern int helper(void); int result(void) { return helper(); }", &[]);
     let b = t.obj("b", "int helper(void) { return 42; }", &[]);
-    let c = t.obj("unsupported", "int unused(void) { return 0; }", &["--target=wasm64-unknown-unknown"]);
+    let c = t.obj("unused", "extern int missing(void); int unused(void) { return missing(); }", &[]);
     let archive = t.archive("liblazy.a", &[c, b]);
-    assert_eq!(execute_with(&t.link(&[a, archive], &["--export=result"], Linker::Bald), "e.result()", "{}"), 42);
+    // Disabling GC makes an accidental extraction observable even without
+    // a call to unused. Request it explicitly to check the negative case.
+    t.compare(&[&a, &archive], &["--export=result", "--no-gc-sections"], "e.result()", json!(42));
+    for linker in LINKERS {
+        let out = t.try_link(linker, &[&a, &archive], &["--export=unused"], &t.path("bad.wasm"));
+        assert!(out.failed() && out.stderr.contains("missing"), "{linker:?}: {}", out.stderr);
+    }
 }
