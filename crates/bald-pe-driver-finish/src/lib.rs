@@ -618,7 +618,9 @@ pub fn finish<'link>(
     // the inputs outlive the link's storage, which holds them until the link ends.
     let (objects, opts): (&'link Vec<coff::CoffObject<'link>>, &'link PeOptions) =
         unsafe { (input_context.storage().retain_borrowed(objects), input_context.storage().retain_borrowed(opts)) };
-    selection_facts.into_iter().for_each(|record| input_context.defer(move |_| record(objects)));
+    selection_facts
+        .into_iter()
+        .for_each(|record| input_context.defer(move |_| bald_par::temp_root(|par| record(par, objects))));
     // Released first, the archives' record joins the deferred one; worked out
     // beside the link, it took cores and memory bandwidth the link needs.
     let (archive_sender, late_archive_sender) =

@@ -61,16 +61,6 @@ pub struct DiscoveryOptions {
 }
 
 pub fn discover<'a>(
-    objects: &'a [CoffObject<'a>],
-    comdat_kept: &[Vec<bool>],
-    selected: Option<&[Vec<bool>]>,
-    folds: &FxHashMap<InputSectionRef, InputSectionRef>,
-    options: DiscoveryOptions,
-) -> Discovered<'a> {
-    bald_par::temp_root(|par| discover_in(par, objects, comdat_kept, selected, folds, options))
-}
-
-fn discover_in<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     comdat_kept: &[Vec<bool>],

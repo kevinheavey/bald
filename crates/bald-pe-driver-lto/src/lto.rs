@@ -279,7 +279,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     pub fn thin_selected_before(&mut self, member: (usize, u64)) -> bool {
         !self.thin_selected.insert(member)
     }
-    pub fn load_thin(&mut self, path: &Path) -> Result<&'link [u8]> {
+    pub fn load_thin(&mut self, par: &bald_par::Par, path: &Path) -> Result<&'link [u8]> {
         if let Some(&bytes) = self.thin_datas.get(path) {
             if let Some(deferred) = self.thin_deferred.remove(path) {
                 let ledger = self.context.dependency_ledger();
@@ -287,11 +287,15 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             }
             return Ok(bytes);
         }
-        let bytes = bald_par::temp_root(|par| mmap_input(par, self.context, path))?;
+        let bytes = mmap_input(par, self.context, path)?;
         self.thin_datas.insert(path.to_owned(), bytes);
         Ok(bytes)
     }
-    fn find_library(&self, producers: bald_llvm_lto_adapter::discovery::Producers) -> Result<PathBuf> {
+    fn find_library(
+        &self,
+        par: &bald_par::Par,
+        producers: bald_llvm_lto_adapter::discovery::Producers,
+    ) -> Result<PathBuf> {
         let found = bald_llvm_lto_adapter::discovery::find_default(
             &bald_env::get(bald_env::Var::Path).unwrap_or_default(),
             &["LTO.dll", "libLTO.dll", "../lib/libLTO.dylib", "../lib/libLTO.so", "libLTO.so"],
@@ -307,7 +311,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         )?
         .context("libLTO was not found on PATH")?;
         if let Some(clang) = found.clang {
-            bald_par::temp_root(|par| mmap_input(par, self.context, &clang))?;
+            mmap_input(par, self.context, &clang)?;
         }
         if self.context.verbose() {
             eprintln!("bald: using libLTO {}", found.path.display());
@@ -315,7 +319,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         Ok(found.path)
     }
     /// Open libLTO for the link on its first bitcode file.
-    fn session(&mut self, bytes: &[u8]) -> Result<&Session> {
+    fn session(&mut self, par: &bald_par::Par, bytes: &[u8]) -> Result<&Session> {
         Session::require_support()?;
         if self.session.is_none() {
             let library = if let Some(path) = &self.library {
@@ -323,16 +327,13 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             } else {
                 let mut producers = bald_llvm_lto_adapter::discovery::Producers::of(self.link_inputs.iter().copied());
                 producers.add(bytes);
-                self.find_library(producers)
+                self.find_library(par, producers)
                     .context("LLVM bitcode requires libLTO; pass --lto-library with the compiler's LTO library")?
             };
-            bald_par::temp_root(|par| -> Result<()> {
-                bald_pe_lto_support::profiles(par, self.context, &mut self.tuning)?;
-                mmap_input(par, self.context, &library)?;
-                Ok(())
-            })?;
+            bald_pe_lto_support::profiles(par, self.context, &mut self.tuning)?;
+            mmap_input(par, self.context, &library)?;
             let session = Session::open_with_options(&library, &self.backend)?;
-            bald_par::temp_root(|par| mmap_input(par, self.context, session.runtime().image()))?;
+            mmap_input(par, self.context, session.runtime().image())?;
             self.session = Some(session);
         }
         Ok(self.session.as_ref().unwrap())
@@ -340,6 +341,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     /// Embedded COFF members need unique IDs. Thin members are files.
     pub fn parse_archive(
         &mut self,
+        par: &bald_par::Par,
         name: String,
         bytes: &'link [u8],
         archive: &Path,
@@ -356,7 +358,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         } else {
             None
         };
-        self.parse_identifier(name, bytes, identifier)
+        self.parse_identifier(par, name, bytes, identifier)
     }
 
     fn suffix_replacement(&self) -> Option<&str> {
@@ -369,16 +371,17 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
     }
 
-    pub fn parse(&mut self, name: String, bytes: &'link [u8]) -> Result<ParsedCoff<'link>> {
+    pub fn parse(&mut self, par: &bald_par::Par, name: String, bytes: &'link [u8]) -> Result<ParsedCoff<'link>> {
         let identifier = self
             .whole_bitcode
             .get(&(bytes.as_ptr() as usize, bytes.len()))
             .map(|member| member.identifier(self.suffix_replacement()))
             .transpose()?;
-        self.parse_identifier(name, bytes, identifier)
+        self.parse_identifier(par, name, bytes, identifier)
     }
     fn parse_identifier(
         &mut self,
+        par: &bald_par::Par,
         name: String,
         bytes: &'link [u8],
         identifier: Option<String>,
@@ -397,7 +400,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         if !self.inputs.contains_key(&key) {
             let bitcode = bald_llvm_lto::native::NativeInput::named(bytes, name.clone()).with_identifier(identifier);
             let index_only = bald_pe_lto_support::index_only(&self.tuning);
-            let session = self.session(bytes)?;
+            let session = self.session(par, bytes)?;
             let metadata = bitcode
                 .metadata(session)
                 .or_else(|error| {
@@ -464,6 +467,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     /// bitcode members before the final link.
     pub fn compile(
         &mut self,
+        par: &bald_par::Par,
         objects: &[ParsedCoff<'link>],
         roots: crate::roots::Roots<'_>,
         unresolved: (&[bald_coff_archive::ShortImport], bool),
@@ -650,7 +654,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         let mut compilation = session.native_link(&modules, options).with_adapter_options(adapter);
         let worker = compilation.adapter(self.worker.as_deref(), self.context.verbose(), |path| {
-            bald_par::temp_root(|par| bald_input_probe::record_file_probe(par, self.context, path))
+            bald_input_probe::record_file_probe(par, self.context, path)
         })?;
         for object in objects {
             let address = object.data.as_ptr() as usize;
@@ -701,9 +705,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 self.comdats.select_weak(&native_objects, &bindings, &native_positions)?;
             }
             let mut select = |probes: &[bald_llvm_lto_bridge::Probe<'_>]| {
-                bald_par::temp_root(|par| {
-                    self.comdats.select(par, &native_objects, probes, (&native_positions, &module_positions), &bindings)
-                })
+                self.comdats.select(par, &native_objects, probes, (&native_positions, &module_positions), &bindings)
             };
             compilation.compile_selected(
                 &worker,

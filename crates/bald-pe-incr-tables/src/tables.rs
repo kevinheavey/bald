@@ -28,12 +28,17 @@ fn in_ranges(ranges: &[(u64, u64)], rva: u64) -> bool {
 }
 
 /// `old` less the sites in `removed`, plus `added`, encoded as `.reloc`.
-pub fn rebuild_relocs(old: &[(u64, u16)], removed: &[(u64, u64)], added: &[(u64, u16)]) -> Option<Vec<u8>> {
+pub fn rebuild_relocs(
+    par: &bald_par::Par,
+    old: &[(u64, u16)],
+    removed: &[(u64, u64)],
+    added: &[(u64, u16)],
+) -> Option<Vec<u8>> {
     let mut sites: Vec<_> =
         old.iter().copied().filter(|&(rva, _)| !in_ranges(removed, rva)).chain(added.iter().copied()).collect();
     sites.sort_unstable();
     sites.dedup();
-    bald_par::temp_root(|par| bald_pe_write_reloc::build_reloc(par, &sites)).ok()
+    bald_pe_write_reloc::build_reloc(par, &sites).ok()
 }
 
 /// The sorted exception table after a patch: `old`'s records whose function
@@ -102,9 +107,11 @@ mod tests {
     #[test]
     fn relocs_round_trip_and_drop_ranges() {
         let sites = vec![(0x1008, 10), (0x1010, 10), (0x3000, 10)];
-        let table = bald_test_support_par::par(|par| bald_pe_write_reloc::build_reloc(par, &sites)).unwrap();
+        let (table, rebuilt) = bald_test_support_par::par(|par| {
+            let table = bald_pe_write_reloc::build_reloc(par, &sites).unwrap();
+            (table, rebuild_relocs(par, &sites, &[(0x1000, 0x100c)], &[(0x2000, 10)]).unwrap())
+        });
         assert_eq!(parse_relocs(&table).unwrap(), sites);
-        let rebuilt = rebuild_relocs(&sites, &[(0x1000, 0x100c)], &[(0x2000, 10)]).unwrap();
         assert_eq!(parse_relocs(&rebuilt).unwrap(), vec![(0x1010, 10), (0x2000, 10), (0x3000, 10)]);
     }
 

@@ -294,51 +294,53 @@ pub fn prepare_timed<'a>(
         bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, opts.image_base)?;
     }
     phase("pe-section-layout");
-    let mut symbols = symbols::plan(
-        objects,
-        opts.script_sections,
-        &mut sections,
-        source_imports,
-        opts.exports.stdcall,
-        (
-            !opts.gnu_ld && opts.duplicate_weak.is_none(),
-            opts.mingw_driver,
-            opts.exports.filter.i386,
-            opts.gnu_ld,
-            opts.msvc_weak,
-            opts.strict_msvc_absolutes,
-        ),
-        opts.names,
-    )?;
-    if let Some(warn) = opts.duplicate_weak {
-        sections.warnings.extend(symbols::check_duplicate_weak(
+    let mut symbols = bald_par::temp_root(|par| {
+        symbols::plan(
+            par,
             objects,
-            &symbols,
-            &sections.placements,
-            warn,
-            opts.msvc_weak,
-        )?);
+            opts.script_sections,
+            &mut sections,
+            source_imports,
+            opts.exports.stdcall,
+            (
+                !opts.gnu_ld && opts.duplicate_weak.is_none(),
+                opts.mingw_driver,
+                opts.exports.filter.i386,
+                opts.gnu_ld,
+                opts.msvc_weak,
+                opts.strict_msvc_absolutes,
+            ),
+            opts.names,
+        )
+    })?;
+    if let Some(warn) = opts.duplicate_weak {
+        sections.warnings.extend(bald_par::temp_root(|par| {
+            symbols::check_duplicate_weak(par, objects, &symbols, &sections.placements, warn, opts.msvc_weak)
+        })?);
     }
     symbols::constant_import_aliases(source_imports, &symbols.defined, &mut symbols.alternate_by_source);
     phase("pe-symbol-plan");
-    let imports = imports::plan(
-        objects,
-        (
-            source_imports,
-            opts.delay_load,
-            opts.validation.machine,
-            opts.safe_seh,
-            opts.synthetics.guard_cf,
-            (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
-            opts.gc_entry.is_some(),
-            (opts.gnu_ld, opts.gnu_default_layout),
-        ),
-        &mut sections,
-        &symbols.defined,
-        &symbols.alternate_by_source,
-        &symbols.coff_weak_by_source,
-        &roots,
-    )?;
+    let imports = bald_par::temp_root(|par| {
+        imports::plan(
+            par,
+            objects,
+            (
+                source_imports,
+                opts.delay_load,
+                opts.validation.machine,
+                opts.safe_seh,
+                opts.synthetics.guard_cf,
+                (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
+                opts.gc_entry.is_some(),
+                (opts.gnu_ld, opts.gnu_default_layout),
+            ),
+            &mut sections,
+            &symbols.defined,
+            &symbols.alternate_by_source,
+            &symbols.coff_weak_by_source,
+            &roots,
+        )
+    })?;
     phase("pe-import-plan");
     let input_edata = objects.iter().enumerate().any(|(oi, o)| {
         o.sections.iter().enumerate().any(|(si, h)| {

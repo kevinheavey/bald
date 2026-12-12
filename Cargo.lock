@@ -14656,6 +14656,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -15066,6 +15067,7 @@ dependencies = [
  "anyhow",
  "bald-coff-archive",
  "bald-llvm-lto",
+ "bald-par",
  "bald-pe-driver-lto",
  "bald-pe-extract-types",
  "rustc-hash",
@@ -15618,6 +15620,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
+ "bald-par",
  "bald-pe-guid",
  "bald-pe-incr-image",
  "bald-pe-incr-model",
@@ -16979,6 +16982,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

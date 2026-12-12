@@ -9,7 +9,8 @@ fn put32(image: &mut Image<'_>, at: usize, value: u32) -> Result<(), String> {
     image.write(at, &value.to_le_bytes())
 }
 pub(crate) fn create(headers: &Headers, image: &mut Image<'_>, added: &[(u64, u16)]) -> Result<(), String> {
-    let table = tables::rebuild_relocs(&[], &[], added).ok_or("cannot encode first base relocations")?;
+    let table = bald_par::temp_root(|par| tables::rebuild_relocs(par, &[], &[], added))
+        .ok_or("cannot encode first base relocations")?;
     let first = headers.sections.first().ok_or("the image has no section header table")?.at;
     let at = first + headers.sections.len() * 40;
     let limit = read32(image, headers.optional + 60)? as usize;

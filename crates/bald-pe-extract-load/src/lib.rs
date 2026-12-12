@@ -99,7 +99,7 @@ pub fn prepare<'a>(
             let object = if coff::is_coff(d) {
                 Arc::new(coff::CoffObject::parse(name, d).map_err(bald_error_core::Error::into_anyhow)?)
             } else {
-                lto.parse(name, d)?
+                bald_par::temp_root(|par| lto.parse(par, name, d))?
             };
             let index = (object.symbols.iter().enumerate())
                 .filter(|(_, symbol)| {
@@ -186,7 +186,9 @@ pub fn prepare<'a>(
     // libLTO's global context is serial; keep native COFF parsing parallel.
     for &i in bitcode_slots.iter() {
         if let std::collections::hash_map::Entry::Vacant(slot) = cached_objects.entry((i, u64::MAX)) {
-            slot.insert(lto.parse(bald_input_file_name::of_path(&paths[i]).into_owned(), datas[i])?);
+            slot.insert(bald_par::temp_root(|par| {
+                lto.parse(par, bald_input_file_name::of_path(&paths[i]).into_owned(), datas[i])
+            })?);
         }
     }
     if !same_bytes.is_empty() {

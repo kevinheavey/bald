@@ -20,6 +20,7 @@ pub fn fold_reusing<'a>(
             return FxHashMap::default();
         };
         let targets = bald_pe_icf_targets::resolve(
+            par,
             objects,
             roles,
             kept,

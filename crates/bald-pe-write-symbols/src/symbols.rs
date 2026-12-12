@@ -31,7 +31,9 @@ pub struct SymbolPlan<'a> {
 /// MSVC weak defaults and strict MSVC absolutes.
 type Flags = (bool, bool, bool, bool, bool, bool);
 /// `stdcall`: select the driver's common alignment and MinGW list policy.
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the planning inputs")]
 pub fn plan<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     script: Option<&'a bald_script_sections::Sections>,
     sections: &mut SectionPlan<'a>,
@@ -47,18 +49,16 @@ pub fn plan<'a>(
         absolutes: absolute_names,
         header_refs,
         kinds,
-    } = bald_par::temp_root(|par| {
-        bald_pe_symbol_declarations::collect(
-            par,
-            objects,
-            &sections.placements,
-            |oi, si, name| sections.comdats[oi][si].is_some_and(|role| role.replaces_name(name)),
-            !stdcall.msvc || stdcall.mingw,
-            mingw_driver,
-            leading_underscore,
-            names,
-        )
-    });
+    } = bald_pe_symbol_declarations::collect(
+        par,
+        objects,
+        &sections.placements,
+        |oi, si, name| sections.comdats[oi][si].is_some_and(|role| role.replaces_name(name)),
+        !stdcall.msvc || stdcall.mingw,
+        mingw_driver,
+        leading_underscore,
+        names,
+    );
     if let Some(script) = script {
         for command in script.commands() {
             match command {
@@ -84,7 +84,7 @@ pub fn plan<'a>(
     let mut directive_aliases = bald_coff::alternate_names(objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, msvc_weak);
     if kinds.weak {
-        bald_par::temp_root(|par| choices.add_objects::<true>(par, objects, prefer_nonzero_weak, Some(imports)))?;
+        choices.add_objects::<true>(par, objects, prefer_nonzero_weak, Some(imports))?;
     }
     // GNU/MinGW runtime lists need sentinels even when empty; i386 uses decorated 4-byte lists.
     let i386 = objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
@@ -117,6 +117,7 @@ pub fn plan<'a>(
     .flatten();
     let (common_place, common_out, common_spans) = if kinds.common {
         allocate_commons(
+            par,
             objects,
             sections,
             &mut defined,
@@ -274,7 +275,9 @@ fn synthesize_runtime_list<'a>(
 /// each one's (offset, size) there.
 type CommonLayout<'a> = (FxHashMap<&'a [u8], u64>, Option<OutputSectionId>, Vec<(u64, u64)>);
 
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the planning inputs")]
 fn allocate_commons<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     sections: &mut SectionPlan<'a>,
     defined: &mut NameMap<'a, ()>,
@@ -291,9 +294,7 @@ fn allocate_commons<'a>(
         _ => b".bss",
     };
     let mut commons = if keep_history {
-        bald_par::temp_root(|par| {
-            bald_pe_common_chunks::collect(par, objects, &sections.placements, max_align, strict_msvc_absolutes)
-        })?
+        bald_pe_common_chunks::collect(par, objects, &sections.placements, max_align, strict_msvc_absolutes)?
     } else {
         bald_pe_common_chunks::gnu(objects, |name| defined.contains_key(name), max_align)
     };
@@ -415,6 +416,7 @@ pub fn export_roots<'a>(exports: &'a [bald_pe_export_request::ExportRequest], en
     exports.iter().filter_map(|r| (!r.forwarder).then_some(r.target.as_slice())).chain([entry.as_bytes()]).collect()
 }
 pub fn check_duplicate_weak(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     symbols: &SymbolPlan<'_>,
     placements: &[Vec<bald_pe_write_plan::Placement>],
@@ -424,9 +426,8 @@ pub fn check_duplicate_weak(
     if symbols.weak_aliases.is_empty() {
         return Ok(Vec::new());
     }
-    let duplicates = bald_par::temp_root(|par| {
-        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].dropped)
-    });
+    let duplicates =
+        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].dropped);
     if let Some(first) = duplicates.first().filter(|_| !warn) {
         anyhow::bail!("{first}");
     }

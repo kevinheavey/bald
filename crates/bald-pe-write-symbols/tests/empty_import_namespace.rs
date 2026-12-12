@@ -73,15 +73,18 @@ fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, u
         warnings: vec![],
         deferred_merges: vec![],
     };
-    imports::plan(
-        &objects,
-        (&[], (&[], false), 0x8664, safe_seh, false, None, gc, (false, false)),
-        &mut sections,
-        &defined,
-        &FxHashMap::default(),
-        &FxHashMap::default(),
-        &[],
-    )
+    bald_test_support_par::par(|par| {
+        imports::plan(
+            par,
+            &objects,
+            (&[], (&[], false), 0x8664, safe_seh, false, None, gc, (false, false)),
+            &mut sections,
+            &defined,
+            &FxHashMap::default(),
+            &FxHashMap::default(),
+            &[],
+        )
+    })
     .map(|plan| (plan.idata.size, plan.thunk_syms.len(), plan.forced_symbols.len(), plan.forced_imports.len()))
 }
 

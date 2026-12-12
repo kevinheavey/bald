@@ -108,7 +108,7 @@ pub fn plan_with_security_timed<'a>(
         };
         phase("pe-icf");
         let mut discovered =
-            bald_pe_section_discovery::discover(objects, &comdat_kept, selected.as_deref(), &folds, discovery);
+            bald_pe_section_discovery::discover(par, objects, &comdat_kept, selected.as_deref(), &folds, discovery);
         for input in displaced {
             discovered.placements[input.object().index()][input.section().index()].local_only = true;
         }
