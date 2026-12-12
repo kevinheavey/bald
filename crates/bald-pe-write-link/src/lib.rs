@@ -309,9 +309,9 @@ where
     let prepared = bald_execution::threads::scope(|ahead| -> Result<_> {
         if let Some(ticket) = &identity {
             ahead.spawn(move || {
-                let work = || bald_pe_write_plan::codeview_identity(objects, imports);
-                let pooled = || identity_pool().map_or_else(work, |pool| pool.install(work));
-                ticket.fulfil(std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).ok());
+                let work = || ticket.work(&|index| bald_pe_write_plan::coff_content_digest(&objects[index]));
+                let pooled = || identity_pool().map_or_else(work, |pool| drop(pool.broadcast(|_| work())));
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).unwrap_or_else(|_| ticket.fail());
             });
         }
         Ok(if parallel_types {

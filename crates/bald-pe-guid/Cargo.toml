@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-execution.workspace = true
+rayon.workspace = true
 bald-binary-read.workspace = true
 bald-coff-types.workspace = true
 bald-cache-codec.workspace = true
