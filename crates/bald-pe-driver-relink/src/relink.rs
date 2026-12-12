@@ -97,7 +97,9 @@ fn attempt(
         }
         return None;
     };
-    let verdict = bald_fast_relink_probe::cached_fast_relink(context.cache_read(), request.inputs);
+    let verdict = bald_par::temp_root(|par| {
+        bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), request.inputs)
+    });
     timer.phase("pe-relink-probe");
     if !request.options.lld_link && !request.ld_lld && bald_pe_incr_files::checksum(request.output)? == [0; 4] {
         return None;

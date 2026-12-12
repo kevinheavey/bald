@@ -37,6 +37,7 @@ bald-input-prefetch.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-input-storage.workspace = true
 bald-input-name = { path = "../bald-input-name" }
 bald-args = { path = "../bald-args" }

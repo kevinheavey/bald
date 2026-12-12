@@ -846,15 +846,18 @@ fn run(
                 let dependencies = input_context.dependencies();
                 let report_transaction =
                     bald_driver_reports::protection::transaction::<false>(&parsed, &input_context, record_dependencies);
-                if let Err(side) = bald_driver_reports::write_side_reports(
-                    &diagnostics,
-                    &report_transaction,
-                    &parsed,
-                    bald_driver_reports::CommandLine { program, frontend, argv },
-                    &dependencies,
-                    timer.samples(),
-                    elf_input,
-                ) {
+                if let Err(side) = bald_par::temp_root(|par| {
+                    bald_driver_reports::write_side_reports(
+                        par,
+                        &diagnostics,
+                        &report_transaction,
+                        &parsed,
+                        bald_driver_reports::CommandLine { program, frontend, argv },
+                        &dependencies,
+                        timer.samples(),
+                        elf_input,
+                    )
+                }) {
                     if bald_special_output::input_is_output(side.as_ref()) {
                         return Err(bald_error::categorize(ErrorKind::InvalidInvocation, side).into());
                     }

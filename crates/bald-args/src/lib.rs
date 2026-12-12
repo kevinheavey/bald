@@ -275,7 +275,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 && state.common.information.print_output_format
                 && !state.input.inputs.is_empty()
             {
-                let text = bald_args_parser::information::infer_output_format(&mut state, frontend)?;
+                let text = bald_par::temp_root(|par| {
+                    bald_args_parser::information::infer_output_format(par, &mut state, frontend)
+                })?;
                 return Ok(ControlFlow::Break(text));
             }
             if (state.common.information.print_output_format || state.elf_link.verbose)

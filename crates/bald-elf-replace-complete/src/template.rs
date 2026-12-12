@@ -110,7 +110,8 @@ pub fn objects<'a>(
     }
     let mut places = FxHashMap::default();
     for c in changed.iter().filter(|c| thread_local(c)) {
-        let place = order(loaded, &c.key).ok_or("a thread-local object's place in the link is unknown")?;
+        let place = bald_par::temp_root(|par| order(par, loaded, &c.key))
+            .ok_or("a thread-local object's place in the link is unknown")?;
         places.insert(c.key.clone(), place);
     }
     Ok(places)

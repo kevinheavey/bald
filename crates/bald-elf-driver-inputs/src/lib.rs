@@ -519,16 +519,19 @@ impl DependentLibraries {
             }
             // A library an object asked for and nobody can find is the same failure
             // as a `-l` nobody can find, said with the reason it was looked for.
-            let expanded = input::expand_inputs(
-                input_context,
-                &extra,
-                library_directories,
-                // LLVM dependent-library requests follow the final search
-                // state carried by `extra`, including in the GNU extension.
-                // GNU's leading static-output policy applies to CLI inputs.
-                false,
-                raw,
-            )
+            let expanded = bald_par::temp_root(|par| {
+                input::expand_inputs(
+                    par,
+                    input_context,
+                    &extra,
+                    library_directories,
+                    // LLVM dependent-library requests follow the final search
+                    // state carried by `extra`, including in the GNU extension.
+                    // GNU's leading static-output policy applies to CLI inputs.
+                    false,
+                    raw,
+                )
+            })
             .context("resolving a library an object asked for through .deplibs")?;
             if expanded.is_empty() {
                 return Ok(raw.len() - original_len);
@@ -559,8 +562,18 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     // switch separately for plugin policy and GNU's static-output selection.
     let static_mode = static_output(args);
     let events = if args.elf.linking.ld_lld { &args.elf.script.format_events[..] } else { &[] };
-    let expanded =
-        bald_input::expand_inputs_priced(input_context, inputs, lib_dirs, static_mode, known_lengths, events, sizes)?;
+    let expanded = bald_par::temp_root(|par| {
+        bald_input::expand_inputs_priced(
+            par,
+            input_context,
+            inputs,
+            lib_dirs,
+            static_mode,
+            known_lengths,
+            events,
+            sizes,
+        )
+    })?;
     bald_parallel_write::set_prefetch_ahead(
         bald_performance_policy::input::PRODUCTION.prefetch_ahead(expanded.object_bytes),
     );

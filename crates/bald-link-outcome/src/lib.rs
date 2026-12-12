@@ -24,17 +24,31 @@ pub fn complete_link(
     use bald_error::ResultExt as _;
 
     bald_input_cache_state::validate_recording(cache_commit).with_kind(ErrorKind::InternalInvariant)?;
-    bald_driver_reports::write_side_reports(diagnostics, output_transaction, args, command, dependencies, phases, elf)
-        .with_kind(ErrorKind::Environment)?;
+    bald_par::temp_root(|par| {
+        bald_driver_reports::write_side_reports(
+            par,
+            diagnostics,
+            output_transaction,
+            args,
+            command,
+            dependencies,
+            phases,
+            elf,
+        )
+    })
+    .with_kind(ErrorKind::Environment)?;
     // Written before the caller is released so the build sees it on completion.
     if let Some(path) = &args.common.dependency_file {
-        bald_driver_reports::write_dependency_file(
-            path,
-            named_output,
-            dependencies,
-            &args.common.aux_files,
-            output_transaction,
-        )
+        bald_par::temp_root(|par| {
+            bald_driver_reports::write_dependency_file(
+                par,
+                path,
+                named_output,
+                dependencies,
+                &args.common.aux_files,
+                output_transaction,
+            )
+        })
         .with_kind(ErrorKind::Environment)?;
     }
     if bald_args_diagnostics::warnings_block_output(

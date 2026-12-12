@@ -257,8 +257,11 @@ pub fn patch(
         }
         return Err(refused);
     }
-    bald_elf_replace_resolve::resolve(image, &objects, &mut areas, &options, &mut plan)?;
-    let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(image, &objects, &plan, stands));
+    bald_par::temp_root(|par| {
+        bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &options, &mut plan)
+    })?;
+    let loads = options_stands
+        .map(|stands| bald_par::temp_root(|par| bald_elf_replace_riscv::exports(par, image, &objects, &plan, stands)));
     let loads = loads.transpose()?.unwrap_or_default();
     // An AArch64 link says of its procedure linkage table, in dynamic
     // tags, how its entries are protected: with the table's first entry
@@ -305,7 +308,8 @@ pub fn patch(
         imports,
         unimported: &options_unimported,
     };
-    let symbols = bald_elf_replace_symtab::rewrite(image, &state, &objects, &plan, &bindings)?;
+    let symbols =
+        bald_par::temp_root(|par| bald_elf_replace_symtab::rewrite(par, image, &state, &objects, &plan, &bindings))?;
     let old_globals = objects.iter().flat_map(|(_, old)| old.globals.keys().map(Vec::as_slice));
     let retired = old_globals.chain(loads.unexported.iter().map(Vec::as_slice)).collect();
     let (defined, newly) = loads.widen(&symbols.defined, exports)?;
@@ -330,15 +334,18 @@ pub fn patch(
     let tables = bald_par::temp_root(|par| {
         tables::rewrite(par, image, &mut state, first, &objects, &plan, &applied, exported.as_ref(), &mut writes)
     })?;
-    let debug = bald_elf_replace_debug::rewrite::rewrite(
-        image,
-        &mut state,
-        &objects,
-        &plan,
-        &mut writes,
-        options.lld,
-        dead_reloc,
-    )?;
+    let debug = bald_par::temp_root(|par| {
+        bald_elf_replace_debug::rewrite::rewrite(
+            par,
+            image,
+            &mut state,
+            &objects,
+            &plan,
+            &mut writes,
+            options.lld,
+            dead_reloc,
+        )
+    })?;
     let headers = headers::rewrite(image, &mut state, first, &tables, symbols, &mut writes)?;
     state.imports.retain(|name| !options_unimported.contains(name));
     state.imports.extend(imports.iter().map(|import| import.name.clone()));

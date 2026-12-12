@@ -60,7 +60,7 @@ fn before(shelf: &Shelf<'_, '_, '_>, c: &Changed<'_>, key: &dyn Fn(&[u8]) -> Key
     if record.is_some_and(|record| record.present.is_none()) {
         return Some(keys);
     }
-    let entry = bald_elf_replace_old::recorded(shelf.loaded, &c.key)?;
+    let entry = bald_par::temp_root(|par| bald_elf_replace_old::recorded(par, shelf.loaded, &c.key))?;
     let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).filter(|blob| blob.incremental)?;
     for &section in blob.jobs.keys() {
         for record in blob.relocation_snapshot(section)?.bytes.as_chunks::<24>().0 {
@@ -200,7 +200,10 @@ pub fn settle(
     // What tells each object in the full link's records.
     let owner = |key: &str| {
         let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == key));
-        let recorded = || bald_elf_replace_old::order(shelf.loaded, key).and_then(|order| u32::try_from(order).ok());
+        let recorded = || {
+            bald_par::temp_root(|par| bald_elf_replace_old::order(par, shelf.loaded, key))
+                .and_then(|order| u32::try_from(order).ok())
+        };
         record.map_or_else(recorded, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
     let laid = |k: usize, c: &Changed<'_>| {
@@ -231,8 +234,12 @@ pub fn settle(
     let recorded = |key: &str| {
         let record = records.get(bald_elf_replace_old::stable(key).as_str());
         let order = || {
-            let told = orders.get_or_init(|| bald_elf_replace_old::orders(shelf.loaded)).get(key.as_bytes()).copied();
-            told.or_else(|| bald_elf_replace_old::order(shelf.loaded, key)).and_then(|order| u32::try_from(order).ok())
+            let told = orders
+                .get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_old::orders(par, shelf.loaded)))
+                .get(key.as_bytes())
+                .copied();
+            told.or_else(|| bald_par::temp_root(|par| bald_elf_replace_old::order(par, shelf.loaded, key)))
+                .and_then(|order| u32::try_from(order).ok())
         };
         record.map_or_else(order, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
@@ -248,7 +255,8 @@ pub fn settle(
     let keyed = std::cell::OnceCell::new();
     let rescued = |owner: u32, section: usize| {
         let keyed = keyed.get_or_init(|| {
-            let orders = orders.get_or_init(|| bald_elf_replace_old::orders(shelf.loaded));
+            let orders =
+                orders.get_or_init(|| bald_par::temp_root(|par| bald_elf_replace_old::orders(par, shelf.loaded)));
             let mut keyed: rustc_hash::FxHashMap<u32, String> = (orders.iter())
                 .filter_map(|(key, &order)| {
                     Some((u32::try_from(order).ok()?, std::str::from_utf8(key).ok()?.to_owned()))

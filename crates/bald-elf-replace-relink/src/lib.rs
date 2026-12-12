@@ -166,7 +166,11 @@ pub fn prepare<'cmd>(
             .map(attempt)
             .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
     }
-    let inspect = || bald_fast_relink_probe::cached_replace_relink(context.cache_read(), &args.common.inputs);
+    let inspect = || {
+        bald_par::temp_root(|par| {
+            bald_fast_relink_probe::cached_replace_relink(par, context.cache_read(), &args.common.inputs)
+        })
+    };
     match retry
         .and_then(|retry| bald_par::temp_root(|par| retry.inspect(par, context.cache_read())))
         .unwrap_or_else(inspect)
@@ -266,7 +270,9 @@ fn place(
         && capacity::check(&parsed, Some(s), &attempt.changes, true).is_ok()
     {
         capacity::supports(&parsed)?;
-        let (inputs, _) = changed_objects(loaded, &parsed, Some(s), &attempt.changes, (&[], &Default::default()))?;
+        let (inputs, _) = bald_par::temp_root(|par| {
+            changed_objects(par, loaded, &parsed, Some(s), &attempt.changes, (&[], &Default::default()))
+        })?;
         if let Some(quiet) = bald_elf_replace_again::plan(&parsed, Some(s), &inputs, false, precomputed.take()) {
             drop(parsed);
             drop(map);
@@ -313,8 +319,9 @@ fn place(
     if call_metadata {
         parsed.has_gnu_hidden_calls = Some(&has_hidden_calls);
     }
-    let (inputs, verified) =
-        changed_objects(loaded, &parsed, state.as_ref(), &attempt.changes, (&remembered, &shelf.recorded))?;
+    let (inputs, verified) = bald_par::temp_root(|par| {
+        changed_objects(par, loaded, &parsed, state.as_ref(), &attempt.changes, (&remembered, &shelf.recorded))
+    })?;
     let empty_hidden_calls = bald_elf_replace_state::calls::Proof::default();
     let hidden_call_targets = if call_metadata && !inputs.is_empty() {
         // Retain the original admission/error order, including state-only edits.
@@ -368,7 +375,9 @@ fn place(
         return quiet.apply(state.unwrap_or_default(), output, changes, parallel, timer);
     }
     bald_elf_replace_spaced::waiting()?;
-    bald_elf_replace_old::tried(&inputs, (image.len(), loaded, cache_path), attempt.coded.0, state.as_ref())?;
+    bald_par::temp_root(|par| {
+        bald_elf_replace_old::tried(par, &inputs, (image.len(), loaded, cache_path), attempt.coded.0, state.as_ref())
+    })?;
     let generation = &loaded.generation;
     let routes = bald_elf_replace_routes::Routes::for_patch(cache_path, generation, empty.routes, attempt.coded.0)?;
     let mut changed = Vec::with_capacity(inputs.len());
@@ -548,7 +557,8 @@ fn place(
             let kept = |objects: &[(&Object<'_>, &bald_elf_replace_plan::Old)], plan: &bald_elf_replace_plan::Plan| {
                 let roots = (&exported, &attempt.required);
                 let unnamed = bald_elf_replace_imports::kept::unnamed(&parsed, &changed, &shelf, roots);
-                let kept = bald_elf_replace_resolve::kept::names(objects, plan, &unnamed);
+                let kept =
+                    bald_par::temp_root(|par| bald_elf_replace_resolve::kept::names(par, objects, plan, &unnamed));
                 let names = (added.as_slice(), removable, gone.as_slice());
                 let found =
                     bald_elf_replace_imports::kept::settle(&parsed, &changed, &shelf, (&kept, reach.as_ref()), names)?;

@@ -90,7 +90,9 @@ pub(crate) enum Resolved {
 /// Relocate an object's debug section `index` copied to `bytes`, its symbols
 /// resolved by `resolve`. `tls` is the image's thread-local block, which a
 /// thread-local variable's location is an offset in.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub(crate) fn relocate(
+    par: &bald_par::Par,
     object: &Object<'_>,
     index: usize,
     bytes: &mut [u8],
@@ -100,7 +102,7 @@ pub(crate) fn relocate(
     dead_reloc: &[(String, u64)],
 ) -> Result<(), String> {
     let name = object.section_name(index);
-    let relocations = bald_par::temp_root(|par| object.relocations_of(par, index));
+    let relocations = object.relocations_of(par, index);
     let mut discarded = false;
     let riscv = object.elf.header.machine == EM_RISCV;
     // RISC-V leaves the distance between two labels to the link, as one

@@ -430,7 +430,12 @@ impl<'a> Selection<'a> {
                 _ if changed.iter().any(|c| &c.key == key) => continue,
                 MemberEdit::Rewrite(hash) => {
                     let state = shelf.state.ok_or("missing archive selection state")?;
-                    (bald_elf_replace_old::edited_member(shelf.loaded, image, state, key, bytes)?, *hash)
+                    (
+                        bald_par::temp_root(|par| {
+                            bald_elf_replace_old::edited_member(par, shelf.loaded, image, state, key, bytes)
+                        })?,
+                        *hash,
+                    )
                 }
                 MemberEdit::Add => (Old::default(), bald_input_fingerprint::probe_hash(bytes)),
             };

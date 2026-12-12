@@ -75,7 +75,9 @@ fn gone(old: &Old) -> impl Iterator<Item = &(Vec<u8>, u64, u64)> {
 
 /// Rewrite the image's debug sections for `objects`, laid out by `plan`.
 /// Returns each object's new contributions, in its sections' order.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn rewrite(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &mut State,
     objects: &[(&Object<'_>, &Old)],
@@ -223,7 +225,7 @@ pub fn rewrite(
         for (j, &i) in sections[k].iter().enumerate() {
             let (o, start) = starts[k][j];
             let mut bytes = (object.elf.bytes(i)).ok_or("a debug section is malformed")?.to_vec();
-            relocate(object, i, &mut bytes, &resolve, tls, lld, dead_reloc)?;
+            relocate(par, object, i, &mut bytes, &resolve, tls, lld, dead_reloc)?;
             own.push((object.section_name(i).to_vec(), start, bytes.len() as u64));
             writes.put(outputs[o].offset + start, bytes);
         }

@@ -328,6 +328,7 @@ pub fn run<'link>(
                     {
                         let def_sections = std::mem::take(&mut mid.def_sections);
                         let mut early = bald_gc_mark::gc_early(
+                            par,
                             input_context.storage(),
                             files,
                             (&mid, def_sections),
@@ -343,7 +344,8 @@ pub fn run<'link>(
                             ),
                             &discarded,
                         );
-                        let (resolution, _) = par.join(|_| finish(mid), |_| bald_gc_mark::gc_drain(&mut early, files));
+                        let (resolution, _) =
+                            par.join(|_| finish(mid), |par| bald_gc_mark::gc_drain(par, &mut early, files));
                         Ok(ResolveArm::GcOverlapped { resolution: Box::new(resolution?), early })
                     }
                     GcWork::Ready(gc_pre) => Ok(ResolveArm::GcAfterResolve(mid, gc_pre)),
@@ -456,13 +458,16 @@ pub fn run<'link>(
             exports,
         );
         (resolution.gc_parents, resolution.gc_dead_globals) = match marking {
-            GcMarking::Early(early) => bald_gc_mark::gc_finish(*early, inputs),
-            GcMarking::AfterResolve(gc_pre) => bald_gc_mark::collect_after_resolve(
-                input_context.storage(),
-                gc_pre,
-                inputs,
-                (resolve.symbols.ld_lld, record),
-            ),
+            GcMarking::Early(early) => bald_par::temp_root(|par| bald_gc_mark::gc_finish(par, *early, inputs)),
+            GcMarking::AfterResolve(gc_pre) => bald_par::temp_root(|par| {
+                bald_gc_mark::collect_after_resolve(
+                    par,
+                    input_context.storage(),
+                    gc_pre,
+                    inputs,
+                    (resolve.symbols.ld_lld, record),
+                )
+            }),
         };
         resolution.dso_name_globals = dynamic_globals.cache;
     } else {

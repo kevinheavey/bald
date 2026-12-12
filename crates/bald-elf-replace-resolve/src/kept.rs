@@ -26,7 +26,12 @@ pub struct Names<'o> {
 
 /// `unnamed` holds the global names the changed objects define that no
 /// other input names and the link itself does not refer to or export.
-pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHashSet<Vec<u8>>) -> Names<'o> {
+pub fn names<'o>(
+    par: &bald_par::Par,
+    objects: &[(&'o Object<'_>, &Old)],
+    plan: &Plan,
+    unnamed: &FxHashSet<Vec<u8>>,
+) -> Names<'o> {
     let laid = |k: usize, section: usize| {
         plan.objects[k].live.get(section) == Some(&true) && objects[k].0.elf.sections[section].flags & SHF_ALLOC != 0
     };
@@ -70,7 +75,7 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
     }
     let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
         let object = objects[k].0;
-        for rela in bald_par::temp_root(|par| object.relocations_of(par, section)) {
+        for rela in object.relocations_of(par, section) {
             let to = definers.get(object.symbol_name(rela.sym as usize)).copied();
             let global = object.symbols.get(rela.sym as usize).is_some_and(|s| s.binding() != STB_LOCAL);
             if let Some((j, at)) = to.filter(|&(j, at)| global && j != k && laid_for_use(j, at)) {
@@ -83,22 +88,20 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
         let eh = plan.objects[k].eh.as_ref().filter(|eh| eh.functions.iter().all(|&f| marked[f]));
         eh.iter().flat_map(|eh| &eh.lsdas).filter(|&&table| laid(k, table)).for_each(|&table| ask(k, table));
     };
-    let certain = bald_par::temp_root(|par| {
-        bald_elf_replace_settle::settle(
-            par,
-            roots,
-            &bald_elf_replace_settle::Kept {
-                keep: &|par, k, roots| {
-                    let skip = |section| !laid_for_use(k, section);
-                    Ok(bald_elf_replace_live::live(par, objects[k].0, roots.iter().copied(), &skip, &|_| true))
-                },
-                sections: &|k| objects[k].0.elf.sections.len(),
-                has: &|marked: &Vec<bool>, section| marked[section],
-                uses: &uses,
-                whole: &whole,
+    let certain = bald_elf_replace_settle::settle(
+        par,
+        roots,
+        &bald_elf_replace_settle::Kept {
+            keep: &|par, k, roots| {
+                let skip = |section| !laid_for_use(k, section);
+                Ok(bald_elf_replace_live::live(par, objects[k].0, roots.iter().copied(), &skip, &|_| true))
             },
-        )
-    })
+            sections: &|k| objects[k].0.elf.sections.len(),
+            has: &|marked: &Vec<bool>, section| marked[section],
+            uses: &uses,
+            whole: &whole,
+        },
+    )
     .unwrap_or_default();
     let mut found = Names::default();
     let mut unsure = FxHashSet::default();
@@ -117,7 +120,7 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
         for section in (0..object.elf.sections.len()).filter(|&section| laid(k, section)) {
             let sure = certain[k][section];
             found.thread_local |= !sure && old.present.is_none() && object.elf.sections[section].flags & SHF_TLS != 0;
-            bald_par::temp_root(|par| object.relocations_of(par, section)).iter().for_each(|rela| name(rela.sym, sure));
+            object.relocations_of(par, section).iter().for_each(|rela| name(rela.sym, sure));
         }
         if let Some(eh) = &plan.objects[k].eh {
             let sure = eh.functions.iter().all(|&function| certain[k][function]);

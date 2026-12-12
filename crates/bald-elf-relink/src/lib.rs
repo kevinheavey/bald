@@ -199,13 +199,15 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
     replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {
-        cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
+        bald_par::temp_root(|par| {
+            cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
+        })
     } else if args.elf.dynamic.version_exports_section.is_some() {
         // Discarded .exports bytes determine visibility and version metadata.
         // Reject both byte patches and re-placement when their input changes.
-        cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::InputProofFailed)
+        bald_par::temp_root(|par| cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed))
     } else if args.elf.diagnostics.debug_names {
-        cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
+        bald_par::temp_root(|par| cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed))
     } else if bald_elf_replace_relink::active(cache) {
         // After a re-placing patch few edits are patched in place
         // (`unmoved`): the proof of one is made only of the few bytes such
@@ -213,18 +215,25 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
         let routes = args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable();
         let declined =
             |check: &bald_fast_relink_plan::input::FileCheck<'_>, data: &[u8]| replaced.declines(check, data);
-        match cached_fast_relink_within::<{ unmoved::MOST }>(cache, &args.common.inputs, routes, retry, &declined) {
+        match bald_par::temp_root(|par| {
+            cached_fast_relink_within::<{ unmoved::MOST }>(par, cache, &args.common.inputs, routes, retry, &declined)
+        }) {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
-            ) => cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),
+            ) => bald_par::temp_root(|par| {
+                cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
+            }),
             verdict => verdict,
         }
     } else {
-        cached_fast_relink_with_routes(
-            cache,
-            &args.common.inputs,
-            args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
-        )
+        bald_par::temp_root(|par| {
+            cached_fast_relink_with_routes(
+                par,
+                cache,
+                &args.common.inputs,
+                args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
+            )
+        })
     };
     if !renames_are_name_free(&verdict, cache.chroot()) {
         return FastVerdict::Full(FastRelinkMiss::InputProofFailed);

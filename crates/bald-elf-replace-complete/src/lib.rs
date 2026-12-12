@@ -350,7 +350,9 @@ pub fn complete<'a>(
                 let object = Object::parse_in(par, held.data, &shelf.copies)?;
                 let old = match state.and_then(|s| from_state(s, &key)) {
                     Some(old) => old,
-                    None if held.selected => from_cache(loaded, image, state, &held.key, Some(&object), held.data)?,
+                    None if held.selected => {
+                        from_cache(par, loaded, image, state, &held.key, Some(&object), held.data)?
+                    }
                     None => Old::default(),
                 };
                 changed.push(Changed {
@@ -631,7 +633,7 @@ fn previously_named(shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>, key: &st
     let hash = bald_input_name::name_bytes_hash(name);
     let confirm = bald_input_name::name_confirm(shelf.keys, name);
     // `key` is the stable form, a codegen unit's session dropped.
-    bald_elf_replace_old::recorded(shelf.loaded, key).is_some_and(|entry| {
+    bald_par::temp_root(|par| bald_elf_replace_old::recorded(par, shelf.loaded, key)).is_some_and(|entry| {
         entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
     })
 }

@@ -100,7 +100,9 @@ pub fn stands<'a>(
             Some(_) if let Some(added) = added => added.iter().map(|&(index, at)| (index as usize, at)).collect(),
             Some(_) if let Some(laid) = laid => laid.iter().map(|&(index, at)| (index as usize, at)).collect(),
             Some(_) => (0..object.elf.sections.len()).filter(|&i| object.allocated(i)).map(|i| (i, 0)).collect(),
-            None => from_cache(loaded, image, state, &recorded, Some(&object), data)?.present.unwrap_or_default(),
+            None => bald_par::temp_root(|par| from_cache(par, loaded, image, state, &recorded, Some(&object), data))?
+                .present
+                .unwrap_or_default(),
         };
         let global = |symbol: &bald_elf_replace_elf::Symbol| symbol.binding() != STB_LOCAL;
         let names: FxHashSet<Vec<u8>> = (present.keys())

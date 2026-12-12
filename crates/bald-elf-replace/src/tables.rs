@@ -33,7 +33,7 @@ pub fn rewrite(
     exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
     writes: &mut Writes,
 ) -> Result<Tables, String> {
-    let (eh_size, hdr_size) = bald_elf_replace_unwind::rewrite(image, state, first, objects, plan, writes)?;
+    let (eh_size, hdr_size) = bald_elf_replace_unwind::rewrite(par, image, state, first, objects, plan, writes)?;
     let index = image.eh_frame_header().ok_or("the image has no PT_GNU_EH_FRAME")?;
     let hdr = Segment {
         kind: PT_GNU_EH_FRAME,
