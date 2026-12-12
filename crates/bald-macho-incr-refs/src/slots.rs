@@ -42,7 +42,6 @@ pub fn objc(
     cursors: &[u64],
     arch: Option<bald_macho_core::Arch>,
 ) -> bald_macho_incr_slots_state::objc_slots::Slots {
-    let mut result = Vec::new();
     if link.imports.objc_stub.is_empty() {
         return Default::default();
     }
@@ -65,19 +64,19 @@ pub fn objc(
     for (&name, &stub) in &link.imports.objc_stub {
         names[((stub - base) / width) as usize] = Some((stub, name));
     }
-    result.reserve(names.len());
-    for (index, entry) in names.into_iter().enumerate() {
+    let ordered = names.into_iter().enumerate().map(|(index, entry)| {
         let (stub, name) = entry.expect("contiguous Objective-C stub addresses");
-        result.push(bald_macho_incr_slots_state::objc_slots::ObjcSlot {
+        let slot = bald_macho_incr_slots_state::objc_slots::ObjcSlot {
             stub,
             selref: refs + index as u64 * 8,
             string,
             span: 8,
-            users: 0,
-        });
+            users: Default::default(),
+        };
         string += (link.names.get(name).len() - b"_objc_msgSend$".len() + 1) as u64;
-    }
-    bald_macho_incr_slots_state::objc_slots::Slots { slots: result, base, stride: width }
+        slot
+    });
+    bald_macho_incr_slots_state::objc_slots::Slots::ordered(width.try_into().unwrap(), ordered)
 }
 /// Selector stubs have one strong underlying runtime import per source object.
 pub fn objc_references(refs: &mut Vec<String>, weak: &mut Vec<String>, has_selectors: bool) {
@@ -146,26 +145,31 @@ pub fn imports(
         .into_iter()
         .map(|(name, spelling)| ImportState {
             name: spelling,
-            ordinal: if link.globals.contains_key(&name) {
-                0
+            kind: if let Some(slot) = slots.objc_stub.get(&name) {
+                bald_macho_incr_state::ImportKind::Selector(objc.get(*slot).expect("ordered selector slot"))
             } else {
-                link.import_ordinal.get(&name).map_or_else(
-                    || {
-                        if slots.names.contains(&name) {
-                            i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)
-                        } else {
-                            0
-                        }
+                bald_macho_incr_state::ImportKind::Ordinary {
+                    ordinal: if link.globals.contains_key(&name) {
+                        0
+                    } else {
+                        link.import_ordinal.get(&name).map_or_else(
+                            || {
+                                if slots.names.contains(&name) {
+                                    i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)
+                                } else {
+                                    0
+                                }
+                            },
+                            |ordinal| ordinal.raw(),
+                        )
                     },
-                    |ordinal| ordinal.raw(),
-                )
+                    weak: link.weak_imports.contains(&name),
+                    weak_definition: !link.globals.contains_key(&name) && link.weak_dylib_imports.contains(&name),
+                    stub: slots.stub.get(&name).copied(),
+                }
             },
-            weak: link.weak_imports.contains(&name),
-            weak_definition: !link.globals.contains_key(&name) && link.weak_dylib_imports.contains(&name),
-            stub: slots.stub.get(&name).copied(),
             got: slots.got.get(&name).copied(),
             tlv: slots.tlv.get(&name).copied(),
-            objc: objc.get(slots.objc_stub.get(&name).copied().unwrap_or(0)),
         })
         .collect()
 }

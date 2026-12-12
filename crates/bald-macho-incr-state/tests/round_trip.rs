@@ -1,4 +1,5 @@
 use bald_macho_incr_slots_state::{local_slots, objc_slots, selector_refs};
+use bald_macho_incr_state::ImportKind;
 use bald_macho_incr_state::{
     AtomState, GlobalState, ImportState, IncrState, ObjectState, SectionState, StateView, key,
 };
@@ -30,13 +31,9 @@ fn states_round_trip_and_reject_truncation() {
         }],
         imports: vec![ImportState {
             name: "_printf".into(),
-            ordinal: 1,
-            weak: false,
-            weak_definition: true,
-            stub: Some(0x1_0000_c000),
+            kind: ImportKind::Ordinary { ordinal: 1, weak: false, weak_definition: true, stub: Some(0x1_0000_c000) },
             got: None,
             tlv: None,
-            objc: None,
         }],
         local_symbol_slots: local_slots::LocalSlots::default(),
         local_got: vec![("_local".into(), 0x1_0001_0000)],
@@ -76,8 +73,8 @@ fn states_round_trip_and_reject_truncation() {
     assert!(view.has_weak_exports);
     assert!(view.has_lto_definitions);
     assert!(view.global("_main").unwrap().flags & GlobalState::LTO != 0);
-    assert!(view.import("_printf").unwrap().weak_definition);
-    assert!(!view.import("_printf").unwrap().weak);
+    assert!(view.import("_printf").unwrap().weak_definition());
+    assert!(!view.import("_printf").unwrap().weak());
     assert_eq!(view.object_commons(0), 0x123456789abcdef0);
     assert_eq!(view.optional_dylibs().collect::<Vec<_>>(), [1, 3]);
     assert_eq!(view.uuid, [3; 16]);
@@ -85,7 +82,7 @@ fn states_round_trip_and_reject_truncation() {
     assert_eq!(view.section(0).cursor, 0x100);
     assert_eq!(view.global("_main").unwrap().addr, 0x1_0000_4000);
     assert!(view.global("_absent").is_none());
-    assert_eq!(view.import("_printf").unwrap().stub, Some(0x1_0000_c000));
+    assert_eq!(view.import("_printf").unwrap().stub(), Some(0x1_0000_c000));
     assert_eq!(view.local_got().collect::<Vec<_>>(), [("_local", 0x1_0001_0000)]);
     assert_eq!(view.object_name(0), "main.o");
     let atom = view.atoms(0).next().unwrap();
@@ -117,19 +114,24 @@ fn states_round_trip_and_reject_truncation() {
     }
     state.objects[0].weak_refs.clear();
     state.objects[0].selector_refs = selector_refs::SelectorRefs::from_values(std::iter::once(0x2000));
-    state.imports[0].objc =
-        Some(objc_slots::ObjcSlot { stub: 0x2000, selref: 0x3000, string: 0x4000, span: 16, users: 1 + (1u64 << 32) });
+    state.imports[0].kind = ImportKind::Selector(objc_slots::ObjcSlot {
+        stub: 0x2000,
+        selref: 0x3000,
+        string: 0x4000,
+        span: 16,
+        users: bald_macho_incr_slots_state::objc_slots::Users::selectors(1),
+    });
     let selector_bytes = state.encode();
     let selectors = StateView::parse(&selector_bytes).unwrap();
     let slot = selectors.objc_slots().next().unwrap();
     assert_eq!(
-        (slot.stub, slot.selref, slot.string, slot.span, slot.users),
+        (slot.stub, slot.selref, slot.string, slot.span, slot.users.packed()),
         (0x2000, 0x3000, 0x4000, 16, 1 + (1u64 << 32))
     );
     assert_eq!(selectors.selector_refs(0).collect::<Vec<_>>(), [0x2000]);
     let before = state.encode();
     let held = selectors.import_at(0);
-    state.imports[0].objc = held.objc;
+    state.imports[0].kind = held.kind;
     state.objects[0].selector_refs = selector_refs::SelectorRefs::copy_from(selectors.encoded_selector_refs(0));
     assert_eq!(state.encode(), before, "retained selector metadata is stable");
     assert_eq!(selector_bytes.len(), bytes.len() + 8, "selector metadata uses the existing import row");

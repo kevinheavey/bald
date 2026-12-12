@@ -476,7 +476,7 @@ pub fn rebuild(
             providers
                 .get(text)
                 .copied()
-                .or_else(|| state.import(text).map(|import| import.ordinal))
+                .or_else(|| state.import(text).map(|import| import.ordinal()))
                 .filter(|&provider| provider > 0)
                 .ok_or("a weak import has no authenticated provider ordinal")?
         } else {
