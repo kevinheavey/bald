@@ -7,6 +7,10 @@
 #                        and 201 inputs)
 #   musl $BENCH/musl      one object + musl libc.a  (archive regime)
 #   W5   $BENCH/cpp-dbg   300 C++ -g TUs, long mangled names
+#   PE   $BENCH/cpp-pe    the W5 program for MSVC-style PE with CodeView (PDB)
+#   MINGW $BENCH/cpp-mingw the W5 program for MinGW, linked with its CRT
+#   MACHO $BENCH/cpp-macho the W5 program as an arm64 Mach-O dylib
+#   WASM $BENCH/cpp-wasm  the W5 program for wasm32
 #   W7   $BENCH/fs        same TUs, -ffunction-sections -fdata-sections
 #   CXXR $BENCH/cpp-rel   same C++ program without debug information (held out)
 #   LTO  $BENCH/cpp-{thin,full}lto same C++ program as clang ThinLTO/full-LTO
@@ -272,6 +276,55 @@ if [ "$CXXR_COUNT" -ne "$TUS" ] || [ ! -f "$BENCH/cpp-rel/start.cpp.o" ]; then
     ( cd "$BENCH/cpp-rel" && ls *.cpp | TMPDIR=/tmp xargs -P "$(nproc)" -I{} \
         g++ -c -O2 -fno-exceptions -fno-stack-protector -o {}.o {} )
 fi
+
+# PE, MinGW, Mach-O and Wasm: the W5 program for each, from the same TUs at
+# -O2 -g. Each directory holds `link.rsp`, the link's arguments without its
+# output, relative to the directory. The start file returns the result (25:
+# `long` is 32-bit on Windows and Wasm) where it can run here: PE from its
+# entry point, MinGW from main through the CRT, Wasm from an exported run().
+# Mach-O, which cannot run here, is a dylib exporting every routine.
+gen_format_start() { # dir format
+    uv run --managed-python --no-project python - "$1" "$2" <<'PYEOF'
+import sys
+d, kind = sys.argv[1], sys.argv[2]
+source = open(f"{d}/start.cpp").read()
+head = source[:source.index('extern "C" void _start() {')]
+body = source[source.index("    long r = 7;"):source.index("    long code")]
+result = body + "    return (int)((r ^ (r >> 7)) & 63);\n}\n"
+signature = {"pe": 'extern "C" int entry() {', "mingw": "int main() {",
+             "wasm": 'extern "C" __attribute__((export_name("run"))) int run() {'}[kind]
+open(f"{d}/start.cpp", "w").write(head + signature + "\n" + result)
+PYEOF
+}
+format_corpus() { # format compiler flags...
+    local kind=$1 dir="$BENCH/cpp-$1"
+    shift
+    # MinGW's arguments name its toolchain's CRT: recapture once it moves.
+    if [ -f "$dir/link.rsp" ] && { [ "$kind" != mingw ] || grep '^/' "$dir/link.rsp" | xargs -r ls >/dev/null 2>&1; }; then
+        return 0
+    fi
+    log "${kind^^}: the W5 program, -O2 -g"
+    rm -rf "$dir"
+    gen_cpp "$dir"
+    if [ "$kind" = macho ]; then rm "$dir/start.cpp"; else gen_format_start "$dir" "$kind"; fi
+    ( cd "$dir" && ls *.cpp | xargs -P "$(nproc)" -I{} "$@" -c -O2 -g -fno-exceptions -fno-stack-protector -o {}.o {} )
+    local objects
+    objects=$(cd "$dir" && ls *.cpp.o | LC_ALL=C sort)
+    case $kind in
+        mingw)
+            # The driver's own link line, as the PE tests take it, less the
+            # output and the LTO plugin.
+            ( cd "$dir" && "$1" -### $objects -o OUT.exe 2>&1 ) | grep collect2 | tr ' ' '\n' | tr -d '"' \
+                | grep -v '/collect2$\|^-plugin\|liblto_plugin' \
+                | awk 'skip { skip = 0; next } $0 == "-o" { skip = 1; next } NF { print }' > "$dir/link.rsp"
+            ;;
+        *) printf '%s\n' $objects > "$dir/link.rsp" ;;
+    esac
+}
+format_corpus pe clang++ --target=x86_64-pc-windows-msvc -gcodeview
+command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 && format_corpus mingw x86_64-w64-mingw32-g++
+format_corpus macho clang++ --target=arm64-apple-macos11
+format_corpus wasm clang++ --target=wasm32
 
 # Held-out LTO links: the cpp-rel program as clang ThinLTO and full-LTO
 # bitcode, linked through the LLVMgold plugin of the clang that compiled it.

@@ -95,8 +95,8 @@ worst_row() {
             if (rows == 1 || delta > worst) worst = delta
         }
         END {
-            if (rows != 7) {
-                print "pgo-select: expected 7 performance rows, got " rows > "/dev/stderr"
+            if (rows != 13) {
+                print "pgo-select: expected 13 performance rows, got " rows > "/dev/stderr"
                 exit 1
             }
             printf "%.6f\n", worst

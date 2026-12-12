@@ -63,6 +63,13 @@ if ! command -v clang >/dev/null; then
     echo "perf-gate: clang is required to generate the synthetic inputs" >&2
     exit 1
 fi
+# The PE and Wasm rows run their outputs; the Mach-O row counts its exports.
+[ "$SYNTHETIC_ONLY" = 1 ] || for tool in wine node llvm-nm; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "perf-gate: $tool is required for the corpus rows" >&2
+        exit 1
+    fi
+done
 if [ "$SYNTHETIC_ONLY" = 1 ]; then
     :
 elif [ ! -d "$BENCH/w1" ]; then
@@ -75,6 +82,7 @@ if [ "$SYNTHETIC_ONLY" = 0 ] && [ ! -d "$W6_DIR" ]; then
 fi
 [ "$SYNTHETIC_ONLY" = 1 ] || for f in "$BENCH/llvm-link.rsp" "$BENCH/llvm-gc-link.rsp" \
          "$W10_RSP" "$BENCH/musl/main.o" \
+         "$BENCH"/cpp-{pe,mingw,macho,wasm}/link.rsp \
          /usr/lib/x86_64-linux-musl/crt1.o \
          /usr/lib/x86_64-linux-musl/libc.a; do
     if [ ! -f "$f" ]; then
@@ -114,7 +122,7 @@ BALD_SOURCE=$BALD
 CONTROL_SOURCE=$CONTROL
 
 GATE_TMPROOT=${TMPDIR:-/tmp}
-# The full seven-row run retains its callgrind files until the comparison,
+# The full thirteen-row run retains its callgrind files until the comparison,
 # so require 1 GiB rather than blindly choosing a nearly-full tmpfs.
 shm_avail=$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print $4 }')
 if [ -d /dev/shm ] && [ -w /dev/shm ] \
@@ -188,13 +196,32 @@ verify_output() { # workload output
             controlled "$out" --version >/dev/null 2>&1
             return
             ;;
+        macho)
+            # It cannot run here: every routine must be exported.
+            want=$(controlled llvm-nm -gU "$out" 2>/dev/null | grep -c exported_computation_routine) || true
+            if [ "$want" != 3600 ]; then
+                echo "perf-gate: $name exports $want routines, expected 3600" >&2
+                return 1
+            fi
+            return
+            ;;
         w1) want=17 ;;
         w5) want=26 ;;
         musl) want=42 ;;
         tiny|tinywarm) want=23 ;;
+        pe|mingw|wasm) want=25 ;;
         *) echo "perf-gate: no output oracle for $name" >&2; return 1 ;;
     esac
-    if controlled "$out" >/dev/null 2>&1; then rc=0; else rc=$?; fi
+    local run=("$out")
+    case $name in
+        pe|mingw) cp "$out" "$out.exe" && run=(env WINEDEBUG=-all wine "$out.exe") ;;
+        wasm)
+            run=(node -e 'const fs = require("fs");
+const module = new WebAssembly.Module(fs.readFileSync(process.argv[1]));
+process.exit(new WebAssembly.Instance(module, {}).exports.run());' "$out")
+            ;;
+    esac
+    if controlled "${run[@]}" >/dev/null 2>&1; then rc=0; else rc=$?; fi
     if [ "$rc" -ne "$want" ]; then
         echo "perf-gate: $name output returned $rc, expected $want" >&2
         return 1
@@ -211,16 +238,23 @@ summary() {
     printf '%s\n' "$count"
 }
 
-measure() { # side binary name workdir args...
+measure() { # side binary name workdir [-flavor NAME] args...
     local side=$1 bin=$2 name=$3 wd=$4
     shift 4
     local out="$T/$side/out" cg="$T/$side/$name.cg" err="$T/$side/$name.stderr"
-    rm -rf "$out" "$out.bald-cache" "$(dirname "$out")/.$(basename "$out").bald-cache.d" "$cg" "$err"
+    rm -rf "$out" "$out.exe" "$out.pdb" "$out.bald-cache" "$(dirname "$out")/.$(basename "$out").bald-cache.d" "$cg" "$err"
+    # -flavor comes first; lld-link's flavor names its output with /out:.
+    local flavor=() output=(-o "$out")
+    if [ "${1:-}" = -flavor ]; then
+        flavor=("$1" "$2")
+        shift 2
+        [ "${flavor[1]}" = link ] && output=("/out:$out")
+    fi
     # DEFAULT_LAYOUT=1 leaves the layout to the link's default choice, which
     # probes the inputs for debug information.
     if ! (cd "$wd" && controlled env ${DEFAULT_LAYOUT:+-u BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL} \
         BALD_THREADS=1 BALD_CACHE=0 valgrind --tool=callgrind --fair-sched=yes --callgrind-out-file="$cg" \
-        "$bin" --no-fork "$@" -o "$out" >/dev/null 2>"$err"); then
+        "$bin" "${flavor[@]}" --no-fork "$@" "${output[@]}" >/dev/null 2>"$err"); then
         echo "perf-gate: $side $name link FAILED" >&2
         tail -20 "$err" >&2
         return 1
@@ -330,9 +364,16 @@ if [ "$SYNTHETIC_ONLY" = 0 ]; then
     run_pair w10 "$BENCH" "@$W10_RSP"
     run_pair musl "$BENCH" /usr/lib/x86_64-linux-musl/crt1.o \
         "$BENCH/musl/main.o" /usr/lib/x86_64-linux-musl/libc.a
+    # The W5 program in the other formats, with each one's debug information.
+    run_pair pe "$BENCH/cpp-pe" -flavor link /entry:entry /subsystem:console /nodefaultlib \
+        /debug /incremental:no @link.rsp
+    run_pair mingw "$BENCH/cpp-mingw" @link.rsp
+    run_pair macho "$BENCH/cpp-macho" -arch arm64 -platform_version macos 11 11 -dylib \
+        -install_name @rpath/libbench.dylib @link.rsp
+    run_pair wasm "$BENCH/cpp-wasm" --no-entry @link.rsp
     BASE[w6null]=$(control_count w6null measure_null base "$CONTROL")
     CUR[w6null]=$(measure_null cand "$BALD")
-    ROWS+=(w1 w5 w6 w8 w10 musl w6null)
+    ROWS+=(w1 w5 w6 w8 w10 musl pe mingw macho wasm w6null)
 fi
 DEFAULT_LAYOUT=1 run_pair tiny "$TINY" @link.rsp
 BASE[tinywarm]=$(control_count tinywarm measure_warm base "$CONTROL")
