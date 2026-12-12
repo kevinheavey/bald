@@ -1667,3 +1667,17 @@ tripping. b2015566ed gives such buffers ordinary pages when the process's
 acquisition rate predicts a slow request. With large pages on, links
 also free most of their big large-page buffers and acquire fresh ones:
 O3DE freed 5.9 of 7.3 GB, Blender 1.7 of 2.5, Clang 0.6 of 1.1.
+
+The night's net effect, 341f27ffe4 against b2015566ed (both sessions'
+changes), 10 alternating rounds each with large pages not tripped (O3DE
+2 of 20 samples tripped), paired wall ratios: Blender 0.771, Clang
+0.797, LLD 0.801, O3DE 0.886, Godot 0.902, DuckDB 0.964, CMake 0.969,
+zstd 0.972, CPython 0.983, SQLite 0.985, ripgrep 0.997, curl 1.012, uv
+1.015 [0.964, 1.067]. Every output was byte-identical except curl's
+CodeView GUID, which an upstream commit between them changed. Whole
+build link sets (`bench-windows-link-sets.py`, 4 rounds): CPython
+0.994/1.010/0.950 and uv 0.992/0.994/0.991 at J=1/8/48, with 2-11% less
+CPU for uv. uv's link now waits 35 ms longer for its type merge and
+loads 23 ms longer than on the 32-worker ELF-sized pool it had before
+the PE route; a merge pool on the idle hardware threads did not shorten
+the wait.
