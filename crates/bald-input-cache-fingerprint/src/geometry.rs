@@ -1,8 +1,9 @@
 //! Bounded borrowed geometry for refreshing byte-identical inputs' patch blobs.
 use super::CHECK_BITS;
 use bald_binary_read::read_u32_le;
-use bald_elf_types::Arch;
-use bald_input_cache_types::patch_header::{PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PatchBlobHeader};
+use bald_input_cache_types::patch_header::{
+    PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PatchArch, PatchBlobHeader,
+};
 
 pub struct Ordinary<'a> {
     pub slots_offset: usize,
@@ -16,7 +17,7 @@ impl<'a> Ordinary<'a> {
     pub fn decode(bytes: &'a [u8]) -> Option<Self> {
         let h = PatchBlobHeader::decode(bytes)?;
         let (bytes, _) = super::split_payload(bytes, h.section_count)?;
-        if h.arch != Arch::X86_64
+        if h.arch != PatchArch::X86_64
             || h.incremental
             || h.has_dynsym
             || h.eh_shndx.is_some()
@@ -144,7 +145,7 @@ impl Shape {
         let mode = *old.get(PATCH_MODE_OFFSET)?;
         if !header.incremental
             || mode & PATCH_OPAQUE != 0
-            || header.arch == Arch::Riscv64
+            || header.arch == PatchArch::Riscv64
             || header.has_dynsym != placement.has_dynsym
             || header.job_count != placement.jobs.len()
             || header.symtab_slot_count != placement.symtab_slots.len()

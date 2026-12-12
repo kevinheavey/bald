@@ -1,3 +1,4 @@
+use crate::pending::Disposition;
 use crate::{eager_unit_at, lazy_indexed_unit_at, lazy_scanned_unit_at, pending};
 use anyhow::Result;
 use bald_error::implementation::integer_context as int_context;
@@ -35,6 +36,7 @@ pub fn expand<'link>(
             !input_context.lld() && !whole_archive,
         )
     }?;
+    check_counts(members.len(), member_spans.len())?;
     if let Some(reports) = input_context.archive_reports() {
         // lld counts the members it can load: relocatable ELF and bitcode.
         let loadable = |member: &&archive::Member<'_>| {
@@ -58,25 +60,28 @@ pub fn expand<'link>(
     let construct = |par: &bald_par::Par,
                      member: archive::Member<'link>,
                      offset: usize,
-                     scan: Option<bald_input_scan::MemberScan<'link>>,
-                     proven: bool,
-                     included: bool| {
-        let indexed = index.as_ref().filter(|_| !proven).map(|index| (index, offset));
-        if !included {
-            return Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
-                arena.boxed_borrowed(MemberUnit {
-                    grouped: grouped.into(),
-                    has_deplibs: false,
-                    name: member.name,
-                    archive_name_len,
-                    rank,
-                    read_until: rank.into(),
-                    data: member.data,
-                    syms: LazyRows::EMPTY,
-                    meta: &[],
-                })
-            })));
-        }
+                     disposition: Disposition<'link>,
+                     names: Option<&bald_input_archive_index::Index<'link>>| {
+        let indexed = names.map(|index| (index, offset));
+        let scan = match disposition {
+            Disposition::Scanned(scan) => Some(scan),
+            Disposition::Unscanned => None,
+            Disposition::Excluded => {
+                return Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
+                    arena.boxed_borrowed(MemberUnit {
+                        grouped: grouped.into(),
+                        has_deplibs: false,
+                        name: member.name,
+                        archive_name_len,
+                        rank,
+                        read_until: rank.into(),
+                        data: member.data,
+                        syms: LazyRows::EMPTY,
+                        meta: &[],
+                    })
+                })));
+            }
+        };
         let nonrel = member.data.starts_with(b"\x7fELF")
             && member.data.get(16..18).is_some_and(|kind| {
                 if member.data[5] == bald_elf_types::ELFDATA2MSB { kind != [0, 1] } else { kind != [1, 0] }
@@ -94,28 +99,23 @@ pub fn expand<'link>(
                     .or_else(|| member.name.strip_prefix(path)?.strip_prefix('(')?.strip_suffix(')'))
                     .unwrap_or(member.name);
                 let data = storage.with_arena(|arena| arena.aligned_copy(member.data));
-                let RawGroup::One(RawInput::Dso(mut dso), _) = {
-                    bald_input_shared::expand_shared_object(
-                        par,
-                        input_context,
-                        (member.name, None),
-                        Some(fallback.as_bytes()),
-                        (!whole_archive, copy_needed),
-                        data,
-                        false,
-                        (rank, true),
-                    )
-                }?
-                else {
-                    unreachable!("shared expansion returns one DSO")
-                };
+                let mut dso = bald_input_shared::shared_object(
+                    par,
+                    input_context,
+                    (member.name, None),
+                    Some(fallback.as_bytes()),
+                    (!whole_archive, copy_needed),
+                    data,
+                    false,
+                    (rank, true),
+                )?;
                 dso.archive_mode = Some(static_mode);
                 return Ok(RawInput::Dso(dso));
             }
         }
         let foreign = nonrel || (!member.data.starts_with(b"\x7fELF") && !is_bitcode(member.data));
-        let missing = thin && bald_input_storage::is_missing_thin_member(member.data) && index.is_some();
-        if foreign && !missing && input_context.lld() && !(rlib && member.name.ends_with("(lib.rmeta)")) {
+        let missing = names.filter(|_| thin && bald_input_storage::is_missing_thin_member(member.data));
+        if foreign && missing.is_none() && input_context.lld() && !(rlib && member.name.ends_with("(lib.rmeta)")) {
             let inner = member.name.get(path.len() + 1..member.name.len() - 1).unwrap_or(member.name);
             input_context.warn(format_args!("{path}: archive member '{inner}' is neither ET_REL nor LLVM bitcode"));
         }
@@ -132,8 +132,8 @@ pub fn expand<'link>(
                 Some(offset),
             );
         }
-        if missing {
-            let names = index.as_ref().unwrap().names(par, offset);
+        if let Some(index) = missing {
+            let names = index.names(par, offset);
             let (syms, meta) = bald_input_scan::retain_summary(
                 storage,
                 storage.name_hash().keys(),
@@ -200,30 +200,28 @@ pub fn expand<'link>(
         Ok(unit)
     };
     let units = if let Some(index) = &index {
-        let pending = pending::prepare(par, storage, members, member_spans, index, rlib, min_len)?;
-        let proven = pending::certify(index, &pending);
-        if !proven {
-            anyhow::ensure!(index.validate(par).is_some(), "{path}: malformed GNU archive index");
-        }
-        if rayon::current_num_threads() == 1 {
-            pending
-                .into_iter()
-                .map(|pending| construct(par, pending.member, pending.offset, pending.scan, proven, pending.included))
-                .collect::<Result<_>>()?
-        } else {
-            par.into_iter(pending)
-                .with_min_len(min_len)
-                .map_par(|par, pending| {
-                    construct(par, pending.member, pending.offset, pending.scan, proven, pending.included)
-                })
-                .collect::<Result<_>>()?
-        }
+        pending::prepare(par, storage, members, member_spans, (path, index), rlib, min_len)?
+            .expand(par, min_len, construct)?
     } else {
         par.into_iter(members)
             .zip(par.into_iter(member_spans))
             .with_min_len(min_len)
-            .map_par(|par, (member, (offset, _))| construct(par, member, offset, None, true, true))
+            .map_par(|par, (member, (offset, _))| construct(par, member, offset, Disposition::Unscanned, None))
             .collect::<Result<_>>()?
     };
     Ok(RawGroup::Many(units, member_bytes))
+}
+
+fn check_counts(members: usize, spans: usize) -> Result<()> {
+    anyhow::ensure!(members == spans, "archive member and span counts differ");
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn parallel_expansion_never_truncates_unpaired_members_or_spans() {
+    assert!(check_counts(0, 0).is_ok());
+    assert!(check_counts(2, 2).is_ok());
+    assert!(check_counts(2, 1).is_err());
+    assert!(check_counts(1, 2).is_err());
 }

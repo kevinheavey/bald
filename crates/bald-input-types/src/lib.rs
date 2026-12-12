@@ -406,10 +406,10 @@ impl<'link> LazySym<'link> {
 /// one-pass selection reads only the metadata.
 pub struct LazyRowSource<'link> {
     /// The member's global ELF symbol records, 24 bytes each, `st_name` first.
-    pub records: &'link [u8],
-    pub strtab: &'link [u8],
+    records: &'link [[u8; 24]],
+    strtab: &'link [u8],
     /// One row per record, each with its kind and name length recorded.
-    pub meta: &'link [GsymMeta],
+    meta: &'link [GsymMeta],
     storage: &'link bald_input_storage::LinkStorage,
     /// Built rows in the storage's arena, `'link` erased: a cell over it would
     /// make summaries invariant, where the slices they replace were covariant.
@@ -417,22 +417,22 @@ pub struct LazyRowSource<'link> {
 }
 
 impl<'link> LazyRowSource<'link> {
-    /// A source whose rows `storage`'s arena will hold. It owns nothing that
-    /// needs dropping: keep it in that arena too, unregistered.
+    /// Panics unless every metadata row has exactly one complete ELF64 symbol record.
     pub fn new(
         storage: &'link bald_input_storage::LinkStorage,
         records: &'link [u8],
         strtab: &'link [u8],
         meta: &'link [GsymMeta],
     ) -> Self {
-        debug_assert_eq!(records.len(), meta.len() * 24);
+        let (records, tail) = records.as_chunks::<24>();
+        assert!(tail.is_empty() && records.len() == meta.len(), "incomplete deferred symbol table");
         Self { records, strtab, meta, storage, rows: bald_par::Once::new() }
     }
 
     fn rows(&self) -> &[LazySym<'link>] {
         self.rows.get_or_init(|| {
             let slots = self.storage.with_arena(|arena| arena.slice_uninit::<LazySym<'link>>(self.meta.len()));
-            let rows = (self.records.as_chunks::<24>().0.iter().zip(self.meta)).map(|(record, meta)| {
+            let rows = (self.records.iter().zip(self.meta)).map(|(record, meta)| {
                 let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
                 let name = &self.strtab[start..start + meta.len as usize];
                 match meta.lazy_kind().expect("an archive scan records each row's kind") {
@@ -446,7 +446,7 @@ impl<'link> LazyRowSource<'link> {
             for (slot, row) in slots.iter_mut().zip(rows) {
                 slot.write(row);
             }
-            // SAFETY: every slot was written above. The rows borrow `strtab` and live in the storage's
+            // SAFETY: private slices of equal length ensure every slot was written. The rows borrow `strtab` and live in the storage's
             // arena, both outliving any `'link` this source is viewed at (covariance only shortens it);
             // they are read back only at `'link`.
             unsafe {

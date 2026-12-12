@@ -1,5 +1,5 @@
 use bald_input_format::InputFormat;
-use bald_native_types::{CliFailure, Completion, Invocation, LinkRequest, NativeBackend};
+use bald_native_types::{CliFailure, Completion, Invocation, LinkRequest, NativeBackend, NativeFormat};
 
 /// Run one link, detecting its format when the invocation leaves it unspecified.
 pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFailure> {
@@ -25,10 +25,9 @@ impl NativeBackend for Universal {
         request: LinkRequest<'arg, 'link, '_>,
     ) -> bald_error_core::Result<()> {
         match request.input_format {
-            InputFormat::Elf => bald_elf_frontend::Backend.link(par, request),
-            InputFormat::Macho => bald_macho_frontend::Backend.link(par, request),
-            InputFormat::Coff => bald_pe_frontend::Backend.link(par, request),
-            InputFormat::Wasm => unreachable!("Wasm dispatch precedes native link setup"),
+            NativeFormat::Elf => bald_elf_frontend::Backend.link(par, request),
+            NativeFormat::Macho => bald_macho_frontend::Backend.link(par, request),
+            NativeFormat::Coff => bald_pe_frontend::Backend.link(par, request),
         }
     }
 

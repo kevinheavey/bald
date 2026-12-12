@@ -225,7 +225,6 @@ impl<'link> MaterializedInputs<'link> {
 /// per-member analyses prepared beside parsing; dynamic layout uses both
 /// vectors to preserve positional `--as-needed` decisions after the two input
 /// kinds have been split apart.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn materialize_pre_indexed<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -235,6 +234,10 @@ pub fn materialize_pre_indexed<'link>(
 ) -> Result<MaterializedInputs<'link>> {
     let mut dsos = Vec::new();
     let mut dso_indices = Vec::new();
+    enum Work<'a> {
+        Eager(FileRef<'a>),
+        Lazy(&'a MemberUnit<'a>),
+    }
     // Reserve once to avoid re-copying the input records as this table grows.
     let mut objs = Vec::with_capacity(loaded.len());
     for (i, (f, &keep)) in loaded.into_iter().zip(live).enumerate() {
@@ -246,37 +249,32 @@ pub fn materialize_pre_indexed<'link>(
                 dso_indices.push(i);
                 dsos.push(*dso);
             }
-            other => objs.push((i, other)),
+            LoadedFile::Eager(obj) => objs.push((i, Work::Eager(obj))),
+            LoadedFile::Lazy(member) => objs.push((i, Work::Lazy(member))),
         }
     }
     // Only extracted lazy members still need parsing; an all-eager list (the
     // common object-only link) skips the parallel pass and its barrier.
-    let indexed: Vec<(usize, FileRef<'link>)> = if objs.iter().any(|(_, f)| matches!(f, LoadedFile::Lazy(_))) {
-        par_collect_ok(
-            par,
-            par.into_iter(objs).map_par(|par, (i, f)| {
-                let obj = match f {
-                    LoadedFile::Eager(obj) => Ok(obj),
-                    // Served from the drain's pipeline when it got there first; the
-                    // fallback keeps this correct if the pipeline is off or a slot
-                    // was never filled.
-                    LoadedFile::Lazy(member) => match pre.and_then(|p| p.take(i)) {
-                        Some(r) => r,
-                        // The scan already produced parser-native metadata, even
-                        // when this small archive did not start a parse pipeline.
-                        None => parse_object_prehashed(par, storage, member.name, member.data, member.meta)
-                            .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank))),
-                    },
-                    LoadedFile::Dso(_) => unreachable!(),
-                }?;
-                Ok((i, obj))
-            }),
-        )?
+    let resolve = |par: &bald_par::Par, (i, work): (usize, Work<'link>)| -> Result<_> {
+        let obj = match work {
+            Work::Eager(obj) => obj,
+            // Use a pre-parsed member when available. The fallback still uses
+            // the scanner's metadata if the parse pipeline never filled this slot.
+            Work::Lazy(member) => match pre.and_then(|p| p.take(i)) {
+                Some(result) => result?,
+                None => parse_object_prehashed(par, storage, member.name, member.data, member.meta)
+                    .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank)))?,
+            },
+        };
+        Ok((i, obj))
+    };
+    let indexed = if objs.iter().any(|(_, work)| matches!(work, Work::Lazy(_))) {
+        par_collect_ok(par, par.into_iter(objs).map_par(resolve))?
     } else {
         objs.into_iter()
-            .map(|(i, f)| match f {
-                LoadedFile::Eager(obj) => (i, obj),
-                LoadedFile::Lazy(_) | LoadedFile::Dso(_) => unreachable!(),
+            .map(|(i, work)| match work {
+                Work::Eager(obj) => (i, obj),
+                Work::Lazy(_) => unreachable!("lazy members use the parallel branch"),
             })
             .collect()
     };

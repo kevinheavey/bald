@@ -31,11 +31,8 @@ pub fn apply_bindings<'link>(
         return Ok(());
     }
     for unit in raw {
-        let data = match unit {
-            RawInput::Object(object) => object.data,
-            RawInput::Member(member) => member.data,
-            RawInput::Lto(_) | RawInput::Dso(_) => continue,
-        };
+        let Some(native) = Native::from_input(unit) else { continue };
+        let data = native.data();
         let mut rewritten = if visibility.is_empty() {
             None
         } else {
@@ -52,21 +49,37 @@ pub fn apply_bindings<'link>(
             rewritten = Some(strengthened);
         }
         let Some(data) = rewritten else { continue };
-        *unit = rewritten_native(par, storage, unit, data)?;
+        *unit = native.rewrite(par, storage, data)?;
     }
     Ok(())
 }
 
-fn rewritten_native<'link>(
-    par: &bald_par::Par,
-    storage: &'link LinkStorage,
-    unit: &RawInput<'link>,
-    data: Vec<u8>,
-) -> Result<RawInput<'link>> {
-    match unit {
-        RawInput::Object(object) => rewritten_object(par, storage, object, data),
-        RawInput::Member(member) => rewritten_member(par, storage, member, data, None),
-        RawInput::Lto(_) | RawInput::Dso(_) => unreachable!(),
+enum Native<'link> {
+    Object(FileRef<'link>),
+    Member(&'link MemberUnit<'link>),
+}
+
+impl<'link> Native<'link> {
+    fn from_input(unit: &RawInput<'link>) -> Option<Self> {
+        match *unit {
+            RawInput::Object(object) => Some(Self::Object(object)),
+            RawInput::Member(member) => Some(Self::Member(member)),
+            RawInput::Lto(_) | RawInput::Dso(_) => None,
+        }
+    }
+
+    fn data(&self) -> &'link [u8] {
+        match self {
+            Self::Object(object) => object.data,
+            Self::Member(member) => member.data,
+        }
+    }
+
+    fn rewrite(self, par: &bald_par::Par, storage: &'link LinkStorage, data: Vec<u8>) -> Result<RawInput<'link>> {
+        match self {
+            Self::Object(object) => rewritten_object(par, storage, object, data),
+            Self::Member(member) => rewritten_member(par, storage, member, data, None),
+        }
     }
 }
 
@@ -122,18 +135,9 @@ fn retained_catalog<'link>(
     if original.syms.len() == symbols.len() {
         return (symbols, metadata);
     }
-    let definitions: rustc_hash::FxHashSet<_> = original
-        .syms
-        .iter()
-        .filter_map(|symbol| match symbol {
-            LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) => Some(*name),
-            LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
-        })
-        .collect();
-    let retained = |symbol: &LazySym<'_>| match symbol {
-        LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) => definitions.contains(name),
-        LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => true,
-    };
+    let definitions: rustc_hash::FxHashSet<_> =
+        original.syms.iter().filter(|symbol| symbol.kind().is_definition()).map(LazySym::name).collect();
+    let retained = |symbol: &LazySym<'_>| !symbol.kind().is_definition() || definitions.contains(symbol.name());
     if symbols.iter().all(retained) {
         return (symbols, metadata);
     }
@@ -143,14 +147,25 @@ fn retained_catalog<'link>(
     (unsafe { storage.retain_borrowed(symbols) }.as_slice().into(), storage.retain(metadata).as_slice())
 }
 
-pub fn opaque_inputs(raw: &[RawInput<'_>]) -> (bool, bool) {
-    let mut mixed = false;
-    let opaque = raw.iter().any(|unit| match unit {
-        RawInput::Lto(unit) => {
-            mixed |= unit.has_object_only;
-            unit.syms.is_none() && bald_input_scan::is_bitcode(unit.data)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputKind {
+    Ordinary,
+    Mixed,
+    Opaque,
+}
+
+/// Opaque bitcode needs plugin claims, regardless of any native payload.
+pub fn classify(raw: &[RawInput<'_>]) -> InputKind {
+    let mut kind = InputKind::Ordinary;
+    for unit in raw {
+        if let RawInput::Lto(unit) = unit {
+            if unit.syms.is_none() && bald_input_scan::is_bitcode(unit.data) {
+                return InputKind::Opaque;
+            }
+            if unit.has_object_only {
+                kind = InputKind::Mixed;
+            }
         }
-        RawInput::Object(_) | RawInput::Member(_) | RawInput::Dso(_) => false,
-    });
-    (opaque, mixed)
+    }
+    kind
 }

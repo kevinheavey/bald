@@ -366,6 +366,16 @@ fn run(
         failure_cleanup.commit();
         return Err(error.into());
     }
+    // Automatic Wasm detection already handed off above. Keep wrong-target
+    // and option diagnostics ahead of rejection of a non-native frontend.
+    let Some(native_format) = bald_native_types::NativeFormat::from_input(input_format) else {
+        failure_cleanup.commit();
+        return Err(CliFailure::categorized(
+            ErrorKind::InvalidInvocation,
+            anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
+            1,
+        ));
+    };
     let elf_input = input_format == InputFormat::Elf;
     // A Mach-O or PE link that rests is counted off here, where ELF's
     // re-placing patch counts its own.
@@ -703,7 +713,7 @@ fn run(
                     output_transaction: &output_transaction,
                     args: &mut parsed,
                     timer: &mut timer,
-                    input_format,
+                    input_format: native_format,
                     pe_route,
                     execution,
                     cache_commit: cache_handles.commit(),

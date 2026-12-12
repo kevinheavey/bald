@@ -1,4 +1,5 @@
 //! Preserve pre-codegen resolution while generated sections follow native ones.
+use crate::Native;
 use anyhow::Result;
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
@@ -134,23 +135,19 @@ pub fn suppress_native_groups<'link>(
         names.contains(name)
     };
     for unit in before.iter_mut().chain(after) {
-        let (bytes, versioned) = match unit {
-            RawInput::Object(object) => (object.data, object.versioned_globals),
-            RawInput::Member(member) => (
-                member.data,
-                member
-                    .meta
-                    .first()
-                    .is_some_and(|row| row.flags & bald_input_types::GsymMeta::MEMBER_NAMES_HOLD_AT != 0),
-            ),
-            RawInput::Lto(_) | RawInput::Dso(_) => continue,
+        let Some(native) = Native::from_input(unit) else { continue };
+        let versioned = match native {
+            Native::Object(object) => object.versioned_globals,
+            Native::Member(member) => {
+                member.meta.first().is_some_and(|row| row.flags & bald_input_types::GsymMeta::MEMBER_NAMES_HOLD_AT != 0)
+            }
         };
         // Unselected members can be needed by new backend calls. Their
         // strong definitions still override weak IR or diagnose duplicates;
         // weak ties and UNIQUE versus weak IR retain the earlier position.
-        let late = matches!(unit, RawInput::Member(_));
+        let late = matches!(native, Native::Member(_));
         let Some(bytes) = bald_lto_wrap::suppress_definitions_and_groups(
-            bytes,
+            native.data(),
             |name, binding| {
                 // A native default version competes with the plain IR name.
                 // Non-default versions remain independent definitions.
@@ -179,7 +176,7 @@ pub fn suppress_native_groups<'link>(
         ) else {
             continue;
         };
-        *unit = crate::rewritten_native(par, storage, unit, bytes)?;
+        *unit = native.rewrite(par, storage, bytes)?;
     }
     Ok(())
 }

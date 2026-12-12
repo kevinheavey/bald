@@ -74,13 +74,19 @@ enum Style {
     Indentless,
 }
 
+#[derive(Clone, Copy)]
+enum Cursor {
+    Start,
+    Item(NodeId),
+    AfterFlowEntry,
+    Done,
+}
+
 struct Collection {
     style: Style,
-    at_beginning: bool,
-    done: bool,
-    current: Option<NodeId>,
-    after_flow_entry: bool,
+    cursor: Cursor,
 }
+const _: () = assert!(size_of::<Collection>() <= 12);
 
 enum Data<'a> {
     Null,
@@ -140,13 +146,13 @@ impl<'a> Stream<'a> {
         self
     }
 
-    /// Whether a diagnostic was reported. A silent stop is not a failure.
+    /// Whether the scanner recorded a failure, including one without a diagnostic.
     pub fn failed(&self) -> bool {
-        self.scanner.failed
+        self.scanner.failed()
     }
 
     pub fn error(&self) -> Option<Error> {
-        let (message, offset) = self.scanner.error.clone()?;
+        let (message, offset) = self.scanner.error().cloned()?;
         let offset = (offset != NOWHERE).then_some(offset);
         let before = &self.text.as_bytes()[..offset.unwrap_or(0)];
         let line_start = before.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
@@ -349,8 +355,7 @@ impl<'a> Stream<'a> {
         }
         let anchor = anchor.map_or("", |(start, end)| self.slice(start + 1, end));
         let properties = (anchor, tag.map_or("", |(start, end)| self.slice(start, end)));
-        let collection =
-            |style| Collection { style, at_beginning: true, done: false, current: None, after_flow_entry: true };
+        let collection = |style| Collection { style, cursor: Cursor::Start };
         let kind = self.peek();
         let data = match kind {
             Tok::BlockEntry => Data::Sequence(collection(Style::Indentless)),
@@ -409,18 +414,16 @@ impl<'a> Stream<'a> {
     /// collection can be walked once; skipping it walks it to its end.
     pub fn next(&mut self, collection: NodeId) -> Option<NodeId> {
         let entry = self.collection(collection);
-        if entry.done {
+        if matches!(entry.cursor, Cursor::Done) {
             return None;
         }
-        entry.at_beginning = false;
         let next = if matches!(self.node(collection).data, Data::Mapping(_)) {
             self.next_mapping_entry(collection)
         } else {
             self.next_sequence_entry(collection)
         };
         let entry = self.collection(collection);
-        entry.current = next;
-        entry.done = next.is_none();
+        entry.cursor = next.map_or(Cursor::Done, Cursor::Item);
         next
     }
 
@@ -430,7 +433,7 @@ impl<'a> Stream<'a> {
             if self.failed() {
                 return None;
             }
-            if let Some(current) = self.collection(mapping).current {
+            if let Cursor::Item(current) = self.collection(mapping).cursor {
                 self.skip(current);
                 if style == Style::Inline {
                     return None;
@@ -468,7 +471,7 @@ impl<'a> Stream<'a> {
             if self.failed() {
                 return None;
             }
-            if let Some(current) = self.collection(sequence).current {
+            if let Cursor::Item(current) = self.collection(sequence).cursor {
                 self.skip(current);
             }
             let (kind, start) = {
@@ -488,12 +491,13 @@ impl<'a> Stream<'a> {
                 (Style::Block, _) => "Unexpected token. Expected Block Entry or Block End.",
                 (Style::Flow, Tok::FlowEntry) => {
                     self.scanner.take();
-                    self.collection(sequence).after_flow_entry = true;
+                    self.collection(sequence).cursor = Cursor::AfterFlowEntry;
                     continue;
                 }
                 (Style::Flow, Tok::StreamEnd | Tok::DocumentEnd | Tok::DocumentStart) => "Could not find closing ]!",
-                (Style::Flow, _) if self.collection(sequence).after_flow_entry => {
-                    self.collection(sequence).after_flow_entry = false;
+                (Style::Flow, _)
+                    if matches!(self.collection(sequence).cursor, Cursor::Start | Cursor::AfterFlowEntry) =>
+                {
                     return self.parse_block_node(depth);
                 }
                 (Style::Flow, _) => "Expected , between entries!",
@@ -588,7 +592,7 @@ impl<'a> Stream<'a> {
                 }
             }
             NodeKind::Mapping | NodeKind::Sequence => {
-                if self.collection(node).at_beginning {
+                if matches!(self.collection(node).cursor, Cursor::Start) {
                     while let Some(entry) = self.next(node) {
                         self.skip(entry);
                     }
@@ -596,4 +600,36 @@ impl<'a> Stream<'a> {
             }
         }
     }
+}
+
+#[test]
+fn skipping_partial_mapping_and_repeated_end_do_not_consume_the_next_document() {
+    let mut stream = Stream::new("[{key: [a, b]}, tail]\n---\nnext\n");
+    assert!(stream.next_document());
+    let sequence = stream.root().unwrap();
+    let mapping = stream.next(sequence).unwrap();
+    let pair = stream.next(mapping).unwrap();
+    let key = stream.key(pair).unwrap();
+    assert_eq!(stream.raw(key), Some("key"));
+    assert_eq!(stream.next(mapping), None);
+    let tail = stream.next(sequence).unwrap();
+    assert_eq!(stream.raw(tail), Some("tail"));
+    assert_eq!(stream.next(sequence), None);
+    assert_eq!(stream.next(sequence), None);
+    assert!(stream.next_document());
+    let next = stream.root().unwrap();
+    assert_eq!(stream.raw(next), Some("next\n"));
+    assert!(!stream.failed());
+}
+#[test]
+fn missing_flow_separator_preserves_the_first_error() {
+    let mut stream = Stream::new("[[a] [b]]");
+    assert!(stream.next_document());
+    let sequence = stream.root().unwrap();
+    assert!(stream.next(sequence).is_some());
+    assert_eq!(stream.next(sequence), None);
+    let error = stream.error().unwrap();
+    assert_eq!(error.message, "Expected , between entries!");
+    assert_eq!(stream.next(sequence), None);
+    assert_eq!(stream.error().unwrap(), error);
 }

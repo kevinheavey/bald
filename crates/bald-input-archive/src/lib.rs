@@ -339,14 +339,13 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
             (member_body(data, body_start, size, archive_name)?, name, None)
         };
         let name = join_member_name(context.storage(), archive_name, &name, UNIQUE_NAMES.then_some(pos));
-        if native_member || native_archive || report_thin {
+        if native_member || native_archive || report_path.is_some() {
             let mut bytes = Vec::with_capacity(archive_bytes.len() + raw_name.len() + 2);
             bytes.extend_from_slice(archive_bytes);
             bytes.push(b'(');
             bytes.extend_from_slice(raw_name);
             bytes.push(b')');
-            if report_thin {
-                let path = report_path.expect("thin report retains its opened member path");
+            if let Some(path) = report_path {
                 context.storage().note_thin_member(
                     name,
                     bytes,

@@ -13,12 +13,31 @@ std::thread_local! {
     static DEFERRED: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Field order is the dependency report order. Keep unranked paths
+/// last, with the path itself breaking ties in the snapshot.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Position {
+    batch: usize,
+    input: usize,
+    sequence: usize,
+}
+impl Position {
+    const UNRANKED: Self = Self { batch: usize::MAX, input: usize::MAX, sequence: usize::MAX };
+
+    fn observed((batch, input): (usize, usize), sequence: usize) -> Self {
+        Self { batch, input, sequence }
+    }
+    fn restored(batch: usize, sequence: usize) -> Self {
+        Self { batch, input: 0, sequence }
+    }
+}
+
 #[derive(Default)]
 struct State {
     paths: Vec<PathBuf>,
     next_batch: usize,
     groups: FxHashMap<(usize, usize), usize>,
-    positions: FxHashMap<PathBuf, (usize, usize, usize)>,
+    positions: FxHashMap<PathBuf, Position>,
     /// Bumped whenever recorded paths change other than by appending.
     rewrites: u64,
 }
@@ -94,7 +113,7 @@ impl Ledger {
     pub fn note(&self, path: &Path, group: (usize, usize)) {
         self.with_state(|state| {
             let sequence = state.groups.entry(group).or_default();
-            let position = (group.0, group.1, *sequence);
+            let position = Position::observed(group, *sequence);
             *sequence += 1;
             state.positions.entry(path.to_path_buf()).and_modify(|old| *old = (*old).min(position)).or_insert(position);
         });
@@ -129,7 +148,7 @@ impl Ledger {
             let batch = state.next_batch;
             state.next_batch += 1;
             for (sequence, path) in paths.enumerate() {
-                state.positions.entry(path.clone()).or_insert((batch, 0, sequence));
+                state.positions.entry(path.clone()).or_insert(Position::restored(batch, sequence));
                 state.paths.push(path);
             }
         }
@@ -169,7 +188,7 @@ impl Ledger {
             .into_iter()
             .chain(unique)
             .map(|path| {
-                let position = state.positions.get(path).copied().unwrap_or((usize::MAX, usize::MAX, usize::MAX));
+                let position = state.positions.get(path).copied().unwrap_or(Position::UNRANKED);
                 (position, path)
             })
             .collect();

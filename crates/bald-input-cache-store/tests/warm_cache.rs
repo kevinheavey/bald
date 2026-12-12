@@ -199,9 +199,9 @@ fn a_racy_parse_key_never_hits_even_an_identical_racy_entry() {
                 handles.recorder().read(),
                 parsed(0, false).key,
                 5,
+                &[],
                 0,
-                0,
-                (0, std::iter::empty()),
+                (0, |name: &u32| *name),
                 9,
             )
             .is_none()
@@ -215,9 +215,9 @@ fn a_racy_parse_key_never_hits_even_an_identical_racy_entry() {
                 handles.recorder().read(),
                 parsed(3, false).key,
                 5,
+                &[],
                 0,
-                0,
-                (0, std::iter::empty()),
+                (0, |name: &u32| *name),
                 9,
             )
             .is_some()
@@ -475,4 +475,38 @@ fn declined_compact_proof_publishes_a_complete_primary_binding_once() {
     assert!(fresh.loaded().unwrap().incremental);
     let notes = DecodedCacheNotes::decode(fresh.loaded().unwrap().notes, fresh.loaded().unwrap().notes_off).unwrap();
     assert_eq!(notes.counts.notes, 1);
+}
+
+#[test]
+fn every_cached_global_name_requires_a_matching_symbol() {
+    use bald_input_types::GsymMeta;
+    let links = Links::new("global-name-bounds");
+    let file = ParsedFileRecord {
+        nsyms: 3,
+        first_global: 1,
+        strtab_len: 9,
+        meta: &[GsymMeta { len: 2, flags: 0, h: 0, c: 0 }; 2],
+        ..parsed(3, false)
+    };
+    links.full(10, Some(file), false);
+    links.link(|handles| {
+        let hit = |symbols: &[u32], first| {
+            bald_input_cache_store::lookup(
+                handles.recorder().read(),
+                parsed(3, false).key,
+                5,
+                symbols,
+                first,
+                (9, |i| *i),
+                9,
+            )
+            .is_some()
+        };
+        // The local is outside the suffix, the two globals end inside the table.
+        assert!(hit(&[u32::MAX, 1, 6], 1));
+        assert!(!hit(&[0, 1, 7], 1));
+        assert!(!hit(&[0, 1], 1));
+        assert!(!hit(&[0, 1, 6], 2));
+        assert!(!hit(&[0, 1, 6], 4));
+    });
 }

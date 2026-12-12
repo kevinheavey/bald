@@ -1,28 +1,39 @@
 use crate::RawGroup;
 use crate::registration::key;
 use bald_args_common::{Input, InputKind};
-use bald_input_script::registration::{Bindings, bind_sections};
+use bald_input_script::registration::{Bindings, Pending, bind_sections};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 type Sources = BTreeMap<Vec<u8>, Vec<(usize, usize)>>;
-pub struct Registry {
+/// Expansion may insert units in an argument's group, but it cannot
+/// substitute a different collection or change argument positions.
+pub struct Registry<'groups, 'link> {
+    groups: &'groups mut [anyhow::Result<RawGroup<'link>>],
+    plans: Plans,
+}
+
+pub(crate) struct Plans {
     sources: Sources,
 }
-impl Registry {
+impl<'groups, 'link> Registry<'groups, 'link> {
     /// Plain links never build this table. Positional literals share all parsed
     /// INPUT registrations; explicit producers see positional scripts already
     /// reached at their statement position, plus every argv/explicit input.
-    pub fn new(groups: &mut [anyhow::Result<RawGroup<'_>>], argv: &[Input<'_>]) -> Option<Self> {
+    pub fn new(
+        groups: &'groups mut [anyhow::Result<RawGroup<'link>>],
+        argv: &[Input<'_>],
+    ) -> anyhow::Result<Option<Self>> {
+        anyhow::ensure!(groups.len() == argv.len(), "expansion group and argument counts differ");
         if !argv.iter().any(|input| matches!(&input.kind, InputKind::ScriptFile(file) if file.literal))
             && !groups.iter().any(|group| {
                 matches!(group, Ok(RawGroup::Script(_, _, scripts, _))
             if scripts.iter().any(|script| script.registration.as_ref().is_some_and(|plan| !plan.literals.is_empty())))
             })
         {
-            return None;
+            return Ok(None);
         }
-        let mut registry = Self { sources: BTreeMap::new() };
+        let mut registry = Plans { sources: BTreeMap::new() };
         let mut known = BTreeSet::new();
         for (input, group) in argv.iter().zip(groups.iter()) {
             let (name, producer) = match &input.kind {
@@ -83,8 +94,23 @@ impl Registry {
                 }
             }
         }
-        Some(registry)
+        Ok(Some(Self { groups, plans: registry }))
     }
+
+    pub fn complete(
+        self,
+        mut expand: impl FnMut(usize, Pending, u32, &mut u32) -> anyhow::Result<RawGroup<'link>>,
+    ) -> anyhow::Result<Bindings> {
+        let Self { groups, mut plans } = self;
+        for (index, group) in groups.iter_mut().enumerate() {
+            if let Ok(group) = group {
+                group.complete(&mut plans, &mut |pending, rank, cursor| expand(index, pending, rank, cursor))?;
+            }
+        }
+        Ok(plans.finish(groups))
+    }
+}
+impl Plans {
     fn collect(&mut self, group: &RawGroup<'_>) {
         if let RawGroup::Script(units, _, scripts, _) = group {
             for script in scripts {
@@ -133,7 +159,7 @@ impl Registry {
             }
         }
     }
-    pub fn finish(self, groups: &mut [anyhow::Result<RawGroup<'_>>]) -> Bindings {
+    fn finish(self, groups: &mut [anyhow::Result<RawGroup<'_>>]) -> Bindings {
         let sources: Bindings = self
             .sources
             .into_iter()

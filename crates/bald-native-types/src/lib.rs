@@ -185,6 +185,35 @@ pub struct LinkExecution<'a> {
     pub automatic_route: Option<AutomaticRoute>,
 }
 
+/// Formats handled after the WebAssembly handoff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeFormat {
+    Elf,
+    Macho,
+    Coff,
+}
+
+impl NativeFormat {
+    #[inline]
+    pub fn from_input(format: InputFormat) -> Option<Self> {
+        match format {
+            InputFormat::Elf => Some(Self::Elf),
+            InputFormat::Macho => Some(Self::Macho),
+            InputFormat::Coff => Some(Self::Coff),
+            InputFormat::Wasm => None,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn native_formats_exclude_webassembly() {
+    assert_eq!(NativeFormat::from_input(InputFormat::Elf), Some(NativeFormat::Elf));
+    assert_eq!(NativeFormat::from_input(InputFormat::Macho), Some(NativeFormat::Macho));
+    assert_eq!(NativeFormat::from_input(InputFormat::Coff), Some(NativeFormat::Coff));
+    assert_eq!(NativeFormat::from_input(InputFormat::Wasm), None);
+}
+
 /// The capabilities a format frontend needs for one link.
 pub struct LinkRequest<'arg, 'link, 'call> {
     pub input_context: &'call bald_input_load::InputContext<'link>,
@@ -192,7 +221,7 @@ pub struct LinkRequest<'arg, 'link, 'call> {
     pub output_transaction: &'call bald_output_io::OutputTransaction,
     pub args: &'call mut bald_args_types::Args<'arg>,
     pub timer: &'call mut bald_timing::Timer,
-    pub input_format: bald_input_format::InputFormat,
+    pub input_format: NativeFormat,
     pub pe_route: Option<bald_pool_policy::PeRoute>,
     pub execution: LinkExecution<'call>,
     pub cache_commit: bald_input_cache_state::CacheCommit<'link>,

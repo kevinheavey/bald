@@ -3,7 +3,8 @@ pub mod geometry;
 use bald_binary_read::{Cursor, FixedRecordIter, FixedRecordTable};
 use bald_elf_types::Arch;
 use bald_input_cache_types::patch_header::{
-    PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PATCH_WINDOW_PROOFS, PatchBlobHeader,
+    PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PATCH_WINDOW_PROOFS, PatchArch, PatchBlobHeader,
+    PatchSymtab,
 };
 use bald_input_cache_types::{FdeOutputSlot, SectionCopyRecord, SectionDeletion, SymbolSlot};
 use bald_input_fingerprint::{Fingerprint, SectionCheck};
@@ -91,11 +92,9 @@ impl<'a> PatchBlobPlan<'a> {
         // 32-bit ARM depends on that: its erratum stubs (the Cortex-A8 fix
         // is on by default for ARMv7-A) and CMSE veneers follow the code,
         // which a patch would rewrite without them.
-        if !matches!(fp.arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64 | Arch::X86 | Arch::Ppc64 | Arch::S390x)
-            || u32::try_from(deletions.len()).is_err()
-            || jobs.iter().any(|job| u32::try_from(job.size).is_err())
-            || fp.symtab_idx.is_some_and(|section| section.get() >= u32::from(u16::MAX))
-        {
+        let arch = PatchArch::for_arch(fp.arch)?;
+        let symtab_idx = PatchSymtab::for_section(fp.symtab_idx)?;
+        if u32::try_from(deletions.len()).is_err() || jobs.iter().any(|job| u32::try_from(job.size).is_err()) {
             return None;
         }
 
@@ -155,8 +154,8 @@ impl<'a> PatchBlobPlan<'a> {
             incremental,
             has_window_proofs: !fp.window_proofs.is_empty(),
             has_dynsym,
-            arch: fp.arch,
-            symtab_idx: fp.symtab_idx,
+            arch,
+            symtab_idx,
             symbol_size_count: nsyms,
             symtab_slot_count: symtab_slots.len(),
             out_symtab_off: symtab_off,
@@ -557,7 +556,7 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
         jobs.insert(section, (row.u64_le::<8>(), u64::from(row.u32_le::<4>())));
     }
     let mut deletions: FxHashMap<SectionId, Vec<(u32, u32)>> = FxHashMap::default();
-    if header.arch == Arch::Riscv64 {
+    if header.arch == PatchArch::Riscv64 {
         let count = cursor.read_u32_le()? as usize;
         cursor.skip(4)?;
         for row in records::<12>(&mut cursor, count)? {
@@ -583,12 +582,12 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
         branch_hash: header.branch_hash,
         tls_shape: header.tls_shape,
         notes: header.notes,
-        arch: header.arch,
+        arch: header.arch.arch(),
         shdr_hash: header.shdr_hash,
         strtab_hash: header.strtab_hash,
         incremental: header.incremental,
         has_dynsym: header.has_dynsym,
-        symtab_idx: header.symtab_idx,
+        symtab_idx: header.symtab_idx.section(),
         masked_symtab_hash: header.masked_symtab_hash,
         out_symtab_off: header.out_symtab_off,
         out_dynsym_off: header.out_dynsym_off,

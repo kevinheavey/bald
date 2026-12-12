@@ -56,6 +56,13 @@ struct SimpleKey {
     flow_level: usize,
 }
 
+/// A silent failure suppresses later diagnostics just as a reported one does.
+enum Status {
+    Running,
+    FailedSilently,
+    FailedWithDiagnostic((String, usize)),
+}
+
 pub struct Scanner<'a> {
     text: &'a str,
     src: &'a [u8],
@@ -67,9 +74,7 @@ pub struct Scanner<'a> {
     start_of_stream: bool,
     simple_key_allowed: bool,
     adjacent_value_allowed_in_flow: bool,
-    pub failed: bool,
-    /// The first diagnostic, as LLVM prints only that one.
-    pub error: Option<(String, usize)>,
+    status: Status,
     queue: VecDeque<Token>,
     indents: Vec<isize>,
     simple_keys: Vec<SimpleKey>,
@@ -119,8 +124,7 @@ impl<'a> Scanner<'a> {
             start_of_stream: true,
             simple_key_allowed: true,
             adjacent_value_allowed_in_flow: false,
-            failed: false,
-            error: None,
+            status: Status::Running,
             queue: VecDeque::new(),
             indents: Vec::new(),
             simple_keys: Vec::new(),
@@ -128,13 +132,34 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    pub fn set_error(&mut self, message: impl Into<String>, position: usize) {
-        // LLVM prints only while no failure is recorded, even a silent one.
-        if !self.failed {
-            let position = if position == NOWHERE { NOWHERE } else { position.min(self.src.len().saturating_sub(1)) };
-            self.error = Some((message.into(), position));
+    #[inline]
+    pub fn failed(&self) -> bool {
+        !matches!(self.status, Status::Running)
+    }
+
+    pub fn error(&self) -> Option<&(String, usize)> {
+        match &self.status {
+            Status::FailedWithDiagnostic(diagnostic) => Some(diagnostic),
+            Status::Running | Status::FailedSilently => None,
         }
-        self.failed = true;
+    }
+
+    fn fail(&mut self, diagnostic: Option<(impl Into<String>, usize)>) {
+        if self.failed() {
+            return;
+        }
+        self.status = match diagnostic {
+            None => Status::FailedSilently,
+            Some((message, position)) => {
+                let position =
+                    if position == NOWHERE { NOWHERE } else { position.min(self.src.len().saturating_sub(1)) };
+                Status::FailedWithDiagnostic((message.into(), position))
+            }
+        };
+    }
+
+    pub fn set_error(&mut self, message: impl Into<String>, position: usize) {
+        self.fail(Some((message, position)));
     }
 
     /// The front token, scanning further while it may still become a key.
@@ -524,7 +549,7 @@ impl<'a> Scanner<'a> {
     fn scan_value(&mut self) -> bool {
         if let Some(key) = self.simple_keys.pop() {
             let Some(at) = self.queue.iter().position(|token| token.id == key.token) else {
-                self.failed = true;
+                self.fail(None::<(String, usize)>);
                 return false;
             };
             let range = (self.queue[at].start, self.queue[at].end);
@@ -835,5 +860,31 @@ impl<'a> Scanner<'a> {
         token.value = text;
         self.queue.push_back(token);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NOWHERE, Scanner};
+
+    #[test]
+    fn first_failure_controls_the_diagnostic() {
+        let mut scanner = Scanner::new("abc");
+        assert!(!scanner.failed());
+        scanner.fail(None::<(String, usize)>);
+        scanner.set_error("late", 1);
+        assert!(scanner.failed());
+        assert_eq!(scanner.error(), None);
+
+        let mut scanner = Scanner::new("abc");
+        scanner.set_error("first", 50);
+        scanner.set_error("second", 0);
+        scanner.fail(None::<(String, usize)>);
+        assert!(scanner.failed());
+        assert_eq!(scanner.error(), Some(&("first".into(), 2)));
+
+        let mut empty = Scanner::new("");
+        empty.set_error("no source", NOWHERE);
+        assert_eq!(empty.error(), Some(&("no source".into(), NOWHERE)));
     }
 }

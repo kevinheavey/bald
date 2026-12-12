@@ -145,8 +145,7 @@ impl Compiler {
     ) -> Result<Tasks> {
         let _operation = bald_llvm_lto_core::runtime::operation()?;
         let request = bald_lto_request::decode::decode(request)?;
-        ensure!(request.modules.len() == modules.len(), "LTO input count does not match module count");
-        orchestration::compile(self, &request, modules, select)
+        orchestration::Batch::new(&request, modules)?.compile(self, select)
     }
 }
 #[derive(Default)]

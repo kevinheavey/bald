@@ -84,3 +84,45 @@ fn an_empty_deferred_script_does_not_extend_group_through_outside_objects() {
     ends.assign(&inputs, &mut scripts);
     assert_eq!(scripts[0].group_end, Some(1));
 }
+
+#[test]
+fn registry_preserves_argument_positions_through_nested_and_empty_expansion() {
+    use bald_args_common::{Input, InputKind, ScriptFile};
+    use bald_input_expansion_group::{RawGroup, registry::Registry};
+
+    let file = |name: &str| ScriptFile { path: name.into(), registration: name.into(), producer: true, literal: true };
+    let input = Input {
+        kind: InputKind::ScriptFile(Box::new(file("source"))),
+        group: 0,
+        direct: false,
+        script_applied: false,
+        as_needed: false,
+        copy_needed: false,
+        whole_archive: false,
+        weak: false,
+        lazy: false,
+        binary: false,
+        link_static: false,
+    };
+    let mut groups = [Err(anyhow::anyhow!("missing")), Ok(RawGroup::producer(&file("source"), &input, 0))];
+    assert!(Registry::new(&mut groups, std::slice::from_ref(&input)).is_err());
+    let mut preceding = input.clone();
+    preceding.kind = InputKind::File("error".into());
+    let args = [preceding, input.clone()];
+    let registry = Registry::new(&mut groups, &args).unwrap().unwrap();
+    let mut order = Vec::new();
+    let bindings = registry
+        .complete(|index, pending, rank, _| {
+            order.push((index, pending.registration.clone()));
+            if pending.registration == std::path::Path::new("source") {
+                Ok(RawGroup::producer(&file("nested"), &input, rank))
+            } else {
+                Ok(RawGroup::Many(vec![], 0))
+            }
+        })
+        .unwrap();
+    assert_eq!(order, [(1, "source".into()), (1, "nested".into())]);
+    assert!(bindings[b"nested".as_slice()].is_empty());
+    assert!(groups[0].is_err());
+    assert!(groups[1].as_ref().unwrap().is_empty());
+}

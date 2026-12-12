@@ -51,9 +51,9 @@ impl<'link> RawGroup<'link> {
         }
     }
 
-    pub fn complete(
+    fn complete(
         &mut self,
-        registry: &mut registry::Registry,
+        registry: &mut registry::Plans,
         expand: &mut impl FnMut(Pending, u32, &mut u32) -> Result<Self>,
     ) -> Result<()> {
         let mut cursor = self.last_rank();
