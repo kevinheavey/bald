@@ -162,15 +162,7 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
         })
         .collect();
     let mut group_ends = Vec::with_capacity(groups);
-    let mut next = 0u32;
-    for group in 0..groups {
-        for run in &mut cursors {
-            let count = run[group];
-            run[group] = next;
-            next += count;
-        }
-        group_ends.push(next as usize);
-    }
+    prefix_groups(&mut cursors, groups, &mut group_ends);
     let mut grouped = vec![0u32; buckets.len()];
     let out = SharedMut::new(&mut grouped);
     (par.chunks(buckets, RUN).zip(&mut cursors).enumerate()).for_each(|(index, (run, cursor))| {
@@ -198,22 +190,40 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
         start = end;
     }
     (par.into_iter(slices).enumerate()).for_each(|(group, positions)| {
-        let base = (group as u32) << shift;
-        let mut starts = vec![0u32; (1usize << shift) + 1];
-        for &position in positions.iter() {
-            starts[(buckets[position as usize] - base) as usize + 1] += 1;
-        }
-        for bucket in 1..starts.len() {
-            starts[bucket] += starts[bucket - 1];
-        }
-        let old = positions.to_vec();
-        for position in old {
-            let slot = &mut starts[(buckets[position as usize] - base) as usize];
-            positions[*slot as usize] = position;
-            *slot += 1;
-        }
+        fine_order(positions, buckets, group, shift);
     });
     grouped
+}
+
+#[inline(always)]
+fn prefix_groups(cursors: &mut [Vec<u32>], groups: usize, group_ends: &mut Vec<usize>) {
+    let mut next = 0u32;
+    for group in 0..groups {
+        for run in cursors.iter_mut() {
+            let count = run[group];
+            run[group] = next;
+            next += count;
+        }
+        group_ends.push(next as usize);
+    }
+}
+
+#[inline(always)]
+fn fine_order(positions: &mut [u32], buckets: &[u32], group: usize, shift: u32) {
+    let base = (group as u32) << shift;
+    let mut starts = vec![0u32; (1usize << shift) + 1];
+    for &position in positions.iter() {
+        starts[(buckets[position as usize] - base) as usize + 1] += 1;
+    }
+    for bucket in 1..starts.len() {
+        starts[bucket] += starts[bucket - 1];
+    }
+    let old = positions.to_vec();
+    for position in old {
+        let slot = &mut starts[(buckets[position as usize] - base) as usize];
+        positions[*slot as usize] = position;
+        *slot += 1;
+    }
 }
 
 #[cfg(test)]
@@ -264,3 +274,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
