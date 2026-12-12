@@ -9,9 +9,7 @@ use bald_pe_driver_types::{GnuBuildId, LinkRequest, LoadedInputs};
 use bald_pe_implib::{driver_definition_file, lld_link_import_library};
 use bald_pe_incr_files as relink_files;
 use bald_pe_resources::resources;
-use bald_pe_write_link::{
-    link_into_output_timed, link_with_outputs_timed, link_with_pdb_output_timed, link_with_pdb_timed,
-};
+use bald_pe_write_link::{ImageDestination, link_timed};
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::ParallelIterator as _;
@@ -660,47 +658,36 @@ pub fn finish<'link>(
                 let _ = sender.send(record);
             });
         }
-        Ok(if let Some(path) = &pe_args.pdb {
-            // Mapped and faulted in as its size becomes known (Windows).
-            let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
-            let mut write_pdb =
-                |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(par, size, populate);
-            let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
-            let mut write_stripped = pe_args.pdb_stripped.as_ref().map(|path| {
-                move |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
-                    bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
-                        .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
-                }
-            });
-            let writers = bald_pdb_model::OutputWriters {
-                size_hint: &hint,
-                full: &mut write_pdb,
-                stripped: write_stripped.as_mut().map(|writer| writer as &mut bald_pdb_model::OutputWriter<'_>),
-            };
-            let linked = if overlap_image {
-                link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
-                    par,
-                    objects,
-                    (&imports, names),
-                    opts,
-                    timer,
-                    writers,
-                    &write_image,
-                )?
-            } else {
-                link_with_pdb_output_timed(par, objects, (&imports, names), opts, timer, writers)?
-            };
-            if stats {
-                eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
-            }
-            linked
-        } else if mapped_output {
-            link_into_output_timed(par, objects, (&imports, names), opts, timer, &map_output)?
+        let images = if mapped_output {
+            ImageDestination::Direct(&map_output)
+        } else if overlap_image {
+            ImageDestination::Alongside(&write_image, MAX_PARALLEL_IMAGE_BYTES)
         } else {
-            let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
-            let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
-            link_with_pdb_timed(par, objects, (&imports, names), opts, timer, image)?
-        })
+            ImageDestination::Buffered
+        };
+        let Some(path) = &pe_args.pdb else {
+            return link_timed(par, objects, (&imports, names), opts, timer, images, None);
+        };
+        // Mapped and faulted in as its size becomes known (Windows).
+        let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
+        let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(par, size, populate);
+        let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
+        let mut write_stripped = pe_args.pdb_stripped.as_ref().map(|path| {
+            move |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+                bald_output_io::write_pdb_artifact(par, path, size, output_transaction, populate)
+                    .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
+            }
+        });
+        let writers = bald_pdb_model::OutputWriters {
+            size_hint: &hint,
+            full: &mut write_pdb,
+            stripped: write_stripped.as_mut().map(|writer| writer as &mut bald_pdb_model::OutputWriter<'_>),
+        };
+        let linked = link_timed(par, objects, (&imports, names), opts, timer, images, Some(writers))?;
+        if stats {
+            eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
+        }
+        Ok(linked)
     })
     // A failed link still reports what loading found, as lld-link and
     // link.exe do: a library for another machine explains undefined symbols.
