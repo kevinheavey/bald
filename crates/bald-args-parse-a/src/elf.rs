@@ -131,7 +131,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         }
         s if s.starts_with("--spare-dynamic-tags=") => {
             let value = &s["--spare-dynamic-tags=".len()..];
-            state.elf_link.spare_dynamic_tags = Some(bald_args_spelling::numbers::strtoul(value).0.unwrap_or(0));
+            state.elf_link.spare_dynamic_tags = Some(spare_tags(value));
         }
         // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
         "--build-id" => {
@@ -235,4 +235,9 @@ fn short_section_option(arg: &str) -> Option<(ShortSection, Option<&str>)> {
         _ => return None,
     };
     Some((section, value))
+}
+
+/// GNU ld stores the count in an `unsigned int`.
+fn spare_tags(value: &str) -> u64 {
+    u64::from(bald_args_spelling::numbers::strtoul(value).0.unwrap_or(0) as u32)
 }

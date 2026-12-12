@@ -265,11 +265,15 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             NoteSegment::new(start.offset.get(), start.addr, end.addr + end.size - start.addr, align.max(1))
         })
         .collect();
-    // Common-page adjustment affects placement, not the backend's default
+    // On x86 common-page adjustment affects placement, not the backend's default
     // advertised alignment. Larger naturally aligned segments still promote it.
     let load_align = if one_segment {
         1
-    } else if opts.max_page_size_explicit || opts.lld || opts.bare_page_default {
+    } else if opts.max_page_size_explicit
+        || opts.lld
+        || opts.bare_page_default
+        || !matches!(arch, Arch::X86 | Arch::X86_64)
+    {
         page
     } else {
         arch.default_max_page_size()
@@ -482,32 +486,7 @@ pub fn missing_entry(
             }
         }
         if !lld {
-            if text.is_empty() {
-                return Some(0);
-            }
-            let body = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
-            let (negative, body) = if let Some(body) = body.strip_prefix('-') {
-                (true, body)
-            } else {
-                (false, body.strip_prefix('+').unwrap_or(body))
-            };
-            let (radix, digits) = if let Some(bits) = body.strip_prefix("0b").or_else(|| body.strip_prefix("0B")) {
-                (2, bits)
-            } else if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
-                (16, hex)
-            } else if body.starts_with('0') {
-                (8, body)
-            } else {
-                (10, body)
-            };
-            if digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
-                return None;
-            }
-            return Some(match u64::from_str_radix(digits, radix) {
-                Ok(value) if negative => value.wrapping_neg(),
-                Ok(value) => value,
-                Err(_) => u64::MAX,
-            });
+            return bald_args_elf_formats::gnu_entry_address(text);
         }
         scan_vma(text)
     }) {

@@ -13,8 +13,24 @@ pub fn holds_cache(path: &Path) -> bool {
 }
 
 /// What the directory of an output's default relink cache adds to the
-/// output's name.
+/// output's name, after a leading dot (`cache_directory_name`).
 pub const CACHE_DIRECTORY_SUFFIX: &str = ".bald-cache.d";
+
+/// The directory of output `name`'s default relink cache:
+/// `.<name>.bald-cache.d`. The leading dot keeps it out of a build's
+/// `<name>.*` (Chromium's reorder-imports.py copies every `chrome.exe.*`
+/// beside it, and cannot copy a directory) and of `*`, as a dot-file.
+pub fn cache_directory_name(name: &OsStr) -> std::ffi::OsString {
+    let mut directory = std::ffi::OsString::from(".");
+    directory.push(name);
+    directory.push(CACHE_DIRECTORY_SUFFIX);
+    directory
+}
+
+/// The output whose default relink cache directory `directory` is named.
+pub fn cache_directory_output(directory: &str) -> Option<&str> {
+    directory.strip_prefix('.')?.strip_suffix(CACHE_DIRECTORY_SUFFIX).filter(|name| !name.is_empty())
+}
 
 /// Cargo's layout is `build/<package>/<16-hex-unit>/out/<artifact>`.
 /// Recent Cargo versions remove the entire out directory on every build.
@@ -26,7 +42,7 @@ fn cargo_unit(path: &Path) -> bool {
 }
 
 /// The relink cache of `output` when nothing names one:
-/// `<output>.bald-cache.d/<name>.bald-cache`, unless a device or FIFO sits
+/// `.<output>.bald-cache.d/<name>.bald-cache`, unless a device or FIFO sits
 /// at either name. In a Cargo unit the directory lives one level above `out/`.
 /// The cache and the side files named after it (a dozen
 /// of them, each written to a temporary and renamed) have a directory of
@@ -36,9 +52,7 @@ pub fn default_cache_path(output: &Path) -> Option<PathBuf> {
     let name = output.file_name()?;
     let parent = output.parent()?;
     let unit = parent.parent().filter(|unit| parent.file_name() == Some(OsStr::new("out")) && cargo_unit(unit));
-    let mut directory = unit.map_or_else(|| output.as_os_str().to_owned(), |unit| unit.join(name).into_os_string());
-    directory.push(CACHE_DIRECTORY_SUFFIX);
-    let directory = PathBuf::from(directory);
+    let directory = unit.unwrap_or(parent).join(cache_directory_name(name));
     let mut file = name.to_owned();
     file.push(".bald-cache");
     let path = directory.join(file);
@@ -54,9 +68,7 @@ pub fn prepare_cache_directory(cache: &Path) {
     let Some(directory) = cache.parent() else {
         return;
     };
-    let Some(output) =
-        directory.file_name().and_then(OsStr::to_str).and_then(|name| name.strip_suffix(CACHE_DIRECTORY_SUFFIX))
-    else {
+    let Some(output) = directory.file_name().and_then(OsStr::to_str).and_then(cache_directory_output) else {
         return;
     };
     // Looked up first: making a directory locks its parent, and the links
@@ -69,6 +81,11 @@ pub fn prepare_cache_directory(cache: &Path) {
     // the unit root are not ours to migrate.
     if cargo_unit(parent) {
         return;
+    }
+    // The directory an older bald kept it in, named `<output>.bald-cache.d`.
+    let older = parent.join(format!("{output}{CACHE_DIRECTORY_SUFFIX}"));
+    if std::fs::symlink_metadata(older.join(format!("{output}.bald-cache"))).is_ok_and(|m| m.is_file()) {
+        let _ = std::fs::remove_dir_all(older);
     }
     let earlier = format!("{output}.bald-cache");
     if !std::fs::symlink_metadata(parent.join(&earlier)).is_ok_and(|metadata| metadata.is_file()) {
@@ -108,7 +125,7 @@ mod tests {
         let out = unit.join("out");
         std::fs::create_dir_all(&out).unwrap();
         let cache = default_cache_path(&out.join("demo")).unwrap();
-        assert_eq!(cache, unit.join("demo.bald-cache.d/demo.bald-cache"));
+        assert_eq!(cache, unit.join(".demo.bald-cache.d/demo.bald-cache"));
         let unrelated = unit.join("demo.bald-cache");
         std::fs::write(&unrelated, b"unrelated").unwrap();
         prepare_cache_directory(&cache);
@@ -121,7 +138,7 @@ mod tests {
             let output = root.join(path);
             assert_eq!(
                 default_cache_path(&output).unwrap(),
-                output.parent().unwrap().join("demo.bald-cache.d/demo.bald-cache")
+                output.parent().unwrap().join(".demo.bald-cache.d/demo.bald-cache")
             );
         }
         std::fs::remove_dir_all(root).unwrap();
@@ -133,9 +150,9 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("bald-default-cache-fifo-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let output = directory.join("out");
-        assert_eq!(default_cache_path(&output), Some(directory.join("out.bald-cache.d/out.bald-cache")));
+        assert_eq!(default_cache_path(&output), Some(directory.join(".out.bald-cache.d/out.bald-cache")));
         let made = std::process::Command::new("mkfifo")
-            .arg(directory.join("out.bald-cache.d"))
+            .arg(directory.join(".out.bald-cache.d"))
             .status()
             .is_ok_and(|status| status.success());
         if made {
@@ -159,9 +176,13 @@ mod tests {
             std::fs::write(at(name), b"x").unwrap();
         }
         std::fs::create_dir(at("out.bald-cache.thinlto")).unwrap();
+        // The directory before its name had a leading dot.
+        std::fs::create_dir(at("out.bald-cache.d")).unwrap();
+        std::fs::write(at("out.bald-cache.d/out.bald-cache"), b"x").unwrap();
         let cache = default_cache_path(&at("out")).unwrap();
         prepare_cache_directory(&cache);
-        assert!(at("out.bald-cache.d").is_dir());
+        assert!(at(".out.bald-cache.d").is_dir());
+        assert!(!at("out.bald-cache.d").exists());
         for (name, kept) in [
             ("out", true),
             ("out.bald-cache", false),

@@ -81,22 +81,65 @@ impl Origin {
     }
 }
 
+/// The target's original reach survives every reduction for shorter branches.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct WideBranchReach(i64);
+
+/// A call needs both limits, even if the planner spaces islands more closely.
+///
+/// ```compile_fail,E0308
+/// use bald_veneer_bins::{BranchReach, Call};
+/// fn reaches(call: &Call, reach: BranchReach) -> bool {
+///     call.in_reach(reach.ordinary())
+/// }
+/// ```
+#[derive(Clone, Copy)]
+pub struct BranchReach {
+    ordinary: i64,
+    wide: WideBranchReach,
+}
+
+impl WideBranchReach {
+    #[inline]
+    pub fn with_ordinary(self, ordinary: i64) -> BranchReach {
+        BranchReach { ordinary, wide: self }
+    }
+}
+
+impl BranchReach {
+    #[inline]
+    pub fn for_target(limit: i64, legacy_thumb: bool) -> Self {
+        let ordinary = if legacy_thumb { limit.min((1 << 22) - 32) } else { limit };
+        WideBranchReach(limit).with_ordinary(ordinary)
+    }
+    #[inline]
+    pub fn ordinary(self) -> i64 {
+        self.ordinary
+    }
+    #[inline]
+    pub fn wide(self) -> WideBranchReach {
+        self.wide
+    }
+    #[must_use]
+    #[inline]
+    pub fn with_margin(self) -> Self {
+        let reduce = |n: i64| n - (n >> 3);
+        Self { ordinary: reduce(self.ordinary), wide: WideBranchReach(reduce(self.wide.0)) }
+    }
+}
+
 impl Call {
     /// Whether this branch reaches its target when the link plans thunks
-    /// for `range`, as GNU ld and lld check each branch by its own
+    /// for `reach`, as GNU ld and lld check each branch by its own
     /// encoding: an ARM-state one reaches twice as far as a Thumb one. For
     /// the Thumb range less mold's 32 bytes, `(1 << 24) - 32`, a `bl`
     /// reaches `(1 << 25) - 8` bytes back from itself and `(1 << 25) + 4`
     /// ahead.
     #[inline]
     #[must_use]
-    pub fn in_reach(&self, range: i64) -> bool {
-        self.in_reach_with_wide(range, range)
-    }
-
-    /// Legacy Thumb reach limits island spacing, not ARM-state branch reach.
-    #[inline]
-    pub fn in_reach_with_wide(&self, range: i64, wide_range: i64) -> bool {
+    pub fn in_reach(&self, reach: BranchReach) -> bool {
+        let BranchReach { ordinary: range, wide: WideBranchReach(wide_range) } = reach;
         let o = self.origin;
         if o == Origin::UNKNOWN_FORCED {
             return false;
@@ -119,7 +162,9 @@ impl Call {
     #[inline]
     #[must_use]
     pub fn short_at_risk(&self, every: bool) -> bool {
-        self.origin.conditional_range().is_some_and(|range| every || !self.in_reach(range - (range >> 3)))
+        self.origin
+            .conditional_range()
+            .is_some_and(|range| every || !self.in_reach(BranchReach::for_target(range, false).with_margin()))
     }
 }
 
@@ -268,12 +313,8 @@ pub struct FileWalk {
 
 impl FileWalk {
     #[inline(always)]
-    pub fn observe(&mut self, call: Call, range: i64, near_limit: u64, skip_near: bool) {
-        self.observe_with_wide(call, range, range, near_limit, skip_near);
-    }
-
-    #[inline(always)]
-    pub fn observe_with_wide(&mut self, mut call: Call, range: i64, wide_range: i64, near_limit: u64, skip_near: bool) {
+    pub fn observe(&mut self, mut call: Call, reach: BranchReach, near_limit: u64, skip_near: bool) {
+        let range = reach.ordinary();
         let short = if let Some(reach) = call.origin.conditional_range() {
             let reach = reach.min(range);
             let safe = reach - (reach >> 3);
@@ -286,7 +327,7 @@ impl FileWalk {
             false
         };
         self.short |= short;
-        let in_reach = call.in_reach_with_wide(range, wide_range);
+        let in_reach = call.in_reach(reach);
         self.out_of_range |= !in_reach;
         if short || !in_reach || call.target.abs_diff(call.site) >= near_limit {
             call.index = self.count as u32;
@@ -318,25 +359,28 @@ mod tests {
         assert!(near.short_at_risk(true));
         assert!(call(Origin::UNKNOWN_SHORT, range - 0x100).short_at_risk(false));
         assert!(call(Origin::UNKNOWN_SHORT, 3 << 20).short_at_risk(false));
-        assert!(!call(Origin::UNKNOWN_SHORT, 3 << 20).in_reach(1 << 24));
+        assert!(!call(Origin::UNKNOWN_SHORT, 3 << 20).in_reach(super::BranchReach::for_target(1 << 24, false)));
         assert!(!call(Origin::UNKNOWN, 3 << 20).short_at_risk(true));
-        assert!(call(Origin::UNKNOWN, 3 << 20).in_reach(1 << 24));
+        assert!(call(Origin::UNKNOWN, 3 << 20).in_reach(super::BranchReach::for_target(1 << 24, false)));
     }
     #[test]
     fn arm_state_reach_does_not_inherit_legacy_thumb_or_conditional_spacing() {
-        let range = (1 << 24) - 32;
+        let reach = super::BranchReach::for_target((1 << 24) - 32, true);
         let site = 1_u64 << 28;
-        for spacing in [(1 << 22) - 32, super::ARM_CONDITIONAL_RANGE] {
+        assert_eq!(reach.ordinary(), (1 << 22) - 32);
+        for spacing in [reach.ordinary(), super::ARM_CONDITIONAL_RANGE] {
+            let reach = reach.wide().with_ordinary(spacing);
             for (delta, want) in
                 [(-(1_i64 << 25) + 4, false), (-(1 << 25) + 8, true), ((1 << 25) + 4, true), ((1 << 25) + 8, false)]
             {
                 let call = Call { site, target: site.wrapping_add_signed(delta), ..call(Origin::UNKNOWN_WIDE, 0) };
-                assert_eq!(call.in_reach_with_wide(spacing, range), want, "{spacing} {delta}");
+                assert_eq!(call.in_reach(reach), want, "{spacing} {delta}");
             }
-            assert!(!call(Origin::UNKNOWN, 5 << 20).in_reach_with_wide(spacing, range));
-            assert!(call(Origin::UNKNOWN_WIDE, 20 << 20).in_reach_with_wide(spacing, range));
-            assert!(!call(Origin::UNKNOWN_FORCED, 0).in_reach_with_wide(spacing, range));
+            assert!(!call(Origin::UNKNOWN, 5 << 20).in_reach(reach));
+            assert!(call(Origin::UNKNOWN_WIDE, 20 << 20).in_reach(reach));
+            assert!(!call(Origin::UNKNOWN_FORCED, 0).in_reach(reach));
         }
-        assert!(!call(Origin::UNKNOWN_WIDE, 20 << 20).in_reach_with_wide(4096, 4096));
+        assert!(!call(Origin::UNKNOWN_WIDE, 20 << 20).in_reach(super::BranchReach::for_target(4096, true)));
+        assert_eq!(std::mem::size_of::<super::BranchReach>(), std::mem::size_of::<(i64, i64)>());
     }
 }

@@ -250,6 +250,11 @@ pub fn check_shlib_undefined_with_action<'link>(
                         open.push((key.into(), &dso.name));
                     }
                 }
+                None if lld
+                    && !wrap.is_empty()
+                    && name.strip_prefix(b"__real_").is_some_and(|real| {
+                        wrap.iter().any(|wrapped| wrapped.as_bytes() == real) && is_satisfied(real, loaded)
+                    }) => {}
                 None if !is_satisfied(name, loaded)
                     && !(wrap.iter().any(|wrapped| wrapped.as_bytes() == name)
                         && is_satisfied(&[b"__wrap_", name].concat(), loaded)) =>
@@ -380,20 +385,10 @@ fn dependent_library_inputs<'link>(
     // A name the command line already carries is not added twice: `-lm`
     // beside an object asking for `m` is one library, in the position the
     // command line gave it.
-    let already = |name: &str| -> bool {
-        command_inputs.iter().any(|input| match &input.kind {
-            InputKind::Lib(lib) => lib == name,
-            InputKind::File(path) => std::path::Path::new(path.as_ref()).file_name().is_some_and(|f| {
-                let f = f.to_string_lossy();
-                f == name || f.starts_with(&format!("lib{name}."))
-            }),
-            InputKind::ScriptFile(file) => file
-                .path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|file| file == name || file.starts_with(&format!("lib{name}."))),
-            InputKind::NativeFile(_) | InputKind::Framework(_) => false,
-        })
+    let already = |name: &str| {
+        command_inputs
+            .iter()
+            .any(|input| matches!(&input.kind, InputKind::Lib(lib) if lib == name && input.link_static == link_static))
     };
     Ok(named
         .into_iter()
@@ -418,7 +413,7 @@ fn dependent_library_inputs<'link>(
 fn dependent_library_kind(
     name: String,
     exists: impl Fn(&str) -> bool,
-    searches: impl Fn(&str) -> bool,
+    mut searches: impl FnMut(&str) -> bool,
 ) -> InputKind<'static> {
     let exact = format!(":{name}");
     if searches(&name) {
@@ -502,15 +497,32 @@ impl DependentLibraries {
                 return Ok(raw.len() - original_len);
             }
             let search = bald_input_libsearch::LibrarySearch::new(library_directories);
-            for input in &mut extra {
+            extra.retain_mut(|input| {
                 let InputKind::Lib(name) = &mut input.kind else {
-                    continue;
+                    return true;
                 };
+                // Compare the selected file, never a basename or a libNAME.* prefix.
+                let mut resolved = None;
                 input.kind = dependent_library_kind(
                     std::mem::take(name),
                     |path| bald_input_libsearch::probe(input_context, path.into()).is_ok(),
-                    |spec| search.find(par, input_context, spec, link_static).is_ok(),
+                    |spec| {
+                        resolved = search.find(par, input_context, spec, link_static).ok();
+                        resolved.is_some()
+                    },
                 );
+                let path = resolved.as_deref().or_else(|| input.kind.file_path().map(std::path::Path::new));
+                path.is_none_or(|path| {
+                    !command_inputs.iter().any(|prior| match &prior.kind {
+                        InputKind::File(file) => std::path::Path::new(file.as_ref()) == path,
+                        InputKind::NativeFile(file) => file == path,
+                        InputKind::ScriptFile(file) => file.path == path,
+                        InputKind::Lib(_) | InputKind::Framework(_) => false,
+                    })
+                })
+            });
+            if extra.is_empty() {
+                return Ok(raw.len() - original_len);
             }
             if verbose {
                 for input in &extra {

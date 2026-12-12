@@ -67,8 +67,15 @@ fn main() {
                 name,
                 addr: i as u64 * 16384,
                 weak: i.is_multiple_of(7),
-                absolute: i.is_multiple_of(13),
-                thread_local: i.is_multiple_of(17),
+                kind: if i.is_multiple_of(17) {
+                    bald_macho_dyld::ExportKind::ThreadLocal
+                } else {
+                    if i.is_multiple_of(13) {
+                        bald_macho_dyld::ExportKind::Absolute
+                    } else {
+                        bald_macho_dyld::ExportKind::Regular
+                    }
+                },
                 reexport: (shape == "reexports").then_some(name.as_slice()),
             })
             .collect::<Vec<_>>()

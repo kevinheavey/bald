@@ -286,8 +286,8 @@ fn rebuild_in(
     let mut offsets: FxHashMap<Vec<u8>, u32> = FxHashMap::default();
     let mut locals = Vec::with_capacity(nlocal);
     let mut dropping = false;
-    // Where the changed objects' entries were (see `Hole`).
-    let (mut maps_hole, mut locals_hole) = (Hole::default(), Hole::default());
+    // Where the changed objects' entries were (see `SymbolHole`).
+    let (mut maps_hole, mut locals_hole) = (SymbolHole::default(), SymbolHole::default());
     for index in 0..nlocal {
         let symbol = symbols[index];
         if symbol.n_type == N_SO && symbol.n_strx == 0 {
@@ -321,7 +321,7 @@ fn rebuild_in(
         }
     }
     let mut defined = Vec::with_capacity(ndef);
-    let mut defined_hole = Hole::default();
+    let mut defined_hole = SymbolHole::default();
     for symbol in &symbols[nlocal..nlocal + ndef] {
         if !stale(symbol, overlay)? {
             defined.push(*symbol);
@@ -743,27 +743,28 @@ fn rebuild_in(
 /// other edit appends them, where an object a patch moved before already
 /// is.
 #[derive(Default)]
-struct Hole {
-    at: Option<usize>,
-    count: usize,
-    run: bool,
+enum SymbolHole {
+    #[default]
+    Empty,
+    Run {
+        at: usize,
+        count: usize,
+    },
+    Scattered,
 }
 
-impl Hole {
-    /// One more entry dropped, `kept` entries in.
+impl SymbolHole {
     fn note(&mut self, kept: usize) {
-        match self.at {
-            None => (self.at, self.run) = (Some(kept), true),
-            Some(at) => self.run &= at == kept,
+        match self {
+            Self::Empty => *self = Self::Run { at: kept, count: 1 },
+            Self::Run { at, count } if *at == kept => *count += 1,
+            Self::Run { .. } | Self::Scattered => *self = Self::Scattered,
         }
-        self.count += 1;
     }
-
-    /// Where `new` goes in a part that keeps `len` entries.
     fn place<T>(&self, new: &[T], len: usize) -> usize {
-        match self.at {
-            Some(at) if self.run && self.count == new.len() => at,
-            _ => len,
+        match *self {
+            Self::Run { at, count } if count == new.len() => at,
+            Self::Empty | Self::Run { .. } | Self::Scattered => len,
         }
     }
 }

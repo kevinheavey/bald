@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-object.workspace = true
 bald-wasm-replace-image.workspace = true
 bald-wasm-replace-state.workspace = true
 hashbrown.workspace = true

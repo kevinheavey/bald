@@ -41,6 +41,9 @@ const LINK: &[&str] = &["-pie", "-Wl,--incremental", "-Wl,--gc-sections", "-Wl,-
 fn link(t: &TestDir, inputs: &[std::path::PathBuf], cold: bool) -> (std::path::PathBuf, String) {
     let image = t.path(if cold { "fresh" } else { "out" });
     let mut command = driver(t, "cc");
+    // Match Cargo's comparison environment when running this test binary
+    // directly. The spacing tests below opt into the production policy.
+    command.env("BALD_INTERNAL_REPLACE_SPACING", "0");
     command.args(LINK).arg("-o").arg(&image).args(inputs);
     command.env("BALD_CACHE", if cold { "0".into() } else { t.path("cache") });
     let out = command.output().unwrap();
@@ -3134,6 +3137,32 @@ fn a_newly_used_name_binds_to_the_definition_a_link_chooses() {
     assert_eq!(stdout(&t.path("fresh"), &[]), "hi 21\n");
     assert_eq!(stdout(&t.path("out"), &[]), "hi 21\n", "{log}");
     assert_loads_like(&t.path("out"), &t.path("fresh"));
+}
+
+/// Planning a larger TLS block restarts the patch with every object that
+/// reads it. The attempt must not count as a previous refusal of itself.
+#[test]
+fn a_template_retry_does_not_consume_its_own_backoff() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let lib = |n| {
+        format!(
+            "__thread int data[{n}] = {{7}}; int value(int x) {{ return data[x % {n}]; }}\n\
+         const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let inputs = [main, t.obj("lib.c", &lib(1), FLAGS)];
+    link(&t, &inputs, false);
+    t.obj("lib.c", &lib(3), FLAGS);
+    let mut command = driver(&t, "cc");
+    command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs);
+    command.env("BALD_CACHE", t.path("cache")).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+    let out = command.output().unwrap();
+    assert_success(&out);
+    assert_runs_like_fresh(&t, &inputs, &String::from_utf8_lossy(&out.stderr), "replace");
 }
 
 #[test]
@@ -6367,4 +6396,266 @@ fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
     let (_, log) = link(&t, &inputs, false);
     assert!(log.contains("no longer asks for a name that may have had an input loaded"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "full");
+}
+
+/// A COMDAT group's kept copy is the first input's that defines it. An edit
+/// that gives an earlier object a copy of a group a later, unchanged object
+/// holds moves the kept copy to the edited object, as a full link of the
+/// same inputs keeps it: every caller then runs the edited object's copy.
+#[test]
+fn a_comdat_copy_an_earlier_object_comes_to_hold_is_the_one_kept() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nint fa(int);\nint fb(int);\n\
+                int main(void) { printf(\"%d %d\\n\", fa(1), fb(1)); return 0; }\n";
+    let later = "inline int shared(int x) { return x + 1; }\nextern \"C\" int fb(int x) { return shared(x) * 10; }\n";
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        compile_cxx(&t, "a.cc", "extern \"C\" int fa(int x) { return x; }\n"),
+        compile_cxx(&t, "b.cc", later),
+    ];
+    link(&t, &inputs, false);
+    compile_cxx(
+        &t,
+        "a.cc",
+        "inline int shared(int x) { return x + 2; }\nextern \"C\" int fa(int x) { return shared(x); }\n",
+    );
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// The relinked image runs to a clean exit: a function the link left out
+/// while code still calls it traps where that code calls it.
+#[track_caller]
+fn assert_exits_cleanly(image: &std::path::Path, log: &str) {
+    let out = Command::new(image).output().unwrap();
+    assert!(out.status.success(), "{} exits with {}: {log}", image.display(), out.status);
+}
+
+/// Of several weak definitions of a name, a link keeps the first input's.
+/// An edit that takes the weak copy from the object whose copy was kept
+/// and gives a later object one leaves the kept copy to the unchanged
+/// object between them, as a full link of the same inputs keeps it.
+#[test]
+fn a_weak_definition_moved_to_a_later_object_loses_to_an_earlier_unchanged_one() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nint f(void);\nint main(void) { printf(\"f=%d\\n\", f()); return 0; }\n";
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        t.obj("m0.c", "__attribute__((weak)) int f(void) { return 0; }\nint g0(void) { return 10; }\n", FLAGS),
+        t.obj("m1.c", "__attribute__((weak)) int f(void) { return 1; }\n", FLAGS),
+        t.obj("m3.c", "int g3(void) { return 30; }\n", FLAGS),
+    ];
+    link(&t, &inputs, false);
+    t.obj("m0.c", "int g0(void) { return 10; }\n", FLAGS);
+    t.obj("m3.c", "int g3(void) { return 30; }\n__attribute__((weak)) int f(void) { return 3; }\n", FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// A weak definition that loses to another object's strong one is not
+/// the one a reference reaches. With `--gc-sections`, an edit that makes
+/// the object holding the losing copy refer to the name sends that
+/// reference to the strong definition, as a full link does.
+#[test]
+fn a_new_reference_from_the_object_of_a_losing_weak_copy_reaches_the_strong_one() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nextern int (*P[])(void) __attribute__((weak));\nint g(void);\n\
+                int main(void) { printf(\"g=%d P=%d\\n\", g(), P ? P[0]() : -1); return 0; }\n";
+    let m1 = |g: i32, entry: &str| {
+        format!(
+            "__attribute__((weak)) int f(void) {{ return 1; }}\nint g(void) {{ return {g}; }}\n\
+             int (*P[])(void) = {{ {entry} }};\n"
+        )
+    };
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        t.obj("m1.c", &m1(5, "g"), FLAGS),
+        t.obj("m2.c", "int f(void) { return 2; }\n", FLAGS),
+    ];
+    link(&t, &inputs, false);
+    t.obj("m1.c", &m1(6, "f"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// With `--gc-sections`, a function is kept while any kept function calls
+/// it, the kept copy of an inline (COMDAT) function included. An edit that
+/// drops the last other call leaves the function in, as a full link does.
+#[test]
+fn a_function_a_kept_comdat_copy_still_calls_stays_after_another_call_goes() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let header = "unsigned f2(unsigned);\ninline unsigned f0(unsigned x) { return f2(x) + 1; }\n";
+    let main = |calls_f2: bool| {
+        let (format, f2) = if calls_f2 { (" f2=%u", ", f2(3)") } else { ("", "") };
+        format!("#include <cstdio>\n{header}int main() {{ printf(\"f0=%u{format}\\n\", f0(3){f2}); return 0; }}\n")
+    };
+    let inputs = vec![
+        compile_cxx(&t, "m0.cc", &format!("{header}unsigned use0(unsigned x) {{ return f0(x) * 2; }}\n")),
+        compile_cxx(&t, "main.cc", &main(true)),
+        compile_cxx(&t, "m1.cc", "unsigned f2(unsigned x) { return x * 3 + 7; }\n"),
+    ];
+    link(&t, &inputs, false);
+    compile_cxx(&t, "main.cc", &main(false));
+    let (out, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "replace", "{log}");
+    assert_exits_cleanly(&out, &log);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// With `--gc-sections`, a function is kept while any kept function calls
+/// it, a weak one included. An edit that drops the last other call leaves
+/// the function in, as a full link does.
+#[test]
+fn a_function_a_kept_weak_function_still_calls_stays_after_another_call_goes() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = |calls_f2: bool| {
+        let (format, f2) = if calls_f2 { (" f2=%u", ", f2(3)") } else { ("", "") };
+        format!(
+            "#include <stdio.h>\nunsigned f0(unsigned);\nunsigned f2(unsigned);\nextern unsigned d1[];\n\
+             int main(void) {{ printf(\"f0=%u{format} d1=%u\\n\", f0(3){f2}, d1[0]); return 0; }}\n"
+        )
+    };
+    let inputs = vec![
+        t.obj("main.c", &main(true), FLAGS),
+        t.obj(
+            "m0.c",
+            "unsigned f2(unsigned);\n__attribute__((weak)) unsigned f0(unsigned x) { return f2(x) + 1; }\n",
+            FLAGS,
+        ),
+        t.obj("m1.c", "unsigned d1[4] = {7};\nunsigned f2(unsigned x) { return x * 3 + d1[0]; }\n", FLAGS),
+    ];
+    link(&t, &inputs, false);
+    t.obj("main.c", &main(false), FLAGS);
+    let (out, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "replace", "{log}");
+    assert_exits_cleanly(&out, &log);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// With `--gc-sections`, what a kept function calls is kept, however the
+/// function came to be kept. Functions that call each other, kept first
+/// through the edited object's call and then through its new reference to
+/// a table that names one of them, are both kept, as a full link keeps
+/// them.
+#[test]
+fn functions_kept_through_a_new_root_of_their_cycle_are_all_kept() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let before = "#include <stdio.h>\nunsigned f5(unsigned);\n\
+                  int main(void) { printf(\"f5=%u\\n\", f5(3)); return 0; }\n";
+    let after = "#include <stdio.h>\nextern unsigned (*P[])(unsigned) __attribute__((weak));\n\
+                 int main(void) { printf(\"P=%u\\n\", P ? P[0](3) : 0); return 0; }\n";
+    let inputs = vec![
+        t.obj("main.c", before, FLAGS),
+        t.obj(
+            "m0.c",
+            "unsigned f4(unsigned) __attribute__((weak));\n\
+             unsigned f5(unsigned x) { return x > 0 && f4 ? f4(x - 1) + 1 : 1; }\n",
+            FLAGS,
+        ),
+        t.obj(
+            "m2.c",
+            "unsigned f5(unsigned);\nunsigned f4(unsigned x) { return x > 0 ? f5(x - 1) + 4 : 4; }\n\
+             unsigned (*P[])(unsigned) = { f4 };\n",
+            FLAGS,
+        ),
+    ];
+    link(&t, &inputs, false);
+    t.obj("main.c", after, FLAGS);
+    let (out, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "replace", "{log}");
+    assert_exits_cleanly(&out, &log);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// With `--gc-sections`, an object built without `-ffunction-sections`
+/// has all its functions in one section, kept or dropped whole. An edit
+/// that drops the only use of one of them leaves the others where the
+/// unchanged objects that call them find them.
+#[test]
+fn an_unchanged_object_of_one_code_section_keeps_the_functions_still_called() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let one_section = ["-O0", "-fPIE", "-fasynchronous-unwind-tables", "-fno-function-sections"];
+    let before = "#include <stdio.h>\nunsigned f0(unsigned);\n\
+                  extern unsigned (*P2[])(unsigned) __attribute__((weak));\n\
+                  int main(void) { printf(\"f0=%u P2=%u\\n\", f0(3), P2 ? P2[0](2) : 0); return 0; }\n";
+    let after = "#include <stdio.h>\nunsigned f0(unsigned);\n\
+                 int main(void) { printf(\"f0=%u\\n\", f0(3)); return 0; }\n";
+    let inputs = vec![
+        t.obj("main.c", before, FLAGS),
+        t.obj("m1.c", "unsigned f2(unsigned);\nunsigned f0(unsigned x) { return f2(x) + 1; }\n", FLAGS),
+        t.obj("m2.c", "unsigned f3(unsigned);\nunsigned (*P2[])(unsigned) = { f3 };\n", FLAGS),
+        t.obj(
+            "m3.c",
+            "unsigned f2(unsigned x) { return x * 7 + 831; }\nunsigned f3(unsigned x) { return x * 7 + 790; }\n",
+            &one_section,
+        ),
+    ];
+    link(&t, &inputs, false);
+    t.obj("main.c", after, FLAGS);
+    t.obj("m2.c", "", FLAGS);
+    let (out, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "replace", "{log}");
+    assert_exits_cleanly(&out, &log);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// The record of refused attempts beside a cache says how many links
+/// not to try a patch for: never more than the refusals it records call
+/// for. A record that says more (a damaged one) holds back no later edit.
+#[test]
+fn a_damaged_record_of_refusals_holds_back_no_later_patch() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let lib = |more: i32| {
+        let extra: String = (0..more).map(|m| format!("int more{m}(int x) {{ return x * {m}; }}\n")).collect();
+        let calls: String = (0..more).map(|m| format!(" + more{m}(x)")).collect();
+        format!("{extra}int value(int x) {{ return x * 5{calls}; }} const char *greet(void) {{ return \"hi\"; }}")
+    };
+    t.obj("lib.c", &lib(0), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    // As a build's links are: the attempts spaced by how the last went.
+    let relink = |t: &TestDir| {
+        let mut command = driver(t, "cc");
+        command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+        let out = command.env("BALD_CACHE", t.path("cache")).output().unwrap();
+        assert_success(&out);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert_eq!(route(&relink(&t)), "full");
+    t.obj("lib.c", &lib(1), FLAGS);
+    let log = relink(&t);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // The record the links kept, one bit flipped in its count of links not
+    // to try: no refusal, and 2^30 links.
+    let mut record = std::fs::read(t.path("cache.elf-refused")).unwrap();
+    assert_eq!(record[..8], [0; 8], "no refusal, no link not to try");
+    record[7] ^= 0x40;
+    std::fs::write(t.path("cache.elf-refused"), record).unwrap();
+    t.obj("lib.c", &lib(2), FLAGS);
+    let log = relink(&t);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }

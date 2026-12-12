@@ -961,6 +961,61 @@ without recompiling, stash the five libraries commit 113 changes
 commits and swap them around a full link; a copied output directory does
 not serve, as the relink proof checks the outputs' file identities.
 
+## Chromium one-file edit (base/win/enum_variant.cc, 2026-12-12)
+
+llvm/llvm-project#35265 timed touching `base/win/enum_variant.cc` in a debug
+component build: 121.1 s, 98.3 weighted seconds of it linking, as LLD
+rewrote unchanged import libraries and downstream DLLs relinked (since
+fixed). Measured instead in `out\BaldPerf` (775573f259, release with full
+symbols, static, no ThinLTO; `scripts/windows-perf.md`), 48 threads, by a
+logging stand-in for `lld-link.exe` (ninja's commands unchanged), adding a
+line to the file each step. The edit relinks `chrome.dll` and two V8 code
+generators that link `base`, which run and regenerate sources: about 345
+steps, 24-26 weighted seconds of compiles, whatever the linker.
+
+| linker | rebuild | weighted link | chrome.dll | snapshot / code cache generators |
+| --- | --- | --- | --- | --- |
+| LLD (REF, ICF) | 75 s | 43.8 s | 26 s | 13-14 s each |
+| LLD `/OPT:NOREF,NOICF` | 77 s | 45 s | 25 s | 14-16 s |
+| bald full (REF, ICF) | 51-53 s | 16-21 s | 7-11 s | 4.7-5 s |
+| bald `/INCREMENTAL` (NOREF, NOICF), patch | 42-44 s | 8-10 s | 1.4-1.6 s | 0.17-0.67 s |
+| bald `/INCREMENTAL`, full fallback | 55-60 s | 22-27 s | 11-16 s | 6-7 s |
+
+Using bald in Chromium's build found:
+- Chromium's toolchain is no Visual Studio environment: `mt.exe` (merging
+  `/MANIFESTINPUT`s, which lld-link does itself) is not on `PATH`. bald now
+  falls back to the newest Windows SDK's (`bald_pe_msvc_dirs::output`).
+- Windows would not run an executable written through a mapping for 2-5 s
+  after the link, even after bald exited (`ERROR_SHARING_VIOLATION`; no
+  handle had write access), and the build runs the generators it links at
+  once. Executables are now written with WriteFile. A 65-300 MiB test
+  image did not reproduce it; Chromium's 300 MiB generator did, every time.
+- `<output>.bald-cache.d` beside `initialexe/chrome.exe` broke Chromium's
+  `reorder-imports.py`, which copies every `chrome.exe.*` and cannot copy a
+  directory. The default cache directory is now `.<output>.bald-cache.d`.
+- Siso sets the times of a step's outputs after it: all to one time where
+  the step left one as it was (a patch leaves an unchanged import library,
+  a null link every output's bytes), even to the times they had. Setting a
+  time moves the change time, which the output's recorded identity holds,
+  so every other link of `chrome.dll` was full. An output whose change time
+  alone moved (`OutputTimesChanged`) now goes to a re-placing patch, whose
+  image digest proves its bytes, and never in place or null; side outputs
+  whose change time alone moved pass too, a small one (an import library)
+  only holding its kept bytes, the PDB on its metadata. `chrome.dll` then
+  patches at every edit (1.45-2.2 s; rebuilds 44-47 s).
+- Siso decides by bytes, not times: after a null link, which leaves every
+  output's bytes as they were, it gave the image and the PDB one new
+  modification time, ~20 ms after bald dated them both (touching the PDB on
+  a null link, tried, changed nothing). The V8 generators, which the edit's
+  archive changes do not reach, alternated between a null link (0.17 s) and
+  a full one (6.5 s). An image of the recorded file and size whose times
+  moved is now `OutputTimesChanged` too, its bytes proven by the re-placing
+  patch's digest, and a side output whose modification time moved to the
+  image's current one passes as drift (the PDB if its info stream's GUID and age are the image's CodeView record's, a kept
+  artifact on its bytes). The generators now take 0.17 s, then 0.65 s at
+  every later edit (the digest of their 300 MiB images); rebuilds 42-43 s,
+  weighted link 8.9 s.
+
 ## Godot 4.1 header edit under MSVC (godotengine/godot#77968, 2026-12-11)
 
 The report behind Godot disabling MSVC's incremental linking (PR 80482): at
@@ -1198,6 +1253,28 @@ declined by the policy (over 4 GiB of changed inputs).
   the selection retry).
 - In an image whose `.CRT` is not merged into `.rdata` (MSVC's CRT merges
   it), reflowing the table cannot grow `.CRT`: not taken on.
+- A replay's budget is now checked before the users are read: reading
+  750 from their archives took 1.2 s of each such fallback.
+- A reflowed CRT table now moves its unchanged contributors' entries
+  (`bald_pe_incr_ordered::moved`) rather than replaying their objects: a
+  `.CRT$X*` entry is a pointer, so its bytes and base relocations are the
+  same wherever it lies. The move updates what records it: names in the
+  row (the table's markers), the owner's slot or, for a cold owner, its
+  runs within the table's extents, the ordered proof's rows (as an
+  update of the same shape), and the PDB's section contributions
+  (`Replacing::moved`, now one list per section). A name in a moved row
+  has its users and its definer replayed (the users index lists no
+  object's uses of its own names), as for a moved definition. TLS rows
+  are addressed relative to the TLS section and other registries' rows
+  may not be pointers: those still replay every contributor.
+
+Regression check of Godot (38 commits) and Blender (60) on this: Blender
+57 patched (was 56). Godot's version bump `07e41850ef` linked in full:
+routing cold given-up COMDATs to stand-ins (for literals) sent Godot's
+`"stable"`, which a changed member still has, there too, and a stand-in
+refuses a changed object's copy. A name a changed object defines goes the
+plain way again (its copy takes it over); a kept literal's provider may
+change and keep it, its copy being the image's by name.
 
 Again with all of the above (main at 93cdbb7d36): the 15 linking steps
 after the base take 28.6 s against 41.1 s of full links, 7 patched

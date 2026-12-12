@@ -80,9 +80,10 @@ fn option_key(key: &str) -> &str {
 }
 
 pub(super) fn split(arg: &str) -> Option<(&str, Option<&str>)> {
-    // A joined short option keeps an `=` in its value: `-o=out` names `=out`.
+    // A joined short option keeps an `=` in its value: `-o=out` names `=out`,
+    // and `-z=stack-size=1` is the unknown keyword `=stack-size=1`.
     let (key, inline) = match arg.as_bytes() {
-        [b'-', b'o' | b'e' | b'u' | b'l' | b'L' | b'y', b'=', ..] => (&arg[..2], Some(&arg[2..])),
+        [b'-', b'o' | b'e' | b'u' | b'l' | b'L' | b'y' | b'z', b'=', ..] => (&arg[..2], Some(&arg[2..])),
         _ => arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v))),
     };
     let key = option_key(key);

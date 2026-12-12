@@ -69,3 +69,63 @@ fn x86_atom_split_preserves_layout_plan() {
 fn arm_atom_split_preserves_layout_plan() {
     run(true);
 }
+
+/// A section's header size is the size of the contents placed in it. An
+/// incremental link reports the same size for a custom data section as a
+/// fresh link, both initially and after an edit adds an entry, so code that
+/// walks the section sees only the entries the inputs define.
+#[test]
+fn incremental_custom_data_sections_report_their_content_size() {
+    if !bald_test_support_macho::macho::have_tools() {
+        return;
+    }
+    for arm in [true, false] {
+        let t = bald_test_support_macho::macho::Md::new();
+        let link = |fresh: bool| {
+            let output = t.path(if fresh { "fresh.dylib" } else { "out.dylib" });
+            let result = Command::new(env!("CARGO_BIN_EXE_bald"))
+                .args([
+                    "--no-fork",
+                    "--threads=1",
+                    "--incremental",
+                    "--stats",
+                    "-arch",
+                    if arm { "arm64" } else { "x86_64" },
+                    "-dylib",
+                    "-platform_version",
+                    "macos",
+                    "11",
+                    "11",
+                    "-install_name",
+                    "/test/regs.dylib",
+                ])
+                .arg(t.path("regs.o"))
+                .arg("-o")
+                .arg(&output)
+                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+                .output()
+                .unwrap();
+            bald_test_support_macho::macho::assert_success(&result, "custom section link");
+            (output, String::from_utf8_lossy(&result.stderr).into_owned())
+        };
+        for entries in [1, 2] {
+            let ret = if arm { "ret" } else { "retq" };
+            let source = (0..entries)
+                .map(|i| format!(".text\n.globl _r{i}\n_r{i}: {ret}\n.section __DATA,__regs\n.quad _r{i}\n.quad {i}\n"))
+                .collect::<String>();
+            t.cc_for(
+                if arm { "arm64-apple-macos11" } else { "x86_64-apple-macos11" },
+                "regs.s",
+                &format!("{source}.subsections_via_symbols\n"),
+            );
+            let (cached, log) = link(false);
+            let (fresh, _) = link(true);
+            if entries > 1 {
+                assert!(log.contains("patch-link:"), "arm={arm}: {log}");
+            }
+            let size = |image| bald_test_support_macho::image::section_size(image, "__regs");
+            assert_eq!(size(&fresh), 16 * entries);
+            assert_eq!(size(&cached), size(&fresh), "arm={arm} entries={entries}: {log}");
+        }
+    }
+}

@@ -1,6 +1,6 @@
 //! Plan a re-placing patch: where every function and datum of the inputs
 //! it replaces goes, and the bytes to write.
-use crate::{Old, Placing, Plan, Resolver};
+use crate::{BodyIndex, FunctionIndex, Old, Placement, Placing, Plan, Resolver, SegmentPlacement};
 use bald_wasm_object::object::Chunk;
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_image::append::{padded, thunk};
@@ -56,15 +56,19 @@ pub fn plan<'a>(
     let named: Vec<&str> = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str).collect();
     let objects: Vec<_> = placings.iter().map(|p| &p.object).collect();
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
-    bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named, dynamic))?;
+    bald_wasm_replace_check::bindings(
+        state,
+        replaced,
+        &objects,
+        image.import_count != 0,
+        (opts.export_all, &named, dynamic),
+    )?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
-    // Data that keeps its address, to take its new bytes there.
-    let mut kept: Vec<Vec<bool>> = placings.iter().map(|p| vec![false; p.segments.len()]).collect();
     // Functions keep their slots by name; global data its address.
     let mut taken = HashSet::new();
     // Data addresses claimed: no second datum takes one an old field names.
-    let mut claimed = bald_wasm_replace_image::Claimed::default();
-    for (oi, placing) in placings.iter_mut().enumerate() {
+    let mut claimed = bald_wasm_replace_check::indices::Claimed::default();
+    for placing in &mut placings {
         let object = &placing.object;
         for s in object.symbols.iter().filter(|s| !s.undefined() && !s.name.is_empty()) {
             match s.kind {
@@ -83,7 +87,7 @@ pub fn plan<'a>(
                         ty.is_some_and(|t| object.type_info.equivalent(object.functions[ci], &image.types, t))
                     };
                     if let Some(slot) = slot.filter(typed).filter(|&slot| taken.insert(slot)) {
-                        placing.bodies[ci] = Some(slot);
+                        placing.bodies[ci] = Some(Placement::Retained(BodyIndex(slot)));
                     }
                 }
                 1 => {
@@ -100,14 +104,12 @@ pub fn plan<'a>(
                         // Unchanged inputs may hold this address: its datum
                         // stays there or the patch is declined.
                         let di = s.index as usize;
-                        let len = object.data.get(di).map_or(0, |chunk| chunk.bytes.len() as u64);
+                        let len = object.data.get(di).ok_or("missing data segment")?.bytes.len() as u64;
                         let base = address
                             .checked_sub(s.offset)
                             .filter(|&base| old.room.fits(base, len))
                             .ok_or_else(|| format!("{} outgrew its data's place", s.name))?;
-                        placing.segments[di] = Some(base);
-                        claimed.claim(base, len);
-                        kept[oi][di] = true;
+                        claimed.retain(&mut placing.segments[di], base, len)?;
                     }
                 }
                 _ => {}
@@ -126,10 +128,10 @@ pub fn plan<'a>(
     // A slotted function whose bytes outside its relocated fields are its
     // slot's is the same function: what its fields hold says where its
     // local targets are.
-    for (oi, placing) in placings.iter_mut().enumerate() {
+    for placing in &mut placings {
         for ci in 0..placing.object.code.len() {
             let Some(slot) = placing.bodies[ci] else { continue };
-            let (at, len) = image.bodies[slot as usize];
+            let (at, len) = image.bodies[slot.index().0 as usize];
             let old_body = &bytes[at..at + len];
             let chunk = &placing.object.code[ci];
             let Some(new) = padded(chunk.bytes, len) else { continue };
@@ -154,27 +156,26 @@ pub fn plan<'a>(
                         let base = (value as u64).wrapping_sub(r.addend as u64).wrapping_sub(s.offset) & 0xffff_ffff;
                         let di = s.index as usize;
                         let segment = &mut placing.segments[di];
-                        match *segment {
-                            Some(have) => same &= have == base,
-                            // Its old place, if this datum fits in what was there.
-                            None if old.room.fits(base, placing.object.data[di].bytes.len() as u64)
-                                && claimed.claim(base, placing.object.data[di].bytes.len() as u64) =>
+                        if let Some(have) = segment {
+                            same &= have.base() == base;
+                        } else {
+                            let len = placing.object.data[di].bytes.len() as u64;
+                            if old.room.fits(base, len)
+                                && let Some(range) = claimed.claim(base, len)
                             {
-                                *segment = Some(base);
-                                kept[oi][di] = true;
+                                *segment = Some(SegmentPlacement::Retained(range));
+                            } else {
+                                same = false;
                             }
-                            None => same = false,
                         }
                     }
                     (0, Some(s)) if !s.undefined() && (s.local() || !s.weak()) => {
                         let Some(ci2) = (s.index as usize).checked_sub(placing.object.imports.len()) else { continue };
-                        let body = (value as u64)
-                            .checked_sub(u64::from(image.import_count))
-                            .and_then(|b| u32::try_from(b).ok());
+                        let body = u32::try_from(value).ok().and_then(|i| FunctionIndex(i).body(image.import_count));
                         match (placing.bodies[ci2], body) {
-                            (Some(have), Some(body)) => same &= have == body,
+                            (Some(have), Some(body)) => same &= have.index() == body,
                             // Only a slot the replaced inputs had: another's stays theirs.
-                            (None, Some(body))
+                            (None, Some(BodyIndex(body)))
                                 if owned.contains(&body)
                                     && image.function_types.get(body as usize).is_some_and(|&t| {
                                         placing.object.type_info.equivalent(
@@ -185,7 +186,7 @@ pub fn plan<'a>(
                                     })
                                     && taken.insert(body) =>
                             {
-                                placing.bodies[ci2] = Some(body)
+                                placing.bodies[ci2] = Some(Placement::Retained(BodyIndex(body)))
                             }
                             _ => same = false,
                         }
@@ -203,10 +204,12 @@ pub fn plan<'a>(
     for placing in &mut placings {
         for di in 0..placing.object.data.len() {
             let chunk = &placing.object.data[di];
-            let read_only = placing.object.data_names.get(di).is_some_and(|n| n.starts_with(".rodata"));
-            if placing.segments[di].is_none() && read_only && chunk.relocs.is_empty() {
-                let at = old.constants.get(chunk.bytes).copied();
-                placing.segments[di] = at.filter(|&at| claimed.claim(at, chunk.bytes.len() as u64));
+            if placing.segments[di].is_none()
+                && let Some(constant) = bald_wasm_replace_old::ReusableConstant::of(&placing.object, di)
+            {
+                let at = old.constant(constant);
+                placing.segments[di] =
+                    at.and_then(|at| claimed.claim(at, chunk.bytes.len() as u64)).map(SegmentPlacement::Constant);
             }
         }
     }
@@ -217,16 +220,23 @@ pub fn plan<'a>(
     let mut new_data = Vec::new();
     for (oi, placing) in placings.iter_mut().enumerate() {
         for di in 0..placing.segments.len() {
-            if placing.segments[di].is_some() || !placing.want.1[di] {
+            let align = 1u64 << placing.object.data[di].alignment().min(32);
+            if let Some(base) = placing.segments[di] {
+                if !base.base().is_multiple_of(align) {
+                    return Err("a retained segment needs greater alignment".into());
+                }
+                continue;
+            }
+            if !placing.want.1[di] {
                 continue;
             }
             let chunk = &placing.object.data[di];
-            let at = free.next_multiple_of(1u64 << chunk.alignment().min(16));
+            let at = free.next_multiple_of(align);
             free = at + chunk.bytes.len() as u64;
             if free > room_end {
                 return Err("the memory room is used up".into());
             }
-            placing.segments[di] = Some(at);
+            placing.segments[di] = Some(SegmentPlacement::New(at));
             if chunk.bytes.iter().any(|&b| b != 0) || !chunk.relocs.is_empty() {
                 new_data.push((at, oi, di));
             }
@@ -234,9 +244,10 @@ pub fn plan<'a>(
     }
     // Data `__start_` and `__stop_` bound stays where it was, or it would
     // fall outside its section's bounds.
-    for (oi, placing) in placings.iter().enumerate() {
+    for placing in &placings {
         let names = &placing.object.data_names;
-        let moved = |di: usize| placing.want.1[di] && !kept.get(oi).is_some_and(|kept| kept[di]);
+        let moved =
+            |di: usize| placing.want.1[di] && !matches!(placing.segments[di], Some(SegmentPlacement::Retained(_)));
         if let Some(name) = (0..names.len()).find(|&di| moved(di) && bald_wasm_replace_check::bounded(names[di])) {
             return Err(format!("data in `{}`, which the link bounds, moves", names[name]));
         }
@@ -247,7 +258,7 @@ pub fn plan<'a>(
     for (oi, placing) in placings.iter_mut().enumerate() {
         for ci in 0..placing.bodies.len() {
             if placing.bodies[ci].is_none() && placing.want.0[ci] {
-                placing.bodies[ci] = Some(next);
+                placing.bodies[ci] = Some(Placement::Appended(BodyIndex(next)));
                 appended.push((oi, ci));
                 next += 1;
             }
@@ -260,10 +271,10 @@ pub fn plan<'a>(
         named.map(move |s| {
             let was = if s.local() { locals.get(s.name).copied().flatten() } else { owned.get(s.name).copied() };
             let ci = (s.index as usize).checked_sub(p.object.imports.len());
-            (s.name, was, ci.and_then(|ci| p.bodies.get(ci).copied().flatten()))
+            (s.name, was, ci.and_then(|ci| p.bodies.get(ci).copied().flatten()).map(|b| b.index().0))
         })
     });
-    bald_wasm_replace_check::moved(&image.exports, &image.table, image.import_count, moves)?;
+    bald_wasm_replace_check::moved(&image.exports, &image.table, image.import_count, state, &old.replaced, moves)?;
     for placing in &placings {
         let object = &placing.object;
         for s in object.symbols.iter().filter(|s| !s.undefined() && !s.local() && !s.name.is_empty()) {
@@ -271,54 +282,77 @@ pub fn plan<'a>(
                 0 => {
                     let ci = (s.index as usize).checked_sub(object.imports.len());
                     if let Some(body) = ci.and_then(|ci| placing.bodies.get(ci).copied().flatten()) {
-                        crate::bind(&mut resolver.functions, s.name, body, !s.weak());
+                        bald_wasm_replace_check::bind(&mut resolver.functions, s, body.index());
                     }
                 }
                 1 => {
-                    if let Some(base) = placing.segments.get(s.index as usize).copied().flatten() {
-                        crate::bind(&mut resolver.data, s.name, base + s.offset, !s.weak());
+                    if let Some(base) =
+                        placing.segments.get(s.index as usize).copied().flatten().map(SegmentPlacement::base)
+                    {
+                        bald_wasm_replace_check::bind(&mut resolver.data, s, base + s.offset);
                     }
                 }
                 _ => {}
             }
         }
     }
+    // Full links synthesize traps for mismatched calls and reject
+    // conflicting external imports. Neither can reuse the original index.
+    for p in &placings {
+        bald_wasm_replace_check::signatures(&p.object, &image.types, &image.imports, &image.import_types, |name| {
+            let kept = || bald_wasm_replace_image::kept(&old.functions, &old.replaced, name).map(BodyIndex);
+            let body = bald_wasm_replace_check::binding(resolver.functions.get(name).copied(), kept)?.0 as usize;
+            if let Some(&ty) = image.function_types.get(body) {
+                return Some((&image.types, ty));
+            }
+            let &(oi, ci) = appended.get(body.checked_sub(image.bodies.len())?)?;
+            let target = &placings[oi].object;
+            Some((&target.type_info, target.functions[ci]))
+        })?;
+    }
     let mut writes = Vec::new();
     let mut outgrown = hashbrown::HashMap::new();
     let mut new_bodies: Vec<(u32, Vec<u8>, u32)> = Vec::new();
     for (oi, placing) in placings.iter().enumerate() {
         for ci in 0..placing.bodies.len() {
-            let body = placing.bodies[ci].unwrap_or(u32::MAX);
-            let fresh = appended.contains(&(oi, ci));
-            if !placing.want.0[ci] || (placing.pulled.is_some() && !fresh) {
+            if !placing.want.0[ci] {
                 continue;
             }
-            if placing.same[ci] && !fresh {
-                // Its fields resolve as the slot's hold, or it is not the same.
-                let relocatedbody = relocated(&mut resolver, oi, placing, &placing.object.code[ci])?;
-                let (at, len) = image.bodies[body as usize];
-                if padded(&relocatedbody, len).as_deref() == Some(&bytes[at..at + len]) {
-                    continue;
-                }
+            let placement = placing.bodies[ci].ok_or("a live function has no placement")?;
+            if placing.pulled.is_some() && matches!(placement, Placement::Retained(_)) {
+                continue;
             }
             let new = relocated(&mut resolver, oi, placing, &placing.object.code[ci])?;
-            let ty = resolver.type_index(&placing.object, placing.object.functions[ci])?;
-            if fresh {
-                new_bodies.push((body, new, ty));
+            let body = match placement {
+                Placement::Appended(body) => {
+                    let ty = resolver.type_index(&placing.object, placing.object.functions[ci])?;
+                    new_bodies.push((body.0, new, ty.0));
+                    continue;
+                }
+                Placement::Retained(body) => body.0,
+            };
+            let (at, len) = image.bodies[body as usize];
+            let slot = padded(&new, len);
+            if placing.same[ci] && slot.as_deref() == Some(&bytes[at..at + len]) {
                 continue;
             }
-            let (at, len) = image.bodies[body as usize];
-            match padded(&new, len) {
+            let ty = resolver.type_index(&placing.object, placing.object.functions[ci])?;
+            match slot {
                 Some(slot) => writes.push((at as u64, slot)),
                 None => {
                     // Outgrown: the body goes last, its slot calls it.
                     let target = next;
                     next += 1;
                     outgrown.insert(body, target);
-                    let call = thunk(&image, image.function_types[body as usize], image.import_count + target, len)
-                        .ok_or("an outgrown slot cannot hold a call")?;
+                    let call = thunk(
+                        &image,
+                        image.function_types[body as usize],
+                        BodyIndex(target).function(image.import_count).0,
+                        len,
+                    )
+                    .ok_or("an outgrown slot cannot hold a call")?;
                     writes.push((at as u64, call));
-                    new_bodies.push((target, new, ty));
+                    new_bodies.push((target, new, ty.0));
                 }
             }
         }
@@ -326,9 +360,13 @@ pub fn plan<'a>(
     new_bodies.sort_by_key(|(body, ..)| *body);
     let mut segments = Vec::new();
     // Kept data takes its new bytes where it lies.
-    for (oi, kept) in kept.iter().enumerate() {
-        for di in (0..kept.len()).filter(|&di| kept[di] && placings[oi].want.1[di]) {
-            let Some(at) = placings[oi].segments[di] else { continue };
+    for (oi, placing) in placings.iter().take(replacing).enumerate() {
+        for (di, segment) in placing.segments.iter().enumerate() {
+            let Some(retained @ SegmentPlacement::Retained(_)) = segment else { continue };
+            if !placing.want.1[di] {
+                continue;
+            }
+            let at = retained.base();
             let contents = relocated(&mut resolver, oi, &placings[oi], &placings[oi].object.data[di])?;
             bald_wasm_replace_image::edit::rewrite_data(&image, bytes, at, contents, &mut writes, &mut segments);
         }
@@ -339,9 +377,10 @@ pub fn plan<'a>(
     bald_wasm_replace_image::edit::append_data(&image, bytes, &segments, &mut writes)?;
     let mut placed_at = hashbrown::HashMap::new();
     let names: Vec<(u64, &str)> = (appended.iter())
-        .map(|&(oi, ci)| {
+        .enumerate()
+        .map(|(n, &(oi, ci))| {
             let placing = &placings[oi];
-            let index = u64::from(image.import_count) + u64::from(placing.bodies[ci].unwrap_or(0));
+            let index = u64::from(image.import_count) + (image.bodies.len() + n) as u64;
             let name = (placing.object.symbols.iter())
                 .find(|s| s.kind == 0 && !s.undefined() && s.index as usize == ci + placing.object.imports.len())
                 .map_or("", |s| s.name);

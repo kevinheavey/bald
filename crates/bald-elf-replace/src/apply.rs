@@ -154,7 +154,7 @@ pub fn apply(
             let paired = machine.paired(address, &mut relocations.iter().map(resolve), &context)?;
             for rela in &relocations {
                 let (fields, target) = resolve(rela)?;
-                if image.ibt && !(executable && bald_elf_replace_pads::branch(machine, &bytes, fields)) {
+                if image.pads.required() && !(executable && bald_elf_replace_pads::branch(machine, &bytes, fields)) {
                     taken.push(target.address);
                 }
                 let applied = machine.apply(&mut bytes, address, executable, fields, &target, &context, &paired)?;
@@ -216,7 +216,7 @@ pub fn apply(
         put(writes, at, &machine.stub(at, slot)?)?;
     }
     for &(at, to) in &plan.thunks {
-        put(writes, at, &machine.thunk(image.ibt, at, to)?)?;
+        put(writes, at, &machine.thunk(image.pads.required(), at, to)?)?;
     }
     for at in bald_elf_replace_pads::pads(image, machine, taken, &written) {
         put(writes, at, &bald_elf_replace_pads::kind(machine).pad())?;

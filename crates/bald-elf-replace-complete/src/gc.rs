@@ -59,7 +59,7 @@ impl<'a> Collection<'a> {
         shelf: &'a Shelf<'_, '_, '_>,
         changed: &[Changed<'a>],
         roots: Option<&FxHashSet<Vec<u8>>>,
-        hooks: [bool; 2],
+        hooks: population::DefaultHooks,
         demand: Demand,
     ) -> Result<Self, String> {
         if let Some(roots) = roots {

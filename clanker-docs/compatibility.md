@@ -353,8 +353,12 @@ output are separate controls. Use `--cache=0` when you need a link to run
 without reusing saved state. With caching enabled, an unchanged ELF, Mach-O,
 or Wasm link can reuse the previous output even with `--no-incremental`.
 
-An output `out` keeps its cache in `out.bald-cache.d/` beside it, unless
-`--cache=PATH` or `BALD_CACHE` names another file. For Cargo outputs in
+An output `out` keeps its cache in `.out.bald-cache.d/` beside it, unless
+`--cache=PATH` or `BALD_CACHE` names another file. The leading dot keeps it
+out of a build's `out.*`: Chromium's `reorder-imports.py` copies every
+`chrome.exe.*` beside it and could not copy a directory. A link of an output
+whose cache was in `out.bald-cache.d/` (before 2026-12-12) removes that
+directory and links in full once. For Cargo outputs in
 `build/<package>/<unit-hash>/out/`, the cache directory lives one level above
 `out/` so it survives Cargo recreating that directory.
 
@@ -554,7 +558,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
   explicit `/OPT:REF` or `/OPT:ICF` disables the default. `/INCREMENTAL[:NO]`
   and Bald's `--incremental` and `--no-incremental` set the same layout
   control. The last explicit setting wins. Explicit `/OPT:REF` disables
-  incremental layout and warns if the command also requests it.
+  incremental layout and warns if the command also requests it. Run as
+  `lld-link`, an explicit `/INCREMENTAL` is ignored, with lld's warning,
+  beside `/PROFILE`, `/ORDER`, or an explicit REF or ICF. Unlike lld, and as
+  link.exe does, the REF that is the default without `/DEBUG` does not turn
+  it off.
 
 - **Imports.** Without `/OPT:REF` lld-link also makes jump thunks for
   `dllimport`-only imports; bald deliberately does not (nothing can reach
@@ -663,8 +671,10 @@ IR input that no plugin claims. Plugins are never ignored silently:
   format (`/MAPINFO:EXPORTS`). Addresses are bald's: it keeps `.idata`,
   `.edata` and `.bss` in sections of their own.
 - lld-link-style links take one resource object only.
-- Accepted and ignored, as by lld-link: `/DELAY:UNLOAD`, `/DELAY:NOBIND`,
-  `/VERBOSE`, `/ERRORREPORT:`, `/TLBID:`, `/TLBOUT:`, `/IDLOUT:`,
+- `/DELAY:UNLOAD` writes the unload delay-import table, as link.exe does;
+  lld-link ignores it (LLD #40927). `/DELAY:NOBIND` is the default: delay
+  IATs are never bound.
+- Accepted and ignored, as by lld-link: `/VERBOSE`, `/ERRORREPORT:`, `/TLBID:`, `/TLBOUT:`, `/IDLOUT:`,
   `/IGNOREIDL`, `/LTCG[:...]`, `/LTCGOUT:`, `/ILK:`, `/MAXILKSIZE:`,
   `/ASSEMBLYDEBUG[:...]`, `/THROWINGNEW`, `/EDITANDCONTINUE`, `/FASTFAIL`,
   `/KERNEL`, `/PDBCOMPRESS`, `/EMITPOGOPHASEINFO`, `/NOCOFFGRPINFO`,

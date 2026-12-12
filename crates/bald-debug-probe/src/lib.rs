@@ -42,7 +42,8 @@ pub fn sample<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
         if read == SAMPLE {
             break;
         }
-        if startup_object(path) {
+        // Opening a FIFO even briefly can consume the link's only writer.
+        if startup_object(path) || !path.is_file() {
             continue;
         }
         let Some(debug) = File::open(path).ok().and_then(|mut file| object_debug_info(&mut file)) else {

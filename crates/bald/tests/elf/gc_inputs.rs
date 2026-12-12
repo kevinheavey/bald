@@ -461,7 +461,7 @@ fn cyclic_response_files_are_rejected_without_crashing() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("response-file nesting exceeds 64 levels"), "unexpected diagnostic: {stderr}");
+    assert!(stderr.contains("response-file nesting exceeds 2000 levels"), "unexpected diagnostic: {stderr}");
 }
 
 #[test]

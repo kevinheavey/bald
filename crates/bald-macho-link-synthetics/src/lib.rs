@@ -74,6 +74,7 @@ type CommonSection = (Option<OutputSectionId>, Vec<(NameId, u64, bool, usize)>);
 
 fn section(segname: &str, sectname: &str, flags: u32, align_pow2: u32, size: u64) -> OutSec {
     OutSec {
+        private_tail: 0,
         segname: segname.into(),
         sectname: sectname.into(),
         flags,
@@ -245,6 +246,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         out_secs,
         !stub_names.is_empty() || incremental,
         OutSec {
+            private_tail: 0,
             reserved2: u32::try_from(stub_size).map_err(|e| int_context(e, "Mach-O stub size exceeds u32"))?,
             ..section(
                 "__TEXT",

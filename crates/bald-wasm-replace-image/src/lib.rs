@@ -5,6 +5,7 @@ pub mod edit;
 pub mod filler;
 pub mod strings;
 
+use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::{Section, uleb};
 use hashbrown::HashMap;
 
@@ -56,6 +57,7 @@ pub struct Image<'a> {
     /// Function imports by (module, name), in index order.
     pub imports: HashMap<(&'a str, &'a str), u32>,
     pub import_count: u32,
+    pub import_types: Vec<u32>,
     pub types: bald_wasm_types::types::InputTypes,
     /// Each type's parameter count, for a plain function type.
     params: Vec<Option<u32>>,
@@ -64,7 +66,7 @@ pub struct Image<'a> {
     /// start in the file, and how long they are.
     pub bodies: Vec<(usize, usize)>,
     /// Table slots by function index.
-    pub table: HashMap<u32, u32>,
+    pub table: HashMap<FunctionIndex, TableSlot>,
     /// The function indices the module exports.
     pub exports: hashbrown::HashSet<u32>,
     /// The names the module exports, of every kind.
@@ -118,6 +120,7 @@ impl<'a> Image<'a> {
             sections,
             imports: HashMap::new(),
             import_count: 0,
+            import_types: Vec::new(),
             types: Default::default(),
             params: Vec::new(),
             function_types: Vec::new(),
@@ -160,7 +163,7 @@ impl<'a> Image<'a> {
                             0 => {
                                 image.imports.insert((module, field), image.import_count);
                                 image.import_count += 1;
-                                u32_at(payload, &mut at).ok_or_else(|| unreadable("imports"))?;
+                                image.import_types.push(u32_at(payload, &mut at).ok_or_else(|| unreadable("imports"))?);
                             }
                             _ => return Err("the output imports a table, memory, global or tag".into()),
                         }
@@ -212,7 +215,7 @@ impl<'a> Image<'a> {
                         }
                         for i in 0..count {
                             let function = u32_at(payload, &mut at).ok_or_else(|| unreadable("elements"))?;
-                            image.table.entry(function).or_insert(base as u32 + i);
+                            image.table.entry(FunctionIndex(function)).or_insert(TableSlot(base as u32 + i));
                         }
                     }
                 }
@@ -263,23 +266,6 @@ impl<'a> Image<'a> {
         }
         image.segments.sort_unstable();
         Ok(image)
-    }
-}
-
-/// Data addresses claimed, as (start, end) by start.
-#[derive(Default)]
-pub struct Claimed(std::collections::BTreeMap<u64, u64>);
-
-impl Claimed {
-    /// Claim `len` bytes at `base` unless another claim overlaps them.
-    pub fn claim(&mut self, base: u64, len: u64) -> bool {
-        let end = base.saturating_add(len.max(1));
-        let before = self.0.range(..end).next_back();
-        if before.is_some_and(|(_, &claimed_end)| claimed_end > base) {
-            return false;
-        }
-        self.0.insert(base, end);
-        true
     }
 }
 

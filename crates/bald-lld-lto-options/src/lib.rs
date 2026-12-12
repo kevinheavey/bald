@@ -103,6 +103,8 @@ pairs!(
     [
         ("--disable-verify", "disable-verify"),
         ("--lto-basic-block-address-map", "-basic-block-address-map"),
+        ("--no-lto-basic-block-address-map", ""),
+        ("--no-lto-validate-all-vtables-have-type-infos", ""),
         ("--lto-emit-asm", "bald-lld-emit-asm"),
         ("--lto-emit-llvm", "emit-llvm"),
         ("--lto-cs-profile-generate", "cs-profile-generate"),
@@ -129,7 +131,6 @@ refused_pairs!(
         ("--lto-aa-pipeline", "the LLVM gold plugin runs its own pass pipeline",),
         ("--lto-known-safe-vtables", "it is ld.lld's own devirtualization check",),
         ("--lto-validate-all-vtables-have-type-infos", "it is ld.lld's own devirtualization check",),
-        ("--no-lto-validate-all-vtables-have-type-infos", "it is ld.lld's own devirtualization check",),
         ("--thinlto-single-module", "the LLVM gold plugin compiles every module",),
         ("--load-pass-plugin", "the LLVM gold plugin loads no pass plugins",),
         ("--thinlto-distributor", "the LLVM gold plugin has no distributed ThinLTO backend",),
@@ -184,6 +185,7 @@ pub fn plugin_options(arg: &str, next: &mut dyn FnMut() -> Result<String>) -> Re
 /// default, which asks the plugin for nothing.
 fn check_value(lld: &str, value: String) -> Result<Option<String>> {
     match lld {
+        "--lto" if value == "default" => return Ok(None),
         "--lto" if !matches!(value.as_str(), "full" | "thin") => {
             bail!("unknown LTO mode: {value}");
         }

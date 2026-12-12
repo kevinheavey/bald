@@ -22,6 +22,7 @@ pub struct SymbolOptions<'a> {
     pub unique_locals: bool,
     pub discard_locals: bool,
     pub discard_temps: bool,
+    pub keep_merge_temps: bool,
     /// `--force-group-allocation` (`FORCE_GROUP_ALLOCATION`): the surviving
     /// group members are ordinary sections, and no group is written.
     pub force_group_allocation: bool,

@@ -331,8 +331,7 @@ fn strip_converter_debug(bytes: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 fn run(command: &mut Command) -> Result<()> {
-    let output = command
-        .output()
+    let output = bald_pe_msvc_dirs::output(command)
         .with_context(|| format!("cannot run resource tool {}", command.get_program().to_string_lossy()))?;
     ensure!(
         output.status.success(),

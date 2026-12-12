@@ -200,19 +200,19 @@ pub fn load<'link>(
                         if gnu {
                             candidates.push(format!("lib{name}.lib"));
                         }
-                        // Then the DLL itself, which GNU ld links directly.
                         if !pe_args.lld_link {
                             if let Some(prefix) = &pe_args.dll_search_prefix {
                                 candidates.push(format!("{prefix}{name}.dll"));
                             }
-                            candidates.push(format!("lib{name}.dll"));
+                            if gnu || pe_args.dll_search_prefix.is_none() {
+                                candidates.push(format!("lib{name}.dll"));
+                            }
                             candidates.push(format!("{name}.dll"));
                         }
                         candidates
                     }
                 };
-                // GNU ld skips a library for another machine and searches on.
-                let machine = pe_args.machine.filter(|_| !pe_args.lld_link);
+                let machine = pe_args.machine.filter(|_| gnu);
                 let mut probe = |d: &std::path::Path, cand: &str| {
                     let p = d.join(cand);
                     let p = match &overlay {
@@ -495,7 +495,7 @@ pub fn load<'link>(
             }
         }
     }
-    if let Some(definition) = &module_definition {
+    if let Some(definition) = module_definition.as_ref().filter(|_| !gnu) {
         command_directives.extend(definition.directives.iter().cloned());
     }
     if !pe_args.delay_load.is_empty() {
@@ -761,7 +761,7 @@ pub fn load<'link>(
                     par,
                     &objects,
                     &imports,
-                    &entry,
+                    if gnu && dll && defaulted_entry { "" } else { &entry },
                     explicit_exports.iter().filter_map(bald_pe_extract_types::explicit_local_export_target),
                     &extraction_cache,
                 )?

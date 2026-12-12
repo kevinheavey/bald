@@ -73,7 +73,7 @@ fn replaced_contributions_move_kept_exception_records() {
     // Module 0 gains a record at 12, which pushes modules 1 and 2 down.
     let new = [entry(0, 1, 0), entry(0, 4, 0), entry(0, 4, 12)];
     let moved = [(12, 24), (24, 36)];
-    bald_test_support_par::par(|par| replace_contributions(par, &mut dbi, 64, end, &[(0, &new)], Some((4, &moved))))
+    bald_test_support_par::par(|par| replace_contributions(par, &mut dbi, 64, end, &[(0, &new)], &[(4, &moved[..])]))
         .unwrap();
     assert_eq!(Le::get_at::<u32>(&dbi, 28), 4 + 6 * 28);
     let list: Vec<(u16, u16, u32)> = dbi[68..68 + 6 * 28]
@@ -146,7 +146,7 @@ fn parallel_contribution_merge_matches_the_serial_one() {
         let end = dbi.len();
         dbi.extend_from_slice(b"tail");
         let modules: [(usize, &[Contribution]); 2] = [(7, &new), (11, &[])];
-        bald_test_support_par::par(|par| replace_contributions(par, &mut dbi, 64, end, &modules, Some((2, &moved))))
+        bald_test_support_par::par(|par| replace_contributions(par, &mut dbi, 64, end, &modules, &[(2, &moved[..])]))
             .unwrap();
         let expected = reference(&old_bytes, &modules, Some((2, &moved)));
         assert_eq!(&dbi[68..dbi.len() - 4], expected.as_slice(), "{count} sorted={sorted}");

@@ -218,15 +218,20 @@ fn write_weak_symbol(out: &mut Vec<u8>, name: &[u8], non_weak: bool) {
     out.push(0);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ExportKind {
+    Regular = EXPORT_SYMBOL_FLAGS_KIND_REGULAR as u8,
+    ThreadLocal = EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL as u8,
+    Absolute = EXPORT_SYMBOL_FLAGS_KIND_ABSOLUTE as u8,
+}
+
 /// A symbol to export: an image offset, raw absolute value or re-export ordinal.
 pub struct Export<'a> {
     pub name: &'a [u8],
     pub addr: u64,
     pub weak: bool,
-    /// A thread-local variable's descriptor, which dyld binds differently.
-    pub thread_local: bool,
-    /// An `N_ABS` symbol, whose `addr` is its raw value and is never slid.
-    pub absolute: bool,
+    pub kind: ExportKind,
     /// Re-export import name, empty when unchanged. `addr` is the source
     /// dylib's ordinal; a nonempty name implements a renamed `-alias`.
     pub reexport: Option<&'a [u8]>,
@@ -266,8 +271,8 @@ pub fn encode_exports_reusing(
         key.bytes(export.name);
         key.word(export.addr);
         key.word(u64::from(export.weak));
-        key.word(u64::from(export.thread_local));
-        key.word(u64::from(export.absolute));
+        key.word(u64::from(export.kind == ExportKind::ThreadLocal));
+        key.word(u64::from(export.kind == ExportKind::Absolute));
         key.word(u64::from(export.reexport.is_some()));
         if let Some(name) = export.reexport {
             key.bytes(name);
@@ -402,13 +407,7 @@ fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> Vec<TrieNode<
             path.push((leaf, name.len()));
             leaf
         };
-        let kind = if export.thread_local {
-            EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL
-        } else if export.absolute {
-            EXPORT_SYMBOL_FLAGS_KIND_ABSOLUTE
-        } else {
-            EXPORT_SYMBOL_FLAGS_KIND_REGULAR
-        };
+        let kind = export.kind as u64;
         let flags = if export.weak { kind | EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION } else { kind }
             | if export.reexport.is_some() { EXPORT_SYMBOL_FLAGS_REEXPORT } else { 0 };
         nodes[node].terminal = Some((flags, export.addr, export.reexport.unwrap_or_default()));
@@ -524,24 +523,21 @@ mod tests {
                         name: b"_foo",
                         addr: 0x1000,
                         weak: false,
-                        thread_local: false,
-                        absolute: false,
+                        kind: crate::ExportKind::Regular,
                         reexport: None,
                     },
                     Export {
                         name: b"_foobar",
                         addr: 0x2000,
                         weak: false,
-                        thread_local: false,
-                        absolute: false,
+                        kind: crate::ExportKind::Regular,
                         reexport: None,
                     },
                     Export {
                         name: b"_baz",
                         addr: 0x3000,
                         weak: false,
-                        thread_local: false,
-                        absolute: false,
+                        kind: crate::ExportKind::Regular,
                         reexport: None,
                     },
                 ],
@@ -615,8 +611,7 @@ mod tests {
                 name,
                 addr: 0x100 * index as u64 + 0x4000,
                 weak: index % 3 == 0,
-                thread_local: false,
-                absolute: false,
+                kind: crate::ExportKind::Regular,
                 reexport: None,
             })
             .collect();

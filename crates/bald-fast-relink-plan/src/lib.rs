@@ -1,4 +1,5 @@
 pub mod input;
+pub mod pe;
 
 use bald_input_cache_patch::PatchPlan;
 
@@ -24,13 +25,26 @@ pub enum FastRelinkMiss {
     NullOnly,
     ManifestMissing,
     OutputChanged,
+    /// The existing output is the recorded file, of the recorded size, and
+    /// its times moved: perhaps a build tool set them (Siso gives a step's
+    /// outputs one new time when one came out unchanged). Only a proof of
+    /// its contents (a re-placing patch's image digest) may reuse it.
+    OutputTimesChanged,
     ManifestRejected,
     InputProofFailed,
     PatchProofFailed,
     MapNeedsRebuild,
-    InspectionBytePolicy { bytes: u64, limit: u64 },
-    InspectionFilePolicy { candidates: usize, limit: usize },
-    ResizeCountPolicy { limit: usize },
+    InspectionBytePolicy {
+        bytes: u64,
+        limit: u64,
+    },
+    InspectionFilePolicy {
+        candidates: usize,
+        limit: usize,
+    },
+    ResizeCountPolicy {
+        limit: usize,
+    },
     OrderingInputsChanged,
     ErratumCodeChanged,
     GdbIndexChanged,
@@ -67,6 +81,7 @@ impl FastRelinkMiss {
             | Self::NullVetoed
             | Self::NullOnly
             | Self::OutputChanged
+            | Self::OutputTimesChanged
             | Self::ManifestRejected
             | Self::InputProofFailed
             | Self::PatchProofFailed
@@ -104,6 +119,7 @@ impl std::fmt::Display for FastRelinkMiss {
             Self::NullOnly => "the previous link ran LTO, so only an unchanged relink can reuse it",
             Self::ManifestMissing => "the cache has no input manifest",
             Self::OutputChanged => "the existing output changed outside the linker",
+            Self::OutputTimesChanged => "the existing output's times moved (a build tool may have set them)",
             Self::ManifestRejected => "the cached input manifest is invalid or incompatible",
             Self::InputProofFailed => "an input could not be proven unchanged or stable",
             Self::OrderingInputsChanged => "changed input bytes affect section ordering",

@@ -12,17 +12,7 @@ pub fn normalized_spelling(_: std::fmt::Arguments<'_>) -> String {
 #[kani::stub(std::fmt::format, normalized_spelling)]
 #[kani::unwind(16)]
 fn only_the_coff_grammars_normalize_question_prefixes() {
-    let drivers = [
-        Driver::Native,
-        Driver::Coff,
-        Driver::Gnu,
-        Driver::GnuPe,
-        Driver::Mingw,
-        Driver::Ld,
-        Driver::Elf,
-        Driver::Macho,
-    ];
-    let driver = drivers[usize::from(kani::any::<u8>() % 8)];
+    let driver: Driver = kani::any();
     let dash: bool = kani::any();
     let known: bool = kani::any();
     let actual = match (dash, known) {

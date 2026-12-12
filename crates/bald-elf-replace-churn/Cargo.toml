@@ -24,6 +24,7 @@ bald-input-cache-state.workspace = true
 bald-input-cache-store.workspace = true
 bald-input-name.workspace = true
 memmap2.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

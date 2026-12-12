@@ -354,10 +354,14 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     // cache, if it is the cached output, takes its place.
     let output_restored = bald_output_retain::restored(cache, output)
         || cache.cache_path().is_some_and(|cache_path| {
-            bald_output_retain::restore_in_link(par, cache, output, cache_path, loaded.output().identity())
+            bald_output_retain::restore_in_link(par, cache, output, cache_path, loaded.output())
         });
     if !output_restored && !output_is_current(loaded, output, cache.cache_path()) {
-        return Err(FastRelinkMiss::OutputChanged);
+        return Err(if output_times_moved(loaded, output) {
+            FastRelinkMiss::OutputTimesChanged
+        } else {
+            FastRelinkMiss::OutputChanged
+        });
     }
     // Coarse timestamps leave an in-place rewrite within their tick
     // invisible to the identity: there the recorded digest decides.
@@ -411,6 +415,16 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
 fn output_is_current(loaded: &Loaded<'_>, output: &std::path::Path, cache: Option<&std::path::Path>) -> bool {
     bald_output_stat::stat_output(output)
         .is_some_and(|stat| stat.metadata.is_file() && is_loaded_output(loaded, &stat, false, cache))
+}
+
+/// Whether the output is the recorded file, of the recorded size, with
+/// moved times: perhaps a build tool set them (Siso, after a null link, gives
+/// the step's outputs one new time). Only an image digest proves its bytes.
+fn output_times_moved(loaded: &Loaded<'_>, output: &std::path::Path) -> bool {
+    bald_output_stat::stat_output(output).is_some_and(|stat| {
+        let id = stat.identity;
+        stat.metadata.is_file() && (id.inode, id.device, id.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
+    })
 }
 
 /// Whether the previous invocation completed a null or patch relink.

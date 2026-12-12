@@ -6,7 +6,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_export as export;
-use bald_pe_export_request::{AssignedExport, ExportRequest, collect_exports};
+use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest, collect_exports};
 use bald_pe_write_plan::Placement;
 
 use bald_pe_write_types::{
@@ -55,7 +55,7 @@ pub fn collect(
     };
     // GNU ld numbers a NONAME export without an ordinal; lld-link refuses it.
     if opts.stdcall.msvc
-        && let Some(request) = requests.iter().find(|r| r.noname && r.ordinal.is_none())
+        && let Some(request) = requests.iter().find(|r| r.numbering == ExportNumbering::GnuAutoNoname)
     {
         bail!("export `{}`: a NONAME export requires an explicit ordinal", request.name);
     }
@@ -208,7 +208,7 @@ fn merge_requests(
         .collect();
     let mut claimed = FxHashMap::default();
     for (request, _) in &requests {
-        if let Some(ordinal) = request.ordinal
+        if let Some(ordinal) = request.ordinal()
             && let Some(previous) = claimed.insert(ordinal, &request.name)
         {
             if *previous == request.name {
@@ -275,7 +275,7 @@ fn merge_gnu_requests(
     let prefix = directives.min(requests.len());
     requests.rotate_left(prefix);
     fn key(request: &ExportRequest) -> (&BStr, &BStr, Option<&BStr>, Option<u16>) {
-        (request.name.as_bstr(), request.target.as_bstr(), request.export_as(), request.ordinal)
+        (request.name.as_bstr(), request.target.as_bstr(), request.export_as(), request.ordinal())
     }
     // Collapse already-adjacent duplicates before hashing long keys.
     requests.dedup_by(|left, right| key(left) == key(right));
@@ -295,15 +295,17 @@ fn merge_gnu_requests(
             continue;
         };
         if let Some(warnings) = warnings.as_deref_mut() {
-            if let (Some(a), Some(b)) = (first.ordinal, request.ordinal)
+            if let (Some(a), Some(b)) = (first.ordinal(), request.ordinal())
                 && a != b
             {
                 bail!("duplicate EXPORT with ordinals: {} ({a} vs {b})", first.name);
             }
             warnings.push(format!("duplicate EXPORT: {}", first.name).into());
         }
-        first.ordinal = request.ordinal.or(first.ordinal);
-        first.noname |= request.noname;
+        first.numbering = ExportNumbering::gnu(
+            request.numbering.number().or(first.numbering.number()),
+            first.noname() || request.noname(),
+        );
         first.data |= request.data;
         first.private |= request.private;
         first.constant |= request.constant;
@@ -318,11 +320,11 @@ fn spec(request: &ExportRequest) -> String {
     } else {
         format!("{}={}", request.name, request.target)
     };
-    if let Some(ordinal) = request.ordinal {
+    if let Some(ordinal) = request.ordinal() {
         spec.push_str(&format!(",@{ordinal}"));
     }
     for (set, flag) in [
-        (request.noname, ",NONAME"),
+        (request.noname(), ",NONAME"),
         (request.data, ",DATA"),
         (request.private, ",PRIVATE"),
         (request.constant, ",CONSTANT"),
@@ -395,6 +397,10 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
         (imported, rustc_hash::FxHashSet::default())
     };
     for (object_index, object) in objects.iter().enumerate() {
+        // GNU auto-export visits input definitions, not linker assignments.
+        if object_index == 0 && !filter.lld && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
+            continue;
+        }
         for (index, symbol) in object.symbols.iter().enumerate() {
             let definition = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                 *symbol
@@ -446,8 +452,7 @@ fn add_all_symbols<const ELIGIBLE_COMDATS: bool>(
                 target,
                 name,
                 forwarder: false,
-                ordinal: None,
-                noname: false,
+                numbering: ExportNumbering::Auto,
                 data,
                 private: false,
                 constant: false,
@@ -473,7 +478,7 @@ fn assign_ordinals(requests: FxHashMap<BString, ExportRequest>, gnu: bool) -> Re
     let mut claimed: FxHashMap<u16, usize> = FxHashMap::default();
     let (mut lowest, mut highest) = (u16::MAX, 0u16);
     for (index, request) in requests.iter().enumerate() {
-        let Some(ordinal) = request.ordinal else {
+        let Some(ordinal) = request.ordinal() else {
             continue;
         };
         if let Some(previous) = claimed.insert(ordinal, index) {
@@ -497,7 +502,7 @@ fn assign_ordinals(requests: FxHashMap<BString, ExportRequest>, gnu: bool) -> Re
     requests
         .into_iter()
         .map(|request| {
-            let ordinal = match request.ordinal {
+            let ordinal = match request.ordinal() {
                 Some(ordinal) => ordinal,
                 None => loop {
                     next_ordinal = next_ordinal
@@ -513,8 +518,8 @@ fn assign_ordinals(requests: FxHashMap<BString, ExportRequest>, gnu: bool) -> Re
                 target: request.target,
                 forwarder: request.forwarder,
                 ordinal,
-                explicit_ordinal: request.ordinal.is_some(),
-                noname: request.noname,
+                explicit_ordinal: request.numbering.number().is_some(),
+                noname: request.numbering.noname(),
                 data: request.data,
                 private: request.private,
                 constant: request.constant,
@@ -646,9 +651,9 @@ fn stdcall_names(requests: &mut FxHashMap<BString, ExportRequest>, stdcall: Stdc
                 }
                 let mut alias = request.clone();
                 alias.name = BString::from(name);
-                alias.ordinal = None;
+                alias.numbering = ExportNumbering::Auto;
                 alias.renames = None;
-                alias.noname = false;
+
                 alias.private = false;
                 alias.data = false;
                 alias.constant = false;
@@ -670,13 +675,13 @@ fn stdcall_names(requests: &mut FxHashMap<BString, ExportRequest>, stdcall: Stdc
         let plain = BString::from(export_rename(name, stdcall).expect("listed above"));
         let request =
             if stdcall.kill_at { requests.remove(name).expect("listed above") } else { requests[name].clone() };
-        let (ordinal, renames) = if stdcall.kill_at {
-            (request.ordinal, request.renames.clone())
+        let (numbering, renames) = if stdcall.kill_at {
+            (request.numbering, request.renames.clone())
         } else {
             // GNU ld's alias is a plain export of the decorated one's target.
-            (None, None)
+            (ExportNumbering::gnu(None, request.noname()), None)
         };
-        requests.entry(plain.clone()).or_insert(ExportRequest { name: plain, ordinal, renames, ..request });
+        requests.entry(plain.clone()).or_insert(ExportRequest { name: plain, numbering, renames, ..request });
     }
     if stdcall.kill_at {
         for request in requests.values_mut() {

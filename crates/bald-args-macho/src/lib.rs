@@ -31,6 +31,13 @@ impl UndefinedTreatment {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlatformSource {
+    #[default]
+    Default,
+    Legacy,
+    Explicit,
+}
 pub struct MachoArgs {
     /// `-F`: framework search paths, before the SDK defaults.
     pub framework_dirs: Vec<PathBuf>,
@@ -83,10 +90,7 @@ pub struct MachoArgs {
     /// `-sdk_version`: the SDK a `-<platform>_version_min` records, which
     /// otherwise records its minimum as the SDK too.
     pub sdk_version: Option<u32>,
-    /// `-platform_version` was given; ld64 then ignores `-sdk_version`.
-    pub explicit_platform_version: bool,
-    /// A legacy deployment option accepts a later -sdk_version.
-    pub legacy_platform_version: bool,
+    pub platform_source: PlatformSource,
     /// `-fixup_chains` / `-no_fixup_chains`, when given; otherwise the
     /// deployment target decides.
     pub fixup_chains: Option<bool>,
@@ -271,8 +275,7 @@ impl Default for MachoArgs {
             platform_version: (1, 11 << 16, 11 << 16),
             platform_variant: None,
             sdk_version: None,
-            explicit_platform_version: false,
-            legacy_platform_version: false,
+            platform_source: PlatformSource::Default,
             fixup_chains: None,
             preload: false,
             optimize: 0,
@@ -476,7 +479,7 @@ impl MachoArgs {
 
     pub fn platform_error(&self, relocatable: bool) -> Option<&'static str> {
         // A partial Mach-O link can infer its target from the object files.
-        (!relocatable && !self.explicit_platform_version).then_some("must specify -platform_version")
+        (!relocatable && !self.has_platform_version()).then_some("must specify -platform_version")
     }
 
     pub fn selected_platform_error(&self, relocatable: bool) -> Option<&'static str> {
@@ -576,7 +579,7 @@ impl MachoArgs {
         if self.syslibroot.last().is_some_and(|root| root == std::path::Path::new("/")) {
             self.syslibroot.clear();
         }
-        if self.legacy_platform_version
+        if self.platform_source == PlatformSource::Legacy
             && self.sdk_version.is_none()
             && self.platform_version.0 != 6
             && let Some(version) = self.syslibroot.first().and_then(|root| sdk_from_root(root))
@@ -616,9 +619,20 @@ impl MachoArgs {
 }
 
 impl MachoArgs {
+    pub fn has_platform_version(&self) -> bool {
+        self.platform_source != PlatformSource::Default
+    }
+    pub fn set_legacy_version(&mut self, platform: u32, minos: u32) -> anyhow::Result<()> {
+        if self.platform_source != PlatformSource::Explicit {
+            let sdk = self.sdk_version.unwrap_or(minos);
+            self.set_platform_version((platform, minos, sdk))?;
+            self.platform_source = PlatformSource::Legacy;
+        }
+        Ok(())
+    }
     /// The last value per platform wins; zippered output has one macOS primary.
     pub fn set_platform_version(&mut self, version: (u32, u32, u32)) -> anyhow::Result<()> {
-        if !self.explicit_platform_version || self.platform_version.0 == version.0 {
+        if !self.has_platform_version() || self.platform_version.0 == version.0 {
             self.platform_version = version;
         } else if self.platform_variant.is_some_and(|old| old.0 == version.0) {
             self.platform_variant = Some(version);
@@ -635,8 +649,7 @@ impl MachoArgs {
         if self.platform_variant.is_some() && self.sdk_version.is_some() {
             anyhow::bail!("-sdk_version may not be used for zippered binaries");
         }
-        self.explicit_platform_version = true;
-        self.legacy_platform_version = false;
+        self.platform_source = PlatformSource::Explicit;
         Ok(())
     }
 }

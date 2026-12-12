@@ -301,7 +301,7 @@ fn grouped_table_entries_stay_between_their_markers() {
     for count in [40, 1, 12] {
         entries(count);
         assert_patched(&link(&t, &[&main, &a]), "reflowed table entries");
-        let bytes = fs::read(t.path("app.exe.bald-cache.d/app.exe.bald-cache.pe-incr")).unwrap();
+        let bytes = fs::read(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-incr")).unwrap();
         let state = State::decode(&bytes).unwrap();
         let rva = |name: &[u8]| match state.resolve(name) {
             Some(Resolved::Address(rva) | Resolved::Defined { rva, .. }) => rva,
@@ -345,8 +345,8 @@ fn stale_re_placing_states_are_refused() {
     let a = cc(&t, "a.c", "int f(int x){return x+1;}");
     link(&t, &[&main, &a]);
     let (state, check) = (
-        t.path("app.exe.bald-cache.d/app.exe.bald-cache.pe-incr"),
-        t.path("app.exe.bald-cache.d/app.exe.bald-cache.pe-incr-check"),
+        t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-incr"),
+        t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-incr-check"),
     );
     let (old, old_check) = (fs::read(&state).unwrap(), fs::read(&check).unwrap());
     link(&t, &[&pad, &main, &a]);
@@ -820,7 +820,7 @@ fn local_import_pointers_follow_moving_definitions() {
     let inputs: [&Path; 3] = [&m, &a, &c];
     link(&t, &inputs);
     let check_root = |expected| {
-        let bytes = fs::read(t.path("app.exe.bald-cache.d/app.exe.bald-cache.pe-incr")).unwrap();
+        let bytes = fs::read(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-incr")).unwrap();
         let state = State::decode(&bytes).unwrap();
         let rva = |name: &[u8]| match state.resolve(name) {
             Some(Resolved::Address(rva) | Resolved::Defined { rva, .. }) => rva,
@@ -1307,10 +1307,11 @@ fn guard_pointer_images_patch_other_objects() {
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-guard"), 190);
 }
 
-/// A new dynamic initializer changes the CRT table, which replays every
-/// object contributing to it: the C runtime's guard support among them
-/// (`.00cfg` beside `.CRT$XCA`). Unchanged, it keeps its guard pointers
-/// where they were, and the edit patches.
+/// A new dynamic initializer changes the CRT table. The C runtime's guard
+/// support (`.00cfg` beside `.CRT$XCA`) uses the name its entry defines, so
+/// rather than moving that entry the patch replays it, as it does every
+/// contributor when a table cannot move. Unchanged, it keeps its guard
+/// pointers where they were, and the edit patches.
 #[test]
 fn a_changed_crt_table_replays_unchanged_guard_pointers() {
     if !tools() {
@@ -1325,7 +1326,7 @@ fn a_changed_crt_table_replays_unchanged_guard_pointers() {
          __attribute__((section(\".00cfg\"),used)) int (*const guard_fptr)(void)=nop;\
          static void start(void){}\
          __attribute__((section(\".CRT$XCA\"),used)) void (*const first)(void)=start;\
-         int guard(void){return guard_fptr();}",
+         int guard(void){return guard_fptr()+(*(void (*const volatile*)(void))&first!=start);}",
     );
     let a = |extra: &str| {
         cc(
@@ -1346,6 +1347,90 @@ fn a_changed_crt_table_replays_unchanged_guard_pointers() {
     assert_patched(&out, "a new initializer beside unchanged guard pointers");
     assert!(stderr(&out).contains("pe-replay-users"), "the table was not replayed: {}", stderr(&out));
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-crt-guard"), 47);
+}
+
+/// A new initializer in one object grows the CRT table: the other objects'
+/// entries move, copied with their base relocations, rather than replaying
+/// those objects, and the table's end marker moves, whose definer and user
+/// are replayed. The initializers run in a full link's order: `a`'s, then
+/// `b`'s. Then `b`, whose entry moved, is edited: its first edit finds its
+/// entry where the move left it.
+fn crt_table_moves(extra: &[&str]) {
+    let t = P::new();
+    let runtime = cc(
+        &t,
+        "crt.c",
+        "#pragma comment(linker, \"/merge:.CRT=.rdata\")\n\
+         __attribute__((section(\".CRT$XCA\"),used)) void (*const xc_a)(void)=0;\
+         __attribute__((section(\".CRT$XCZ\"),used)) void (*const xc_z)(void)=0;",
+    );
+    let start = cc(
+        &t,
+        "start.c",
+        "extern void (*const xc_a)(void),(*const xc_z)(void);int seq;\
+         __declspec(noinline) static void run(void (*const volatile*p)(void),void (*const volatile*end)(void))\
+         {for(;p<end;++p)if(*p)(*p)();}\
+         int entry(void){run(&xc_a+1,&xc_z);return seq;}",
+    );
+    let a = |extra: &str| {
+        cc(
+            &t,
+            "a.c",
+            &format!(
+                "extern int seq;static void one(void){{seq=seq*10+1;}}\
+                 __attribute__((section(\".CRT$XCU\"),used)) static void (*const p1)(void)=one;{extra}"
+            ),
+        )
+    };
+    let b = |digit: u32, extra: &str| {
+        cc(
+            &t,
+            "b.c",
+            &format!(
+                "extern int seq;static void three(void){{seq=seq*10+{digit};}}\
+                 __attribute__((section(\".CRT$XCU\"),used)) static void (*const p3)(void)=three;{extra}"
+            ),
+        )
+    };
+    let (a0, b0) = (a(""), b(3, ""));
+    let objects: [&Path; 4] = [&start, &runtime, &a0, &b0];
+    let exit = |code: i32| assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-crt-move"), code);
+    link_to(&t, "app", &objects, extra);
+    exit(13);
+    a("static void two(void){seq=seq*10+2;}\
+       __attribute__((section(\".CRT$XCU\"),used)) static void (*const p2)(void)=two;");
+    let out = link_to(&t, "app", &objects, extra);
+    assert_patched(&out, "a new initializer beside an unchanged one");
+    assert!(stderr(&out).contains("pe-replace-moved"), "no entry moved: {}", stderr(&out));
+    exit(123);
+    a("");
+    let out = link_to(&t, "app", &objects, extra);
+    assert_patched(&out, "an initializer removed beside an unchanged one");
+    assert!(stderr(&out).contains("pe-replace-moved"), "no entry moved: {}", stderr(&out));
+    exit(13);
+    b(4, "");
+    assert_patched(&link_to(&t, "app", &objects, extra), "the moved entry's object edited");
+    exit(14);
+    // `b` grows the table after `a`'s entry, which stays where it is: the
+    // reflow clears it with the rest, and the patch writes it back.
+    b(4, "static void five(void){seq=seq*10+5;}\
+          __attribute__((section(\".CRT$XCU\"),used)) static void (*const p5)(void)=five;");
+    assert_patched(&link_to(&t, "app", &objects, extra), "an entry after an unmoved one");
+    exit(145);
+}
+
+#[test]
+fn a_grown_crt_table_moves_unchanged_entries() {
+    if tools() {
+        crt_table_moves(&[]);
+    }
+}
+
+#[test]
+fn a_grown_crt_table_moves_unchanged_entries_with_a_pdb() {
+    if tools() {
+        crt_table_moves(&["/debug"]);
+    }
 }
 
 /// `<cstdio>` adds `/FAILIFMISMATCH:_CRT_STDIO_ISO_WIDE_SPECIFIERS=0` to an

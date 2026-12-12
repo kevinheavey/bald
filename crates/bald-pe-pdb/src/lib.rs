@@ -20,6 +20,9 @@ use rustc_hash::FxHashMap;
 use bald_pdb_msf_write::write::build_msf;
 #[cfg(test)]
 const BLOCK: usize = 4096;
+/// Module stream bytes between size hints: each hint starts the early map's
+/// helpers on the new range.
+const HINT_STEP: usize = 128 << 20;
 
 /// Type merging depends on input types and names, not output section addresses.
 /// Retain the borrowed inputs so a later writer cannot accidentally apply these
@@ -30,6 +33,14 @@ pub struct PreparedTypes<'a> {
     type_server_inputs: Vec<([u8; 16], std::path::PathBuf)>,
     ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
     merged: bald_codeview_types::Merged,
+}
+
+impl PreparedTypes<'_> {
+    /// What the merged type and ID records take in the PDB: a lower bound
+    /// on its size, as every stream's bytes take pages of their own.
+    pub fn stream_bytes(&self) -> usize {
+        self.merged.types.bytes.len() + self.merged.ids.bytes.len()
+    }
 }
 
 #[cfg(test)]
@@ -227,6 +238,9 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     // The type maps of compiler PDBs, which their modules' states share:
     // every one, as a patch may first edit any module naming one. Encoded
     // beside the module streams, which read the same maps.
+    // The streams built so far add to the size hint as they come, a step at
+    // a time, so the PDB's pages are faulted in while the rest are built.
+    let built_bytes = std::sync::atomic::AtomicUsize::new(0);
     let (server_maps, built): (_, Vec<Result<ModuleStream>>) = par.join(
         |par| {
             options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(par, &merged, |_| true))
@@ -238,6 +252,13 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
                     let stream = build_module_stream_keyed(par, module, &name_ids, &merged.maps[i], &merged.ids)
                         .with_context(|| format!("{}: writing PDB module", module.name));
                     module.release_stream_inputs();
+                    if let (Some(hint), Ok(stream)) = (options.size_hint, &stream) {
+                        let len = stream.bytes.len();
+                        let after = built_bytes.fetch_add(len, std::sync::atomic::Ordering::Relaxed) + len;
+                        if after / HINT_STEP != (after - len) / HINT_STEP {
+                            hint(par, types_size + after);
+                        }
+                    }
                     stream
                 })
                 .collect()
@@ -311,6 +332,10 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     let id_hash_index = hash_index.checked_add(1).context("too many PDB module streams")?;
     let indexes = index::build(par, modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
     drop(module_globals);
+    if let Some(hint) = options.size_hint {
+        let index_bytes = indexes.globals.len() + indexes.publics.len() + indexes.records.len();
+        hint(par, types_size + module_streams.iter().map(Vec::len).sum::<usize>() + index_bytes);
+    }
     // Each module stream's global references, appended in parallel.
     let reference_bytes = par
         .iter_mut(&mut module_streams)
@@ -579,6 +604,12 @@ fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[
     let entries = ids.iter().map(|(name, &id)| (hash_string_v1(&bald_input_file_name::restore(name.as_bytes())), id));
     let out = names::encode(&buffer, entries)?;
     Ok((out, ids))
+}
+
+/// The GUID of the compiler PDB an object's types name (LF_TYPESERVER2), if
+/// they name one.
+pub fn type_server_guid(types: &[u8]) -> Option<[u8; 16]> {
+    type_server::Dependency::parse(types).ok().flatten().map(|dependency| dependency.guid)
 }
 
 /// Candidate compiler PDB paths in the exact order used by type merging.

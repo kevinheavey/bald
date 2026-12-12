@@ -100,8 +100,10 @@ pub fn plan<'a>(
             let offset = if elf.sections.get(index)?.flags & bald_elf_types::SHF_ALLOC == 0 {
                 // A debug section: where the patch that laid the object out
                 // appended it, which the state must record.
-                let Some(offset) = debug_offset(state, record, &elf, index)? else { continue };
-                offset
+                match debug_offset(state, record, &elf, index)? {
+                    DebugPlacement::Empty => continue,
+                    DebugPlacement::Placed(offset) => offset,
+                }
             } else {
                 let placed = |&&(section, _): &&(u32, u64)| section as usize == index;
                 // A section the image does not have (one nothing uses, or
@@ -142,19 +144,22 @@ pub fn plan<'a>(
     Some(Plan { writes, dirty, hashes, identity })
 }
 
-/// The file offset of the object's debug section `index`, as the patch that
-/// laid it out recorded its contribution: `None` (no quiet edit) where the
-/// state does not tell, and `Some(None)` for an empty section, which is
-/// nowhere. Sections of one name are recorded in the object's order.
+enum DebugPlacement {
+    Empty,
+    Placed(usize),
+}
+
+/// Unknown placement declines a quiet edit. Empty sections need no write.
+/// Sections of one name are recorded in the object's order.
 fn debug_offset(
     state: &State,
     record: &bald_elf_replace_state::Object,
     elf: &bald_elf_replace_elf::Elf<'_>,
     index: usize,
-) -> Option<Option<usize>> {
+) -> Option<DebugPlacement> {
     let section = elf.sections.get(index)?;
     if section.size == 0 {
-        return Some(None);
+        return Some(DebugPlacement::Empty);
     }
     let name = elf.section_name(index)?;
     // Which of the object's non-empty sections of this name it is.
@@ -171,7 +176,7 @@ fn debug_offset(
     if size != section.size || at.checked_add(size)? > region.size {
         return None;
     }
-    Some(Some(usize::try_from(region.offset.checked_add(at)?).ok()?))
+    Some(DebugPlacement::Placed(usize::try_from(region.offset.checked_add(at)?).ok()?))
 }
 
 impl Plan<'_> {

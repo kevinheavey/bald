@@ -7,9 +7,8 @@ fn request(name: String, ordinal: Option<u16>) -> ExportRequest {
     ExportRequest {
         target: name.clone().into(),
         name: name.into(),
-        ordinal,
+        numbering: bald_pe_export_request::ExportNumbering::gnu(ordinal.and_then(std::num::NonZeroU16::new), false),
         forwarder: false,
-        noname: false,
         data: false,
         private: false,
         constant: false,
@@ -151,7 +150,8 @@ fn gnu_export_renaming_uses_last_at_for_kill_and_first_for_alias() {
 fn gnu_aliases_are_plain_and_precede_kill_at() {
     for kill_at in [false, true] {
         let mut original = request("vf@@16".into(), Some(3));
-        original.noname = true;
+        original.numbering =
+            bald_pe_export_request::ExportNumbering::strict(original.numbering.number(), true).unwrap();
         original.private = true;
         original.data = true;
         original.constant = true;
@@ -162,8 +162,8 @@ fn gnu_aliases_are_plain_and_precede_kill_at() {
         );
         let alias = &requests[b"vf".as_slice()];
         assert_eq!(alias.target, "vf@@16");
-        assert_eq!(alias.ordinal, None);
-        assert!(!alias.noname && !alias.private && !alias.data && !alias.constant);
+        assert_eq!(alias.ordinal(), None);
+        assert!(!alias.noname() && !alias.private && !alias.data && !alias.constant);
         assert!(requests.contains_key(if kill_at { b"vf@".as_slice() } else { b"vf@@16".as_slice() }));
     }
 }
@@ -172,7 +172,8 @@ fn gnu_aliases_are_plain_and_precede_kill_at() {
 fn killed_alias_preserves_explicit_export_metadata() {
     for name in ["sf@8", "@ff@8"] {
         let mut original = request(name.into(), Some(7));
-        original.noname = true;
+        original.numbering =
+            bald_pe_export_request::ExportNumbering::strict(original.numbering.number(), true).unwrap();
         original.private = true;
         original.data = true;
         original.constant = true;
@@ -183,8 +184,8 @@ fn killed_alias_preserves_explicit_export_metadata() {
         );
         let export = requests.values().next().unwrap();
         assert_eq!(requests.len(), 1);
-        assert_eq!(export.ordinal, Some(7));
-        assert!(export.noname && export.private && export.data && export.constant);
+        assert_eq!(export.ordinal(), Some(7));
+        assert!(export.noname() && export.private && export.data && export.constant);
         assert_eq!(export.target, name);
     }
 }

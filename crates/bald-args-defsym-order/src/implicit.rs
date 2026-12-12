@@ -65,7 +65,7 @@ pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
     }
     if definitions || !order.memory.is_empty() || sections.as_ref().is_some_and(positional_provides) {
         order.original_sections.clone_from(sections);
-    } else if sections.is_none() {
+    } else if sections.is_none() && order.entry_position.is_none() {
         state.cli_script_order = None;
     }
 }
@@ -84,7 +84,7 @@ fn unchanged_numeric(
         || script.sections.is_some()
         || script.command_fragment.is_some()
         || script.applied_fragment
-        || *position <= script.position
+        || *position <= script.position.0
     {
         return false;
     }
@@ -279,22 +279,23 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
     let mut layout_base = original_len;
     for script in scripts {
         if let Some(layout) = &script.sections {
-            layout_bases.insert((script.path.as_str(), script.position), layout_base);
+            layout_bases.insert((script.path.as_str(), script.position.0), layout_base);
             layout_base += layout.commands().len();
         }
-        while events.peek().is_some_and(|(position, _)| *position <= script.position) {
+        while events.peek().is_some_and(|(position, _)| *position <= script.position.0) {
             let (position, event) = events.next().unwrap();
             ordered.event::<true>(event, original, &numbers, &mut start, position)?;
         }
         if let Some((start, commands)) = &script.command_fragment {
+            let start = start.0;
             if script.applied_fragment {
-                let range = &deferred[&script.position];
+                let range = &deferred[&script.position.0];
                 let start = range.start + start;
-                ordered.extend(&original[start..start + commands.len()], true, start, script.position);
+                ordered.extend(&original[start..start + commands.len()], true, start, script.position.0);
                 continue;
             }
-            let base = layout_bases.get(&(script.path.as_str(), script.position)).copied();
-            ordered.extend(commands, base.is_some(), base.unwrap_or(0) + start, script.position);
+            let base = layout_bases.get(&(script.path.as_str(), script.position.0)).copied();
+            ordered.extend(commands, base.is_some(), base.unwrap_or(0) + start, script.position.0);
         } else if let Some(layout) = &script.sections {
             // ASSERT makes a parsed script a command program, but does not
             // make its outer statements a layout appended after every -T.
@@ -307,15 +308,15 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
             ordered.extend(
                 layout.commands(),
                 true,
-                layout_bases[&(script.path.as_str(), script.position)],
-                script.position,
+                layout_bases[&(script.path.as_str(), script.position.0)],
+                script.position.0,
             );
         } else {
             if !ordered.lld {
                 ordered.cli_defined.commands(ordered.commands.len()..ordered.commands.len() + script.assignments.len());
             }
             if let Some(positions) = &mut ordered.positions {
-                positions.extend(std::iter::repeat_n(script.position, script.assignments.len()));
+                positions.extend(std::iter::repeat_n(script.position.0, script.assignments.len()));
             }
             ordered.commands.extend(script.assignments.iter().cloned().map(Command::Assign));
         }
@@ -332,8 +333,8 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
                 ordered.extend(
                     layout.commands(),
                     true,
-                    layout_bases[&(script.path.as_str(), script.position)],
-                    script.position,
+                    layout_bases[&(script.path.as_str(), script.position.0)],
+                    script.position.0,
                 );
             }
         }
@@ -429,28 +430,15 @@ impl OrderedCommands {
 
 /// Keep the selected layout's declarations and policies, replacing only its
 /// command program with the complete argument-order history.
-pub fn finish(elf: &mut ElfArgs, ordered: Option<OrderedCommands>) {
-    let Some(mut ordered) = ordered else {
-        return;
-    };
-    elf.dynamic.defsyms.clear();
-    elf.dynamic.defsym_aliases.clear();
-    let synthetic = elf.script.script_sections.is_none();
-    let sections = elf.script.script_sections.get_or_insert_with(|| {
-        elf.script.defsyms_only = true;
-        let mut sections = Sections::from_parsed(
-            Vec::new(),
-            Vec::new(),
-            vec![bald_script_decls::Insert { start: 0, after: true, section: Default::default(), end: 0 }],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        );
-        sections.default_precedes = !elf.linking.ld_lld;
-        sections.default_bounds_provided = elf.output_kind.is_shared();
-        std::sync::Arc::new(sections)
-    });
-    let sections = std::sync::Arc::make_mut(sections);
+pub fn finish(
+    sections: &mut Sections,
+    dynamic: &mut bald_args_elf::DynamicArgs,
+    order: &bald_args_elf::SectionOrder,
+    mut ordered: OrderedCommands,
+    synthetic: bool,
+) {
+    dynamic.defsyms.clear();
+    dynamic.defsym_aliases.clear();
     for insert in &mut sections.inserts {
         let empty = insert.start == insert.end;
         if !synthetic
@@ -469,12 +457,12 @@ pub fn finish(elf: &mut ElfArgs, ordered: Option<OrderedCommands>) {
             insert.end = end;
         }
     }
-    if !elf.linking.ld_lld
+    if !sections.lld
         && let Some(insert) = sections.inserts.first_mut()
     {
         insert.start = 0;
     }
-    if !elf.linking.ld_lld && sections.default_precedes && sections.inserts.iter().all(|i| i.section.is_empty()) {
+    if !sections.lld && sections.default_precedes && sections.inserts.iter().all(|i| i.section.is_empty()) {
         ordered.cli_defined.move_commands_first(&mut ordered.commands);
     }
     let mut next = 0;
@@ -513,25 +501,17 @@ pub fn finish(elf: &mut ElfArgs, ordered: Option<OrderedCommands>) {
     if let Some(positions) = ordered.positions {
         sections.cli_defined.set_positions(positions);
     }
-    sections.lld = elf.linking.ld_lld;
-    elf.dynamic
+    dynamic
         .defsyms
         .extend(ordered.gnu_bounds.into_iter().filter(|(name, _)| sections.default_overrides(name.as_bytes())));
-    if elf.linking.ld_lld {
-        bald_script_wrap::roots::original_reads(
-            Some(sections),
-            &[],
-            &elf.dynamic.wrap,
-            &mut elf.dynamic.wrap_script_reads,
-        );
+    if sections.lld {
+        bald_script_wrap::roots::original_reads(Some(sections), &[], &dynamic.wrap, &mut dynamic.wrap_script_reads);
         // The commands were rebuilt from the options' text: under LLD an
         // assignment to a wrapped name defines its wrapper, as before ordering.
-        bald_script_wrap::rename_assignments(Some(sections), &mut [], &elf.dynamic.wrap);
+        bald_script_wrap::rename_assignments(Some(sections), &mut [], &dynamic.wrap);
     }
-    bald_script_wrap::rename_references(Some(sections), &mut [], &elf.dynamic.wrap);
-    if let order @ (bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment) =
-        &elf.layout.section_order
-    {
+    bald_script_wrap::rename_references(Some(sections), &mut [], &dynamic.wrap);
+    if let order @ (bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment) = order {
         bald_script_sort_section::apply(sections, *order == bald_args_elf::SectionOrder::SortByAlignment);
     }
 }

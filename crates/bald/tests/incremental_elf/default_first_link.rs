@@ -37,7 +37,7 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
         stderr
     }
     fn cache(t: &TestDir, output: &str) -> bool {
-        t.path(&format!("{output}.bald-cache.d/{output}.bald-cache")).exists()
+        t.path(&format!(".{output}.bald-cache.d/{output}.bald-cache")).exists()
     }
     t.compile("entry.s", &entry(42), &["-g"]);
     let first = link(&t, "out", &[], 42);
@@ -122,7 +122,7 @@ fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
         assert!(result.status.success(), "{stderr}");
         stderr
     }
-    let cache = |t: &TestDir| t.path("app.tmp.bald-cache.d/app.tmp.bald-cache").exists();
+    let cache = |t: &TestDir| t.path(".app.tmp.bald-cache.d/app.tmp.bald-cache").exists();
     let rename = |t: &TestDir| std::fs::rename(t.path("app.tmp"), t.path("app")).unwrap();
     let pad = ".data\n.globl pad\npad: .zero 65536\n";
     t.compile("entry.s", &entry(42), &["-g"]);
@@ -152,7 +152,7 @@ fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
     assert_eq!(run(&t.path("app.tmp")).status.code(), Some(44));
     // Past the copy limit the renamed file itself is moved back and patched:
     // the build's name is free while the link runs.
-    std::fs::remove_dir_all(t.path("app.tmp.bald-cache.d")).unwrap();
+    std::fs::remove_dir_all(t.path(".app.tmp.bald-cache.d")).unwrap();
     std::fs::remove_file(t.path("app.tmp")).unwrap();
     t.compile("big.s", ".data\n.globl big\nbig: .zero 8388608\n", &[]);
     t.compile("entry.s", &entry(45), &["-g"]);

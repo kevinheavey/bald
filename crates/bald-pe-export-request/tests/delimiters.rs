@@ -4,7 +4,10 @@ type Parsed = Result<(Vec<u8>, Vec<u8>, bool, Option<u16>, bool, bool, bool), St
 
 fn parse(value: &[u8]) -> Parsed {
     parse_export(value, "audit")
-        .map(|r| (r.name.into(), r.target.into(), r.forwarder, r.ordinal, r.noname, r.data, r.private))
+        .map(|r| {
+            let (ordinal, noname) = (r.ordinal(), r.noname());
+            (r.name.into(), r.target.into(), r.forwarder, ordinal, noname, r.data, r.private)
+        })
         .map_err(|error| format!("{error:#}"))
 }
 
@@ -31,9 +34,11 @@ fn the_first_equals_sign_splits_name_and_target_and_a_dot_makes_a_forwarder() {
 #[test]
 fn empty_names_options_and_forwarder_parts_are_errors() {
     let empty = "audit: /EXPORT directive has an empty public or target name";
-    for value in ["", ",", "=", "a=", "=a"] {
+    for value in ["", ",", "=", "a=", "=,DATA"] {
         assert_eq!(parse(value.as_bytes()), Err(empty.into()), "{value:?}");
     }
+    // lld-link: an empty public name leaves the internal one.
+    assert_eq!(parse(b"=a"), ok("a", "a", false));
     for value in ["a=M.", "a=.t"] {
         assert_eq!(parse(value.as_bytes()), Err("audit: /EXPORT forwarder has an empty module or symbol".into()));
     }

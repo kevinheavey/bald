@@ -100,7 +100,6 @@ fn is_relro(name: &[u8], flags: u64, now: bool) -> bool {
                 | b".dynamic"
                 | b".got"
                 | b".toc"
-                | b".got2"
                 | b".data.rel.ro"
                 | b".bss.rel.ro"
         )
@@ -114,7 +113,7 @@ pub fn in_relro_for(section: &OutputSection, now: bool, lld: bool) -> bool {
         && (now || !section.inputs.lazy_binding_slots())
         && !(section.flags & SHF_TLS != 0 && section.is_nobits())
         && (is_relro(&section.name, section.flags, now)
-            || !lld && section.rank == 34 && matches!(section.name.as_ref(), b".opd" | b".toc1")
+            || !lld && section.rank == 34 && matches!(section.name.as_ref(), b".opd" | b".toc1" | b".got2")
             || (now && !lld || section.rank == 34) && matches!(section.name.as_ref(), b".igot" | b".igot.plt")
             || !lld && section.name.as_ref() == b".got.plt" && !section.inputs.lazy_binding_slots()
             || lld
@@ -819,7 +818,7 @@ pub fn orphan_placement(name: &[u8], section_start: &[(String, u64)]) -> bool {
     section_start.iter().any(|(n, _)| n.as_bytes() == name) && !bald_script_decls::default_script_section(name)
 }
 fn is_ld_relro(name: &[u8], flags: u64, now: bool) -> bool {
-    is_relro(name, flags, now) || matches!(name, b".tdata" | b".tbss" | b".ctors" | b".dtors" | b".jcr")
+    is_relro(name, flags, now) || matches!(name, b".tdata" | b".tbss" | b".ctors" | b".dtors" | b".jcr" | b".got2")
 }
 pub fn in_ld_relro(section: &OutputSection, now: bool) -> bool {
     (!matches!(section.name.as_ref(), b".toc" | b".got2") || section.rank == 34)

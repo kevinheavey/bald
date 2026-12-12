@@ -13,3 +13,4 @@ mod riscv32;
 mod s390x;
 mod sh4;
 mod sparc64;
+mod target_option_audit;

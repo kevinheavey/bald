@@ -51,10 +51,10 @@ pub struct Update {
 pub struct Replacing<'a> {
     pub uses: Option<[&'a [u8]; 2]>,
     pub linker: bald_pdb_incremental_linker::LinkerEdits,
-    /// A section whose kept modules' contributions moved (the re-sorted
-    /// exception table's): its number, and (old offset, new offset) pairs
-    /// sorted by old offset.
-    pub moved: Option<(u16, Vec<(u32, u32)>)>,
+    /// Sections whose kept modules' contributions moved (the re-sorted
+    /// exception table's, a reflowed CRT table's): each one's number, and
+    /// (old offset, new offset) pairs sorted by old offset.
+    pub moved: Vec<(u16, Vec<(u32, u32)>)>,
     /// The compiler PDBs (`/Zi`) that changed, by the path the full link
     /// read them at, and their new bytes.
     pub servers: Vec<(&'a str, &'a [u8])>,
@@ -606,7 +606,7 @@ fn prepare_checked(
             .collect::<Result<Vec<_>>>()?;
         bald_pdb_incremental_edits::modules::replace_file_info(&mut dbi, &changed)?;
     }
-    if changes.iter().any(|c| c.contributions.is_some()) || inserted || !edits.is_empty() {
+    if changes.iter().any(|c| c.contributions.is_some()) || inserted || !edits.is_empty() || !moved.is_empty() {
         let mut replaced: Vec<(usize, Vec<bald_pdb_model::Contribution>)> = Vec::new();
         for c in changes {
             if let Some(list) = &c.contributions {
@@ -628,7 +628,7 @@ fn prepare_checked(
             module_end,
             contribution_end,
             &replaced,
-            moved.as_ref().map(|(section, list)| (*section, list.as_slice())),
+            &moved.iter().map(|(section, list)| (*section, list.as_slice())).collect::<Vec<_>>(),
         )?;
     }
     phase("pe-patch-global-references");

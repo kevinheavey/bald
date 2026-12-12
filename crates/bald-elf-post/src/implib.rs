@@ -33,6 +33,11 @@ pub(crate) fn write(output: &Path, path: &Path) -> Result<()> {
         }
     }
     let mut out = image.ehdr;
+    // GNU writes an executable's import library as ET_REL, and no entry.
+    if e.read16(&out, 16) == Some(2) {
+        out[16..18].copy_from_slice(&e.bytes16(1));
+    }
+    out[24..24 + f.word_size()].fill(0);
     // No loadable segments: only absolute symbol definitions.
     let phoff = if f.is64 { 32 } else { 28 };
     out[phoff..phoff + f.word_size()].fill(0);

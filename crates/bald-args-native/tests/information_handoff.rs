@@ -6,21 +6,10 @@ use bald_input_format::InputFormat;
 use std::mem::ManuallyDrop;
 use std::ops::ControlFlow;
 
-fn format() -> Option<InputFormat> {
-    match kani::any::<u8>() {
-        0 => None,
-        1 => Some(InputFormat::Elf),
-        2 => Some(InputFormat::Coff),
-        3 => Some(InputFormat::Macho),
-        _ => Some(InputFormat::Wasm),
-    }
-}
-
 #[kani::proof]
 #[kani::unwind(4)]
 fn only_the_winning_frontend_can_emit_a_rejected_links_version() {
-    let requested = format();
-    let detected = format();
+    let (requested, detected): (Option<InputFormat>, Option<InputFormat>) = kani::any();
     let mut link = LinkParse::from(requested);
     if requested.is_none() {
         link.frontend = detected;

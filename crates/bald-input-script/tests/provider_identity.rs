@@ -12,7 +12,11 @@ fn later_implicit_provider_keeps_its_identity_after_an_explicit_same_name_and_cl
     for cli_shift in [false, true] {
         let initial = sections("PROVIDE(target = 2048);");
         let mut parsed = parse(b"PROVIDE(target = 78);", None).unwrap().unwrap();
-        let source = ImplicitScript { position: 2, load_position: 2, ..directives("later.ld", &mut parsed).unwrap() };
+        let source = ImplicitScript {
+            position: 2.into(),
+            load_position: bald_input_script::UnitBoundary(2),
+            ..directives("later.ld", &mut parsed).unwrap()
+        };
         let mut capture = Capture::default();
         capture.pending(0, &source);
         capture.before_append(Some(&initial));
@@ -43,7 +47,11 @@ fn later_implicit_provider_keeps_its_identity_after_an_explicit_same_name_and_cl
 fn earlier_implicit_provider_precedes_the_explicit_script_in_the_replayed_program() {
     let initial = sections("PROVIDE(target = 2048);");
     let mut parsed = parse(b"PROVIDE(target = 78);", None).unwrap().unwrap();
-    let source = ImplicitScript { position: 0, load_position: 0, ..directives("earlier.ld", &mut parsed).unwrap() };
+    let source = ImplicitScript {
+        position: 0.into(),
+        load_position: bald_input_script::UnitBoundary(0),
+        ..directives("earlier.ld", &mut parsed).unwrap()
+    };
     let mut capture = Capture::default();
     capture.pending(0, &source);
     capture.before_append(Some(&initial));

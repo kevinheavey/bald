@@ -177,7 +177,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         script_remap,
         incremental.requested,
         rejected.as_deref_mut(),
-        (&argv, target.for_driver(driver)),
+        (&argv, target.for_driver(driver), program),
     ) {
         Ok(ControlFlow::Continue(mut state)) => {
             // Automatic Mach-O detection may learn the driver after -w was
@@ -233,6 +233,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                         .map(|arch| bald_args_gnu_defaults::implicit_byte_order(arch, state.optimization.big_endian));
                     state.optimization.osabi = selected.osabi;
                     state.optimization.arm.bare_metal = selected.bare_metal;
+                    state.common.generic_ppc = name == "elf32ppc";
                 }
             }
             if !lld {
@@ -403,17 +404,22 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         state.common.output = output;
         state.common.output_explicit = true;
     }
+    if state.common.generic_ppc
+        && !state.common.mode.lld()
+        && !state.common.mode.shared()
+        && !state.common.mode.pie()
+        && !state.common.mode.relocatable()
+    {
+        state.common.image_base.get_or_insert(0x0180_0000);
+    }
     // GNU's bare-metal emulation defaults (TARGET2 as REL32, ...) are not LLD's.
     state.optimization.arm.bare_metal &= !state.common.mode.lld();
     if !state.common.mode.lld()
         && !state.common.mode.relocatable()
         && state.optimization.arm.bare_metal
         && state.script.script_sections.is_none()
-        && state.optimization.emulation.is_some_and(|a| a.is_aarch64())
     {
-        if !state.elf_link.z.relro_explicit {
-            state.elf_link.z.relro = false;
-        }
+        state.elf_link.z.relro = false;
         if !state.elf_layout.section_start.iter().any(|(name, _)| name == ".stack") {
             state.elf_layout.section_start.push((".stack".into(), 0x80000));
         }
@@ -466,14 +472,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         bald_script_wrap::rename_assignments(sections.as_deref_mut(), &mut dynamic.defsym_aliases, &dynamic.wrap);
     }
     bald_script_wrap::rename_references(sections, &mut dynamic.defsym_aliases, &dynamic.wrap);
-    let common_page_size = if state.common.mode.lld() && state.elf_layout.magic != bald_args_elf::Magic::Normal {
-        Some(1)
-    } else {
-        state.elf_link.z.flags.common_page_size
-    };
-    if let (Some(size), Some(sections)) = (common_page_size, state.script.script_sections.as_mut()) {
-        sections.set_common_page_size(size);
-    }
     bald_args_script::validate_classes(state.script.script_sections.as_ref())?;
     bald_args_script::apply_address_overrides(state);
     if ignored_style {
@@ -511,6 +509,9 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     }
     state.finish_output_format()?;
     if state.optimization.oformat.is_some() {
+        if !state.common.mode.lld() {
+            state.elf_layout.gc_sections = false;
+        }
         // A raw image has no loader: -pie and -shared cannot apply (gold PR
         // 21518), so keep the requested address origin while suppressing
         // ELF-only tables such as .interp and .dynamic.
@@ -646,6 +647,8 @@ fn build_common_args<'arg>(
         pe_dll_option,
         llvm_grammar: _,
         cross_driver_options: _,
+        gold_or_mold: _,
+        generic_ppc: _,
         information: _,
     } = state;
     CommonArgs {
@@ -745,7 +748,12 @@ fn finish_parse<'arg>(
     // Without ENTRY, a replacing script looks up `start` without adding an undefined symbol.
     let fallback_entry = (state.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none());
     let entry_listed = state.common.entry.requested() || !state.common.mode.shared() && !fallback_entry;
-    if elf_gnu && entry_listed && !state.common.mode.relocatable() {
+    if elf_gnu
+        && entry_listed
+        && !state.common.mode.relocatable()
+        && !(state.common.entry.explicit()
+            && bald_args_elf_formats::gnu_entry_address(state.common.entry.text()).is_some())
+    {
         let name = state.common.entry.as_bytes().to_vec();
         if !name.is_empty() && !state.elf_dynamic.undefined.iter().any(|known| known.as_bytes() == name) {
             state.elf_dynamic.undefined.push(name.into());

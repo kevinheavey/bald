@@ -203,10 +203,14 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         let asked_icf = flags.explicit_icf && state.common.icf.mode() != bald_args_common::IcfArg::None;
         state.elf_link.incremental = state.pe.debug_keep_sections && !asked_ref && !asked_icf;
     }
-    let incremental_ref = bald_args_pe_compat::incremental_ref_warning(state, flags.explicit_ref);
+    let incremental_ref =
+        flags.program != pe::Syntax::LldLink && bald_args_pe_compat::incremental_ref_warning(state, flags.explicit_ref);
     state.pe.note_incremental_ref(incremental_ref);
     if incremental_ref {
         state.elf_link.incremental = false;
+    }
+    if flags.program == pe::Syntax::LldLink {
+        bald_args_pe_compat::lld_incremental_override(state, flags.explicit_ref, flags.explicit_icf);
     }
     bald_args_pe_defaults::optimization(state, flags.explicit_ref, flags.explicit_icf);
     if !state.pe.order.is_empty() {

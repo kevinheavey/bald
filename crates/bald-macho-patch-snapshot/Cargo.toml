@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-address-domains.workspace = true
 bald-macho-read.workspace = true
 bald-input-cache-io.workspace = true
 bald-cache-codec.workspace = true

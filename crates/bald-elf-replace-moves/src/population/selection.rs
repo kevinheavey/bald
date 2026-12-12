@@ -79,7 +79,7 @@ pub fn read<'a>(
     shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'a>],
     required: &FxHashSet<Vec<u8>>,
-    hooks: [bool; 2],
+    hooks: super::DefaultHooks,
 ) -> Option<Outcome<'a>> {
     if image.pie
         || image.dynamic.is_some()

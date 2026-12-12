@@ -131,11 +131,8 @@ pub fn patch<D: AsRef<[u8]>>(
             return Err(miss);
         }
         // Before reading them: 750 users took 1.2 s to read from archives.
-        bald_pe_incr_budget::replay(source.cache, expanded.len() + inputs.len()).map_err(Miss::from)?;
-        for input in inputs {
-            let bytes = sources.load(&input, changed, resolve).map_err(Miss::from)?;
-            expanded.insert(input.name, Cow::Owned(bytes));
-        }
+        let batch = bald_pe_incr_budget::replay(source.cache, expanded.len(), inputs).map_err(Miss::from)?;
+        sources.replay(batch, changed, resolve, &mut expanded).map_err(Miss::from)?;
         phase("pe-replay-users");
         match crate::once(par, encoded, &expanded, &forced, removed, &source, pdb, phase) {
             Ok(patch) => return Ok(patch),

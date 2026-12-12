@@ -1,6 +1,7 @@
 use crate::fingerprint::{can_omit_member_hash, content, plain, structure, supported, window_bytes};
 use crate::providers::Providers;
 use crate::{AtomRecord, FileRecord, MemberKind, MemberRecord, ObjectRecord, SectionRecord, Snapshot};
+use bald_address_domains::FileOffset;
 use bald_input_fingerprint::probe_hash;
 use bald_macho_atoms::Folds;
 use bald_macho_core::MachoPlacements;
@@ -197,7 +198,33 @@ pub fn selection_symbols(name: &str, data: &[u8], mut providers: Option<&mut Pro
 }
 
 fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<AtomId>) -> ObjectRecord {
-    let object = &linked.objects[index];
+    placed_object_record(&linked.objects[index], |atom_index| {
+        let id = AtomId::from_indices_unchecked(index, atom_index);
+        let Some(placement) = linked.placements.get(id) else { return AtomPlacement::Unplaced };
+        let output = linked.section_offsets.get(placement.out_sec.index()).map(|&base| base + placement.offset);
+        AtomPlacement::at(output, || folded.contains(&id))
+    })
+}
+
+pub enum AtomPlacement {
+    Unplaced,
+    Invalid,
+    Shared(FileOffset),
+    Exclusive(FileOffset),
+}
+
+impl AtomPlacement {
+    pub fn at(output: Option<u64>, shared: impl FnOnce() -> bool) -> Self {
+        match output {
+            None => Self::Invalid,
+            Some(at) if shared() => Self::Shared(FileOffset::new(at)),
+            Some(at) => Self::Exclusive(FileOffset::new(at)),
+        }
+    }
+}
+
+/// Only exclusive, unmodified atoms can receive plain-byte edits.
+pub fn placed_object_record(object: &MachoObject<'_>, placed: impl Fn(usize) -> AtomPlacement) -> ObjectRecord {
     let unpatchable = ObjectRecord { structure: None, sections: Vec::new() };
     let Ok(original) = bald_macho_input::parse_bytes(object.name.clone(), object.data) else {
         return unpatchable;
@@ -214,13 +241,15 @@ fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<Atom
         })
         .collect();
     for (atom_index, atom) in object.sections.iter().enumerate() {
-        let id = AtomId::from_indices_unchecked(index, atom_index);
-        let Some(placement) = linked.placements.get(id) else {
-            continue;
-        };
+        let place = placed(atom_index);
         if atom.is_zerofill() || atom.size == 0 {
             continue;
         }
+        let output = match place {
+            AtomPlacement::Unplaced => continue,
+            AtomPlacement::Invalid => return unpatchable,
+            AtomPlacement::Shared(at) | AtomPlacement::Exclusive(at) => at.get(),
+        };
         let Some((home, section)) = (original.sections.iter().enumerate()).find(|(_, section)| {
             !section.is_zerofill()
                 && atom.offset >= section.offset
@@ -228,18 +257,11 @@ fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<Atom
         }) else {
             return unpatchable;
         };
-        let Some(&base) = linked.section_offsets.get(placement.out_sec.index()) else {
-            return unpatchable;
-        };
         let record = &mut sections[home];
-        if atom.rewritten.is_some() || folded.contains(&id) {
+        if atom.rewritten.is_some() || matches!(place, AtomPlacement::Shared(_)) {
             record.patchable = false;
         }
-        record.atoms.push(AtomRecord {
-            start: u64::from(atom.offset - section.offset),
-            size: atom.size,
-            output: base + placement.offset,
-        });
+        record.atoms.push(AtomRecord { start: u64::from(atom.offset - section.offset), size: atom.size, output });
     }
     // Placed plain bytes are proved against the output by the patcher.
     // Keep hashes for derived and unplaced sections, where bytes alone do
@@ -250,4 +272,11 @@ fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<Atom
         }
     }
     ObjectRecord { structure: std::num::NonZeroU64::new(structure(&original)), sections }
+}
+
+#[test]
+fn missing_output_is_invalid_even_for_an_exclusive_atom() {
+    assert!(matches!(AtomPlacement::at(None, || unreachable!()), AtomPlacement::Invalid));
+    assert!(matches!(AtomPlacement::at(Some(0), || true), AtomPlacement::Shared(at) if at.get() == 0));
+    assert!(matches!(AtomPlacement::at(Some(8), || false), AtomPlacement::Exclusive(at) if at.get() == 8));
 }

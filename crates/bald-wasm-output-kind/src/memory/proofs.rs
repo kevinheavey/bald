@@ -41,7 +41,7 @@ fn memory_name_transition() {
 #[kani::proof]
 fn memory_interface_across_output_kinds() {
     let requests = Requests { import: arbitrary_slot("source"), export: arbitrary_slot("public") };
-    let output = OutputRequests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
+    let output: OutputRequests = kani::any();
     let result = requests.resolve(output);
     assert_eq!(result.is_none(), output.shared && requests.export.is_some());
     if let Some(interface) = result {

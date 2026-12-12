@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::write_usize;
 use bald_pe_incr_ordered_state::{Row, decode_rows, encode_row};
 use std::{hint::black_box, time::Instant};
-fn fixture(count: usize, width: usize, shape: &str) -> (Vec<u8>, Vec<Row>, usize) {
+fn fixture(count: usize, width: usize, shape: &str) -> (Vec<u8>, Vec<Row>, bald_pe_incr_ordered_state::OrderedGroup) {
     let group = usize::from(shape == "callbacks");
     let rows: Vec<_> = (0..count)
         .map(|i| Row {
@@ -27,7 +27,7 @@ fn fixture(count: usize, width: usize, shape: &str) -> (Vec<u8>, Vec<Row>, usize
     } else if shape == "truncated" {
         bytes.pop();
     }
-    (bytes, rows, group)
+    (bytes, rows, bald_pe_incr_ordered_state::OrderedGroup::ALL[group])
 }
 pub fn run() {
     let args: Vec<_> = std::env::args().filter(|s| s != "--bench").collect();

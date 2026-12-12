@@ -55,6 +55,8 @@ fn lld_link_defaults_to_incremental_as_link_exe_does() {
     assert!(!incremental(&[]));
     assert!(!incremental(&["/debug", "/incremental:no"]));
     assert!(incremental(&["/incremental"]));
+    assert!(!incremental(&["/incremental", "/debug", "/opt:icf"]));
+    assert!(!incremental(&["/incremental", "/debug", "/profile"]));
 }
 
 #[test]

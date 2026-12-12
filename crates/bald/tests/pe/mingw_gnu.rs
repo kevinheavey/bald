@@ -1102,3 +1102,246 @@ fn gnu_pe_option_semantics() {
     ]));
     assert_eq!(field("a.dll", "ImageBase"), "64d80000");
 }
+
+/// The `AddressOfEntryPoint` of the PE image at `path`.
+fn entry_point(path: &std::path::Path) -> u32 {
+    let bytes = std::fs::read(path).unwrap();
+    let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    u32::from_le_bytes(bytes[pe + 40..pe + 44].try_into().unwrap())
+}
+
+/// i386 DLL objects for the stdcall-fixup tests: a cdecl
+/// `_DllMainCRTStartup`, and a stdcall `_sc@8`. `None` when the tools are
+/// missing.
+fn i386_fixup_dll() -> Option<(P, std::path::PathBuf)> {
+    let gcc = "i686-w64-mingw32-gcc";
+    let Some(reference) = bald_test_support_pe::pe::reference_mingw_ld() else {
+        eprintln!("skipping: no MinGW GNU ld");
+        return None;
+    };
+    if !available(gcc) {
+        eprintln!("skipping: {gcc} not installed");
+        return None;
+    }
+    let t = P::new();
+    compile(
+        &t,
+        gcc,
+        "fix.c",
+        "__declspec(dllexport) int ex1(void) { return 1; }\n\
+         int __stdcall sc(int a, int b) { return a + b; }\n\
+         int DllMainCRTStartup(void *a, unsigned b, void *c) { return 1; }\n",
+        &["-O1"],
+    );
+    Some((t, reference))
+}
+
+/// GNU ld never makes its default i386 DLL entry, `_DllMainCRTStartup@12`,
+/// an undefined reference, so a cdecl `_DllMainCRTStartup` does not satisfy
+/// it by stdcall fixup and the DLL has no entry point. Bald fixed the
+/// default entry up to the cdecl function, with fixup warnings. (An
+/// explicit `--entry=_DllMainCRTStartup@12` is fixed up by both.)
+#[test]
+fn i386_default_dll_entry_takes_no_stdcall_fixup() {
+    let Some((t, reference)) = i386_fixup_dll() else { return };
+    for fixup in [&[][..], &["--enable-stdcall-fixup"]] {
+        let mut gnu = Command::new(&reference);
+        run(gnu.current_dir(t.dir.path()).args(["-m", "i386pe", "-shared", "-o", "gnu.dll", "fix.o"]).args(fixup));
+        let out = Command::new(bald_executable())
+            .current_dir(t.dir.path())
+            .args(["-m", "i386pe", "-shared", "-o", "bald.dll", "fix.o"])
+            .args(fixup)
+            .output()
+            .unwrap();
+        assert_ok(&out);
+        assert_eq!(entry_point(&t.path("gnu.dll")), 0, "{fixup:?}");
+        assert_eq!(entry_point(&t.path("bald.dll")), 0, "{fixup:?}: {}", stderr(&out));
+        assert!(!stderr(&out).contains("_DllMainCRTStartup"), "{fixup:?}: {}", stderr(&out));
+    }
+}
+
+/// A `.def` export resolved only by stdcall fixup (`sc` to `_sc@8`) keeps
+/// its declared internal name in GNU's `--output-def`: `sc @2`, where Bald
+/// wrote `sc = sc@8 @2`. The export tables already match.
+#[test]
+fn output_def_keeps_names_resolved_by_stdcall_fixup() {
+    let Some((t, reference)) = i386_fixup_dll() else { return };
+    std::fs::write(t.path("fix.def"), "EXPORTS\n  ex1\n  sc\n").unwrap();
+    let args = |name: &str| {
+        ["-m", "i386pe", "fix.o", "fix.def", "--entry=_DllMainCRTStartup", "--enable-stdcall-fixup", "-shared"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(["-o".into(), format!("{name}/fix.dll"), "--output-def".into(), format!("{name}/fix.def")])
+            .collect::<Vec<_>>()
+    };
+    for name in ["gnu", "bald"] {
+        std::fs::create_dir_all(t.path(name)).unwrap();
+    }
+    run(Command::new(&reference).current_dir(t.dir.path()).args(args("gnu")));
+    run(Command::new(bald_executable()).current_dir(t.dir.path()).args(args("bald")));
+    let gnu = std::fs::read_to_string(t.path("gnu/fix.def")).unwrap();
+    let bald = std::fs::read_to_string(t.path("bald/fix.def")).unwrap();
+    assert_eq!(bald, gnu);
+}
+
+/// `m.o` (calling `foo`) and DLLs exporting `foo` for the ld.lld MinGW `-l`
+/// search tests; `None` when the tools are missing.
+fn lld_mingw_search_case() -> Option<P> {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    if !available(gcc) || !has("llvm-dlltool") || !available("llvm-readobj") {
+        eprintln!("skipping: {gcc}, llvm-dlltool or llvm-readobj not installed");
+        return None;
+    }
+    let t = P::new();
+    compile(&t, gcc, "a.c", "__declspec(dllexport) int foo(void) { return 1; }\n", &[]);
+    compile(&t, gcc, "m.c", "extern int foo(void);\nint mainCRTStartup(void) { return foo(); }\n", &[]);
+    Some(t)
+}
+
+/// Link `m.o` with Bald as `ld.lld -m i386pep` and `args`.
+fn lld_mingw_link(t: &P, args: &[&str]) -> std::process::Output {
+    Command::new(bald_test_support_base::bald_as(t.dir.path(), "ld.lld"))
+        .current_dir(t.dir.path())
+        .env("BALD_INCREMENTAL", "0")
+        .args(["-m", "i386pep", "-o", "out.exe", "m.o", "-e", "mainCRTStartup"])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// In lld's MinGW driver `--dll-search-prefix` replaces `lib` in the DLL
+/// step: `-lfoo` tries `<prefix>foo.dll`, then `foo.dll`, never
+/// `libfoo.dll` (GNU ld tries all three). Bald used GNU's order: it imported
+/// from `libfoo.dll` instead of `foo.dll`, and found `libfoo.dll` where lld
+/// reports "unable to find library -lfoo".
+#[test]
+fn lld_mingw_dll_search_prefix_replaces_lib() {
+    let Some(t) = lld_mingw_search_case() else { return };
+    std::fs::create_dir_all(t.path("lib")).unwrap();
+    for (dll, installed) in [("plain.dll", "lib/foo.dll"), ("prefixed.dll", "lib/libfoo.dll")] {
+        run(Command::new("x86_64-w64-mingw32-gcc").current_dir(t.dir.path()).args(["-shared", "-o", dll, "a.o"]));
+        std::fs::copy(t.path(dll), t.path(installed)).unwrap();
+    }
+    let args = ["-Llib", "-lfoo", "--dll-search-prefix=cyg"];
+    let out = lld_mingw_link(&t, &args);
+    assert_ok(&out);
+    let imports = bald_test_support_pe::pe::readobj(&["--coff-imports"], &t.path("out.exe"));
+    assert!(imports.contains("plain.dll") && !imports.contains("prefixed.dll"), "{imports}");
+    std::fs::remove_file(t.path("lib/foo.dll")).unwrap();
+    let out = lld_mingw_link(&t, &args);
+    assert!(!out.status.success(), "found lib/libfoo.dll for -lfoo with --dll-search-prefix=cyg");
+}
+
+/// lld's MinGW driver takes the first library `-l` finds, whatever its
+/// machine, and then fails on the conflict; only GNU ld skips an
+/// incompatible library and searches on. Bald skipped it in ld.lld mode
+/// too and linked against `x64/libfoo.dll.a`.
+#[test]
+fn lld_mingw_library_search_does_not_skip_other_machines() {
+    let Some(t) = lld_mingw_search_case() else { return };
+    for (dir, machine) in [("arm", "arm64"), ("x64", "i386:x86-64")] {
+        std::fs::create_dir_all(t.path(dir)).unwrap();
+        std::fs::write(t.path(&format!("{dir}.def")), format!("LIBRARY {dir}.dll\nEXPORTS\nfoo\n")).unwrap();
+        run(Command::new("llvm-dlltool").current_dir(t.dir.path()).args([
+            "-m",
+            machine,
+            "-d",
+            &format!("{dir}.def"),
+            "-l",
+            &format!("{dir}/libfoo.dll.a"),
+        ]));
+    }
+    let out = lld_mingw_link(&t, &["-Larm", "-Lx64", "-lfoo"]);
+    assert!(!out.status.success(), "skipped arm/libfoo.dll.a: {}", stderr(&out));
+}
+
+/// A GNU MinGW link in a fresh `P` of `x86_64-w64-mingw32-gcc -O1 -c` output
+/// for `source` (as `m.o`), or `None` when the compiler is missing.
+fn mingw_gnu_object(source: &str) -> Option<P> {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    if !available(gcc) {
+        eprintln!("skipping: {gcc} not installed");
+        return None;
+    }
+    let t = P::new();
+    compile(&t, gcc, "m.c", source, &["-O1"]);
+    Some(t)
+}
+
+/// Bald as GNU ld for MinGW, run in `t` with `args`.
+fn mingw_gnu_link(t: &P, args: &[&str]) -> std::process::Output {
+    let program = bald_test_support_base::bald_as(t.dir.path(), "x86_64-w64-mingw32-ld");
+    Command::new(program).current_dir(t.dir.path()).env("BALD_INCREMENTAL", "0").args(args).output().unwrap()
+}
+
+/// The COFF file header `Characteristics` and each section's name and
+/// `Characteristics` of the PE image at `path`.
+fn pe_characteristics(path: &std::path::Path) -> (u16, Vec<(String, u32)>) {
+    let bytes = std::fs::read(path).unwrap();
+    let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    let coff = pe + 4;
+    let sections = usize::from(u16::from_le_bytes(bytes[coff + 2..coff + 4].try_into().unwrap()));
+    let optional = usize::from(u16::from_le_bytes(bytes[coff + 16..coff + 18].try_into().unwrap()));
+    let flags = u16::from_le_bytes(bytes[coff + 18..coff + 20].try_into().unwrap());
+    let table = coff + 20 + optional;
+    let sections = (0..sections)
+        .map(|index| {
+            let header = &bytes[table + index * 40..table + (index + 1) * 40];
+            let name = String::from_utf8_lossy(&header[..8]).trim_end_matches('\0').to_owned();
+            (name, u32::from_le_bytes(header[36..40].try_into().unwrap()))
+        })
+        .collect();
+    (flags, sections)
+}
+
+/// GNU ld 2.44 reads a `.def` file's `SECTIONS` block but never applies it
+/// to the output, so `.text` stays executable and `.data` unshared. Bald
+/// turned the block into `/section` attributes in GNU links: `.text`
+/// 0x40000020 (no EXECUTE), `.rdata` writable, `.data` SHARED.
+#[test]
+fn gnu_def_sections_block_leaves_section_attributes_alone() {
+    let Some(t) = mingw_gnu_object(
+        "int g = 5; int bss_v;\n\
+         __declspec(dllexport) int fexp(int x) { return x + g + bss_v; }\n\
+         int start(void) { return fexp(1); }\n",
+    ) else {
+        return;
+    };
+    std::fs::write(
+        t.path("v.def"),
+        "LIBRARY vv\nSECTIONS\n \".text\" READ\n \".rdata\" READ WRITE\n \".data\" READ WRITE SHARED\nEXPORTS\n fexp\n",
+    )
+    .unwrap();
+    let out = mingw_gnu_link(&t, &["--dll", "m.o", "v.def", "-o", "v.dll", "-e", "start"]);
+    assert_ok(&out);
+    let (_, sections) = pe_characteristics(&t.path("v.dll"));
+    for (name, expected) in [(".text", 0x6000_0020), (".rdata", 0x4000_0040), (".data", 0xC000_0040)] {
+        let found = sections.iter().find(|(section, _)| section == name).map(|(_, flags)| *flags);
+        assert_eq!(found, Some(expected), "{name}: {sections:x?}");
+    }
+}
+
+/// GNU ld's `--export-all-symbols` walks the input objects' symbols, so a
+/// `--defsym` symbol is never exported. Bald exported it (`zz` at RVA
+/// 0x1234 for an absolute 0x180001234), and refused the link outright when
+/// the value was below the image base.
+#[test]
+fn gnu_export_all_symbols_skips_defsym_symbols() {
+    let Some(t) = mingw_gnu_object("int dv = 1;\nint fn(void) { return dv; }\nint start(void) { return fn(); }\n")
+    else {
+        return;
+    };
+    if !available("llvm-readobj") {
+        eprintln!("skipping: llvm-readobj not installed");
+        return;
+    }
+    for value in ["0x180001234", "0x1234"] {
+        let defsym = format!("--defsym=zz={value}");
+        let out = mingw_gnu_link(&t, &["--dll", "m.o", "-o", "a.dll", "-e", "start", &defsym, "--export-all-symbols"]);
+        assert_ok(&out);
+        let exports = Command::new("llvm-readobj").arg("--coff-exports").arg(t.path("a.dll")).output().unwrap();
+        let exports = String::from_utf8_lossy(&exports.stdout);
+        assert!(exports.contains("Name: fn"), "{value}: {exports}");
+        assert!(!exports.contains("Name: zz"), "{value}: {exports}");
+    }
+}

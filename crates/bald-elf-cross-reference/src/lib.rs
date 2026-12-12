@@ -21,16 +21,27 @@ pub fn render(
     cref: bool,
     lld: bool,
     demangle: bool,
+    wrap: &[String],
 ) -> Vec<u8> {
+    if lld && cref && trace.is_empty() {
+        return lld_table(files, dsos, demangle);
+    }
+    let storage = bald_input_storage::LinkStorage::new();
+    let rename = bald_wrap_rename::build_wrap_rename(&storage, wrap);
+    let mut winners = rustc_hash::FxHashMap::default();
     let traced: rustc_hash::FxHashSet<&[u8]> = trace.iter().map(|s| s.as_bytes()).collect();
     let mut table: BTreeMap<Vec<u8>, Uses> = BTreeMap::new();
-    for obj in files {
+    for (index, obj) in files.iter().enumerate() {
         for symbol in &obj.symbols[obj.first_global..] {
             let name = obj.sym_name(symbol);
             if name.is_empty() {
                 continue;
             }
             let defines = !symbol.is_undef();
+            let name = if !defines && !lld { rename.get(name).copied().unwrap_or(name) } else { name };
+            if defines && cref {
+                select(&mut winners, name, index, symbol.binding(), symbol.st_shndx, symbol.st_size);
+            }
             if traced.contains(name) {
                 let what = if defines { "definition of" } else { "reference to" };
                 eprintln!("bald: {}: {what} {}", obj.name, String::from_utf8_lossy(name));
@@ -89,7 +100,15 @@ pub fn render(
         }
     }
     let mut out = b"\nCross Reference Table\n\nSymbol                                            File\n".to_vec();
-    for (name, (definitions, references)) in table {
+    for (name, (mut definitions, references)) in table {
+        if definitions.len() > 1
+            && let Some(&(winner, _)) = winners.get(name.as_slice())
+        {
+            let file = bald_input_file_name::decode(files[winner].name);
+            if let Some(at) = definitions.iter().position(|f| **f == *file) {
+                definitions[..=at].rotate_right(1);
+            }
+        }
         let mut first = true;
         for file in definitions.iter().chain(&references) {
             if first {
@@ -110,11 +129,20 @@ pub fn render(
     out
 }
 
+type Winners<'a> = rustc_hash::FxHashMap<&'a [u8], (usize, (bool, bool, u64))>;
+fn select<'a>(map: &mut Winners<'a>, name: &'a [u8], index: usize, binding: u8, section: u16, size: u64) {
+    let common = section == bald_elf_types::SHN_COMMON;
+    let rank = (binding != bald_elf_types::STB_WEAK, !common, if common { size } else { 0 });
+    let winner = map.entry(name).or_insert((index, rank));
+    if rank > winner.1 {
+        *winner = (index, rank);
+    }
+}
 /// lld's table: symbols in the order the objects name them, each with its
 /// definer and then every other object naming it; only definitions that
 /// stay global (not hidden or internal), or shared ones.
 fn lld_table(files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u8> {
-    let mut definers: rustc_hash::FxHashMap<&[u8], (usize, bool)> = rustc_hash::FxHashMap::default();
+    let mut definers: Winners = rustc_hash::FxHashMap::default();
     let mut local: rustc_hash::FxHashSet<&[u8]> = rustc_hash::FxHashSet::default();
     for (index, obj) in files.iter().enumerate() {
         for symbol in &obj.symbols[obj.first_global..] {
@@ -123,11 +151,7 @@ fn lld_table(files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u
                 local.insert(name);
             }
             if !symbol.is_undef() {
-                let strong = symbol.binding() != bald_elf_types::STB_WEAK;
-                let definer = definers.entry(name).or_insert((index, strong));
-                if strong && !definer.1 {
-                    *definer = (index, true);
-                }
+                select(&mut definers, name, index, symbol.binding(), symbol.st_shndx, symbol.st_size);
             }
         }
     }

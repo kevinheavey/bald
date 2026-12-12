@@ -52,7 +52,7 @@ impl<'a> PdbOutput<'a> {
             // more no faster; an explicit worker count bounds them.
             let helpers = bald_execution::helpers(8);
             let (large_mib, _, large_too_slow) = bald_alloc_pages::large_page_report();
-            if helpers == 0 || lower < EARLY_MIN || large_too_slow {
+            if helpers == 0 || lower < EARLY_MIN {
                 return;
             }
             // The helpers' pages come from the free (zeroed and free-list)
@@ -65,7 +65,10 @@ impl<'a> PdbOutput<'a> {
             // half of what they hold, and LARGE_RESERVE, stay free. Chromium's
             // then faults nothing in; Clang's (4.3 GiB of large pages, 34 GiB
             // free), Blender's and O3DE's fault their PDBs in whole, 3-5% faster.
-            let room = if large_mib == 0 {
+            // Once acquisition is judged too slow the link takes no more large
+            // pages (a page cache of standby pages leaves too few free ones),
+            // so nothing else waits for the free memory the helpers use.
+            let room = if large_mib == 0 || large_too_slow {
                 usize::MAX
             } else {
                 // Half of `large_mib` MiB, in bytes.

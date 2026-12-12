@@ -299,18 +299,19 @@ pub fn apply_site<const BE: bool>(
         branch_symbol = veneer as i64;
         branch_addend = 0;
     }
+    let relaxed = if got_slot.is_none() && matches!(rtype, R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC) {
+        bald_aarch64_got_relax::adr_pair::<true>(relas, index, original)
+    } else {
+        None
+    };
     if layout.lld
         && layout.x86_relax
-        && (page
-            || rtype == bald_elf_types::R_AARCH64_ADD_ABS_LO12_NC
-            || got_slot.is_none() && matches!(rtype, R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC))
+        && (page || rtype == bald_elf_types::R_AARCH64_ADD_ABS_LO12_NC || relaxed.is_some())
         && !(symbol == 0 && bald_output_apply_routing::undefined_weak(obj, resolution, job, sym_idx).is_some())
     {
-        let got = matches!(rtype, R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC);
-        let pair = if got {
-            bald_aarch64_got_relax::adr_pair::<true>(relas, index, original)
-        } else {
-            bald_aarch64_got_relax::adr_pair::<false>(relas, index, original)
+        let pair = match relaxed {
+            Some(p) => Some(p.parts()),
+            None => bald_aarch64_got_relax::adr_pair::<false>(relas, index, original).map(|p| p.parts()),
         };
         if let Some((first, register)) = pair {
             let adr_place = place.wrapping_add(if first { 4 } else { 0 });
@@ -319,7 +320,7 @@ pub fn apply_site<const BE: bool>(
                 let word = if first {
                     bald_aarch64_encoding::NOP
                 } else {
-                    bald_aarch64_encoding::patch_adr(0x1000_0000 | register, distance)
+                    bald_aarch64_encoding::patch_adr(0x1000_0000 | register.bits(), distance)
                 };
                 dst.get_mut(off..off.wrapping_add(4))
                     .ok_or_else(|| err("has out-of-bounds offset"))?
@@ -338,7 +339,7 @@ pub fn apply_site<const BE: bool>(
             return Ok(false);
         }
     }
-    aarch64::apply_with_mode::<BE>(
+    aarch64::apply_resolved::<BE>(
         dst,
         aarch64::ApplyInput {
             offset: off,
@@ -352,6 +353,7 @@ pub fn apply_site<const BE: bool>(
             got_addr: layout.got_addr,
         },
         layout.lld,
+        relaxed,
         err,
     )
     .map(|()| false)

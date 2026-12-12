@@ -72,8 +72,18 @@ fn identity_pool() -> Option<rayon::ThreadPool> {
     .ok()
 }
 
+/// What one compiler PDB an object's types name counts for in
+/// `background_pool`: the merge reads its types, not the object's.
+const TYPE_SERVER_BYTES: usize = 8 << 20;
+
 fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::ThreadPool> {
     let bytes = sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add);
+    // /Zi objects hold only a reference to their compiler PDB. Merged in the
+    // link's own pool, O3DE's 145 of them (1.8 GB) held up COMDAT selection,
+    // whose joins stole the merge's long jobs.
+    let servers: rustc_hash::FxHashSet<[u8; 16]> =
+        sources.iter().filter_map(|source| bald_pe_pdb::type_server_guid(source.types)).collect();
+    let bytes = bytes.saturating_add(servers.len().saturating_mul(TYPE_SERVER_BYTES));
     if !cfg!(windows) || bytes < 128 << 20 {
         return None;
     }
@@ -256,14 +266,22 @@ fn link_output<'a>(
             });
         }
         Ok(if parallel_types {
+            // The merged records bound the PDB's size from below as soon as
+            // they exist, which is usually well before planning is done: the
+            // PDB's pages can be faulted in during planning's narrow phases.
+            let size_hint = pdb_writer.as_ref().map(|writers| writers.size_hint);
             let merge = |par: &bald_par::Par| {
-                bald_pe_pdb::prepare_types_with_servers(
+                let types = bald_pe_pdb::prepare_types_with_servers(
                     par,
                     &type_sources,
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
                     opts.ifcs.as_deref(),
-                )
+                );
+                if let (Some(hint), Ok(types)) = (size_hint, &types) {
+                    hint(par, types.stream_bytes());
+                }
+                types
             };
             let (types, sections) = match background_pool(&type_sources) {
                 Some(pool) => bald_execution::threads::scope(|scope| {

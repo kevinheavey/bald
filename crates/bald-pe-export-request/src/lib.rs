@@ -6,6 +6,42 @@ use bald_coff::CoffObject;
 use bald_pe_write_types::ExportRenames;
 use bstr::{BStr, BString, ByteSlice};
 
+use std::num::NonZeroU16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExportNumbering {
+    Auto,
+    Named(NonZeroU16),
+    Noname(NonZeroU16),
+    /// GNU ld assigns a number even to a nameless export.
+    GnuAutoNoname,
+}
+impl ExportNumbering {
+    pub fn gnu(ordinal: Option<NonZeroU16>, noname: bool) -> Self {
+        match (ordinal, noname) {
+            (None, false) => Self::Auto,
+            (None, true) => Self::GnuAutoNoname,
+            (Some(n), true) => Self::Noname(n),
+            (Some(n), false) => Self::Named(n),
+        }
+    }
+    pub fn strict(ordinal: Option<NonZeroU16>, noname: bool) -> Result<Self> {
+        match Self::gnu(ordinal, noname) {
+            Self::GnuAutoNoname => bail!("a NONAME export requires an explicit ordinal before NONAME"),
+            numbering @ (Self::Auto | Self::Named(_) | Self::Noname(_)) => Ok(numbering),
+        }
+    }
+    pub fn number(self) -> Option<NonZeroU16> {
+        match self {
+            Self::Named(n) | Self::Noname(n) => Some(n),
+            Self::Auto | Self::GnuAutoNoname => None,
+        }
+    }
+    pub fn noname(self) -> bool {
+        matches!(self, Self::Noname(_) | Self::GnuAutoNoname)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ExportRequest {
     /// The export's name: what the DLL export table lists unless
@@ -16,8 +52,7 @@ pub struct ExportRequest {
     pub target: BString,
     /// `name=DLL.symbol` is a PE forwarder rather than a local symbol alias.
     pub forwarder: bool,
-    pub ordinal: Option<u16>,
-    pub noname: bool,
+    pub numbering: ExportNumbering,
     pub data: bool,
     pub private: bool,
     /// lld-link's CONSTANT: its import library's member is
@@ -28,6 +63,13 @@ pub struct ExportRequest {
 }
 
 impl ExportRequest {
+    pub fn ordinal(&self) -> Option<u16> {
+        self.numbering.number().map(NonZeroU16::get)
+    }
+    pub fn noname(&self) -> bool {
+        self.numbering.noname()
+    }
+
     pub fn export_as(&self) -> Option<&BStr> {
         self.renames.as_ref()?.export_as.as_ref().map(|s| s.as_bstr())
     }
@@ -83,6 +125,8 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
     };
     let spec = &value[..spec_end];
     let (name, target, aliased) = match equal {
+        // lld-link exports `=sym` under the internal name, as `sym`.
+        Some(0) if !spec[1..].contains(&b'.') => (&spec[1..], &spec[1..], false),
         Some(equal) => (&spec[..equal], &spec[equal + 1..], true),
         None => (spec, spec, false),
     };
@@ -101,8 +145,7 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
         bail!("{source}: /EXPORT forwarder has an empty module or symbol");
     }
     let text = |bytes: &[u8]| BString::from(bytes);
-    let mut ordinal = None;
-    let mut noname = false;
+    let mut numbering = ExportNumbering::Auto;
     let mut data = false;
     let mut private = false;
     let mut constant = false;
@@ -115,8 +158,7 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
         };
         rest = after;
         if option.eq_ignore_ascii_case(b"noname") {
-            noname_requires_ordinal(true, ordinal).with_context(|| source.to_owned())?;
-            noname = true;
+            numbering = ExportNumbering::strict(numbering.number(), true).with_context(|| source.to_owned())?;
         } else if option.eq_ignore_ascii_case(b"data") {
             data = true;
         } else if option.eq_ignore_ascii_case(b"private") {
@@ -142,11 +184,12 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
                 .then(|| u16::from_str_radix(digits, radix).ok())
                 .flatten()
                 .with_context(|| format!("{source}: invalid /EXPORT ordinal `{text}`"))?;
-            if parsed == 0 {
+            let Some(parsed) = NonZeroU16::new(parsed) else {
                 bail!("{source}: /EXPORT ordinal must be from 1 through 65535");
-            }
+            };
             // lld-link keeps the last of several.
-            ordinal = Some(parsed);
+            numbering =
+                if numbering.noname() { ExportNumbering::Noname(parsed) } else { ExportNumbering::Named(parsed) };
         } else if !option.is_empty() {
             return Err(bald_error::unsupported(format!("{source}: unsupported /EXPORT option `{}`", text(option))));
         } else if after.is_some() {
@@ -161,22 +204,13 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
         name,
         target,
         forwarder,
-        ordinal,
-        noname,
+        numbering,
         data,
         private,
         constant,
         renames: (export_as.is_some() || import_name.is_some())
             .then(|| Box::new(ExportRenames { export_as, import_name, ..ExportRenames::default() })),
     })
-}
-
-/// Common model invariant for both .def and /EXPORT inputs.
-pub fn noname_requires_ordinal(noname: bool, ordinal: Option<u16>) -> Result<()> {
-    if noname && ordinal.is_none() {
-        bail!("a NONAME export requires an explicit ordinal before NONAME");
-    }
-    Ok(())
 }
 
 pub fn collect_exports(objects: &[CoffObject], explicit: &[ExportRequest]) -> Result<Vec<ExportRequest>> {
@@ -207,7 +241,7 @@ mod tests {
         let request = parse_export(b"foo=bar,@3,DATA,exportas,baz@4", "test").unwrap();
         assert_eq!(request.name, "foo");
         assert_eq!(request.target, "bar");
-        assert_eq!(request.ordinal, Some(3));
+        assert_eq!(request.ordinal(), Some(3));
         assert!(request.data);
         assert_eq!(request.export_as().map(|s| s.as_bytes()), Some(b"baz@4".as_slice()));
         assert_eq!(request.table_name(), "baz@4");
@@ -228,10 +262,10 @@ mod tests {
     fn ordinals_take_llvms_auto_sensed_radix() {
         for (value, ordinal) in [("foo,@010", 8), ("foo,@0x20", 32), ("foo,@17", 17)] {
             let request = parse_export(value.as_bytes(), "test").unwrap();
-            assert_eq!(request.ordinal, Some(ordinal), "{value}");
+            assert_eq!(request.ordinal(), Some(ordinal), "{value}");
         }
         let request = parse_export(b"foo,@1,@2", "test").unwrap();
-        assert_eq!(request.ordinal, Some(2));
+        assert_eq!(request.ordinal(), Some(2));
         for invalid in ["foo,@+3", "foo,@0x", "foo,@0x10000", "foo,@09"] {
             assert!(parse_export(invalid.as_bytes(), "test").is_err(), "{invalid}");
         }
@@ -242,7 +276,7 @@ mod tests {
         let request = parse_export(b"foo,@2,NONAME,EXPORTAS,baz", "test").unwrap();
         assert_eq!(request.import_name().map(|s| s.as_bytes()), None);
         assert_eq!(request.export_as().map(|s| s.as_bytes()), Some(b"baz".as_slice()));
-        assert!(request.noname);
+        assert!(request.noname());
         let request = parse_export(b"foo", "test").unwrap();
         assert_eq!(request.table_name(), "foo");
         assert_eq!(request.renames, None);

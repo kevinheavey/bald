@@ -25,7 +25,7 @@ pub fn parse_options<'arg>(
     script_remap: Option<bald_args_elf::InputRemap>,
     requested_incremental: Option<bool>,
     rejected: Option<&mut Option<bald_args_native::rejected::RejectedElfInputs<'arg>>>,
-    (words, target): (&[&'arg str], Target<'_>),
+    (words, target, program): (&[&'arg str], Target<'_>, Option<&std::ffi::OsStr>),
 ) -> Result<OptionsOutcome<'arg>> {
     let driver = selected.grammar();
     let syntax = selected.elf_lld_syntax();
@@ -39,7 +39,7 @@ pub fn parse_options<'arg>(
     state.common.chroot = chroot;
     state.script.file_remap = script_remap;
     state.input.native_argv = native_argv;
-    let directories = || bald_driver_options::scan::lld_library_paths(words, driver).map(PathBuf::from).collect();
+    let directories = || selected.script_directories(words);
     let search = selected.script_search();
     let script_dirs = std::cell::OnceCell::new();
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
@@ -47,10 +47,13 @@ pub fn parse_options<'arg>(
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
     state.common.llvm_grammar = driver.llvm();
-    if driver.llvm() {
+    // The native driver follows LLD, which reads LLD_REPRODUCE.
+    if driver.llvm() || driver == Driver::Native {
         state.common.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
     }
     state.common.cross_driver_options = driver == Driver::Native;
+    state.common.gold_or_mold =
+        !pe_gnu && matches!(driver, Driver::Ld | Driver::Native) && bald_args_native::gold_or_mold(program);
     state.macho.ld64_syntax = driver == Driver::Macho;
     state.pe.lld_link = driver == Driver::Coff;
     state.pe.lld_mingw = driver == Driver::Mingw;
@@ -63,7 +66,7 @@ pub fn parse_options<'arg>(
         |request, coff| Ok(ControlFlow::Break(if coff { Reply::Coff(request) } else { Reply::Driver(request) }));
     let mut retry = None;
     while let Some((expanded, source)) =
-        retry.take().or_else(|| short_options.pop().or_else(|| argv.next()).map(|arg| (None, arg)))
+        retry.take().or_else(|| short_options.pop().or_else(|| argv.next().map(|arg| (None, arg))))
     {
         #[cfg(test)]
         ownership::dispatched(source);
@@ -125,11 +128,17 @@ pub fn parse_options<'arg>(
         if arg == "--personality" || arg.starts_with("--personality=") {
             bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
         }
+        if state.common.gold_or_mold && matches!(arg, "--icf" | "--spare-program-headers") {
+            let value = bald_args_values::required_value(argv, arg)?;
+            retry = Some((Some(format!("{arg}={value}")), source));
+            continue;
+        }
         let Some(option) = bald_driver_options::validate(driver, arg) else {
             let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
             let arg = native_name.as_deref().unwrap_or(arg);
             if driver == Driver::Coff {
-                if arg.starts_with('/') && std::path::Path::new(arg).is_file() {
+                // lld-link's option table has no bare `-`: it names an input.
+                if arg == "-" || arg.starts_with('/') && std::path::Path::new(arg).is_file() {
                     state.input.push_file(normalized.map_or(Cow::Borrowed(source), Cow::Owned));
                     continue;
                 }
@@ -275,7 +284,10 @@ pub fn parse_options<'arg>(
             }
             continue;
         }
-        if (matches!(driver, Driver::Native | Driver::Coff) || pe_gnu)
+        // GNU ld and lld's MinGW driver read `-entry:x` as `-e ntry:x`: a
+        // dash starts an lld-link option only on an lld-link command line.
+        if (matches!(driver, Driver::Native | Driver::Coff)
+            || pe_gnu && (original_arg.starts_with('/') || state.pe.lld_link && state.pe.lld_mingw))
             && last_wins!(slash::handle(original_arg, &mut state, diagnostics, &mut pe_flags))
         {
             continue;
@@ -289,8 +301,9 @@ pub fn parse_options<'arg>(
         }
         if !syntax
             && !state.macho.ld64_syntax
-            && (!original_arg.starts_with("--") || pe_gnu)
-            && original_arg.len() > 2
+            && ((pe_gnu || !original_arg.starts_with("--")) && original_arg.len() > 2
+                || matches!(driver, Driver::Gnu | Driver::GnuPe)
+                    && bald_args_spelling::gnu_prefix_collision(original_arg))
             && (pe_gnu || !original_arg.starts_with("-L"))
             && (pe_gnu || joined_emulation(original_arg).is_none() || original_arg.contains('='))
             && let Some(expanded) = (if pe_gnu {
@@ -312,14 +325,17 @@ pub fn parse_options<'arg>(
         if !syntax
             && !state.common.cross_driver_options
             && !state.macho.ld64_syntax
-            && let Some(flags) = bald_args_gnu_clusters::expand(arg)?
+            && let Some((flags, tail)) = bald_args_gnu_clusters::expand(arg, diagnostics.silenced())?
         {
-            for flag in &flags[1..] {
-                if flag.as_bytes()[1] != arg.as_bytes()[1] {
-                    diagnostics.warn(format_args!("grouped short command line options are deprecated: {arg}"));
-                }
+            // GNU checks the second letter, after `-w` has silenced it.
+            let grouped = flags[1..].iter().any(|flag| *flag != flags[0]) || tail.is_some() && flags.len() > 1;
+            if grouped && flags[0] != "-w" {
+                diagnostics.warn(format_args!("grouped short command line options are deprecated: {arg}"));
             }
-            short_options.extend(flags.into_iter().rev());
+            if let Some(tail) = tail {
+                short_options.push((Some(format!("-{}", &arg[tail..])), source));
+            }
+            short_options.extend(flags.into_iter().rev().map(|flag| (None, flag)));
             continue;
         }
         pe_flags.gnu_option(arg);
@@ -435,6 +451,14 @@ pub fn parse_options<'arg>(
             }
             return Err(error);
         }
+    }
+    if selected.native_output(
+        &state.pe,
+        state.common.mode.relocatable(),
+        state.common.information.output_format.as_deref(),
+    ) {
+        state.common.information.output_format = None;
+        state.optimization.oformat_explicit = false;
     }
     if let Some(name) = bald_args_native::rejected::format_to_check(&state, pe_gnu)
         && let Err(error) = bald_args_parse_c::optimization::oformat(lld, name)

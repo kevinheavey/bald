@@ -70,8 +70,8 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
                     .checked_add(count)
                     .filter(|end| *end <= object.sections[section].sh_size)
                     .ok_or_else(|| anyhow::anyhow!("{}: ALIGN padding exceeds section", object.name))?;
-                let start_mapped = old.map_or(off, |d| d.remap_boundary(off));
-                let end_mapped = old.map_or(end, |d| d.remap_boundary(end));
+                let start_mapped = old.map_or(off, |d| d.remap_boundary(off.into()).get());
+                let end_mapped = old.map_or(end, |d| d.remap_boundary(end.into()).get());
                 let available = end_mapped - start_mapped;
                 let position = base + start_mapped - removed;
                 let mut keep = position.wrapping_neg() & (alignment - 1);
@@ -96,8 +96,8 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
             }
             if deletions.len() != ranges.len() {
                 deletions.sort_unstable();
-                let rebases = old.map_or_else(Vec::new, |d| d.register_rebases().to_vec());
-                let next = SectionDels::try_with_rebase(deletions, rebases)
+                let rebases = old.map(|d| d.register_rebases().clone()).unwrap_or_default();
+                let next = SectionDels::try_with_sorted(deletions, rebases)
                     .ok_or_else(|| anyhow::anyhow!("{}: overlapping ALIGN deletion ranges", object.name))?;
                 result.insert(id, next);
             }

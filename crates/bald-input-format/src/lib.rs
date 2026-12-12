@@ -14,6 +14,7 @@ const SERIAL_HEADERS: usize = 16;
 pub type InputRemap<'a> = &'a (dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum InputFormat {
     Elf,
     Macho,

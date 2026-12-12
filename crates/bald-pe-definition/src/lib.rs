@@ -487,17 +487,18 @@ fn export_spec(source: &str, tokens: &[(usize, Token)], at: &mut usize, gnu: boo
         }
         *at += 1;
     }
-    let ordinal = ordinal.filter(|&ordinal| ordinal != 0);
-    if !gnu {
-        bald_pe_export_request::noname_requires_ordinal(attributes.contains(&"NONAME"), ordinal)
-            .with_context(|| format!("{source}:{line}"))?;
-    }
+    let ordinal = ordinal.and_then(std::num::NonZeroU16::new);
+    let noname = attributes.contains(&"NONAME");
+    let numbering = if gnu {
+        bald_pe_export_request::ExportNumbering::gnu(ordinal, noname)
+    } else {
+        bald_pe_export_request::ExportNumbering::strict(ordinal, noname).with_context(|| format!("{source}:{line}"))?
+    };
     Ok(ExportRequest {
         name: public.to_owned(),
         target: target.to_owned(),
         forwarder,
-        ordinal,
-        noname: attributes.contains(&"NONAME"),
+        numbering,
         data: attributes.contains(&"DATA"),
         private: attributes.contains(&"PRIVATE"),
         constant: attributes.contains(&"CONSTANT"),

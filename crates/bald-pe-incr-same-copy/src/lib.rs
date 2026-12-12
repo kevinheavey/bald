@@ -74,3 +74,19 @@ pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u12
     }
     bytes == image
 }
+
+/// Whether `object` defines `key` as a string literal (`??_C@`, not code):
+/// its name spells its contents, so every copy of it is the same.
+pub fn literal(object: &CoffObject<'_>, key: u128) -> bool {
+    object.symbols.iter().any(|symbol| {
+        let name = object.symbol_name(symbol);
+        symbol.section_number > 0
+            && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && name.starts_with(b"??_C@")
+            && bald_pe_incr_state::state::name_key(name) == key
+            && object
+                .sections
+                .get(symbol.section_number as usize - 1)
+                .is_some_and(|section| section.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0)
+    })
+}

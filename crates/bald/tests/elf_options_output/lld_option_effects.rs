@@ -298,10 +298,10 @@ fn lld_trace_symbol_reports_lazy_and_command_line_references() {
     let out = Command::new("ar").current_dir(&dir).args(["rc", "lib.a", "m.o", "f.o"]).output().unwrap();
     assert!(out.status.success());
     let out = link(&dir, &["t.o", "lib.a", "-u", "foo", "-y", "bar", "-o", "t"]);
-    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(text.contains("lib.a(m.o): lazy definition of bar"), "-y bar:\n{text}");
     let out = link(&dir, &["t.o", "lib.a", "-u", "foo", "-y", "foo", "-o", "t"]);
-    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(text.contains("<internal>: reference to foo"), "-y foo:\n{text}");
 }
 

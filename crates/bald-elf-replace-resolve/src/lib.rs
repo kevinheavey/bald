@@ -1,13 +1,15 @@
 mod bounds;
 pub mod kept;
+mod slots;
 use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::Symbol;
-use bald_elf_replace_image::{Image, Import};
+use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old, Options, Plan, Slot};
 use bald_elf_replace_reloc::{Context, Target, ThreadUse};
 use bald_elf_types::{SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_GNU_IFUNC, STT_SECTION};
 use rustc_hash::{FxHashMap, FxHashSet};
+use slots::{ImportNames as _, LinkedImports, LinkedSlot, UnverifiedSlot, slot_for, slots_held};
 pub fn resolve(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -17,40 +19,19 @@ pub fn resolve(
     plan: &mut Plan,
 ) -> Result<(), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
-    let (image_globals, mut imports) = (std::mem::take(&mut plan.globals), std::mem::take(&mut plan.imports));
-    // A slot an earlier patch made for one of these objects goes with the
-    // object's old layout: it is not one to read again.
-    let gone = bald_elf_replace_plan::replaced::<false>(objects);
-    // Nor is one an earlier patch made for another object: it is that
-    // object's, and goes when the object changes again, with whatever
-    // still read it (a library's function then loaded a null address).
-    // Only the link's own slots are every object's: its tables', below
-    // the room it left for a patch's.
-    let tables = [b".got".as_slice(), b".got.plt"].map(|name| image.elf.find(name).map(|i| image.elf.sections[i]));
-    let (room, end) = (areas.room, areas.relro.end());
-    let linked = |at: u64| {
-        (room == 0 || at < room || at >= end)
-            && tables.iter().flatten().any(|table| table.addr <= at && at - table.addr < table.size)
-    };
-    for import in imports.values_mut().chain(plan.preemptible.values_mut()) {
-        for slot in [&mut import.got, &mut import.plt_got, &mut import.thread_got] {
-            *slot = slot.filter(|&at| !gone.contains(at) && linked(at));
-        }
-    }
-    // A slot the loader binds on a function's first call holds its entry's
-    // address until then: it serves a call, not what reads the address.
+    let image_globals = std::mem::take(&mut plan.globals);
+    let linked = slots::linked(image, areas);
+    let (imports, validate) = LinkedImports::take(plan, objects, &linked);
+    // Lazy slots hold the PLT entry until first call and cannot supply a function address.
     let now = |dynamic: &bald_elf_replace_image::Dynamic| {
         let flag = |tag: i64, bit: u64| dynamic.get(tag as u64).is_some_and(|(_, flags)| flags & bit != 0);
         dynamic.get(bald_elf_types::DT_BIND_NOW as u64).is_some()
             || flag(bald_elf_types::DT_FLAGS, bald_elf_types::DF_BIND_NOW)
             || flag(bald_elf_types::DT_FLAGS_1, bald_elf_types::DF_1_NOW)
     };
-    let lazy: FxHashSet<u64> = (imports.values().chain(plan.preemptible.values()))
-        .filter(|_| !image.dynamic.as_ref().is_some_and(now))
-        .filter_map(|import| import.plt_got)
-        .collect();
-    // The names the image exports protected, and whether a symbol is one
-    // of them or would be: defined protected by its object, or seen so.
+    let lazy: FxHashSet<u64> =
+        imports.plt_slots().filter(|_| !image.dynamic.as_ref().is_some_and(now)).map(LinkedSlot::address).collect();
+    // Existing protected exports and those added by this edit.
     let mut guarded: FxHashSet<&[u8]> = (image.dynsym.into_iter())
         .flat_map(|table| {
             image.elf.symbols(par, table).unwrap_or_default().into_iter().map(move |symbol| (table, symbol))
@@ -58,8 +39,7 @@ pub fn resolve(
         .filter(|(_, symbol)| symbol.shndx != u32::from(SHN_UNDEF) && symbol.visibility() == 3)
         .filter_map(|(table, symbol)| image.elf.symbol_name(table, symbol))
         .collect();
-    // And those the edit adds: another changed object than the one that
-    // defines such a name sees no more of it than that it is not its own.
+    // Other objects cannot infer protection from an undefined reference.
     for (object, _) in objects {
         let defines =
             |symbol: &Symbol| symbol.binding() != STB_LOCAL && symbol.in_section() && symbol.visibility() == 3;
@@ -67,7 +47,7 @@ pub fn resolve(
         guarded.extend(added.map(|index| object.symbol_name(index)));
     }
     let protected = |name: &[u8], symbol: Symbol| symbol.visibility() == 3 || guarded.contains(name);
-    let (image_globals, imports) = (&image_globals, &imports);
+    let image_globals = &image_globals;
     let context = Context {
         pie: options.pie,
         shared: options.shared.is_some(),
@@ -82,8 +62,7 @@ pub fn resolve(
     };
     let escaped_data = std::cell::OnceCell::new();
     let held = std::cell::OnceCell::new();
-    // Each name's definition among the changed objects, the first that has
-    // one: looked up once for a name, not in every object's names in turn.
+    // Index the first changed definition of each name once.
     let mut defined: FxHashMap<Vec<u8>, bald_elf_replace_plan::Pinned> = FxHashMap::default();
     for (name, pinned) in plan.defined.iter().flatten() {
         defined.entry(name.clone()).or_insert(*pinned);
@@ -91,13 +70,11 @@ pub fn resolve(
     // Where the jump at a moved function's old address goes.
     let bodies: FxHashMap<u64, u64> =
         if machine.calls_bodies() { plan.thunks.iter().copied().collect() } else { FxHashMap::default() };
-    // A GNU link reads a thread-local its dynamic image exports through
-    // a slot the loader fills, wherever the access allows one.
+    // GNU uses loader-filled slots for exported TLS wherever possible.
     let call_metadata =
         !options.lld && options.pie && options.shared.is_none() && image.symtab.is_some() && !options.call_all_fixed;
     let mut call_deltas = Vec::new();
-    // Each hidden target called, by its identity: a first call to one is
-    // the patch's to localize.
+    // Track first calls that require localization.
     let mut called: FxHashMap<(u32, u64, u64), Vec<u8>> = FxHashMap::default();
     let identity = |name: &[u8]| {
         (
@@ -111,12 +88,8 @@ pub fn resolve(
     } else {
         exported_thread_locals(par, image, objects, machine)
     };
-    // The protected exports whose addresses the image's link had the loader
-    // give, in the slots and words that hold them: a GNU link of a shared
-    // library did before protected definitions bound locally (GNU ld PR
-    // 33260). An object that took one's address may have been the last to:
-    // a full link now tells the loader nothing of it, and an object that
-    // still takes it is a full link's below.
+    // Older GNU links delegated protected addresses to the loader (PR 33260).
+    // If a changed object drops the last use or adds a new one, relink in full.
     let mut loader_given = false;
     if let (false, Some(_), Some(table)) = (options.lld, &options.shared, image.dynsym) {
         let strings = image.elf.bytes(image.elf.sections[table].link as usize).unwrap_or_default();
@@ -145,10 +118,9 @@ pub fn resolve(
     for (k, (object, old)) in objects.iter().enumerate() {
         let mut thread_uses = Vec::new();
         let mut calls = if old.present.is_some() { old.gnu_calls.clone() } else { Vec::new() };
-        // An object's stubs and slots are its own: laid out again, it
-        // leaves none behind that another object reads.
+        // Patch slots and stubs expire with their owning object.
         let mut stubs: FxHashMap<Vec<u8>, u64> = FxHashMap::default();
-        let mut slots: FxHashMap<Vec<u8>, u64> = FxHashMap::default();
+        let mut slots = FxHashMap::default();
         let mut targets: Vec<Option<Target>> = vec![None; object.symbols.len()];
         let laid = &plan.objects[k];
         let mut used: Vec<(usize, Vec<bald_elf_replace_elf::Rela>)> = (0..object.elf.sections.len())
@@ -164,15 +136,13 @@ pub fn resolve(
                 if targets.get(index).is_some_and(Option::is_some) {
                     continue;
                 }
-                // RISC-V marks padding with a relocation that names no
-                // symbol: it reads no address.
+                // RISC-V padding relocations have no symbol.
                 if index == 0 && machine.marks_padding() {
                     targets[0] = Some(Target { absolute: true, ..Target::default() });
                     continue;
                 }
                 let symbol = *object.symbols.get(index).ok_or("a relocation names no symbol")?;
-                let names =
-                    Bindings { changed: &defined, globals: image_globals, imports, preemptible: &plan.preemptible };
+                let names = Bindings { changed: &defined, globals: image_globals, imports: &imports };
                 let name = object.symbol_name(index);
                 let mut target = names
                     .target(symbol, name, &laid.address, &|| {
@@ -180,8 +150,7 @@ pub fn resolve(
                     })
                     .map_err(|error| error.describe(name))?;
                 target.got = target.got.filter(|slot| !lazy.contains(slot));
-                // A function of this object's own that moved: its calls
-                // to it are bound to the body.
+                // Bind local calls to the moved body.
                 let own = || plan.defined[k].get(object.symbol_name(index));
                 if !bodies.is_empty() && target.import.is_none() && object.symbols[index].binding() != STB_LOCAL {
                     target.body = own().and_then(|pinned| bodies.get(&pinned.address)).copied();
@@ -189,8 +158,7 @@ pub fn resolve(
                 *targets.get_mut(index).ok_or("a relocation names no symbol")? = Some(target);
             }
         }
-        // Direct calls to imports go through stubs; unrelaxable GOT loads
-        // need slots.
+        // Direct calls use stubs. Unrelaxable GOT loads need slots.
         for (section, relocations) in &used {
             let bytes = object.elf.bytes(*section).ok_or("a section is malformed")?;
             let executable = object.elf.sections[*section].flags & SHF_EXECINSTR != 0;
@@ -200,16 +168,12 @@ pub fn resolve(
                 let Some(target) = targets[index].as_mut() else {
                     continue;
                 };
-                // A shared library's code reaches a thread-local through
-                // slots the loader fills, which its link made one of for
-                // each access some object has. A patch reads those, and
-                // makes none: an access with no slot is one the link did
-                // not have.
+                // Shared TLS accesses reuse loader-filled slots from the full link.
+                // Missing slots indicate new access patterns.
                 if let (Some(kind), true) = (machine.thread_use(rela.kind), options.shared.is_some()) {
                     let made = thread_slots.get_or_init(|| bald_elf_replace_tls::slots(par, image, &linked));
                     let global = object.symbols[index].binding() != STB_LOCAL;
-                    // (The library's own variable is told by where it is
-                    // in its block, the image's or the one laid out afresh.)
+                    // Locate the variable in the original or newly laid out TLS block.
                     let own = context.thread_pointer.filter(|_| target.import.is_none() && !target.weak_undefined);
                     let at = own.and_then(|start| target.address.checked_sub(start));
                     let bound = global && made.named.contains(name.as_slice()) && kind != ThreadUse::LocalDynamic;
@@ -241,21 +205,17 @@ pub fn resolve(
                     calls.push(identity(&name));
                     called.entry(identity(&name)).or_insert_with(|| name.clone());
                 }
-                // An image whose link left protected exports' addresses to
-                // the loader (see above) is a full link's to take another:
-                // a patch gives the address itself, as links now do.
+                // A new protected address requires a full link under the older loader policy.
                 let guarded = loader_given && target.import.is_none();
                 if guarded && machine.takes_address(rela.kind) && protected(&name, object.symbols[index]) {
                     let name = String::from_utf8_lossy(&name);
                     return Err(format!("a full link has the loader give the address of {name}, a protected export"));
                 }
-                let import = target.import.and_then(|_| imports.get(&name).or_else(|| plan.preemptible.get(&name)));
-                let import = import.copied();
-                let import = import.as_ref();
+                let import = target.import.and_then(|_| imports.get(&name).or_else(|| imports.preemptible(&name)));
                 if let Some(import) = import
                     && machine.calls(rela.kind, executable, bytes, rela.offset)?
                 {
-                    if let Some(address) = import.plt {
+                    if let Some(address) = import.plt() {
                         target.address = address;
                         continue;
                     }
@@ -267,9 +227,11 @@ pub fn resolve(
                                 .into());
                         }
                         None => {
-                            let slot = match import.plt_got.or(import.got) {
-                                Some(slot) => slot,
-                                None => slot_for(&mut slots, &name, areas, plan, Slot::Import(import.index))?,
+                            let slot = match import.call_slot() {
+                                Some(slot) => slot.address(),
+                                None => {
+                                    slot_for(&mut slots, &name, areas, plan, Slot::Import(import.index()))?.address()
+                                }
                             };
                             let at = areas.code.take(machine.stub_size(), 8)?;
                             plan.stubs.push((at, slot));
@@ -280,15 +242,14 @@ pub fn resolve(
                     target.address = stub;
                     continue;
                 }
-                // A shared library's thread-local is read through a slot the
-                // loader fills with its offset, as a full link has it.
+                // The loader fills the imported TLS offset.
                 if let Some(import) = import
                     && machine.initial_exec(rela.kind)
                 {
                     let key = [name.as_slice(), b"@tpoff"].concat();
-                    target.got = Some(match import.thread_got {
-                        Some(slot) => slot,
-                        None => slot_for(&mut slots, &key, areas, plan, Slot::ThreadImport(import.index))?,
+                    target.got = Some(match import.thread_slot() {
+                        Some(slot) => slot.address(),
+                        None => slot_for(&mut slots, &key, areas, plan, Slot::ThreadImport(import.index()))?.address(),
                     });
                     continue;
                 }
@@ -307,18 +268,17 @@ pub fn resolve(
                     }
                     if let Some((sym, slot)) = known {
                         let key = [name.as_slice(), b"@tpoff"].concat();
-                        target.got = Some(match slot {
-                            Some(slot) if !gone.contains(slot) && linked(slot) => {
-                                plan.thread_slots.insert(slot);
-                                slot
+                        target.got = Some(match slot.and_then(&validate) {
+                            Some(slot) => {
+                                plan.thread_slots.insert(slot.address());
+                                slot.address()
                             }
-                            _ => slot_for(&mut slots, &key, areas, plan, Slot::ThreadImport(sym))?,
+                            _ => slot_for(&mut slots, &key, areas, plan, Slot::ThreadImport(sym))?.address(),
                         });
                         continue;
                     }
                 }
-                // Where no link relaxes an initial-exec access, the image's
-                // own variable has a slot too, which holds its offset.
+                // Unrelaxed initial-exec accesses need a slot even for local TLS.
                 if import.is_none() && machine.initial_exec_slots() && machine.initial_exec(rela.kind) {
                     if target.weak_undefined {
                         return Err("a thread-local access to an undefined weak name needs a full link".into());
@@ -326,14 +286,14 @@ pub fn resolve(
                     let pointer = context.thread_pointer.ok_or("a thread-local access in an image without TLS")?;
                     let key = format!("{k}:{index}@tpoff").into_bytes();
                     let offset = Slot::Absolute(target.address.wrapping_sub(pointer));
-                    target.got = Some(slot_for(&mut slots, &key, areas, plan, offset)?);
+                    target.got = Some(slot_for(&mut slots, &key, areas, plan, offset)?.address());
                     continue;
                 }
                 if target.got.is_none()
                     && machine.needs_got(rela.kind, bytes, rela.offset, rela.addend, target, executable, &context)
                 {
                     let value = match import {
-                        Some(import) => Slot::Import(import.index),
+                        Some(import) => Slot::Import(import.index()),
                         None if target.weak_undefined => Slot::Absolute(0),
                         None if target.absolute => Slot::Absolute(target.address),
                         None => Slot::Address(target.address),
@@ -346,28 +306,24 @@ pub fn resolve(
                     // The image's own slot for the address serves as well.
                     let own = match value {
                         Slot::Address(address) => {
-                            let held: &Vec<(u64, u64)> = held.get_or_init(|| slots_held(par, image, areas.room));
+                            let held: &Vec<(u64, LinkedSlot)> = held.get_or_init(|| slots_held(par, image, areas.room));
                             let first = held.partition_point(|&(held, _)| held < address);
                             held.get(first).filter(|&&(held, _)| held == address).map(|(_, slot)| slot)
                         }
                         Slot::Absolute(_) | Slot::Import(_) | Slot::ThreadImport(_) => None,
                     };
                     target.got = Some(match own {
-                        Some(&slot) => slot,
-                        None => slot_for(&mut slots, &key, areas, plan, value)?,
+                        Some(&slot) => slot.address(),
+                        None => slot_for(&mut slots, &key, areas, plan, value)?.address(),
                     });
                 }
             }
         }
-        // The link's slots are those every object's accesses need: an
-        // object whose accesses are other ones has a link in full make
-        // other slots, or fewer.
+        // A different set of TLS slots requires a full link.
         let none = || bald_elf_replace_tls::uses(Vec::new());
         let now = bald_elf_replace_tls::uses(thread_uses.clone());
         let was = old.tls_uses.unwrap_or_else(none);
-        // An object may read more through the link's slots than it did,
-        // and none fewer: what it read may be read by nothing else, and a
-        // full link then has no such slot (`bald_elf_replace_tls::kept`).
+        // An object may add reads but cannot drop the last use of a slot (see kept).
         let kept = |read: &Vec<bald_elf_replace_tls::Used>| {
             let made = thread_slots.get_or_init(|| bald_elf_replace_tls::slots(par, image, &linked));
             let named = named.get_or_init(|| made.named.iter().map(|name| identity(name)).collect());
@@ -390,10 +346,9 @@ pub fn resolve(
         plan.objects[k].targets = targets;
         plan.owned.push((plan.stubs.len(), plan.slots.len()));
     }
+    imports.restore_preemptible(plan);
     let (deltas, turned) = options.hidden_call_targets.changes(&call_deltas)?;
-    // A first call to a hidden name makes a GNU link write it local: the
-    // patch does so for one a changed object defines, whose entry it
-    // writes anew. One an unchanged object defines keeps the entry it has.
+    // Localize new hidden calls only when this patch also rewrites the definition.
     for &(_, _, first) in &deltas {
         let Some(name) = first.and_then(|first| called.get(&first)) else { continue };
         if !plan.defined.iter().any(|defined| defined.contains_key(name)) {
@@ -401,8 +356,7 @@ pub fn resolve(
         }
         plan.gnu_called.push((name.clone(), true));
     }
-    // So for a target whose callers come from none, and back to global
-    // and hidden for one whose callers go: whoever defines it.
+    // Restore global hidden visibility when the last caller disappears.
     if !turned.is_empty() {
         let mut named: FxHashMap<(u32, u64, u64), Vec<u8>> = FxHashMap::default();
         if turned.iter().any(|(source, _)| !called.contains_key(source)) {
@@ -427,21 +381,18 @@ pub fn resolve(
     }
     Ok(())
 }
-/// The thread-locals among the objects' names that the image defines and
-/// exports: each one's dynamic symbol, and the slot the image reads its
-/// offset from, if it has one.
+/// Exported TLS names with their dynamic symbol index and possible offset slot.
 fn exported_thread_locals(
     par: &bald_par::Par,
     image: &Image<'_>,
     objects: &[(&Object<'_>, &Old)],
     machine: Machine,
-) -> FxHashMap<Vec<u8>, (u32, Option<u64>)> {
+) -> FxHashMap<Vec<u8>, (u32, Option<UnverifiedSlot>)> {
     let mut found = FxHashMap::default();
     let Some(symbols) = image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))) else {
         return found;
     };
-    // The names the objects reach thread-locally: an export of one of
-    // them is a thread-local now, whatever it was in the image.
+    // Classify TLS by the edit's accesses, regardless of the previous image.
     let mut named: rustc_hash::FxHashSet<&[u8]> = rustc_hash::FxHashSet::default();
     for (object, _) in objects {
         for i in 0..object.elf.sections.len() {
@@ -464,62 +415,10 @@ fn exported_thread_locals(
     }
     for rela in image.dynamic_relocations(par).iter().filter(|r| r.kind == machine.kinds().thread_offset) {
         if let Some(entry) = by_index.get(&rela.sym).and_then(|name| found.get_mut(name)) {
-            entry.1 = Some(rela.offset);
+            entry.1 = Some(UnverifiedSlot(rela.offset));
         }
     }
     found
-}
-/// The slots of the full link's global offset table that hold an address
-/// of the image's own, by that address: `.got` up to the room a patch adds
-/// its slots in (`room`, if the link left any). No patch writes them
-/// again, and the loader makes of each the address it would make of
-/// another slot for the same symbol.
-fn slots_held(par: &bald_par::Par, image: &Image<'_>, room: u64) -> Vec<(u64, u64)> {
-    let Some(table) = image.elf.find(b".got").map(|i| image.elf.sections[i]) else {
-        return Vec::new();
-    };
-    let end = if room == 0 { table.addr + table.size } else { room.min(table.addr + table.size) };
-    let within = |at: u64| table.addr <= at && at < end;
-    let relocated = image.dynamic_relocations(par).iter().filter(|rela| within(rela.offset));
-    if image.elf.header.kind == bald_elf_types::ET_DYN {
-        let relative = image.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().relative;
-        // Those a link packs are in a table of their own, with each value in its slot.
-        let packed = bald_elf_replace_relr::relatives(image, relative);
-        let addressed = relocated.chain(packed.iter().filter(|rela| within(rela.offset)));
-        let addressed = addressed.filter(|rela| rela.kind == relative && rela.sym == 0);
-        // In the order of the addresses, to look one up in.
-        let mut held: Vec<(u64, u64)> = addressed.map(|rela| (rela.addend as u64, rela.offset)).collect();
-        par.sort_unstable(&mut held);
-        return held;
-    }
-    // Where nothing is relocated at load, a slot holds its address already.
-    let filled: FxHashSet<u64> = relocated.map(|rela| rela.offset).collect();
-    let bytes = table.bytes(image.elf.data).unwrap_or_default();
-    let slot = |(i, word): (usize, &[u8; 8])| (u64::from_le_bytes(*word), table.addr + 8 * i as u64);
-    let held = bytes.as_chunks::<8>().0.iter().enumerate().map(slot);
-    let mut held: Vec<(u64, u64)> =
-        held.filter(|&(address, at)| address != 0 && within(at) && !filled.contains(&at)).collect();
-    par.sort_unstable(&mut held);
-    held
-}
-
-fn slot_for(
-    slots: &mut FxHashMap<Vec<u8>, u64>,
-    key: &[u8],
-    areas: &mut Areas,
-    plan: &mut Plan,
-    value: Slot,
-) -> Result<u64, String> {
-    if let Some(&slot) = slots.get(key) {
-        return Ok(slot);
-    }
-    // A slot of the global offset table is read-only once the loader has
-    // filled it, where the link left room that is.
-    let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
-    let at = area.take(8, 8)?;
-    plan.slots.push((at, value));
-    slots.insert(key.to_vec(), at);
-    Ok(at)
 }
 #[derive(Debug)]
 enum TargetError {
@@ -556,9 +455,8 @@ struct Bindings<'a, C, G, I> {
     changed: &'a C,
     globals: &'a G,
     imports: &'a I,
-    preemptible: &'a I,
 }
-impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: Names<Import>> Bindings<'_, C, G, I> {
+impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::ImportNames> Bindings<'_, C, G, I> {
     fn target(
         &self,
         symbol: Symbol,
@@ -587,15 +485,13 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: Names<Import>
             let address = addresses.get(section).copied().flatten().ok_or(TargetError::Dropped)?;
             return Ok(defined(address + symbol.value, symbol.size));
         }
-        // A shared library's export is whatever the loader binds the name to:
-        // its own definition's address serves only what describes the
-        // definition itself.
-        if let Some(import) = self.preemptible.named(name) {
+        // The loader binds shared exports. Their own addresses describe the definitions.
+        if let Some(import) = self.imports.preemptible(name) {
             let own = self.changed.named(name).map(|pinned| pinned.address);
             return Ok(Target {
-                address: own.unwrap_or(import.address),
-                got: import.got.or(import.plt_got),
-                import: Some(import.index),
+                address: own.unwrap_or(import.address()),
+                got: import.address_slot().map(LinkedSlot::address),
+                import: Some(import.index()),
                 ..Target::default()
             });
         }
@@ -622,11 +518,11 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: Names<Import>
                 ..defined(global.value, global.size)
             });
         }
-        if let Some(import) = self.imports.named(name) {
+        if let Some(import) = self.imports.get(name) {
             return Ok(Target {
-                address: import.address,
-                got: import.got.or(import.plt_got),
-                import: Some(import.index),
+                address: import.address(),
+                got: import.address_slot().map(LinkedSlot::address),
+                import: Some(import.index()),
                 ..Target::default()
             });
         }

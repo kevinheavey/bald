@@ -459,6 +459,7 @@ impl<'a> Lto<'a> {
             skipped.iter().map(|name| bald_input_archive::lto::encoded_llvm_name(name).into_owned()).collect();
         let mut adapter = opts.lto_adapter.clone();
         bald_wasm_options::thin_outputs::check_thin_outputs(opts, &compiler_names, &skipped_names)?;
+        adapter.regular_object = opts.lto_object.is_some();
         adapter.stage_wasm_temps = opts.saved_lto.is_some();
         adapter.preserve_relocation_model = opts.relocatable();
         adapter
@@ -589,7 +590,7 @@ impl<'a> Lto<'a> {
                 }
                 worker_modules.push(bald_llvm_lto_types::Module { identifier: &compiler_names[i], bytes, resolutions });
             }
-            bald_llvm_lto_adapter::adapter::compile(
+            bald_llvm_lto_adapter::adapter::compile_tasks(
                 self.compiled()?,
                 bald_llvm_lto_adapter::adapter::Request {
                     options: &adapter,
@@ -608,18 +609,13 @@ impl<'a> Lto<'a> {
             )?
         };
         if let Some(path) = &opts.lto_object {
-            for (index, bytes) in output.iter().enumerate() {
-                let path = if index == 0 {
-                    path.clone()
-                } else {
-                    let mut name = path.as_os_str().to_os_string();
-                    name.push(index.to_string());
-                    name.into()
-                };
+            for (&task, bytes) in &output {
+                let path = task.wasm_path(path);
                 opts.write_report(par, &path, bytes)
                     .with_context(|| format!("writing LTO object {}", path.display()))?;
             }
         }
+        let output: Vec<_> = output.into_values().collect();
         if let Some(mut replay) = replay {
             replay.generated = output.clone();
             self.rounds.push(replay);

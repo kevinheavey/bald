@@ -10,7 +10,13 @@ pub struct Active(Mutex<FxHashSet<PathBuf>>);
 
 impl Active {
     pub fn enter(&self, path: &Path) -> Result<Guard<'_>> {
-        let path = path.canonicalize().with_context(|| format!("opening script {}", path.display()))?;
+        let path = path
+            .canonicalize()
+            .or_else(|error| {
+                // Procfs pipe descriptors have no canonical filesystem path.
+                if path.metadata().is_ok_and(|m| !m.is_file()) { Ok(path.to_owned()) } else { Err(error) }
+            })
+            .with_context(|| format!("opening script {}", path.display()))?;
         let inserted = self.0.with(|active| active.insert(path.clone()));
         ensure!(inserted, "implicit linker script cycle at {}", path.display());
         Ok(Guard { active: self, path })
