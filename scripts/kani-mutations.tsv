@@ -36,6 +36,8 @@ INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.wri
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!keys.insert_at(slot, key)
 INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_list	let key = (u64::from(global.get()) << 4) | kind as u64;	let key = (u64::from(global.get()) << 3) | kind as u64;	demands.imports.len() == count
 INIT25	symbol-insertion/populate.rs	paired_keys_and_entries_follow_part_order	entry.write((position, kind, false));	entry.write((position, kind, true));	keys.0[i].0 == Some(u32::from(expected)) && pos as usize == i + 1 && !object
+INIT26.next	symbol-insertion-names/deferred/materialize.rs	successive_materializations_retain_prior_slots	self.names.set_len(start + total)	self.names.set_len(total)	n > self.1 && n <= 4
+INIT26.pair	symbol-insertion-names/deferred/materialize.rs	batches_preserve_prefix_and_filtered_names	at += count;	at += 0;	matches!(&batch.parts[2], Part::Names(r, 0) if *r == (2..4))
 INIT27	veneer-bins/build.rs	filtered_sites_fill_exact_bin_ranges	index: call.index + base	index: call.index + base.saturating_sub(1)	row.index as usize == i && row.site == site(i) && row.target == site(i) + 1024
 INIT28	version-script-lex/export_list/runs.rs	split_runs_write_only_complete_export_lists	at = skip(b, at + semi + 1);	at = skip(b, at + semi);	result.is_some() == valid
 INIT3	bucket-sort	serial_publication_requires_the_counted_histogram	end != wanted	end != wanted && next[0] != items.len()	output.is_some() == (before == after)
