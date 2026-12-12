@@ -776,7 +776,7 @@ fn write_map(
         [options.archive_members, &render_map(files, resolution, layout, (options.lld, demangle)), cross_reference]
             .concat();
     if let Some(path) = options.path {
-        bald_output_io::write_artifact(path, &map, output_transaction)
+        bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &map, output_transaction))
             .with_context(|| format!("cannot write map file {}", path.display()))?;
     }
     if options.print {

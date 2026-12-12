@@ -17,6 +17,7 @@ bald-resolve-extract-types.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-args = { path = "../bald-args" }
 bald-args-diagnostics = { path = "../bald-args-diagnostics" }
 bald-script-parse = { path = "../bald-script-parse" }

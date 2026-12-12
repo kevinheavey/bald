@@ -4,9 +4,10 @@ use std::{ffi::OsStr, ops::ControlFlow};
 
 fn selected(program: &str, args: &[&str]) -> (Option<String>, u64) {
     let diagnostics = Diagnostics::default();
-    let ControlFlow::Continue(args) =
-        parse_with_diagnostics_and_program(&diagnostics, args.iter().copied(), Some(OsStr::new(program))).unwrap()
-    else {
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(par, &diagnostics, args.iter().copied(), Some(OsStr::new(program)))
+    })
+    .unwrap() else {
         panic!("unexpected print request")
     };
     (args.elf.layout.package_metadata, diagnostics.warnings())
@@ -19,11 +20,12 @@ fn frontend_scalar_policy_and_replacement_order() {
         assert_eq!(selected("ld.bfd", &[&joined, "a.o"]), (None, 1));
         assert_eq!(selected("ld.lld", &[&joined, "a.o"]), (Some(payload.into()), 0));
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 ["--package-metadata", payload, "a.o"].into_iter(),
                 Some(OsStr::new("ld.lld")),
-            )
+            ))
             .is_err()
         );
     }

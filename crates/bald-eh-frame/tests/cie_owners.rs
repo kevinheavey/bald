@@ -11,7 +11,7 @@ fn fragment_owners_follow_cie_keys_and_input_order() {
             for shape in bald_test_support_eh_frame::Shape::ALL {
                 let fixture = Fixture::new(cies, fdes, shape);
                 bald_test_support_par::install(&pool, |par| {
-                    fixture.with_inputs(|diagnostics, files, resolution, placements| {
+                    fixture.with_inputs(par, |diagnostics, files, resolution, placements| {
                         fixture.check(&collect(par, diagnostics, files, resolution, placements).unwrap());
                     })
                 });

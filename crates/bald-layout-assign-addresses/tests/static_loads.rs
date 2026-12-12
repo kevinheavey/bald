@@ -36,40 +36,43 @@ fn group(sections: &[OutputSection], order: &[OutputSectionId], base: u64) -> Ve
 
 fn emit(sections: &[OutputSection], segments: &[Segment], base: u64, entry: u64) -> [u8; 64 + 3 * 56] {
     let mut header = [0u8; 64 + 3 * 56];
-    write_elf_headers(
-        &mut header,
-        ElfHeaderLayout {
-            paged: true,
-            arch: Arch::X86_64,
-            output_machine: EM_X86_64,
-            osabi: 0,
-            lld: false,
-            pie: false,
-            gnu_pie_executable: false,
-            entry_addr: entry,
-            e_flags: 0,
-            phnum: 3,
-            spare_program_headers: 0,
-            script_phdrs: None,
-            dynamic: None,
-            base,
-            outsecs: sections,
-            segments,
-            load_align: 4096,
-            phdr: false,
-            relro: None,
-            gnu_property_sec: None,
-            note_segments: &[],
-            eh_hdr_sec: None,
-            sframe_sec: None,
-            tls: None,
-            stack_exec: false,
-            gnu_stack: None,
-            s390_pgste: false,
-        },
-        0,
-        0,
-    )
+    bald_test_support_par::par(|par| {
+        write_elf_headers(
+            par,
+            &mut header,
+            ElfHeaderLayout {
+                paged: true,
+                arch: Arch::X86_64,
+                output_machine: EM_X86_64,
+                osabi: 0,
+                lld: false,
+                pie: false,
+                gnu_pie_executable: false,
+                entry_addr: entry,
+                e_flags: 0,
+                phnum: 3,
+                spare_program_headers: 0,
+                script_phdrs: None,
+                dynamic: None,
+                base,
+                outsecs: sections,
+                segments,
+                load_align: 4096,
+                phdr: false,
+                relro: None,
+                gnu_property_sec: None,
+                note_segments: &[],
+                eh_hdr_sec: None,
+                sframe_sec: None,
+                tls: None,
+                stack_exec: false,
+                gnu_stack: None,
+                s390_pgste: false,
+            },
+            0,
+            0,
+        )
+    })
     .expect("three ordinary static LOAD headers must fit");
     header
 }

@@ -33,7 +33,7 @@ pub struct RelocateInput<'a> {
     pub thunks: &'a bald_macho_thunks::BranchThunks,
 }
 
-pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
+pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
     let RelocateInput {
         output,
         sections,
@@ -53,7 +53,7 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
 
     // Each job copies and patches only its own input section's output range,
     // so the jobs can share the image while retaining disjoint writes.
-    bald_par::temp_root(|par| -> Result<()> {
+    {
         use rayon::prelude::*;
         let view = bald_parallel_write::SharedMut::new(&mut *output);
         let view = &view;
@@ -123,8 +123,7 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
             }?;
             Ok(())
         })?;
-        Ok(())
-    })?;
+    }
 
     if optimize_hints && arch == Arch::Arm64 {
         // A folded code atom is placed at its representative, where
@@ -137,9 +136,7 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
             .collect();
         let rebased_slots: FxHashSet<u64> =
             (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
-        bald_par::temp_root(|par| {
-            apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel)
-        });
+        apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel);
     }
     rewrite_tls_descriptor_offsets(output, sections)
 }
@@ -293,7 +290,7 @@ fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> 
     all
 }
 
-pub fn write_unwind(input: UnwindInput<'_>) -> Result<()> {
+pub fn write_unwind(par: &bald_par::Par, input: UnwindInput<'_>) -> Result<()> {
     let UnwindInput {
         arch,
         output,
@@ -321,26 +318,24 @@ pub fn write_unwind(input: UnwindInput<'_>) -> Result<()> {
                 usize::try_from(section.size).map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
             let end = offset.checked_add(size).context("Mach-O __eh_frame range overflows usize")?;
             let bytes = output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
-            Ok(bald_par::temp_root(|par| fde_offsets(par, bytes, section)))
+            Ok(fde_offsets(par, bytes, section))
         })
         .transpose()?
         .unwrap_or_default();
-    bald_par::temp_root(|par| {
-        bald_macho_unwind_write::write_unwind_info(
-            par,
-            output,
-            &bald_macho_unwind_write::UnwindInfoInputs {
-                arch,
-                unwind_sec: unwind_section,
-                out_secs: sections,
-                placements,
-                objects,
-                imports,
-                object_names,
-                personality_indices,
-                fde_offsets: &fde_offsets,
-                base,
-            },
-        )
-    })
+    bald_macho_unwind_write::write_unwind_info(
+        par,
+        output,
+        &bald_macho_unwind_write::UnwindInfoInputs {
+            arch,
+            unwind_sec: unwind_section,
+            out_secs: sections,
+            placements,
+            objects,
+            imports,
+            object_names,
+            personality_indices,
+            fde_offsets: &fde_offsets,
+            base,
+        },
+    )
 }

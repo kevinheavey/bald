@@ -45,7 +45,7 @@ impl<'a> PdbOutput<'a> {
 
     /// The PDB will be at least `lower` bytes: create and map it now, and
     /// fault that much in on helper threads (see `crate::map`).
-    pub fn hint(&self, lower: usize) {
+    pub fn hint(&self, par: &bald_par::Par, lower: usize) {
         #[cfg(windows)]
         {
             // One helper faulted file pages in at 4.3 GiB/s, eight at 8.8,
@@ -72,11 +72,25 @@ impl<'a> PdbOutput<'a> {
                 let reserve = (large_mib as usize) << 19;
                 free_memory().map_or(0, |free| free.saturating_sub(reserve + LARGE_RESERVE))
             };
-            self.early.with(|early| {
-                if early.is_none() && room < EARLY_MIN {
-                    return;
+            let begun = self.early.with(|early| (early.is_some() || room >= EARLY_MIN).then_some(early.is_some()));
+            match begun {
+                None => return,
+                // Created outside the lock: the transaction's artifact check
+                // may read inputs in parallel. A racing hint's create fails
+                // (the path is already tracked) and yields to the one that
+                // made the file.
+                Some(false) => {
+                    let fresh = self.begin(par);
+                    let unused = self.early.with(|early| match early {
+                        None | Some(Early::Failed) => early.replace(fresh),
+                        Some(_) => Some(fresh),
+                    });
+                    drop(unused);
                 }
-                if let Early::Mapped(map) = early.get_or_insert_with(|| self.begin()) {
+                Some(true) => {}
+            }
+            self.early.with(|early| {
+                if let Some(Early::Mapped(map)) = early {
                     // Pages mapped but not yet faulted in will still take from
                     // the free memory `room` counts. A failure only leaves the
                     // rest for `write` to map.
@@ -85,12 +99,12 @@ impl<'a> PdbOutput<'a> {
             });
         }
         #[cfg(not(windows))]
-        let _ = lower;
+        let _ = (par, lower);
     }
 
     #[cfg(windows)]
-    fn begin(&self) -> Early {
-        let Ok(file) = bald_output_io::create_artifact(self.path, self.transaction) else {
+    fn begin(&self, par: &bald_par::Par) -> Early {
+        let Ok(file) = bald_output_io::create_artifact(par, self.path, self.transaction) else {
             return Early::Failed;
         };
         if !(bald_output_windows_map::image_mapping_supported()
@@ -114,7 +128,12 @@ impl<'a> PdbOutput<'a> {
     }
 
     /// Write the PDB, now `size` bytes, through `populate`.
-    pub fn write(&self, size: usize, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>) -> Result<()> {
+    pub fn write(
+        &self,
+        par: &bald_par::Par,
+        size: usize,
+        populate: &mut dyn FnMut(&mut [u8]) -> Result<()>,
+    ) -> Result<()> {
         let context = || format!("cannot create PDB file {}", self.path.display());
         #[cfg(windows)]
         {
@@ -140,7 +159,7 @@ impl<'a> PdbOutput<'a> {
                     .with_context(context);
             }
         }
-        bald_output_io::write_pdb_artifact(self.path, size, self.transaction, populate).with_context(context)
+        bald_output_io::write_pdb_artifact(par, self.path, size, self.transaction, populate).with_context(context)
     }
 }
 

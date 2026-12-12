@@ -22,6 +22,7 @@ pub fn preserve_read_order(previous: &mut Selection, next: &mut Selection) {
 /// Reuse the DSO name catalog but restore sparse backward member arrivals
 /// before querying original IR demand again after input compaction.
 pub fn restore_reads(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     raw: &[RawInput<'_>],
     libraries: &[usize],
@@ -33,7 +34,7 @@ pub fn restore_reads(
         return;
     }
     if scan.is_none() {
-        bald_par::temp_root(|par| first_read_libraries(par, keys, raw, libraries, live, scan));
+        first_read_libraries(par, keys, raw, libraries, live, scan);
     }
     *scan = scan.as_ref().map(|scan| scan.after_loads(loads));
 }

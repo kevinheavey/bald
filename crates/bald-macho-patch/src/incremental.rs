@@ -7,20 +7,27 @@ use bald_macho_incr_state::{ObjectNames, StateView};
 /// `declined` receives the snapshot the proof decoded, unchanged, when it
 /// declines before changing it.
 pub fn patch(
+    par: &bald_par::Par,
     request: &PatchRequest<'_, '_, '_>,
     changes: &ForeignChanges,
     state: &ObjectNames<'_>,
     declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
 ) -> Option<Result<(), String>> {
     let cache = request.cache.cache_path()?;
-    let plan =
-        match bald_macho_patch_proof::prove_or_return::<true>(request.context, cache, request.output, changes, None) {
-            Ok(plan) => plan,
-            Err((_, snapshot)) => {
-                *declined = snapshot;
-                return None;
-            }
-        };
+    let plan = match bald_macho_patch_proof::prove_or_return::<true>(
+        par,
+        request.context,
+        cache,
+        request.output,
+        changes,
+        None,
+    ) {
+        Ok(plan) => plan,
+        Err((_, snapshot)) => {
+            *declined = snapshot;
+            return None;
+        }
+    };
     // Atom coordinates in the state stay identical only when the ordinary
     // proof preserved the complete input and output structure. Objects
     // keep their names but for renames, which keep their lengths: rustc's
@@ -48,35 +55,29 @@ pub fn patch(
         return None;
     }
     let (old_uuid, uuid) = (state.uuid, plan.uuid);
-    let result = commit(request, changes, plan);
+    let result = commit(par, request, changes, plan);
     if result.is_ok() {
         let (output, cache) = (request.output.to_owned(), cache.to_owned());
         let state_path = bald_macho_incr_state::path_beside(&cache);
-        request.context.defer(move |context| {
-            bald_par::temp_root(|par| {
-                bald_output_clone::cleanup::with_retention(
-                    par,
-                    context.mac_cleanup_executor(),
-                    || bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)),
-                    || {
-                        // Only the UUID, renamed names and the checksum change:
-                        // write those blocks of a clone of the state.
-                        let written = bald_input_cache_io::read_regular(&state_path).ok().is_some_and(|bytes| {
-                            let next = bald_par::temp_root(|par| {
-                                StateView::parse(par, &bytes).filter(|state| state.uuid == old_uuid).and_then(|state| {
-                                    state.encode_renamed(par, uuid, |name| renamed.get(name).cloned())
-                                })
-                            });
-                            next.is_some_and(|next| {
-                                bald_output_clone::replace_changed(&state_path, &bytes, &next).is_ok()
-                            })
-                        });
-                        if !written {
-                            let _ = std::fs::remove_file(&state_path);
-                        }
-                    },
-                )
-            });
+        request.context.defer(move |par, context| {
+            bald_output_clone::cleanup::with_retention(
+                par,
+                context.mac_cleanup_executor(),
+                |par| bald_output_retain::retain(par, &output, &cache),
+                |par| {
+                    // Only the UUID, renamed names and the checksum change:
+                    // write those blocks of a clone of the state.
+                    let written = bald_input_cache_io::read_regular(&state_path).ok().is_some_and(|bytes| {
+                        let next = StateView::parse(par, &bytes)
+                            .filter(|state| state.uuid == old_uuid)
+                            .and_then(|state| state.encode_renamed(par, uuid, |name| renamed.get(name).cloned()));
+                        next.is_some_and(|next| bald_output_clone::replace_changed(&state_path, &bytes, &next).is_ok())
+                    });
+                    if !written {
+                        let _ = std::fs::remove_file(&state_path);
+                    }
+                },
+            );
         });
     }
     Some(result)

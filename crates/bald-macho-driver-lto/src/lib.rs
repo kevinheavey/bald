@@ -19,7 +19,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 type DylibExports<'link, 'a> = dyn FnMut(&LoadedState<'link>, &[&[u8]]) -> Result<FxHashMap<Vec<u8>, usize>> + 'a;
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn run_lto<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     state: &mut LoadedState<'link>,
     request: &LoadRequest<'_, '_>,
@@ -81,15 +83,15 @@ pub fn run_lto<'link>(
         }
     }
     .ok_or_else(|| anyhow::anyhow!("this link has LLVM bitcode inputs but no LTO library; pass --lto-library"))?;
-    bald_par::temp_root(|par| mmap_input(par, input_context, &library))?;
+    mmap_input(par, input_context, &library)?;
     let backend = [request.llvm_options, &settings.backend].concat();
     let lto = Session::open_with_options(&library, &backend)?;
-    bald_par::temp_root(|par| mmap_input(par, input_context, lto.runtime().image()))?;
+    mmap_input(par, input_context, lto.runtime().image())?;
     // Cache category metadata only for ObjC in this immutable arena/libLTO session.
     let mut objc_members: Option<Box<FxHashMap<(usize, usize), u8>>> = request.options.objc_load.then(Default::default);
     let mut native_visible = FxHashSet::default();
     loop {
-        select_bitcode_archive_members(state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
+        select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
         if let Some(error) = &unsupported_apple
             && state.bitcode.iter().any(|input| bald_llvm_irsymtab::apple_producer(input.bytes()))
         {
@@ -191,7 +193,7 @@ pub fn run_lto<'link>(
         let mut compilation = lto.native_link(&bitcode, options).with_adapter_options(settings.adapter.clone());
         let explicit = request.options.lto_adapter.as_deref();
         let worker = match compilation.adapter(explicit, input_context.verbose(), |path| {
-            bald_par::temp_root(|par| bald_input_probe::record_file_probe(par, input_context, path))
+            bald_input_probe::record_file_probe(par, input_context, path)
         }) {
             Ok(worker) => Some(worker),
             // Xcode ships no LLVM headers for a helper; use libLTO directly.
@@ -301,7 +303,7 @@ pub fn run_lto<'link>(
         }
         let generated_end = state.objects.len();
         // Include internalized IR providers so generated references retain archive precedence.
-        select_bitcode_archive_members(state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
+        select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
         if state.objects.len() == generated_end && state.bitcode.len() == bitcode_count {
             break;
         }
@@ -313,6 +315,7 @@ pub fn run_lto<'link>(
     Ok(())
 }
 fn select_bitcode_archive_members<'link>(
+    par: &bald_par::Par,
     state: &mut LoadedState<'link>,
     roots: &[&[u8]],
     lto: &Session,
@@ -504,9 +507,9 @@ fn select_bitcode_archive_members<'link>(
             state.archive_members.push(member);
         }
     }
-    state.objects.extend(bald_par::temp_root(|par| {
+    state.objects.extend({
         par.into_iter(native).map(bald_macho_load_types::ArchiveMember::materialize).collect::<Result<Vec<_>>>()
-    })?);
+    }?);
     Ok(())
 }
 

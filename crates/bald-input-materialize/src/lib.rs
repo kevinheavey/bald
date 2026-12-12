@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, bail};
-use bald_par::Once;
+use bald_par::{Once, ParIteratorExt};
 use rayon::prelude::*;
 
 use bald_input_parse::{parse_object, parse_object_prehashed};
@@ -25,15 +25,17 @@ fn with_archive_origin<'link>(
 /// Convert expanded units into loaded files. Expansion already did the heavy
 /// per-unit work, so only unclaimed LTO candidates still need real work.
 pub fn materialize_raw<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: Vec<RawInput<'link>>,
     lld: bool,
 ) -> Result<Vec<LoadedFile<'link>>> {
-    materialize_partial(storage, raw, lld, false).map(|(loaded, _)| loaded)
+    materialize_partial(par, storage, raw, lld, false).map(|(loaded, _)| loaded)
 }
 
 /// Capture IR identity only in the existing unclaimed-LTO materialization path.
 pub fn materialize_partial<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: Vec<RawInput<'link>>,
     lld: bool,
@@ -52,10 +54,8 @@ pub fn materialize_partial<'link>(
                     .collect(),
             )
         });
-        // Phase B: `materialize_raw` and `materialize_partial` take the caller's `Par`.
-        let loaded = bald_par::temp_root(|par| {
-            par.into_iter(raw).map(|unit| materialize_one(storage, unit, lld)).collect::<Result<_>>()
-        })?;
+        let loaded =
+            par.into_iter(raw).map_par(|par, unit| materialize_one(par, storage, unit, lld)).collect::<Result<_>>()?;
         return Ok((loaded, unclaimed));
     }
     // Reserve up front: collecting into `Result<Vec<_>>` discards the size
@@ -63,12 +63,17 @@ pub fn materialize_partial<'link>(
     // up on the profile.
     let mut out = Vec::with_capacity(raw.len());
     for u in raw {
-        out.push(materialize_one(storage, u, lld)?);
+        out.push(materialize_one(par, storage, u, lld)?);
     }
     Ok((out, None))
 }
 
-fn materialize_one<'link>(storage: &'link LinkStorage, raw: RawInput<'link>, lld: bool) -> Result<LoadedFile<'link>> {
+fn materialize_one<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    raw: RawInput<'link>,
+    lld: bool,
+) -> Result<LoadedFile<'link>> {
     match raw {
         RawInput::Object(obj) => Ok(LoadedFile::Eager(obj)),
         // An LTO candidate no plugin claimed. A command-line unit parses like
@@ -104,7 +109,7 @@ fn materialize_one<'link>(storage: &'link LinkStorage, raw: RawInput<'link>, lld
                     );
                 }
                 // A declined fat LTO member still links via its machine code.
-                let scan = bald_par::temp_root(|par| scan_elf_member(par, storage, name, data))?;
+                let scan = scan_elf_member(par, storage, name, data)?;
                 // SAFETY: metadata teardown does not read borrowed input.
                 Ok(LoadedFile::Lazy(storage.with_arena(|arena| unsafe {
                     arena.boxed_borrowed(MemberUnit {
@@ -120,7 +125,7 @@ fn materialize_one<'link>(storage: &'link LinkStorage, raw: RawInput<'link>, lld
                     })
                 })))
             } else {
-                let object = bald_par::temp_root(|par| parse_object(par, storage, name, data))?;
+                let object = parse_object(par, storage, name, data)?;
                 object.origin = object.origin.with_rank(u.rank);
                 Ok(LoadedFile::Eager(with_archive_origin(object, (u.archive_name_len, u.rank))))
             }
@@ -165,6 +170,7 @@ impl<'link> PreParsed<'link> {
     /// Parse member `idx` into its slot. Called from the drain's scope.
     pub fn fill(
         &self,
+        par: &bald_par::Par,
         storage: &'link LinkStorage,
         idx: usize,
         name: &'link str,
@@ -176,9 +182,9 @@ impl<'link> PreParsed<'link> {
             // Parsing may start parallel work, so it runs outside the cell;
             // a racing filler's parse is identical, and the first one stored wins.
             let parsed = match slot.globals.get().copied() {
-                Some(globals) => bald_par::temp_root(|par| parse_object_prehashed(par, storage, name, data, globals)),
+                Some(globals) => parse_object_prehashed(par, storage, name, data, globals),
                 // Defensive: extraction records metadata before it can spawn.
-                None => bald_par::temp_root(|par| parse_object(par, storage, name, data)),
+                None => parse_object(par, storage, name, data),
             }
             .map(|object| with_archive_origin(object, origin));
             let _ = slot.object.set(parsed);
@@ -221,6 +227,7 @@ impl<'link> MaterializedInputs<'link> {
 /// kinds have been split apart.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn materialize_pre_indexed<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     loaded: Vec<LoadedFile<'link>>,
     live: &[bool],
@@ -245,31 +252,26 @@ pub fn materialize_pre_indexed<'link>(
     // Only extracted lazy members still need parsing; an all-eager list (the
     // common object-only link) skips the parallel pass and its barrier.
     let indexed: Vec<(usize, FileRef<'link>)> = if objs.iter().any(|(_, f)| matches!(f, LoadedFile::Lazy(_))) {
-        // Phase B: `materialize_pre_indexed` takes the caller's `Par`.
-        bald_par::temp_root(|par| {
-            par_collect_ok(
-                par,
-                par.into_iter(objs).map(|(i, f)| {
-                    let obj = match f {
-                        LoadedFile::Eager(obj) => Ok(obj),
-                        // Served from the drain's pipeline when it got there first; the
-                        // fallback keeps this correct if the pipeline is off or a slot
-                        // was never filled.
-                        LoadedFile::Lazy(member) => match pre.and_then(|p| p.take(i)) {
-                            Some(r) => r,
-                            // The scan already produced parser-native metadata, even
-                            // when this small archive did not start a parse pipeline.
-                            None => bald_par::temp_root(|par| {
-                                parse_object_prehashed(par, storage, member.name, member.data, member.meta)
-                            })
+        par_collect_ok(
+            par,
+            par.into_iter(objs).map_par(|par, (i, f)| {
+                let obj = match f {
+                    LoadedFile::Eager(obj) => Ok(obj),
+                    // Served from the drain's pipeline when it got there first; the
+                    // fallback keeps this correct if the pipeline is off or a slot
+                    // was never filled.
+                    LoadedFile::Lazy(member) => match pre.and_then(|p| p.take(i)) {
+                        Some(r) => r,
+                        // The scan already produced parser-native metadata, even
+                        // when this small archive did not start a parse pipeline.
+                        None => parse_object_prehashed(par, storage, member.name, member.data, member.meta)
                             .map(|o| with_archive_origin(o, (member.archive_name_len, member.rank))),
-                        },
-                        LoadedFile::Dso(_) => unreachable!(),
-                    }?;
-                    Ok((i, obj))
-                }),
-            )
-        })?
+                    },
+                    LoadedFile::Dso(_) => unreachable!(),
+                }?;
+                Ok((i, obj))
+            }),
+        )?
     } else {
         objs.into_iter()
             .map(|(i, f)| match f {
@@ -288,6 +290,7 @@ pub fn materialize_pre_indexed<'link>(
 /// them after extraction.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn materialize_selected_raw<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: Vec<RawInput<'link>>,
     live: &[bool],
@@ -309,32 +312,27 @@ pub fn materialize_selected_raw<'link>(
             other => objs.push((i, other)),
         }
     }
-    // Phase B: `materialize_selected_raw` takes the caller's `Par`.
-    let indexed: Vec<(usize, FileRef<'link>)> = bald_par::temp_root(|par| {
-        par_collect_ok(
-            par,
-            par.into_iter(objs).map(|(i, unit)| {
-                let obj = match unit {
-                    RawInput::Object(obj) => Ok(obj),
-                    RawInput::Member(member) => match pre.and_then(|p| p.take(i)) {
-                        Some(result) => result,
-                        None => bald_par::temp_root(|par| {
-                            parse_object_prehashed(par, storage, member.name, member.data, member.meta)
-                        })
+    let indexed: Vec<(usize, FileRef<'link>)> = par_collect_ok(
+        par,
+        par.into_iter(objs).map_par(|par, (i, unit)| {
+            let obj = match unit {
+                RawInput::Object(obj) => Ok(obj),
+                RawInput::Member(member) => match pre.and_then(|p| p.take(i)) {
+                    Some(result) => result,
+                    None => parse_object_prehashed(par, storage, member.name, member.data, member.meta)
                         .map(|obj| with_archive_origin(obj, (member.archive_name_len, member.rank))),
-                    },
-                    // The driver only selects this path after proving no LTO unit
-                    // remains, but keep the failure explicit if that invariant is
-                    // ever weakened.
-                    RawInput::Lto(_) => {
-                        return Err(bald_error::internal("internal error: LTO unit in raw materialization"));
-                    }
-                    RawInput::Dso(_) => unreachable!(),
-                }?;
-                Ok((i, obj))
-            }),
-        )
-    })?;
+                },
+                // The driver only selects this path after proving no LTO unit
+                // remains, but keep the failure explicit if that invariant is
+                // ever weakened.
+                RawInput::Lto(_) => {
+                    return Err(bald_error::internal("internal error: LTO unit in raw materialization"));
+                }
+                RawInput::Dso(_) => unreachable!(),
+            }?;
+            Ok((i, obj))
+        }),
+    )?;
     Ok(MaterializedInputs::new(indexed, dsos, dso_indices))
 }
 

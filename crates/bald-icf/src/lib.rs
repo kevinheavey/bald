@@ -55,17 +55,6 @@ pub struct AddressPolicy<'a> {
 }
 
 pub fn compute(
-    files: &[FileRef],
-    discarded: &[Option<Vec<bool>>],
-    resolution: &Resolution,
-    mode: IcfMode,
-    arch: Arch,
-    policy: &AddressPolicy<'_>,
-) -> Result<Folds> {
-    bald_par::temp_root(|par| compute_in(par, files, discarded, resolution, mode, arch, policy))
-}
-
-fn compute_in(
     par: &bald_par::Par,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
@@ -83,7 +72,7 @@ fn compute_in(
     // `--icf=all --ignore-data-address-equality` lets every address be
     // shared, so the significance walk would decide nothing.
     let significant = (mode == IcfMode::Safe || !policy.ignore_data_address_equality)
-        .then(|| AddressSignificance::new(files, resolution, policy.exported));
+        .then(|| AddressSignificance::new(par, files, resolution, policy.exported));
     if mode == IcfMode::Safe
         && let Some(significant) = &significant
     {
@@ -96,6 +85,7 @@ fn compute_in(
         }
     }
     let locations = collect_candidates(
+        par,
         files,
         discarded,
         mode,
@@ -153,7 +143,7 @@ fn compute_in(
             })
         })
         .collect();
-    let mut classes = refine_classes(files, &fde_indexes, &candidates, arch, &target_context);
+    let mut classes = refine_classes(par, files, &fde_indexes, &candidates, arch, &target_context);
     if policy.script.is_some() {
         separate_outputs(
             files,
@@ -162,7 +152,7 @@ fn compute_in(
             policy.prescan,
             (&locations.order, &locations.counts),
             (&mut candidates, &mut classes),
-            |candidates| refine_classes(files, &fde_indexes, candidates, arch, &target_context),
+            |candidates| refine_classes(par, files, &fde_indexes, candidates, arch, &target_context),
         );
     }
     // Millions of candidate records own small vectors. Freeing them, even in

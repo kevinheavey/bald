@@ -217,6 +217,7 @@ pub fn apply_symbol_order(
     reason = "call-graph ordering keeps phase state and independent policies explicit"
 )]
 pub fn apply_call_graph_order(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     output_transaction: &bald_output_io::OutputTransaction,
     files: &[FileRef],
@@ -283,7 +284,7 @@ pub fn apply_call_graph_order(
             };
             let graph_order: Vec<InputSectionId> = node_order.into_iter().map(|node| nodes[node.index()]).collect();
             if let Some(path) = print_order {
-                write_symbol_order(path, output_transaction, &graph_order, files, resolution)?;
+                write_symbol_order(par, path, output_transaction, &graph_order, files, resolution)?;
             }
             order = graph_order;
         }

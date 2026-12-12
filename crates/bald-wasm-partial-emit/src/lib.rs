@@ -40,6 +40,7 @@ impl Output {
     }
 }
 pub fn emit(
+    par: &bald_par::Par,
     opts: &bald_wasm_options::Options,
     objects: &[Object<'_>],
     active: &[bool],
@@ -611,21 +612,19 @@ pub fn emit(
             global_names[index as usize].get_or_insert(objects[r.0].symbols[r.1].name);
         }
         let data_names = data_layout.groups.iter().map(|g| Some(g.name.as_str())).collect();
-        bald_par::temp_root(|par| {
-            bald_wasm_metadata::metadata::names(
-                par,
-                &mut out.bytes,
-                opts,
-                &[
-                    // wasm-ld names no tables.
-                    (1, function_names),
-                    (7, global_names),
-                    (9, data_names),
-                ],
-                &literal,
-                None,
-            )
-        });
+        bald_wasm_metadata::metadata::names(
+            par,
+            &mut out.bytes,
+            opts,
+            &[
+                // wasm-ld names no tables.
+                (1, function_names),
+                (7, global_names),
+                (9, data_names),
+            ],
+            &literal,
+            None,
+        );
     }
     bald_wasm_metadata::metadata::append(&mut out.bytes, objects, active, features, opts);
     if opts.print_map || opts.map.is_some() {
@@ -657,7 +656,7 @@ pub fn emit(
                 })
             })
             .collect();
-        reports::map(opts, &out.bytes, counts[0], counts[2], rows)?;
+        reports::map(par, opts, &out.bytes, counts[0], counts[2], rows)?;
     }
     Ok(out.bytes)
 }

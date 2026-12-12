@@ -242,6 +242,7 @@ type MemberRefs = Once<Box<[Ref]>>;
 /// The members lld loads, or None where the engine must decide (`simple`:
 /// the caller asks for nothing the engine alone records).
 pub fn select<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
     roots: &Roots<'_>,
@@ -253,9 +254,7 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     if !simple || !files.iter().any(lazy) {
         return None;
     }
-    let selection = bald_par::temp_root(|par| {
-        if eligible(par, files, roots) { decide(par, storage, files, roots, parse) } else { None }
-    })?;
+    let selection = (if eligible(par, files, roots) { decide(par, storage, files, roots, parse) } else { None })?;
     if bald_env::verify_onepass() {
         PLANNED.with(|planned| *planned = Some(selection.live));
         return None;
@@ -507,7 +506,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         })
     });
     let started: Vec<AtomicBool> = (0..if pre.is_some() { end } else { 0 }).map(|_| AtomicBool::new(false)).collect();
-    let parse_member = |index: usize| {
+    let parse_member = |par: &bald_par::Par, index: usize| {
         let (Some(parsed), ExtractionView::Summary { name, data, .. }) = (pre, files[index].extraction_view()) else {
             return;
         };
@@ -518,7 +517,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
             parsed.remember_globals(index, meta);
         }
         let origin = (files[index].archive_name_len(), files[index].rank());
-        if let Some(object) = parsed.fill(storage, index, name, data, origin)
+        if let Some(object) = parsed.fill(par, storage, index, name, data, origin)
             && let Some(analyze) = on_parsed
         {
             analyze(index, object);
@@ -549,12 +548,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
             // while it parses.
             for chunk in starting.chunks(PARSE_RUN) {
                 let chunk = chunk.to_vec();
-                scope.spawn(move |_, _| {
+                scope.spawn(move |par, _| {
                     for (k, &index) in chunk.iter().enumerate() {
                         if let Some(&next) = chunk.get(k + 1) {
                             prefetch_headers(files[next].extraction_view());
                         }
-                        parse_member(index);
+                        parse_member(par, index);
                     }
                 });
             }

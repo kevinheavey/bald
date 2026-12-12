@@ -36,6 +36,7 @@ bald-execution.workspace = true
 bald-input-name.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [lints]

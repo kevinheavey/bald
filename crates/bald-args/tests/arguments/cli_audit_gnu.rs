@@ -8,7 +8,9 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse<'a>(diagnostics: &Diagnostics, program: &str, argv: &[&'a str]) -> anyhow::Result<Args<'a>> {
-    match parse_with_diagnostics_and_program(diagnostics, argv.iter().copied(), Some(OsStr::new(program)))? {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(par, diagnostics, argv.iter().copied(), Some(OsStr::new(program)))
+    })? {
         ControlFlow::Continue(args) => Ok(args),
         ControlFlow::Break(text) => anyhow::bail!("unexpected print: {text}"),
     }

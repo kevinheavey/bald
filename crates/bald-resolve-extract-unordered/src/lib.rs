@@ -374,6 +374,7 @@ fn exposed_drain<'link>(
 /// bookkeeping runs too and this returns true. Otherwise nothing changes.
 #[expect(clippy::too_many_arguments, reason = "the drain's state, passed through unchanged")]
 pub fn drain<'a, 'link, 'table, M, R, E>(
+    par: &bald_par::Par,
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
     (members, summaries): (&M, &(dyn Fn(usize) -> Option<LazyRows<'link>> + Sync)),
@@ -395,9 +396,8 @@ where
     // member to price this gate cost a small link (musl's libc.a) 11%.
     let end = live.len();
     let exposed = |par: &Par| exposed_drain(par, summaries, end, queue.len());
-    let settled = bald_par::temp_root(|par| {
-        settle(par, lazy, chosen, members, rename, want_why, (queue, causes), live, plan, on_extract, exposed)
-    })?;
+    let settled =
+        settle(par, lazy, chosen, members, rename, want_why, (queue, causes), live, plan, on_extract, exposed)?;
     if !settled {
         return Ok(false);
     }

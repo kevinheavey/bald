@@ -51,7 +51,11 @@ pub struct PostResolutionRequest<'a, 'link> {
     pub discarded: &'a mut [Option<Vec<bool>>],
 }
 
-pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) -> Result<Vec<SectionFold>> {
+pub fn apply(
+    par: &bald_par::Par,
+    diagnostics: &Diagnostics,
+    request: PostResolutionRequest<'_, '_>,
+) -> Result<Vec<SectionFold>> {
     let PostResolutionRequest {
         options,
         timer,
@@ -79,11 +83,10 @@ pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) 
     report_why_live(diagnostics, options.why_live, files, resolution, discarded, options.icf.binding.lld)?;
     timer.phase("gc");
     if let Some(path) = options.symbol_counts {
-        timer.exclude(|| write_symbol_counts(path, output_transaction, files, dsos, resolution, archive_counts))?;
+        timer
+            .exclude(|| write_symbol_counts(par, path, output_transaction, files, dsos, resolution, archive_counts))?;
     }
-    let folds = bald_par::temp_root(|par| {
-        compute_icf(par, diagnostics, options.icf, files, (dsos, needed), resolution, discarded, arch)
-    })?;
+    let folds = compute_icf(par, diagnostics, options.icf, files, (dsos, needed), resolution, discarded, arch)?;
     if options.icf.mode != IcfArg::None && !options.icf.relocatable {
         timer.phase("icf");
     }
@@ -159,7 +162,7 @@ fn compute_icf(
             ))
         })
         .collect::<rustc_hash::FxHashSet<_>>();
-    let exported = exported_sections(options, files, resolution);
+    let exported = exported_sections(par, options, files, resolution);
     let policy = bald_icf::AddressPolicy {
         binding: options.binding,
         merge_prescan: options.merge_prescan,
@@ -171,7 +174,7 @@ fn compute_icf(
         keep_text_prefix: options.keep_text_prefix,
         prescan: options.prescan,
     };
-    let folds = bald_icf::compute(files, discarded, resolution, mode, arch, &policy)?;
+    let folds = bald_icf::compute(par, files, discarded, resolution, mode, arch, &policy)?;
     if options.print_sections {
         report_icf(files, &folds, options.binding.lld);
     }
@@ -236,12 +239,13 @@ fn discard_link_order_dependents(
 /// Known export sections: GC export roots for -shared/--export-dynamic, otherwise
 /// --dynamic-list and DSO definitions/references, including definitions without relocations.
 fn exported_sections(
+    par: &bald_par::Par,
     options: IcfOptions<'_>,
     files: &[FileRef<'_>],
     resolution: &resolve::Resolution<'_>,
 ) -> Vec<InputSectionId> {
     if options.exports_all {
-        return bald_gc_start_stop::exports::exported_section_roots(files, resolution, options.version_script);
+        return bald_gc_start_stop::exports::exported_section_roots(par, files, resolution, options.version_script);
     }
     let section_of = |id: bald_input_types::GlobalId| {
         let global = &resolution.globals[id.index()];
@@ -320,7 +324,12 @@ pub fn icf_needs_alignment(files: &[FileRef<'_>], folds: &[SectionFold]) -> bool
 /// Returns whether a merge section's alignment changed: only that can
 /// stale the pre-layout's merge-string prescan, since classification reads
 /// no alignment.
-pub fn align_icf_members<'link>(files: &mut [FileRef<'link>], folds: &[SectionFold], enabled: bool) -> bool {
+pub fn align_icf_members<'link>(
+    par: &bald_par::Par,
+    files: &mut [FileRef<'link>],
+    folds: &[SectionFold],
+    enabled: bool,
+) -> bool {
     if !enabled {
         return false;
     }
@@ -329,16 +338,14 @@ pub fn align_icf_members<'link>(files: &mut [FileRef<'link>], folds: &[SectionFo
     let stricter: Vec<_> = {
         use rayon::prelude::*;
         let files: &[FileRef<'link>] = files;
-        bald_par::temp_root(|par| {
-            par.iter(folds)
-                .filter_map(|fold| {
-                    let (removed, kept) = (fold.removed(), fold.representative());
-                    let align = files[removed.file().index()].sections[removed.section().index()].sh_addralign;
-                    let section = &files[kept.file().index()].sections[kept.section().index()];
-                    (align > section.sh_addralign).then_some((kept, align))
-                })
-                .collect()
-        })
+        par.iter(folds)
+            .filter_map(|fold| {
+                let (removed, kept) = (fold.removed(), fold.representative());
+                let align = files[removed.file().index()].sections[removed.section().index()].sh_addralign;
+                let section = &files[kept.file().index()].sections[kept.section().index()];
+                (align > section.sh_addralign).then_some((kept, align))
+            })
+            .collect()
     };
     let merge = stricter.iter().any(|(kept, _)| {
         files[kept.file().index()].sections[kept.section().index()].sh_flags & bald_elf_types::SHF_MERGE != 0

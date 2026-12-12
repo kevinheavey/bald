@@ -23,8 +23,9 @@ fn target_binary_forgets_speculative_search_dirs_before_later_library_search() {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None);
         context.script_format.configure_modes(&[(2, false)]);
-        let expanded =
-            expand_inputs_with_stats(&context, &[input(&mode), input(&payload), library.clone()], &[], false);
+        let expanded = bald_test_support_par::par(|par| {
+            expand_inputs_with_stats(par, &context, &[input(&mode), input(&payload), library.clone()], &[], false)
+        });
         if binary {
             let error = match expanded {
                 Ok(_) => panic!("opaque SEARCH_DIR unexpectedly supplied a library"),
@@ -54,8 +55,10 @@ fn target_binary_discards_implicit_input_extern_and_entry_directives() {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None);
         context.script_format.configure_modes(&[(2, false)]);
-        let expanded =
-            expand_inputs_with_stats(&context, &[input(&mode), input(&payload), input(&tail)], &[], false).unwrap();
+        let expanded = bald_test_support_par::par(|par| {
+            expand_inputs_with_stats(par, &context, &[input(&mode), input(&payload), input(&tail)], &[], false)
+        })
+        .unwrap();
         assert_eq!(expanded.units.len(), 1, "{text}");
         assert!(expanded.scripts.iter().all(|script| script.externs.is_empty() && script.entry.is_none()), "{text}");
         assert!(context.script_search_dirs().is_empty(), "{text}");

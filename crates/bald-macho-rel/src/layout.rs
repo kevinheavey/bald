@@ -26,8 +26,8 @@ pub(super) struct LayoutPlan {
     pub folded: FxHashSet<AtomId>,
 }
 
-pub(super) fn plan(objects: &[MachoObject], live: &Reachability) -> Result<LayoutPlan> {
-    let folds = bald_par::temp_root(|par| bald_macho_literal_fold::fold_literals(par, objects));
+pub(super) fn plan(par: &bald_par::Par, objects: &[MachoObject], live: &Reachability) -> Result<LayoutPlan> {
+    let folds = bald_macho_literal_fold::fold_literals(par, objects);
     let Binned { mut out, place, segment_order, folded } = bin_sections(objects, live, &folds)?;
     let Assigned { order, out_number, max_align, filesize, vmsize } = assign_addresses(&mut out, &segment_order)?;
     copy_contents(objects, live, &place, &folded, &mut out)?;

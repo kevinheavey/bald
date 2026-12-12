@@ -9,6 +9,7 @@ use rustc_hash::FxHashSet;
 /// Preserve the ordinary patch path when no demand disappears. Otherwise,
 /// try a rooted reachability proof before paying for a full replan.
 pub fn check(
+    par: &bald_par::Par,
     state: &StateView<'_>,
     changed: &[Changed],
     parsed: &[MachoObject<'_>],
@@ -21,7 +22,7 @@ pub fn check(
         // A new weak definition could make the old winning-copy proof stale.
         && !parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()))
         && possibly_retained(state, changed, parsed, removed, required)
-        && bald_par::temp_root(|par| crate::reachability::retained(par, state, inputs, required)).is_some()
+        && crate::reachability::retained(par, state, inputs, required).is_some()
     {
         return Ok(());
     }

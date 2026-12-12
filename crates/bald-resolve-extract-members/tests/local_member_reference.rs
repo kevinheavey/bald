@@ -58,17 +58,20 @@ fn member_local_references_require_regular_definitions_at_queue_pop() {
     lazy.choose_as_lld();
     let shadows = DsoShadows::default();
     let rename = |_: &[u8]| None;
-    let resolved = resolve_lazy_members(
-        &files,
-        MemberResolver {
-            name_hash_keys: keys,
-            lazy_metadata: &lazy_metadata,
-            lazy: &lazy,
-            rename: &rename,
-            has_wrap: false,
-            shadows: &shadows,
-        },
-    );
+    let resolved = bald_test_support_par::par(|par| {
+        resolve_lazy_members(
+            par,
+            &files,
+            MemberResolver {
+                name_hash_keys: keys,
+                lazy_metadata: &lazy_metadata,
+                lazy: &lazy,
+                rename: &rename,
+                has_wrap: false,
+                shadows: &shadows,
+            },
+        )
+    });
     let local = lazy.entry_by_name(keys, b"local").unwrap();
     let plain = lazy.entry_by_name(keys, b"plain").unwrap();
     for shared_already_read in [false, true] {

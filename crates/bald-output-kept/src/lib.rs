@@ -107,16 +107,6 @@ fn write_reach(owners: &[u32], parents: &GcParents, cache: &std::path::Path, gen
 /// Record placement evidence using one mapping from files to symbol-table
 /// owners. An empty table fits in the generation's checksummed room record.
 pub fn record_placements(
-    files: &[FileRef<'_>],
-    layout: &Layout<'_>,
-    parents: Option<&GcParents>,
-    cache: &std::path::Path,
-    generation: [u8; 16],
-) {
-    bald_par::temp_root(|par| record_placements_in(par, files, layout, parents, cache, generation));
-}
-
-fn record_placements_in(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     layout: &Layout<'_>,

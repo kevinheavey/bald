@@ -5,11 +5,14 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn lld_link<'a>(argv: &[&'a str]) -> Args<'a> {
-    match parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        argv.iter().copied(),
-        Some(OsStr::new("lld-link")),
-    ) {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new("lld-link")),
+        )
+    }) {
         Ok(ControlFlow::Continue(args)) => args,
         Ok(ControlFlow::Break(_)) => panic!("unexpected print request"),
         Err(error) => panic!("{error}"),

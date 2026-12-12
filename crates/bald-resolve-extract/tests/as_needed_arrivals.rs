@@ -61,10 +61,11 @@ fn needed_dso_answers_later_reference_without_backward_archive_member() {
     ];
     for record in [false, true] {
         let mut why = Vec::new();
-        let selection =
-            select_raw_with_options(&storage, &raw, Roots::default(), record.then_some(&mut why), None, None)
-                .unwrap()
-                .unwrap();
+        let selection = bald_test_support_par::par(|par| {
+            select_raw_with_options(par, &storage, &raw, Roots::default(), record.then_some(&mut why), None, None)
+        })
+        .unwrap()
+        .unwrap();
         assert!(!selection.live[2], "unexpected member: record={record}, load_at={:?}", selection.load_at);
     }
 }

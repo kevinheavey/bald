@@ -4,11 +4,14 @@ use bald_elf_types::Arch;
 
 #[test]
 fn inferred_abi_loaders_and_explicit_overrides() {
-    let std::ops::ControlFlow::Continue(parsed) = bald_args::parse_with_diagnostics_and_program(
-        &Default::default(),
-        ["input.o"].into_iter(),
-        Some(std::ffi::OsStr::new("ld.bfd")),
-    )
+    let std::ops::ControlFlow::Continue(parsed) = bald_test_support_par::par(|par| {
+        bald_args::parse_with_diagnostics_and_program(
+            par,
+            &Default::default(),
+            ["input.o"].into_iter(),
+            Some(std::ffi::OsStr::new("ld.bfd")),
+        )
+    })
     .unwrap() else {
         panic!("expected link arguments")
     };
@@ -60,7 +63,9 @@ fn inferred_abi_loaders_and_explicit_overrides() {
 
 #[test]
 fn freebsd_output_format_brands_the_image() {
-    let std::ops::ControlFlow::Continue(parsed) = bald_args::parse(["input.o"].into_iter()).unwrap() else {
+    let std::ops::ControlFlow::Continue(parsed) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["input.o"].into_iter())).unwrap()
+    else {
         panic!("expected arguments")
     };
     let mut elf = parsed.elf;
@@ -73,7 +78,9 @@ fn freebsd_output_format_brands_the_image() {
 #[test]
 fn compact_lld_pages_override_explicit_sizes_without_changing_gnu() {
     use bald_args_elf::Magic;
-    let std::ops::ControlFlow::Continue(mut parsed) = bald_args::parse(["input.o"].into_iter()).unwrap() else {
+    let std::ops::ControlFlow::Continue(mut parsed) =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["input.o"].into_iter())).unwrap()
+    else {
         panic!("expected arguments")
     };
     parsed.elf.layout.max_page_size = Some(65536);

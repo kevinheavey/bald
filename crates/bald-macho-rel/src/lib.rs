@@ -97,7 +97,9 @@ pub fn hide_unexported(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn build_reusing(
+    par: &bald_par::Par,
     objects: &mut [MachoObject],
     platform_version: (u32, u32, u32),
     demangle: bool,
@@ -111,12 +113,12 @@ pub fn build_reusing(
     if common_options.0 {
         bald_macho_rel_symbols::commons::allocate(objects, demangle, common_options.1)?;
     }
-    bald_par::temp_root(|par| bald_macho_atoms::split_atoms(par, objects));
-    bald_par::temp_root(|par| bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects));
+    bald_macho_atoms::split_atoms(par, objects);
+    bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects);
     let merged_globals = merge_globals(objects, demangle, common_options.1)?;
     let debug_aliases = merged_globals.debug_aliases(objects);
-    let live = reachability::plan(objects, arch, merged_globals.demoted(), debug_aliases);
-    let mut layout = layout::plan(objects, &live)?;
+    let live = reachability::plan(par, objects, arch, merged_globals.demoted(), debug_aliases);
+    let mut layout = layout::plan(par, objects, &live)?;
     let SymbolPlan { mut strtab, mut syms, sym_map } = build_symbols(SymbolInputs {
         objects,
         merged: &merged_globals,

@@ -36,7 +36,7 @@ pub struct Loaded<'ctx, 'a> {
     pub skipped_members: Vec<String>,
 }
 
-pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> {
+pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> {
     let LoadedInputs { context, opts, storage, environment } = input;
     let mut objects = Vec::new();
     let mut eager = EagerInputs::default();
@@ -50,7 +50,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
     // Lookup-only maps: input/library order decides winners, not iteration.
     let mut shared_definitions = HashMap::new();
     let mut stubs = HashMap::<String, Vec<String>>::new();
-    let mut preloaded = crate::heap::preload(context, opts, environment);
+    let mut preloaded = crate::heap::preload(par, context, opts, environment);
     let mut archive_pool = None;
     let mut archive_work = 0usize;
     let mut input_names = Vec::new();
@@ -77,6 +77,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
     macro_rules! flush {
         () => {
             parse_native_inputs(
+                par,
                 &mut eager,
                 &mut pending_lazy,
                 &mut objects,
@@ -97,7 +98,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
             }
             eager.0.push(($name, $bytes));
             if opts.trace || opts.verbose {
-                objects.extend(eager.parse(opts, environment, &mut archive_pool)?);
+                objects.extend(eager.parse(par, opts, environment, &mut archive_pool)?);
             }
         };
     }
@@ -105,7 +106,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
         input_names.push(bald_input_file_name::of_path(path));
         let input = match preloaded.as_mut() {
             Some(inputs) => inputs.next().expect("I/O failures stop the loader"),
-            None => bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path)),
+            None => bald_input_load::mmap_input(par, context, path),
         };
         let bytes = input.or_else(|error| {
             flush!()?;
@@ -170,7 +171,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
         if thin || bytes.starts_with(bald_ar::ARCHIVE_MAGIC) {
             let imports = path.with_extension("imports");
             if imports.is_file() {
-                let bytes = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &imports))?;
+                let bytes = bald_input_load::mmap_input(par, context, &imports)?;
                 for name in std::str::from_utf8(bytes)?.lines().map(str::trim).filter(|s| !s.is_empty()) {
                     stubs.entry(name.to_owned()).or_default();
                 }
@@ -206,21 +207,8 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
                 reason = "a root: the link's archive pool, built just above, starts its archive parse here"
             )]
             let members = if let Some(pool) = archive_pool.as_ref() {
-                bald_par::Par::install(pool, |_| {
-                    bald_par::temp_root(|par| {
-                        bald_input_archive::parse_archive_with_unique_names_at_path::<true>(
-                            par,
-                            context,
-                            archive_name,
-                            path,
-                            bytes,
-                            thin,
-                        )
-                    })
-                })
-            } else {
-                bald_par::temp_root(|par| {
-                    bald_input_archive::parse_archive_with_unique_names_at_path::<false>(
+                bald_par::Par::install(pool, |par| {
+                    bald_input_archive::parse_archive_with_unique_names_at_path::<true>(
                         par,
                         context,
                         archive_name,
@@ -229,6 +217,15 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
                         thin,
                     )
                 })
+            } else {
+                bald_input_archive::parse_archive_with_unique_names_at_path::<false>(
+                    par,
+                    context,
+                    archive_name,
+                    path,
+                    bytes,
+                    thin,
+                )
             };
             let mut members = members.or_else(|error| {
                 flush!()?;
@@ -259,7 +256,7 @@ pub fn run<'ctx, 'a>(input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> 
             note_inputs!(input_index, bytes);
             for member in members {
                 if bald_llvm_lto::is_bitcode(member.data) {
-                    objects.extend(eager.parse(opts, environment, &mut archive_pool)?);
+                    objects.extend(eager.parse(par, opts, environment, &mut archive_pool)?);
                     if *whole {
                         lto.add(member.name, member.data, opts)?;
                         bitcode_positions.push((objects.len(), lazy.len()));

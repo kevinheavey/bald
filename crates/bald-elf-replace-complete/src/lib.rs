@@ -232,10 +232,10 @@ pub fn complete<'a>(
     let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check(image, &changed, shelf)?;
     if let gc::Collection::Archive(selection) = gc {
-        let unused = selection.apply(image, shelf, &mut changed)?;
+        let unused = bald_par::temp_root(|par| selection.apply(par, image, shelf, &mut changed))?;
         return Ok(Completed { changed, unused, wanted: FxHashSet::default() });
     }
-    bald_elf_replace_demand::archive::transitions(shelf, image, &changed, tables)?;
+    bald_par::temp_root(|par| bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables))?;
     // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
@@ -264,15 +264,15 @@ pub fn complete<'a>(
             let keys: FxHashSet<String> = changed.iter().map(|c| c.key.clone()).collect();
             // Names that go which nothing else names, defined or not, are used
             // by nothing: the cache's records say so, with no input read.
-            if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(&fresh, &keys).is_empty() {
+            if needed.iter().all(|(name, _)| !fresh.contains(name)) && shelf.named(par, &fresh, &keys).is_empty() {
                 unused.extend(fresh);
                 continue;
             }
             let skip: FxHashSet<usize> = changed.iter().map(|c| c.object.identity).collect();
             // Read for these names alone, unless every object's are read already.
             let narrowed = std::cell::OnceCell::new();
-            let tables = shelf.asked(tables, &narrowed, &fresh);
-            let (seen, held) = shelf.scan(tables, &fresh, &skip);
+            let tables = shelf.asked(par, tables, &narrowed, &fresh);
+            let (seen, held) = shelf.scan(par, tables, &fresh, &skip);
             let candidates: FxHashSet<Vec<u8>> =
                 seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
             if candidates.iter().any(|name| seen.competing.contains(name)) {
@@ -350,7 +350,9 @@ pub fn complete<'a>(
                 let object = Object::parse_in(par, held.data, &shelf.copies)?;
                 let old = match state.and_then(|s| from_state(s, &key)) {
                     Some(old) => old,
-                    None if held.selected => from_cache(loaded, image, state, &held.key, Some(&object), held.data)?,
+                    None if held.selected => {
+                        from_cache(par, loaded, image, state, &held.key, Some(&object), held.data)?
+                    }
                     None => Old::default(),
                 };
                 changed.push(Changed {
@@ -427,7 +429,9 @@ pub fn transitions<'s>(
         }
     }
     named.extend(undefined.iter().cloned());
-    let unimported = bald_elf_replace_imports::prove(image, changed, shelf, tables, &named, removable)?;
+    let unimported = bald_par::temp_root(|par| {
+        bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)
+    })?;
     weak::copies_still_read(image, changed, &|key, name| previously_named(shelf, key, name))?;
     let known = if new.is_empty() {
         FxHashMap::default()
@@ -444,9 +448,9 @@ pub fn transitions<'s>(
     }
     visible.retain(|name| new.contains(name));
     if let gc::Collection::Archive(selection) = gc {
-        selection.check_new_definitions(&new, changed)?;
+        bald_par::temp_root(|par| selection.check_new_definitions(par, &new, changed))?;
     } else {
-        bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
+        bald_par::temp_root(|par| bald_elf_replace_imports::added(par, &new, changed, shelf, tables))?;
     }
     let bounds: FxHashSet<&[u8]> = [
         b"_edata".as_slice(),
@@ -484,12 +488,13 @@ pub fn transitions<'s>(
     // On the first patch every object is one the cache recorded, with the
     // hashes of the names it uses, and which of them it defines itself: an
     // object's own `__data_start` is no use of the linker's.
-    let recorded = || !shelf.may_use(&queried);
+    let recorded = || !bald_par::temp_root(|par| shelf.may_use(par, &queried));
     if !queried.is_empty() && !bounds_unused.unwrap_or_else(recorded) {
         let narrowed = std::cell::OnceCell::new();
-        let tables = shelf.asked(tables, &narrowed, &queried);
+        let tables = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &queried));
         let skip = changed.iter().map(|c| c.object.identity).collect();
-        let used = tables.references(&queried, &skip).ok_or("an unchanged binding input is unreadable")?;
+        let used = bald_par::temp_root(|par| tables.references(par, &queried, &skip))
+            .ok_or("an unchanged binding input is unreadable")?;
         if let Some(name) = used.iter().find(|n| queried.contains(*n)) {
             return Err(format!("{} is bound in unchanged code", lossy(name)));
         }
@@ -631,7 +636,7 @@ fn previously_named(shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>, key: &st
     let hash = bald_input_name::name_bytes_hash(name);
     let confirm = bald_input_name::name_confirm(shelf.keys, name);
     // `key` is the stable form, a codegen unit's session dropped.
-    bald_elf_replace_old::recorded(shelf.loaded, key).is_some_and(|entry| {
+    bald_par::temp_root(|par| bald_elf_replace_old::recorded(par, shelf.loaded, key)).is_some_and(|entry| {
         entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
     })
 }

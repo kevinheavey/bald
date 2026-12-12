@@ -265,7 +265,9 @@ fn ordered_addresses(
         relro_size,
     })
 }
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn prepare<'link>(
+    par: &bald_par::Par,
     (reuse, diagnostics): (Option<&bald_relink_reuse::Session>, &Diagnostics),
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -598,6 +600,7 @@ pub fn prepare<'link>(
                 None
             };
             let assigned = script::assign_refined(
+                par,
                 script::AssignInputs {
                     check_sections: opts.check_sections,
                     early_defined,

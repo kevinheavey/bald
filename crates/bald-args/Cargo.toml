@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-args-native.workspace = true
 bald-args-parse-macho.workspace = true
 bald-args-build-id.workspace = true
@@ -49,6 +50,7 @@ bald-llvm-glob.workspace = true
 bald-args-spelling.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-version-script.workspace = true
 bald-args-elf-formats.workspace = true
 bald-args-targets = { path = "../bald-args-targets" }

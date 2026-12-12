@@ -18,6 +18,7 @@ use std::sync::atomic::Ordering;
 /// it or a native definition preempted the IR definition. Unchanged objects
 /// retain their original storage and parse metadata.
 pub fn apply_bindings<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: &mut [RawInput<'link>],
     visibility: &FxHashMap<Vec<u8>, u8>,
@@ -54,7 +55,7 @@ pub fn apply_bindings<'link>(
         let data = storage.retain(data).as_slice();
         *unit = match unit {
             RawInput::Object(original) => {
-                let parsed = bald_par::temp_root(|par| parse_object(par, storage, name, data))?;
+                let parsed = parse_object(par, storage, name, data)?;
                 bald_input_parse::object_only::preserve_native_payload(parsed, original);
                 storage.with_arena(|arena| {
                     // SAFETY: all borrowed metadata belongs to link storage.
@@ -64,7 +65,7 @@ pub fn apply_bindings<'link>(
                 })
             }
             RawInput::Member(original) => {
-                let summary = bald_par::temp_root(|par| scan_member_retained(par, storage, name, data))?;
+                let summary = scan_member_retained(par, storage, name, data)?;
                 let (symbols, metadata) = retained_catalog(storage, original, summary.symbols, summary.metadata);
                 storage.with_arena(|arena| {
                     // SAFETY: member bytes and summary belong to link storage.

@@ -83,7 +83,7 @@ impl<'link> JobWriter<'_, 'link> {
         // parallel iterator assigns this job to one worker.
         let destination = unsafe { self.output.range(start..end) };
         let relaxed = self.context.layout.deletions.relaxed(job.section, source);
-        let result = self.context.materialize::<true>(job, object, destination, source, &relaxed, |to, from| {
+        let result = self.context.materialize::<true>(par, job, object, destination, source, &relaxed, |to, from| {
             // SAFETY: the validated job and immutable deletions prove equal lengths.
             unsafe { copy_section_bytes(par, to, from, self.cache) };
         });
@@ -281,14 +281,12 @@ pub(super) fn run<'a>(
     // A fresh write checks each job against its source as it copies it; the
     // reused-output comparison reads sources itself, so it is checked first.
     let check_sources = request.mode.reused || request.mode.compare_reused;
-    bald_par::temp_root(|par| {
-        validate_jobs(
-            par,
-            request.plan.jobs,
-            check_sources.then_some((request.inputs.files, request.inputs.layout.relocation.deletions)),
-            output_len,
-        )
-    })?;
+    validate_jobs(
+        par,
+        request.plan.jobs,
+        check_sources.then_some((request.inputs.files, request.inputs.layout.relocation.deletions)),
+        output_len,
+    )?;
     validate_spans(request.plan.jobs, request.plan.spans, request.inputs.layout.relocation.outsecs, output_len)?;
     if request.mode.reused {
         validate_reused_gaps(
@@ -335,7 +333,7 @@ pub(super) fn run<'a>(
         compare_metadata,
     };
     if request.mode.reused && request.mode.compare_reused {
-        run_compared(&writer, request, output);
+        run_compared(par, &writer, request, output);
     } else if request.mode.reused {
         // Jobs pad their own gaps, so executable sections need no separate
         // code-fill pass over bytes the jobs just wrote.
@@ -557,18 +555,23 @@ fn run_fresh<'link>(
 
 // Keep optional materialization and its callback out of the ordinary copy loop.
 #[inline(never)]
-fn run_compared(writer: &JobWriter<'_, '_>, request: &CopyRequest<'_, '_>, output: SharedMut<'_, u8>) {
+fn run_compared(
+    par: &bald_par::Par,
+    writer: &JobWriter<'_, '_>,
+    request: &CopyRequest<'_, '_>,
+    output: SharedMut<'_, u8>,
+) {
     // SAFETY: the ordinary run preflight validated these same jobs/spans/gaps
     // and their ownership before selecting either writer. Fallback jobs use
     // the same proof and original writer without an alternate destination.
     unsafe {
         bald_output_compare::run(
+            par,
             &writer.context,
             (request.plan.jobs, request.plan.spans, request.plan.job_gaps),
             output,
             writer.error,
-            // Phase B: this callback gets no `Par`.
-            |job, gap| bald_par::temp_root(|par| writer.run(par, job, Some(gap), None)),
+            |par, job, gap| writer.run(par, job, Some(gap), None),
         );
     }
 }

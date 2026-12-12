@@ -6,11 +6,14 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse<'a>(program: &str, options: &[&'a str]) -> Args<'a> {
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        options.iter().copied().chain(["input.o"]),
-        Some(OsStr::new(program)),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            options.iter().copied().chain(["input.o"]),
+            Some(OsStr::new(program)),
+        )
+    })
     .unwrap() else {
         panic!("unexpected print request");
     };
@@ -124,11 +127,12 @@ fn x19_2_lld_warning_defaults_allow_explicit_overrides() {
     let args = parse("ld.lld", &["--warn-execstack"]);
     assert!(args.elf.diagnostics.warn_execstack);
     assert!(
-        parse_with_diagnostics_and_program(
+        bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+            par,
             &Diagnostics::default(),
             ["--warn-rwx-segments", "input.o"].into_iter(),
             Some(OsStr::new("ld.lld"))
-        )
+        ))
         .is_err()
     );
     let args = parse("ld.bfd", &[]);
@@ -174,11 +178,12 @@ fn f131_gnu_no_pie_exits_relocatable_mode_but_does_not_erase_conflicts() {
         ["-r", "-pie", "-no-pie"],
     ] {
         assert!(
-            parse_with_diagnostics_and_program(
+            bald_test_support_par::par(|par| parse_with_diagnostics_and_program(
+                par,
                 &Diagnostics::default(),
                 options.into_iter().chain(["input.o"]),
                 Some(OsStr::new("ld.bfd")),
-            )
+            ))
             .is_err()
         );
     }

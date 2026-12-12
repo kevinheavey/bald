@@ -389,17 +389,20 @@ fn capped_builder(builder: rayon::ThreadPoolBuilder, maximum: Option<NonZeroUsiz
 
 /// Even early input probes run inside a private pool, so incidental parallel
 /// iterators cannot initialize or borrow the host's global Rayon pool.
+/// `operation` gets the link's root `Par`.
 pub fn install<F, R>(operation: F) -> Result<R, rayon::ThreadPoolBuildError>
 where
-    F: FnOnce() -> R + Send,
+    F: FnOnce(&bald_par::Par) -> R + Send,
     R: Send,
 {
     if !embedded() {
-        return Ok(operation());
+        #[expect(clippy::disallowed_methods, reason = "a root: a command-line link starts here")]
+        let result = bald_par::Par::enter(operation);
+        return Ok(result);
     }
     let pool = build(rayon::ThreadPoolBuilder::new().num_threads(1))?;
     #[expect(clippy::disallowed_methods, reason = "a root: an embedded library link starts on its private pool")]
-    let result = bald_par::Par::install(&pool, |_| operation());
+    let result = bald_par::Par::install(&pool, operation);
     Ok(result)
 }
 

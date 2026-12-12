@@ -6,7 +6,14 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parsed<'a>(program: &str, argv: &[&'a str]) -> Args<'a> {
-    match parse_with_diagnostics_and_program(&Diagnostics::default(), argv.iter().copied(), Some(OsStr::new(program))) {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    }) {
         Ok(ControlFlow::Continue(args)) => args,
         Ok(ControlFlow::Break(_)) => panic!("unexpected print request"),
         Err(error) => panic!("{program} {argv:?}: {error}"),
@@ -42,7 +49,14 @@ fn a34_rawfmt_push_state_does_not_save_the_input_format() {
 }
 
 fn parse_error(program: &str, argv: &[&str]) -> Option<String> {
-    match parse_with_diagnostics_and_program(&Diagnostics::default(), argv.iter().copied(), Some(OsStr::new(program))) {
+    match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            argv.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+    }) {
         Ok(_) => None,
         Err(error) => Some(error.to_string()),
     }

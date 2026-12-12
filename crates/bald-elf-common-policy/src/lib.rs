@@ -44,7 +44,9 @@ pub struct CommonOwners<'a> {
 
 /// Excluded archive declarations constrain visibility even when another input
 /// supplies the final strong or largest COMMON definition.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn hide_excluded(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     resolution: &mut Resolution<'_>,
     libraries: &[String],
@@ -66,7 +68,7 @@ pub fn hide_excluded(
         .collect();
     let common_owners = (lld && resolution.has_common).then(|| {
         if commons.dsos.is_empty() {
-            bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, resolution))
+            bald_layout_common_storage::owners(par, files, resolution)
         } else {
             bald_lld_common_owners::owners(
                 files,
@@ -207,6 +209,7 @@ pub struct Roots<'a> {
 /// GNU collects COMMON as one virtual input section per owning file. Mark
 /// those blocks from roots and retained references after section GC settles.
 pub fn collect(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
     resolution: &mut Resolution<'_>,
@@ -215,7 +218,7 @@ pub fn collect(
     if !resolution.has_common {
         return Ok(());
     }
-    let owners = bald_par::temp_root(|par| bald_layout_common_storage::owners(par, files, resolution));
+    let owners = bald_layout_common_storage::owners(par, files, resolution);
     let slot = |id: bald_input_types::GlobalId, owner: &bald_input_types::InputSymbolId| {
         if roots.lld { id.index() } else { owner.file.index() }
     };
@@ -265,34 +268,30 @@ pub fn collect(
     let referenced: Vec<Result<Vec<usize>>> = {
         use rayon::prelude::*;
         let resolution = &*resolution;
-        bald_par::temp_root(|par| {
-            (par.iter(files).enumerate())
-                .map(|(index, file)| {
-                    let mut slots = Vec::new();
-                    if file.alloc_rela_count == 0
-                        || !resolution.file_globals[index].iter().any(|id| owners.contains_key(id))
-                    {
-                        return Ok(slots);
+        (par.iter(files).enumerate())
+            .map(|(index, file)| {
+                let mut slots = Vec::new();
+                if file.alloc_rela_count == 0
+                    || !resolution.file_globals[index].iter().any(|id| owners.contains_key(id))
+                {
+                    return Ok(slots);
+                }
+                for (section, header) in file.sections.iter().enumerate() {
+                    if header.sh_flags & SHF_ALLOC == 0 || discarded[index].as_ref().is_some_and(|mask| mask[section]) {
+                        continue;
                     }
-                    for (section, header) in file.sections.iter().enumerate() {
-                        if header.sh_flags & SHF_ALLOC == 0
-                            || discarded[index].as_ref().is_some_and(|mask| mask[section])
+                    for relocation in file.relas_for(section)? {
+                        if let Some(local) = (relocation.sym() as usize).checked_sub(file.first_global)
+                            && let Some(&id) = resolution.file_globals[index].get(local)
+                            && let Some(owner) = owners.get(&id)
                         {
-                            continue;
-                        }
-                        for relocation in file.relas_for(section)? {
-                            if let Some(local) = (relocation.sym() as usize).checked_sub(file.first_global)
-                                && let Some(&id) = resolution.file_globals[index].get(local)
-                                && let Some(owner) = owners.get(&id)
-                            {
-                                slots.push(slot(id, owner));
-                            }
+                            slots.push(slot(id, owner));
                         }
                     }
-                    Ok(slots)
-                })
-                .collect()
-        })
+                }
+                Ok(slots)
+            })
+            .collect()
     };
     for slots in referenced {
         for slot in slots? {

@@ -70,6 +70,7 @@ impl<'a> DylibSearch<'a> {
     /// source files only when normal lookup fails, once per patch.
     fn recorded_path(
         &self,
+        par: &bald_par::Par,
         context: &InputContext<'_>,
         (arch, subtype): (bald_macho_core::Arch, i32),
         install: &str,
@@ -88,7 +89,7 @@ impl<'a> DylibSearch<'a> {
                     break;
                 };
                 let path = PathBuf::from(note.path);
-                let Ok(data) = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &path)) else {
+                let Ok(data) = bald_input_load::mmap_input(par, context, &path) else {
                     continue;
                 };
                 let library = if bald_macho_dylib::is_tbd(data) {
@@ -146,14 +147,16 @@ fn locate(context: &InputContext<'_>, search: &DylibSearch<'_>, install: &str) -
 }
 
 fn parse(
+    par: &bald_par::Par,
     (arch, subtype): (bald_macho_core::Arch, i32),
     context: &InputContext<'_>,
     search: &DylibSearch<'_>,
     install: &str,
     needed: Option<&FxHashSet<&[u8]>>,
 ) -> Option<bald_macho_dylib::MachoDylib> {
-    let path = locate(context, search, install).or_else(|| search.recorded_path(context, (arch, subtype), install))?;
-    let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, &path)).ok()?;
+    let path =
+        locate(context, search, install).or_else(|| search.recorded_path(par, context, (arch, subtype), install))?;
+    let data = bald_input_load::mmap_input(par, context, &path).ok()?;
     let mut dylib = if bald_macho_dylib::is_tbd(data) {
         bald_macho_dylib::parse_tbd_bytes(
             &path,
@@ -187,13 +190,14 @@ fn parse(
 
 /// A dylib's exports: its own, and those of the libraries it re-exports.
 fn exports(
+    par: &bald_par::Par,
     (arch, subtype): (bald_macho_core::Arch, i32),
     context: &InputContext<'_>,
     search: &DylibSearch<'_>,
     install: &str,
     needed: &FxHashSet<&[u8]>,
 ) -> Option<Exports> {
-    let dylib = parse((arch, subtype), context, search, install, Some(needed))?;
+    let dylib = parse(par, (arch, subtype), context, search, install, Some(needed))?;
     let mut tlv: FxHashSet<Vec<u8>> = dylib.thread_local_exports.iter().cloned().collect();
     let strong_own = bald_macho_stub_prepare::strong_own_exports(&dylib, &dylib.exports);
     let mut excluded_weak = Vec::new();
@@ -244,7 +248,7 @@ fn exports(
         if !seen.insert(name.clone()) {
             continue;
         }
-        if let Some(nested) = parse((arch, subtype), context, search, &name, Some(needed)) {
+        if let Some(nested) = parse(par, (arch, subtype), context, search, &name, Some(needed)) {
             let public_here = search.implicit_dylibs
                 && (under_public
                     || (bald_macho_dylib_search::is_public_location(&name) && nested.install_name == name));
@@ -261,6 +265,7 @@ fn exports(
 }
 
 fn loader_weak_exports(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
@@ -268,8 +273,7 @@ fn loader_weak_exports(
     let Some(loader) = search.loader else {
         return Ok(Vec::new());
     };
-    let bytes = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, loader))
-        .map_err(|error| error.to_string())?;
+    let bytes = bald_input_load::mmap_input(par, context, loader).map_err(|error| error.to_string())?;
     let (arch, subtype) = target(image);
     let library = bald_macho_dylib::parse_loader_bytes("bundle loader", bytes, arch.cputype(), Some(subtype))
         .map_err(|error| error.to_string())?;
@@ -278,19 +282,20 @@ fn loader_weak_exports(
 
 /// Weak identities in loaded dylibs and their re-exports, as a full link sees them.
 pub fn weak_exports(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
 ) -> Result<FxHashSet<Vec<u8>>, String> {
     let mut queue = image.dylibs.clone();
     let mut seen = FxHashSet::default();
-    let mut weak: FxHashSet<_> = loader_weak_exports(context, image, search)?.into_iter().collect();
+    let mut weak: FxHashSet<_> = loader_weak_exports(par, context, image, search)?.into_iter().collect();
     while let Some(install) = queue.pop() {
         if !seen.insert(install.clone()) {
             continue;
         }
-        let dylib =
-            parse(target(image), context, search, &install, None).ok_or_else(|| format!("{install} cannot be read"))?;
+        let dylib = parse(par, target(image), context, search, &install, None)
+            .ok_or_else(|| format!("{install} cannot be read"))?;
         weak.extend(dylib.weak_exports);
         queue.extend(dylib.reexported);
     }
@@ -299,6 +304,7 @@ pub fn weak_exports(
 
 /// Imported weak definitions selected by the same per-provider view as a full link.
 pub fn imported_weak(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
@@ -325,7 +331,7 @@ pub fn imported_weak(
         if !imports.iter().any(|&(_, ordinal)| ordinal < 0 || ordinal == index as i64 + 1) {
             continue;
         }
-        let library = exports(target(image), context, search, install, &needed)
+        let library = exports(par, target(image), context, search, install, &needed)
             .ok_or_else(|| format!("{install} cannot be read"))?;
         for (name, ordinal) in &mut imports {
             if *ordinal == i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP) {
@@ -346,7 +352,7 @@ pub fn imported_weak(
         }
     }
     if search.loader.is_some() && imports.iter().any(|&(_, ordinal)| ordinal == -1) {
-        let all: FxHashSet<_> = loader_weak_exports(context, image, search)?.into_iter().collect();
+        let all: FxHashSet<_> = loader_weak_exports(par, context, image, search)?.into_iter().collect();
         weak.extend(
             imports
                 .iter()
@@ -361,6 +367,7 @@ pub fn imported_weak(
 /// when a linked dylib exports one: a full link searches libraries in
 /// command-line order and binds a dylib's before an archive's after it.
 pub fn unexported(
+    par: &bald_par::Par,
     (context, image, search): (&InputContext<'_>, &OutputImage, &DylibSearch<'_>),
     defines: &[String],
     needed: &[String],
@@ -368,7 +375,7 @@ pub fn unexported(
     let names: FxHashSet<&[u8]> =
         (defines.iter()).filter(|name| needed.contains(name)).map(|name| name.as_bytes()).collect();
     for install in &image.dylibs {
-        let library = exports(target(image), context, search, install, &names)
+        let library = exports(par, target(image), context, search, install, &names)
             .ok_or_else(|| format!("{install} cannot be read"))?;
         let exported =
             |name: &&&[u8]| [&library.own, &library.public, &library.reexported].iter().any(|set| set.contains(**name));
@@ -382,15 +389,17 @@ pub fn unexported(
 
 /// Each of `names` with the ordinal of the dylib it binds to.
 fn providers(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
     names: &[String],
 ) -> Result<FxHashMap<String, i64>, String> {
-    find_providers(context, image, search, names, &[], None)
+    find_providers(par, context, image, search, names, &[], None)
 }
 
 fn find_providers(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
@@ -405,7 +414,8 @@ fn find_providers(
         .collect();
     let libraries: Vec<Exports> = (image.dylibs.iter())
         .map(|install| {
-            exports(target(image), context, search, install, &needed).ok_or_else(|| format!("{install} cannot be read"))
+            exports(par, target(image), context, search, install, &needed)
+                .ok_or_else(|| format!("{install} cannot be read"))
         })
         .collect::<Result<_, String>>()?;
     let mut found = FxHashMap::default();
@@ -473,6 +483,7 @@ pub struct Resolution {
 /// Resolve new names, retaining flat-namespace provider identities for
 /// policy checks. Optional old names share this parse but need not resolve.
 pub fn resolve(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
@@ -482,6 +493,7 @@ pub fn resolve(
     let flags = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default());
     let mut weak_providers = FxHashMap::default();
     let mut found = find_providers(
+        par,
         context,
         image,
         search,
@@ -562,7 +574,9 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
 
 /// New slot kinds must agree with the selected library, including a TLVP
 /// reference newly made to an import the image already reached through a GOT.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn validate_types(
+    par: &bald_par::Par,
     context: &InputContext<'_>,
     image: &OutputImage,
     search: &DylibSearch<'_>,
@@ -612,7 +626,7 @@ pub fn validate_types(
             continue;
         };
         if let std::collections::hash_map::Entry::Vacant(entry) = libraries.entry(*ordinal) {
-            let library = exports(target(image), context, search, install, &needed)
+            let library = exports(par, target(image), context, search, install, &needed)
                 .ok_or_else(|| format!("{install} cannot be read"))?;
             entry.insert(library);
         }

@@ -45,12 +45,13 @@ pub fn link(
         target == Some(InputFormat::Coff),
         bald_args_diagnostics::is_color_option,
     ));
-    bald_execution::install(|| run(argv, invocation, color, target, backend))
+    bald_execution::install(|par| run(par, argv, invocation, color, target, backend))
         .map_err(|e| CliFailure::categorized(ErrorKind::Environment, e, 1))?
         .map_err(|failure| failure.with_default_color(color))
 }
 
 fn run(
+    par: &bald_par::Par,
     argv: &[&str],
     invocation: Invocation,
     color: bool,
@@ -65,6 +66,7 @@ fn run(
     let named_gnu_driver = llvm_elf_driver || program.is_some_and(bald_args_spelling::names_ld_bfd);
     let mut handoff = frontend.into();
     let mut parsed = match args::parse_link(
+        par,
         &diagnostics,
         argv.iter().copied(),
         program,
@@ -95,7 +97,7 @@ fn run(
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
                     let error = match rejected {
-                        Some(inputs) if inputs.applies_to(target) => {
+                        Some(inputs) if inputs.applies_to(par, target) => {
                             backend.rejected_elf_inputs(inputs, &diagnostics, error)
                         }
                         _ => error,
@@ -113,7 +115,7 @@ fn run(
         named_gnu_driver.then_some(InputFormat::Elf)
     });
     let input_remap = parsed.elf.optimization.input_remap();
-    let detected = route::detect(&parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
+    let detected = route::detect(par, &parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
     let foreign_object = matches!(detected.0, Detection::Recognized(InputFormat::Coff | InputFormat::Macho));
     // The automatic frontend's ELF defaults apply only to ELF. MinGW gets
     // LLVM's PE rules when the caller selected the ld.lld driver.
@@ -354,12 +356,7 @@ fn run(
         failure_cleanup.commit();
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
-            anyhow::anyhow!(bald_par::temp_root(|par| bald_input_format::wrong_format(
-                par,
-                &parsed.common.inputs,
-                target,
-                input_format
-            ))),
+            anyhow::anyhow!(bald_input_format::wrong_format(par, &parsed.common.inputs, target, input_format)),
             1,
         ));
     }
@@ -737,6 +734,7 @@ fn run(
                     bald_teardown_marker::hold(cache, size, began.elapsed())
                 });
                 let completion = bald_link_outcome::complete_link(
+                    par,
                     cache_handles.commit(),
                     &diagnostics,
                     &output_transaction,
@@ -753,7 +751,7 @@ fn run(
                 // Only a committed generation may reach the cache below.
                 let committed = match completion {
                     Ok(snapshot) => {
-                        output_transaction.commit().map(|committed| (committed, snapshot)).map_err(|failure| {
+                        output_transaction.commit(par).map(|committed| (committed, snapshot)).map_err(|failure| {
                             let error = bald_error::categorize(ErrorKind::Environment, failure.error);
                             (error, *failure.transaction)
                         })
@@ -777,7 +775,7 @@ fn run(
                     bald_link_outcome::remove_file_after_success(&p);
                 }
                 // Retain after the cache settles the output for rustc's next link.
-                let mut retain: Option<Box<dyn FnOnce() + Send>> = None;
+                let mut retain: Option<bald_relink_strategy::Beside<'static>> = None;
                 if elf_input
                     && let Some(cache) = cache_handles.commit().cache_path()
                     && bald_output_retain::driven_by_rustc(direct_input_paths(&parsed.common.inputs))
@@ -788,22 +786,19 @@ fn run(
                         let seal = bald_input_cache_state::published_seal(input_context.cache_read(), &output);
                         let unwritten = bald_input_cache_state::output_digests(input_context.cache_read())
                             .map_or_else(Vec::new, |digests| digests.unwritten().to_vec());
-                        retain = Some(Box::new(move || {
-                            bald_par::temp_root(|par| {
-                                bald_output_retain::retain_sealed(par, &output, &cache, seal, &unwritten, snapshot)
-                            });
+                        retain = Some(Box::new(move |par: &bald_par::Par| {
+                            bald_output_retain::retain_sealed(par, &output, &cache, seal, &unwritten, snapshot);
                             bald_output_superseded::sweep(&output, &cache);
                         }));
                     } else {
-                        input_context.defer(move |context| {
-                            bald_par::temp_root(|par| {
-                                bald_output_retain::digest::retain_recorded(par, context, &output, &cache)
-                            });
+                        input_context.defer(move |par, context| {
+                            bald_output_retain::digest::retain_recorded(par, context, &output, &cache);
                             bald_output_superseded::sweep(&output, &cache);
                         });
                     }
                 }
                 if let Err(error) = strategy.finish(
+                    par,
                     cache_handles.commit(),
                     &input_context,
                     || direct_input_paths(&parsed.common.inputs).collect(),
@@ -828,7 +823,7 @@ fn run(
                     #[cfg(not(target_os = "linux"))]
                     let handed_off = false;
                     if !handed_off {
-                        bald_par::temp_root(|par| input_context.discard_input_pages(par, workers));
+                        input_context.discard_input_pages(par, workers);
                     }
                     // The quick exit joins its deferred teardown before exiting.
                     if let Some(thread) = sweep.take_if(|_| handed_off) {
@@ -847,6 +842,7 @@ fn run(
                 let report_transaction =
                     bald_driver_reports::protection::transaction::<false>(&parsed, &input_context, record_dependencies);
                 if let Err(side) = bald_driver_reports::write_side_reports(
+                    par,
                     &diagnostics,
                     &report_transaction,
                     &parsed,
@@ -861,7 +857,7 @@ fn run(
                     bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, side);
                     bald_link_outcome::rollback_output_reporting(color, report_transaction, None);
                 } else {
-                    match report_transaction.commit() {
+                    match report_transaction.commit(par) {
                         Err(failure) => {
                             bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, failure.error)
                         }

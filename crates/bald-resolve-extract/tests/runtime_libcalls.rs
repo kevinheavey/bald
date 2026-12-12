@@ -40,11 +40,14 @@ fn select(symbols: &[&[LazySym<'_>]], libcalls: &[&str]) -> Selection {
         .collect();
     let raw: Vec<_> = inputs.iter().map(RawInput::Lto).collect();
     let libcalls: Vec<_> = libcalls.iter().map(|&name| Name::from(name)).collect();
-    select_raw(
-        &storage,
-        &raw,
-        Roots { ld_lld: true, lto: LtoObjects { libcalls: &libcalls, ..Default::default() }, ..Default::default() },
-    )
+    bald_test_support_par::par(|par| {
+        select_raw(
+            par,
+            &storage,
+            &raw,
+            Roots { ld_lld: true, lto: LtoObjects { libcalls: &libcalls, ..Default::default() }, ..Default::default() },
+        )
+    })
     .unwrap()
     .unwrap()
 }

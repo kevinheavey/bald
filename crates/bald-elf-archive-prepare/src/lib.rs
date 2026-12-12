@@ -14,6 +14,7 @@ use bald_link_lto::ExcludedLtoSymbols;
 use bald_link_lto_plugin::Plugins;
 use bald_output_io::OutputTransaction;
 use bald_output_prepopulate::LayoutPrepopulate;
+use bald_par::ParIteratorExt;
 use bald_resolve_extract as resolve;
 use bald_resolve_extract_types::input_ref::{InputRef, input_refs};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
@@ -111,7 +112,9 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection> {
         // The engine's RawInput copy lives in its own crate.
-        resolve::select_live_raw_pipelined(storage, &self.0, roots, pre, on_parsed, why, globs)
+        bald_par::temp_root(|par| {
+            resolve::select_live_raw_pipelined(par, storage, &self.0, roots, pre, on_parsed, why, globs)
+        })
     }
 
     fn lazy_bytes(unit: &Self::Unit) -> usize {
@@ -138,7 +141,7 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
     ) -> Result<MaterializedInputs<'link>> {
-        materialize::materialize_selected_raw(storage, self.0, live, pre)
+        bald_par::temp_root(|par| materialize::materialize_selected_raw(par, storage, self.0, live, pre))
     }
 }
 
@@ -165,7 +168,9 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
         globs: Option<(&[String], usize)>,
     ) -> Result<bald_resolve_extract_types::Selection> {
         // This crate holds the engine's one LoadedFile copy.
-        resolve::select_live_pipelined_globs(storage, &self.0, roots, pre, on_parsed, why, globs)
+        bald_par::temp_root(|par| {
+            resolve::select_live_pipelined_globs(par, storage, &self.0, roots, pre, on_parsed, why, globs)
+        })
     }
 
     fn lazy_bytes(unit: &Self::Unit) -> usize {
@@ -192,7 +197,7 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
         live: &[bool],
         pre: Option<&PreParsed<'link>>,
     ) -> Result<MaterializedInputs<'link>> {
-        materialize::materialize_pre_indexed(storage, self.0, live, pre)
+        bald_par::temp_root(|par| materialize::materialize_pre_indexed(par, storage, self.0, live, pre))
     }
 }
 
@@ -303,6 +308,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         catalog_undefined_globs(options.roots.undefined, options.roots.undefined_glob, population.units())
     } else {
         expand_undefined_globs(
+            par,
             options.roots.ld_lld,
             options.roots.undefined,
             options.roots.undefined_glob,
@@ -320,7 +326,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     }
     // `take` makes the selector closure own a mutable slot rather than the
     // borrow itself, so it can run beside the eager-object GC scan.
-    let mut select = || -> Result<bald_resolve_extract_types::Selection> {
+    let mut select = |par: &bald_par::Par| -> Result<bald_resolve_extract_types::Selection> {
         let roots = bald_resolve_extract_types::Roots { undefined: &roots, ..root_options };
         let on_parsed = (merge_pipeline.is_some() || gc_pipeline.is_some())
             .then_some(&analyze as &(dyn Fn(usize, &'link ObjectFile<'link>) + Sync));
@@ -328,7 +334,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         let simple = why.is_none() && globs.is_none();
         let units = population.units();
         if let Some(selection) =
-            bald_resolve_extract_onepass::select(storage, units, &roots, (pre.as_ref(), on_parsed), simple)
+            bald_resolve_extract_onepass::select(par, storage, units, &roots, (pre.as_ref(), on_parsed), simple)
         {
             return Ok(selection);
         }
@@ -353,18 +359,18 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         }
     } else if let Some(pipeline) = gc_pipeline.as_ref() {
         par.join(
-            |_| select(),
+            |par| select(par),
             |par| {
-                par.iter(population.units()).enumerate().for_each(|(idx, unit)| {
+                par.iter(population.units()).enumerate().for_each_par(|par, (idx, unit)| {
                     if let Some(object) = P::eager_object(unit) {
-                        bald_par::temp_root(|par| pipeline.fill(par, storage, cache, idx, object));
+                        pipeline.fill(par, storage, cache, idx, object);
                     }
                 })
             },
         )
         .0?
     } else {
-        select()?
+        select(par)?
     };
     // The ordinary forward closure never pays for another graph or scan.
     // Proofs use all potential outside references and temporary native views;
@@ -372,6 +378,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if options.pipelines.gc_backrefs && !replayed && bald_elf_gc_backrefs::needed(population.units(), &selection) {
         let parsed = pre.get_or_insert_with(|| PreParsed::new(population.units().len()));
         if let Some(corrected) = bald_elf_gc_backrefs::replay(
+            par,
             storage,
             cache,
             &population.refs(),
@@ -416,6 +423,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         .then(|| bald_elf_reports::render_archive_members(report_why, &report_name));
     let archive_counts = timer.exclude(|| -> Result<Vec<(String, usize, usize)>> {
         write_extraction_reports(
+            par,
             ExtractionReports {
                 entry: options.reports.entry.filter(|entry| {
                     options.reports.why_extract.is_some() && !undefined.iter().any(|name| name == entry)

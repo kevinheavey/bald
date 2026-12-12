@@ -64,7 +64,7 @@ pub fn objects<'a>(
     // What follows is refused late if at all: the next such edits are not
     // kept waiting for it, unless this one's patch is made.
     bald_elf_replace_spaced::Record::of(shelf.context.cache_read().cache_path()).template_tried();
-    let tables = tables.get_or_init(|| shelf.tables());
+    let tables = tables.get_or_init(|| bald_par::temp_root(|par| shelf.tables(par)));
     // Told before one is read: laying them out is most of what this costs.
     let most = PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, bald_elf_replace_old::rustc(loaded));
     let sooner = |changed: &[Changed<'_>], more: &[(String, &[u8])]| {
@@ -84,7 +84,7 @@ pub fn objects<'a>(
     let having = tables.recorded(&has);
     sooner(changed, &having)?;
     for (recorded, data) in having {
-        adopt(loaded, image, state, changed, &recorded, data, &shelf.copies)?;
+        bald_par::temp_root(|par| adopt(par, loaded, image, state, changed, &recorded, data, &shelf.copies))?;
     }
     // Whatever names one of their thread-local globals reads it.
     let mut names: FxHashSet<Vec<u8>> = FxHashSet::default();
@@ -100,17 +100,19 @@ pub fn objects<'a>(
     if bald_elf_replace_elf::shared() {
         names.retain(|name| !bald_par::temp_root(|par| bald_elf_replace_tls::interposable(par, image, name)));
     }
-    let users = tables.users(&names).ok_or("an input that may read thread-local data is unreadable")?;
+    let users = bald_par::temp_root(|par| tables.users(par, &names))
+        .ok_or("an input that may read thread-local data is unreadable")?;
     if changed.len() + users.len() > 2 * MOST {
         return Err(format!("more than {} objects read thread-local data, which a full link places sooner", 2 * MOST));
     }
     sooner(changed, &users)?;
     for (recorded, data) in users {
-        adopt(loaded, image, state, changed, &recorded, data, &shelf.copies)?;
+        bald_par::temp_root(|par| adopt(par, loaded, image, state, changed, &recorded, data, &shelf.copies))?;
     }
     let mut places = FxHashMap::default();
     for c in changed.iter().filter(|c| thread_local(c)) {
-        let place = order(loaded, &c.key).ok_or("a thread-local object's place in the link is unknown")?;
+        let place = bald_par::temp_root(|par| order(par, loaded, &c.key))
+            .ok_or("a thread-local object's place in the link is unknown")?;
         places.insert(c.key.clone(), place);
     }
     Ok(places)

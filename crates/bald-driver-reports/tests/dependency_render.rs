@@ -54,8 +54,8 @@ fn model(output: &Path, deps: &[PathBuf], aux: &[PathBuf]) -> Vec<u8> {
 
 fn check(path: &Path, output: &Path, deps: &[PathBuf], aux: &[PathBuf]) {
     let transaction = OutputTransaction::default();
-    write_dependency_file(path, output, deps, aux, &transaction).unwrap();
-    transaction.commit().unwrap();
+    bald_test_support_par::par(|par| write_dependency_file(par, path, output, deps, aux, &transaction)).unwrap();
+    bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
     assert_eq!(std::fs::read(path).unwrap(), model(output, deps, aux));
 }
 

@@ -42,13 +42,13 @@ pub fn link(
     );
     let fast = |timer: &mut bald_timing::Timer| -> Result<bool> {
         let depfile = if opts.dependency_file.is_some() && !crate::relink::side_effects(opts) {
-            report_files::prepare_cached_depfile(opts, &context)?
+            bald_par::temp_root(|par| report_files::prepare_cached_depfile(par, opts, &context))?
         } else {
             None
         };
         let relinked = crate::relink::try_fast(opts, argv, &context, cache.commit(), timer);
         if relinked && let Some(depfile) = depfile {
-            depfile.commit()?;
+            bald_par::temp_root(|par| depfile.commit(par))?;
         }
         Ok(relinked)
     };
@@ -106,15 +106,18 @@ pub fn link(
                 }
             }
         }
-        report_files::finish(
-            opts,
-            diagnostics,
-            &dependencies,
-            &timer,
-            transaction,
-            linked.is_ok(),
-            cache.commit().cache_path(),
-        )?;
+        bald_par::temp_root(|par| {
+            report_files::finish(
+                par,
+                opts,
+                diagnostics,
+                &dependencies,
+                &timer,
+                transaction,
+                linked.is_ok(),
+                cache.commit().cache_path(),
+            )
+        })?;
     }
     let failed_before_publish = linked.is_err();
     let result = linked.and_then(|mut linked| {
@@ -123,21 +126,23 @@ pub fn link(
         }
         let placed = linked.placed.take().map(|placed| (placed, linked.data_end));
         let digests = bald_input_cache_state::output_digests(cache.commit().read());
-        bald_wasm_publish::publish(opts, diagnostics, linked, digests, |files| {
-            report_files::check_saved_outputs(
-                opts,
-                transaction.as_ref(),
-                &dependencies,
-                cache.commit().cache_path(),
-                files,
-            )
+        bald_par::temp_root(|par| {
+            bald_wasm_publish::publish(par, opts, diagnostics, linked, digests, |files| {
+                report_files::check_saved_outputs(
+                    opts,
+                    transaction.as_ref(),
+                    &dependencies,
+                    cache.commit().cache_path(),
+                    files,
+                )
+            })
         })
         .map(|()| placed)
     });
     if let Some(transaction) = transaction
         && (result.is_ok() || failed_before_publish)
     {
-        transaction.commit()?;
+        bald_par::temp_root(|par| transaction.commit(par))?;
     }
     let dependencies = report_files::dependency_order(opts, dependencies);
     let result = result.map(|placed| {
@@ -201,7 +206,7 @@ fn link_impl<'a>(
         stubs,
         files: input_files,
         skipped_members,
-    } = bald_wasm_load::load::run(inputs)?;
+    } = bald_par::temp_root(|par| bald_wasm_load::load::run(par, inputs))?;
     for member in skipped_members {
         diagnostics.warn(format_args!("archive member '{member}' is neither Wasm object file nor LLVM bitcode"));
     }
@@ -226,22 +231,27 @@ fn link_impl<'a>(
         wrapped,
         lto_rounds: _,
         lto_toolchain,
-    }) = bald_wasm_archive_resolve::archive_resolve::run(bald_wasm_archive_resolve::archive_resolve::ResolvedInputs {
-        archive_pool,
-        diagnostics,
-        environment,
-        input_names,
-        lazy,
-        lazy_positions,
-        bitcode_positions,
-        library_positions,
-        lto,
-        objects,
-        opts,
-        shared_definitions,
-        storage,
-        stubs,
-        timer,
+    }) = bald_par::temp_root(|par| {
+        bald_wasm_archive_resolve::archive_resolve::run(
+            par,
+            bald_wasm_archive_resolve::archive_resolve::ResolvedInputs {
+                archive_pool,
+                diagnostics,
+                environment,
+                input_names,
+                lazy,
+                lazy_positions,
+                bitcode_positions,
+                library_positions,
+                lto,
+                objects,
+                opts,
+                shared_definitions,
+                storage,
+                stubs,
+                timer,
+            },
+        )
     })?
     else {
         return Ok(Linked::new(Vec::new()));
@@ -251,7 +261,7 @@ fn link_impl<'a>(
     }
     let effective_opts = opts.with_resolved_wraps(&wrapped);
     let opts = effective_opts.as_ref();
-    reports::extracted(opts, &extraction_rows)?;
+    bald_par::temp_root(|par| reports::extracted(par, opts, &extraction_rows))?;
     timer.phase("wasm-resolution");
     drop(lazy);
     let mut definition_stubs = HashSet::new();
@@ -310,23 +320,28 @@ fn link_impl<'a>(
         }
         timer.phase("wasm-partial-prepare");
         let features = features::collect_after(opts, &objects, &active, export_errors)?;
-        let result = partial::link(opts, &objects, &active, &defs, &roots, features);
+        let result = bald_par::temp_root(|par| partial::link(par, opts, &objects, &active, &defs, &roots, features));
         timer.phase("wasm-partial-link");
         return result;
     }
-    let (prepared, features) = bald_wasm_gc_roots::prepare(bald_wasm_gc_types::LiveInputs {
-        active,
-        archive_pool,
-        definition_stubs,
-        defs,
-        diagnostics,
-        libraries,
-        objects,
-        opts,
-        roots,
-        storage,
-        suppressed_exports,
-        timer,
+    let (prepared, features) = bald_par::temp_root(|par| {
+        bald_wasm_gc_roots::prepare(
+            par,
+            bald_wasm_gc_types::LiveInputs {
+                active,
+                archive_pool,
+                definition_stubs,
+                defs,
+                diagnostics,
+                libraries,
+                objects,
+                opts,
+                roots,
+                storage,
+                suppressed_exports,
+                timer,
+            },
+        )
     })?;
     let bald_wasm_gc_types::Live {
         selection:
@@ -361,7 +376,7 @@ fn link_impl<'a>(
         type_maps,
         types,
         void_type,
-    } = bald_wasm_gc_walk::walk(prepared)?;
+    } = bald_par::temp_root(|par| bald_wasm_gc_walk::walk(par, prepared))?;
     reports::garbage_collection(opts, &objects, &active, &live_code, &live_data, &live_globals, &live_tags);
     let bald_wasm_imports::imports::Imports {
         active,
@@ -487,61 +502,66 @@ fn link_impl<'a>(
         values,
         weak_functions,
     })?)?;
-    bald_wasm_image::image::image(bald_wasm_image_layout::layout::Image {
-        active,
-        address_limit,
-        archive_pool,
-        commons,
-        constructors,
-        ctors_id,
-        data,
-        data_addrs,
-        data_end,
-        defs,
-        dtors,
-        dynamic_got,
-        element_ids,
-        exports,
-        features,
-        function_ids,
-        functions,
-        global_imports,
-        imports,
-        init_flag,
-        memory_type,
-        libraries,
-        live_globals,
-        live_tags,
-        objects: &objects,
-        opts,
-        passive_data,
-        passive_elements,
-        passive_ids,
-        pointer_type,
-        resolution_cache,
-        retained_dwarf,
-        runtime_exports,
-        signature_stubs,
-        stack_top,
-        strings,
-        symbols,
-        synthetic_global_ids,
-        synthetic_globals,
-        synthetic_object,
-        table64,
-        tag_imports,
-        timer,
-        tls_alignment,
-        tls_base,
-        tls_id,
-        tls_size,
-        tls_type,
-        type_maps,
-        types,
-        values,
-        void_type,
-        want_ctors,
-        weak_functions,
-        weak_start,
+    bald_par::temp_root(|par| {
+        bald_wasm_image::image::image(
+            par,
+            bald_wasm_image_layout::layout::Image {
+                active,
+                address_limit,
+                archive_pool,
+                commons,
+                constructors,
+                ctors_id,
+                data,
+                data_addrs,
+                data_end,
+                defs,
+                dtors,
+                dynamic_got,
+                element_ids,
+                exports,
+                features,
+                function_ids,
+                functions,
+                global_imports,
+                imports,
+                init_flag,
+                memory_type,
+                libraries,
+                live_globals,
+                live_tags,
+                objects: &objects,
+                opts,
+                passive_data,
+                passive_elements,
+                passive_ids,
+                pointer_type,
+                resolution_cache,
+                retained_dwarf,
+                runtime_exports,
+                signature_stubs,
+                stack_top,
+                strings,
+                symbols,
+                synthetic_global_ids,
+                synthetic_globals,
+                synthetic_object,
+                table64,
+                tag_imports,
+                timer,
+                tls_alignment,
+                tls_base,
+                tls_id,
+                tls_size,
+                tls_type,
+                type_maps,
+                types,
+                values,
+                void_type,
+                want_ctors,
+                weak_functions,
+                weak_start,
+            },
+        )
     })
 }

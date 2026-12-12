@@ -112,7 +112,9 @@ pub fn integrate_generated<'link>(
                 group: 0,
             })
             .collect::<Vec<_>>();
-        let added = expand_inputs(input_context, &inputs, &library_dirs, library_options.static_output, &mut kept)?;
+        let added = bald_par::temp_root(|par| {
+            expand_inputs(par, input_context, &inputs, &library_dirs, library_options.static_output, &mut kept)
+        })?;
         kept.extend(added);
     }
     Ok(kept)

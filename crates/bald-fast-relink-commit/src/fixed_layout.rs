@@ -12,7 +12,7 @@ use bald_input_storage::LinkStorage;
 use bald_output_io::{OutputMode, OutputTransaction};
 use std::path::Path;
 
-fn apply(cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
+fn apply(par: &bald_par::Par, cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
     let image = std::fs::read(path).unwrap();
     let hash = probe_hash(&data);
     let time = cache::time(&data);
@@ -49,10 +49,10 @@ fn apply(cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
         build_id: None,
     };
     let tx = OutputTransaction::default();
-    if bald_output_patch::patch_output_mode(path, &plan, &tx, OutputMode::Regular).is_err() {
+    if bald_output_patch::patch_output_mode(par, path, &plan, &tx, OutputMode::Regular).is_err() {
         return false;
     }
-    tx.commit().unwrap();
+    bald_test_support_par::par(|par| tx.commit(par)).unwrap();
     let cache_file = std::fs::OpenOptions::new().read(true).write(true).open(cache_path).unwrap();
     assert!(super::write_patch_fields(&plan, &mut |offset, bytes| super::write_exact_at(&cache_file, bytes, offset)));
     assert!(super::reseal_notes(&cache_file));
@@ -64,7 +64,7 @@ fn transition(old: Edit, new: Edit, incremental: bool, dir: &Path, names: &NameH
     let cache_path = dir.join("cache");
     std::fs::write(&path, old.image()).unwrap();
     std::fs::write(&cache_path, cache::recorded(&old.object(), incremental, names)).unwrap();
-    let accepted = apply(&cache_path, &path, new.object());
+    let accepted = bald_test_support_par::par(|par| apply(par, &cache_path, &path, new.object()));
     assert_eq!(accepted, old.symbol == new.symbol && old.addend == new.addend, "{old:?} -> {new:?}");
     let expected = if accepted { new } else { old };
     assert_eq!(std::fs::read(path).unwrap(), expected.image());

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Write Xcode's compact linker-dependency ledger when requested.
 pub fn write(
+    par: &bald_par::Par,
     options: &MachoArgs,
     inputs: &[PathBuf],
     output: &Path,
@@ -46,6 +47,6 @@ pub fn write(
         }
     });
     record(0x40, output.as_os_str().as_encoded_bytes());
-    write_artifact(path, &bytes, output_transaction)
+    write_artifact(par, path, &bytes, output_transaction)
         .with_context(|| format!("cannot write -dependency_info {}", path.display()))
 }

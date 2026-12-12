@@ -92,7 +92,7 @@ fn unbound_sections(selection: &mut SelectionState<'_>, live_symbols: &Reachable
     true
 }
 
-pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
+pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
     let Prepared { mut selection, mut queue, opts, diagnostics, timer } = prepared;
     // Links that may define section bounds keep their roots, to walk again
     // without the bounds of sections no live segment is in.
@@ -319,21 +319,19 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
         // Parallel prefill has resolved every selected symbol. Freeze the
         // entries while workers share them, then retain the cache for layout.
         let frozen = selection.resolution_cache.freeze();
-        let complete = bald_par::temp_root(|par| {
-            reachability::mark(
-                par,
-                &selection.objects,
-                &selection.defs,
-                &frozen,
-                &queue,
-                pool,
-                &mut live_symbols,
-                &mut live_code,
-                &mut live_data,
-                &mut live_globals,
-                &mut live_tags,
-            )
-        });
+        let complete = reachability::mark(
+            par,
+            &selection.objects,
+            &selection.defs,
+            &frozen,
+            &queue,
+            pool,
+            &mut live_symbols,
+            &mut live_code,
+            &mut live_data,
+            &mut live_globals,
+            &mut live_tags,
+        );
         selection.resolution_cache = frozen.thaw();
         if complete {
             queue.clear();
@@ -443,7 +441,7 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
         queue.retain(|&r| !collected_bound(r));
         exports.retain(|_, r| !collected_bound(*r));
         selection.exports = exports;
-        return walk(Prepared { selection, queue, opts, diagnostics, timer });
+        return walk(par, Prepared { selection, queue, opts, diagnostics, timer });
     }
     let resolve = |r| {
         selection

@@ -97,7 +97,9 @@ fn attempt(
         }
         return None;
     };
-    let verdict = bald_fast_relink_probe::cached_fast_relink(context.cache_read(), request.inputs);
+    let verdict = bald_par::temp_root(|par| {
+        bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), request.inputs)
+    });
     timer.phase("pe-relink-probe");
     if !request.options.lld_link && !request.ld_lld && bald_pe_incr_files::checksum(request.output)? == [0; 4] {
         return None;
@@ -217,7 +219,8 @@ fn attempt(
         timer,
     );
     if relinked && matches!(result, Some(Ok(()))) {
-        let replay = proof.stage(request).and_then(|()| request.output_transaction.publish());
+        let replay =
+            proof.stage(request).and_then(|()| bald_par::temp_root(|par| request.output_transaction.publish(par)));
         if let Err(error) = replay {
             result = Some(Err(error));
         } else {
@@ -226,7 +229,7 @@ fn attempt(
                 veto_null(context.cache_recorder());
             }
             if let Some(payload) = payload {
-                context.defer_before_cache(move |context| payload.save(context.cache_read()));
+                context.defer_before_cache(move |_, context| payload.save(context.cache_read()));
             }
         }
     }

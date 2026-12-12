@@ -43,6 +43,7 @@ impl Relaid {
     /// one laid out again already: that kept what it was to drop.
     pub fn adopt<'a, 'link: 'a>(
         &mut self,
+        par: &bald_par::Par,
         (loaded, image, state): (&Loaded<'_>, &Image<'_>, Option<&State>),
         changed: &mut Vec<Changed<'a>>,
         shelf: &'a Shelf<'_, '_, 'link>,
@@ -54,7 +55,7 @@ impl Relaid {
             }
             let data =
                 bald_elf_replace_drops::object(shelf, &key).ok_or("an object an edit leaves unused is unreadable")?;
-            bald_elf_replace_moves::adopt(loaded, image, state, changed, &key, data, &shelf.copies)?;
+            bald_elf_replace_moves::adopt(par, loaded, image, state, changed, &key, data, &shelf.copies)?;
             self.keys.push(key);
         }
         Ok(())

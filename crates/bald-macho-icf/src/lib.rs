@@ -27,14 +27,18 @@ use bald_macho_atoms::{Folds, IcfMode};
 use bald_macho_input::MachoObject;
 use bald_macho_names::ObjectNames;
 
-pub fn compute(objects: &[MachoObject], mode: IcfMode, object_names: &ObjectNames, flat_namespace: bool) -> Folds {
+pub fn compute(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    mode: IcfMode,
+    object_names: &ObjectNames,
+    flat_namespace: bool,
+) -> Folds {
     if !mode.folds_code() {
         return Folds::default();
     }
-    let Some(candidates) =
-        bald_par::temp_root(|par| bald_macho_icf_candidates::build(par, objects, object_names, mode, flat_namespace))
-    else {
+    let Some(candidates) = bald_macho_icf_candidates::build(par, objects, object_names, mode, flat_namespace) else {
         return Folds::default();
     };
-    bald_par::temp_root(|par| bald_macho_icf_refine::fold(par, objects, candidates))
+    bald_macho_icf_refine::fold(par, objects, candidates)
 }

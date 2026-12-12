@@ -6,11 +6,14 @@ use std::path::PathBuf;
 
 #[test]
 fn gnu_joined_y_sets_the_default_search_path() {
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        ["-Y/usr/lib", "a.o"].into_iter(),
-        Some(OsStr::new("ld")),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            ["-Y/usr/lib", "a.o"].into_iter(),
+            Some(OsStr::new("ld")),
+        )
+    })
     .unwrap() else {
         panic!("unexpected print request");
     };

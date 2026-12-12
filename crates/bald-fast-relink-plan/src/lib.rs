@@ -206,7 +206,7 @@ pub trait ResizeProof: Sync {
     fn fixed_objects(&self) -> bool {
         true
     }
-    fn permits(&self, path: &str, data: &[u8]) -> bool;
+    fn permits(&self, par: &bald_par::Par, path: &str, data: &[u8]) -> bool;
 }
 
 /// An input whose bytes changed since the cached link.

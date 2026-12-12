@@ -200,7 +200,7 @@ pub fn restore<'link>(
     let mut restored = Vec::with_capacity(pending.len());
     for (skipped, pending) in pending.iter().enumerate() {
         let read = pending.position + skipped;
-        let Some(native) = native_member(storage, pending.unit)? else { continue };
+        let Some(native) = bald_par::temp_root(|par| native_member(par, storage, pending.unit))? else { continue };
         let slot = kept_positions.partition_point(|&position| position < pending.position);
         // A direct claimed object replaces its own position: pending members
         // immediately before it stay before it. For a claimed member GNU puts

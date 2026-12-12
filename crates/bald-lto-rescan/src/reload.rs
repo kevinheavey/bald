@@ -8,8 +8,8 @@ use bald_lto_abi::{
 use bald_lto_resolution::{ClaimedFile, NativeSymbols, Winner, lookup_name};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub fn record_shared<'a>(native: &mut NativeSymbols<'a>, dso: &SharedObject<'a>) {
-    native.dynamic.extend(bald_par::temp_root(|par| dso.defs.iter(par)).map(|(&name, symbol)| {
+pub fn record_shared<'a>(par: &bald_par::Par, native: &mut NativeSymbols<'a>, dso: &SharedObject<'a>) {
+    native.dynamic.extend(dso.defs.iter(par).map(|(&name, symbol)| {
         if !native.lld && dso.displaces_common(symbol) {
             native.dynamic_commons.insert(name);
         }
@@ -64,6 +64,7 @@ fn common_root<'a>(
 /// original IR weak definition. Preserve that exceptional read before the
 /// ordinary earlier-library barrier removes its definitions.
 pub fn reopen_commons<'link: 'names, 'names>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     positions: &[usize],
     claimed: &[ClaimedFile<'_>],
@@ -141,7 +142,7 @@ pub fn reopen_commons<'link: 'names, 'names>(
         if !names.is_empty() {
             if dso.as_needed {
                 dso.as_needed = false;
-                record_shared(native, dso);
+                record_shared(par, native, dso);
             }
             for name in names {
                 upgraded.remove(&name);
@@ -208,6 +209,7 @@ fn retain_native(inputs: &mut [RawInput<'_>], positions: &[usize], first: usize,
 
 /// Called only for GNU LTO, after original binding and visibility decisions.
 pub fn preserve<'link: 'names, 'names>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     positions: &[usize],
     claimed: &[ClaimedFile<'_>],
@@ -215,11 +217,13 @@ pub fn preserve<'link: 'names, 'names>(
     native: &mut NativeSymbols<'names>,
     facts: &mut Option<Box<IrFacts>>,
 ) {
-    preserve_with_roots(inputs, positions, claimed, references, std::iter::empty(), native, facts);
+    preserve_with_roots(par, inputs, positions, claimed, references, std::iter::empty(), native, facts);
 }
 
 /// Command roots remain regular demand when their IR COMMON is eliminated.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn preserve_with_roots<'link: 'names, 'names, 'roots>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     positions: &[usize],
     claimed: &[ClaimedFile<'_>],
@@ -228,12 +232,13 @@ pub fn preserve_with_roots<'link: 'names, 'names, 'roots>(
     native: &mut NativeSymbols<'names>,
     facts: &mut Option<Box<IrFacts>>,
 ) {
-    preserve_with_plan(inputs, positions, claimed, references, forced, None, native, facts);
+    preserve_with_plan(par, inputs, positions, claimed, references, forced, None, native, facts);
 }
 
 /// Script demand and a prior weak DSO keep a later strong COMMON provider.
 #[expect(clippy::too_many_arguments)]
 pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     positions: &[usize],
     claimed: &[ClaimedFile<'_>],
@@ -327,7 +332,7 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
                 continue;
             }
             dso.as_needed = false;
-            record_shared(native, dso);
+            record_shared(par, native, dso);
             if let Some((&name, _)) = dso.defs.get_key_value(name) {
                 native.common_winners.insert(name, Winner::Dynamic);
             }

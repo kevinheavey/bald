@@ -5,7 +5,9 @@ fn trailing_cli_definition_stays_outside_insert_group() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("i.ld");
     std::fs::write(&p, "SECTIONS { .ins : { BYTE(1) } } INSERT AFTER .text;").unwrap();
-    let ControlFlow::Continue(mut a) = parse(["-T", p.to_str().unwrap(), "--defsym=v=.", "a.o"].into_iter()).unwrap()
+    let ControlFlow::Continue(mut a) =
+        bald_test_support_par::par(|par| parse(par, ["-T", p.to_str().unwrap(), "--defsym=v=.", "a.o"].into_iter()))
+            .unwrap()
     else {
         panic!()
     };

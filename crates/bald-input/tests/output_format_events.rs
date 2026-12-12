@@ -13,11 +13,14 @@ fn targets(program: &str, options: &[String]) -> anyhow::Result<Vec<String>> {
     std::fs::write(&empty, "")?;
     let mut options = options.to_vec();
     options.push(empty.to_str().unwrap().to_owned());
-    let mut args = match parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        options.iter().map(String::as_str),
-        Some(OsStr::new(program)),
-    )? {
+    let mut args = match bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            options.iter().map(String::as_str),
+            Some(OsStr::new(program)),
+        )
+    })? {
         ControlFlow::Continue(args) => args,
         ControlFlow::Break(_) => panic!("unexpected informational option"),
     };
@@ -29,16 +32,21 @@ fn targets(program: &str, options: &[String]) -> anyhow::Result<Vec<String>> {
         .script_format
         .configure(args.elf.script.script_targets.first().map(String::as_str), args.elf.optimization.big_endian);
     let mut expanded = if lld {
-        expand_inputs_with_format_events(
-            &context,
-            &args.common.inputs,
-            &args.common.lib_dirs,
-            false,
-            false,
-            &args.elf.script.format_events,
-        )?
+        bald_test_support_par::par(|par| {
+            expand_inputs_with_format_events(
+                par,
+                &context,
+                &args.common.inputs,
+                &args.common.lib_dirs,
+                false,
+                false,
+                &args.elf.script.format_events,
+            )
+        })?
     } else {
-        expand_inputs_with_stats(&context, &args.common.inputs, &args.common.lib_dirs, false)?
+        bald_test_support_par::par(|par| {
+            expand_inputs_with_stats(par, &context, &args.common.inputs, &args.common.lib_dirs, false)
+        })?
     };
     let link = LinkArgs { common: &args.common, elf: &args.elf };
     let applied = bald_args_script::implicit_script_args(&link, &mut expanded.scripts)?;

@@ -135,13 +135,13 @@ impl Options {
         self.time_trace.trace_path(&self.output)
     }
 
-    pub fn write_report(&self, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
+    pub fn write_report(&self, par: &bald_par::Par, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
         if let Some(transaction) = &self.report_transaction {
-            return bald_output_io::write_artifact(path, bytes, transaction);
+            return bald_output_io::write_artifact(par, path, bytes, transaction);
         }
         let transaction = bald_output_io::OutputTransaction::default();
-        bald_output_io::write_artifact(path, bytes, &transaction)?;
-        transaction.commit()?;
+        bald_output_io::write_artifact(par, path, bytes, &transaction)?;
+        transaction.commit(par)?;
         Ok(())
     }
 

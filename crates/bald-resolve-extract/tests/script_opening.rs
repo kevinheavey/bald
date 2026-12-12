@@ -53,7 +53,7 @@ fn select_scope(
         })
         .collect();
     let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
-    let native = materialize_raw(&storage, raw, lld).unwrap();
+    let native = bald_test_support_par::par(|par| materialize_raw(par, &storage, raw, lld)).unwrap();
     let definitions = [(b"xa".to_vec(), at, mode != 3)];
     let plan = Plan {
         reads: if mode == 2 {
@@ -81,19 +81,22 @@ fn select_scope(
         },
         ..Default::default()
     };
-    select_live_pipelined(
-        &storage,
-        &native,
-        Roots {
-            definitions: if mode == 0 || mode == 3 || mode == 4 { &definitions } else { &[] },
-            expressions: Some(&plan),
-            ld_lld: lld,
-            ..Default::default()
-        },
-        None,
-        None,
-        None,
-    )
+    bald_test_support_par::par(|par| {
+        select_live_pipelined(
+            par,
+            &storage,
+            &native,
+            Roots {
+                definitions: if mode == 0 || mode == 3 || mode == 4 { &definitions } else { &[] },
+                expressions: Some(&plan),
+                ld_lld: lld,
+                ..Default::default()
+            },
+            None,
+            None,
+            None,
+        )
+    })
     .unwrap()
 }
 #[test]
@@ -262,8 +265,14 @@ fn native_backward_fallback_is_deferred_for_pre_codegen_ir_but_not_lld() {
         unit("lib.a(member)", images[0].as_slice(), &definition[..], &[][..], true),
         unit("caller.o", images[1].as_slice(), &reference[..], &[][..], false),
     ];
-    let native = materialize_raw(&storage, native_units.iter().map(RawInput::Lto).collect(), false).unwrap();
-    let native_selection = select_live_pipelined(&storage, &native, Roots::default(), None, None, None).unwrap();
+    let native = bald_test_support_par::par(|par| {
+        materialize_raw(par, &storage, native_units.iter().map(RawInput::Lto).collect(), false)
+    })
+    .unwrap();
+    let native_selection = bald_test_support_par::par(|par| {
+        select_live_pipelined(par, &storage, &native, Roots::default(), None, None, None)
+    })
+    .unwrap();
     assert_eq!(native_selection.live, [true, true], "ordinary native fallback retains its provider");
     let LoadedFile::Lazy(member) = &native[0] else { panic!("native archive member expected") };
     let metadata = [GsymMeta {
@@ -276,12 +285,24 @@ fn native_backward_fallback_is_deferred_for_pre_codegen_ir_but_not_lld() {
     // object exists. The real GCC/LLVM integration regressions cover codegen.
     let ir = unit("caller.bc", &[][..], &reference[..], &metadata[..], false);
     let backward = [RawInput::Member(member), RawInput::Lto(&ir)];
-    let selected = select_raw(&storage, &backward, Roots::default()).unwrap().unwrap();
+    let selected =
+        bald_test_support_par::par(|par| select_raw(par, &storage, &backward, Roots::default())).unwrap().unwrap();
     assert_eq!(selected.live, [false, true], "IR optimization decides whether this backward reference survives");
     let forward = [RawInput::Lto(&ir), RawInput::Member(member)];
-    assert_eq!(select_raw(&storage, &forward, Roots::default()).unwrap().unwrap().live, [true, true]);
     assert_eq!(
-        select_raw(&storage, &backward, Roots { ld_lld: true, ..Default::default() }).unwrap().unwrap().live,
+        bald_test_support_par::par(|par| select_raw(par, &storage, &forward, Roots::default())).unwrap().unwrap().live,
+        [true, true]
+    );
+    assert_eq!(
+        bald_test_support_par::par(|par| select_raw(
+            par,
+            &storage,
+            &backward,
+            Roots { ld_lld: true, ..Default::default() }
+        ))
+        .unwrap()
+        .unwrap()
+        .live,
         [true, true],
         "LLD's backward archive semantics remain unchanged"
     );
@@ -322,7 +343,7 @@ fn generated_native_demands_and_explicit_roots_are_distinct_from_original_ir_hin
                     if forward {
                         raw.swap(0, 1);
                     }
-                    let native = materialize_raw(&storage, raw, lld).unwrap();
+                    let native = bald_test_support_par::par(|par| materialize_raw(par, &storage, raw, lld)).unwrap();
                     let member_index = usize::from(forward);
                     let generated_index = usize::from(!forward);
                     if rescan {
@@ -355,7 +376,10 @@ fn generated_native_demands_and_explicit_roots_are_distinct_from_original_ir_hin
                         },
                         ..Default::default()
                     };
-                    let selected = select_live_pipelined(&storage, &native, roots, None, None, None).unwrap();
+                    let selected = bald_test_support_par::par(|par| {
+                        select_live_pipelined(par, &storage, &native, roots, None, None, None)
+                    })
+                    .unwrap();
                     assert!(selected.live[generated_index]);
                     assert_eq!(
                         selected.live[member_index],
@@ -391,7 +415,10 @@ fn completed_original_ir_demand_seeds_the_gnu_rescan_after_codegen_removes_its_r
             grouped: false.into(),
         })
         .collect();
-    let native = materialize_raw(&storage, units.iter().map(RawInput::Lto).collect(), false).unwrap();
+    let native = bald_test_support_par::par(|par| {
+        materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
+    })
+    .unwrap();
     let bald_input_types::LoadedFile::Lazy(member) = &native[0] else { panic!("archive member expected") };
     member.read_until.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
     let hints = ["called".into()];
@@ -407,7 +434,9 @@ fn completed_original_ir_demand_seeds_the_gnu_rescan_after_codegen_removes_its_r
         },
         ..Default::default()
     };
-    let selected = select_live_pipelined(&storage, &native, roots, None, None, None).unwrap();
+    let selected =
+        bald_test_support_par::par(|par| select_live_pipelined(par, &storage, &native, roots, None, None, None))
+            .unwrap();
     assert_eq!(selected.live, [true, true], "verified original GNU demand survives backend elimination");
 }
 
@@ -448,7 +477,10 @@ fn extern_replay_keeps_an_original_ir_definition_settled_after_codegen() {
                         grouped: false.into(),
                     })
                     .collect();
-                let native = materialize_raw(&storage, units.iter().map(RawInput::Lto).collect(), false).unwrap();
+                let native = bald_test_support_par::par(|par| {
+                    materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
+                })
+                .unwrap();
                 let mut completed = Default::default();
                 let _ = LtoObjects { ir: Some(&completed), ..Default::default() };
                 if settled {
@@ -471,7 +503,10 @@ fn extern_replay_keeps_an_original_ir_definition_settled_after_codegen() {
                     },
                     ..Default::default()
                 };
-                let selected = select_live_pipelined(&storage, &native, roots, None, None, None).unwrap();
+                let selected = bald_test_support_par::par(|par| {
+                    select_live_pipelined(par, &storage, &native, roots, None, None, None)
+                })
+                .unwrap();
                 assert_eq!(
                     selected.live,
                     [true, !settled && !retained_body, true],
@@ -507,7 +542,10 @@ fn only_opening_time_ready_provides_publish_a_settled_rescan_binding() {
         })
         .collect();
     for at in [1, 2] {
-        let native = materialize_raw(&storage, units.iter().map(RawInput::Lto).collect(), false).unwrap();
+        let native = bald_test_support_par::par(|par| {
+            materialize_raw(par, &storage, units.iter().map(RawInput::Lto).collect(), false)
+        })
+        .unwrap();
         let definitions = [(b"xa".to_vec(), at, true)];
         let plan = Plan {
             provides: vec![Provide {
@@ -518,14 +556,17 @@ fn only_opening_time_ready_provides_publish_a_settled_rescan_binding() {
             }],
             ..Default::default()
         };
-        let selection = select_live_pipelined(
-            &storage,
-            &native,
-            Roots { definitions: &definitions, expressions: Some(&plan), ..Default::default() },
-            None,
-            None,
-            None,
-        )
+        let selection = bald_test_support_par::par(|par| {
+            select_live_pipelined(
+                par,
+                &storage,
+                &native,
+                Roots { definitions: &definitions, expressions: Some(&plan), ..Default::default() },
+                None,
+                None,
+                None,
+            )
+        })
         .unwrap();
         assert_eq!(selection.script_provided, Some(vec![(b"xa".to_vec(), at)]));
         assert_eq!(

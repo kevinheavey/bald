@@ -17,14 +17,18 @@ pub struct Patch {
 }
 
 #[inline]
-pub fn prepare(cache: CacheRead<'_>, args: &LinkArgs<'_, '_>) -> Option<Result<Proved, FastRelinkMiss>> {
+pub fn prepare(
+    par: &bald_par::Par,
+    cache: CacheRead<'_>,
+    args: &LinkArgs<'_, '_>,
+) -> Option<Result<Proved, FastRelinkMiss>> {
     if !cache.recovery()?.lazy {
         return None;
     }
-    Some(prove(cache, args))
+    Some(prove(par, cache, args))
 }
 #[cold]
-fn prove(cache: CacheRead<'_>, args: &LinkArgs<'_, '_>) -> Result<Proved, FastRelinkMiss> {
+fn prove(par: &bald_par::Par, cache: CacheRead<'_>, args: &LinkArgs<'_, '_>) -> Result<Proved, FastRelinkMiss> {
     let reject = FastRelinkMiss::PatchProofFailed;
     if args.elf.layout.build_id.is_some()
         || args.elf.layout.content.zero_to_bss
@@ -37,14 +41,12 @@ fn prove(cache: CacheRead<'_>, args: &LinkArgs<'_, '_>) -> Result<Proved, FastRe
     let blueprint =
         bald_relink_lazy_layout::codec::load(cache.cache_path().ok_or(reject)?, loaded.generation, loaded.args_hash)
             .ok_or(reject)?;
-    let mut changes = match bald_par::temp_root(|par| {
-        bald_fast_relink_cache::foreign_relink(
-            par,
-            cache,
-            &|| bald_fast_relink_probe::direct_input_paths(&args.common.inputs).collect(),
-            None,
-        )
-    }) {
+    let mut changes = match bald_fast_relink_cache::foreign_relink(
+        par,
+        cache,
+        &|| bald_fast_relink_probe::direct_input_paths(&args.common.inputs).collect(),
+        None,
+    ) {
         ForeignVerdict::Full(reason) => return Err(reason),
         ForeignVerdict::Null(plan) => return Ok(Proved::Null(plan)),
         ForeignVerdict::Changed(changes) => changes,
@@ -85,6 +87,7 @@ impl Patch {
     }
     pub fn apply(
         self,
+        par: &bald_par::Par,
         cache: CacheCommit<'_>,
         output: &Path,
         transaction: &bald_output_io::OutputTransaction,
@@ -134,11 +137,11 @@ impl Patch {
         }
         drop(image);
         drop(file);
-        transaction.publish()?;
+        transaction.publish(par)?;
         if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
             digests.require();
         }
-        bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, cache, &self.changes, &dirty));
+        bald_fast_relink_commit::commit_foreign(par, cache, &self.changes, &dirty);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         Ok(())
     }

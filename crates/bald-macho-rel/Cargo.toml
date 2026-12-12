@@ -29,6 +29,7 @@ bald-macho-rel-symbols.workspace = true
 bald-ragged-table.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-lld = { path = "../bald-test-support-lld" }
 

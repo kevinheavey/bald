@@ -32,7 +32,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     let cache = context.cache_read();
     let mut retry = None;
     let replaced = unmoved::Replaced::new(cache);
-    let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(cache, args) {
+    let (mut verdict, lazy) = match bald_par::temp_root(|par| bald_relink_lazy_patch::prepare(par, cache, args)) {
         None => (prove(cache, args, &mut retry, &replaced), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (FastVerdict::Null(plan), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Patch(patch))) => (FastVerdict::Null(Default::default()), Some(patch)),
@@ -52,7 +52,7 @@ pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Pl
     names::prepare(cache, &mut verdict);
     if let FastVerdict::Patch(plan) = &mut verdict
         && !args.elf.linking.ld_lld
-        && bald_elf_ctf::relink::prepare(context, &mut plan.output).is_err()
+        && bald_par::temp_root(|par| bald_elf_ctf::relink::prepare(par, context, &mut plan.output)).is_err()
     {
         verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
     }
@@ -199,13 +199,15 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
     replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {
-        cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
+        bald_par::temp_root(|par| {
+            cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
+        })
     } else if args.elf.dynamic.version_exports_section.is_some() {
         // Discarded .exports bytes determine visibility and version metadata.
         // Reject both byte patches and re-placement when their input changes.
-        cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::InputProofFailed)
+        bald_par::temp_root(|par| cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed))
     } else if args.elf.diagnostics.debug_names {
-        cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
+        bald_par::temp_root(|par| cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed))
     } else if bald_elf_replace_relink::active(cache) {
         // After a re-placing patch few edits are patched in place
         // (`unmoved`): the proof of one is made only of the few bytes such
@@ -213,18 +215,25 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
         let routes = args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable();
         let declined =
             |check: &bald_fast_relink_plan::input::FileCheck<'_>, data: &[u8]| replaced.declines(check, data);
-        match cached_fast_relink_within::<{ unmoved::MOST }>(cache, &args.common.inputs, routes, retry, &declined) {
+        match bald_par::temp_root(|par| {
+            cached_fast_relink_within::<{ unmoved::MOST }>(par, cache, &args.common.inputs, routes, retry, &declined)
+        }) {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
-            ) => cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),
+            ) => bald_par::temp_root(|par| {
+                cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
+            }),
             verdict => verdict,
         }
     } else {
-        cached_fast_relink_with_routes(
-            cache,
-            &args.common.inputs,
-            args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
-        )
+        bald_par::temp_root(|par| {
+            cached_fast_relink_with_routes(
+                par,
+                cache,
+                &args.common.inputs,
+                args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable(),
+            )
+        })
     };
     if !renames_are_name_free(&verdict, cache.chroot()) {
         return FastVerdict::Full(FastRelinkMiss::InputProofFailed);
@@ -303,7 +312,7 @@ pub fn complete(
 ) -> Option<Result<()>> {
     if let Some(lazy) = plan.lazy {
         let warnings = lazy.warnings().to_vec();
-        match lazy.apply(cache, output, transaction) {
+        match bald_par::temp_root(|par| lazy.apply(par, cache, output, transaction)) {
             Ok(()) => {
                 for warning in warnings {
                     diagnostics.replay_warning(&warning);
@@ -373,13 +382,16 @@ pub fn complete(
             session.save();
         }
         if let Some(map) = map {
-            bald_relink_artifact::replay(
-                cache.read(),
-                output,
-                map,
-                plan.map.as_deref().context("the recorded map became unavailable")?,
-                transaction,
-            )?;
+            bald_par::temp_root(|par| {
+                bald_relink_artifact::replay(
+                    par,
+                    cache.read(),
+                    output,
+                    map,
+                    plan.map.as_deref().context("the recorded map became unavailable")?,
+                    transaction,
+                )
+            })?;
         }
         if null {
             bald_elf_replace_relink::verified::preserve_null(cache);

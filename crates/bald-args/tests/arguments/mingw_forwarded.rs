@@ -5,11 +5,14 @@ use std::ffi::OsStr;
 use std::ops::ControlFlow;
 
 fn parse<'a>(flags: &[&'a str]) -> Args<'a> {
-    let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
-        &Diagnostics::default(),
-        ["-m", "i386pep"].into_iter().chain(flags.iter().copied()).chain(["input.o"]),
-        Some(OsStr::new("ld.lld")),
-    )
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            ["-m", "i386pep"].into_iter().chain(flags.iter().copied()).chain(["input.o"]),
+            Some(OsStr::new("ld.lld")),
+        )
+    })
     .unwrap() else {
         panic!("unexpected print request")
     };

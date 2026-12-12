@@ -396,6 +396,7 @@ impl<'a> Lto<'a> {
     }
     pub fn compile(
         &mut self,
+        par: &bald_par::Par,
         opts: &crate::Options,
         pool_width: usize,
         resolution: Resolution<'_>,
@@ -615,7 +616,8 @@ impl<'a> Lto<'a> {
                     name.push(index.to_string());
                     name.into()
                 };
-                opts.write_report(&path, bytes).with_context(|| format!("writing LTO object {}", path.display()))?;
+                opts.write_report(par, &path, bytes)
+                    .with_context(|| format!("writing LTO object {}", path.display()))?;
             }
         }
         if let Some(mut replay) = replay {

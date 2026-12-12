@@ -330,6 +330,7 @@ fn address_offset(outsecs: &[OutputSection], address: u64) -> Option<usize> {
 
 /// What the pass keeps in a finished link: see `referenced`.
 pub fn referenced_in<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: &bald_layout_types::Layout<'link>,
@@ -357,12 +358,13 @@ pub fn referenced_in<'link>(
     );
     let layout =
         EndbrLayout { keep_globals: &keep_globals, keep_addresses: &keep_addresses, ..view(files, resolution, layout) };
-    // Phase B: `referenced_in` takes the caller's `Par`.
-    bald_par::temp_root(|par| referenced(par, layout, record))
+    referenced(par, layout, record)
 }
 
 /// Run the pass over a finished link's image, keeping `kept`.
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn rewrite_image<'link>(
+    par: &bald_par::Par,
     out: &mut [u8],
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -371,7 +373,7 @@ pub fn rewrite_image<'link>(
     cache: bald_input_cache_state::CacheRecorder<'_>,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
-    bald_par::temp_root(|par| rewrite(par, out, view(files, resolution, layout), references, cache, reuse))
+    rewrite(par, out, view(files, resolution, layout), references, cache, reuse)
 }
 
 fn view<'a, 'link>(

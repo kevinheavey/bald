@@ -36,24 +36,27 @@ fn view<'a>(sections: &'a [OutputSection], veneers: &'a [Veneer], arch: Arch, pi
     }
 }
 fn emit(bytes: &mut [u8], sections: &[OutputSection], stubs: VeneerLayout<'_>) {
-    write(
-        bytes,
-        &[],
-        sections,
-        None,
-        stubs,
-        NoteLayout {
-            lld: true,
-            outsecs: sections,
-            gnu_property: None,
-            riscv_attributes: None,
-            package: None,
-            memtag: None,
-            build_id: None,
-            arch: stubs.arch,
-        },
-        &[],
-    )
+    bald_test_support_par::par(|par| {
+        write(
+            par,
+            bytes,
+            &[],
+            sections,
+            None,
+            stubs,
+            NoteLayout {
+                lld: true,
+                outsecs: sections,
+                gnu_property: None,
+                riscv_attributes: None,
+                package: None,
+                memtag: None,
+                build_id: None,
+                arch: stubs.arch,
+            },
+            &[],
+        )
+    })
     .unwrap();
 }
 #[test]
@@ -95,8 +98,19 @@ fn instruction_only_far_stubs_have_exact_extents_and_survive_script_fill() {
                                 len: 96,
                                 pattern: vec![0xcc],
                             }];
-                            write_auxiliary_remapped(&mut bytes, arch, &sections, &[], &writes, None, Some(stubs))
-                                .unwrap();
+                            bald_test_support_par::par(|par| {
+                                write_auxiliary_remapped(
+                                    par,
+                                    &mut bytes,
+                                    arch,
+                                    &sections,
+                                    &[],
+                                    &writes,
+                                    None,
+                                    Some(stubs),
+                                )
+                            })
+                            .unwrap();
                             assert_eq!(&bytes[..expected as usize], &before[..expected as usize]);
                             assert!(bytes[expected as usize..].iter().all(|&b| b == 0xcc));
                         }

@@ -78,7 +78,7 @@ pub fn finish_link_expanded<'link>(
         args.elf.optimization.emit_relocs,
     )?;
     if args.elf.layout.content.zero_to_bss && !args.elf.output_kind.is_relocatable() {
-        bald_elf_section_edits::zero_to_bss(storage, &mut files)?;
+        bald_par::temp_root(|par| bald_elf_section_edits::zero_to_bss(par, storage, &mut files))?;
     }
     let total_file_bytes = files.iter().fold(0u64, |total, obj| total.saturating_add(obj.data.len() as u64));
     if layout_prepopulate.is_none()
@@ -145,12 +145,15 @@ pub fn finish_link_expanded<'link>(
     let bald_resolve_comdat::Discards { masks: mut discarded, dropped_bytes } = discarded?;
     let dropped_bytes = args.elf.layout.content.discard_sections.is_empty().then_some(dropped_bytes);
     if !args.elf.layout.content.discard_sections.is_empty() {
-        bald_elf_section_edits::discard_sections(
-            &files,
-            &args.elf.layout.content.discard_sections,
-            args.elf.script.script_sections.as_deref(),
-            &mut discarded,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_elf_section_edits::discard_sections(
+                par,
+                &files,
+                &args.elf.layout.content.discard_sections,
+                args.elf.script.script_sections.as_deref(),
+                &mut discarded,
+            )
+        })?;
     }
     let comdat_discarded = args.elf.diagnostics.print_dependencies.then(|| discarded.clone());
     let (phase1, gc_work) = (phase1?, gc_work?);
@@ -198,20 +201,25 @@ pub fn finish_link_expanded<'link>(
         None
     };
     let rpath_joined = bald_elf_link_options::output_rpath(args);
-    let opts = build_link_options(LinkOptionsInputs {
-        diagnostics,
-        early_defined: early_defined.as_deref(),
-        tuning: layout_tuning,
-        args,
-        files: &files,
-        dsos: &dsos,
-        needed: &needed,
-        file_indices: &file_indices,
-        dso_indices: &dso_indices,
-        excluded_lto_symbols: &excluded_lto_symbols,
-        has_lto: lto.is_some(),
-        rpath: rpath_joined.as_deref(),
-        merge_strings_checked: false,
+    let opts = bald_par::temp_root(|par| {
+        build_link_options(
+            par,
+            LinkOptionsInputs {
+                diagnostics,
+                early_defined: early_defined.as_deref(),
+                tuning: layout_tuning,
+                args,
+                files: &files,
+                dsos: &dsos,
+                needed: &needed,
+                file_indices: &file_indices,
+                dso_indices: &dso_indices,
+                excluded_lto_symbols: &excluded_lto_symbols,
+                has_lto: lto.is_some(),
+                rpath: rpath_joined.as_deref(),
+                merge_strings_checked: false,
+            },
+        )
     })?;
     let (undefined, mut force_undefined) = bald_input_script::opening::gc_roots(
         &args.elf.script.cli_script_order,
@@ -240,101 +248,106 @@ pub fn finish_link_expanded<'link>(
     let archive_visibility =
         bald_elf_common_policy::ArchiveVisibility::new(&args.elf.dynamic.exclude_libs, &excluded_lto_symbols);
     let required = RequiredSymbols::new(args.elf, &dsos);
-    let resolution::ResolutionOutput { mut discarded, mut resolution, mut pre_core } = resolution::run(
-        input_context,
-        diagnostics,
-        resolution::ResolutionRequest {
-            resolve: resolution::ResolveOptions {
-                lto_undefined: &lto_undefined,
-                explicit_undefined: &args.elf.dynamic.undefined,
-                lto_ir: lto_ir.as_deref(),
-                has_lto: lto.is_some(),
-                lazy_definitions: &lazy_definitions,
-                lazy_default_versions: &lazy_default_versions,
-                synthetic: bald_layout_bin_names::SyntheticPolicy::new(
-                    arch,
-                    args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !dsos.is_empty(),
-                    args.elf.layout.build_id.is_some(),
-                )
-                .with_eh_frame_hdr(
-                    !args.elf.linking.ld_lld && args.elf.layout.eh_frame_hdr && !args.elf.output_kind.is_relocatable(),
-                ),
-                shared: args.elf.output_kind.is_shared() || args.elf.output_kind.is_relocatable(),
-                pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
-                relocatable: args.elf.output_kind.is_relocatable(),
-                allocate_common: (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
-                    && !args.elf.linking.no_define_common,
-                archive_visibility: archive_visibility.as_ref(),
-                allow_multiple_definitions: args.common.allow_multiple_def,
-                noinhibit_exec: args.elf.linking.noinhibit_exec,
-                lld_duplicates: args.elf.linking.ld_lld,
-                defsyms: &defsyms,
-                defsym_aliases: &args.elf.dynamic.defsym_aliases,
-                no_undefined: args.elf.linking.no_undefined,
-                unresolved: args.elf.linking.unresolved,
-                symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
-                undef_action: args.elf.linking.undef_action,
-                ignore_unresolved: &args.elf.linking.ignore_unresolved,
-                require_defined: &required,
-                wrap: &args.elf.dynamic.wrap,
-                warn_common: args.elf.diagnostics.warn_common,
-                just_symbols: &args.elf.linking.just_symbols,
-                script: args.elf.script.script_sections.as_deref(),
-                layout_control: &args.elf.layout.control,
-            },
-            gc: bald_elf_common_policy::gc_exports::GcOptions {
-                lld: args.elf.linking.ld_lld,
-                relocatable: args.elf.output_kind.is_relocatable(),
-                enabled: args.elf.layout.gc_sections,
-                entry: if args.elf.output_kind.is_relocatable() && !args.common.entry.requested() {
-                    b"".as_slice()
-                } else {
-                    args.common.entry.as_bytes()
+    let resolution::ResolutionOutput { mut discarded, mut resolution, mut pre_core } = bald_par::temp_root(|par| {
+        resolution::run(
+            par,
+            input_context,
+            diagnostics,
+            resolution::ResolutionRequest {
+                resolve: resolution::ResolveOptions {
+                    lto_undefined: &lto_undefined,
+                    explicit_undefined: &args.elf.dynamic.undefined,
+                    lto_ir: lto_ir.as_deref(),
+                    has_lto: lto.is_some(),
+                    lazy_definitions: &lazy_definitions,
+                    lazy_default_versions: &lazy_default_versions,
+                    synthetic: bald_layout_bin_names::SyntheticPolicy::new(
+                        arch,
+                        args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !dsos.is_empty(),
+                        args.elf.layout.build_id.is_some(),
+                    )
+                    .with_eh_frame_hdr(
+                        !args.elf.linking.ld_lld
+                            && args.elf.layout.eh_frame_hdr
+                            && !args.elf.output_kind.is_relocatable(),
+                    ),
+                    shared: args.elf.output_kind.is_shared() || args.elf.output_kind.is_relocatable(),
+                    pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
+                    relocatable: args.elf.output_kind.is_relocatable(),
+                    allocate_common: (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
+                        && !args.elf.linking.no_define_common,
+                    archive_visibility: archive_visibility.as_ref(),
+                    allow_multiple_definitions: args.common.allow_multiple_def,
+                    noinhibit_exec: args.elf.linking.noinhibit_exec,
+                    lld_duplicates: args.elf.linking.ld_lld,
+                    defsyms: &defsyms,
+                    defsym_aliases: &args.elf.dynamic.defsym_aliases,
+                    no_undefined: args.elf.linking.no_undefined,
+                    unresolved: args.elf.linking.unresolved,
+                    symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
+                    undef_action: args.elf.linking.undef_action,
+                    ignore_unresolved: &args.elf.linking.ignore_unresolved,
+                    require_defined: &required,
+                    wrap: &args.elf.dynamic.wrap,
+                    warn_common: args.elf.diagnostics.warn_common,
+                    just_symbols: &args.elf.linking.just_symbols,
+                    script: args.elf.script.script_sections.as_deref(),
+                    layout_control: &args.elf.layout.control,
                 },
-                keep_exported: args.elf.output_kind.is_shared()
-                    || args.elf.exports_dynamic(!dsos.is_empty())
-                    || args.elf.linking.gc_keep_exported,
-                version_script: args.elf.dynamic.version_script.as_ref(),
-                dynamic_exports: ((args.elf.dynamic.dynamic_list.is_some() || args.elf.linking.export_dynamic)
-                    && !args.elf.output_kind.is_shared()
-                    && !args.elf.linking.gc_keep_exported)
-                    .then_some(&opts),
-                start_stop_gc: args.elf.linking.z_flags.symbols.start_stop_gc,
-                collected_sections_file: args.elf.linking.gc_report.path(),
-                print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
-                script: args.elf.script.script_sections.as_deref(),
-                roots: &hook_roots,
-                needed: &needed.libraries,
+                gc: bald_elf_common_policy::gc_exports::GcOptions {
+                    lld: args.elf.linking.ld_lld,
+                    relocatable: args.elf.output_kind.is_relocatable(),
+                    enabled: args.elf.layout.gc_sections,
+                    entry: if args.elf.output_kind.is_relocatable() && !args.common.entry.requested() {
+                        b"".as_slice()
+                    } else {
+                        args.common.entry.as_bytes()
+                    },
+                    keep_exported: args.elf.output_kind.is_shared()
+                        || args.elf.exports_dynamic(!dsos.is_empty())
+                        || args.elf.linking.gc_keep_exported,
+                    version_script: args.elf.dynamic.version_script.as_ref(),
+                    dynamic_exports: ((args.elf.dynamic.dynamic_list.is_some() || args.elf.linking.export_dynamic)
+                        && !args.elf.output_kind.is_shared()
+                        && !args.elf.linking.gc_keep_exported)
+                        .then_some(&opts),
+                    start_stop_gc: args.elf.linking.z_flags.symbols.start_stop_gc,
+                    collected_sections_file: args.elf.linking.gc_report.path(),
+                    print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
+                    script: args.elf.script.script_sections.as_deref(),
+                    roots: &hook_roots,
+                    needed: &needed.libraries,
+                },
+                pre_layout: resolution::PreLayoutOptions {
+                    enabled: !args.elf.output_kind.is_relocatable(),
+                    strip_debug: bald_layout_bin_names::DebugOutput::new(
+                        args.common.strip_debug || args.common.strip_all,
+                        bald_elf_link_options::omit_gnu_pubnames(args, arch),
+                        args.elf.linking.ld_lld,
+                    )
+                    .with_gdb_only(args.common.strip_debug_gdb),
+                    prescan_merges: args.elf.layout.gc_sections || args.common.icf != bald_args_common::IcfArg::None,
+                    icf: args.common.icf != bald_args_common::IcfArg::None,
+                    script: args.elf.script.script_sections.as_deref(),
+                    keep_text_section_prefix: opts.image.control.keep_text_section_prefix,
+                },
+                timer,
+                files: &files,
+                dsos: &dsos,
+                undefined: &undefined,
+                force_undefined: force_undefined.as_deref().unwrap_or(&undefined),
+                file_indices: &file_indices,
+                dso_indices: &dso_indices,
+                merge_pipeline: merge_pipeline
+                    .as_ref()
+                    .map(|pipeline| (merge_indices.as_deref().unwrap_or(&file_indices), pipeline)),
+                bin_options: bald_layout_build_options::bin_options(&opts),
+                phase1,
+                discarded,
+                gc_work,
             },
-            pre_layout: resolution::PreLayoutOptions {
-                enabled: !args.elf.output_kind.is_relocatable(),
-                strip_debug: bald_layout_bin_names::DebugOutput::new(
-                    args.common.strip_debug || args.common.strip_all,
-                    bald_elf_link_options::omit_gnu_pubnames(args, arch),
-                    args.elf.linking.ld_lld,
-                )
-                .with_gdb_only(args.common.strip_debug_gdb),
-                prescan_merges: args.elf.layout.gc_sections || args.common.icf != bald_args_common::IcfArg::None,
-                icf: args.common.icf != bald_args_common::IcfArg::None,
-                script: args.elf.script.script_sections.as_deref(),
-                keep_text_section_prefix: opts.image.control.keep_text_section_prefix,
-            },
-            timer,
-            files: &files,
-            dsos: &dsos,
-            undefined: &undefined,
-            force_undefined: force_undefined.as_deref().unwrap_or(&undefined),
-            file_indices: &file_indices,
-            dso_indices: &dso_indices,
-            merge_pipeline: merge_pipeline
-                .as_ref()
-                .map(|pipeline| (merge_indices.as_deref().unwrap_or(&file_indices), pipeline)),
-            bin_options: bald_layout_build_options::bin_options(&opts),
-            phase1,
-            discarded,
-            gc_work,
-        },
-    )?;
+        )
+    })?;
     bald_elf_partial_policy::validate(args, &resolution, &undefined, arch)?;
     resolution.lazy_definitions = lazy_definitions;
     resolution.lazy_default_versions = lazy_default_versions;
@@ -371,45 +384,48 @@ pub fn finish_link_expanded<'link>(
         })?;
     }
     let mut apply_post_resolution = || {
-        post_resolution::apply(
-            diagnostics,
-            post_resolution::PostResolutionRequest {
-                options: post_resolution::PostResolutionOptions {
-                    no_define_common: args.elf.linking.no_define_common,
-                    why_live: post_resolution::WhyLiveOptions {
-                        symbols: &args.elf.diagnostics.why_live,
-                        gc_sections: args.elf.layout.gc_sections,
-                        entry: args.common.entry.as_bytes(),
+        bald_par::temp_root(|par| {
+            post_resolution::apply(
+                par,
+                diagnostics,
+                post_resolution::PostResolutionRequest {
+                    options: post_resolution::PostResolutionOptions {
+                        no_define_common: args.elf.linking.no_define_common,
+                        why_live: post_resolution::WhyLiveOptions {
+                            symbols: &args.elf.diagnostics.why_live,
+                            gc_sections: args.elf.layout.gc_sections,
+                            entry: args.common.entry.as_bytes(),
+                        },
+                        symbol_counts: args.elf.diagnostics.print_symbol_counts.as_deref(),
+                        icf: post_resolution::IcfOptions {
+                            binding: BindingPolicy::from_args(args.elf, &excluded_lto_symbols),
+                            merge_prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::merge_prescan),
+                            prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::class),
+                            stats: args.common.stats,
+                            mode: args.common.icf,
+                            relocatable: args.elf.output_kind.is_relocatable(),
+                            keep_unique: &args.elf.layout.keep_unique,
+                            keep_text_prefix: args.elf.layout.control.keep_text_section_prefix,
+                            ignore_data_address_equality: args.elf.layout.ignore_data_address_equality,
+                            exports_all: args.elf.output_kind.is_shared() || args.elf.exports_dynamic(!dsos.is_empty()),
+                            version_script: args.elf.dynamic.version_script.as_ref(),
+                            dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, !dsos.is_empty()),
+                            print_sections: args.elf.layout.print_icf_sections,
+                            script: args.elf.script.script_sections.as_deref(),
+                        },
                     },
-                    symbol_counts: args.elf.diagnostics.print_symbol_counts.as_deref(),
-                    icf: post_resolution::IcfOptions {
-                        binding: BindingPolicy::from_args(args.elf, &excluded_lto_symbols),
-                        merge_prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::merge_prescan),
-                        prescan: pre_core.as_ref().and_then(bald_layout_bin_types::PreLayout::class),
-                        stats: args.common.stats,
-                        mode: args.common.icf,
-                        relocatable: args.elf.output_kind.is_relocatable(),
-                        keep_unique: &args.elf.layout.keep_unique,
-                        keep_text_prefix: args.elf.layout.control.keep_text_section_prefix,
-                        ignore_data_address_equality: args.elf.layout.ignore_data_address_equality,
-                        exports_all: args.elf.output_kind.is_shared() || args.elf.exports_dynamic(!dsos.is_empty()),
-                        version_script: args.elf.dynamic.version_script.as_ref(),
-                        dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, !dsos.is_empty()),
-                        print_sections: args.elf.layout.print_icf_sections,
-                        script: args.elf.script.script_sections.as_deref(),
-                    },
+                    timer,
+                    output_transaction,
+                    files: &files,
+                    dsos: &dsos,
+                    needed: &needed.libraries,
+                    archive_counts: &archive_counts,
+                    arch,
+                    resolution: &mut resolution,
+                    discarded: &mut discarded,
                 },
-                timer,
-                output_transaction,
-                files: &files,
-                dsos: &dsos,
-                needed: &needed.libraries,
-                archive_counts: &archive_counts,
-                arch,
-                resolution: &mut resolution,
-                discarded: &mut discarded,
-            },
-        )
+            )
+        })
     };
     let parallel_replay = args.common.icf == bald_args_common::IcfArg::None;
     let icf_folds = if serial {
@@ -434,7 +450,7 @@ pub fn finish_link_expanded<'link>(
     let edit_stabs = args.elf.layout.gc_sections
         && !args.elf.linking.ld_lld
         && !args.elf.output_kind.is_relocatable()
-        && bald_elf_section_edits::stabs::needed(&files, &discarded);
+        && bald_par::temp_root(|par| bald_elf_section_edits::stabs::needed(par, &files, &discarded));
     let common_storage = (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)
         && !args.elf.linking.no_define_common
         && resolution.has_common
@@ -442,7 +458,8 @@ pub fn finish_link_expanded<'link>(
     let align_icf = args.elf.linking.ld_lld && post_resolution::icf_needs_alignment(&files, &icf_folds);
     let mut opts = if common_storage || edit_stabs || align_icf {
         drop(opts);
-        let merge_aligned = post_resolution::align_icf_members(&mut files, &icf_folds, align_icf);
+        let merge_aligned =
+            bald_par::temp_root(|par| post_resolution::align_icf_members(par, &mut files, &icf_folds, align_icf));
         let edited = edit_stabs && bald_elf_section_edits::stabs::discard(&mut files, &discarded, &resolution)?;
         let added = if common_storage {
             bald_par::temp_root(|par| {
@@ -466,20 +483,25 @@ pub fn finish_link_expanded<'link>(
         for owner in added {
             file_indices.push(file_indices[owner]);
         }
-        build_link_options(LinkOptionsInputs {
-            diagnostics,
-            early_defined: early_defined.as_deref(),
-            tuning: layout_tuning,
-            args,
-            files: &files,
-            dsos: &dsos,
-            needed: &needed,
-            file_indices: &file_indices,
-            dso_indices: &dso_indices,
-            excluded_lto_symbols: &excluded_lto_symbols,
-            has_lto: lto.is_some(),
-            rpath: rpath_joined.as_deref(),
-            merge_strings_checked: true,
+        bald_par::temp_root(|par| {
+            build_link_options(
+                par,
+                LinkOptionsInputs {
+                    diagnostics,
+                    early_defined: early_defined.as_deref(),
+                    tuning: layout_tuning,
+                    args,
+                    files: &files,
+                    dsos: &dsos,
+                    needed: &needed,
+                    file_indices: &file_indices,
+                    dso_indices: &dso_indices,
+                    excluded_lto_symbols: &excluded_lto_symbols,
+                    has_lto: lto.is_some(),
+                    rpath: rpath_joined.as_deref(),
+                    merge_strings_checked: true,
+                },
+            )
         })?
     } else {
         opts
@@ -488,7 +510,9 @@ pub fn finish_link_expanded<'link>(
     if args.elf.output_kind.is_relocatable() {
         if !dsos.is_empty()
             && (dsos.iter().any(|dso| dso.archive_mode.is_none())
-                || bald_elf_common_policy::gc_exports::has_needed_libraries(&opts, &files, &dsos, &resolution)?)
+                || bald_par::temp_root(|par| {
+                    bald_elf_common_policy::gc_exports::has_needed_libraries(par, &opts, &files, &dsos, &resolution)
+                })?)
         {
             return Err(bald_error::invalid_invocation("shared libraries cannot appear in a relocatable (-r) link"));
         }
@@ -500,21 +524,24 @@ pub fn finish_link_expanded<'link>(
         if !args.elf.linking.ld_lld {
             bald_eh_frame_policy::partial_deletions(&files, &mut deletions)?;
         }
-        let mut bin = bald_layout_bin::bin_sections(
-            bald_layout_bin::BinInputs {
-                storage,
-                output_transaction,
-                diagnostics,
-                cache: input_context.cache_recorder(),
-                objects: (&files, &dsos),
-                resolution: &resolution,
-                core_options: bald_layout_build_options::bin_options(&opts),
-                finish_options: bald_layout_build_options::bin_finish_options(&opts),
-                folds: &icf_folds,
-                deletions: &deletions,
-            },
-            &discarded,
-        )?;
+        let mut bin = bald_par::temp_root(|par| {
+            bald_layout_bin::bin_sections(
+                par,
+                bald_layout_bin::BinInputs {
+                    storage,
+                    output_transaction,
+                    diagnostics,
+                    cache: input_context.cache_recorder(),
+                    objects: (&files, &dsos),
+                    resolution: &resolution,
+                    core_options: bald_layout_build_options::bin_options(&opts),
+                    finish_options: bald_layout_build_options::bin_finish_options(&opts),
+                    folds: &icf_folds,
+                    deletions: &deletions,
+                },
+                &discarded,
+            )
+        })?;
         let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
         let script = args.elf.script.script_sections.as_deref();
         let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());
@@ -545,19 +572,22 @@ pub fn finish_link_expanded<'link>(
                 session.report_plans();
             }
         }
-        bald_elf_cross_refs::partial(
-            &files,
-            &mut resolution,
-            &bin,
-            script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
-            bald_elf_cross_refs::PartialPolicy {
-                script,
-                lld: args.elf.linking.ld_lld,
-                page: opts.target.page_size,
-                groups: &args.elf.linking.no_cross_refs,
-                from: cross_ref_from,
-            },
-        )?;
+        bald_par::temp_root(|par| {
+            bald_elf_cross_refs::partial(
+                par,
+                &files,
+                &mut resolution,
+                &bin,
+                script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
+                bald_elf_cross_refs::PartialPolicy {
+                    script,
+                    lld: args.elf.linking.ld_lld,
+                    page: opts.target.page_size,
+                    groups: &args.elf.linking.no_cross_refs,
+                    from: cross_ref_from,
+                },
+            )
+        })?;
         timer.phase("layout");
         bald_elf_gc_report::merge_sections(args, &files, &discarded, &bin.merge_inputs, &bin.merge)?;
         let scheme =
@@ -604,7 +634,11 @@ pub fn finish_link_expanded<'link>(
                 |args, files| native_object_only(input_context, args, layout_tuning, files),
             )?;
         }
-        args.common.map_file.as_deref().map(|path| output_transaction.check_artifact(path)).transpose()?;
+        args.common
+            .map_file
+            .as_deref()
+            .map(|path| bald_par::temp_root(|par| output_transaction.check_artifact(par, path)))
+            .transpose()?;
         bald_output_rel::write(
             storage,
             bald_output_rel::RelocatableOutput {
@@ -653,7 +687,7 @@ pub fn finish_link_expanded<'link>(
                 (args.elf.linking.ld_lld, diagnostics.demangles()),
             ));
             if let Some(path) = args.common.map_file.as_deref() {
-                bald_output_io::write_artifact(path, &map, output_transaction)
+                bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &map, output_transaction))
                     .with_context(|| format!("cannot write map file {}", path.display()))?;
             }
             if args.elf.diagnostics.print_map {
@@ -662,15 +696,18 @@ pub fn finish_link_expanded<'link>(
         }
         timer.phase("write");
         if bald_elf_post::requested(args.elf) {
-            post_process_debug(
-                diagnostics,
-                &args.common.output,
-                args.elf,
-                output_transaction,
-                None,
-                None,
-                (input_context.cache_read(), args.common.stats, storage),
-            )?;
+            bald_par::temp_root(|par| {
+                post_process_debug(
+                    par,
+                    diagnostics,
+                    &args.common.output,
+                    args.elf,
+                    output_transaction,
+                    None,
+                    None,
+                    (input_context.cache_read(), args.common.stats, storage),
+                )
+            })?;
             timer.phase("debug-split");
         }
         if let Some(plugin) = &mut lto {
@@ -850,23 +887,26 @@ pub fn finish_link_expanded<'link>(
         if opts.sections.compress_debug == Default::default() && opts.sections.compress_sections.is_empty() {
             Vec::new()
         } else {
-            let blobs = bald_output_compress::compress_sections(
-                storage,
-                &files,
-                &resolution,
-                bald_output_compress::CompressionLayout {
-                    jobs: bald_output_build::JobLayout {
-                        linker_contents: &[],
-                        script_writes: &[],
-                        ..bald_output_build::JobLayout::of(&layout)
+            let blobs = bald_par::temp_root(|par| {
+                bald_output_compress::compress_sections(
+                    par,
+                    storage,
+                    &files,
+                    &resolution,
+                    bald_output_compress::CompressionLayout {
+                        jobs: bald_output_build::JobLayout {
+                            linker_contents: &[],
+                            script_writes: &[],
+                            ..bald_output_build::JobLayout::of(&layout)
+                        },
+                        relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
+                        merge_inputs: &layout.sections.merge_inputs,
                     },
-                    relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
-                    merge_inputs: &layout.sections.merge_inputs,
-                },
-                opts.sections.compress_debug,
-                &opts.sections.compress_sections,
-                (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
-            )?;
+                    opts.sections.compress_debug,
+                    &opts.sections.compress_sections,
+                    (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
+                )
+            })?;
             bald_output_compress::apply_compressed_sections(
                 &blobs,
                 &mut layout.sections.outsecs,
@@ -974,15 +1014,18 @@ pub fn finish_link_expanded<'link>(
     }
     timer.phase("write");
     if bald_elf_post::requested(args.elf) {
-        post_process_debug(
-            diagnostics,
-            &args.common.output,
-            args.elf,
-            output_transaction,
-            input_pubs.as_ref(),
-            retained_build_id.into_inner(),
-            (input_context.cache_read(), args.common.stats, storage),
-        )?;
+        bald_par::temp_root(|par| {
+            post_process_debug(
+                par,
+                diagnostics,
+                &args.common.output,
+                args.elf,
+                output_transaction,
+                input_pubs.as_ref(),
+                retained_build_id.into_inner(),
+                (input_context.cache_read(), args.common.stats, storage),
+            )
+        })?;
         timer.phase("debug-split");
     }
     // A fork parent is released first: only an output nothing executes may outlive it.

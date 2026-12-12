@@ -18,11 +18,14 @@ fn explicit_scripts_share_canonical_regions_before_standalone_alias_parsing() {
     ] {
         std::fs::write(&second, body).unwrap();
         for (program, valid) in [("ld.bfd", gnu_ok), ("ld.lld", lld_ok)] {
-            let result = parse_with_diagnostics_and_program(
-                &Diagnostics::default(),
-                ["-T", first.to_str().unwrap(), "-T", second.to_str().unwrap(), "input.o"].into_iter(),
-                Some(OsStr::new(program)),
-            );
+            let result = bald_test_support_par::par(|par| {
+                parse_with_diagnostics_and_program(
+                    par,
+                    &Diagnostics::default(),
+                    ["-T", first.to_str().unwrap(), "-T", second.to_str().unwrap(), "input.o"].into_iter(),
+                    Some(OsStr::new(program)),
+                )
+            });
             if valid {
                 let ControlFlow::Continue(args) = result.unwrap() else { panic!("print result") };
                 let sections = args.elf.script.script_sections.as_ref().unwrap();

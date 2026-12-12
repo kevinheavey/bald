@@ -78,7 +78,7 @@ pub struct OpenedOutput {
     pub prepared_map: Option<MmapMut>,
 }
 
-pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
+pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
     let OpenPlanRequest {
         output_transaction,
         storage,
@@ -107,9 +107,7 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
     };
     let reused = output.as_ref().is_ok_and(|output| output.reused);
     let (mut jobs, spans) = if reused || ordered_chunk_bytes.is_some() {
-        bald_par::temp_root(|par| {
-            build_jobs::<true>(par, storage, cache, files, job_layout, streaming_write && !giant_write)
-        })?
+        { build_jobs::<true>(par, storage, cache, files, job_layout, streaming_write && !giant_write) }?
     } else {
         (Vec::new(), Vec::new())
     };
@@ -148,93 +146,88 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
     } else {
         NestedRanges::default()
     };
-    bald_par::temp_root(|par| -> Result<()> {
-        for &span in &spans {
-            let range = span.range();
-            let section_jobs =
-                jobs.get_mut(range).internal_context("internal error: copy-job span exceeds the job table")?;
-            // Debug links have millions of jobs: check their order in parallel.
-            if par.windows(section_jobs, 2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
-                // ClickHouse orders a million jobs: sorting them on one thread
-                // took 13 ms.
-                bald_bucket_sort::sort_slice_by_key(par, section_jobs, |job| job.output.start() as u64);
+    for &span in &spans {
+        let range = span.range();
+        let section_jobs =
+            jobs.get_mut(range).internal_context("internal error: copy-job span exceeds the job table")?;
+        // Debug links have millions of jobs: check their order in parallel.
+        if par.windows(section_jobs, 2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
+            // ClickHouse orders a million jobs: sorting them on one thread
+            // took 13 ms.
+            bald_bucket_sort::sort_slice_by_key(par, section_jobs, |job| job.output.start() as u64);
+        }
+        if reused {
+            let output = &job_layout.outsecs[span.output_section];
+            let pieces_to =
+                if output.flags & bald_elf_types::SHF_EXECINSTR != 0 { &mut upfront_code } else { &mut upfront };
+            let mut previous_end = usize::try_from(output.offset)
+                .map_err(|error| int_context(error, "output-section offset exceeds address space"))?;
+            let output_end = output
+                .offset
+                .checked_add(output.size)
+                .and_then(|end| usize::try_from(end).ok())
+                .context("output-section end exceeds address space")?;
+            let slotted = slots
+                && nested.is_empty()
+                && output.flags & bald_elf_types::SHF_EXECINSTR != 0
+                && output.name.starts_with(b".text");
+            // Where the previous job's slot ends, if inside the gap after it.
+            let mut slot_end = None;
+            for job in section_jobs.iter() {
+                let start = job.output.start();
+                if start < previous_end {
+                    return Err(bald_error::internal("internal error: reused copy jobs overlap"));
+                }
+                let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
+                    pieces_to.push((previous_end as u64, split as u64));
+                    (start - split) as u64
+                } else if nested.is_empty() {
+                    (start - previous_end) as u64
+                } else {
+                    let mut leading = 0;
+                    nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
+                        if to == start as u64 {
+                            leading = to - from;
+                        } else {
+                            pieces_to.push((from, to));
+                        }
+                    });
+                    leading
+                };
+                job_gaps.push(JobGap::new(
+                    u32::try_from(leading)
+                        .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
+                ));
+                previous_end = job.output.end();
+                slot_end = slotted
+                    .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
+                    .filter(|&end| end > previous_end);
             }
-            if reused {
-                let output = &job_layout.outsecs[span.output_section];
-                let pieces_to =
-                    if output.flags & bald_elf_types::SHF_EXECINSTR != 0 { &mut upfront_code } else { &mut upfront };
-                let mut previous_end = usize::try_from(output.offset)
-                    .map_err(|error| int_context(error, "output-section offset exceeds address space"))?;
-                let output_end = output
-                    .offset
-                    .checked_add(output.size)
-                    .and_then(|end| usize::try_from(end).ok())
-                    .context("output-section end exceeds address space")?;
-                let slotted = slots
-                    && nested.is_empty()
-                    && output.flags & bald_elf_types::SHF_EXECINSTR != 0
-                    && output.name.starts_with(b".text");
-                // Where the previous job's slot ends, if inside the gap after it.
-                let mut slot_end = None;
-                for job in section_jobs.iter() {
-                    let start = job.output.start();
-                    if start < previous_end {
-                        return Err(bald_error::internal("internal error: reused copy jobs overlap"));
-                    }
-                    let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
-                        pieces_to.push((previous_end as u64, split as u64));
-                        (start - split) as u64
-                    } else if nested.is_empty() {
-                        (start - previous_end) as u64
-                    } else {
-                        let mut leading = 0;
-                        nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
-                            if to == start as u64 {
-                                leading = to - from;
-                            } else {
-                                pieces_to.push((from, to));
-                            }
-                        });
-                        leading
-                    };
-                    job_gaps.push(JobGap::new(
-                        u32::try_from(leading).map_err(|error| {
-                            int_context(error, "reused output gap exceeds the supported 4 GiB limit")
-                        })?,
-                    ));
-                    previous_end = job.output.end();
-                    slot_end = slotted
-                        .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
-                        .filter(|&end| end > previous_end);
+            if let Some(last) = job_gaps.last_mut() {
+                if output_end < previous_end {
+                    return Err(bald_error::internal("internal error: copy job exceeds its output section"));
                 }
-                if let Some(last) = job_gaps.last_mut() {
-                    if output_end < previous_end {
-                        return Err(bald_error::internal("internal error: copy job exceeds its output section"));
-                    }
-                    let trailing = if let Some(split) = slot_end.filter(|&end| end < output_end) {
-                        pieces_to.push((split as u64, output_end as u64));
-                        (split - previous_end) as u64
-                    } else {
-                        let mut trailing = 0;
-                        nested.uncovered(previous_end as u64, output_end as u64, |(from, to)| {
-                            if from == previous_end as u64 {
-                                trailing = to - from;
-                            } else {
-                                pieces_to.push((from, to));
-                            }
-                        });
-                        trailing
-                    };
-                    last.set_trailing(
-                        u32::try_from(trailing).map_err(|error| {
-                            int_context(error, "reused output gap exceeds the supported 4 GiB limit")
-                        })?,
-                    );
-                }
+                let trailing = if let Some(split) = slot_end.filter(|&end| end < output_end) {
+                    pieces_to.push((split as u64, output_end as u64));
+                    (split - previous_end) as u64
+                } else {
+                    let mut trailing = 0;
+                    nested.uncovered(previous_end as u64, output_end as u64, |(from, to)| {
+                        if from == previous_end as u64 {
+                            trailing = to - from;
+                        } else {
+                            pieces_to.push((from, to));
+                        }
+                    });
+                    trailing
+                };
+                last.set_trailing(
+                    u32::try_from(trailing)
+                        .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
+                );
             }
         }
-        Ok(())
-    })?;
+    }
     if reused {
         let mut cursor = 0;
         for span in &spans {
@@ -446,7 +439,7 @@ pub struct MappedOutput {
     pub population: Population,
 }
 
-pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
+pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<MappedOutput> {
     let MapRequest {
         compare_reused,
         path,
@@ -604,19 +597,17 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
             })
             .collect();
         let output = bald_parallel_write::SharedMut::new(&mut map);
-        bald_par::temp_root(|par| {
-            par.iter(&pieces).for_each(|&(start, end)| {
-                // SAFETY: `pieces` partitions the selected upfront ranges into
-                // disjoint, in-bounds chunks.
-                let bytes = unsafe { output.range(start..end) };
-                // A page that is zero already is not stored to: a room cleared
-                // by an earlier link stays clean, and is not written out again.
-                for page in bytes.chunks_mut(ZERO_PAGE.len()) {
-                    if *page != ZERO_PAGE[..page.len()] {
-                        page.fill(0);
-                    }
+        par.iter(&pieces).for_each(|&(start, end)| {
+            // SAFETY: `pieces` partitions the selected upfront ranges into
+            // disjoint, in-bounds chunks.
+            let bytes = unsafe { output.range(start..end) };
+            // A page that is zero already is not stored to: a room cleared
+            // by an earlier link stays clean, and is not written out again.
+            for page in bytes.chunks_mut(ZERO_PAGE.len()) {
+                if *page != ZERO_PAGE[..page.len()] {
+                    page.fill(0);
                 }
-            })
+            }
         });
         for (start, end) in code_ranges.into_iter().flatten() {
             bald_elf_code_fill::code_fill_for(arch, lld, &mut map[start..end], start as u64);
@@ -709,20 +700,25 @@ mod tests {
             let file = tempfile::NamedTempFile::new().unwrap();
             let bytes = vec![91; 1 << 20];
             std::fs::write(file.path(), &bytes).unwrap();
-            let MappedOutput { mut map, population, .. } = map_output(MapRequest {
-                compare_reused: false,
-                path: file.path(),
-                file: file.as_file(),
-                prepared_map: None,
-                total_size: bytes.len() as u64,
-                symtab_off: bytes.len() as u64,
-                section_bytes: bytes.len() as u64,
-                sparse_output: false,
-                reused: true,
-                streaming_write: false,
-                upfront: &[],
-                upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                stored: &[],
+            let MappedOutput { mut map, population, .. } = bald_test_support_par::par(|par| {
+                map_output(
+                    par,
+                    MapRequest {
+                        compare_reused: false,
+                        path: file.path(),
+                        file: file.as_file(),
+                        prepared_map: None,
+                        total_size: bytes.len() as u64,
+                        symtab_off: bytes.len() as u64,
+                        section_bytes: bytes.len() as u64,
+                        sparse_output: false,
+                        reused: true,
+                        streaming_write: false,
+                        upfront: &[],
+                        upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+                        stored: &[],
+                    },
+                )
             })
             .unwrap();
             assert!(population.handle.is_none());
@@ -749,20 +745,25 @@ mod tests {
         let mut map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
         map[8191] = 42;
         file.as_file().set_len(32768).unwrap();
-        let MappedOutput { mut map, population, .. } = map_output(MapRequest {
-            compare_reused: false,
-            path: file.path(),
-            file: file.as_file(),
-            prepared_map: Some(map),
-            total_size: 32768,
-            symtab_off: 32768,
-            section_bytes: 32768,
-            sparse_output: false,
-            reused: false,
-            streaming_write: true,
-            upfront: &[],
-            upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-            stored: &[],
+        let MappedOutput { mut map, population, .. } = bald_test_support_par::par(|par| {
+            map_output(
+                par,
+                MapRequest {
+                    compare_reused: false,
+                    path: file.path(),
+                    file: file.as_file(),
+                    prepared_map: Some(map),
+                    total_size: 32768,
+                    symtab_off: 32768,
+                    section_bytes: 32768,
+                    sparse_output: false,
+                    reused: false,
+                    streaming_write: true,
+                    upfront: &[],
+                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+                    stored: &[],
+                },
+            )
         })
         .unwrap();
         assert_eq!(map[8191], 42);
@@ -777,20 +778,25 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         file.as_file().set_len(8192).unwrap();
         let map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
-        let result = map_output(MapRequest {
-            compare_reused: false,
-            path: file.path(),
-            file: file.as_file(),
-            prepared_map: Some(map),
-            total_size: 32768,
-            symtab_off: 32768,
-            section_bytes: 32768,
-            sparse_output: false,
-            reused: false,
-            streaming_write: true,
-            upfront: &[],
-            upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-            stored: &[],
+        let result = bald_test_support_par::par(|par| {
+            map_output(
+                par,
+                MapRequest {
+                    compare_reused: false,
+                    path: file.path(),
+                    file: file.as_file(),
+                    prepared_map: Some(map),
+                    total_size: 32768,
+                    symtab_off: 32768,
+                    section_bytes: 32768,
+                    sparse_output: false,
+                    reused: false,
+                    streaming_write: true,
+                    upfront: &[],
+                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+                    stored: &[],
+                },
+            )
         });
         assert!(result.is_err());
     }
@@ -814,20 +820,25 @@ mod tests {
         expected[len - 100..].fill(2);
         expected[30 << 20..(30 << 20) + 2].fill(8);
         let range = (100usize, 30usize << 20);
-        let MappedOutput { map, population, .. } = map_output(MapRequest {
-            compare_reused: false,
-            path: file.path(),
-            file: file.as_file(),
-            prepared_map: None,
-            total_size: len as u64,
-            symtab_off: len as u64,
-            section_bytes: len as u64,
-            sparse_output: false,
-            reused: true,
-            streaming_write: false,
-            upfront: &[(range.0 as u64, range.1 as u64)],
-            upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-            stored: &[],
+        let MappedOutput { map, population, .. } = bald_test_support_par::par(|par| {
+            map_output(
+                par,
+                MapRequest {
+                    compare_reused: false,
+                    path: file.path(),
+                    file: file.as_file(),
+                    prepared_map: None,
+                    total_size: len as u64,
+                    symtab_off: len as u64,
+                    section_bytes: len as u64,
+                    sparse_output: false,
+                    reused: true,
+                    streaming_write: false,
+                    upfront: &[(range.0 as u64, range.1 as u64)],
+                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
+                    stored: &[],
+                },
+            )
         })
         .unwrap();
         population.stop().unwrap();

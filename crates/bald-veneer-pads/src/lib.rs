@@ -124,11 +124,7 @@ impl Pads {
     /// whose first instruction is not a landing pad. Targets outside every
     /// input section (PLT entries and other linker-made code, which carry
     /// their own pads) need none.
-    pub fn plan(files: &[FileRef], layout: VeneerLayout<'_, '_>, targets: Vec<u64>) -> Result<Self> {
-        bald_par::temp_root(|par| Self::plan_in(par, files, layout, targets))
-    }
-
-    fn plan_in(
+    pub fn plan(
         par: &bald_par::Par,
         files: &[FileRef],
         layout: VeneerLayout<'_, '_>,

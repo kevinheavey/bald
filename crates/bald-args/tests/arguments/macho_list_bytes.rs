@@ -10,9 +10,10 @@ fn lists_preserve_bytes_and_hash_exact_snapshots() {
     for option in ["-exported_symbols_list", "-unexported_symbols_list", "-reexported_symbols_list", "-order_file"] {
         std::fs::write(&path, original).unwrap();
         let parse = || {
-            let ControlFlow::Continue(args) =
-                bald_args::parse([option, path.to_str().unwrap(), "a.o"].into_iter()).unwrap()
-            else {
+            let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+                bald_args::parse(par, [option, path.to_str().unwrap(), "a.o"].into_iter())
+            })
+            .unwrap() else {
                 panic!("expected link arguments");
             };
             args

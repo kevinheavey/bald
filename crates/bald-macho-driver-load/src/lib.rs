@@ -11,11 +11,13 @@ use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState};
 use bald_macho_types as macho;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 
 pub fn load<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     request: LoadRequest<'_, '_>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -32,7 +34,7 @@ pub fn load<'link>(
         .bundle_loader
         .as_ref()
         .map(|path| {
-            let data = bald_par::temp_root(|par| bald_input_load::mmap_input(par, input_context, path))
+            let data = bald_input_load::mmap_input(par, input_context, path)
                 .with_context(|| format!("cannot read -bundle_loader {}", path.display()))?;
             bald_macho_dylib::parse_loader_bytes(&path.display().to_string(), data, target.0, target.1)
                 .map_err(bald_error_core::Error::into_anyhow)
@@ -42,8 +44,7 @@ pub fn load<'link>(
         loader.map_or_else(|| (Vec::new(), Vec::new()), |loader| (loader.exports, loader.weak_exports));
     let loader_names: FxHashSet<_> = loader_exports.iter().map(Vec::as_slice).collect();
     let flags = (request.options.objc_load, request.options.arch_errors_fatal);
-    let mut loaded =
-        bald_par::temp_root(|par| load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics))?;
+    let mut loaded = load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics)?;
     let mut duplicate_archives = Vec::new();
     if request.options.warn_duplicate_libraries {
         let mut seen = FxHashSet::default();
@@ -71,7 +72,7 @@ pub fn load<'link>(
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);
 
     let mut missing_autolinks =
-        add_autolinked_libraries(input_context, &mut state, &request, &paths, target, diagnostics)?;
+        add_autolinked_libraries(par, input_context, &mut state, &request, &paths, target, diagnostics)?;
     phase("parse");
     let entries = if request.shared || request.options.bundle || request.relocatable {
         Vec::new()
@@ -90,65 +91,70 @@ pub fn load<'link>(
             .map(|name| name.as_bytes()),
     );
     let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
-    run_lto(
-        input_context,
-        &mut state,
-        &request,
-        &roots,
-        phase,
-        &mut |state, extra_roots| {
-            if state.dylibs.is_empty() && loader_names.is_empty() {
-                return Ok(FxHashMap::default());
-            }
-            let preceding = vec![state.dylibs.len(); state.archive_members.len().max(1)];
-            let first_subtype = state.objects.first().map(|object| object.cpusubtype);
-            let (parsed, inputs) = parse_preceding_dylibs(
-                input_context,
-                (&state.dylibs, &state.archive_members, first_subtype),
-                &request,
-                (&preceding, target_cputype),
-                Some(extra_roots),
-            )?;
-            let mut exporters: FxHashMap<_, _> = first_exporters(&parsed, inputs)
-                .into_iter()
-                .filter_map(|(name, dylib)| {
-                    state
-                        .input_order
-                        .as_ref()?
-                        .get(&(state.dylibs[dylib].3.as_ptr() as usize))
-                        .map(|&(position, _)| (name.to_vec(), position + 1))
-                })
-                .collect();
-            // Rank zero is reserved for the loader, which precedes all inputs.
-            exporters.extend(loader_names.iter().map(|name| (name.to_vec(), 0)));
-            Ok(exporters)
-        },
-        &mut |state| {
-            let before = (
-                state.objects.len(),
-                state.dylibs.len(),
-                state.archive_members.len(),
-                state.bitcode.len(),
-                state.bitcode_members.len(),
-            );
-            missing_autolinks.extend(add_autolinked_libraries(
-                input_context,
-                state,
-                &request,
-                &paths,
-                target,
-                diagnostics,
-            )?);
-            Ok(before
-                != (
+    {
+        run_lto(
+            par,
+            input_context,
+            &mut state,
+            &request,
+            &roots,
+            phase,
+            &mut |state, extra_roots| {
+                if state.dylibs.is_empty() && loader_names.is_empty() {
+                    return Ok(FxHashMap::default());
+                }
+                let preceding = vec![state.dylibs.len(); state.archive_members.len().max(1)];
+                let first_subtype = state.objects.first().map(|object| object.cpusubtype);
+                let (parsed, inputs) = parse_preceding_dylibs(
+                    par,
+                    input_context,
+                    (&state.dylibs, &state.archive_members, first_subtype),
+                    &request,
+                    (&preceding, target_cputype),
+                    Some(extra_roots),
+                )?;
+                let mut exporters: FxHashMap<_, _> = first_exporters(&parsed, inputs)
+                    .into_iter()
+                    .filter_map(|(name, dylib)| {
+                        state
+                            .input_order
+                            .as_ref()?
+                            .get(&(state.dylibs[dylib].3.as_ptr() as usize))
+                            .map(|&(position, _)| (name.to_vec(), position + 1))
+                    })
+                    .collect();
+                // Rank zero is reserved for the loader, which precedes all inputs.
+                exporters.extend(loader_names.iter().map(|name| (name.to_vec(), 0)));
+                Ok(exporters)
+            },
+            &mut |state| {
+                let before = (
                     state.objects.len(),
                     state.dylibs.len(),
                     state.archive_members.len(),
                     state.bitcode.len(),
                     state.bitcode_members.len(),
-                ))
-        },
-    )?;
+                );
+                missing_autolinks.extend(add_autolinked_libraries(
+                    par,
+                    input_context,
+                    state,
+                    &request,
+                    &paths,
+                    target,
+                    diagnostics,
+                )?);
+                Ok(before
+                    != (
+                        state.objects.len(),
+                        state.dylibs.len(),
+                        state.archive_members.len(),
+                        state.bitcode.len(),
+                        state.bitcode_members.len(),
+                    ))
+            },
+        )
+    }?;
     // LTO owns the joint native/IR closure. Native-only links use the cached
     // native extractor, retaining read positions for interleaved inputs.
     if native_only {
@@ -167,9 +173,10 @@ pub fn load<'link>(
         let first = bald_par::Once::new();
         let first_subtype = state.objects.first().map(|object| object.cpusubtype);
         let (dylibs, objects) = (&state.dylibs, &mut state.objects);
-        let prepare = || -> Result<()> {
+        let prepare = |par: &bald_par::Par| -> Result<()> {
             let Some(preceding) = &preceding else { return Ok(()) };
             let (dylibs, inputs) = parse_preceding_dylibs(
+                par,
                 input_context,
                 (dylibs, &[], first_subtype),
                 &request,
@@ -186,22 +193,20 @@ pub fn load<'link>(
                 || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
                     .is_some_and(|&dylib| before.is_some_and(|n| dylib < n))
         };
-        bald_par::temp_root(|par| {
-            extract_archive_members_cached(
-                par,
-                input_context.cache_read(),
-                objects,
-                state.archive_members,
-                request.why_load,
-                request.options.demangle,
-                &roots,
-                (
-                    (preceding.is_some() || !loader_names.is_empty())
-                        .then_some(bald_macho_driver_archive::Shadow { prepare: &prepare, shadowed: &shadowed }),
-                    state.input_order.as_deref(),
-                ),
-            )
-        })?;
+        extract_archive_members_cached(
+            par,
+            input_context.cache_read(),
+            objects,
+            state.archive_members,
+            request.why_load,
+            request.options.demangle,
+            &roots,
+            (
+                (preceding.is_some() || !loader_names.is_empty())
+                    .then_some(bald_macho_driver_archive::Shadow { prepare: &prepare, shadowed: &shadowed }),
+                state.input_order.as_deref(),
+            ),
+        )?;
     }
     phase("extract");
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);
@@ -215,8 +220,7 @@ pub fn load<'link>(
         bald_macho_eh_prune::validate_personalities(object)?;
         bald_macho_eh_prune::implicit::validate_frame_targets(object)
     };
-    let personality_failure =
-        bald_par::temp_root(|par| par.iter(&state.objects).position_first(|object| frame_check(object).is_err()));
+    let personality_failure = par.iter(&state.objects).position_first(|object| frame_check(object).is_err());
     let platform_version = match request.options.explicit_platform_version {
         true => request.options.platform_version,
         false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
@@ -310,6 +314,7 @@ type LoadedDylib<'link> = (PathBuf, DylibKind, bool, &'link [u8]);
 /// The dylibs preceding some archive, parsed, and how many of them are
 /// inputs rather than libraries they re-export.
 fn parse_preceding_dylibs<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     // The loaded dylibs, the archive members, and the first object's
     // subtype: the parts of the load state the map reads, so that it can
@@ -331,36 +336,34 @@ fn parse_preceding_dylibs<'link>(
             .chain(extra_roots.iter().copied())
     });
     let options = request.options;
-    let parsed = bald_par::temp_root(|par| {
-        bald_macho_driver_dylibs::parse_exports(
-            par,
-            bald_macho_driver_dylibs::DylibRequest {
-                input_context,
-                record_paths: false,
-                missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
-                overrides: &options.dylib_files,
-                inputs,
-                objects: &[],
-                target_cputype,
-                target_subtype: macho_target_cputype(options.arch, &[]).1.or(first_subtype),
-                platform: options.platform_version.0,
-                min_os: options.platform_version.1,
-                export_patterns: &[],
-                library_paths: request.lib_dirs,
-                framework_paths: &options.framework_dirs,
-                no_default_search: options.no_default_search,
-                syslibroot: &options.syslibroot,
-                executable: None,
-                runtime_paths: &[],
-                flat_namespace: options.flat_namespace,
-                reexports: request.reexports,
-                app_extension_safe: options.app_extension_safe,
-                implicit_dylibs: !options.no_implicit_dylibs && !options.flat_namespace,
-                roots: &[],
-            },
-            needed,
-        )
-    })?;
+    let parsed = bald_macho_driver_dylibs::parse_exports(
+        par,
+        bald_macho_driver_dylibs::DylibRequest {
+            input_context,
+            record_paths: false,
+            missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
+            overrides: &options.dylib_files,
+            inputs,
+            objects: &[],
+            target_cputype,
+            target_subtype: macho_target_cputype(options.arch, &[]).1.or(first_subtype),
+            platform: options.platform_version.0,
+            min_os: options.platform_version.1,
+            export_patterns: &[],
+            library_paths: request.lib_dirs,
+            framework_paths: &options.framework_dirs,
+            no_default_search: options.no_default_search,
+            syslibroot: &options.syslibroot,
+            executable: None,
+            runtime_paths: &[],
+            flat_namespace: options.flat_namespace,
+            reexports: request.reexports,
+            app_extension_safe: options.app_extension_safe,
+            implicit_dylibs: !options.no_implicit_dylibs && !options.flat_namespace,
+            roots: &[],
+        },
+        needed,
+    )?;
     Ok((parsed, inputs.len()))
 }
 
@@ -498,13 +501,14 @@ fn load_resolved_inputs<'link>(
     };
     let mut loaded = par_collect_ok(
         par,
-        par.iter(paths).enumerate().map(|(index, (path, whole, weak, _))| {
+        par.iter(paths).enumerate().map_par(|par, (index, (path, whole, weak, _))| {
             let archive = if repeats.get(index) == Some(&true) {
                 ArchiveLoad::Repeated
             } else {
                 ArchiveLoad::First { whole: *whole }
             };
             load_resolved_input(
+                par,
                 input_context,
                 path,
                 (archive, *weak),
@@ -540,6 +544,7 @@ fn load_resolved_inputs<'link>(
 }
 
 fn load_resolved_input<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     path: &Path,
     (archive, weak): (ArchiveLoad, bool),
@@ -547,7 +552,7 @@ fn load_resolved_input<'link>(
     (objc_load, arch_errors_fatal): (bool, bool),
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<LoadedInput<'link>> {
-    let data = bald_par::temp_root(|par| mmap_input_meta(par, input_context, path))?.0;
+    let data = mmap_input_meta(par, input_context, path)?.0;
     let name = bald_input_file_name::of_path(path);
     // ld64 and ld64.lld skip, warning, an input with no code for the target
     // (unless -arch_errors_fatal); its definitions are then missing.
@@ -592,9 +597,7 @@ fn load_resolved_input<'link>(
     }
     if data.starts_with(bald_ar::ARCHIVE_MAGIC) || data.starts_with(bald_ar::THIN_MAGIC) {
         let ArchiveLoad::First { whole } = archive else { return Ok(LoadedInput::Archive(Vec::new())) };
-        return bald_par::temp_root(|par| {
-            load_archive(par, input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics)
-        });
+        return load_archive(par, input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics);
     }
 
     Ok(LoadedInput::Object(
@@ -716,6 +719,7 @@ fn add_loaded_input<'link>(state: &mut LoadedState<'link>, input: LoadedInput<'l
 /// whose members then join archive selection. An archive's members can
 /// name further libraries.
 fn add_autolinked_libraries<'link>(
+    par: &bald_par::Par,
     input_context: &InputContext<'link>,
     state: &mut LoadedState<'link>,
     request: &LoadRequest<'_, '_>,
@@ -779,6 +783,7 @@ fn add_autolinked_libraries<'link>(
             let whole = !framework && request.options.force_load_swift_libs && name.starts_with("swift");
             let fatal = request.options.arch_errors_fatal;
             let loaded = load_resolved_input(
+                par,
                 input_context,
                 &path,
                 (ArchiveLoad::First { whole }, false),

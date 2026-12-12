@@ -64,34 +64,24 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
         && !large_arm64
     {
         let candidates = if opts.deduplicate_strings == Some(false) {
-            bald_par::temp_root(|par| {
-                bald_macho_atoms::split_weak_functions::<false>(par, objects, opts.icf == IcfMode::Deduplicate)
-            });
+            bald_macho_atoms::split_weak_functions::<false>(par, objects, opts.icf == IcfMode::Deduplicate);
             Vec::new()
         } else {
-            bald_par::temp_root(|par| {
-                bald_macho_atoms::split_weak_functions_and_shared_strings(
-                    par,
-                    objects,
-                    opts.icf == IcfMode::Deduplicate,
-                )
-            })
+            bald_macho_atoms::split_weak_functions_and_shared_strings(par, objects, opts.icf == IcfMode::Deduplicate)
         };
-        bald_par::temp_root(|par| bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects));
+        bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects);
         return Split {
             literal_folds: if opts.deduplicate_strings == Some(false) {
                 Folds::default()
             } else {
                 let candidates = Some(candidates.as_slice());
-                bald_par::temp_root(|par| {
-                    bald_macho_literal_fold::fold_literals_routed(
-                        par,
-                        objects,
-                        opts.separate_cstring_literals,
-                        opts.routing,
-                        candidates,
-                    )
-                })
+                bald_macho_literal_fold::fold_literals_routed(
+                    par,
+                    objects,
+                    opts.separate_cstring_literals,
+                    opts.routing,
+                    candidates,
+                )
             },
             unwind_edges: None,
         };
@@ -102,29 +92,27 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
         && !opts.incremental
         && !large_arm64
     {
-        bald_par::temp_root(|par| bald_macho_atoms::split_icf_atoms(par, objects));
+        bald_macho_atoms::split_icf_atoms(par, objects);
     } else {
-        bald_par::temp_root(|par| bald_macho_atoms::split_atoms(par, objects));
+        bald_macho_atoms::split_atoms(par, objects);
     }
-    bald_par::temp_root(|par| bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects));
+    bald_macho_eh_prune::implicit::explicit_frame_pointers(par, objects);
     let objects: &[MachoObject] = objects;
     let (literal_folds, unwind_edges) = par.join(
-        |_| {
+        |par| {
             if opts.deduplicate_strings == Some(false) {
                 Folds::default()
             } else {
-                bald_par::temp_root(|par| {
-                    bald_macho_literal_fold::fold_literals_routed(
-                        par,
-                        objects,
-                        opts.separate_cstring_literals,
-                        opts.routing,
-                        None,
-                    )
-                })
+                bald_macho_literal_fold::fold_literals_routed(
+                    par,
+                    objects,
+                    opts.separate_cstring_literals,
+                    opts.routing,
+                    None,
+                )
             }
         },
-        |_| opts.dead_strip.then(|| bald_par::temp_root(|par| bald_macho_live::unwind_edges(par, objects))),
+        |par| opts.dead_strip.then(|| bald_macho_live::unwind_edges(par, objects)),
     );
     Split { literal_folds, unwind_edges }
 }
@@ -143,9 +131,9 @@ pub fn plan(
     // Weak-copy coalescing reads the atoms too, and only liveness needs it
     // before the join, so it runs beside code folding.
     let (mut folds, (weak_folds, live)) = par.join(
-        |_| {
+        |par| {
             let mut folds = if opts.icf.folds_code() {
-                bald_macho_icf::compute(objects_view, opts.icf, object_names, opts.flat_namespace)
+                bald_macho_icf::compute(par, objects_view, opts.icf, object_names, opts.flat_namespace)
             } else {
                 Folds::default()
             };
@@ -162,9 +150,8 @@ pub fn plan(
                 folds
             }
         },
-        |_| {
-            let weak_folds =
-                bald_par::temp_root(|par| bald_macho_coalesce::weak_folds(par, objects_view, names, object_names));
+        |par| {
+            let weak_folds = bald_macho_coalesce::weak_folds(par, objects_view, names, object_names);
             let live = match split.unwind_edges {
                 Some(mut edges) => {
                     edges.add_representatives(&weak_folds);
@@ -190,22 +177,20 @@ pub fn plan(
                         all: dylib && !listed,
                         exported: if listed && (dylib || opts.exported.is_some()) { Some(&exported) } else { None },
                     };
-                    Some(bald_par::temp_root(|par| {
-                        bald_macho_live::compute_rooted(
-                            par,
-                            objects_view,
-                            &roots,
-                            globals,
-                            (names, object_names),
-                            edges,
-                            !opts.why_live.is_empty(),
-                            opts.aliases,
-                        )
-                    }))
+                    Some(bald_macho_live::compute_rooted(
+                        par,
+                        objects_view,
+                        &roots,
+                        globals,
+                        (names, object_names),
+                        edges,
+                        !opts.why_live.is_empty(),
+                        opts.aliases,
+                    ))
                 }
-                None if !opts.dead_strip => bald_par::temp_root(|par| {
+                None if !opts.dead_strip => {
                     bald_macho_coalesce::coalesce_with_aliases(par, objects_view, names, object_names, opts.aliases)
-                }),
+                }
                 None => None,
             };
             (weak_folds, live)
@@ -226,11 +211,9 @@ pub fn plan(
         {
             folds.retain(|&atom, _| live.get(atom) != Some(false));
         }
-        bald_par::temp_root(|par| {
-            bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
-                live.as_ref().is_none_or(|live| live.get(atom).unwrap_or(true))
-                    && weak_folds.binary_search_by_key(&atom, |&(from, _)| from).is_err()
-            })
+        bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
+            live.as_ref().is_none_or(|live| live.get(atom).unwrap_or(true))
+                && weak_folds.binary_search_by_key(&atom, |&(from, _)| from).is_err()
         });
     }
     // Coalescing preserves selected bodies even when a local alias reached a loser.

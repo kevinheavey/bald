@@ -21,11 +21,14 @@ fn lld_accepts_named_lto_save_stages_and_rejects_unknown_stages() {
         "unknown",
     ] {
         let option = format!("--save-temps={stage}");
-        let result = parse_with_diagnostics_and_program(
-            &Diagnostics::default(),
-            [option.as_str(), "a.o"].into_iter(),
-            Some(OsStr::new("ld.lld")),
-        );
+        let result = bald_test_support_par::par(|par| {
+            parse_with_diagnostics_and_program(
+                par,
+                &Diagnostics::default(),
+                [option.as_str(), "a.o"].into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+        });
         if matches!(stage, "" | "all" | "preopt,opt" | "unknown") {
             assert!(result.is_err(), "{stage}");
         } else {

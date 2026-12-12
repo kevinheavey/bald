@@ -14,7 +14,7 @@ use std::path::Path;
 
 /// Optional private-body writer. A true result records all supplied pages as
 /// written; the final UUID pages and signature still follow after hashing.
-pub type EarlyBody<'a> = dyn Fn(&std::fs::File, &[(usize, &[u8])]) -> bool + Sync + 'a;
+pub type EarlyBody<'a> = dyn Fn(&bald_par::Par, &std::fs::File, &[(usize, &[u8])]) -> bool + Sync + 'a;
 
 /// Old and new names.
 pub type NamePairs = Vec<(String, String)>;
@@ -36,19 +36,21 @@ pub struct Plan<'input> {
 
 /// Prove a patch that uses the old output coordinates directly.
 pub fn prove<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
     early: Option<&EarlyBody<'_>>,
 ) -> Result<Plan<'link>, String> {
-    prove_or_return::<false>(context, cache_path, output, changes, early).map_err(|(reason, _)| reason)
+    prove_or_return::<false>(par, context, cache_path, output, changes, early).map_err(|(reason, _)| reason)
 }
 
 /// As [`prove`], and a refusal returns the snapshot as it was decoded,
 /// which the general placer reads too: but for one the proof refuses past
 /// the changed files, which it may have renamed or signed.
 pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
@@ -60,11 +62,12 @@ pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
         .and_then(|bytes| Snapshot::decode(&bytes))
         .ok_or_else(|| (String::from("no patch snapshot"), None))?;
     let mut saved = bald_macho_patch_saved::Saved::default();
-    let proved = prove_with(context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut snapshot, &mut saved);
+    let proved = prove_with(par, context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut snapshot, &mut saved);
     proved.map_err(|reason| (reason, saved.restore(&mut snapshot).then(|| Box::new(snapshot))))
 }
 
 fn prove_with<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     output: &Path,
     changes: &ForeignChanges,
@@ -112,7 +115,7 @@ fn prove_with<'link>(
             .ok_or_else(|| String::from("a changed input is not an object or archive the snapshot recorded"))?;
         let record = &mut snapshot.files[index];
         saved.save(index, record);
-        patch_file(context, record, changed, &mut pages, &mut member_renames, retain_member_hashes)?;
+        patch_file(par, context, record, changed, &mut pages, &mut member_renames, retain_member_hashes)?;
     }
     saved.pass();
     if !renamed.is_empty() || !member_renames.is_empty() {
@@ -124,7 +127,7 @@ fn prove_with<'link>(
         }
     }
     let image::Signed { writes, uuid, zeros, prewritten, unsigned_hashes } = pages
-        .sign(&image, early, &mut snapshot.unsigned_hashes)
+        .sign(par, &image, early, &mut snapshot.unsigned_hashes)
         .ok_or_else(|| String::from("the output's signature cannot be updated"))?;
     if let Some(hashes) = unsigned_hashes {
         snapshot.unsigned_hashes = hashes;
@@ -145,6 +148,7 @@ fn prove_with<'link>(
     })
 }
 fn patch_file<'link>(
+    par: &bald_par::Par,
     context: &InputContext<'link>,
     record: &mut FileRecord,
     changed: &ChangedInput,
@@ -164,7 +168,7 @@ fn patch_file<'link>(
     // The archive parser names members for the life of the link.
     let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
     let data: &'static [u8] = changed.data;
-    let members = bald_par::temp_root(|par| bald_input_archive::parse_archive::<false>(par, context, name, data))
+    let members = bald_input_archive::parse_archive::<false>(par, context, name, data)
         .map_err(|_| String::from("a changed archive does not parse"))?;
     if members.len() != record.members.len() {
         return Err("a changed archive gained or lost members".into());
