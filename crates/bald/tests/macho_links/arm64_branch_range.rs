@@ -6,11 +6,7 @@ use std::process::Command;
 
 #[test]
 fn store_hints_preserve_an_address_that_is_also_the_stored_value() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 Mach-O tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let mut source = String::from(".text\n.globl _main\n_main: ret\n");
     let stores =
         [("b", "strb w8"), ("h", "strh w8"), ("w", "str w8"), ("x", "str x8"), ("d", "str d8"), ("q", "str q8")];
@@ -65,11 +61,7 @@ fn store_hints_preserve_an_address_that_is_also_the_stored_value() {
 
 #[test]
 fn a_forward_thunk_cannot_wrap_its_adrp_page_displacement() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 Mach-O tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc(
         "boundary.s",
         r#"

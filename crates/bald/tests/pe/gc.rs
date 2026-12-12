@@ -116,11 +116,7 @@ int mainCRTStartup(void) { return live_function(41); }
 
 #[test]
 fn gc_preserves_forced_exported_and_alias_targets() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let obj = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "roots.c",
@@ -150,11 +146,7 @@ int mainCRTStartup(void) { return missing(); }
 
 #[test]
 fn gc_does_not_follow_relocations_in_dead_functions() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = r"
 int unavailable(void);
 int unused_function(void) { return unavailable(); }
@@ -191,11 +183,7 @@ int mainCRTStartup(void) { return 42; }
 
 #[test]
 fn gc_keeps_strong_comdat_data_that_overrides_an_earlier_common() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let common = t.cc_flags("x86_64-pc-windows-msvc", "common.c", "int shared;", &["-fcommon"]);
     let strong = t.cc_flags("x86_64-pc-windows-msvc", "strong.c", "int shared = 42;", &["-fdata-sections"]);
     let entry = t.cc("entry.c", "extern int shared; int mainCRTStartup(void) { return shared; }");
@@ -207,11 +195,7 @@ fn gc_keeps_strong_comdat_data_that_overrides_an_earlier_common() {
 
 #[test]
 fn associative_debug_relocations_do_not_keep_data_alive() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let obj = t.cc(
         "debug-root.s",
         r#"
@@ -246,11 +230,7 @@ debug_only:
 /// symbols before collecting sections.
 #[test]
 fn collected_comdat_still_duplicates_a_regular_definition() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let comdat = t.cc(
         "comdat.c",
         "__declspec(selectany) int value = 1;\n\
@@ -271,11 +251,7 @@ fn collected_comdat_still_duplicates_a_regular_definition() {
 /// by another collected COMDAT); `/FORCE:UNRESOLVED` makes it a warning.
 #[test]
 fn collected_comdat_references_must_resolve() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let missing = t.cc(
         "missing.c",
         "extern int missing(void);\n\
@@ -313,11 +289,7 @@ fn collected_comdat_references_must_resolve() {
 /// load configuration's tables.
 #[test]
 fn collected_comdat_references_resolve_through_imports_and_linker_symbols() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(library) = t.import_lib("foo2", &["fooget2"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -361,11 +333,7 @@ fn collected_comdat_references_resolve_through_imports_and_linker_symbols() {
 /// rustc's MSVC links rely on it (compiler_builtins' `__udivti3`, ...).
 #[test]
 fn collected_comdat_references_resolve_to_collected_definitions() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let triple = "x86_64-pc-windows-msvc";
     let dead = |call: &str| {
         format!(

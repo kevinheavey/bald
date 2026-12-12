@@ -1,5 +1,5 @@
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 const LEAVES: &str = r#"
@@ -95,11 +95,7 @@ syscall
 
 #[test]
 fn large_cross_file_plain_cies_preserve_signal_and_personality_distinctions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", &format!(".set number,0\n{LEAVES}{SIGNAL}"), &[]);
     t.compile("b.s", &format!(".set number,32768\n{LEAVES}{PERSONALITIES}{START}"), &[]);
     let image = t.link_ok(&["--no-fork", "--icf=all"]);

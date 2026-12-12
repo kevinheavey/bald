@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! Without a linker script, LLD folds identical code only within one
 //! output section.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn identical_code_in_different_outputs_stays_apart() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "a.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: call f1\ncall f2\ncall f3\nret\n\

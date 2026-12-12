@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{dylib_commands, read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::{TARGETS, Tbd};
 
 /// A TAPI v4 text stub at `<root><install>` (with a `.tbd` suffix).
@@ -59,11 +59,7 @@ fn defines(path: &Path, name: &str) -> bool {
 /// copy of `bar_hash`, both import `_bar_hash` from libbar and leave `hash.o` in the archive.
 #[test]
 fn bitcode_archive_member_is_not_loaded_for_a_name_a_reexported_dylib_provides() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let foo = write_stub(
         &root,
@@ -121,11 +117,7 @@ fn bitcode_archive_member_is_not_loaded_for_a_name_a_reexported_dylib_provides()
 /// libdefault.a`).
 #[test]
 fn native_archive_member_before_a_bitcode_weak_default_is_loaded() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {
@@ -181,11 +173,7 @@ fn native_archive_member_before_a_bitcode_weak_default_is_loaded() {
 /// `fallback.o` out.
 #[test]
 fn objc_flag_loads_bitcode_category_members_before_lazy_members() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let objc = root.join("usr/lib/libobjc.tbd");
     let mut failures = Vec::new();
@@ -245,11 +233,7 @@ fn objc_flag_loads_bitcode_category_members_before_lazy_members() {
 /// symbol.
 #[test]
 fn full_lto_mixed_weak_and_strong_references_import_strongly() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let libnew = write_stub(&root, "/usr/lib/libnew.dylib", "_newapi", "");
     let mut failures = Vec::new();
@@ -313,11 +297,7 @@ fn full_lto_mixed_weak_and_strong_references_import_strongly() {
 /// `counter` (value 5).
 #[test]
 fn dead_strip_keeps_a_hidden_definition_that_replaced_a_common_symbol_in_a_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {

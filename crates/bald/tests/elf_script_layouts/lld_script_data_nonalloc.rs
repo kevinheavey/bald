@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! LLD takes an output section's flags from its inputs; a `BYTE()` in a
 //! description of non-allocated inputs leaves it non-allocated.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn data_commands_do_not_allocate_a_section_of_nonalloc_inputs() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "t.s",
         ".globl _start\n.text\n_start: ret\n.section .nonalloc,\"\",@progbits\n.byte 1\n.section .note.GNU-stack,\"\",@progbits\n",

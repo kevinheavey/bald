@@ -37,10 +37,7 @@ fn read_u64(bytes: &[u8], at: usize) -> u64 {
 
 #[test]
 fn section_directives_protect_pages_and_reject_unknown_embedded_options() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let Some(imports) = t.import_lib("kernel32", &["VirtualQuery", "VirtualProtect"]) else {
         return;
     };
@@ -92,10 +89,7 @@ int entry(void) {
 }
 #[test]
 fn merged_sections_keep_destination_permissions_and_relocated_subsections() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc(
         "merged.c",
         r#"
@@ -142,11 +136,7 @@ int entry(void) {
 /// equals it, and the image runs.
 #[test]
 fn tiny_equal_section_and_file_alignment_runs() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc("main.c", "int mainCRTStartup(void) { return 42; }");
     let image = t.path("tiny.exe");
     run(Command::new(bald_executable())
@@ -163,11 +153,7 @@ fn tiny_equal_section_and_file_alignment_runs() {
 /// open with a warning.
 #[test]
 fn missing_natvis_warns_and_links() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc("main.c", "int mainCRTStartup(void) { return 42; }");
     let missing = t.path("missing.natvis");
     for (debug, warns) in [("/DEBUG", true), ("/DEBUG:NONE", false)] {
@@ -308,11 +294,7 @@ _load_config_used = {320, {0}, &cookie, {0}};",
 
 #[test]
 fn delayed_imports_preserve_arguments_unwind_and_optional_loading() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let dll_obj = t.cc("payload.c", "int _fltused=0; int sum(int a,int b,int c,int d,int e) { return a+b+c+d+e; } double mixed(double a,int b,double c,int d,int e) { return a+b+c+d+e; }");
     run(Command::new(bald_executable())
         .arg("--no-fork")
@@ -404,11 +386,7 @@ int mainCRTStartup(void) {
 
 #[test]
 fn cfg_and_cet_tables_describe_live_targets_and_absolute_counts() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let code = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "cfg.c",
@@ -500,10 +478,7 @@ _load_config_used:
 
 #[test]
 fn executable_import_library_is_optional_without_exports() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for exported in [false, true] {
         let obj = t.cc(
             "exe-exports.c",
@@ -542,10 +517,7 @@ fn executable_import_library_is_optional_without_exports() {
 /// merge the file with `mt.exe` afterwards; nothing is embedded.
 #[test]
 fn side_by_side_manifest_is_written_beside_or_at_manifestfile() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let obj = t.cc("manifest-entry.c", "int entry(void) { return 42; }");
     for (index, linker) in linkers().into_iter().enumerate() {
         let dir = t.path(&format!("manifest-{index}"));
@@ -577,10 +549,7 @@ fn side_by_side_manifest_is_written_beside_or_at_manifestfile() {
 
 #[test]
 fn explicit_manifest_resource_id_overrides_exe_and_dll_defaults() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let obj = t.cc("manifest-entry.c", "int entry(void) { return 42; }");
     for (dll, id) in [(false, 42), (true, 1)] {
         for linker in linkers() {
@@ -674,10 +643,7 @@ fn resource_inputs_merge_and_manifests_are_embedded() {
 
 #[test]
 fn standalone_manifest_resources_are_readable_for_exes_dlls_and_arm64() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for (machine, target) in [("X64", "x86_64-pc-windows-msvc"), ("ARM64", "aarch64-pc-windows-msvc")] {
         let object = t.cc_target(target, "manifest-entry.c", "int entry(void) { return 42; }");
         for dll in [false, true] {
@@ -710,10 +676,7 @@ fn standalone_manifest_resources_are_readable_for_exes_dlls_and_arm64() {
 
 #[test]
 fn ehcont_tables_match_lld_and_drop_dead_comdat_targets() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
         let source = r#"
 .def @feat.00; .scl 3; .type 0; .endef
@@ -792,10 +755,7 @@ _load_config_used:
 
 #[test]
 fn call_graph_profiles_reorder_live_code_and_keep_grouped_sections() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
         let source = r#"
 .section .text,"xr",discard,cold
@@ -896,10 +856,7 @@ addresses:
 
 #[test]
 fn fixed_images_and_optional_security_flags_match_lld() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
         let object = t.cc_target(
             target,
@@ -969,10 +926,7 @@ fn fixed_images_and_optional_security_flags_match_lld() {
 
 #[test]
 fn exclude_symbols_directives_filter_automatic_exports() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     // rustc's MinGW objects carry their exclusions as linker directives.
     let object = t.cc_flags(
         "x86_64-pc-windows-msvc",
@@ -995,10 +949,7 @@ int api(void){return 1;} int hidden(void){return 2;} int secret(void){return 3;}
 
 #[test]
 fn aligncomm_directives_raise_common_symbol_alignment() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let link = |directive: &str| {
         // GNU tools spell a common symbol's alignment this way; `a0` puts
         // `buf` at offset 4 unless the directive is honored.
@@ -1032,10 +983,7 @@ fn aligncomm_directives_raise_common_symbol_alignment() {
 
 #[test]
 fn mingw_export_filters_and_def_sections_share_native_semantics() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let library_object = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "private.c",
@@ -1112,11 +1060,7 @@ int hidden(void){return 11;}
 /// the largest `.tls` input alignment, for the loader's per-thread copies.
 #[test]
 fn tls_directory_carries_the_tls_alignment() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "tls.c",
         "__declspec(thread) __declspec(align(64)) char big[100] = {1};\n\
@@ -1146,11 +1090,7 @@ fn tls_directory_carries_the_tls_alignment() {
 /// fills one file block, so the field lands past `.data`'s raw bytes.
 #[test]
 fn uninitialized_tls_directory_is_rejected() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "tls.c",
         "int _tls_index;\n\
@@ -1239,11 +1179,7 @@ fn pdb_publics_and_module_names_match_lld_link() {
 /// their own; only GNU ld's script moves them into `.text` and `.data`.
 #[test]
 fn lld_link_keeps_gnu_script_sections_apart() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc(
         "gnu_sections.s",
         ".text\n.globl entry\nentry:\n ret\n\
@@ -1277,11 +1213,7 @@ fn lld_link_keeps_gnu_script_sections_apart() {
 #[test]
 fn pe_images_are_created_executable() {
     use std::os::unix::fs::PermissionsExt;
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("mode.c", "int entry(void) { return 42; }\n");
     for (name, extra) in [("plain.exe", None), ("debug.exe", Some("/debug"))] {
         let image = t.path(name);
@@ -1316,10 +1248,7 @@ fn lld_link_response_files_keep_backslashes() {
 
 #[test]
 fn batched_ordinary_merges_preserve_thousands_of_relocated_subsections() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let mut source = String::from(
         "#pragma section(\"target\",read)\n__declspec(allocate(\"target\")) const volatile int prefix=7;\n",
     );
@@ -1370,11 +1299,7 @@ fn batched_ordinary_merges_preserve_thousands_of_relocated_subsections() {
 /// calls through the export fail fast at run time.
 #[test]
 fn cfg_table_includes_weak_and_alternatename_export_targets() {
-    if !tools() {
-        eprintln!("skipping: LLVM PE tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let code = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "cfg-weak.c",
@@ -1481,10 +1406,7 @@ fn many_input_links_report_through_the_early_exit_worker() {
 
 #[test]
 fn explicit_def_does_not_enable_positional_section_directives() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc(
         "mixed.c",
         r#"

@@ -2,15 +2,12 @@
 //! lld's `--print-archive-stats` counts only the members it can load
 //! (relocatable ELF and bitcode), and its warning about any other member
 //! names the archive and the member separately.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 #[test]
 fn stats_skip_foreign_members() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("m.s", ".globl _start\n_start: call f\nret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let lib = t.obj("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let other = t.obj("u.s", ".globl g\ng: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);

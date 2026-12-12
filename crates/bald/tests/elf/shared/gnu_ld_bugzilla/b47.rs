@@ -170,10 +170,7 @@ fn b47_symbol(image: &Path, symbol: &str) -> Option<u64> {
 /// symbol-table link. Checks that the link succeeds or is cleanly rejected.
 #[test]
 fn pr_34797_empty_unlinked_rela_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".text\n.globl f\nf: call g\nret\n.data\n.quad f\n");
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".rela.text", "size", 0);
@@ -189,10 +186,7 @@ fn pr_34797_empty_unlinked_rela_section() {
 /// code section links or is rejected promptly, without a crash.
 #[test]
 fn pr_34801_huge_code_alignment_gap() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".text\nret\n.section .text.b,\"ax\",@progbits\n.p2align 4\nret\n");
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".text.b", "addralign", 1 << 32);
@@ -204,10 +198,7 @@ fn pr_34801_huge_code_alignment_gap() {
 /// its alignment) after a 32-bit shift. Checks the symbol is 2^32-aligned.
 #[test]
 fn pr_34802_common_symbol_4gib_alignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".comm b,8,1\n.comm a,8,4294967296\n");
     let out = t.path("out");
     assert_success(&ld(&["-e", "0"], &[&object], &out));
@@ -246,10 +237,7 @@ fn pr_34804_i386_relocations_without_howto() {
 /// result.
 #[test]
 fn pr_34805_ifunc_with_reserved_section_index() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl f\n.hidden f\n.type f,@gnu_indirect_function\nf: ret\n\
                   .globl g\ng: call f@PLT\nret\n";
     let object = gas(&t, "as", &[], "in.s", source);
@@ -308,10 +296,7 @@ fn pr_34809_loongarch_lone_tls_relocations() {
 /// diagnostic or success, no crash.
 #[test]
 fn pr_34829_negative_subalign() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".text\nnop\n");
     write(&t, "s.ld", "SECTIONS\n{\n  .t : SUBALIGN(-1) { *(.text) }\n}\n");
     no_crash(&ld(&["-r", "-T", t.path("s.ld").to_str().unwrap()], &[&object], &t.path("out.o")));
@@ -322,10 +307,7 @@ fn pr_34829_negative_subalign() {
 /// PIE links.
 #[test]
 fn pr_34831_none_relocations_in_empty_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.section .preinit_array,\"aw\",@preinit_array\n.quad 0\n\
                   .reloc 0, R_X86_64_NONE, 0\n.reloc 0, R_X86_64_NONE, 0x0706050403020100\n";
     let object = gas(&t, "as", &[], "in.s", source);
@@ -421,10 +403,7 @@ fn pr_34838_ppc64_tlsld_in_nonalloc_section() {
 /// read foreign section data during stub grouping. Checks a clean rejection.
 #[test]
 fn pr_34839_foreign_object_in_ppc64_link() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".text\n.globl _start\n_start: call _start\n");
     for mode in ["-static", "--no-relax", "-r"] {
         rejected(&ld(&["-m", "elf64lppc", mode, "-e", "0"], &[&object], &t.path("out")));
@@ -492,10 +471,7 @@ fn pr_34842_sh_relax_negative_align() {
 /// output keeps it PROGBITS and readelf finds nothing to warn about.
 #[test]
 fn pr_34843_relocatable_reserved_name_keeps_type() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".section .rela.data,\"aw\",@progbits\n.quad x\n.data\n.quad x\nx:\n");
     let out = t.path("out.o");
     assert_success(&ld(&["-r"], &[&object], &out));
@@ -612,10 +588,7 @@ fn pr_34855_s390x_unknown_relocation_types() {
 /// position. Checks a clean result.
 #[test]
 fn pr_34856_section_alignment_2_pow_62() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".text\nret\n.section .data.big,\"aw\",@progbits\n.quad 1\n");
     let mut elf = B47Elf::open(&object);
     elf.set_sh(".data.big", "addralign", 1 << 62);
@@ -628,10 +601,7 @@ fn pr_34856_section_alignment_2_pow_62() {
 /// expression's default value.
 #[test]
 fn pr_34857_segment_start_as_fill() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "in.s", ".text\n.byte 1\n.section .text.b,\"ax\",@progbits\n.p2align 3\n.byte 2\n");
     write(&t, "s.ld", "SECTIONS { .t : { *(.text) *(.text.b) } = SEGMENT_START(\"text-segment\", 0x11223344) }\n");
     let script = t.path("s.ld");
@@ -664,10 +634,7 @@ fn pr_34858_sh_data_span_outside_section() {
 /// clean rejection or a well-formed DSO.
 #[test]
 fn pr_34860_gotpcrel_to_excluded_definition() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".section .data.test,\"awe\",@progbits\n.globl foo\n.type foo,@object\nfoo: .long 2\n.size foo, 4\n\
                   .text\n.globl _start\n_start: mov foo@GOTPCREL(%rip), %eax\nret\n";
     let object = gas(&t, "as", &[], "in.s", source);
@@ -691,10 +658,7 @@ fn pr_34860_gotpcrel_to_excluded_definition() {
 /// contents (not an absolute 0).
 #[test]
 fn pr_34803_mbind_start_symbol() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\nmovl __start_data@GOTPCREL(%rip), %eax\n.section data,\"awd\",@progbits\n.byte 0\n";
     let object = gas(&t, "as", &[], "in.s", source);
     let out = t.path("out.so");

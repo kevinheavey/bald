@@ -223,10 +223,7 @@ fn symbol_size_relocations_follow_resized_definitions() {
 
 #[test]
 fn changed_fde_cie_associations_require_a_full_link() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = r#"
 .text
 .globl _start
@@ -291,10 +288,7 @@ foo: ret
 
 #[test]
 fn large_symbol_sizes_are_not_lost_to_cache_saturation() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n.globl foo\n.type foo,@function\nfoo: ret\n.size foo,0x100000001\n";
     t.compile("large.s", source, &[]);
     let (_, output) = t.link(FLAGS);

@@ -86,10 +86,7 @@ fn compile_cxx(t: &TestDir, name: &str, source: &str) -> std::path::PathBuf {
 /// sorted, as lld sorts them.
 #[test]
 fn unsorted_eh_frame_relocations_are_sorted() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let a = compile_cxx(&t, "a.cc", THROWS);
     let b = compile_cxx(&t, "b.cc", OTHER);
     edit_relocations(&a, ".rela.eh_frame", |records| records.reverse());
@@ -101,10 +98,7 @@ fn unsorted_eh_frame_relocations_are_sorted() {
 
 #[test]
 fn icf_matches_unwind_rules_with_unsorted_relocations() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::from(
         ".text\n.globl _start\n_start: lea probes(%rip),%r12\ncall f\nmov %eax,%ebx\ncall k\n\
          add %ebx,%eax\nsub $42,%eax\nmov %eax,%edi\nmov $60,%eax\nsyscall\n",
@@ -227,10 +221,7 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
 /// indexing a bogus address in the search table.
 #[test]
 fn fdes_whose_function_a_relocatable_link_discarded_are_dropped() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "two.s",
         "\t.text\n\t.globl _start\n_start:\n\t.cfi_startproc\n\tmov $60, %eax\n\
@@ -251,10 +242,7 @@ fn fdes_whose_function_a_relocatable_link_discarded_are_dropped() {
 /// ambiguous.
 #[test]
 fn empty_fdes_stay_out_of_the_search_table() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "z.s",
         "\t.text\n\t.globl _start\nempty:\n\t.cfi_startproc\n\t.cfi_endproc\n\
@@ -272,10 +260,7 @@ fn empty_fdes_stay_out_of_the_search_table() {
 /// without warning; only the terminator survives here.
 #[test]
 fn records_after_a_terminator_are_ignored_silently() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "term.s",
         "\t.section .eh_frame,\"a\",@unwind\n\t.long 0\n\t.text\n\t.globl _start\n\
@@ -323,10 +308,7 @@ fn link_with_script(t: &TestDir, script: &Path, exe: &Path, inputs: &[&Path], ex
 /// records.
 #[test]
 fn script_symbols_and_data_take_their_place_around_the_records() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let Some(script) = default_script_with_eh_frame(
         &t,
         "  .eh_frame : { __eh_start = .; LONG(0xdeadbeef) KEEP (*(.eh_frame)) __eh_end = .; LONG(0) }",
@@ -348,10 +330,7 @@ fn script_symbols_and_data_take_their_place_around_the_records() {
 /// raced: the output changed from link to link.
 #[test]
 fn inputs_beside_the_records_neither_overlap_nor_race() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let Some(script) = default_script_with_eh_frame(&t, "  .eh_frame : { KEEP (*(.foo)) KEEP (*(.eh_frame)) }") else {
         return;
     };
@@ -380,10 +359,7 @@ fn inputs_beside_the_records_neither_overlap_nor_race() {
 /// raced their writer), or ran past the section with an internal error.
 #[test]
 fn inputs_named_like_linker_sections_follow_its_contents() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.path("libs.so");
     std::fs::write(t.path("lib.c"), "int shared_fn(int x) { return x + 1; }\n").unwrap();
     output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&lib).arg(t.path("lib.c")), "gcc -shared");
@@ -437,10 +413,7 @@ fn inputs_named_like_linker_sections_follow_its_contents() {
 /// Notes retain the script's input order even in a description of their own name.
 #[test]
 fn a_note_section_of_its_own_name_preserves_the_script_input_order() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("foo.s", ".section .foo,\"a\"\n.byte 0x5a\n", &[]);
     t.compile("main.s", "\t.text\n\t.globl _start\n_start:\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n", &[]);
     let script = t.path("s.ld");
@@ -463,10 +436,7 @@ fn a_note_section_of_its_own_name_preserves_the_script_input_order() {
 /// `SHT_PROGBITS`. Both are one output section.
 #[test]
 fn clang_unwind_sections_join_gcc_ones() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("a.c");
     std::fs::write(&source, "int main(void) { return 7; }\n").unwrap();
     let object = t.path("a.o");
@@ -487,10 +457,7 @@ fn clang_unwind_sections_join_gcc_ones() {
 /// jumps to a dead address.
 #[test]
 fn personality_pointers_survive_section_collection() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("e.cc");
     std::fs::write(
         &source,

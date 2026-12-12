@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::bald_as_ld;
 use std::process::Command;
 
@@ -58,10 +58,7 @@ fn riscv64_canonical_plt_ifunc_address_matches_got_reference() {
 /// make an unlisted name interposable again).
 #[test]
 fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib = t.obj(
         "lib.c",
         "#include <stdio.h>\n\
@@ -106,10 +103,7 @@ fn dynamic_list_still_binds_unlisted_symbols_under_bsymbolic_non_weak() {
 /// a warning).
 #[test]
 fn executable_exports_default_version_referenced_by_dso_with_missing_needed() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     std::fs::create_dir_all(t.path("hid")).unwrap();
     std::fs::write(t.path("sv"), "V1 { global: foo; };\nV2 { global: foo; } V1;\n").unwrap();
     let b = t.obj(

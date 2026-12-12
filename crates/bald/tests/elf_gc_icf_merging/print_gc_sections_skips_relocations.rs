@@ -1,14 +1,11 @@
 #![cfg(target_os = "linux")]
 //! `--print-gc-sections` names collected sections, not the relocation
 //! sections that go with them: neither GNU ld nor lld lists `.rela.*`.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn relocation_sections_are_not_reported() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "t.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: ret\n\

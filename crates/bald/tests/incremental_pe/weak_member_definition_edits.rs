@@ -3,17 +3,14 @@
 //! lld-link does, under each `/opt` and root choice.
 
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_section_bytes, run, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_section_bytes, run};
 use std::process::Command;
 
 /// Weak demand alone leaves the member lazy; once a separate root
 /// activates it, its definition wins.
 #[test]
 fn weak_references_bind_an_archive_definition_only_once_it_is_activated() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let cache = t.path("cache");
     for (target, width, prefix) in [("x86_64-windows-gnu", 8, ""), ("i686-windows-gnu", 4, "_")] {
         let main = t.cc_target(

@@ -199,10 +199,7 @@ fn pr_26262_weak_definition_does_not_replace_ir_definition() {
 /// Checks both links succeed, keep the named function and collect the rest.
 #[test]
 fn pr_26265_relocatable_gc_sections_rooted_by_init_or_fini() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -361,10 +358,7 @@ fn pr_26314_lto_as_needed_library_shares_its_variable() {
 /// Checks those sections carry no SHF_WRITE and the NOLOAD ones are NOBITS.
 #[test]
 fn pr_26378_script_data_sections_are_not_writable() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".section .text.foo,\"ax\",@progbits\n.global foo\n.type foo,%function\nfoo:\n ret\n";
     let object = gas(&t, "as", &[], "a.s", source);
     write(&t, "a.ld", "SECTIONS {\n .plt (NOLOAD) : { BYTE(0) }\n .text.foo (NOLOAD) : { BYTE(0) }\n}\n");

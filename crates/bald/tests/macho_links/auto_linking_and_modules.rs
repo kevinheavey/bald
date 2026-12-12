@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use crate::support::target;
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::image::symbol_table;
-use bald_test_support_macho::macho::{Md, have_tools};
+use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::Tbd;
 
 /// A text stub named `file` with `install` as its install name, exporting `symbols`.
@@ -74,11 +74,7 @@ fn compile_with_module(t: &Md, arch: &str, name: &str, src: &str) -> PathBuf {
 /// `libfoo.a(foo.o)` is never loaded.
 #[test]
 fn auto_linked_archive_does_not_override_a_command_line_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let libs = t.path("libs");
     let bar = write_stub(&libs, "libbar.tbd", "/usr/lib/libbar.dylib", "_f");
     for arch in ["arm64", "x86_64"] {
@@ -117,11 +113,7 @@ fn auto_linked_archive_does_not_override_a_command_line_dylib() {
 /// names.
 #[test]
 fn objc_flag_does_not_load_members_of_auto_linked_archives() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let libs = t.path("libs");
     write_stub(&libs, "libobjc.tbd", "/usr/lib/libobjc.A.dylib", "_objc_msgSend, __objc_empty_cache");
     let objc = format!("-L{}", libs.display());
@@ -160,11 +152,7 @@ fn objc_flag_does_not_load_members_of_auto_linked_archives() {
 /// only the first, so `_bar_sym` (exported only by libbar) was undefined.
 #[test]
 fn every_option_of_a_linker_option_command_is_auto_linked() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let libs = t.path("libs");
     write_stub(&libs, "libfoo.tbd", "/usr/lib/libfoo.dylib", "_foo_sym");
     write_stub(&libs, "libbar.tbd", "/usr/lib/libbar.dylib", "_bar_sym");

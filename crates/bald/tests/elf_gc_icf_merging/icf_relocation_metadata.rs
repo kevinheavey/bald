@@ -70,10 +70,7 @@ g: jmp bar@PLT
 
 #[test]
 fn retained_candidates_observe_current_dynamic_binding_policy() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("library.s", LIBRARY, &[]);
     let output = t.path("libwrappers.so");
     let cache = t.path("cache");
@@ -165,10 +162,7 @@ fn shared_wrappers_keep_independently_interposable_targets() {
 
 #[test]
 fn shared_size_relocations_keep_loader_bound_symbol_identities() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "library.s",
         r#"

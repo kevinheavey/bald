@@ -1,13 +1,10 @@
 #![cfg(not(windows))]
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_elf::elf_harness::driver;
 use std::path::PathBuf;
 
 fn check(old: &str, new: &str, script: Option<&str>, expected: i32) {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables"];
     let main = t.obj("main.c", "int g(void); int main(void){return g();}", &flags);
     let edit = t.obj("edit.c", old, &flags);
@@ -70,10 +67,7 @@ fn new_weak_eh_frame_header_reference() {
 
 #[test]
 fn new_archive_reference_observes_command_order() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables"];
     let main = t.obj("main.c", "int g(void); int main(void){return g();}", &flags);
     let edit = t.obj("edit.c", "int g(void){return 1;}", &flags);

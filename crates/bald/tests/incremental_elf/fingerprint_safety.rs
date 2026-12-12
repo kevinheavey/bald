@@ -176,10 +176,7 @@ fn selecting_another_section_name_table_replans_the_output() {
 
 #[test]
 fn oversized_changed_inputs_keep_full_link_fallback_and_current_code() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "large.s",
         ".text\n.globl _start\n_start: mov $0,%edi; mov $60,%eax; syscall\n\

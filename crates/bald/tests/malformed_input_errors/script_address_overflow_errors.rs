@@ -6,7 +6,7 @@
 //! link through a script with `--oformat=binary` also tripped the
 //! program-header count invariant in LLD mode, because headerless output
 //! planned no PT_GNU_RELRO but emitted one.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use std::process::Output;
 
 const SOURCE: &str = ".globl _start\n_start: mov %fs:t@tpoff, %eax\nret\n.data\n.quad 1\n\
@@ -31,10 +31,7 @@ fn fails_cleanly(output: &Output, what: &str) {
 
 #[test]
 fn wrapping_addresses_are_errors() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("t.s", SOURCE, &[]);
     for personality in ["ld.bfd", "ld.lld"] {
         let backwards = "SECTIONS { .text : { . += -0x1000; *(.text*) } .data : { *(.data*) } }";

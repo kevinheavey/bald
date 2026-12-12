@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::path::Path;
 use std::process::Command;
 
@@ -85,11 +85,7 @@ fn link(t: &TestDir, linker: &Path, args: &[&str]) {
 /// script with disjoint file ranges is insufficient.
 #[test]
 fn backwards_script_outputs_have_consistent_file_pages_and_permissions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", source(), &[]);
     for (seed, text, back) in [
         (550204, "0x1000 + SIZEOF_HEADERS", "3"),
@@ -109,11 +105,7 @@ fn backwards_script_outputs_have_consistent_file_pages_and_permissions() {
 /// the map, and the code must remain executable after writing to them.
 #[test]
 fn backwards_same_page_code_and_data_run_after_both_data_regions_are_written() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.s", source(), &[]);
     std::fs::write(t.path("t.ld"), script("0x400200", "0x400004")).unwrap();
     let gnu = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "ld.bfd".into());
@@ -127,11 +119,7 @@ fn backwards_same_page_code_and_data_run_after_both_data_regions_are_written() {
 
 #[test]
 fn a_backwards_group_inside_an_earlier_loads_gap_keeps_the_later_member_in_the_file() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".section .a,\"ax\"\n.globl _start\n_start: call at_c\nmov $60,%eax\nsyscall\n\
@@ -152,11 +140,7 @@ fn a_backwards_group_inside_an_earlier_loads_gap_keeps_the_later_member_in_the_f
 
 #[test]
 fn a_sparse_backwards_data_page_preserves_the_headers_mapped_in_its_prefix() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "a.s",
         ".text\n.globl _start\n_start: movl $42,state(%rip)\n\
@@ -278,11 +262,7 @@ fn fixed_backwards_sections(image: &Path) -> Vec<FixedSection> {
 /// reports an unsigned-wrap-sized output. No assertion depends on that bug.
 #[test]
 fn fixed_backwards_sections_match_gnu_and_have_complete_load_coverage() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs x86-64 Linux assembler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "fixed.s",
         ".text\n.p2align 2\n.globl _start\n_start: .fill 517,1,0x90\n\

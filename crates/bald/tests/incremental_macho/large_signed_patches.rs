@@ -112,10 +112,7 @@ fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
 
 #[test]
 fn ordinary_patches_keep_archives_with_resized_unselected_members() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let entry = t.cc_for(
         "arm64-apple-macos11",
         "entry.s",

@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::sym_addr;
 use std::process::Command;
 
 #[test]
 fn inserted_cursor_replays_each_following_default_assignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("bounds.s", ".globl _start\n_start: ret\n.data\n.balign 4096\n.globl dv\ndv: .quad 7\n.section .data1,\"aw\"\n.balign 8\n.quad 9\n.bss\n.balign 8\n.zero 8\n.section .lbss,\"aw\",@nobits\n.balign 8\n.zero 8\n.section .tag,\"a\"\n.byte 1\n", &[]);
     for anchor in [".data", ".data1", ".bss", ".lbss"] {
         for side in ["BEFORE", "AFTER"] {
@@ -46,10 +43,7 @@ fn inserted_cursor_replays_each_following_default_assignment() {
 
 #[test]
 fn plt_payload_in_same_name_insert_host_has_file_storage() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".globl callee\ncallee: ret\n", &[]);
     let shared = t.path("lib.so");
     output_ok(

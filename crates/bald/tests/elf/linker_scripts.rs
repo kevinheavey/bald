@@ -42,10 +42,7 @@ fn allocated(exe: &Path) -> Vec<Section> {
 
 #[test]
 fn linker_script_sections_place_order_and_define_the_image() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("prog.c", SCRIPT_FIXTURE, FIXTURE_FLAGS);
     let script = write_file(&t, "image.ld", SCRIPT_TEXT);
     let exe = t.link_ok(&["-T", script.to_str().unwrap()]);
@@ -145,10 +142,7 @@ fn linker_script_input_specs_order_across_files() {
 
 #[test]
 fn linker_script_keep_survives_gc_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("prog.c", SCRIPT_FIXTURE, FIXTURE_FLAGS);
     let kept = write_file(&t, "kept.ld", SCRIPT_TEXT);
     let dropped = write_file(&t, "dropped.ld", SCRIPT_TEXT.replace("KEEP(*(SORT_BY_NAME(.mytable)))", "*(.mytable)"));
@@ -275,11 +269,7 @@ fn linker_script_memory_regions_and_load_addresses() {
 
 #[test]
 fn linker_script_empty_orphan_keeps_its_file_offset_in_bounds() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "empty-orphan.c",
         "__attribute__((section(\".payload\"), used)) int payload = 42;\n\
@@ -569,10 +559,7 @@ fn a_header_load_of_nobits_alone_puts_the_headers_below_it() {
 /// ld.bfd; ld.lld drops the empty LOAD instead.
 #[test]
 fn an_empty_phdrs_load_takes_gnu_lds_running_offset() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile(
         "e.s",
         ".text\n.globl f\nf:\n mov $7, %eax\n ret\n.data\n.quad 2\n\
@@ -747,10 +734,7 @@ fn gnu_lds_default_scripts_for_every_output_kind_link_programs_that_run() {
 /// `CREATE_OBJECT_SYMBOLS` places nothing, as in GNU ld's ELF output.
 #[test]
 fn target_binary_and_create_object_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("u.s", ".globl _start\n_start: ret\n", &[]);
     std::fs::write(t.path("blob.bin"), b"payload!").unwrap();
     let script = write_file(
@@ -847,11 +831,7 @@ fn linker_script_layout_errors_name_the_script_construct() {
 
 #[test]
 fn memory_attributes_place_unassigned_output_sections() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 Linux ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "regions.s",
         ".text\n.globl _start\n_start:\n ret\n\
@@ -1185,10 +1165,7 @@ fn a_memory_only_script_places_sections_in_its_regions() {
 /// still no script.
 #[test]
 fn input_scripts_asking_nothing_are_accepted() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("m.s", ".text\n.globl _start\n_start:\n mov $0, %edi\n mov $60, %eax\n syscall\n", &[]);
     for (name, text) in
         [("empty.ld", ""), ("comment.ld", "/* nothing here */\n"), ("target.ld", "TARGET(elf64-x86-64)\n")]
@@ -1368,10 +1345,7 @@ fn phdrs_loads_go_in_the_file_by_load_address() {
 /// out.
 #[test]
 fn a_header_load_after_a_bare_load_is_gnu_lds_error() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("o.s", ".text\n.globl _start\n_start: ret\n.data\n.long 9\n", &[]);
     let body = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } :text\n\
                 .data 0x600000 : { *(.data) } :data }\n";
@@ -1556,10 +1530,7 @@ fn oformat_binary_writes_the_image_itself() {
 
 #[test]
 fn print_memory_usage_reports_each_region() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("fw.s", FIRMWARE_FIXTURE, &[]);
     let script = write_file(&t, "fw.ld", FIRMWARE_SCRIPT);
     let exe = t.path("out");
@@ -1614,10 +1585,7 @@ fn overlapping_sections_are_named_not_asserted() {
 
 #[test]
 fn trace_symbol_and_cref_report_who_uses_a_name() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("def.c", "int table[4] = {1,2,3,4};\nint main(void){ return table[0] - 1; }\n", &["-O1"]);
     t.compile("use.c", "extern int table[4];\nint use(void){ return table[1]; }\n", &["-O1"]);
     let exe = t.path("out");
@@ -1681,10 +1649,7 @@ fn compatibility_flags_are_classified_by_effect() {
 
 #[test]
 fn emit_relocs_describes_what_the_linker_wrote() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "big.c",
         "#include <stddef.h>\n\
@@ -1822,10 +1787,7 @@ fn a_positional_script_with_sections_augments_the_default_layout_like_gnu_ld() {
 /// whose zeros the file holds.
 #[test]
 fn a_positional_script_that_only_adds_sections_joins_the_default_layout() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(
         &t,
         "m.c",
@@ -1902,10 +1864,7 @@ fn linker_script_insert_adds_to_the_built_in_layout() {
 /// their own.
 #[test]
 fn linker_script_inserts_each_move_their_own_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ins.s",
         ".globl _start\n_start: call mt\nret\n.section .mytext,\"ax\"\nmt: ret\n\
@@ -1934,10 +1893,7 @@ fn linker_script_inserts_each_move_their_own_sections() {
 /// next to that script, however many INSERT scripts are read after it.
 #[test]
 fn linker_script_inserts_into_a_later_full_script() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ins.s",
         ".globl _start\n_start: ret\n.data\n.quad 1\n\
@@ -1997,10 +1953,7 @@ fn linker_script_inserts_into_a_later_full_script() {
 /// without one, its `:segment` has no PHDRS command to name.
 #[test]
 fn linker_script_insert_uses_a_later_scripts_phdrs() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("insm.s", ".globl _start\n_start: ret\n.data\n.quad 1\n.section .foo,\"ax\"\nnop\n", &[]);
     let insert = write_file(&t, "insm.ld", "SECTIONS { .foo : { *(.foo) } > ROM :text } INSERT AFTER .text;\n");
     let full = write_file(
@@ -2028,10 +1981,7 @@ fn linker_script_insert_uses_a_later_scripts_phdrs() {
 /// reachable only through the program headers.
 #[test]
 fn program_headers_cover_every_allocated_note() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let src = write_file(&t, "n.c", "#include <stdio.h>\nint main(void){puts(\"note\");return 0;}\n");
     let exe = t.path("n.out");
     let out = driver(&t, "gcc").args(["-o"]).arg(&exe).arg(&src).arg("-Wl,--build-id").output().unwrap();
@@ -3084,10 +3034,7 @@ fn implicit_script_assignments_define_absolute_symbols_like_ld() {
 /// reserved `.got.plt` words and zeros (not no-ops) before the nested `.plt`.
 #[test]
 fn relinking_over_garbage_matches_a_fresh_link_with_nested_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let Ok(verbose) = Command::new("ld").arg("--verbose").output() else {
         eprintln!("skipping: no GNU ld for its default script");
         return;
@@ -3147,10 +3094,7 @@ fn relinking_over_garbage_matches_a_fresh_link_with_nested_sections() {
 /// and an assignment may read the link's symbols.
 #[test]
 fn implicit_script_commands_apply_like_ld() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let stack = ".section .note.GNU-stack,\"\",@progbits\n";
     t.compile(
         "main.s",
@@ -3190,10 +3134,7 @@ fn implicit_script_commands_apply_like_ld() {
 /// directory, as GNU ld reads it; editing the included file relinks.
 #[test]
 fn implicit_script_includes_files() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("main.s", ".globl _start\n_start: ret\n.data\n.quad near, far\n", &[]);
     let dir = t.path("inc");
     std::fs::create_dir(&dir).unwrap();
@@ -3218,10 +3159,7 @@ fn implicit_script_includes_files() {
 /// accept it.
 #[test]
 fn implicit_script_absolutes_are_script_symbols_in_pie() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("p.s", ".globl _start\n_start: call ext\n leaq ext2(%rip), %rax\n", &[]);
     let script = write_file(&t, "abs.ld", "ext = 0x1234; ext2 = 0x2000;\n");
     let exe = t.link_ok(&["-pie", script.to_str().unwrap()]);
@@ -3317,10 +3255,7 @@ fn implicit_script_promotes_shared_defsym_chains_in_dependency_order() {
 
 #[test]
 fn long_comments_preserve_implicit_and_explicit_script_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("comment.s", ".text\n.globl _start\n_start: mov $comment_value,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     for pattern in ["x", "*", "*x/x"] {
         let text = format!("/*{}*/\ncomment_value = 42;\n", pattern.repeat(65536 / pattern.len()));
@@ -3342,10 +3277,7 @@ fn long_comments_preserve_implicit_and_explicit_script_symbols() {
 
 #[test]
 fn memory_regions_keep_contiguous_origins_in_real_links() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "memory-cache.s",
         ".text\n.globl _start\n_start: mov $42,%edi\nmov $60,%eax\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
@@ -3398,10 +3330,7 @@ fn load_flags(exe: &Path) -> Vec<(String, String)> {
 /// ld, bald keeps GNU ld's segments, RWE ones included.
 #[test]
 fn lld_script_layout_ends_a_load_where_the_permissions_change() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile(
         "o.s",
         ".text\n.globl _start\n_start: mov $60, %eax\nmov $7, %edi\nsyscall\n\
@@ -3467,10 +3396,7 @@ fn lld_script_layout_ends_a_load_where_the_permissions_change() {
 /// result while retaining GNU's successful execution and combined permissions.
 #[test]
 fn lld_script_layout_keeps_sections_on_one_page_in_one_load() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "o.s",
         ".text\n.globl _start\n_start: mov $60, %eax\nmov $7, %edi\nsyscall\n\
@@ -3516,10 +3442,7 @@ fn lld_script_layout_keeps_sections_on_one_page_in_one_load() {
 /// Bald as ld.lld gave them the predecessor's read-only flags.
 #[test]
 fn lld_got_descriptions_are_writable_even_when_empty() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.obj("got.s", ".text\n.globl _start\n_start: ret\n", &[]);
     let ld_lld = bald_as(t.dir.path(), "ld.lld");
     let flags = |path: &Path, name: &str| {
@@ -3560,10 +3483,7 @@ fn lld_got_descriptions_are_writable_even_when_empty() {
 #[cfg(unix)]
 #[test]
 fn lld_roots_absolute_inputs_in_symlinked_sysroot_scripts() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", ".globl _start\n_start: ret\n", &[]);
     let root = t.path("sysroot");
     let libdir = root.join("lib");

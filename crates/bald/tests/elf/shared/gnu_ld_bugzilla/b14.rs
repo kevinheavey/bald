@@ -135,10 +135,7 @@ fn pr_13235_ppc64_toc_low_part_in_another_section() {
 /// Checks the upstream pr13244 case links and keeps no `fooblah`.
 #[test]
 fn pr_13244_lto_shared_unused_hidden_undefined() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -247,10 +244,7 @@ fn pr_13301_sparc_tls_call_relaxation_keeps_delay_slot() {
 /// script.
 #[test]
 fn pr_13343_backwards_location_counter_error_names_its_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(&t, "gcc", &[], "a.s", ".text\n.globl _start\n_start: ret\n ret\n");
     write(&t, "script.ld", "SECTIONS {\n    text_test_section : {\n        *(.text)\n\n        . += -1;\n    }\n}\n");
     write(&t, "empty.ld", "\n");
@@ -267,10 +261,7 @@ fn pr_13343_backwards_location_counter_error_names_its_section() {
 /// Checks `.reserve` ends exactly at 0x1500000000.
 #[test]
 fn pr_13400_script_padding_above_four_gib() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(&t, "gcc", &[], "toobig.s", "\t.text\n\t.globl _start\n_start:\thlt\n");
     write(
         &t,
@@ -294,10 +285,7 @@ fn pr_13400_script_padding_above_four_gib() {
 /// Checks a static i386 and x86-64 link with `-z text` succeeds.
 #[test]
 fn pr_13468_z_text_without_shared() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = ".text\n.globl foo\nfoo: ret\n.globl _start\n_start: call foo\n hlt\n";
     let i386 = gas(&t, "as", &["--32"], "a32.s", source);
     let x86_64 = gas(&t, "as", &[], "a64.s", source);
@@ -384,10 +372,7 @@ fn pr_13491_pe_secrel32_against_external_symbol() {
 /// dynamic relocation is needed.
 #[test]
 fn pr_13600_protected_function_pc32_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = cc(
         &t,
         "gcc",
@@ -410,10 +395,7 @@ fn pr_13600_protected_function_pc32_in_shared_library() {
 /// NOPs on x86-64.
 #[test]
 fn pr_13616_x86_64_code_padding_is_nops() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
     let exe = t.path("foo");
     assert_success(&ld(&["-e", "0"], &[&object, &object], &exe));
@@ -457,10 +439,7 @@ fn pr_13710_def_file_library_after_exports() {
 /// Checks the link succeeds and the program returns main's value.
 #[test]
 fn pr_13779_lto_object_through_script_input() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     cc(&t, "gcc", &["-flto"], "a.c", "int main (){return 7;}\n");
     write(&t, "a.ld", "INPUT(a.o)\n");
     let script = t.path("a.ld");
@@ -474,10 +453,7 @@ fn pr_13779_lto_object_through_script_input() {
 /// PT_GNU_EH_FRAME, and the program still runs.
 #[test]
 fn pr_13788_no_eh_frame_hdr_revokes_driver_option() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = cc(&t, "gcc", &[], "m.c", "int main(void){return 0;}\n");
     let exe = t.path("m");
     assert_success(&link_with(driver(&t, "gcc"), &["-Wl,--no-eh-frame-hdr"], &[&main], &exe));
@@ -534,10 +510,7 @@ fn pr_13802_arm_common_overridden_by_shared_definition_stays_undefined() {
 /// `libhidden_funcA` symbol.
 #[test]
 fn pr_13811_gc_sections_exclude_libs_drops_collected_references() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let flags = ["-fpic", "-ffunction-sections", "-fdata-sections"];
     let shared = cc(
         &t,
@@ -570,10 +543,7 @@ fn pr_13811_gc_sections_exclude_libs_drops_collected_references() {
 /// Checks the pointer and a direct call both reach the resolved function.
 #[test]
 fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     if !b14_i386_ok(&t) {
         return;
     }
@@ -608,10 +578,7 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
 /// Checks i386 padding between two aligned `ret`s is NOPs without `0f`.
 #[test]
 fn pr_13675_i386_code_padding_avoids_long_nops() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &["--32"], "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
     let exe = t.path("foo");
     assert_success(&ld(&["-m", "elf_i386", "-e", "0"], &[&object, &object], &exe));

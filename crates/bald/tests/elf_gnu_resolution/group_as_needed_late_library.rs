@@ -4,17 +4,14 @@
 //! references it, and a third pass extracts the member of `liba.a` that its
 //! references need.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
 
 #[test]
 fn a_library_kept_on_a_later_group_pass_extracts_from_an_earlier_archive() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let start = t.obj(
         "start.s",
         &format!(".text\n.globl _start\n_start:\n  call g0\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n{STACK}"),

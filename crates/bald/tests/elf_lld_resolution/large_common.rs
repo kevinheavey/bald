@@ -4,16 +4,13 @@
 //! defines it as an absolute symbol at its alignment, and the program
 //! faults on its first access; bald does not imitate that.
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use std::process::Command;
 
 #[test]
 fn large_common_is_lbss_storage_in_both_personalities() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     // Store 7 in the block, read it back and exit with it.
     let object = t.obj(
         "large.s",

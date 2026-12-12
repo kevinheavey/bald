@@ -22,11 +22,7 @@ fn cold_link(t: &TestDir, output: &Path, options: &[&str]) {
 
 #[test]
 fn common_dynamic_list_exports_survive_gc() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "common.s",
         ".text\n.globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n\
@@ -125,11 +121,7 @@ fn hidden_dt_fini_function_survives_gc() {
 
 #[test]
 fn default_hook_tags_use_symbol_addresses_inside_sections() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "hooks.s",
         ".section .init,\"ax\"\n ud2\n.globl _init\n.hidden _init\n_init: ret\n\
@@ -155,11 +147,7 @@ fn default_hook_tags_use_symbol_addresses_inside_sections() {
 
 #[test]
 fn conventional_sections_without_hook_symbols_do_not_emit_tags() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("sections.s", ".section .init,\"ax\"\n ret\n.section .fini,\"ax\"\n ret\n", &[]);
     let library = t.path("sections.so");
     cold_link(&t, &library, &["-shared", "--gc-sections"]);
@@ -172,11 +160,7 @@ fn conventional_sections_without_hook_symbols_do_not_emit_tags() {
 
 #[test]
 fn script_defined_hooks_receive_their_layout_addresses() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble x86-64 ELF");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "script-hooks.s",
         ".section .init,\"ax\"\n ud2\n\

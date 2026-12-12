@@ -85,6 +85,14 @@ impl Default for Md {
 }
 
 impl Md {
+    pub fn with_tools() -> Option<Self> {
+        Self::with_tools_quiet().or_else(|| bald_test_support_base::skip("clang/llvm tools for Mach-O are missing"))
+    }
+
+    pub fn with_tools_quiet() -> Option<Self> {
+        have_tools().then(Self::new)
+    }
+
     pub fn new() -> Self {
         Md { dir: tempfile::tempdir().unwrap() }
     }
@@ -117,15 +125,9 @@ impl Md {
         let s = self.path(name);
         std::fs::write(&s, src).unwrap();
         let o = s.with_extension("o");
-        let out = Command::new(compiler[0])
-            .args(&compiler[1..])
-            .args(flags)
-            .arg("-c")
-            .arg(&s)
-            .arg("-o")
-            .arg(&o)
-            .output()
-            .unwrap();
+        let mut command = Command::new(compiler[0]);
+        command.args(&compiler[1..]).args(flags);
+        let out = command.arg("-c").arg(&s).arg("-o").arg(&o).output().unwrap();
         assert_success(&out, compiler[0]);
         assert!(
             o.exists(),
@@ -232,11 +234,7 @@ impl Sdk {
     }
     /// The SDK, or a skip notice.
     pub fn find() -> Option<Sdk> {
-        let sdk = Sdk::probe();
-        if sdk.is_none() {
-            eprintln!("skipping: no SDK");
-        }
-        sdk
+        Sdk::probe().or_else(|| bald_test_support_base::skip("no SDK"))
     }
     /// `<sdk>/usr/lib`.
     pub fn lib_dir(&self) -> &str {
@@ -318,8 +316,7 @@ impl Sdk {
 /// The SDK when this host can also run the result; a skip notice otherwise.
 pub fn native_sdk() -> Option<Sdk> {
     if !can_execute_macho() {
-        eprintln!("skipping: not a macOS arm64 host");
-        return None;
+        return bald_test_support_base::skip("not a macOS arm64 host");
     }
     Sdk::find()
 }
@@ -342,11 +339,10 @@ pub fn fixups_text(exe: &Path) -> String {
     {
         return String::from_utf8_lossy(&o.stdout).to_string();
     }
-    let mut t = String::new();
-    for flag in ["--chained-fixups", "--dyld-info", "--bind", "--rebase"] {
-        t.push_str(&objdump(&["--macho", flag], exe));
-    }
-    t
+    ["--chained-fixups", "--dyld-info", "--bind", "--rebase"]
+        .into_iter()
+        .map(|flag| objdump(&["--macho", flag], exe))
+        .collect()
 }
 
 /// Exported symbols as text, whichever encoding the image uses.
@@ -383,15 +379,16 @@ pub fn nm(exe: &Path) -> String {
 
 /// Address of a symbol from `llvm-nm` output.
 pub fn sym_addr(exe: &Path, name: &str) -> u64 {
-    for line in nm(exe).lines() {
-        let mut it = line.split_whitespace();
-        let addr = it.next().unwrap_or("");
-        let _ty = it.next();
-        if it.next() == Some(name) {
+    let symbols = nm(exe);
+    for line in symbols.lines() {
+        let mut fields = line.split_whitespace();
+        if let Some(addr) = fields.next()
+            && fields.nth(1) == Some(name)
+        {
             return u64::from_str_radix(addr, 16).unwrap();
         }
     }
-    panic!("symbol {name} not found in\n{}", nm(exe));
+    panic!("symbol {name} not found in\n{symbols}");
 }
 
 /// Does `nm` list a symbol whose line ends with `suffix` (e.g. `" _main"`)?

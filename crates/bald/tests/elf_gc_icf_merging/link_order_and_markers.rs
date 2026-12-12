@@ -4,7 +4,7 @@
 // These fixtures execute Linux x86-64 syscalls.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use std::path::Path;
@@ -23,11 +23,7 @@ fn section_size(image: &Path, name: &str) -> Option<u64> {
 
 #[test]
 fn icf_drops_the_link_order_metadata_of_folded_functions() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::from(
         ".text\n.globl _start\n_start: call f1\n call f2\n call f3\n\
          mov %eax,%edi\n mov $60,%eax\n syscall\n",
@@ -68,11 +64,7 @@ fn icf_drops_the_link_order_metadata_of_folded_functions() {
 
 #[test]
 fn markers_only_a_shared_library_names_are_defined_and_exported() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let library = t.obj(
         "lib.s",
         ".text\n.globl span\n.type span,@function\n\
@@ -140,11 +132,7 @@ fn markers_only_a_shared_library_names_are_defined_and_exported() {
 
 #[test]
 fn gc_keeps_jcr() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "jcr.s",
         ".text\n.globl _start\n_start: xor %edi,%edi\n mov $60,%eax\n syscall\n\
@@ -170,11 +158,7 @@ fn gc_keeps_jcr() {
 
 #[test]
 fn lld_wrap_redirects_references_to_a_files_own_definition() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // `foo` and a caller share a file; the wrapper adds 10 to the real one.
     t.compile(
         "foo.s",
@@ -280,11 +264,7 @@ const COUNT_META: &str = ".text\n.globl _start\n_start: lea __start_meta(%rip),%
 
 #[test]
 fn discarding_a_section_drops_its_link_order_metadata() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = format!("{COUNT_META} call keep1\n");
     for (n, f) in ["keep1", "drop1"].into_iter().enumerate() {
         source.push_str(&format!(
@@ -307,11 +287,7 @@ fn discarding_a_section_drops_its_link_order_metadata() {
 
 #[test]
 fn link_order_metadata_of_a_losing_comdat_copy_goes_with_it() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.obj("main.s", &format!("{COUNT_META} call f1\n call f2\n"), &[]);
     // GCC <= 10's patchable entries: `"ao"` without G, linked to a COMDAT
     // function, once by symbol and once by a local label.

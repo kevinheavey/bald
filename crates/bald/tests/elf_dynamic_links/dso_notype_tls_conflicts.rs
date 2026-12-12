@@ -1,14 +1,11 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::process::Command;
 
 #[test]
 fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let plain = t.obj("plain.s", ".data\n.globl value\nvalue: .long 9\n", &[]);
     let dso = t.path("plain.so");
     output_ok(Command::new("ld").arg("-shared").arg(&plain).arg("-o").arg(&dso), "DSO");
@@ -31,10 +28,7 @@ fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
 
 #[test]
 fn lld_whole_archive_refuses_dynamic_members_but_lazy_search_warns() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("lib.s", ".text\n.globl fun\nfun: ret\n", &[]);
     let dso = t.path("lib.so");
     output_ok(Command::new("ld").arg("-shared").arg(&object).arg("-o").arg(&dso), "DSO");

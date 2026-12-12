@@ -2,15 +2,12 @@
 //! LLD maps the ELF and program headers in a read-only LOAD, and a first
 //! section whose permissions break from it (here writable `.data`) starts
 //! a LOAD of its own.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn headers_stay_read_only_before_a_writable_first_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "t.s",
         ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n",

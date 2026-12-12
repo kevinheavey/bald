@@ -2,7 +2,7 @@
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{c_str, load_commands};
-use bald_test_support_macho::macho::{Md, assert_success, fixups_text, have_tools, sym_addr};
+use bald_test_support_macho::macho::{Md, assert_success, fixups_text, sym_addr};
 use bald_test_support_macho::tbd::Tbd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -56,10 +56,7 @@ fn library_load(path: &Path, library: &Path) -> u32 {
 
 #[test]
 fn weak_definition_replacing_import_updates_unchanged_references() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let library = stub(&t, "value", "_value");
     let stable = t.cc_with("stable.c", "extern int value; int stable(void){return value;}", &["-O1", "-g"]);
     for chained in [false, true] {
@@ -96,10 +93,7 @@ fn weak_definition_replacing_import_updates_unchanged_references() {
 
 #[test]
 fn new_weak_import_obeys_no_weak_imports() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let library = stub(&t, "provider", "_anchor, _value");
     for chained in [false, true] {
         let name = format!("no-weak-{chained}");
@@ -125,10 +119,7 @@ fn new_weak_import_obeys_no_weak_imports() {
 
 #[test]
 fn first_weak_use_of_unused_library_makes_it_optional() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let anchor = stub(&t, "anchor", "_anchor");
     let library = stub(&t, "unused", "_value, _other");
     for chained in [false, true] {
@@ -193,10 +184,7 @@ fn custom_section(path: &Path) -> (u32, Vec<u8>) {
 
 #[test]
 fn changed_section_type_updates_contents_and_initializer_metadata() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let library = stub(&t, "section-anchor", "_anchor");
     let stable = t.cc_with("section-stable.c", "extern int anchor; int stable(void){return anchor;}", &["-O1", "-g"]);
     for chained in [false, true] {
@@ -247,10 +235,7 @@ fn changed_section_type_updates_contents_and_initializer_metadata() {
 
 #[test]
 fn no_weak_imports_accepts_a_strong_declaration_in_another_object() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let library = stub(&t, "mixed", "_anchor, _value");
     for chained in [false, true] {
         let name = format!("mixed-{chained}");

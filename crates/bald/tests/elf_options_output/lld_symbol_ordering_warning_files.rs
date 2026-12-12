@@ -2,14 +2,11 @@
 //! lld's symbol-ordering warnings name the file behind each symbol:
 //! `abs.o: unable to order absolute symbol`, `o.o: unable to order
 //! undefined symbol`, `libsh.so: unable to order shared symbol`.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn ordering_warnings_name_their_files() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let lib =
         t.obj("sh.s", ".globl shfn\n.type shfn,@function\nshfn: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let library = t.path("libsh.so");

@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump};
+use bald_test_support_macho::macho::{Md, assert_success, objdump};
 
 const LIBSYSTEM: &str = concat!(
     "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n",
@@ -110,11 +110,7 @@ fn pairs(rows: &[(&str, &str)]) -> Vec<(String, String)> {
 /// one of its own inlined documents.
 #[test]
 fn reexported_stub_public_inlined_library_is_linked_implicitly() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let a = write(&t, "libA.tbd", &(document("/opt/libA.dylib", &["/opt/libB.dylib"], &["_a"]) + "...\n"));
     write(
@@ -146,11 +142,7 @@ fn reexported_stub_public_inlined_library_is_linked_implicitly() {
 /// to its `_d` is undefined for ld64.lld.
 #[test]
 fn reexported_stub_unreachable_inlined_library_exports_nothing() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let a = write(&t, "libA.tbd", &(document("/opt/libA.dylib", &["/opt/libB.dylib"], &["_a"]) + "...\n"));
     write(
@@ -178,11 +170,7 @@ fn reexported_stub_unreachable_inlined_library_exports_nothing() {
 /// file and links.
 #[test]
 fn reexport_basename_in_search_path_wins_over_inlined_document() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let umbrella = write(
         &t,
@@ -207,11 +195,7 @@ fn reexport_basename_in_search_path_wins_over_inlined_document() {
 /// install name; it does not make the library itself optional.
 #[test]
 fn symbol_level_previous_directive_keeps_unused_explicit_library() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let library = write(
         &t,
@@ -238,11 +222,7 @@ fn symbol_level_previous_directive_keeps_unused_explicit_library() {
 /// ld64.lld links libv directly under its new name and binds `_v` to it.
 #[test]
 fn install_name_directive_keeps_public_reexport_implicitly_linked() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     write(&t, "sdk/usr/lib/libu.tbd", &(document("/usr/lib/libu.dylib", &["/usr/lib/libv.dylib"], &["_u"]) + "...\n"));
     write(
@@ -273,11 +253,7 @@ fn install_name_directive_keeps_public_reexport_implicitly_linked() {
 /// undefined.
 #[test]
 fn umbrella_hide_directive_hides_reexported_symbol() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let a = write(
         &t,
@@ -298,11 +274,7 @@ fn umbrella_hide_directive_hides_reexported_symbol() {
 
 #[test]
 fn flat_namespace_missing_binary_dependency_is_an_error() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let dependency_object = t.compile(
         &["clang", "-target", "arm64-apple-macos11"],
@@ -353,11 +325,7 @@ fn flat_namespace_missing_binary_dependency_is_an_error() {
 /// not marked app-extension safe, as ld64 does.
 #[test]
 fn application_extension_warns_about_unsafe_reexported_library() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let umbrella = write(&t, "libw.tbd", &(document("/opt/libw.dylib", &["/opt/libsub.dylib"], &["_w"]) + "...\n"));
     let unsafe_stub = document("/opt/libsub.dylib", &[], &["_sub"]).replace(
@@ -387,11 +355,7 @@ fn application_extension_warns_about_unsafe_reexported_library() {
 /// `A/Foo.framework/Foo.tbd` is complete, ld64.lld links A's framework.
 #[test]
 fn framework_search_ignores_versions_current_without_top_level_entry() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     write(&t, "C/Foo.framework/Versions/Current/Foo.tbd", &(document("/fw/C/Foo", &[], &["_foo"]) + "...\n"));
     write(&t, "A/Foo.framework/Foo.tbd", &(document("/fw/A/Foo", &[], &["_foo"]) + "...\n"));
@@ -415,11 +379,7 @@ fn framework_search_ignores_versions_current_without_top_level_entry() {
 /// `_bar`.
 #[test]
 fn implicit_reexport_resolves_before_later_explicit_library() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let foo =
         write(&t, "libfoo.tbd", &(document("/opt/libfoo.dylib", &["/usr/lib/libbar.dylib"], &["_foo"]) + "...\n"));

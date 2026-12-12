@@ -42,11 +42,7 @@ fn codeview_records(bytes: &[u8], mut at: usize, end: usize) -> impl Iterator<It
 /// clang-cl's /Yc does not emit LF_PRECOMP/LF_ENDPRECOMP.
 #[test]
 fn precompiled_codeview_types_match_lld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let provider_source = r#"
         .text
         .globl pch_anchor
@@ -144,11 +140,7 @@ fn precompiled_codeview_types_match_lld() {
 /// rejects them. Each record of the cycle keeps an index of its own.
 #[test]
 fn cyclic_codeview_types_link() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let source = r#"
         .text
         .globl entry
@@ -427,11 +419,7 @@ fn uncached_links_still_reproduce_compiler_pdbs() {
 /// link it: prebuilt libraries routinely come without their `vc140.pdb`.
 #[test]
 fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     // A PDB to serve types: a struct `ServerValue`.
     let server_object = t.cc_flags(
         "x86_64-pc-windows-msvc",
@@ -522,11 +510,7 @@ fn unusable_type_server_pdbs_drop_only_that_objects_debug_info() {
 /// PE links must populate the shared profiler, including when --stats is off.
 #[test]
 fn pe_time_trace_contains_link_phases() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("trace.c", "int entry(void){return 0;}\n");
     let trace = t.path("trace.json");
     run(bald("entry", &t.path("trace.exe"))
@@ -545,11 +529,7 @@ fn pe_time_trace_contains_link_phases() {
 /// `--subsystem windows` selects the GUI subsystem; the default is console.
 #[test]
 fn subsystem_selection() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("s.c", "int entry(void){ return 0; }\n");
     let con = t.link_bald("con.exe", "entry", &[&o]);
     assert!(header_field(&con, "Subsystem").contains("CUI"), "default should be console");
@@ -631,11 +611,7 @@ fn subsystem_selection() {
 /// accepted as compatibility no-ops.
 #[test]
 fn optional_header_controls_reach_pe_image() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("hdr.c", "int entry(void){ return 0; }\n");
     let exe = t.path("hdr.exe");
     run(bald("entry", &exe)
@@ -673,11 +649,7 @@ fn optional_header_controls_reach_pe_image() {
 
 #[test]
 fn pdb_and_codeview_identity_match() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "debug.c",
@@ -715,11 +687,7 @@ fn pdb_and_codeview_identity_match() {
 
 #[test]
 fn mingw_export_side_outputs_are_reusable() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let dll_obj = t.cc("provider.c", "int exported_data=40; int exported_func(int x){return x+2;}\n");
     let dll = t.path("provider.dll");
     let implib = t.path("provider.lib");
@@ -766,11 +734,7 @@ fn mingw_export_side_outputs_are_reusable() {
 
 #[test]
 fn pe_large_address_aware_can_be_disabled() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("laa.c", "int entry(void){return 0;}\n");
     let normal = t.path("normal.exe");
     run(bald("entry", &normal).arg(&object));
@@ -807,11 +771,7 @@ fn pe_large_address_aware_can_be_disabled() {
 /// PE link it must reach both the optional header and absolute relocations.
 #[test]
 fn explicit_image_base_reaches_pe_header() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("base.c", "int entry(void){ return 0; }\n");
     let exe = t.path("base.exe");
     run(bald("entry", &exe).args(["--image-base", "0x180000000"]).arg(&o));
@@ -1223,11 +1183,7 @@ fn pdbs_keep_separated_code_and_skip_unknown_symbols() {
 /// `/pdb:` is its default, beside the output.
 #[test]
 fn unnamed_pdbs_follow_each_linker() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n", &[]);
     fs::create_dir(t.path("sub")).unwrap();
     let record = |image: &Path| -> String {
@@ -1273,11 +1229,7 @@ fn unnamed_pdbs_follow_each_linker() {
 /// leading digits count, and a value without any is 0.
 #[test]
 fn insert_timestamp_reads_source_date_epoch_as_gnu_ld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n", &[]);
     for (epoch, stamp) in [("abc", "(0x0)"), ("42abc", "(0x2A)")] {
         let image = t.path("t.exe");
@@ -1307,11 +1259,7 @@ fn has_fixed_build_id(text: &str) -> bool {
 /// as GNU ld reads it, and `none` writes nothing.
 #[test]
 fn gnu_build_id_writes_a_codeview_record() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n", &[]);
     let image = t.path("b.exe");
     let debug = |flag: &str| {
@@ -1337,11 +1285,7 @@ fn gnu_build_id_writes_a_codeview_record() {
 /// incremental relinks, re-placing or in place, as a fresh link writes it.
 #[test]
 fn gnu_build_id_guid_survives_incremental_pdb_relinks() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let image = t.path("q.exe");
     let pdb = t.path("q.pdb");
     for replace in ["1", "0"] {
@@ -1369,11 +1313,7 @@ fn gnu_build_id_guid_survives_incremental_pdb_relinks() {
 /// fresh link of its inputs hashes, and keeps one `--build-id=0x<hex>` fixes.
 #[test]
 fn gnu_build_id_guid_after_replacing_patches_matches_a_fresh_link() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let a = t.cc_flags("x86_64-w64-mingw32", "a.c", "int a(void){ return 1; }\n", &[]);
     let guid = |image: &Path| {
         let text = readobj(&["--coff-debug-directory"], image);
@@ -1412,11 +1352,7 @@ fn gnu_build_id_guid_after_replacing_patches_matches_a_fresh_link() {
 /// the linker rebuilds. The diagnostic that declines a patch is incidental.
 #[test]
 fn gnu_build_id_guid_after_a_new_import_matches_a_fresh_link() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(lib) = t.import_lib("other", &["ext_a", "ext_b"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -1550,11 +1486,7 @@ fn gnu_discard_retain_and_omagic_apply_to_pe() {
 /// full link would: unchanged inputs and an in-place edit alike.
 #[test]
 fn insert_timestamp_follows_source_date_epoch_across_relinks() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let a = t.cc_flags("x86_64-w64-mingw32", "a.c", "int f(void);\nint start(void){ return f(); }\n", &[]);
     let image = t.path("t.exe");
     for (epoch, stamp, b) in [
@@ -1578,11 +1510,7 @@ fn insert_timestamp_follows_source_date_epoch_across_relinks() {
 /// `.text` fallback the last link chose.
 #[test]
 fn incremental_relink_defining_a_missing_entry_starts_there() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let image = t.path("i.exe");
     let link = |src: &str, out: &Path, incremental: bool| {
         let object = t.cc_flags("x86_64-w64-mingw32", "i.c", src, &["-O1"]);
@@ -1644,11 +1572,7 @@ fn pdb_object_names_come_from_the_object() {
 
 #[test]
 fn pdb_indexes_only_the_selected_comdat_function() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     fs::write(t.path("common.h"), "inline __declspec(noinline) int common(int value) { return value + 1; }\n").unwrap();
     let flags = ["-O0", "-g", "-gcodeview"];
     let a = t.cc_flags(
@@ -1683,11 +1607,7 @@ fn pdb_indexes_only_the_selected_comdat_function() {
 
 #[test]
 fn failed_image_or_pdb_write_cleans_up_both_outputs() {
-    if !tools() {
-        eprintln!("skipping: LLVM tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let object =
         t.cc_flags("x86_64-pc-windows-msvc", "cleanup.c", "int entry(void) { return 42; }", &["-g", "-gcodeview"]);
     for fail_image in [false, true] {

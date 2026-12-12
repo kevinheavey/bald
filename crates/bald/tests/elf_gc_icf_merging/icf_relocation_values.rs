@@ -2,7 +2,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, sym_addr};
 use bald_test_support_macho::image::{read_at_vmaddr, segments};
-use bald_test_support_macho::macho::{Md, have_tools, sym_addr as macho_symbol};
+use bald_test_support_macho::macho::{Md, sym_addr as macho_symbol};
 use std::path::Path;
 use std::process::Command;
 
@@ -15,11 +15,7 @@ fn lea_target(image: &Path, symbol: &str) -> u64 {
 }
 
 fn macho_links(source: &str, check: impl Fn(&Path, bool)) {
-    if !have_tools() {
-        eprintln!("skipping: Mach-O LLVM tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for("x86_64-apple-macos11", "input.s", source);
     for threads in ["--threads=1", "--threads=4"] {
         for folded in [false, true] {

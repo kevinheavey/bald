@@ -1,15 +1,12 @@
 #![cfg(target_os = "linux")]
 //! LLD gives an orphan the previous section's memory region, so an orphan
 //! after `.text : { ... } > ram` starts no LOAD of its own.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn an_orphan_after_a_region_section_starts_no_load() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "t.s",
         ".globl _start\n.text\n_start: ret\n.section .text.hot,\"ax\"\nret\n.section .note.GNU-stack,\"\",@progbits\n",

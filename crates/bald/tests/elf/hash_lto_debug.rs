@@ -85,10 +85,7 @@ fn build_id_styles_control_length_and_value() {
 /// nobody knows is an error, as in lld.
 #[test]
 fn build_id_fast_tree_sha256_and_unknown_styles() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile("a.s", ".globl _start\n_start: ret\n", &[]);
     for (style, hex_len) in [("fast", 16), ("tree", 40), ("sha1", 40), ("sha256", 64)] {
         let exe = t.link_ok(&[&format!("--build-id={style}")]);
@@ -411,10 +408,7 @@ int main(void) {
 
 #[test]
 fn output_is_valid_per_readelf() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", START_EXIT_STATIC_VALUE, &[]);
     t.compile("val.c", "int exit_code = 3;", PLAIN);
     let exe = t.link_ok(&[]);
@@ -429,10 +423,7 @@ fn output_is_valid_per_readelf() {
 
 #[test]
 fn start_stop_encapsulation_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r#"
@@ -455,10 +446,7 @@ void _start(void) {
 
 #[test]
 fn start_stop_sections_survive_gc() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // The "plugins" section is referenced only via __start_/__stop_ — no
     // relocation points at it, so a naive GC would collect it.
     t.compile(
@@ -484,10 +472,7 @@ void _start(void) {
 
 #[test]
 fn start_stop_undefined_when_no_such_section() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         r"
@@ -531,10 +516,7 @@ void _start(void) { exit(f()); }
 
 #[test]
 fn lazy_lto_archive_members_follow_symbol_reachability() {
-    if !x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let compile = |name: &str, source: &str, lto: bool| {
         let src = write_file(&t, name, source);
         let obj = src.with_extension("o");
@@ -668,10 +650,7 @@ fn lto_input_without_plugin_errors_clearly() {
 
 #[test]
 fn fat_lto_objects_link_via_their_machine_code() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let src = r#"
 void exit(int code) { __asm__ volatile("syscall" :: "a"(60), "D"(code)); __builtin_unreachable(); }
 int f(void) { return 42; }
@@ -865,10 +844,7 @@ fn x86_used_properties_merge_with_or_and_semantics() {
 
 #[test]
 fn debug_sections_reach_the_output_and_addr2line_works() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "dbg.c",
         r#"
@@ -893,10 +869,7 @@ void _start(void) { exit(answer()); }
 
 #[test]
 fn strip_debug_keeps_symtab_drops_dwarf() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "dbg.c",
         r#"
@@ -975,10 +948,7 @@ _start:
 /// them, as gold does.
 #[test]
 fn strip_debug_gdb_keeps_golds_gdb_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "d.c",
         "int f(int x){return x+1;} int main(void){return f(1);}\n",

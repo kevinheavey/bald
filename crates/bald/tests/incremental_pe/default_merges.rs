@@ -59,10 +59,7 @@ fn default_aliases_and_generated_exports_keep_native_patch_proofs() {
 
 #[test]
 fn gnu_readonly_runtime_tables_keep_native_patches_and_callback_bounds() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let fixed = t.assemble(
         "fixed",
         "x86_64-w64-windows-gnu",

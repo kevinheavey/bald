@@ -33,10 +33,7 @@ fn b51_section(out: &Path, name: &str) -> (String, u64) {
 /// section puts nothing in the segment to write to.
 #[test]
 fn phdrs_load_without_flags_takes_its_sections_permissions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: ret\n.section .rodata\n.long 1\n");
     write(&t, "s.ld", "PHDRS { text PT_LOAD; note PT_NOTE; }\nSECTIONS { . = 0x400000; .text : { *(.text) } :text }\n");
     let script = t.path("s.ld");
@@ -56,10 +53,7 @@ fn phdrs_load_without_flags_takes_its_sections_permissions() {
 /// fabricated zeros.
 #[test]
 fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -91,10 +85,7 @@ fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
 /// silently (or move its load address).
 #[test]
 fn pr_11219_section_that_cannot_fit_its_segment_is_diagnosed() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".section secA,\"aw\"\n.byte 1\n.section secB,\"aw\"\n.byte 2\n");
     write(
         &t,

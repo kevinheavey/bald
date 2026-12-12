@@ -883,10 +883,7 @@ fn fat_lto_objects_link_their_bitcode() {
     let Some(library) = library() else {
         return;
     };
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let native = t.cc("native.c", "int value(void){ return 41; }\n");
     let bitcode =
         t.cc_flags("x86_64-pc-windows-msvc", "bitcode.c", "int value(void){ return 42; }\n", &["-flto", "-O2"]);

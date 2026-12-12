@@ -4,16 +4,13 @@
 //! start minus one. A sum that only lands on that value (`. = . + 7` with
 //! the section at 8) is an address, not the marker.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::sym_addr;
 use std::process::Command;
 
 #[test]
 fn a_dot_one_below_the_next_section_is_an_address() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj(
         "dot.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.p2align 3\n.globl table\ntable: .quad 1, 2, 3\n",

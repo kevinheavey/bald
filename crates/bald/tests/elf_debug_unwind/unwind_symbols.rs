@@ -49,11 +49,7 @@ fn labels_inside_surviving_unwind_records_keep_their_byte_offsets() {
 
 #[test]
 fn shared_unwind_exports_are_rebased_by_the_loader() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "library.s",
         ".text\n.globl f\nf:\n.cfi_startproc\nret\n.cfi_endproc\n\

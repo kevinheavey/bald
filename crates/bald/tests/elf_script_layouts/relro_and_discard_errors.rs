@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -28,10 +28,7 @@ const FREESTANDING: &str = ".text\n.globl _start\n_start: ret\n.data\n.byte 1\n"
 
 #[test]
 fn script_relro_region_without_contents_reserves_no_program_header() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("start.s", FREESTANDING, &[]);
     // GNU ld's default script shape, with nothing to protect between
     // DATA_SEGMENT_ALIGN and DATA_SEGMENT_RELRO_END.
@@ -48,10 +45,7 @@ fn script_relro_region_without_contents_reserves_no_program_header() {
 
 #[test]
 fn script_relro_end_before_data_segment_align_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object =
         t.obj("pic.s", ".text\n.globl f\nf: mov g@GOTPCREL(%rip), %rax\n ret\n.data\n.globl g\ng: .quad 1\n", &[]);
     for (script, flags) in [
@@ -71,10 +65,7 @@ fn script_relro_end_before_data_segment_align_is_rejected() {
 
 #[test]
 fn script_relro_region_holding_only_got_plt_head_emits_no_relro_segment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("start.s", FREESTANDING, &[]);
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } \
         . = DATA_SEGMENT_ALIGN(0x1000, 0x1000); \
@@ -87,10 +78,7 @@ fn script_relro_region_holding_only_got_plt_head_emits_no_relro_segment() {
 
 #[test]
 fn script_discarding_linker_made_plt_is_an_error() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("call.s", ".text\n.globl f\nf: call ext@PLT\n ret\n", &[]);
     let kept = "SECTIONS { .plt : { *(.plt) } .text : { *(.text) } }";
     let result = link(&t, &[&object], kept, &["-shared"]);
@@ -103,10 +91,7 @@ fn script_discarding_linker_made_plt_is_an_error() {
 
 #[test]
 fn start_stop_reference_to_section_merged_by_script_is_undefined() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let body = "_start: lea __start_mysec(%rip), %rax\n\
         test %rax,%rax\nsetne %dil\nmovzbl %dil,%edi\nmov $60,%eax\nsyscall\n\
         .section mysec,\"aw\"\n.globl item\nitem: .quad 1\n";

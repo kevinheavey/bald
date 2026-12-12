@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -129,11 +129,7 @@ _relocate:
 /// in `.symtab`).
 #[test]
 fn script_assigned_dynamic_symbol_stays_hidden() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let crt0 = t.obj("crt0.s", GNU_EFI_CRT0, &[]);
     for personality in ["ld", "ld.lld"] {
         // gnu-efi's own command line: -shared -Bsymbolic.
@@ -339,11 +335,7 @@ SECTIONS
 /// silently moves `.text` to the PROVIDE address.
 #[test]
 fn lld_assignment_before_insert_beats_a_later_provide() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "rt.s",
         ".section .vector_table.reset_vector,\"a\",@progbits\n.long 0x20001000, 0x10000101\n\
@@ -434,11 +426,7 @@ INCLUDE \"nrf_common.ld\"
 /// mode is right.)
 #[test]
 fn gnu_assignment_between_sections_survives_an_insert_fragment() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: no x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "app.s",
         ".section .isr_vector,\"a\"\n.long 0x20010000, Reset_Handler\n\

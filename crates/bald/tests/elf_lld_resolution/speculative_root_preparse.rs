@@ -1,16 +1,13 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use std::fmt::Write as _;
 use std::process::Command;
 
 #[test]
 fn speculative_root_parse_errors_only_matter_for_selected_members() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let mut first_source = ".text\n.globl foo\nfoo: call baz\n ret\n".to_owned();
     // A partitioned archive namespace exercises the ordered/preparse route.
     for index in 0..16_384 {

@@ -1,6 +1,6 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_bfd_executable, wait_child};
 use std::fmt::Write;
@@ -9,11 +9,7 @@ use std::time::Duration;
 
 #[test]
 fn partial_link_with_many_sections_and_locals() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = String::new();
     for i in 0..100_000 {
         writeln!(source, ".section .data.part{i},\"aw\",@progbits\nlocal_{i}: .byte 1").unwrap();
@@ -37,11 +33,7 @@ fn partial_link_with_many_sections_and_locals() {
 
 #[test]
 fn partial_link_filters_only_discarded_local_group_signatures() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF assembler unavailable");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Both groups use the same local COMDAT signature; only one survives.
     for (file, signature) in [("a.s", "a"), ("b.s", "b")] {
         t.compile(

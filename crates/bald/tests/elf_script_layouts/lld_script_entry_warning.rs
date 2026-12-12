@@ -1,14 +1,11 @@
 #![cfg(target_os = "linux")]
 //! LLD warns that it cannot find `_start` in any executable link, a
 //! SECTIONS script or not.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn a_scripted_executable_without_start_warns() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("t.s", ".data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let script = t.path("t.lds");
     std::fs::write(&script, "SECTIONS { .data 0x10000 : { *(.data) } }").unwrap();

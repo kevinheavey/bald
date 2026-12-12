@@ -2,11 +2,7 @@ use super::*;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn audit_archive_policy(dso_provider: bool, visibility: &str) {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: requires x86-64 Linux and a C compiler");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entry = t.obj("entry.c", "int anchor(void); int entry(void) { return anchor(); }", &["-fPIC"]);
     let anchor = t.obj("anchor.c", "int choose(void); int anchor(void) { return choose(); }", &["-fPIC"]);
     let early = t.obj("early.c", "int choose(void) { return 11; } int companion = 1;", &["-fPIC"]);
@@ -114,11 +110,7 @@ fn earlier_archive_and_later_dso_follow_driver_policy() {
 /// takes b's a, with the same extraction causes for both execution modes.
 #[test]
 fn ld_lld_nested_members_preserve_depth_first_causes() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: requires x86-64 Linux assembly and execution");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let sources = [
         ("a.s", ".globl a\na: mov $1, %eax\nret\n"),
         ("b.s", ".globl b, a\nb: ret\na: mov $2, %eax\nret\n"),

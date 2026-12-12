@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_lld::fuse_ld_lld;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -25,11 +25,7 @@ fn bald_lld_link(dir: &TestDir, args: &[&str], objects: &[&Path], out: &Path) ->
 
 #[test]
 fn lld_direct_reference_to_shared_thread_local_is_refused() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: needs an x86-64 ELF host");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib_obj = t.obj("tv.c", "__thread int tv = 7;\n", &["-fPIC"]);
     let lib = t.path("libtv.so");
     output_ok(Command::new("cc").arg("-shared").arg(&lib_obj).arg("-o").arg(&lib), "libtv.so");

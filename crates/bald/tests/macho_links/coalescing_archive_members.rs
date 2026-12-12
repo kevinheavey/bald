@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, section, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, assert_success};
 use bald_test_support_macho::tbd::{Tbd, stub_sdk};
 
 /// A stand-in SDK with a libSystem stub.
@@ -64,11 +64,7 @@ fn observe(image: &Path) -> (Vec<String>, u32) {
 /// liba.a(a.o), b.o`).
 #[test]
 fn lazily_loaded_archive_member_precedes_later_inputs() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {

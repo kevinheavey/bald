@@ -3,14 +3,11 @@
 //! GNU-mode non-PIC relaxation wrote `mov $imm32` behind the operand-size
 //! prefix, which takes a 2-byte immediate, so the following instructions
 //! decoded as garbage. The load must stay a GOT load (or become a `lea`).
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 
 #[test]
 fn a_sixteen_bit_got_load_is_not_turned_into_an_immediate() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "w.s",
         ".text\n.globl _start\n_start:\n  xorl %eax, %eax\n  movw foo@GOTPCREL(%rip), %ax\n  leaq foo(%rip), %rcx\n\

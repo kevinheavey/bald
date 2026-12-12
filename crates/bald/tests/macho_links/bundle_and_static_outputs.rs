@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use crate::support::assemble;
 use bald_test_support_base::bald_executable;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump};
+use bald_test_support_macho::macho::{Md, assert_success, objdump};
 use bald_test_support_macho::tbd::Tbd;
 
 const TARGETS: &str = "[ arm64-macos, x86_64-macos, arm64-ios, arm64-ios-simulator, arm64-tvos, arm64-watchos ]";
@@ -34,11 +34,7 @@ const POINTERS: &str = "\t.globl _main\n_main:\n\tbl _puts\n\tret\n\
 /// `shouldEmitChainedFixups` table has iOS 13.4, tvOS 14.0, watchOS 7.0.
 #[test]
 fn chained_fixups_default_follows_backdeployed_device_minimums() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let mut failures = Vec::new();
     for (platform, version, triple) in [
@@ -73,11 +69,7 @@ fn chained_fixups_default_follows_backdeployed_device_minimums() {
 /// `-static`.
 #[test]
 fn static_executable_ignores_dylib_inputs() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let object = assemble(&t, "arm64-apple-macos13", "start.s", "\t.globl start\nstart:\n\tb start\n");
     let out = t.path("static.out");
@@ -102,11 +94,7 @@ fn static_executable_ignores_dylib_inputs() {
 /// DYLD_CHAINED_PTR_64.
 #[test]
 fn chained_pointer_format_follows_deployment_target() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let object = assemble(&t, "arm64-apple-macos11", "pointers.s", POINTERS);
     let out = t.path("chained.out");
@@ -129,11 +117,7 @@ fn chained_pointer_format_follows_deployment_target() {
 /// called). ld64.lld ignores `-init` with a warning.
 #[test]
 fn init_routine_requires_a_dylib() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let object = assemble(&t, "arm64-apple-macos13", "init.s", "\t.globl _main, _ini\n_main:\n\tret\n_ini:\n\tret\n");
     let mut accepted = Vec::new();
@@ -156,11 +140,7 @@ fn init_routine_requires_a_dylib() {
 /// `-static`.
 #[test]
 fn static_executable_rejects_dyld_only_options() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = assemble(&t, "arm64-apple-macos13", "start.s", "\t.globl start\nstart:\n\tb start\n");
     let mut accepted = Vec::new();
     for extra in [&["-rpath", "/opt/lib"][..], &["-dyld_env", "A=B"], &["-fixup_chains"]] {
@@ -176,10 +156,7 @@ fn static_executable_rejects_dyld_only_options() {
 
 #[test]
 fn relocatable_output_rejects_final_image_options_before_writing() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let object = assemble(&t, "arm64-apple-macos13", "entry.s", "\t.globl _entry\n_entry:\n\tret\n");
     let out = t.path("partial.o");
     let map = t.path("partial.map");
@@ -210,11 +187,7 @@ fn relocatable_output_rejects_final_image_options_before_writing() {
 /// built for newer version 13.0".
 #[test]
 fn newer_dylib_deployment_target_warns() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let lib_object = assemble(&t, "arm64-apple-macos13", "lib.s", "\t.globl _f\n_f:\n\tret\n");
     let dylib = t.path("libnew.dylib");
@@ -244,11 +217,7 @@ fn newer_dylib_deployment_target_warns() {
 /// `sdk 14.2` in LC_BUILD_VERSION (for every platform but Mac Catalyst).
 #[test]
 fn version_min_link_infers_sdk_from_syslibroot() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let sdk = t.path("MacOSX14.2.sdk");
     std::fs::create_dir_all(sdk.join("usr/lib")).unwrap();
     std::fs::copy(system_stub(&t), sdk.join("usr/lib/libSystem.tbd")).unwrap();
@@ -273,11 +242,7 @@ fn version_min_link_infers_sdk_from_syslibroot() {
 /// ad-hoc code signature by default (signing is gated on `dyldLoadsOutput()`).
 #[test]
 fn static_executable_load_commands_follow_ld64() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = assemble(&t, "arm64-apple-macos13", "start.s", "\t.globl start\nstart:\n\tb start\n");
     let out = t.path("static.out");
     let args = ["-arch", "arm64", "-platform_version", "macos", "13", "13", "-static"];
@@ -296,11 +261,7 @@ fn static_executable_load_commands_follow_ld64() {
 /// platform's SDK it names.
 #[test]
 fn sdk_version_is_refused_for_zippered_output() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = assemble(&t, "arm64-apple-macos13", "f.s", "\t.globl _f\n_f:\n\tret\n");
     let out = t.path("zippered.dylib");
     let args = [
@@ -324,11 +285,7 @@ fn sdk_version_is_refused_for_zippered_output() {
 /// (`Options::reconfigureDefaults`). ld64.lld 23 never writes it.
 #[test]
 fn source_version_command_follows_ld64_rules() {
-    if !have_tools() {
-        eprintln!("skipping: clang/llvm tools for Mach-O are missing");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let stub = system_stub(&t);
     let mut present = Vec::new();
     for (arch, triple, version, extra) in [

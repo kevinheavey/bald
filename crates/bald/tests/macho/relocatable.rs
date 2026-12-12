@@ -78,11 +78,7 @@ int main(void){ return afunc(2) + table[2] + alen(); }   /* 24 + 3 + 0 = 27 */
 /// function.
 #[test]
 fn r_rebases_section_based_relocation_fields() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a = t.cc("ua.c", "int ua1(int x){ return x+1; }\nint ua2(int x){ return x+2; }\n");
     let b = t.cc("ub.c", "int ub1(int x){ return x+3; }\n");
     let partial = t.link_to_ok("u.o", &[&a, &b], &["-r"]);
@@ -119,11 +115,7 @@ fn r_rebases_section_based_relocation_fields() {
 /// them is the final link's decision.
 #[test]
 fn r_leaves_commons_and_undefined_symbols_alone() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // -fcommon, or clang emits real definitions and these are duplicates.
     let flags = ["-fcommon", "-O0"];
     let a = t.cc_with(
@@ -149,10 +141,7 @@ fn r_leaves_commons_and_undefined_symbols_alone() {
 /// links; the largest common copy determines its visibility in either order.
 #[test]
 fn r_preserves_common_visibility_and_maxima() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let mut definitions = Vec::new();
     for (count, alignment) in [(4, 32), (8, 64)] {
         for private in [false, true] {
@@ -195,10 +184,7 @@ fn r_preserves_common_visibility_and_maxima() {
 /// together stay hidden. A strong definition keeps its own visibility.
 #[test]
 fn r_merges_weak_visibility_in_both_orders() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let mut definitions = Vec::new();
     for (index, directive) in [
         ".weak_definition _value",
@@ -307,11 +293,7 @@ fn r_merges_weak_no_dead_strip_annotations() {
 /// Two strong definitions of one name are an error under -r, as in ld64.
 #[test]
 fn r_rejects_duplicate_definitions() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a = t.cc("da.c", "int dup(void){ return 1; }\n");
     let b = t.cc("db.c", "int dup(void){ return 2; }\n");
     let (_, out) = t.link_to("d.o", &[&a, &b], &["-r"]);
@@ -328,11 +310,7 @@ fn r_rejects_duplicate_definitions() {
 /// definition of one name; the relocation that names it follows.
 #[test]
 fn r_makes_private_externs_static() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let hidden = |name: &str, value: u32| {
         t.cc(
             name,
@@ -361,11 +339,7 @@ fn r_makes_private_externs_static() {
 /// Partial output preserves self-contained DWARF and rebases its section references.
 #[test]
 fn r_preserves_dwarf_for_self_contained_relinking() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let a = t.cc_with("ga.c", "int ga(int x){ return x + 1; }\n", &["-g", "-O1"]);
     let b = t.cc_with("gb.c", "int gb(int x){ return x + 2; }\n", &["-g", "-O1"]);
     let (_, in_secs) = macho_sections(&std::fs::read(&a).unwrap());
@@ -665,11 +639,7 @@ fn r_emits_a_debug_map_so_the_result_stays_debuggable() {
 /// functions as in a direct link, with lld and with bald.
 #[test]
 fn r_gives_x86_64_frame_pointers_extern_subtractor_pairs() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // `.cfi_escape` (DW_CFA_GNU_args_size) leaves compact unwind out: each
     // function unwinds through its FDE.
     let function = |name: &str, reg: &str, size: u32| {
@@ -722,11 +692,7 @@ fn r_gives_x86_64_frame_pointers_extern_subtractor_pairs() {
 #[test]
 fn r_outputs_are_not_executable_even_after_a_null_link() {
     use std::os::unix::fs::PermissionsExt;
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("mode.c", "int mode(int x){ return x + 1; }\n");
     let link = |name: &str, extra: &[&str]| {
         let out = t.path(name);
@@ -763,11 +729,7 @@ fn r_outputs_are_not_executable_even_after_a_null_link() {
 /// `-x`, auto-stripped `l` labels for the locals.
 #[test]
 fn r_keeps_hidden_weak_definitions_and_writes_a_dysymtab() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let weak = "inline int __attribute__((noinline)) w(int x){ return x + 1; }\n";
     let a = t.cxx_with(
         "wa.cpp",

@@ -13,10 +13,7 @@ use std::{
 
 #[test]
 fn defaultlib_primary_definition_replaces_a_previous_fallback() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let archive = |name: &str, source: &str| {
         let object = t.cc(&format!("{name}.c"), source);
         t.llvm_ar(&format!("{name}.lib"), &[&object])
@@ -56,10 +53,7 @@ fn defaultlib_primary_definition_replaces_a_previous_fallback() {
 
 #[test]
 fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let archive = |name: &str, source: &str| {
         let object = t.cc(&format!("{name}.c"), source);
         t.llvm_ar(&format!("{name}.lib"), &[&object])
@@ -108,10 +102,7 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
 
 #[test]
 fn defaultlib_eager_objects_are_loaded_once_and_report_duplicates() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let root = t.cc("root.c", "#pragma comment(linker, \"/defaultlib:late.obj\")\nint entry(void) { return 42; }");
     t.cc("late.c", "int entry(void) { return 7; }");
     let unused = t.cc("unused.c", "int unused(void) { return 0; }");
@@ -130,10 +121,7 @@ fn defaultlib_eager_objects_are_loaded_once_and_report_duplicates() {
 
 #[test]
 fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "repeat-main.c",
@@ -173,10 +161,7 @@ fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
 
 #[test]
 fn defaultlib_reuses_an_explicit_archive_outside_the_search_path() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let main = t.cc(
         "default-main.c",
         "#pragma comment(lib, \"PYTHON311\")\nint answer(void); int entry(void) { return answer(); }",
@@ -199,10 +184,7 @@ fn defaultlib_reuses_an_explicit_archive_outside_the_search_path() {
 
 #[test]
 fn bigobj_archive_and_wide_associative_comdat_sections_link() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let mut source = String::new();
     for index in 0..65540 {
         source.push_str(&format!(".section .pad${index},\"dr\"\n.byte 0\n"));
@@ -230,11 +212,7 @@ fn bigobj_archive_and_wide_associative_comdat_sections_link() {
 /// or unwinding cannot find a function's unwind info.
 #[test]
 fn exception_directory_is_registered_and_sorted() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     // Several functions that each get a RUNTIME_FUNCTION (a frame that spills).
     let o = t.cc(
         "u.c",
@@ -359,11 +337,7 @@ int missing_entry(void){ return 0; }
 /// live without any relocation.
 #[test]
 fn include_directive_keeps_an_unreferenced_import() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let Some(library) = t.import_lib("forced", &["ForcedImport"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;
@@ -409,11 +383,7 @@ fn archive_entry_symbol_is_pulled_without_an_eager_reference() {
 /// drops the other's .pdata/.xdata), matching lld-link's .text.
 #[test]
 fn comdat_sections_are_deduplicated() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     std::fs::write(t.path("inl.h"), "inline int si(int x){ return x*x + 1; }\n").unwrap();
     let mk = |name: &str, src: &str| t.cc_flags("x86_64-pc-windows-msvc", name, src, &["-O0"]);
     let o1 = mk("c1.c", "#include \"inl.h\"\nint f1(int x){ return si(x)+1; }\n");
@@ -435,11 +405,7 @@ fn comdat_sections_are_deduplicated() {
 /// is exact: bald and LLD agree on accepted and rejected pairs.
 #[test]
 fn comdat_selection_constraints_match_lld() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc("comdat_entry.c", "int entry(void){return 0;}\n");
     let make = |file: &str, key: &str, selection: &str, body: &str| -> PathBuf {
         t.cc(file, &format!(".section .text${key},\"xr\",{selection},{key}\n.globl {key}\n{key}:\n{body}\n"))
@@ -508,11 +474,7 @@ fn comdat_selection_constraints_match_lld() {
 /// together with its associative sections.
 #[test]
 fn largest_comdat_and_associates_are_order_independent() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     let small = t.cc(
         "small.s",
         r#"
@@ -580,11 +542,7 @@ large_marker:
 /// Import-free images have no import directory, IAT or synthetic `.idata`.
 #[test]
 fn import_free_images_omit_import_sections_and_directories() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools() else { return };
     for (tag, target, machine) in
         [("amd64", "x86_64-pc-windows-msvc", "x64"), ("arm64", "aarch64-pc-windows-msvc", "arm64")]
     {
@@ -608,10 +566,7 @@ fn import_free_images_omit_import_sections_and_directories() {
 
 #[test]
 fn nonadjacent_static_comdat_leaders_remain_object_local() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let mut objects = Vec::new();
     for (name, value) in [("first", 20), ("second", 22)] {
         let object = t.cc_flags("x86_64-pc-windows-msvc", &format!("{name}.c"),
@@ -673,10 +628,7 @@ fn nonadjacent_static_comdat_leaders_remain_object_local() {
 
 #[test]
 fn explicit_rtti_comdat_key_wins_over_an_unwind_section_suffix() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let first = t.cc(
         "rtti-first.s",
         r#"
@@ -734,10 +686,7 @@ shared_type: .long 22
 /// `.text$x` COMDAT loses to another object's copy.
 #[test]
 fn a_static_leader_xdata_comdat_is_not_tied_to_an_unrelated_funclet() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     let winner = t.cc(
         "funclet-winner.s",
         r#"
@@ -877,10 +826,7 @@ fn entry_inference_ignores_libraries_only_the_entry_names() {
 
 #[test]
 fn parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_tools_quiet() else { return };
     // Enough leaders and externals to use sharded merging and parallel GC.
     // Half the graph is a rooted cycle; the other half is an unreachable cycle.
     let mut roots = String::from(".text\n.globl mainCRTStartup\nmainCRTStartup: jmp node0\n.section .rdata,\"dr\"\n");

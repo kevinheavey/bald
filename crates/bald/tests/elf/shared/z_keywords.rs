@@ -16,10 +16,7 @@ fn bald_ok(t: &TestDir, args: &[&str]) -> Output {
 
 #[test]
 fn globalaudit_and_unique_set_their_loader_flags() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "a.c", "int f(void) { return 1; }\n");
     cc(&t, &["-fPIC"], "a.c", "a.o");
     bald_ok(&t, &["-shared", "-z", "unique", "-z", "globalaudit", "a.o", "-o", "a.so"]);
@@ -30,10 +27,7 @@ fn globalaudit_and_unique_set_their_loader_flags() {
 
 #[test]
 fn relocatable_symbol_options() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "c.c", "int c;\n");
     cc(&t, &["-fcommon"], "c.c", "c.o");
     for (z, kind) in [("common", "COMMON"), ("nocommon", "OBJECT")] {
@@ -65,10 +59,7 @@ fn relocatable_symbol_options() {
 
 #[test]
 fn call_nop_pads_a_relaxed_got_call() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "g.c", "void f(void);\nvoid g(void) { f(); }\n");
     write(&t, "f.c", "void f(void) {}\n");
     cc(&t, &["-O1", "-fno-plt", "-fPIE", "-fcf-protection=none"], "g.c", "g.o");
@@ -100,10 +91,7 @@ fn call_nop_pads_a_relaxed_got_call() {
 
 #[test]
 fn x86_feature_properties_and_reports() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "a.c", "int f(void) { return 1; }\n");
     cc(&t, &["-fPIC", "-fcf-protection"], "a.c", "a.o");
     let notes = |args: &[&str]| {
@@ -138,10 +126,7 @@ fn x86_feature_properties_and_reports() {
 
 #[test]
 fn report_relative_reloc_names_each_relative_record() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     write(&t, "r.c", "static int y;\nint *q = &y;\n");
     cc(&t, &["-fPIC"], "r.c", "r.o");
     let output = bald_ok(&t, &["-shared", "-z", "report-relative-reloc", "r.o", "-o", "r.so"]);

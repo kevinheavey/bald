@@ -52,10 +52,7 @@ fn objdump(args: &[&str], image: &Path) -> String {
 /// linker script panicked.
 #[test]
 fn wild_2102_linker_script_short_section_name() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "short.s", ".section foo,\"a\"\n.long 0\n");
     write(&t, "short.ld", "SECTIONS {\n    foo 0x1000 : { *(foo) }\n}\n");
     let out = t.path("out");
@@ -70,10 +67,7 @@ fn wild_2102_linker_script_short_section_name() {
 /// [-32768, 65535] in GNU ld and LLD; Wild rejected the unsigned upper half.
 #[test]
 fn wild_2101_small_absolute_relocations_accept_unsigned_values() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let Some(user) = llvm_mc(&t, "test.s", ".globl _start\n_start:\n.data\n.byte foo - 1\n.short bar - 1\n") else {
         return;
     };
@@ -88,10 +82,7 @@ fn wild_2101_small_absolute_relocations_accept_unsigned_values() {
 /// shared object must be an error, not a silent R_X86_64_64.
 #[test]
 fn wild_2074_absolute_32_bit_relocation_in_shared_object_is_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "shared.s", ".data\n.long _shared\n");
     for linker in [gnu(), lld(&t)] {
         rejected(&link(linker, &["-shared", "--no-gc-sections"], &[&object], &t.path("shared.so")));
@@ -103,10 +94,7 @@ fn wild_2074_absolute_32_bit_relocation_in_shared_object_is_rejected() {
 /// the variable is in a shared object, and to local-exec when it is local.
 #[test]
 fn wild_2155_2164_tls_gd_relaxation_of_the_noplt_call_form() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let call = ".globl _start\n_start:\n.byte 0x66\nleaq tlsvar@tlsgd(%rip), %rdi\n.byte 0x66\n.byte 0x48\ncall *__tls_get_addr@GOTPCREL(%rip)\n";
     let variable = ".section .tbss,\"awT\",@nobits\n.globl tlsvar\ntlsvar:\n.long 0\n";
     let Some(user) = llvm_mc(&t, "ie.s", call) else {
@@ -129,10 +117,7 @@ fn wild_2155_2164_tls_gd_relaxation_of_the_noplt_call_form() {
 /// object was relaxed to an immediate.
 #[test]
 fn wild_2147_gotpcrelx_to_absolute_symbol_in_shared_object_keeps_the_got() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let Some(object) =
         llvm_mc(&t, "test.s", "movq bar@GOTPCREL(%rip), %rax\n.data\n.global bar\n.hidden bar\nbar = 42\n")
     else {
@@ -151,10 +136,7 @@ fn wild_2147_gotpcrelx_to_absolute_symbol_in_shared_object_keeps_the_got() {
 /// canonical PLT entry, not an error.
 #[test]
 fn wild_2144_pc32_to_shared_function_gets_a_canonical_plt() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let provider = gas(&t, "shared.s", ".globl zed_fn\n.type zed_fn,@function\nzed_fn:\nret\n.size zed_fn,.-zed_fn\n");
     let library = t.path("libzed.so");
     assert_success(&link(gnu(), &["-shared"], &[&provider], &library));
@@ -187,10 +169,7 @@ fn wild_2115_sub_pointer_relocations_to_preemptible_symbols_are_rejected() {
 /// accepted silently.
 #[test]
 fn wild_2114_invalid_relocations_in_pie_are_rejected() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let provider = gas(&t, "shared.s", ".globl zed\nzed:\n");
     let library = t.path("libzed.so");
     assert_success(&link(gnu(), &["-shared"], &[&provider], &library));
@@ -216,10 +195,7 @@ fn wild_2114_invalid_relocations_in_pie_are_rejected() {
 /// map into any segment.
 #[test]
 fn wild_2106_writable_executable_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object =
         gas(&t, "rwx.s", ".section .wtext,\"awx\"\n.globl _start\n_start:\nmov $60, %eax\nxor %edi, %edi\nsyscall\n");
     let out = t.path("out");
@@ -231,10 +207,7 @@ fn wild_2106_writable_executable_section() {
 /// executable reported "Unsupported absolute relocation".
 #[test]
 fn wild_1420_call_to_absolute_address_in_executable() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "minasm.s",
@@ -250,10 +223,7 @@ fn wild_1420_call_to_absolute_address_in_executable() {
 /// "not in a loaded section".
 #[test]
 fn wild_1144_exported_symbol_in_merged_string_section() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "strings.s",
@@ -279,10 +249,7 @@ fn wild_1144_exported_symbol_in_merged_string_section() {
 /// Wild #1119: `.note.stapsdt` (USDT probes) was dropped from the output.
 #[test]
 fn wild_1119_stapsdt_notes_are_kept() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "probe.s",
@@ -298,10 +265,7 @@ fn wild_1119_stapsdt_notes_are_kept() {
 /// downgraded an earlier global undefined reference.
 #[test]
 fn wild_3125_relocatable_link_keeps_strongest_undefined_binding() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let strong = compile_with(
         &t,
         "cc",
@@ -331,10 +295,7 @@ fn wild_3125_relocatable_link_keeps_strongest_undefined_binding() {
 /// panicked; the linker identity Wild wrote to `.comment` lacked its NUL.
 #[test]
 fn wild_3090_1775_relocatable_link_with_linker_version() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "comment.s", ".section .comment\n");
     write(&t, "plain.ld", "SECTIONS { .text : { *(.text) } }\n");
     write(&t, "version.ld", "SECTIONS { .text : { *(.text) } .comment : { LINKER_VERSION } }\n");
@@ -387,10 +348,7 @@ fn wild_3024_negative_merge_string_addend_does_not_hang() {
 /// and panicked.
 #[test]
 fn wild_3007_relocatable_output_may_overwrite_an_input() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source: String = (0..4000).map(|i| format!("int f{i}(int x) {{ return x * {} + 1; }}\n", i + 3)).collect();
     let big = compile_with(&t, "cc", &["-O1"], "big.c", &source);
     let other = compile_with(&t, "cc", &["-O1"], "y.c", "int y(void) { return 2; }\n");
@@ -410,10 +368,7 @@ fn wild_3007_relocatable_output_may_overwrite_an_input() {
 /// treated as up to date.
 #[test]
 fn wild_2998_failed_link_leaves_no_new_output() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let user = compile_with(
         &t,
         "cc",
@@ -485,10 +440,7 @@ fn wild_2985_compressed_section_size_mismatch_is_rejected() {
 /// Wild #2918: `-r` silently deleted SHF_EXCLUDE sections and their symbols.
 #[test]
 fn wild_2918_relocatable_link_keeps_exclude_sections() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "input.s",
@@ -505,10 +457,7 @@ fn wild_2918_relocatable_link_keeps_exclude_sections() {
 /// Wild #2919: an STB_GNU_UNIQUE definition lost to a COMMON declaration.
 #[test]
 fn wild_2919_gnu_unique_definition_beats_common() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let unique = compile_with(
         &t,
         "g++",
@@ -531,10 +480,7 @@ fn wild_2919_gnu_unique_definition_beats_common() {
 /// final link could not resolve it.
 #[test]
 fn wild_2988_relocatable_link_keeps_hidden_unique_symbols_global() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = |name: &str| {
         format!(
             "extern \"C\" {{\n__attribute__((visibility(\"hidden\"))) inline int hidden_unique = 29;\nint *{name}(void) {{ return &hidden_unique; }}\n}}\n"

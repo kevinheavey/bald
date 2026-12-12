@@ -60,6 +60,14 @@ impl Default for TestDir {
 }
 
 impl TestDir {
+    pub fn x86_64() -> Option<Self> {
+        Self::x86_64_quiet().or_else(|| crate::skip("host cannot assemble/run x86-64 Linux ELF"))
+    }
+
+    pub fn x86_64_quiet() -> Option<Self> {
+        elf_x86_64_host().then(Self::new)
+    }
+
     pub fn new() -> Self {
         TestDir { dir: tempfile::tempdir().expect("create temp dir"), objects: Vec::new() }
     }
@@ -70,39 +78,29 @@ impl TestDir {
 
     /// Compile a source file (C or assembly, by extension) to an object file.
     pub fn compile(&mut self, name: &str, source: &str, extra_flags: &[&str]) -> PathBuf {
-        let src = self.path(name);
-        std::fs::write(&src, source).expect("write source");
-        let obj = src.with_extension("o");
-        output_ok(
-            Command::new("cc").arg("-c").args(extra_flags).arg("-o").arg(&obj).arg(&src),
-            &format!("cc for {name}"),
-        );
-        self.objects.push(obj.clone());
-        obj
+        self.compile_with("cc", name, source, &[], extra_flags)
     }
 
-    /// Compile C++ (with vague-linkage / COMDAT-producing settings sane for
-    /// freestanding tests).
+    /// Freestanding C++ with vague linkage and COMDATs.
     pub fn compile_cxx(&mut self, name: &str, source: &str, extra_flags: &[&str]) -> PathBuf {
+        let flags = [
+            "-ffreestanding",
+            "-fno-pic",
+            "-fno-exceptions",
+            "-fno-rtti",
+            "-fno-asynchronous-unwind-tables",
+            "-fno-threadsafe-statics",
+        ];
+        self.compile_with("c++", name, source, &flags, extra_flags)
+    }
+
+    fn compile_with(&mut self, cc: &str, name: &str, source: &str, flags: &[&str], extra: &[&str]) -> PathBuf {
         let src = self.path(name);
         std::fs::write(&src, source).expect("write source");
         let obj = src.with_extension("o");
         output_ok(
-            Command::new("c++")
-                .args([
-                    "-c",
-                    "-ffreestanding",
-                    "-fno-pic",
-                    "-fno-exceptions",
-                    "-fno-rtti",
-                    "-fno-asynchronous-unwind-tables",
-                    "-fno-threadsafe-statics",
-                ])
-                .args(extra_flags)
-                .arg("-o")
-                .arg(&obj)
-                .arg(&src),
-            &format!("c++ for {name}"),
+            Command::new(cc).arg("-c").args(flags).args(extra).arg("-o").arg(&obj).arg(&src),
+            &format!("{cc} for {name}"),
         );
         self.objects.push(obj.clone());
         obj

@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
 use std::path::Path;
 use std::process::Command;
@@ -19,10 +19,7 @@ fn symbol_size(image: &Path, name: &str) -> u64 {
 
 #[test]
 fn size_relocations_follow_deleted_instructions_for_local_and_resolved_definitions() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let functions = t.obj(
         "functions.s",
         r#"
@@ -111,10 +108,7 @@ fn discarded_local_size_records_keep_size_expressions() {
 }
 
 fn check_discarded_local_records(check_size: bool) {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "retained.s",
         r#"

@@ -1202,11 +1202,7 @@ fn incremental_patches_numbered_codegen_units() {
 /// objects used it fell back to a full link.
 #[test]
 fn incremental_patch_keeps_absolute_symbols_absolute() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let definitions = t.cc(
         "abs.s",
         ".section __TEXT,__text,regular,pure_instructions\n\
@@ -1538,11 +1534,7 @@ fn incremental_patches_select_archive_members_as_a_full_link() {
 /// patches, leaving one symbol and one export with the new value.
 #[test]
 fn incremental_patch_changes_absolute_values_as_a_full_link() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 toolchain unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let definitions = |used: u32, lone: u32| {
         t.cc(
             "abs.s",
@@ -2326,10 +2318,7 @@ fn incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes(
 /// A forked teardown must record the input generation that produced the output.
 #[test]
 fn rapid_forked_relinks_do_not_record_new_inputs_against_old_outputs() {
-    if !have_tools() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools_quiet() else { return };
     let object = t.cc(
         "pointer.s",
         ".section __TEXT,__text,regular,pure_instructions\n\

@@ -2,14 +2,11 @@
 //! lld reads `-z max-page-size`, `-z common-page-size` and `-z stack-size`
 //! as `key=value` even without the `=`, so the bare keyword fails with
 //! "invalid max-page-size: ".
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn bare_size_keys_fail_in_lld_mode() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("t.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     for key in ["max-page-size", "common-page-size", "stack-size"] {
         let (_, output) = t.link(&["-flavor", "ld.lld", "-z", key]);

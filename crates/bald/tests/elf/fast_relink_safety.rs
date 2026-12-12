@@ -255,10 +255,7 @@ fn patches_rolled_back_after_publication_leave_no_reusable_generation() {
 /// a full link null-links.
 #[test]
 fn archives_returning_to_earlier_contents_relink() {
-    if !x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("start.s", FAST_START_ASM, &[]);
     let member = |t: &mut TestDir, value: u8| {
         let object = t.obj("value.s", &format!(".globl value\nvalue:\n movl ${value}, %eax\n ret\n"), &[]);

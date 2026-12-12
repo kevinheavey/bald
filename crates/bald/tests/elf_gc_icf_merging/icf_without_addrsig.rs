@@ -2,14 +2,11 @@
 //! An object without an `.llvm_addrsig` table (GCC's, or assembler output)
 //! makes significant only the sections its symbols name, as lld's
 //! findKeepUniqueSections does.
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn unnamed_sections_of_addrsig_less_objects_fold() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile(
         "v.s",
         ".globl _start\n_start: ret\n\

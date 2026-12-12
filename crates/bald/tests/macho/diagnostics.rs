@@ -234,11 +234,7 @@ fn dead_strip_keeps_the_init_function() {
 /// including members pulled by other members.
 #[test]
 fn why_load_names_the_symbol_that_pulled_each_member() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     // main wants _mid, whose member wants _deep; nothing wants _idle.
     let deep = t.cc("wl_deep.c", "int wl_deep(void){ return 9; }\n");
     let mid = t.cc("wl_mid.c", "int wl_deep(void);\nint wl_mid(void){ return wl_deep(); }\n");
@@ -265,11 +261,7 @@ fn why_load_names_the_symbol_that_pulled_each_member() {
 /// conflicting definition out of an archive.
 #[test]
 fn eager_definition_prevents_archive_duplicate_from_being_pulled() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let main_o = t.cc("ed_main.c", "int ed_choice(void); int main(void){ return ed_choice(); }\n");
     let eager = t.cc("ed_eager.c", "int ed_choice(void){ return 1; }\n");
     let duplicate = t.cc("ed_duplicate.c", "int ed_choice(void){ return 2; }\n");
@@ -334,11 +326,7 @@ fn chained_rebase_keeps_a_tag_in_the_top_byte() {
 /// An error about the output names the output file.
 #[test]
 fn output_errors_name_the_file() {
-    if !have_tools() {
-        eprintln!("skipping: no cross toolchain");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let o = t.cc("oe.c", "int main(void){ return 0; }\n");
     let missing = t.path("no/such/dir/prog");
     // Static, so a host without the SDK's libSystem reaches the output too.
@@ -690,11 +678,7 @@ fn executable_chained_rebases_below_the_image_base_are_rejected() {
 /// ld64.lld: its `__thread_ptrs` slot would stay null.
 #[test]
 fn undefined_thread_local_is_an_error() {
-    if !have_tools() {
-        eprintln!("skipping: arm64 Mach-O tools unavailable");
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = Md::with_tools() else { return };
     let sdk = bald_test_support_macho::macho::Sdk::stand_in();
     for arch in ["arm64", "x86_64"] {
         let object = t.cc_for(

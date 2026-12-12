@@ -2,7 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
 use std::path::{Path, PathBuf};
@@ -90,11 +90,7 @@ fn partial_link(t: &TestDir, linker: &Path) -> PathBuf {
 
 #[test]
 fn reassigned_fixed_script_values_do_not_acquire_relative_relocations() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let lld = t.path("ld.lld");
@@ -126,11 +122,7 @@ fn reassigned_fixed_script_values_do_not_acquire_relative_relocations() {
 
 #[test]
 fn provide_does_not_replace_an_earlier_script_definition() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let lld = t.path("ld.lld");
@@ -164,11 +156,7 @@ fn provide_does_not_replace_an_earlier_script_definition() {
 
 #[test]
 fn provide_identity_is_preserved_in_section_bodies_and_partial_links() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let lld = t.path("ld.lld");
@@ -201,11 +189,7 @@ fn provide_identity_is_preserved_in_section_bodies_and_partial_links() {
 
 #[test]
 fn long_reassignment_histories_remain_fixed_without_recursive_evaluation() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let script = format!("alias = 0x11345;\n{}", "alias = alias + 1;\n".repeat(4096));
@@ -217,11 +201,7 @@ fn long_reassignment_histories_remain_fixed_without_recursive_evaluation() {
 
 #[test]
 fn absolute_values_in_section_bodies_do_not_acquire_relative_relocations() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let lld = t.path("ld.lld");
@@ -265,11 +245,7 @@ fn absolute_values_in_section_bodies_do_not_acquire_relative_relocations() {
 
 #[test]
 fn partial_insert_scripts_emit_their_assigned_symbols() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let lld = t.path("ld.lld");
@@ -290,11 +266,7 @@ fn partial_insert_scripts_emit_their_assigned_symbols() {
 
 #[test]
 fn inactive_provides_do_not_change_alias_relocation_metadata() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: x86-64 ELF compiler required");
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     fixture(&mut t);
     let loader = loader(&t);
     let lld = t.path("ld.lld");

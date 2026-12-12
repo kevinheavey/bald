@@ -181,10 +181,7 @@ fn pr_30824_ppc64_relr_with_words_on_four_byte_boundaries() {
 /// fix). Checks every form from the upstream fill2 test.
 #[test]
 fn pr_30865_fill_hex_literal_and_numeric_forms() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "fill.s", " .text\n .byte 1,1,1,1\n");
     write(
         &t,
@@ -386,10 +383,7 @@ fn pr_30957_aarch64_no_bti_veneer_for_bti_target() {
 /// non-allocated section.
 #[test]
 fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(
         &t,
         "as",
@@ -415,10 +409,7 @@ fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
 /// Checks the kept empty `foo (READONLY)` section has no SHF_WRITE.
 #[test]
 fn pr_30875_readonly_type_applies_to_section_kept_by_dot_assignment() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: ret\n");
     write(&t, "s.t", "SECTIONS {\n  .text : { *(.text) }\n  foo (READONLY) :\n  {\n    *(bar)\n    . = . ;\n  }\n}\n");
     let exe = t.path("out");
