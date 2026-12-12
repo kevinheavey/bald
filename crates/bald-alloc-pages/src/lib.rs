@@ -182,6 +182,17 @@ pub fn allocate_large_pages(base: usize, size: usize) -> Result<std::ptr::NonNul
 #[cfg(windows)]
 static LARGE_PAGES_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Take ordinary pages for every later large-page request, as once large
+/// pages prove too slow (which also reuses freed large buffers), and fault
+/// nothing in ahead. For a link that starts in a saturated build: its large
+/// pages and the helper's faulting, both memory traffic, slowed the
+/// compilers beside it more than they sped it up.
+#[cfg(windows)]
+pub fn prefer_ordinary_pages() {
+    LARGE_PAGES_SLOW.store(true, Ordering::Relaxed);
+    prefault::disable();
+}
+
 /// Whether new large buffers take ordinary pages: large pages are off, too
 /// slow, or failed. They then reuse freed buffers (`reuse`), large-page ones
 /// included, rather than fault fresh pages in.
