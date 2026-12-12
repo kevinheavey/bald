@@ -25,7 +25,7 @@ from fuzz_support import (
     make_success_checker,
     run_covered_cases,
 )
-from fuzz_targets import add_target_arguments, driver, pick
+from fuzz_targets import add_target_arguments, driver, target_schedule
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BALD = ROOT / "target" / "release" / "bald"
@@ -251,8 +251,7 @@ def execute(case, target, name, shape, *, candidate=False):
         )
 
 
-def fuzz_case(case, bald, rng, targets, modes):
-    target, mode = pick(rng, targets, modes)
+def fuzz_case(case, bald, rng, target, mode):
     shape = generate(case, rng, target, mode)
     link(case, target, None, "reference", shape)
     execute(case, target, "reference", shape)
@@ -272,9 +271,10 @@ def main():
     if not bald.exists():
         raise SystemExit(f"build the release binary first ({bald} missing)")
 
+    schedule = target_schedule(seed, targets, modes)
     status, cases, covered = run_covered_cases(
         "bald-init-order-", budget, seed,
-        lambda case, rng: fuzz_case(case, bald, rng, targets, modes),
+        lambda case, rng: fuzz_case(case, bald, rng, *next(schedule)),
         Finding, HarnessError, "shape.json",
     )
     if status:

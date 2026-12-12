@@ -215,3 +215,65 @@ result = sorted(subprocess.check_output([sys.executable, script], text=True).str
     );
     assert_eq!(result, json!(["61 one", "61 two", "62 one"]));
 }
+
+#[test]
+#[ignore = "requires managed Python"]
+fn semantic_rounds_cover_all_pairs_and_preserve_cross_assembler_flags() {
+    let result = evaluate(
+        r#"
+from itertools import islice, product
+from unittest.mock import patch
+from fuzz_targets import MODES, TARGETS, Target, target_schedule
+targets = list(TARGETS.values())
+expected = set(product(targets, MODES))
+def rounds():
+    stream = target_schedule(42, targets + targets[:1], MODES)
+    return [list(islice(stream, len(expected))) for _ in range(4)]
+schedule = rounds()
+assert schedule == rounds()
+assert all(set(items) == expected for items in schedule)
+assert schedule[0] != schedule[1]
+with patch("sys.platform", "linux"), patch("shutil.which", return_value="/tools/as"):
+    assert Target("x86_64", None).assembler == ("/tools/as", "--64")
+    assert TARGETS["aarch64"].assembler == ("aarch64-linux-gnu-gcc", "-c")
+with patch("shutil.which", return_value=None):
+    assert Target("x86_64", None).assembler == ("gcc", "-c")
+result = True
+"#,
+        json!({}),
+    );
+    assert_eq!(result, true);
+}
+
+#[test]
+#[ignore = "requires managed Python"]
+fn semantic_summary_counts_only_comparisons_and_distinct_states() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = evaluate(
+        r#"
+import contextlib, io, json
+from pathlib import Path
+from unittest.mock import patch
+import fuzz_targets as targets
+root = Path(data["root"])
+def action(case, bald, rng, target, mode):
+    (case / "manifest.json").write_text(json.dumps({"coverage": {"bridge": True}}))
+    return next(outcomes)
+def cases(prefix, budget, seed, run, finding, harness):
+    for _ in range(3):
+        run(root, None)
+    return 0, 3
+outcomes = iter([None, "matched rejection", "skipped"])
+output = io.StringIO()
+with patch.object(targets, "run_cases", cases), contextlib.redirect_stdout(output), patch.object(
+        targets, "add_target_arguments", return_value=([targets.TARGETS["x86_64"]], ["gnu"], [])):
+    targets.run_target_cases("fixture", "", 0, 0, root, [], action, ValueError, KeyError, tools=())
+result = output.getvalue()
+"#,
+        json!({"root": temp.path()}),
+    );
+    let text = result.as_str().unwrap();
+    assert!(text.contains("2 compared, 1 accepted, 1 matched rejections, 1 skipped"));
+    assert!(text.contains("1 distinct recorded coverage combinations"));
+    assert!(text.contains("bridge 2"));
+}

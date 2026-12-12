@@ -26,7 +26,7 @@ from fuzz_support import (
     make_success_checker,
     run_cases,
 )
-from fuzz_targets import add_target_arguments, driver, pick
+from fuzz_targets import add_target_arguments, driver, target_schedule
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BALD = ROOT / "target" / "release" / "bald"
@@ -172,8 +172,7 @@ def build(case, target, mode, linker, name, flags, link, *, candidate=False):
         raise error(f"{name}.out exited {result.returncode}")
 
 
-def fuzz_case(case, bald, rng, targets, modes):
-    target, mode = pick(rng, targets, modes)
+def fuzz_case(case, bald, rng, target, mode):
     flags, link = generate(case, rng)
     if mode == "lld":
         # LLD leaves a place that a dynamic relocation fills at zero unless
@@ -204,11 +203,12 @@ def main():
         print("skipping emit-relocs fuzzing: this Bald does not implement --emit-relocs")
         return 0
 
+    schedule = target_schedule(seed, targets, modes)
     records = 0
 
     def fuzz_one(case, case_rng):
         nonlocal records
-        records += fuzz_case(case, bald, case_rng, targets, modes)
+        records += fuzz_case(case, bald, case_rng, *next(schedule))
 
     status, cases = run_cases(
         "bald-emit-relocs-", budget, seed, fuzz_one, Finding, HarnessError

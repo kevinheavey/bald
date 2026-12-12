@@ -38,6 +38,7 @@ from fuzz_targets import (
     TARGETS,
     Target,
     add_target_arguments,
+    target_schedule,
     asm_return,
     direct,
     reference_linker,
@@ -547,9 +548,10 @@ def main():
     counts = {"version": 0, "input": 0}
     cases = 0
     fixtures = {}
+    schedule = target_schedule(seed, targets, modes)
     with semantic_workspace("bald-text-semantic-") as (work, failures):
         for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
-            TARGET, MODE = case_rng.choice(targets), case_rng.choice(modes)
+            TARGET, MODE = next(schedule)
             if TARGET.name not in fixtures:
                 fixtures[TARGET.name] = build_fixtures(work, TARGET)
             kind = "version" if cases % 2 == 0 else "input"
