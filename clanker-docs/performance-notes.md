@@ -2044,6 +2044,18 @@ can overlap. The serial type merge cannot look ahead as simply: a record's
 hash depends on its remapped references, which can name the records just
 before it.
 
+Sampled under the copies afterwards (`ty_test` and `ruff_python_semantic`,
+one thread), the type merge still leads: `bald_codeview_types::target`
+8.8% of cycles, `merge_from` 6.1%, `merge_one` 2%, the table 2%; then
+`memcpy` 8.4%, page faults about 5%, `memcmp` 4.3%, xxhash3 3.7%. Each
+reference `target` follows reads the target's `Record`, its bytes (the
+precompiled-end check) and its merge state. Checking precompiled ends only
+for targets about to be visited, and prefetching all of a record's
+targets when the search first reaches it, did nothing (type merging -3%
+loaded, +3% alone, medians of 7): the search needs the first target at
+once, so the prefetches have no time to land. Overlapping these misses
+needs a merge that works on several records at a time.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
