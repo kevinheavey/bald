@@ -119,13 +119,17 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             || !state.elf_layout.args.section_start.is_empty()
             || cargo_target == CargoTarget::TestOrScript && state.macho.ld64_syntax && !state.common.mode.shared());
     if state.elf_link.args.incremental
-        && state.common.args.chroot.is_none()
         && let Some(probe) = debug_info
     {
+        // Under `--chroot` (a `--repro` replay) the inputs are read where
+        // the link reads them, so a replay lays out as the original did.
+        let root = state.common.args.chroot.as_deref();
         let paths: Vec<_> = (state.input.inputs.iter())
             .filter(|input| input.direct)
-            .filter_map(|input| input.kind.file_path().map(std::path::Path::new))
+            .filter_map(|input| input.kind.file_path())
+            .map(|path| bald_chroot::resolve(root, std::path::Path::new(path)))
             .collect();
+        let paths: Vec<&std::path::Path> = paths.iter().map(AsRef::as_ref).collect();
         state.elf_link.args.incremental = probe(&paths) != Some(false);
     }
 }
