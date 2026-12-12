@@ -62,6 +62,20 @@ fn placed_data<'a>(data: &[u8], jobs: &'a [SectionCopyRecord]) -> Option<Vec<(Ra
     Some(ranges)
 }
 
+/// A whole field whose applied bytes can be preserved across a raw copy.
+struct PreservedField(std::ops::Range<usize>);
+impl PreservedField {
+    fn checked(offset: u64, kind: u32, len: usize) -> Option<Self> {
+        let start = usize::try_from(offset).ok()?;
+        let width = match kind {
+            1 | 24 => 8,
+            2 | 10 | 11 => 4,
+            _ => return None,
+        };
+        let end = start.checked_add(width)?;
+        (end <= len).then_some(Self(start..end))
+    }
+}
 /// Derive only on edits. Preserve all applied relocation windows and copy raw
 /// gaps; changed relocation records or explicit addends cannot match the hash.
 pub fn build(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<Shape> {
@@ -72,18 +86,9 @@ pub fn build(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<Shape> {
     for (bytes, job) in ranges {
         let mut windows = Vec::new();
         let mut preserve = |offset: u64, kind: u32| {
-            let start = usize::try_from(offset).ok()?;
-            let width = match kind {
-                0 => return Some(()),
-                1 | 24 => 8,
-                2 | 10 | 11 => 4,
-                _ => return None,
-            };
-            let end = start.checked_add(width)?;
-            if end > bytes.len() {
-                return None;
+            if kind != 0 {
+                windows.push(PreservedField::checked(offset, kind, bytes.len())?);
             }
-            windows.push(start..end);
             Some(())
         };
         for reloc in view.sections().filter(|s| s.info() as usize == job.section.index()) {
@@ -100,19 +105,17 @@ pub fn build(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<Shape> {
                 }
                 SHT_CREL => {
                     let entries = data.get(reloc.file_range(data.len())?)?;
-                    if !bald_elf_crel::has_addends(entries).ok()? {
-                        return None;
-                    }
-                    for entry in bald_elf_crel::decode(entries).ok()? {
+                    let explicit = bald_elf_crel::CrelTable::parse(entries).ok()?.explicit()?;
+                    for entry in explicit.decode().ok()? {
                         preserve(entry.r_offset, entry.rtype())?;
                     }
                 }
                 _ => {}
             }
         }
-        windows.sort_unstable_by_key(|r| r.start);
+        windows.sort_unstable_by_key(|r| r.0.start);
         let mut at = 0;
-        for w in windows.into_iter().chain(std::iter::once(bytes.len()..bytes.len())) {
+        for w in windows.into_iter().map(|field| field.0).chain(std::iter::once(bytes.len()..bytes.len())) {
             if w.start > at {
                 copies.push(Copy {
                     source: bytes.start.checked_add(at)?..bytes.start.checked_add(w.start)?,
