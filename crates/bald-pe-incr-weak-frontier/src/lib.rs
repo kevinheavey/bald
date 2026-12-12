@@ -100,12 +100,10 @@ impl<'a> Group<'a> {
     /// Update both indexes before the caller commits their common root. A
     /// failed preparation must discard this group and its unpublished roots.
     pub fn set(&mut self, at: u128, candidate: Option<Candidate>) -> Option<()> {
+        let (key, nonzero) = self.policy.index_entry(at, candidate.as_ref());
         let bytes = candidate.map(Candidate::encode);
-        self.all.set(self.policy.key(at), bytes.as_deref())?;
-        self.nonzero.set(
-            self.policy.key(at),
-            if candidate.is_some_and(|c| !c.source.zero()) { bytes.as_deref() } else { None },
-        )?;
+        self.all.set(key, bytes.as_deref())?;
+        self.nonzero.set(key, if nonzero { bytes.as_deref() } else { None })?;
         self.roots.set(0, Some(&self.all.root()))?;
         self.roots.set(1, Some(&self.nonzero.root()))
     }
@@ -113,20 +111,42 @@ impl<'a> Group<'a> {
     /// actual EXTERNAL definitions of the first candidate's public fallback,
     /// not a nonzero alias that happens to have the same spelling or value.
     /// A strong definition of the alias itself overrides this result separately.
-    pub fn selected(&self, mut strong: impl FnMut(u128) -> Option<bool>) -> Option<Option<(u128, Candidate)>> {
-        let Some((at, bytes)) = self.all.first()? else {
+    pub fn selected(&self, strong: impl FnMut(u128) -> Option<bool>) -> Option<Option<(u128, Candidate)>> {
+        let first = |index: &Frontier<'_>| match index.first()? {
+            Some((at, bytes)) => Some(Some((at, Candidate::decode(&bytes)?))),
+            None => Some(None),
+        };
+        self.policy.choose(first(&self.all)?, || first(&self.nonzero), |at| self.get(at), strong)
+    }
+}
+
+impl Policy {
+    #[inline(always)]
+    fn index_entry(self, at: u128, candidate: Option<&Candidate>) -> (u128, bool) {
+        (self.key(at), candidate.is_some_and(|c| !c.source.zero()))
+    }
+
+    // Keep the second index and strength lookups lazy. A missing answer
+    // from either lookup must still decline the incremental election.
+    #[inline(always)]
+    fn choose(
+        self,
+        first: Option<(u128, Candidate)>,
+        nonzero: impl FnOnce() -> Option<Option<(u128, Candidate)>>,
+        get: impl FnOnce(u128) -> Option<Option<Candidate>>,
+        mut strong: impl FnMut(u128) -> Option<bool>,
+    ) -> Option<Option<(u128, Candidate)>> {
+        let Some((at, first)) = first else {
             return Some(None);
         };
-        let at = self.policy.key(at);
-        let first = Candidate::decode(&bytes)?;
-        if self.policy != Policy::PreferNonzero || !first.source.zero() {
+        let at = self.key(at);
+        if self != Policy::PreferNonzero || !first.source.zero() {
             return Some(Some((at, first)));
         }
-        let Some((next, bytes)) = self.nonzero.first()? else {
+        let Some((next, candidate)) = nonzero()? else {
             return Some(Some((at, first)));
         };
-        let candidate = Candidate::decode(&bytes)?;
-        if next <= at || candidate.source.zero() || self.get(next)? != Some(candidate) {
+        if next <= at || candidate.source.zero() || get(next)? != Some(candidate) {
             return None;
         }
         if first.public && strong(first.fallback)? {
@@ -135,3 +155,6 @@ impl<'a> Group<'a> {
         Some(Some((next, candidate)))
     }
 }
+
+#[cfg(kani)]
+mod proofs;
