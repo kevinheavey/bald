@@ -1,5 +1,7 @@
 use super::*;
 use bald_test_support_base::elf_tools::compiler_archiver;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 #[test]
@@ -23,14 +25,12 @@ fn clang_raw_bitcode_lto_links_and_inlines() {
     );
 
     let exe = t.path("clto.out");
-    output_ok(
-        with_bald("clang", &t)
-            .arg(format!("-fuse-ld={}", bdir.join("ld").display()))
-            .args(["-O2", "-flto", "-o"])
-            .arg(&exe)
-            .args([&m, &a, &b]),
-        "clang raw-bitcode LTO link",
-    );
+    with_bald("clang", &t)
+        .arg(format!("-fuse-ld={}", bdir.join("ld").display()))
+        .args(["-O2", "-flto", "-o"])
+        .arg(&exe)
+        .args([&m, &a, &b])
+        .checked_as("clang raw-bitcode LTO link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "clto=42\n");
     assert_eq!(res.status.code(), Some(0));
@@ -108,8 +108,7 @@ fn hidden_and_localized_lto_definitions_can_specialize() {
     let native = t.path("native.o");
     std::fs::write(&native_source, "int secret(int); int native_answer(void){return secret(8);}").unwrap();
     command(&["-O2", "-fPIC", "-c"], &[&native_source], &native);
-    let script = t.path("exports.map");
-    std::fs::write(&script, "{ global: answer; native_answer; local: *; };").unwrap();
+    let script = write_fixture(t.path("exports.map"), "{ global: answer; native_answer; local: *; };");
     for hidden in [true, false] {
         std::fs::write(
             &source,
@@ -133,23 +132,21 @@ fn hidden_and_localized_lto_definitions_can_specialize() {
                 inputs.push(&native);
             }
             command(&flags, &inputs, &library);
-            let asm = output_ok(Command::new("objdump").arg("-d").arg(&library), "objdump");
+            let asm = Command::new("objdump").arg("-d").arg(&library).checked_output();
             let asm = String::from_utf8(asm.stdout).unwrap();
             if native_root {
                 assert!(asm.contains("imul"), "{asm}");
             } else {
                 assert!(!asm.contains("imul") && asm.contains("$0x31"), "{asm}");
             }
-            let caller = t.path("check.c");
-            std::fs::write(
-                &caller,
+            let caller = write_fixture(
+                t.path("check.c"),
                 if native_root {
                     "int answer(void),native_answer(void); int main(void){return answer()!=49 || native_answer()!=64;}"
                 } else {
                     "int answer(void); int main(void){return answer()!=49;}"
                 },
-            )
-            .unwrap();
+            );
             let executable = t.path("check");
             command(&[], &[&caller, &library], &executable);
             assert_eq!(run(&executable).status.code(), Some(0));
@@ -157,7 +154,7 @@ fn hidden_and_localized_lto_definitions_can_specialize() {
         if hidden {
             let partial = t.path("partial.o");
             command(&["-O2", "-flto", "-nostdlib", "-r", &linker, "-Wl,--no-fork"], &[&object], &partial);
-            let symbols = output_ok(Command::new("nm").arg(&partial), "nm");
+            let symbols = Command::new("nm").arg(&partial).checked_output();
             assert!(String::from_utf8_lossy(&symbols.stdout).contains(" secret"));
         }
     }
@@ -171,8 +168,7 @@ fn mllvm_options_reach_the_elf_lto_backend() {
     );
     let t = TestDir::new();
     let bdir = bald_as_ld(&t);
-    let source = t.path("backend.c");
-    std::fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+    let source = write_fixture(t.path("backend.c"), "int main(void) { return 0; }\n");
     for mode in ["-flto=full", "-flto=thin"] {
         let exe = t.path("backend.out");
         let link = |option: &str| {
@@ -213,17 +209,15 @@ fn lld_style_lto_options_drive_the_llvm_plugin_bald_finds_itself() {
     );
     let cache = t.path("cache");
     let exe = t.path("thin.out");
-    output_ok(
-        Command::new("clang")
-            .arg("-flto=thin")
-            .arg("-fuse-ld=lld")
-            .arg(format!("--ld-path={}", bald_bfd_executable().display()))
-            .arg(format!("-Wl,--thinlto-jobs=2,--thinlto-cache-dir={},--lto-O2", cache.display()))
-            .arg("-o")
-            .arg(&exe)
-            .args([&m, &a]),
-        "clang -fuse-ld=lld ThinLTO link",
-    );
+    Command::new("clang")
+        .arg("-flto=thin")
+        .arg("-fuse-ld=lld")
+        .arg(format!("--ld-path={}", bald_bfd_executable().display()))
+        .arg(format!("-Wl,--thinlto-jobs=2,--thinlto-cache-dir={},--lto-O2", cache.display()))
+        .arg("-o")
+        .arg(&exe)
+        .args([&m, &a])
+        .checked_as("clang -fuse-ld=lld ThinLTO link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n");
     assert!(std::fs::read_dir(&cache).unwrap().next().is_some(), "no ThinLTO cache entries");
 }
@@ -259,26 +253,24 @@ fn library_calls_lto_adds_follow_driver_policy_while_ir_references_extract() {
     let archive_greet = compile_with(&t, "clang", &["-O2"], "ga.c", "int greet(void) { return 2; }\n");
     let shared_greet = compile_with(&t, "clang", &["-O2", "-fPIC"], "gs.c", "int greet(void) { return 1; }\n");
     for (archive, member) in [("libmem.a", &mem), ("libgreet.a", &archive_greet)] {
-        output_ok(Command::new(compiler_archiver("clang")).arg("crs").arg(t.path(archive)).arg(member), "ar");
+        Command::new(compiler_archiver("clang")).arg("crs").arg(t.path(archive)).arg(member).checked_output();
     }
-    output_ok(
-        Command::new("clang").args(["-shared", "-o"]).arg(t.path("libgreet.so")).arg(&shared_greet),
-        "shared greet",
-    );
+    Command::new("clang")
+        .args(["-shared", "-o"])
+        .arg(t.path("libgreet.so"))
+        .arg(&shared_greet)
+        .checked_as("shared greet");
     let exe = t.path("libcall.out");
     for lld in [false, true] {
-        output_ok(
-            personality_driver(&t, "clang", lld)
-                .args(["-O2", "-flto", "-o"])
-                .arg(&exe)
-                .arg(&main)
-                .arg(t.path("libmem.a"))
-                .arg(t.path("libgreet.a"))
-                .arg(t.path("libgreet.so")),
-            "clang LTO link",
-        );
-        let res = Command::new(&exe).env("LD_LIBRARY_PATH", t.dir.path()).output().unwrap();
-        assert!(res.status.success(), "{res:?}");
+        personality_driver(&t, "clang", lld)
+            .args(["-O2", "-flto", "-o"])
+            .arg(&exe)
+            .arg(&main)
+            .arg(t.path("libmem.a"))
+            .arg(t.path("libgreet.a"))
+            .arg(t.path("libgreet.so"))
+            .checked_as("clang LTO link");
+        let res = Command::new(&exe).env("LD_LIBRARY_PATH", t.dir.path()).checked_output();
         assert_eq!(String::from_utf8_lossy(&res.stdout), "MYMEMSET\ndone 0 2\n", "lld={lld}");
     }
 }
@@ -294,7 +286,7 @@ fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_libra
     // reference. Bald keeps that IR copy global, so the member shares main's
     // counter: its __divti3 adds the second bump() to 21 / 7 and main exits 1.
     let t = TestDir::new();
-    std::fs::write(t.path("uniq.h"), "inline int bump() { static int cnt; return ++cnt; }\n").unwrap();
+    write_fixture(t.path("uniq.h"), "inline int bump() { static int cnt; return ++cnt; }\n");
     let include = format!("-I{}", t.dir.path().display());
     let main = compile_with(
         &t,
@@ -312,18 +304,16 @@ fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_libra
         "#include \"uniq.h\"\nextern \"C\" __int128 __divti3(__int128 a, __int128 b) \
          { return (long long)a / (long long)b + bump(); }\n",
     );
-    output_ok(Command::new(compiler_archiver("clang")).arg("crs").arg(t.path("libutil.a")).arg(&util), "ar");
+    Command::new(compiler_archiver("clang")).arg("crs").arg(t.path("libutil.a")).arg(&util).checked_output();
     let exe = t.path("divti3.out");
     for lld in [false, true] {
-        let output = personality_driver(&t, "clang", lld)
+        personality_driver(&t, "clang", lld)
             .args(["-O2", "-flto", "-o"])
             .arg(&exe)
             .arg(&main)
             .arg(t.path("libutil.a"))
             .args(["-Wl,--as-needed", "-lgcc_s", "-Wl,--no-as-needed"])
-            .output()
-            .unwrap();
-        assert_success(&output);
+            .checked_output();
         assert_eq!(Command::new(&exe).status().unwrap().code(), Some(1), "lld={lld}");
         assert!(!readelf_stdout(&["-d", "-W"], &exe).contains("[libgcc_s.so.1]"));
     }
@@ -349,14 +339,12 @@ fn lto_objects_take_the_first_ir_files_place_in_constructor_order() {
     for (name, extra, x) in [("tie", "__attribute__((weak)) int x(void) { return 1; }\n", 1), ("lone", "", 2)] {
         let ir = compile_with(&t, "clang", &["-O2", "-flto"], &format!("{name}.c"), &(ctor("ir") + extra));
         let exe = t.path(&format!("{name}.out"));
-        output_ok(
-            with_bald("clang", &t)
-                .arg(format!("-fuse-ld={}", bdir.join("ld").display()))
-                .args(["-O2", "-flto", "-o"])
-                .arg(&exe)
-                .args([&n0, &ir, &n2, &main]),
-            "clang LTO link",
-        );
+        with_bald("clang", &t)
+            .arg(format!("-fuse-ld={}", bdir.join("ld").display()))
+            .args(["-O2", "-flto", "-o"])
+            .arg(&exe)
+            .args([&n0, &ir, &n2, &main])
+            .checked_as("clang LTO link");
         assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), format!("n0\nir\nn2\nmain\nx={x}\n"), "{name}");
     }
 }
@@ -462,7 +450,7 @@ fn foreign_target_bitcode_is_refused_once_extracted() {
     let gb = clang_object(&t, "gb", "int g(void){return 2;}", foreign);
     let native = clang_object(&t, "f", "int f(void){return 0;}", &[]);
     for (archive, member) in [("libga.a", &ga), ("libgb.a", &gb)] {
-        output_ok(Command::new(compiler_archiver("clang")).arg("crs").arg(t.path(archive)).arg(member), "ar");
+        Command::new(compiler_archiver("clang")).arg("crs").arg(t.path(archive)).arg(member).checked_output();
     }
     let link = |args: &[&std::ffi::OsStr]| {
         Command::new(bald_bfd_executable()).arg(&main).args(args).arg("-o").arg(t.path("foreign.out")).output().unwrap()
@@ -500,29 +488,25 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
     std::fs::create_dir_all(&lld).unwrap();
     bald_as(&lld, "ld.lld");
     let path = llvm.path_with_versioned_clang(&t.path("versioned"));
-    std::fs::write(
+    write_fixture(
         t.path("m.c"),
         "#include <stdio.h>\nint lib(int);\nint main(void){ printf(\"%d\\n\", lib(40)); return 0; }\n",
-    )
-    .unwrap();
-    std::fs::write(
+    );
+    write_fixture(
         t.path("l.c"),
         "__attribute__((noinline)) int helper(int x){ return x + 2; }\nint lib(int x){ return helper(x); }\n",
-    )
-    .unwrap();
+    );
     for mode in ["-flto=full", "-flto=thin"] {
         let objects: Vec<_> = ["m", "l"]
             .iter()
             .map(|name| {
                 let object = t.path(&format!("{name}{mode}.o"));
-                output_ok(
-                    Command::new(llvm.tool("clang"))
-                        .args(["-O2", mode, "-c"])
-                        .arg(t.path(&format!("{name}.c")))
-                        .arg("-o")
-                        .arg(&object),
-                    "newer clang -flto -c",
-                );
+                Command::new(llvm.tool("clang"))
+                    .args(["-O2", mode, "-c"])
+                    .arg(t.path(&format!("{name}.c")))
+                    .arg("-o")
+                    .arg(&object)
+                    .checked_as("newer clang -flto -c");
                 object
             })
             .collect();
@@ -555,12 +539,14 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
         // from an archive member: the newest producer decides.
         if Command::new("clang").arg("--version").output().is_ok() {
             let older = t.path(&format!("m-system{mode}.o"));
-            output_ok(
-                Command::new("clang").args(["-O2", mode, "-c"]).arg(t.path("m.c")).arg("-o").arg(&older),
-                "system clang -flto -c",
-            );
+            Command::new("clang")
+                .args(["-O2", mode, "-c"])
+                .arg(t.path("m.c"))
+                .arg("-o")
+                .arg(&older)
+                .checked_as("system clang -flto -c");
             let archive = t.path(&format!("l{mode}.a"));
-            output_ok(Command::new(llvm.tool("llvm-ar")).arg("crs").arg(&archive).arg(&objects[1]), "llvm-ar");
+            Command::new(llvm.tool("llvm-ar")).arg("crs").arg(&archive).arg(&objects[1]).checked_output();
             for mixed in [
                 vec![older.clone(), objects[1].clone()],
                 vec![objects[1].clone(), older.clone()],

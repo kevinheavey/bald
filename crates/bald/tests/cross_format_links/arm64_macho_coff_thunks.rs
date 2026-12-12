@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -7,9 +8,7 @@ use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn nm(image: &Path) -> String {
-    let output = Command::new("llvm-nm").arg("-n").arg(image).output().unwrap();
-    assert!(output.status.success(), "llvm-nm: {}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    Command::new("llvm-nm").arg("-n").arg(image).checked_stdout()
 }
 
 /// Addresses of the `name` entries in `llvm-nm` output.
@@ -31,9 +30,7 @@ fn branch_targets(image: &Path, section: &str) -> Vec<u64> {
     let output = Command::new("llvm-objdump")
         .args(["-d", "--no-show-raw-insn", &format!("--section={section}")])
         .arg(image)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "llvm-objdump: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
@@ -62,17 +59,15 @@ fn arm64_range_extension_thunks_get_coff_symbols() {
         "skipping: clang/llvm-nm/llvm-objdump not available"
     );
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("big.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        dir.path().join("big.c"),
         r#"
 char big_buffer[0x8400000];
 __declspec(noinline) int helper(int x) { return x + big_buffer[x]; }
 __declspec(code_seg("PAGE")) __declspec(noinline) int paged(int x) { return helper(x) * 3; }
 int mainCRTStartup(void) { return paged(1); }
 "#,
-    )
-    .unwrap();
+    );
     let object = dir.path().join("big.obj");
     let compiled = Command::new("clang")
         .args(["--target=aarch64-pc-windows-msvc", "-O2", "-c"])
@@ -85,28 +80,24 @@ int mainCRTStartup(void) { return paged(1); }
     let flags = ["/machine:arm64", "/subsystem:console", "/nodefaultlib", "/entry:mainCRTStartup", "/debug:symtab"];
 
     let reference = dir.path().join("ref.exe");
-    let output = Command::new(reference_lld_path(Flavor::LldLink))
+    Command::new(reference_lld_path(Flavor::LldLink))
         .args(flags)
         .arg(format!("/out:{}", reference.display()))
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "lld-link: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let reference_thunks = addresses_of(&nm(&reference), "range_extension_thunk");
     assert_eq!(reference_thunks.len(), 2, "lld-link should need one thunk each way:\n{}", nm(&reference));
 
     let link = bald_as(dir.path(), "lld-link");
     let image = dir.path().join("bald.exe");
     let map = dir.path().join("bald.map");
-    let output = Command::new(&link)
+    Command::new(&link)
         .env("BALD_CACHE", "0")
         .args(flags)
         .arg(format!("/out:{}", image.display()))
         .arg(format!("/map:{}", map.display()))
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "bald: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let listing = nm(&image);
     let helper = addresses_of(&listing, "helper");
     let paged = addresses_of(&listing, "paged");

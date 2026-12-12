@@ -1,6 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -68,15 +70,13 @@ fn script(text: &str, back: &str) -> String {
 }
 
 fn link(t: &TestDir, linker: &Path, args: &[&str]) {
-    output_ok(
-        Command::new(linker)
-            .current_dir(t.dir.path())
-            .env("BALD_CACHE", "0")
-            .args(args)
-            .args(["-T", "t.ld", "-e", "_start", "-o", "out"])
-            .args(&t.objects),
-        "backwards script LOADs",
-    );
+    Command::new(linker)
+        .current_dir(t.dir.path())
+        .env("BALD_CACHE", "0")
+        .args(args)
+        .args(["-T", "t.ld", "-e", "_start", "-o", "out"])
+        .args(&t.objects)
+        .checked_as("backwards script LOADs");
     check_load_pages(&t.path("out"));
 }
 
@@ -127,13 +127,12 @@ fn a_backwards_group_inside_an_earlier_loads_gap_keeps_the_later_member_in_the_f
         .section .b,\"aw\"\n.byte 42\n.section .d,\"ax\"\nret\n.section .e,\"aw\"\n.byte 43\n",
         &[],
     );
-    std::fs::write(
+    write_fixture(
         t.path("t.ld"),
         "SECTIONS { .a 0x401000 : { *(.a) }\n\
         .c 0x403000 : { *(.c) } .b 0x402000 : { *(.b) }\n\
         .d 0x405000 : { *(.d) } .e 0x404000 : { *(.e) } }\n",
-    )
-    .unwrap();
+    );
     link(&t, &bald_bfd_executable(), &["-flavor", "ld.lld", "--no-fork"]);
     assert_eq!(Command::new(t.path("out")).status().unwrap().code(), Some(42));
 }
@@ -148,12 +147,11 @@ fn a_sparse_backwards_data_page_preserves_the_headers_mapped_in_its_prefix() {
         .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    std::fs::write(
+    write_fixture(
         t.path("t.ld"),
         "SECTIONS { .text 0x500100 : { *(.text) }\n\
         .data 0x4008d8 : { *(.data) } }\n",
-    )
-    .unwrap();
+    );
     link(&t, &bald_bfd_executable(), &["-flavor", "ld.lld", "--no-fork"]);
     assert_eq!(Command::new(t.path("out")).status().unwrap().code(), Some(42));
 }
@@ -272,14 +270,13 @@ fn fixed_backwards_sections_match_gnu_and_have_complete_load_coverage() {
          .bss\n.p2align 8\n.zero 339\n.section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    std::fs::write(
+    write_fixture(
         t.path("t.ld"),
         "SECTIONS { .text 0x10000 : { *(.text) }\n\
          .rodata 0x10240 : { *(.rodata) } .data 0x10350 : ALIGN(8) { *(.data) }\n\
          .data2 0x2000 : { *(.data2) } .bss 0x2200 : { *(.bss) }\n\
          /DISCARD/ : { *(.note.GNU-stack) } }\n",
-    )
-    .unwrap();
+    );
     link(&t, &bald_bfd_executable(), &["-flavor", "ld.bfd", "--no-fork", "-z", "max-page-size=4096"]);
     let gnu_mode = fixed_backwards_sections(&t.path("out"));
     link(&t, &bald_bfd_executable(), &["-flavor", "ld.lld", "--no-fork", "-z", "max-page-size=4096"]);

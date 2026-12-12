@@ -4,6 +4,7 @@
 //! build systems invoke, and with the reference lld-link, which must accept
 //! the same input.
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, assert_runs_42, bald_as_lld_link, readobj, run, tools};
 use std::fmt::Write as _;
@@ -152,8 +153,7 @@ fn cmake_incremental_override_and_manifest_file() {
 fn archive_member_that_is_not_coff_is_ignored() {
     let Some(t) = P::with_tools_quiet() else { return };
     let object = t.cc("lib.c", "int answer(void) { return 42; }");
-    let metadata = t.path("lib.rmeta");
-    std::fs::write(&metadata, b"rust\0\0\0\x09\0\0\0\0metadata that is not an object file").unwrap();
+    let metadata = write_fixture(t.path("lib.rmeta"), b"rust\0\0\0\x09\0\0\0\0metadata that is not an object file");
     let rlib = t.path("libanswer.rlib");
     run(Command::new("llvm-ar").args(["rcs", "--format=gnu"]).arg(&rlib).arg(&metadata).arg(&object));
     let main = t.cc("main.c", "int answer(void);\nint mainCRTStartup(void) { return answer(); }");
@@ -265,8 +265,8 @@ fn icon_resources_are_embedded() {
     let t = P::new();
     let icon = icon_file(&t.path("demo.ico"));
     let pack = b"packed image data that must survive verbatim";
-    std::fs::write(t.path("images.pack"), pack).unwrap();
-    std::fs::write(t.path("demo.rc"), "icon ICON \"demo.ico\"\nimages RCDATA \"images.pack\"\n").unwrap();
+    write_fixture(t.path("images.pack"), pack);
+    write_fixture(t.path("demo.rc"), "icon ICON \"demo.ico\"\nimages RCDATA \"images.pack\"\n");
     run(Command::new("llvm-rc").current_dir(t.dir.path()).args(["/fo", "demo.res", "/l", "0x409", "--", "demo.rc"]));
     let object = t.cc("demo.c", "int mainCRTStartup(void) { return 42; }");
     let mut dumps = Vec::new();

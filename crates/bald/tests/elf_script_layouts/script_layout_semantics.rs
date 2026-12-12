@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -15,8 +16,7 @@ impl Case {
         let dir = tmp.path().to_path_buf();
         std::fs::write(dir.join("a.s"), source).unwrap();
         std::fs::write(dir.join("t.ld"), script).unwrap();
-        let out = Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).output().unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
         for name in ["ld", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
@@ -38,8 +38,7 @@ impl Case {
     }
 
     fn readelf(&self, flag: &str) -> String {
-        let out = Command::new("readelf").args([flag, "out"]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success());
+        let out = Command::new("readelf").args([flag, "out"]).current_dir(&self.dir).checked_output();
         String::from_utf8(out.stdout).unwrap()
     }
 
@@ -150,8 +149,7 @@ fn i386_gotoff_retains_its_got_base() {
         ".text\n.globl _start\n_start: movl x@GOTOFF(%ebx), %eax\n.data\nx: .long 3\n",
     )
     .unwrap();
-    let out = Command::new("as").args(["--32", "a.s", "-o", "a.o"]).current_dir(&case.dir).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new("as").args(["--32", "a.s", "-o", "a.o"]).current_dir(&case.dir).checked_output();
     for linker in ["ld", "ld.lld"] {
         case.link(linker, &[]);
         let sections = case.readelf("-SW");
@@ -170,13 +168,11 @@ fn lld_overwrite_descriptions_keep_input_order_among_equal_rank_orphans() {
          .data\n.quad 0\n.section .b,\"aw\"\n.quad 0xbb\n",
         "OVERWRITE_SECTIONS { .a : { *(.a) } .b : ALIGN(32) { *(.b) } }\n",
     );
-    let out = Command::new(case.dir.join("ld.lld"))
+    Command::new(case.dir.join("ld.lld"))
         .args(["--no-fork", "a.o", "t.ld", "-o", "out"])
         .current_dir(&case.dir)
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert!(case.section_address(".text") < case.section_address(".a"), "{}", case.readelf("-SW"));
     assert!(case.section_address(".data") < case.section_address(".b"), "{}", case.readelf("-SW"));
 }

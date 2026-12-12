@@ -11,6 +11,7 @@ use crate::support::tool_dir;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -73,32 +74,26 @@ fn unwind_tables_follow_the_reference_order_and_still_unwind() {
         return;
     };
     let t = TestDir::new();
-    let program = t.path("t.cc");
-    std::fs::write(
-        &program,
+    let program = write_fixture(
+        t.path("t.cc"),
         "#include <cstdio>\n#include <stdexcept>\n\
          void thrower(int x) { if (x) throw std::runtime_error(\"boom\"); }\n\
          int main(int argc, char **) {\n\
            try { thrower(argc); } catch (const std::exception &e) {\n\
              std::printf(\"caught %s\\n\", e.what()); return 0; }\n\
            return 1; }\n",
-    )
-    .unwrap();
-    let library = t.path("lib.cc");
-    std::fs::write(
-        &library,
+    );
+    let library = write_fixture(
+        t.path("lib.cc"),
         "#include <stdexcept>\n\
          int f(int x) { try { if (x) throw std::logic_error(\"x\"); }\n\
            catch (const std::exception &) { return 42; } return 0; }\n",
-    )
-    .unwrap();
-    let user = t.path("main.cc");
-    std::fs::write(
-        &user,
+    );
+    let user = write_fixture(
+        t.path("main.cc"),
         "#include <cstdio>\nint f(int);\n\
          int main(int argc, char **) { std::printf(\"%d\\n\", f(argc)); }\n",
-    )
-    .unwrap();
+    );
     let (program, library, user) = (program.to_str().unwrap(), library.to_str().unwrap(), user.to_str().unwrap());
     let ours = tool_dir(&t, "bald", &bald_bfd_executable());
     let mut references = vec![(tool_dir(&t, "lld", &reference_lld_path(Flavor::LdLld)), "-fuse-ld=lld")];

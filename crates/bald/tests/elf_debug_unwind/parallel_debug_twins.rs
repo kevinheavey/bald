@@ -1,7 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_elf64_view::Elf64View;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use std::collections::HashMap;
 use std::process::Command;
 
@@ -39,16 +40,14 @@ fn large_discarded_groups_preserve_debug_twins_without_blocking_the_writer_pool(
             if image.exists() {
                 std::fs::remove_file(&image).unwrap();
             }
-            output_ok(
-                Command::new(&driver)
-                    .env("BALD_CACHE", "0")
-                    .args(["--no-fork", threads, "--build-id=none"])
-                    .arg(&root)
-                    .args(&copies)
-                    .arg("-o")
-                    .arg(&image),
-                "debug twin link",
-            );
+            Command::new(&driver)
+                .env("BALD_CACHE", "0")
+                .args(["--no-fork", threads, "--build-id=none"])
+                .arg(&root)
+                .args(&copies)
+                .arg("-o")
+                .arg(&image)
+                .checked_as("debug twin link");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();
             let view = Elf64View::parse(&bytes).unwrap();

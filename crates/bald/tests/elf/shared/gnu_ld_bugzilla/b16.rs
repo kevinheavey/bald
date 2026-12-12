@@ -1,6 +1,7 @@
 //! Batch b16: GNU ld PRs 14915-15762.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// `<driver> <args...> -o <out>` run inside the test directory.
 fn b16_drive(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
@@ -121,8 +122,7 @@ fn pr_15013_pe_two_import_libraries_for_one_dll() {
     let Some(t) = fixture(&["x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-as"]) else { return };
     let mut libs = Vec::new();
     for (name, second) in [("a", "f2"), ("b", "f3")] {
-        let def = t.path(&format!("{name}.def"));
-        std::fs::write(&def, format!("LIBRARY libpix.dll\nEXPORTS\nf1\n{second}\n")).unwrap();
+        let def = write_fixture(t.path(&format!("{name}.def")), format!("LIBRARY libpix.dll\nEXPORTS\nf1\n{second}\n"));
         let lib = t.path(&format!("lib{name}.dll.a"));
         checked(Command::new("x86_64-w64-mingw32-dlltool").arg("-d").arg(&def).arg("-l").arg(&lib));
         libs.push(lib);
@@ -335,8 +335,7 @@ fn pr_15270_lto_dead_references_leave_no_dynamic_symbols() {
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &exe);
     assert!(dynsyms.contains("used_fn") && !dynsyms.contains("unused_fn"), "{dynsyms}");
     assert_eq!(run_with_library_path(&exe, t.dir.path()).status.code(), Some(0));
-    let source = t.path("f.cc");
-    std::fs::write(&source, "#include <fstream>\nint main () { std::fstream x; }\n").unwrap();
+    let source = write_fixture(t.path("f.cc"), "#include <fstream>\nint main () { std::fstream x; }\n");
     let exe = t.path("f");
     assert_success(&link_with(driver(&t, "g++"), &["-O2", "-flto", "-rdynamic"], &[&source], &exe));
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &exe);

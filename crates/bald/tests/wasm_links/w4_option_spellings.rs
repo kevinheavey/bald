@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::path::PathBuf;
 
 use crate::harness::{W, argv, execute_with, export_kinds, node_json, run_command};
@@ -135,8 +136,7 @@ fn shared_export_and_partial_gc_option_precedence() {
 fn response_quoting_spellings() {
     let Some(t) = W::new() else { return };
     let obj = t.obj("apostrophe'input", "int result(void){return 42;}", &[]);
-    let response = t.path("input.rsp");
-    std::fs::write(&response, obj.to_str().unwrap()).unwrap();
+    let response = write_fixture(t.path("input.rsp"), obj.to_str().unwrap());
     let input = PathBuf::from(format!("@{}", response.display()));
     let cases: [&[&str]; 4] = [
         &["--rsp-quoting=windows"],
@@ -180,8 +180,7 @@ fn unknown_z_option_warning_policy() {
             if linker != Linker::Bald && flags.contains(&"--no-warnings") {
                 continue;
             }
-            let out = t.path("z.wasm");
-            std::fs::write(&out, b"preserved").unwrap();
+            let out = write_fixture(t.path("z.wasm"), b"preserved");
             let p = run_command(
                 linker
                     .command()

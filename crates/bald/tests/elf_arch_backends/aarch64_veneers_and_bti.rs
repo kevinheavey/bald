@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,13 +12,13 @@ use bald_test_support_base::elf_tools::available;
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
     let src = write(dir, name, source);
     let obj = src.with_extension("o");
-    output_ok(Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj), "aarch64-linux-gnu-as");
+    Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
 /// `(value, type, name)` of every `.symtab` entry, from `readelf -sW`.
 fn symbols(file: &Path) -> Vec<(u64, String, String)> {
-    let out = output_ok(Command::new("readelf").arg("-sW").arg(file), "readelf");
+    let out = Command::new("readelf").arg("-sW").arg(file).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -34,14 +34,12 @@ fn symbols(file: &Path) -> Vec<(u64, String, String)> {
 
 /// The target of the `bl` at `site`, decoded from the image's bytes.
 fn bl_target(file: &Path, site: u64) -> u64 {
-    let out = output_ok(
-        Command::new("aarch64-linux-gnu-objdump")
-            .arg("-d")
-            .arg(format!("--start-address={site:#x}"))
-            .arg(format!("--stop-address={:#x}", site + 4))
-            .arg(file),
-        "objdump",
-    );
+    let out = Command::new("aarch64-linux-gnu-objdump")
+        .arg("-d")
+        .arg(format!("--start-address={site:#x}"))
+        .arg(format!("--stop-address={:#x}", site + 4))
+        .arg(file)
+        .checked_output();
     let text = String::from_utf8_lossy(&out.stdout);
     let line =
         text.lines().find(|line| line.contains("\tbl\t")).unwrap_or_else(|| panic!("no bl at {site:#x}:\n{text}"));
@@ -196,24 +194,22 @@ fn aarch64_gnu_bti_shared_library_plt_entries_match_gnu_ld() {
     let mut tagged = vec![dir.join("libuser.so")];
     if available("aarch64-linux-gnu-ld") {
         let reference = dir.join("libuser-gnu.so");
-        output_ok(
-            Command::new("aarch64-linux-gnu-ld")
-                .current_dir(dir)
-                .args(["-shared", user.to_str().unwrap(), "libdep.so", "-o"])
-                .arg(&reference),
-            "GNU BTI reference",
-        );
+        Command::new("aarch64-linux-gnu-ld")
+            .current_dir(dir)
+            .args(["-shared", user.to_str().unwrap(), "libdep.so", "-o"])
+            .arg(&reference)
+            .checked_as("GNU BTI reference");
         tagged.push(reference);
     }
     for file in tagged {
-        let dynamic = output_ok(Command::new("readelf").arg("-dW").arg(&file), "readelf dynamic");
+        let dynamic = Command::new("readelf").arg("-dW").arg(&file).checked_as("readelf dynamic");
         assert!(
             String::from_utf8_lossy(&dynamic.stdout).contains("AARCH64_BTI_PLT"),
             "{}: the BTI PLT header requires its dynamic tag even without landing pads on entries",
             file.display()
         );
     }
-    let out = output_ok(Command::new("aarch64-linux-gnu-objdump").arg("-d").arg(dir.join("libuser.so")), "objdump");
+    let out = Command::new("aarch64-linux-gnu-objdump").arg("-d").arg(dir.join("libuser.so")).checked_output();
     let text = String::from_utf8_lossy(&out.stdout);
     let calls: Vec<&str> = text
         .lines()

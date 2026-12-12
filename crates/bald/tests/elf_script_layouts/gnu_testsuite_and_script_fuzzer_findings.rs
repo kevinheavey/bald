@@ -2,16 +2,16 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn assemble(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let path = t.path(&format!("{name}.s"));
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}.s")), source);
     let object = path.with_extension("o");
-    let out = Command::new("as").arg(path).arg("-o").arg(&object).output().unwrap();
-    assert!(out.status.success(), "{out:?}");
+    Command::new("as").arg(path).arg("-o").arg(&object).checked_output();
     object
 }
 
@@ -72,8 +72,10 @@ fn defined_reads_definitions_preceding_script_overrides() {
 fn conditional_self_assignment_reads_the_original_defsym() {
     let t = TestDir::new();
     let object = assemble(&t, "defsym", ".text\n.globl _start\n_start:nop\n");
-    let script = t.path("defsym.t");
-    std::fs::write(&script, "SECTIONS { .text : { *(.text) } } _START = DEFINED(_START) ? _START : 0x900;").unwrap();
+    let script = write_fixture(
+        t.path("defsym.t"),
+        "SECTIONS { .text : { *(.text) } } _START = DEFINED(_START) ? _START : 0x900;",
+    );
     for linker in linkers() {
         for (flags, expected) in [(vec!["--defsym", "_START=0x800"], 0x800), (vec![], 0x900)] {
             let mut flags = flags;
@@ -88,8 +90,10 @@ fn conditional_self_assignment_reads_the_original_defsym() {
 fn data_commands_read_the_final_address_of_empty_descriptions() {
     let t = TestDir::new();
     let object = assemble(&t, "data", ".text\n.globl _start\n_start:\n");
-    let script = t.path("data.t");
-    std::fs::write(&script, "SECTIONS { . = 0x1000 + SIZEOF_HEADERS; .text ALIGN(0x20) : { LONG(label - .) label = .; LONG(ADDR(.other)) } .other 0x2000 : {} }").unwrap();
+    let script = write_fixture(
+        t.path("data.t"),
+        "SECTIONS { . = 0x1000 + SIZEOF_HEADERS; .text ALIGN(0x20) : { LONG(label - .) label = .; LONG(ADDR(.other)) } .other 0x2000 : {} }",
+    );
     for linker in linkers() {
         let image = link(&t, &linker, &["-T", script.to_str().unwrap()], &[&object]);
         let (_, _, at, size, _) = section(&image, ".text").unwrap();
@@ -150,18 +154,15 @@ fn absent_backend_tables_keep_explicit_dot_markers() {
 fn lld_script_orphans_follow_rank_and_synthetic_input_order() {
     let t = TestDir::new();
     let library = assemble(&t, "versioned", ".text\n.globl f\n.type f,@function\nf:ret\n");
-    let version = t.path("version.t");
-    std::fs::write(&version, "V { global: f; };\n").unwrap();
+    let version = write_fixture(t.path("version.t"), "V { global: f; };\n");
     let dso = t.path("libf.so");
-    let out = Command::new("ld")
+    Command::new("ld")
         .args(["-shared", "-soname", "libf.so", "--version-script"])
         .arg(version)
         .arg(&library)
         .arg("-o")
         .arg(&dso)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
+        .checked_output();
     let object = assemble(
         &t,
         "orphan",
@@ -215,24 +216,14 @@ fn lld_script_orphans_follow_rank_and_synthetic_input_order() {
 #[test]
 fn header_size_cycles_converge_without_losing_runtime_metadata() {
     let t = TestDir::new();
-    let source = t.path("main.cc");
-    std::fs::write(&source, include_str!("../fixtures/gnu_script_cycle.cc")).unwrap();
+    let source = write_fixture(t.path("main.cc"), include_str!("../fixtures/gnu_script_cycle.cc"));
     let object = t.path("main.o");
-    let out = Command::new("g++").args(["-fPIE", "-O1", "-c"]).arg(source).arg("-o").arg(&object).output().unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let source = t.path("lib.c");
-    std::fs::write(&source, "int shared_value = 11; int shared_get(void) { return shared_value + 1; }\n").unwrap();
-    let out = Command::new("gcc")
-        .args(["-shared", "-fPIC"])
-        .arg(source)
-        .arg("-o")
-        .arg(t.path("libcycle.so"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let script = t.path("cycle.t");
-    std::fs::write(
-        &script,
+    Command::new("g++").args(["-fPIE", "-O1", "-c"]).arg(source).arg("-o").arg(&object).checked_output();
+    let source =
+        write_fixture(t.path("lib.c"), "int shared_value = 11; int shared_get(void) { return shared_value + 1; }\n");
+    Command::new("gcc").args(["-shared", "-fPIC"]).arg(source).arg("-o").arg(t.path("libcycle.so")).checked_output();
+    let script = write_fixture(
+        t.path("cycle.t"),
         "SECTIONS {\n\
       . = SEGMENT_START(\"text-segment\", 0) + SIZEOF_HEADERS;\n\
       .rela.plt : { *(.rela.plt) }\n\
@@ -244,8 +235,7 @@ fn header_size_cycles_converge_without_losing_runtime_metadata() {
       . = ALIGN(CONSTANT(MAXPAGESIZE)) + (. & (CONSTANT(MAXPAGESIZE) - 1));\n\
       .got : {} .bss : { *(.bss .bss.*) *(COMMON) }\n\
       .data ALIGN(128) : { *(.data .data.*) } }\n",
-    )
-    .unwrap();
+    );
     for (label, linker) in [("gnu", PathBuf::from("/usr/bin/ld")), ("bald", bald_bfd_executable())] {
         let driver = t.path(label);
         std::fs::create_dir(&driver).unwrap();
@@ -279,12 +269,10 @@ fn plt_payload_aligns_inside_a_less_aligned_script_section() {
     let t = TestDir::new();
     let library = assemble(&t, "lib", ".text\n.globl f\n.type f,@function\nf:mov $42,%eax\nret\n");
     let dso = t.path("lib.so");
-    let out =
-        Command::new("ld").args(["-shared", "-soname", "lib.so"]).arg(&library).arg("-o").arg(&dso).output().unwrap();
-    assert!(out.status.success(), "{out:?}");
+    Command::new("ld").args(["-shared", "-soname", "lib.so"]).arg(&library).arg("-o").arg(&dso).checked_output();
     let object = assemble(&t, "plt", ".text\n.globl _start\n_start:call f\nmov %eax,%edi\nmov $60,%eax\nsyscall\n");
-    let script = t.path("plt.t");
-    std::fs::write(&script, "SECTIONS { . = 0x1008; .plt ALIGN(8) : { *(.plt) } .text : { *(.text) } }").unwrap();
+    let script =
+        write_fixture(t.path("plt.t"), "SECTIONS { . = 0x1008; .plt ALIGN(8) : { *(.plt) } .text : { *(.text) } }");
     for linker in linkers() {
         let image = link(
             &t,
@@ -314,14 +302,12 @@ fn dependency_audits_merge_from_direct_libraries() {
     let mut dsos = Vec::new();
     for (index, audit) in ["a.so:b.so", "b.so:c.so", "d.so"].iter().enumerate() {
         let dso = t.path(&format!("lib{index}.so"));
-        let out = Command::new("ld")
+        Command::new("ld")
             .args(["-shared", "--audit", audit, "-soname", &format!("lib{index}.so")])
             .arg(&object)
             .arg("-o")
             .arg(&dso)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         dsos.push(dso);
     }
     for linker in linkers() {

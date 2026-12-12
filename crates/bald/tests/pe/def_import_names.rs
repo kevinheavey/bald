@@ -1,7 +1,6 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{
-    P, assembler, assert_ok, bald_as_lld_link, has, read_at_rva, readobj, run, stderr, tools,
-};
+use bald_test_support_pe::pe::{P, assembler, bald_as_lld_link, has, read_at_rva, readobj, run, stderr, tools};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -32,8 +31,7 @@ const ARM64: Arch = Arch {
 };
 
 fn assemble(t: &P, arch: Arch, name: &str, source: &str) -> PathBuf {
-    let path = t.path(&format!("{name}_{}.s", arch.tag));
-    fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}_{}.s", arch.tag)), source);
     let object = path.with_extension("obj");
     run(assembler(arch.triple).arg("-o").arg(&object).arg(&path));
     object
@@ -245,8 +243,7 @@ fn lld_link_dll(
 ) -> (PathBuf, PathBuf) {
     let dir = t.path(&format!("{tag}_{}_{}", arch.tag, if bald { "bald" } else { "lld" }));
     fs::create_dir_all(&dir).unwrap();
-    let def = dir.join("t.def");
-    fs::write(&def, definition).unwrap();
+    let def = write_fixture(dir.join("t.def"), definition);
     let (dll, lib) = (dir.join("t.dll"), dir.join("t.lib"));
     let mut link = if bald { bald_as_lld_link(t.dir.path()) } else { reference_lld(Flavor::LldLink) };
     link.args(["/dll", "/noentry", "/nodefaultlib", arch.machine])
@@ -641,8 +638,7 @@ fn gnu_style_double_equals_renames_the_export_as_gnu_ld_does() {
             let link = |bald: bool| {
                 let dir = t.path(&format!("gnu{index}_{}_{}", arch.tag, if bald { "bald" } else { "ld" }));
                 fs::create_dir_all(&dir).unwrap();
-                let def = dir.join("t.def");
-                fs::write(&def, &definition).unwrap();
+                let def = write_fixture(dir.join("t.def"), &definition);
                 let (dll, lib) = (dir.join("t.dll"), dir.join("t.lib"));
                 let mut command = if bald {
                     let mut bald = Command::new(bald_test_support_base::bald_executable());
@@ -701,8 +697,10 @@ fn gnu_style_implicit_ordinals_follow_listed_names() {
             continue;
         }
         let object = library_object(&t, arch, "");
-        let def = t.path(&format!("implicit_{}.def", arch.tag));
-        fs::write(&def, "LIBRARY t\nEXPORTS\n  foo == zzz\n  bar\n  baz == aaa\n  corge\n").unwrap();
+        let def = write_fixture(
+            t.path(&format!("implicit_{}.def", arch.tag)),
+            "LIBRARY t\nEXPORTS\n  foo == zzz\n  bar\n  baz == aaa\n  corge\n",
+        );
         for (index, flags) in [&[][..], &["--kill-at"][..]].into_iter().enumerate() {
             let link = |bald: bool| {
                 let dll = t.path(&format!("implicit_{}_{index}_{bald}.dll", arch.tag));
@@ -737,8 +735,7 @@ fn gnu_style_fastcall_exports_follow_other_exports() {
                       qux @fast@8=@fast@8\n";
     let link = |linker: &str| {
         let dll = t.path(&format!("fastcall_{linker}.dll"));
-        let def = t.path("fastcall.def");
-        fs::write(&def, definition).unwrap();
+        let def = write_fixture(t.path("fastcall.def"), definition);
         let mut command = match linker {
             "bald" => {
                 let mut bald = Command::new(bald_test_support_base::bald_executable());
@@ -791,9 +788,7 @@ fn definition_changes_relink_in_full() {
             .arg(format!("/def:{}", def.display()))
             .arg(&object)
             .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
+            .checked_output();
         stderr(&out)
     };
     let first = "LIBRARY relink\nEXPORTS\n  foo EXPORTAS bar\n  baz == quxx\n";

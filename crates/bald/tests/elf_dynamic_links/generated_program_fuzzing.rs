@@ -3,13 +3,12 @@
 use crate::support::{bald_dir, ok, output};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, text).unwrap();
-    path
+    write_fixture(t.path(name), text)
 }
 
 fn compile(compiler: &str, flags: &[&str], source: &Path, object: &Path) {

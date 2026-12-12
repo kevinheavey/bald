@@ -1,9 +1,11 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{LC_ID_DYLIB, LC_LOAD_WEAK_DYLIB, load_commands, section_size};
 use bald_test_support_macho::macho::{
-    Md, Sdk, assert_success, can_execute_macho, exit_code, fixups_text, have_clangxx, ld64, llvm_tool, nm, nm_has,
-    nm_with, run, sdk_path,
+    Md, Sdk, can_execute_macho, exit_code, fixups_text, have_clangxx, ld64, llvm_tool, nm, nm_has, nm_with, run,
+    sdk_path,
 };
 use std::{
     path::{Path, PathBuf},
@@ -13,9 +15,10 @@ use std::{
 #[test]
 fn apple_bitcode_reports_missing_compatible_backend_without_aborting() {
     let t = Md::new();
-    let bitcode = t.path("apple.bc");
-    std::fs::write(&bitcode, include_bytes!("../../../bald-llvm-irsymtab/tests/fixtures/apple-arm64-probe-stack.bc"))
-        .unwrap();
+    let bitcode = write_fixture(
+        t.path("apple.bc"),
+        include_bytes!("../../../bald-llvm-irsymtab/tests/fixtures/apple-arm64-probe-stack.bc"),
+    );
     // Hide xcrun even on a Mac with Xcode. This exercises backend absence
     // on every host without depending on its installed compiler versions.
     let output = bald_test_support_macho::macho::link_command()
@@ -37,8 +40,7 @@ fn apple_bitcode_reports_missing_compatible_backend_without_aborting() {
 /// Write `src` to `name` and compile it with `xcrun clang flags -c`; None when
 /// this toolchain cannot (e.g. produce bitcode).
 fn xcrun_cc(t: &Md, flags: &[&str], name: &str, src: &str) -> Option<PathBuf> {
-    let source = t.path(name);
-    std::fs::write(&source, src).unwrap();
+    let source = write_fixture(t.path(name), src);
     let object = source.with_extension("o");
     let out = Command::new("xcrun").arg("clang").args(flags).arg("-c").arg(&source).arg("-o").arg(&object).output();
     matches!(out, Ok(o) if o.status.success()).then_some(object)
@@ -77,7 +79,7 @@ fn lto_links_and_preserves_exactly_what_is_needed() {
 
     // Through the driver, which supplies -lto_library.
     let exe = t.path("lto.out");
-    let out = Command::new("xcrun")
+    Command::new("xcrun")
         .arg("clang")
         .arg("-flto")
         .arg(format!("-B{}", stage.display()))
@@ -85,9 +87,7 @@ fn lto_links_and_preserves_exactly_what_is_needed() {
         .arg(&plain_o)
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out, "LTO link failed");
+        .checked_output();
     assert_eq!(exit_code(&exe), Some(42), "the LTO-linked program misbehaved");
 
     let syms = nm(&exe);
@@ -173,7 +173,7 @@ fn thin_lto_bitcode_links_and_optimises() {
     };
 
     let exe = t.path("thin.out");
-    let out = Command::new("xcrun")
+    Command::new("xcrun")
         .arg("clang")
         .arg("-flto=thin")
         .arg(format!("-B{}", stage.display()))
@@ -181,9 +181,7 @@ fn thin_lto_bitcode_links_and_optimises() {
         .arg(&main_o)
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out, "ThinLTO link failed");
+        .checked_output();
     assert_eq!(exit_code(&exe), Some(42), "the ThinLTO-linked program misbehaved");
     assert!(!nm_has(&exe, "_unused_thin"), "ThinLTO input linked but nothing was internalised:\n{}", nm(&exe));
 }
@@ -214,7 +212,7 @@ fn bitcode_archive_members_link_and_only_the_needed_ones_are_taken() {
     t.archive("libbc.a", &[&mid_o, &deep_o, &unused_o]);
 
     let exe = t.path("bc.out");
-    let out = Command::new("xcrun")
+    Command::new("xcrun")
         .arg("clang")
         .arg("-flto")
         .arg(format!("-B{}", stage.display()))
@@ -223,9 +221,7 @@ fn bitcode_archive_members_link_and_only_the_needed_ones_are_taken() {
         .arg("-lbc")
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out, "linking against an archive of bitcode failed");
+        .checked_output();
     assert_eq!(exit_code(&exe), Some(42), "the program misbehaved — a needed bitcode member may not have been taken");
     assert!(!nm_has(&exe, "_unused_fn"), "an unreferenced bitcode member was pulled in:\n{}", nm(&exe));
 }
@@ -237,16 +233,14 @@ fn arm64e_authenticated_pointers_link_and_run() {
     skip_unless!(can_execute_macho(), "skipping: not a macOS arm64 host");
     let t = Md::new();
     let stage = t.linker_stage("pacstage");
-    let src = t.path("pac.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("pac.c"),
         "int printf(const char *, ...);\n\
          int (*fp)(const char *, ...) = printf;\n\
          int helper(int x){ return x * 3; }\n\
          int (*hp)(int) = helper;\n\
          int main(void){ fp(\"pac %d\\n\", hp(14)); return 42; }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("pac.out");
     let out = Command::new("xcrun")
         .arg("clang")
@@ -683,11 +677,7 @@ fn thinlto_cache_and_retained_objects_support_incremental_debug_builds() {
     skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     for mixed in [false, true] {
         let t = Md::new();
-        let run = |c: &mut Command| {
-            let out = c.output().unwrap();
-            assert!(out.status.success(), "{out:?}");
-            out
-        };
+        let run = |c: &mut Command| c.checked_output();
         let compile = |name: &str, code: &str| {
             let src = t.path(&format!("{name}.c"));
             let obj = t.path(&format!("{name}.o"));
@@ -778,8 +768,7 @@ fn mixed_lto_weak_definitions_follow_native_link_order() {
     let t = Md::new();
     let stage = t.linker_stage("linker");
     let run = |c: &mut Command| {
-        let out = c.output().unwrap();
-        assert!(out.status.success(), "{out:?}");
+        c.checked_output();
     };
     let compile = |name: &str, body: &str, mode: &str| {
         let src = t.path(&format!("{name}.c"));
@@ -827,29 +816,24 @@ fn mixed_lto_weak_definitions_follow_native_link_order() {
 fn lto_backend_options_change_macho_codegen() {
     skip_unless!(can_execute_macho(), "skipping: requires a macOS arm64 host");
     let t = Md::new();
-    let sdk = Command::new("xcrun").arg("--show-sdk-path").output().unwrap();
-    assert!(sdk.status.success(), "{sdk:?}");
+    let sdk = Command::new("xcrun").arg("--show-sdk-path").checked_output();
     let sdk = String::from_utf8(sdk.stdout).unwrap();
-    let source = t.path("code.c");
-    std::fs::write(&source, "int value(int x){return x+1;} int main(void){return value(41);}").unwrap();
+    let source = write_fixture(t.path("code.c"), "int value(int x){return x+1;} int main(void){return value(41);}");
     for mode in ["-flto", "-flto=thin"] {
         let object = t.path("code.o");
-        let out = Command::new("xcrun")
+        Command::new("xcrun")
             .args(["clang", mode, "-O0", "-Xclang", "-disable-O0-optnone", "-c"])
             .arg(&source)
             .arg("-o")
             .arg(&object)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         let mut sizes = Vec::new();
         for level in ["-lto-O0", "-lto-O3"] {
             let (image, out) = t.link(&[&object], &["-arch", "arm64", "-syslibroot", sdk.trim(), "-lSystem", level]);
             assert!(out.status.success(), "{out:?}");
             let executed = Command::new(&image).output().unwrap();
             assert_eq!(executed.status.code(), Some(42), "{mode} {level}: {executed:?}");
-            let out = llvm_tool("llvm-objdump").args(["-d"]).arg(&image).output().unwrap();
-            assert!(out.status.success(), "{out:?}");
+            let out = llvm_tool("llvm-objdump").args(["-d"]).arg(&image).checked_output();
             sizes.push(out.stdout);
         }
         assert_ne!(sizes[0], sizes[1], "{mode}: LLVM optimization level was ignored");
@@ -874,14 +858,12 @@ fn lto_archives_supply_executable_entry_points_only_when_needed() {
             let competing =
                 compile("competing", &format!("int missing(void); int {symbol}(void){{return missing();}}"));
             let archive = t.path("entry.a");
-            let ar = Command::new("xcrun")
+            Command::new("xcrun")
                 .args(["ar", "rcs"])
                 .arg(&archive)
                 // The dependency precedes the entry, requiring another pass.
                 .args([&dead, &helper, &root, &competing])
-                .output()
-                .unwrap();
-            assert!(ar.status.success(), "{ar:?}");
+                .checked_output();
             let mut flags = vec!["--no-fork", "-arch", "arm64", "-syslibroot", &sdk, "-lSystem"];
             if entry != "main" {
                 flags.extend(["-e", entry]);
@@ -946,9 +928,7 @@ fn lto_archive_metadata_keeps_dylib_exports_and_lazy_members() {
         let tail = compile("tail", "int tail(void){return 42;}", member_mode);
         let dead = compile("dead", "int missing(void); int unused(void){return missing();}", member_mode);
         let archive = t.path("members.a");
-        let ar =
-            Command::new("xcrun").args(["ar", "rcs"]).arg(&archive).args([&dead, &tail, &helper]).output().unwrap();
-        assert!(ar.status.success(), "{ar:?}");
+        Command::new("xcrun").args(["ar", "rcs"]).arg(&archive).args([&dead, &tail, &helper]).checked_output();
         let dylib = t.path("libmetadata.dylib");
         let mut link = bald_test_support_macho::macho::link_command();
         link.args(["--no-fork", "--stats", "-arch", "arm64", "-dylib", "-install_name"])
@@ -975,14 +955,12 @@ fn compile_xcrun(t: &Md, name: &str, source: &str, mode: &str) -> std::path::Pat
     let src = t.path(&format!("{name}.c"));
     let obj = t.path(&format!("{name}.o"));
     std::fs::write(&src, source).unwrap();
-    let out = Command::new("xcrun")
+    Command::new("xcrun")
         .args(["clang", "-O1", "-c"])
         .arg(format!("-flto={mode}"))
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
+        .checked_output();
     obj
 }

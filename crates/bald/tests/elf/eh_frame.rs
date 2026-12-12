@@ -1,7 +1,9 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::{assert_success, driver, x86_64_host};
 use bald_test_support_elf::elf_script::system_ld;
 use std::path::Path;
@@ -74,10 +76,9 @@ int use_other(int c) { return tmpl(c); }
 "#;
 
 fn compile_cxx(t: &TestDir, name: &str, source: &str) -> std::path::PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let obj = src.with_extension("o");
-    output_ok(Command::new("g++").args(["-O1", "-c", "-o"]).arg(&obj).arg(&src), "g++");
+    Command::new("g++").args(["-O1", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
     obj
 }
 
@@ -91,8 +92,7 @@ fn unsorted_eh_frame_relocations_are_sorted() {
     let b = compile_cxx(&t, "b.cc", OTHER);
     edit_relocations(&a, ".rela.eh_frame", |records| records.reverse());
     let exe = t.path("out");
-    let out = driver(&t, "g++").arg("-o").arg(&exe).arg(&a).arg(&b).output().unwrap();
-    assert_success(&out);
+    driver(&t, "g++").arg("-o").arg(&exe).arg(&a).arg(&b).checked_output();
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "c1 a\nc2 a\nc3 1000\n22 6\n");
 }
 
@@ -119,23 +119,21 @@ fn icf_matches_unwind_rules_with_unsorted_relocations() {
             let cache = t.path(&format!("icf-{reversed}-{threads}.cache"));
             for cached in [false, true, true] {
                 let image = t.path("icf.out");
-                output_ok(
-                    Command::new(bald_test_support_base::bald_bfd_executable())
-                        .env("BALD_CACHE", if cached { cache.as_path() } else { Path::new("0") })
-                        .args([
-                            "--no-fork",
-                            "--incremental",
-                            "--stats",
-                            "--icf=all",
-                            "--eh-frame-hdr",
-                            "--build-id=uuid",
-                            &format!("--threads={threads}"),
-                        ])
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image),
-                    "link ICF unwind ordering regression",
-                );
+                Command::new(bald_test_support_base::bald_bfd_executable())
+                    .env("BALD_CACHE", if cached { cache.as_path() } else { Path::new("0") })
+                    .args([
+                        "--no-fork",
+                        "--incremental",
+                        "--stats",
+                        "--icf=all",
+                        "--eh-frame-hdr",
+                        "--build-id=uuid",
+                        &format!("--threads={threads}"),
+                    ])
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("link ICF unwind ordering regression");
                 assert_eq!(run(&image).status.code(), Some(42));
                 let pointers = read_at_va(&image, sym_addr(&image, "probes"), 32);
                 let addresses: Vec<_> =
@@ -179,31 +177,31 @@ fn unsorted_unwind_edges_collect_dead_functions_across_record_runs() {
             let flag = if gc { "--gc-sections" } else { "--no-gc-sections" };
             let expected = if gc { 4608 } else { 6144 };
             if !reversed {
-                output_ok(
-                    Command::new(reference_ld).args([flag, "--eh-frame-hdr"]).arg(&object).arg("-o").arg(&image),
-                    "link cursor oracle",
-                );
+                Command::new(reference_ld)
+                    .args([flag, "--eh-frame-hdr"])
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("link cursor oracle");
                 assert_eq!(run(&image).status.code(), Some(42));
                 assert_eq!(search_table(&image).len(), expected);
             }
             for (threads, cache) in [(1, false), (4, false), (4, true), (4, true)] {
-                output_ok(
-                    Command::new(bald_bfd_executable())
-                        .env("BALD_CACHE", if cache { cache_path.as_path() } else { Path::new("0") })
-                        .args([
-                            "--no-fork",
-                            "--eh-frame-hdr",
-                            // Force a full link so repeated cache-enabled
-                            // runs exercise saved GC/FDE precomputation.
-                            "--build-id=uuid",
-                            flag,
-                            &format!("--threads={threads}"),
-                        ])
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image),
-                    "link cursor runs",
-                );
+                Command::new(bald_bfd_executable())
+                    .env("BALD_CACHE", if cache { cache_path.as_path() } else { Path::new("0") })
+                    .args([
+                        "--no-fork",
+                        "--eh-frame-hdr",
+                        // Force a full link so repeated cache-enabled
+                        // runs exercise saved GC/FDE precomputation.
+                        "--build-id=uuid",
+                        flag,
+                        &format!("--threads={threads}"),
+                    ])
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("link cursor runs");
                 assert_eq!(run(&image).status.code(), Some(42));
                 let table = search_table(&image);
                 assert_eq!(table.len(), expected, "gc={gc}, reversed={reversed}");
@@ -285,21 +283,18 @@ fn default_script_with_eh_frame(t: &TestDir, eh_frame: &str) -> Option<std::path
     let script = text.split("==================================================").nth(1)?;
     let line =
         script.lines().find(|line| line.trim_start().starts_with(".eh_frame ") && line.contains("ONLY_IF_RO"))?;
-    let path = t.path("eh.ld");
-    std::fs::write(&path, script.replacen(line, eh_frame, 1)).unwrap();
+    let path = write_fixture(t.path("eh.ld"), script.replacen(line, eh_frame, 1));
     Some(path)
 }
 
 fn link_with_script(t: &TestDir, script: &Path, exe: &Path, inputs: &[&Path], extra: &[&str]) {
-    let out = driver(t, "g++")
+    driver(t, "g++")
         .args(["-no-pie", "-o"])
         .arg(exe)
         .args(inputs)
         .arg(format!("-Wl,-T,{}", script.display()))
         .args(extra)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
 }
 
 /// Script symbols and data commands in `.eh_frame` sit around the rebuilt
@@ -359,8 +354,8 @@ fn inputs_beside_the_records_neither_overlap_nor_race() {
 fn inputs_named_like_linker_sections_follow_its_contents() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.path("libs.so");
-    std::fs::write(t.path("lib.c"), "int shared_fn(int x) { return x + 1; }\n").unwrap();
-    output_ok(Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&lib).arg(t.path("lib.c")), "gcc -shared");
+    write_fixture(t.path("lib.c"), "int shared_fn(int x) { return x + 1; }\n");
+    Command::new("gcc").args(["-shared", "-fPIC", "-o"]).arg(&lib).arg(t.path("lib.c")).checked_output();
     let main = t.obj(
         "main.c",
         "#include <stdio.h>\nextern int shared_fn(int);\n\
@@ -381,7 +376,7 @@ fn inputs_named_like_linker_sections_follow_its_contents() {
         let exe = t.path("out");
         let mut digests = std::collections::BTreeSet::new();
         for threads in [1, 2, 16, 32] {
-            let out = driver(&t, "gcc")
+            driver(&t, "gcc")
                 .arg(format!("-Wl,--threads={threads},--build-id"))
                 .arg("-o")
                 .arg(&exe)
@@ -389,9 +384,7 @@ fn inputs_named_like_linker_sections_follow_its_contents() {
                 .arg(&extra)
                 .arg(&lib)
                 .arg(format!("-Wl,-rpath,{}", t.path("").display()))
-                .output()
-                .unwrap();
-            assert_success(&out);
+                .checked_output();
             digests.insert(std::fs::read(&exe).unwrap());
         }
         assert_eq!(digests.len(), 1, "{name}: the output differs between links");
@@ -414,12 +407,10 @@ fn a_note_section_of_its_own_name_preserves_the_script_input_order() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("foo.s", ".section .foo,\"a\"\n.byte 0x5a\n", &[]);
     t.compile("main.s", "\t.text\n\t.globl _start\n_start:\n\tmov $60, %eax\n\txor %edi, %edi\n\tsyscall\n", &[]);
-    let script = t.path("s.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("s.ld"),
         "SECTIONS { .text : { *(.text) } .note.gnu.build-id : { *(.foo) *(.note.gnu.build-id) } }\n",
-    )
-    .unwrap();
+    );
     let (exe, out) = t.link(&["-T", script.to_str().unwrap(), "--build-id"]);
     assert_success(&out);
     let (offset, size) = section(&exe, ".note.gnu.build-id");
@@ -435,8 +426,7 @@ fn a_note_section_of_its_own_name_preserves_the_script_input_order() {
 #[test]
 fn clang_unwind_sections_join_gcc_ones() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = t.path("a.c");
-    std::fs::write(&source, "int main(void) { return 7; }\n").unwrap();
+    let source = write_fixture(t.path("a.c"), "int main(void) { return 7; }\n");
     let object = t.path("a.o");
     let mut clang = Command::new("clang");
     clang.args(["-c", "-fasynchronous-unwind-tables", "-o"]);
@@ -445,8 +435,7 @@ fn clang_unwind_sections_join_gcc_ones() {
     }
     assert!(readelf_stdout(&["-SW"], &object).contains("X86_64_UNWIND"));
     let mut link = driver(&t, "cc");
-    let out = link.arg("-o").arg(t.path("out")).arg(&object).output().unwrap();
-    assert_success(&out);
+    link.arg("-o").arg(t.path("out")).arg(&object).checked_output();
     assert_eq!(run(&t.path("out")).status.code(), Some(7));
 }
 
@@ -456,26 +445,21 @@ fn clang_unwind_sections_join_gcc_ones() {
 #[test]
 fn personality_pointers_survive_section_collection() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = t.path("e.cc");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("e.cc"),
         "struct D { ~D(); };\nD::~D() { __builtin_printf(\"dropped\\n\"); }\n\
          int f(int x) { D d; if (x > 1) throw x; return x; }\n\
          int main(int c, char **) { try { return f(c); } catch (int e) { \
          __builtin_printf(\"caught %d\\n\", e); return 0; } }\n",
-    )
-    .unwrap();
-    let object = t.path("e.o");
-    output_ok(
-        Command::new("c++")
-            .args(["-O1", "-fPIE", "-ffunction-sections", "-fdata-sections", "-c", "-o"])
-            .arg(&object)
-            .arg(&source),
-        "compile C++",
     );
+    let object = t.path("e.o");
+    Command::new("c++")
+        .args(["-O1", "-fPIE", "-ffunction-sections", "-fdata-sections", "-c", "-o"])
+        .arg(&object)
+        .arg(&source)
+        .checked_as("compile C++");
     let mut link = driver(&t, "c++");
-    let out = link.args(["-pie", "-Wl,--gc-sections", "-o"]).arg(t.path("out")).arg(&object).output().unwrap();
-    assert_success(&out);
+    link.args(["-pie", "-Wl,--gc-sections", "-o"]).arg(t.path("out")).arg(&object).checked_output();
     let ran = Command::new(t.path("out")).arg("x").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "dropped\ncaught 2\n");
 }

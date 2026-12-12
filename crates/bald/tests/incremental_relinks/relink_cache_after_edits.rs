@@ -2,23 +2,22 @@
 use crate::support::{gcc, gnu_dir, write};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Compiles C `source` for wasm32 at `-O2` into `dir/name.o`.
 fn wasm_compile(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-c"])
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -29,9 +28,7 @@ fn wasm_link(out: &Path, cache: &str, inputs: &[PathBuf]) -> String {
         .args(inputs)
         .arg("-o")
         .arg(out)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 

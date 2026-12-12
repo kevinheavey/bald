@@ -3,6 +3,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, read_at_va, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::Command;
@@ -24,19 +26,19 @@ fn relr_split_settles_after_odd_output_bases_and_input_alignment() {
         (8, 0, 0x10002, Some(4)),
     ] {
         let t = TestDir::new();
-        let source = t.path("word.s");
-        std::fs::write(&source, format!(
-            ".text\n.globl _start\n_start: ret\n.section .data.words,\"aw\",@progbits\n.balign {alignment}\n.zero {prefix}\n.globl pointer\npointer: .quad target\n.data\n.balign 8\ntarget: .quad 42\n.section .note.GNU-stack,\"\",@progbits\n"
-        )).unwrap();
-        let object = t.path("word.o");
-        output_ok(
-            Command::new("llvm-mc")
-                .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
-                .arg(&source)
-                .arg("-o")
-                .arg(&object),
-            "assemble address-sensitive word",
+        let source = write_fixture(
+            t.path("word.s"),
+            format!(
+                ".text\n.globl _start\n_start: ret\n.section .data.words,\"aw\",@progbits\n.balign {alignment}\n.zero {prefix}\n.globl pointer\npointer: .quad target\n.data\n.balign 8\ntarget: .quad 42\n.section .note.GNU-stack,\"\",@progbits\n"
+            ),
         );
+        let object = t.path("word.o");
+        Command::new("llvm-mc")
+            .args(["-filetype=obj", "-triple=x86_64-linux-gnu"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .checked_as("assemble address-sensitive word");
         let script = t.path("word.ld");
         let subalign = subalign.map_or_else(String::new, |align| format!("SUBALIGN({align})"));
         std::fs::write(
@@ -46,15 +48,13 @@ fn relr_split_settles_after_odd_output_bases_and_input_alignment() {
         .unwrap();
         for reference in [std::path::PathBuf::from("/usr/bin/ld"), reference_lld_path(Flavor::LdLld)] {
             let expected = t.path("reference.so");
-            output_ok(
-                Command::new(&reference)
-                    .args(["-shared", "-z", "pack-relative-relocs", "-T"])
-                    .arg(&script)
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&expected),
-                "link reference address-sensitive word",
-            );
+            Command::new(&reference)
+                .args(["-shared", "-z", "pack-relative-relocs", "-T"])
+                .arg(&script)
+                .arg(&object)
+                .arg("-o")
+                .arg(&expected)
+                .checked_as("link reference address-sensitive word");
             let reference_pointer = sym_addr(&expected, "pointer");
             let reference_packed = relr_places(&expected).contains(&reference_pointer);
             eprintln!(

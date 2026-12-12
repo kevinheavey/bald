@@ -3,17 +3,23 @@
 
 use crate::support::host;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(linker: &Path, output: &Path, inputs: &[PathBuf], flags: &[&str]) {
-    output_ok(
-        Command::new(linker).env("BALD_CACHE", "0").arg("--no-fork").args(flags).arg("-o").arg(output).args(inputs),
-        "cold alias link",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .arg("--no-fork")
+        .args(flags)
+        .arg("-o")
+        .arg(output)
+        .args(inputs)
+        .checked_as("cold alias link");
 }
 
 #[test]
@@ -83,9 +89,8 @@ fn size_relocations_use_the_alias_size_instead_of_its_body_size() {
 #[test]
 fn aliases_of_unique_objects_are_global_and_stay_local_to_dlopen_groups() {
     let Some(mut t) = host().then(TestDir::new) else { return };
-    let loader_source = t.path("loader.c");
-    std::fs::write(
-        &loader_source,
+    let loader_source = write_fixture(
+        t.path("loader.c"),
         "#include <dlfcn.h>\n\
          int main(int argc, char **argv) {\n\
            for (int i=1; i<3; ++i) {\n\
@@ -94,10 +99,9 @@ fn aliases_of_unique_objects_are_global_and_stay_local_to_dlopen_groups() {
              int (*get)(void) = dlsym(h, \"get\");\n\
              if (!get || get() != (i == 1 ? 7 : 19)) return 101;\n\
            }\n return 0;\n}\n",
-    )
-    .unwrap();
+    );
     let loader = t.path("loader");
-    output_ok(Command::new("cc").arg(&loader_source).arg("-ldl").arg("-o").arg(&loader), "compile local-scope loader");
+    Command::new("cc").arg(&loader_source).arg("-ldl").arg("-o").arg(&loader).checked_as("compile local-scope loader");
     for threads in ["--threads=1", "--threads=8"] {
         for partial in [false, true] {
             let mut libraries = Vec::new();
@@ -128,10 +132,9 @@ fn aliases_of_unique_objects_are_global_and_stay_local_to_dlopen_groups() {
                 }
                 libraries.push((library, target));
             }
-            output_ok(
-                Command::new(&loader).args(libraries.iter().map(|(path, _)| path)),
-                "load independent local groups",
-            );
+            Command::new(&loader)
+                .args(libraries.iter().map(|(path, _)| path))
+                .checked_as("load independent local groups");
             for (library, target) in libraries {
                 for table in ["--dyn-syms", "--syms"] {
                     let symbols = readelf_stdout(&[table, "-W"], &library);

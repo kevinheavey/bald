@@ -3,21 +3,20 @@ use crate::support::script;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> std::path::PathBuf {
     let path = t.path(name);
-    let out = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "--threads=2"])
         .args(flags)
         .args(objects)
         .arg("-o")
         .arg(&path)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     path
 }
 #[test]

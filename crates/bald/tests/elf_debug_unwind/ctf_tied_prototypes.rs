@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 use crate::support::child_part;
@@ -57,13 +58,11 @@ fn tied_function_prototypes_prefer_the_type_seen_first_in_any_input() {
     let bin = d.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     bald_test_support_base::stage_bfd_linker(bald_test_support_base::bald_bfd_executable(), bin.join("ld")).unwrap();
-    let out = Command::new(bin.join("ld"))
+    Command::new(bin.join("ld"))
         .current_dir(d)
         .env("BALD_CACHE", "0")
         .args(["-r", "a.o", "b.o", "-o", "all.o"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "bald ld -r failed: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let dump = Command::new("objdump").current_dir(d).args(["--ctf=.ctf", "all.o"]).output().unwrap();
     let text = String::from_utf8_lossy(&dump.stdout).into_owned();
     bald_test_support_host_tools::skip_unless!(text.contains("Function objects"), "skipping: objdump cannot read CTF");

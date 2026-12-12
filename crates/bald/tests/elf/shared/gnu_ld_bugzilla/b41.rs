@@ -1,11 +1,12 @@
 //! Batch b41: GNU ld PRs 32787-33238.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// Does the host `as` accept `--gsframe`?
 fn b41_as_has_sframe(t: &TestDir) -> bool {
-    let src = t.path("probe.s");
-    std::fs::write(&src, ".text\n").unwrap();
+    let src = write_fixture(t.path("probe.s"), ".text\n");
     let ok = Command::new("as")
         .args(["--gsframe", "-o"])
         .arg(t.path("probe.o"))
@@ -109,12 +110,10 @@ fn pr_32846_lto_archive_members_resolve_in_shared_link() {
     cc(&t, "gcc", &flags, "e.c", "void mkdir_p(void) {}\n");
     checked(Command::new("gcc-ar").arg("rc").arg(t.path("liba.a")).args([&a, &b]));
     checked(Command::new("gcc-ar").arg("rc").arg(t.path("libb.a")).args([&a, &b, &c]));
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-shared", "-fPIC", "-O2", "-flto", "-fno-fat-lto-objects", "-Wl,--no-undefined"])
         .args(["d.o", "liba.a", "libb.a", "e.o", "-o", "pr32846.so"])
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let dynsyms = nm(&["-D", "--defined-only"], &t.path("pr32846.so"));
     for name in ["do_lsmod", "do_static_nodes", "kmod_new", "hash_new", "mkdir_parents", "mkdir_p"] {
         assert!(b41_nm_value(&dynsyms, name).is_some(), "{name} not exported:\n{dynsyms}");
@@ -132,12 +131,10 @@ fn pr_32870_arm_thin_lto_with_save_temps() {
     );
     let t = TestDir::new();
     write(&t, "main.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
-    let out = driver(&t, "clang")
+    driver(&t, "clang")
         .args(["-target", "arm-linux-gnueabihf", "-flto=thin", "-O2", "main.c", "-o", "m"])
         .arg("-Wl,-plugin-opt=save-temps")
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let ran = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &t.path("m"));
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "hi\n");
 }
@@ -352,8 +349,7 @@ fn pr_33146_lto_relocatable_object_only_sframe() {
         let sframe = readelf_stdout(&["--sframe"], &only);
         assert!(sframe.contains("Num FDEs: 2"), "{sframe}");
     }
-    let out = driver(&t, "gcc").args(["-O2", "-flto", "-fuse-linker-plugin", "r.o", "-o", "x"]).output().unwrap();
-    assert_success(&out);
+    driver(&t, "gcc").args(["-O2", "-flto", "-fuse-linker-plugin", "r.o", "-o", "x"]).checked_output();
     let ran = run(&t.path("x"));
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "hello bar\nhello foo\n");
 }
@@ -445,20 +441,17 @@ fn pr_32816_undefined_option_marks_as_needed_library_needed() {
          void ProfilerStart(const char *f) { printf(\"start %s\\n\", f); }\n",
     );
     write(&t, "prog.c", "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
-    let lib = driver(&t, "gcc").args(["-shared", "-fPIC", "profiler.c", "-o", "libprofiler.so"]).output().unwrap();
-    assert_success(&lib);
+    driver(&t, "gcc").args(["-shared", "-fPIC", "profiler.c", "-o", "libprofiler.so"]).checked_output();
     bald_as(bald_as_ld(&t).as_path(), "ld.lld");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
     for personality in ["bfd", "lld"] {
         let exe = t.path(&format!("prog-{personality}"));
-        let out = driver(&t, "gcc")
+        driver(&t, "gcc")
             .arg(format!("-fuse-ld={personality}"))
             .args(["-Wl,--as-needed", "-Wl,-uProfilerStart", "prog.c", "-L.", "-lprofiler", rpath.as_str()])
             .arg("-o")
             .arg(&exe)
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         let dynamic = readelf_stdout(&["-d"], &exe);
         assert!(dynamic.contains("[libprofiler.so]"), "{personality}: {dynamic}");
         let ran = run(&exe);
@@ -477,16 +470,14 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
     let object = gas(&t, "as", &[], "twodcl.s", source);
     for end in ["END_INSIDE", "END_OUTSIDE"] {
-        let script = t.path(&format!("{end}.t"));
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path(&format!("{end}.t")),
             format!(
                 "MIN_BLOCK_SIZE = 1024;\nSECTIONS\n{{\n  .text 0 : {{ *(.text.*) END_INSIDE = .; }}\n  \
                  END_OUTSIDE = .;\n  .padding : {{ . = MAX(., {end} + MIN_BLOCK_SIZE - 1); BYTE(0) }} = 0\n  \
                  THE_END = .;\n}}\n"
             ),
-        )
-        .unwrap();
+        );
         let exe = t.path(&format!("{end}.out"));
         let script_arg = format!("-T{}", script.display());
         assert_success(&ld(&[&script_arg], &[&object], &exe));
@@ -507,14 +498,12 @@ fn pr_32867_location_symbol_is_an_address_in_a_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
     let object = gas(&t, "as", &[], "twodcl.s", source);
-    let script = t.path("locations.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("locations.t"),
         "SIZE_A = 0x10;\nSIZE_B = 0x20;\nSECTIONS\n{\n  .text 0x1000 : { *(.text.*) }\n  LOC = .;\n  \
          .b : { . = LOC + 0x10; R = LOC + 4; BYTE(0) }\n  B_END = .;\n  \
          .c : { . = SIZE_A + SIZE_B; BYTE(0) }\n  C_END = .;\n  .d : { . = SIZE_A * 2; BYTE(0) }\n  D_END = .;\n}\n",
-    )
-    .unwrap();
+    );
     let script_arg = format!("-T{}", script.display());
     let drivers = t.path("drivers");
     std::fs::create_dir(&drivers).unwrap();
@@ -550,13 +539,11 @@ fn pr_32854_lto_prefers_default_versioned_shared_definition() {
     assert_success(&ld(&["-shared", &ver], &[&shared], &t.path("liblto-20.so")));
     checked(Command::new("ar").arg("rc").arg(t.path("liblto-20_static.a")).arg(&fixed));
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-O2", "-flto", "-Wl,--as-needed", rpath.as_str(), "-o", "x"])
         .args(["a.o", "liblto-20.so", "liblto-20_static.a"])
         .arg("-Wl,--no-as-needed")
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let ran = run(&t.path("x"));
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n");
     assert_eq!(ran.status.code(), Some(0));
@@ -582,15 +569,13 @@ fn pr_32983_riscv_weak_undefined_function_consistent() {
     write(&t, "fun.c", "int fun(void) { return 20; }\n");
     write(&t, "dummy.c", "int dummy;\n");
     let so = ["-shared", "-fPIC", "-Wl,-soname,libpr19719.so"];
-    assert_success(&driver(&t, gcc).args(so).args(["fun.c", "-o", "libdef.so"]).output().unwrap());
-    assert_success(&driver(&t, gcc).args(so).args(["dummy.c", "-o", "libpr19719.so"]).output().unwrap());
-    assert_success(&driver(&t, gcc).args(["-fPIC", "-r", "-nostdlib", "foo.c", "-o", "foo.o"]).output().unwrap());
+    driver(&t, gcc).args(so).args(["fun.c", "-o", "libdef.so"]).checked_output();
+    driver(&t, gcc).args(so).args(["dummy.c", "-o", "libpr19719.so"]).checked_output();
+    driver(&t, gcc).args(["-fPIC", "-r", "-nostdlib", "foo.c", "-o", "foo.o"]).checked_output();
     let rpath = format!("-Wl,--no-as-needed,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, gcc)
+    driver(&t, gcc)
         .args(["-no-pie", "-fno-PIE", rpath.as_str(), "main.c", "bar.c", "foo.o", "libpr19719.so", "-o", "x"])
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let exe = t.path("x");
     let ran = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n", "fun undefined");

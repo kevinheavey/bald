@@ -1,8 +1,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,32 +12,28 @@ use std::process::Command;
 fn driver(t: &TestDir, lld: bool) -> PathBuf {
     let directory = t.path(if lld { "lld-driver" } else { "gnu-driver" });
     std::fs::create_dir_all(&directory).unwrap();
-    let script = directory.join("ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        directory.join("ld"),
         format!(
             "#!/bin/bash\nexec -a {} \"{}\" --no-fork --threads=1 \"$@\"\n",
             if lld { "ld.lld" } else { "ld.bfd" },
             bald_bfd_executable().display()
         ),
-    )
-    .unwrap();
+    );
     std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
     directory
 }
 
 fn link(t: &TestDir, lld: bool, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let output = t.path(if lld { "lld-image" } else { "gnu-image" });
-    output_ok(
-        Command::new("cc")
-            .env("BALD_CACHE", "0")
-            .arg(format!("-B{}", driver(t, lld).display()))
-            .args(objects)
-            .args(flags)
-            .arg("-o")
-            .arg(&output),
-        "link regression",
-    );
+    Command::new("cc")
+        .env("BALD_CACHE", "0")
+        .arg(format!("-B{}", driver(t, lld).display()))
+        .args(objects)
+        .args(flags)
+        .arg("-o")
+        .arg(&output)
+        .checked_as("link regression");
     output
 }
 
@@ -80,7 +78,7 @@ int main(void) {
     );
     for lld in [false, true] {
         let image = link(&t, lld, &[&assembly, &main], &["-pthread"]);
-        output_ok(&mut Command::new(image), "run independent TLS blocks");
+        Command::new(image).checked_as("run independent TLS blocks");
     }
 }
 
@@ -118,7 +116,7 @@ int main(void) {
         &[],
     );
     let image = link(&t, true, &[&main, &assembly], &["-Wl,--icf=all"]);
-    output_ok(&mut Command::new(image), "run folded aligned functions");
+    Command::new(image).checked_as("run folded aligned functions");
 }
 
 #[test]
@@ -154,19 +152,17 @@ int main(void) {
         &["-O2"],
     );
     for lld in [false, true] {
-        output_ok(&mut Command::new(link(&t, lld, &[&a, &b], &[])), "run wide strings");
+        Command::new(link(&t, lld, &[&a, &b], &[])).checked_as("run wide strings");
     }
 }
 
 fn section(t: &TestDir, image: &Path, name: &str) -> Vec<u8> {
     let destination = t.path("section.bin");
-    output_ok(
-        Command::new("objcopy")
-            .arg(format!("--dump-section={name}={}", destination.display()))
-            .arg(image)
-            .arg(t.path("copied-image")),
-        "read section",
-    );
+    Command::new("objcopy")
+        .arg(format!("--dump-section={name}={}", destination.display()))
+        .arg(image)
+        .arg(t.path("copied-image"))
+        .checked_as("read section");
     std::fs::read(destination).unwrap()
 }
 
@@ -219,37 +215,44 @@ fn copied_relro_data_stays_protected_after_input_transcoding() {
         ),
         ("aarch64_be-linux-gnu", "adrp x0,ro\nldr x0,[x0,:lo12:ro]\nret"),
     ] {
-        let source = t.path("provider.s");
-        std::fs::write(&source, ".section .data.rel.ro,\"aw\",%progbits\n.p2align 3\n.globl ro\n.type ro,%object\nro: .quad 42\n.size ro,8\n").unwrap();
+        let source = write_fixture(
+            t.path("provider.s"),
+            ".section .data.rel.ro,\"aw\",%progbits\n.p2align 3\n.globl ro\n.type ro,%object\nro: .quad 42\n.size ro,8\n",
+        );
         let object = t.path("provider.o");
-        output_ok(
-            Command::new("clang").arg(format!("--target={target}")).arg("-c").arg(&source).arg("-o").arg(&object),
-            "assemble cross provider",
-        );
+        Command::new("clang")
+            .arg(format!("--target={target}"))
+            .arg("-c")
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .checked_as("assemble cross provider");
         let library = t.path("provider.so");
-        output_ok(
-            Command::new(reference_lld_path(Flavor::LdLld)).args(["-shared", "-o"]).arg(&library).arg(&object),
-            "link reference RELRO provider",
-        );
+        Command::new(reference_lld_path(Flavor::LdLld))
+            .args(["-shared", "-o"])
+            .arg(&library)
+            .arg(&object)
+            .checked_as("link reference RELRO provider");
         std::fs::write(&source, format!(".text\n.globl _start\n_start:\n{code}\n")).unwrap();
-        output_ok(
-            Command::new("clang").arg(format!("--target={target}")).arg("-c").arg(&source).arg("-o").arg(&object),
-            "assemble cross consumer",
-        );
+        Command::new("clang")
+            .arg(format!("--target={target}"))
+            .arg("-c")
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .checked_as("assemble cross consumer");
         for linker in &linkers {
             let image = t.path("cross-image");
             let flags: &[&str] = if target.starts_with("armeb") { &["--be8"] } else { &[] };
-            output_ok(
-                Command::new(linker)
-                    .args(["--no-fork", "--threads=1"])
-                    .args(flags)
-                    .env("BALD_CACHE", "0")
-                    .arg(&object)
-                    .arg(&library)
-                    .arg("-o")
-                    .arg(&image),
-                "link copied cross data",
-            );
+            Command::new(linker)
+                .args(["--no-fork", "--threads=1"])
+                .args(flags)
+                .env("BALD_CACHE", "0")
+                .arg(&object)
+                .arg(&library)
+                .arg("-o")
+                .arg(&image)
+                .checked_as("link copied cross data");
             let relocations = readelf_stdout(&["-rW"], &image);
             assert!(
                 relocations
@@ -291,29 +294,30 @@ fn mixed_nonallocated_merge_kinds_do_not_advertise_a_uniform_record_format() {
 fn warnings_do_not_prevent_a_shared_librarys_undefined_data_binding_at_runtime() {
     let mut t = TestDir::new();
     let object = t.obj("warn.c", "extern int hook; int get(void) { return hook; }\n", &["-fPIC"]);
-    let source = t.path("warn-main.c");
-    std::fs::write(&source, "int hook=42; int get(void); int main(void) { return get()!=42; }\n").unwrap();
+    let source =
+        write_fixture(t.path("warn-main.c"), "int hook=42; int get(void); int main(void) { return get()!=42; }\n");
     for lld in [false, true] {
         let library = t.path("libwarn.so");
-        let output = output_ok(
-            Command::new(driver(&t, lld).join("ld"))
-                .env("BALD_CACHE", "0")
-                .args(["--shared", "-z", "defs", "--warn-unresolved-symbols"])
-                .arg(&object)
-                .arg("-o")
-                .arg(&library),
-            "link warned shared reference",
-        );
+        let output = Command::new(driver(&t, lld).join("ld"))
+            .env("BALD_CACHE", "0")
+            .args(["--shared", "-z", "defs", "--warn-unresolved-symbols"])
+            .arg(&object)
+            .arg("-o")
+            .arg(&library)
+            .checked_as("link warned shared reference");
         let expected = if lld { "undefined symbol: hook" } else { "warning: undefined reference to `hook'" };
         assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
         assert!(
             readelf_stdout(&["-rW"], &library).lines().any(|line| line.contains("GLOB_DAT") && line.contains("hook"))
         );
         let image = t.path("warn-main");
-        output_ok(
-            Command::new("cc").arg(&source).arg(&library).arg("-rdynamic").arg("-o").arg(&image),
-            "link shared reference provider",
-        );
-        output_ok(&mut Command::new(image), "run warned shared reference");
+        Command::new("cc")
+            .arg(&source)
+            .arg(&library)
+            .arg("-rdynamic")
+            .arg("-o")
+            .arg(&image)
+            .checked_as("link shared reference provider");
+        Command::new(image).checked_as("run warned shared reference");
     }
 }

@@ -1,14 +1,15 @@
 //! Batch b25: GNU ld PRs 22071-22764.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// Link with `compiler <args> -o <name>` through the GNU personality; the
 /// link must succeed.
 fn b25_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
     let exe = t.path(name);
-    let out = driver(t, compiler).args(args).arg("-o").arg(&exe).output().unwrap();
-    assert_success(&out);
+    driver(t, compiler).args(args).arg("-o").arg(&exe).checked_output();
     exe
 }
 
@@ -185,13 +186,11 @@ fn pr_22369_pe_link_with_elf_archive_members_does_not_crash() {
 #[test]
 fn pr_22431_ppc64_pie_with_discarded_plt_does_not_crash() {
     let Some(t) = fixture(&["powerpc64le-linux-gnu-as"]) else { return };
-    let script = t.path("s.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("s.t"),
         "SECTIONS {\n  . = 0x10000000;\n  .text : { *(.text*) }\n  .got : { *(.got) *(.toc) }\n\
          .dynamic : { *(.dynamic) }\n  .data : { *(.data*) }\n  /DISCARD/ : { *(.plt) *(.glink) *(.interp) }\n}\n",
-    )
-    .unwrap();
+    );
     let script = format!("-T{}", script.display());
     let start = |callee: &str| {
         format!(
@@ -323,8 +322,7 @@ fn pr_22504_dll_function_export_out_of_name_order_is_code() {
         "d.s",
         ".text\n.globl zfunc\nzfunc: movl $7, %eax\n ret\n.data\n.globl adata\nadata: .long 5\n",
     );
-    let def = t.path("x.def");
-    std::fs::write(&def, "LIBRARY x.dll\nEXPORTS\n  zfunc @1\n  adata @2 DATA\n").unwrap();
+    let def = write_fixture(t.path("x.def"), "LIBRARY x.dll\nEXPORTS\n  zfunc @1\n  adata @2 DATA\n");
     let dll = t.path("x.dll");
     assert_success(&ld(&["-m", "i386pep", "--shared", "-e", "0"], &[&dll_obj, &def], &dll));
     let exports = objdump(&["-p"], &dll);
@@ -420,8 +418,7 @@ fn pr_22721_lto_tls_with_tls_get_addr_from_shared_library() {
     );
     let args = ["-O2", "-flto", "-fuse-linker-plugin", "-nostdlib", "-nostartfiles", "-Wl,-e,_start"];
     let exe = t.path("pr22721");
-    let out = driver(&t, "gcc").args(args).arg(&obj).arg(&lib).arg("-o").arg(&exe).output().unwrap();
-    assert_success(&out);
+    driver(&t, "gcc").args(args).arg(&obj).arg(&lib).arg("-o").arg(&exe).checked_output();
     assert!(readelf_stdout(&["-lW"], &exe).contains("TLS"));
 }
 

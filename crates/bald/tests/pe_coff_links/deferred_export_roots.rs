@@ -1,6 +1,7 @@
 use crate::support::gnu_link_both;
 use crate::support::mingw_cc;
 use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_command, run, stderr};
@@ -49,8 +50,7 @@ fn noref_keeps_imports_resolved_by_bitcode_references() {
         return;
     };
     let compile = |name: &str, source: &str, flags: &[&str]| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("obj");
         run(Command::new("clang")
             .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c"])
@@ -223,7 +223,7 @@ fn gnu_def_file_exports_reference_from_the_def_file_position() {
         .args(["--out-implib", "libd.dll.a"]));
     let main = mingw_cc(&t, "m.c", "int start(void) { return 0; }\n");
     let helper = mingw_cc(&t, "h.c", "int helper(void) { return 3; }\n");
-    std::fs::write(t.path("x.def"), "EXPORTS\n  helper\n").unwrap();
+    write_fixture(t.path("x.def"), "EXPORTS\n  helper\n");
     let args: Vec<&OsStr> = vec![
         "-e".as_ref(),
         "start".as_ref(),

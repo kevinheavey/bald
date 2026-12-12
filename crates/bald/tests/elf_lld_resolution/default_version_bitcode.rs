@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -27,7 +28,7 @@ fn compile(dir: &Path, stem: &str, object: &str, source: &str, flags: &[&str]) {
 /// Sorted `<binding> <name>` pairs of the `.dynsym` entries of `path` whose
 /// name is `name` with any version suffix.
 fn dynsym_versions(path: &Path, name: &str) -> Vec<String> {
-    let out = output_ok(Command::new("llvm-readelf").arg("--dyn-syms").arg(path), "llvm-readelf");
+    let out = Command::new("llvm-readelf").arg("--dyn-syms").arg(path).checked_output();
     let mut found: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -83,15 +84,13 @@ fn lld_bitcode_definition_joining_a_native_default_version_keeps_the_versioned_n
             let mut results = Vec::new();
             for linker in [&reference, &bald] {
                 let _ = std::fs::remove_file(dir.join("libv.so"));
-                output_ok(
-                    Command::new(linker)
-                        .current_dir(&dir)
-                        .env("BALD_CACHE", "0")
-                        .args(["-shared", "-soname", "libv.so", "--version-script=v.map"])
-                        .args(inputs)
-                        .args(["-o", "libv.so"]),
-                    "shared link",
-                );
+                Command::new(linker)
+                    .current_dir(&dir)
+                    .env("BALD_CACHE", "0")
+                    .args(["-shared", "-soname", "libv.so", "--version-script=v.map"])
+                    .args(inputs)
+                    .args(["-o", "libv.so"])
+                    .checked_as("shared link");
                 let exports = dynsym_versions(&dir.join("libv.so"), "foo");
                 let program = Command::new("clang")
                     .current_dir(&dir)
@@ -101,7 +100,7 @@ fn lld_bitcode_definition_joining_a_native_default_version_keeps_the_versioned_n
                     .output()
                     .expect("spawn clang");
                 let run = if program.status.success() {
-                    String::from_utf8_lossy(&output_ok(&mut Command::new(dir.join("drv")), "drv").stdout).into_owned()
+                    String::from_utf8_lossy(&Command::new(dir.join("drv")).checked_output().stdout).into_owned()
                 } else {
                     format!("link failed: {}", String::from_utf8_lossy(&program.stderr).lines().next().unwrap_or(""))
                 };

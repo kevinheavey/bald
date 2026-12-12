@@ -3,6 +3,7 @@ use crate::support::clang_tools;
 use crate::support::gnu_ld;
 use crate::support::imported_dlls;
 use crate::support::text;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::P;
 use std::path::Path;
 use std::process::Command;
@@ -20,9 +21,8 @@ fn gnu_script_idata_holds_a_directly_linked_dll_beside_import_libraries() {
     let lib2 = t.cc_target(target, "lib2.c", "int get2(void) { return 5; }\n");
     let app =
         t.cc_target(target, "app.c", "int get(void);\nint get2(void);\nint start(void) { return get() + get2(); }\n");
-    let script = t.path("idata.x");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("idata.x"),
         "SECTIONS\n{\n  .text __image_base__ + __section_alignment__ : { *(.text) *(.text$*) }\n  \
          .data BLOCK(__section_alignment__) : { *(.data) *(.rdata) *(.rdata$*) }\n  \
          .idata BLOCK(__section_alignment__) :\n  {\n    KEEP (SORT(*)(.idata$2))\n    \
@@ -30,8 +30,7 @@ fn gnu_script_idata_holds_a_directly_linked_dll_beside_import_libraries() {
          . = ALIGN(8);\n    KEEP (SORT(*)(.idata$4))\n    __IAT_start__ = .;\n    SORT(*)(.idata$5)\n    \
          __IAT_end__ = .;\n    KEEP (SORT(*)(.idata$6))\n    KEEP (SORT(*)(.idata$7))\n  }\n  \
          .reloc BLOCK(__section_alignment__) : { *(.reloc) }\n}\n",
-    )
-    .unwrap();
+    );
     for (dll, object, implib) in [("lib.dll", &lib, None), ("lib2.dll", &lib2, Some("lib2.a"))] {
         let mut command = bald_command(&t, "x86_64-w64-mingw32-ld");
         command.args(["-m", "i386pep", "--dll", "-e", "0", "--export-all-symbols", "-o"]).arg(t.path(dll)).arg(object);

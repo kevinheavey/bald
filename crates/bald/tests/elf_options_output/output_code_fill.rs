@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::process::Command;
 
 use bald_test_support_base::elf_core::TestDir;
@@ -90,7 +91,10 @@ fn lld_code_padding_keeps_phase_under_script_data_and_output_reuse() {
     else {
         return;
     };
-    std::fs::write(t.path("phase.s"), ".section .text.a,\"ax\"\n.globl first\nfirst:\n.byte 0xa1,0xa1,0xa1,0xa1,0xa1\n.section .text.b,\"ax\"\n.p2align 5\n.globl second\nsecond:\n.byte 0xb1\n").unwrap();
+    write_fixture(
+        t.path("phase.s"),
+        ".section .text.a,\"ax\"\n.globl first\nfirst:\n.byte 0xa1,0xa1,0xa1,0xa1,0xa1\n.section .text.b,\"ax\"\n.p2align 5\n.globl second\nsecond:\n.byte 0xb1\n",
+    );
     run_ok(
         Command::new("clang")
             .args(["--target=powerpc-linux-gnu", "-c"])
@@ -106,7 +110,7 @@ fn lld_code_padding_keeps_phase_under_script_data_and_output_reuse() {
             &[0x77, 0x66, 0x55][..],
         ),
     ] {
-        std::fs::write(t.path("phase.ld"), script).unwrap();
+        write_fixture(t.path("phase.ld"), script);
         for incremental in [false, true] {
             for threads in ["--threads=1", "--threads=4"] {
                 let mut args = vec![
@@ -126,9 +130,7 @@ fn lld_code_padding_keeps_phase_under_script_data_and_output_reuse() {
                 }
                 for _ in 0..3 {
                     let text = text_of(&t, "ld.lld", &args);
-                    let table =
-                        Command::new("llvm-nm").arg("--numeric-sort").arg(t.path("phase.elf")).output().unwrap();
-                    assert!(table.status.success(), "{}", String::from_utf8_lossy(&table.stderr));
+                    let table = Command::new("llvm-nm").arg("--numeric-sort").arg(t.path("phase.elf")).checked_output();
                     let table = String::from_utf8(table.stdout).unwrap();
                     let symbol = |name: &str| {
                         let row = table.lines().find(|row| row.split_whitespace().last() == Some(name)).unwrap();

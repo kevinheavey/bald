@@ -4,6 +4,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -113,14 +115,12 @@ fn weak_renamed_markers_of_collected_sections_are_zero() {
     );
     for threads in ["--threads=1", "--threads=8"] {
         let output = t.path("weak");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["--no-fork", "--gc-sections", "--start-stop", threads, "-o"])
-                .arg(&output)
-                .args(&t.objects),
-            "link weak renamed marker",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["--no-fork", "--gc-sections", "--start-stop", threads, "-o"])
+            .arg(&output)
+            .args(&t.objects)
+            .checked_as("link weak renamed marker");
         assert_eq!(run(&output).status.code(), Some(1));
         assert!(!readelf_stdout(&["-SW"], &output).contains(" .my.sec "));
     }
@@ -144,14 +144,12 @@ fn explicit_marker_roots_survive_start_stop_gc() {
         for root in ["-u", "--require-defined"] {
             for marker in ["__start_items", "__stop_items"] {
                 let output = t.path("root");
-                output_ok(
-                    Command::new(bald_bfd_executable())
-                        .env("BALD_CACHE", "0")
-                        .args(["--no-fork", "--gc-sections", "-z", "start-stop-gc", threads, root, marker, "-o"])
-                        .arg(&output)
-                        .args(&t.objects),
-                    "link explicit marker GC root",
-                );
+                Command::new(bald_bfd_executable())
+                    .env("BALD_CACHE", "0")
+                    .args(["--no-fork", "--gc-sections", "-z", "start-stop-gc", threads, root, marker, "-o"])
+                    .arg(&output)
+                    .args(&t.objects)
+                    .checked_as("link explicit marker GC root");
                 assert_eq!(run(&output).status.code(), Some(37));
                 let sections = readelf_stdout(&["-SW"], &output);
                 assert!(sections.contains(" items "), "{sections}");
@@ -182,8 +180,7 @@ fn private_markers_need_live_references_in_shared_libraries() {
                 ),
                 &[],
             );
-            let script = t.path("local.map");
-            std::fs::write(&script, "{ global: get; local: *; };\n").unwrap();
+            let script = write_fixture(t.path("local.map"), "{ global: get; local: *; };\n");
             for threads in ["--threads=1", "--threads=8"] {
                 let library = t.path("private.so");
                 let mut command = Command::new(bald_bfd_executable());

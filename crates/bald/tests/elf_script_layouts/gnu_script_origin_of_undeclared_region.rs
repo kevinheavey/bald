@@ -3,6 +3,7 @@
 //! without declaring it, and then requires one for every loadable section
 //! (catching a misspelled region name).
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn reading_an_undeclared_region_requires_regions() {
@@ -16,8 +17,7 @@ fn reading_an_undeclared_region_requires_regions() {
             false,
         ),
     ] {
-        let path = t.path("link.t");
-        std::fs::write(&path, script).unwrap();
+        let path = write_fixture(t.path("link.t"), script);
         let (_, output) = t.link(&["-flavor", "ld.bfd", "-static", "-T", path.to_str().unwrap()]);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(!output.status.success(), fails, "{script}: {stderr}");

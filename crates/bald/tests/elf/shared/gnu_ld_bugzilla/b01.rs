@@ -1,6 +1,7 @@
 //! Batch b01: GNU ld PRs 42-354.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// Value of the `.symtab` symbol `name` in `readelf -sW` output.
 fn b01_symbol(symbols: &str, name: &str) -> u64 {
@@ -40,12 +41,10 @@ fn pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error() {
          \t.data\n\t.globl i\ni:\t.long 4\n\t.text\n\t.stabs \"\",100,0,0,.Letext\n.Letext:\n",
     );
     assert!(readelf_stdout(&["-SW"], &object).contains(".stab"));
-    let script = t.path("cross2.t");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("cross2.t"),
         "NOCROSSREFS ( .text .data )\nSECTIONS\n{\n  .text : { *(.text) }\n  .data : { *(.data) }\n}\n",
-    )
-    .unwrap();
+    );
     let out = ld(&["-T", script.to_str().unwrap()], &[&object], &t.path("cross2"));
     let stderr = rejected(&out);
     assert!(stderr.contains("`i'") || stderr.contains("`i`"), "{stderr}");
@@ -369,13 +368,11 @@ fn pr_338_script_assignment_of_previously_undefined_symbol() {
     );
     let bar_c = "extern long jiffies;\nint bar (void) { return jiffies != 0; }\n";
     let bar = cc(&t, "gcc", &["-O0", "-fno-pie"], "bar.c", bar_c);
-    let script = t.path("undefined.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("undefined.ld"),
         "jiffies_64 = jiffies;\nSECTIONS {\n .text : { *(.text*); }\n .data : { *(.data*); }\n\
          jiffies = LOADADDR (.data);\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("a.out");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&foo, &bar], &exe));
     let (data, _) = b01_section(&readelf_stdout(&["-SW"], &exe), ".data");

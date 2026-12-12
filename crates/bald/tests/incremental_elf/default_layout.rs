@@ -1,6 +1,7 @@
 #![cfg(not(windows))]
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
 
 use std::process::Command;
 
@@ -14,15 +15,13 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", ENTRY, &["-g"]);
     let link = |flags: &[&str]| {
-        let output = Command::new(bald_executable())
+        Command::new(bald_executable())
             .current_dir(t.dir.path())
             .args(["--no-fork", "-o", "out", "entry.o"])
             .args(flags)
             .env("BALD_CACHE", "0")
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
         bald_test_support_incremental::read_output(t.path("out")).unwrap()
     };
@@ -51,7 +50,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
     t.compile("release.s", ENTRY, &[]);
     t.compile("crt1.s", ".text\n.globl helper\nhelper: ret\n", &["-g"]);
     let link = |inputs: &[&str], flags: &[&str]| {
-        let output = Command::new(bald_executable())
+        Command::new(bald_executable())
             .current_dir(t.dir.path())
             .args(["--no-fork", "-o", "out"])
             .args(inputs)
@@ -59,9 +58,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
             .env("BALD_CACHE", "0")
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .env_remove("COLLECT_GCC_OPTIONS")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
         bald_test_support_incremental::read_output(t.path("out")).unwrap()
     };
@@ -87,8 +84,7 @@ fn incremental_variable_stands_for_the_options() {
             Some(value) => command.env("BALD_INCREMENTAL", value),
             None => command.env_remove("BALD_INCREMENTAL"),
         };
-        let output = command.output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        command.checked_output();
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
         bald_test_support_incremental::read_output(t.path("out")).unwrap()
     };

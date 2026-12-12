@@ -1,6 +1,7 @@
 //! Debian ships no powerpc `g++`, so C++ is not linked here.
 
 use bald_test_support_base::cross::{Cross, Ld};
+use bald_test_support_drivers::write_fixture;
 
 fn setup() -> Option<Cross> {
     Cross::glibc::<false>(
@@ -517,13 +518,11 @@ fn addr30_is_pc_relative_and_keeps_the_low_bits() {
         "skipping: clang or llvm-nm not available"
     );
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("a.s");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        dir.path().join("a.s"),
         ".text\n.globl _start\n_start: blr\n.data\n.globl word\nword: .long 3\n\
          .reloc word, R_PPC_ADDR30, target\n.long 0\ntarget: .long 0\n",
-    )
-    .unwrap();
+    );
     let object = dir.path().join("a.o");
     let status = Command::new("clang")
         .args(["--target=powerpc-linux-gnu", "-c"])

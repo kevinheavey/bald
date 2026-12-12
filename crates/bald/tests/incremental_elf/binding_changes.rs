@@ -1,5 +1,7 @@
 #![cfg(not(windows))]
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::driver;
 use std::path::PathBuf;
 
@@ -10,8 +12,7 @@ fn check(old: &str, new: &str, script: Option<&str>, expected: i32) {
     let edit = t.obj("edit.c", old, &flags);
     let mut inputs: Vec<PathBuf> = vec![main, edit];
     if let Some(text) = script {
-        let path = t.path("provide.ld");
-        std::fs::write(&path, text).unwrap();
+        let path = write_fixture(t.path("provide.ld"), text);
         inputs.push(path);
     }
     for (source, cold) in [(None, false), (Some(new), false), (None, true)] {
@@ -19,15 +20,13 @@ fn check(old: &str, new: &str, script: Option<&str>, expected: i32) {
             t.obj("edit.c", source, &flags);
         }
         let exe = t.path(if cold { "fresh" } else { "out" });
-        output_ok(
-            driver(&t, "cc")
-                .args(["-static", "-Wl,--incremental,--no-fork,--eh-frame-hdr"])
-                .args(&inputs)
-                .arg("-o")
-                .arg(&exe)
-                .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache") }),
-            "binding relink",
-        );
+        driver(&t, "cc")
+            .args(["-static", "-Wl,--incremental,--no-fork,--eh-frame-hdr"])
+            .args(&inputs)
+            .arg("-o")
+            .arg(&exe)
+            .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache") })
+            .checked_as("binding relink");
         if source.is_some() || cold {
             assert_eq!(run(&exe).status.code(), Some(expected));
         }
@@ -81,15 +80,13 @@ fn new_archive_reference_observes_command_order() {
             t.obj("edit.c", "int zf(void); int g(void){return zf();}", &flags);
         }
         let exe = t.path("out");
-        output_ok(
-            driver(&t, "cc")
-                .args(["-static", "-Wl,--incremental,--no-fork,--eh-frame-hdr"])
-                .args(&inputs)
-                .arg("-o")
-                .arg(&exe)
-                .env("BALD_CACHE", t.path("cache")),
-            "archive binding relink",
-        );
+        driver(&t, "cc")
+            .args(["-static", "-Wl,--incremental,--no-fork,--eh-frame-hdr"])
+            .args(&inputs)
+            .arg("-o")
+            .arg(&exe)
+            .env("BALD_CACHE", t.path("cache"))
+            .checked_as("archive binding relink");
         assert_eq!(run(&exe).status.code(), Some(if changed { 42 } else { 1 }));
     }
 }

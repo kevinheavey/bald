@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -675,13 +676,11 @@ fn lld_imported_ifunc_keeps_lld_dynamic_relocation_order() {
     let case = Case::new();
     let cc = |name: &str, source: &str| {
         std::fs::write(case.path(&format!("{name}.c")), source).unwrap();
-        let out = Command::new("clang")
+        Command::new("clang")
             .args(["-target", "x86_64-linux-gnu", "-fPIC", "-O0", "-c", &format!("{name}.c"), "-o"])
             .arg(format!("{name}.o"))
             .current_dir(&case.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     };
     cc(
         "provider",

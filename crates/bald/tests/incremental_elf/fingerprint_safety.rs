@@ -1,6 +1,7 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_cache::assert_verdict;
 use bald_test_support_elf::elf_harness::{link_image, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
@@ -82,10 +83,10 @@ fn suffixed_eh_frame_edits_rebuild_unwind_records() {
             let object = t.compile("a.s", &format!(
                 ".text\n.globl _start\n_start:\n.cfi_startproc\n.cfi_def_cfa_offset {offset}\nmov $60,%eax; xor %edi,%edi; syscall\n.cfi_endproc\n"
             ), &[]);
-            output_ok(
-                Command::new("objcopy").args(["--rename-section", ".eh_frame=.eh_frame.foo"]).arg(object),
-                "rename unwind section",
-            );
+            Command::new("objcopy")
+                .args(["--rename-section", ".eh_frame=.eh_frame.foo"])
+                .arg(object)
+                .checked_as("rename unwind section");
             agrees_with_scratch(&t, flags, Some(0));
         }
     }

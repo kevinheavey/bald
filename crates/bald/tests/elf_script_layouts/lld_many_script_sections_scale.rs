@@ -5,6 +5,7 @@
 //! where ld.lld takes a fraction of one. The search now walks the
 //! descriptions in command order from the section's own position.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::time::{Duration, Instant};
 
 #[test]
@@ -16,8 +17,7 @@ fn twenty_thousand_data_only_descriptions_link_quickly() {
         script.push_str(&format!(" .s{index} : {{ BYTE(1) }}"));
     }
     script.push_str(" }");
-    let path = t.path("many.ld");
-    std::fs::write(&path, script).unwrap();
+    let path = write_fixture(t.path("many.ld"), script);
     let start = Instant::now();
     let image = t.link_ok(&["-flavor", "ld.lld", "-T", path.to_str().unwrap()]);
     // Debug builds now take about half a second; the quadratic walk took 40.

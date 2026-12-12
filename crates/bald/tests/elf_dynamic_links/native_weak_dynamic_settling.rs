@@ -3,6 +3,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -30,11 +31,11 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
     )
     .expect("write main.c");
     std::fs::write(dir.join("pre.c"), "int hook(void) { return 9; }\nint wv = 8;\n").expect("write pre.c");
-    output_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-fPIE", "-c", "main.c"]), "gcc main.c");
-    output_ok(
-        Command::new("gcc").current_dir(dir).args(["-shared", "-fPIC", "pre.c", "-o", "libpre.so"]),
-        "gcc libpre.so",
-    );
+    Command::new("gcc").current_dir(dir).args(["-O1", "-fPIE", "-c", "main.c"]).checked_as("gcc main.c");
+    Command::new("gcc")
+        .current_dir(dir)
+        .args(["-shared", "-fPIC", "pre.c", "-o", "libpre.so"])
+        .checked_as("gcc libpre.so");
     let ref_dir = dir.join("ref");
     let bald_dir = dir.join("bald");
     std::fs::create_dir_all(&ref_dir).expect("ref dir");
@@ -52,7 +53,7 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
             output,
         );
         let symbols =
-            output_ok(Command::new("readelf").args(["--dyn-syms", "-W"]).arg(dir.join(output)), "readelf dynsym");
+            Command::new("readelf").args(["--dyn-syms", "-W"]).arg(dir.join(output)).checked_as("readelf dynsym");
         let symbols = String::from_utf8_lossy(&symbols.stdout);
         for name in ["hook", "wv"] {
             assert!(
@@ -63,7 +64,7 @@ fn gnu_pie_dynamic_undefined_weak_still_settles_data_only_references_to_zero() {
         let run =
             Command::new(dir.join(output)).env("LD_PRELOAD", dir.join("libpre.so")).output().expect("run program");
         assert!(run.status.success(), "{output} does not run: {run:?}");
-        let relocs = output_ok(Command::new("readelf").args(["-rW"]).arg(dir.join(output)), "readelf -r");
+        let relocs = Command::new("readelf").args(["-rW"]).arg(dir.join(output)).checked_output();
         let relocs = String::from_utf8_lossy(&relocs.stdout).into_owned();
         let named = relocs
             .lines()

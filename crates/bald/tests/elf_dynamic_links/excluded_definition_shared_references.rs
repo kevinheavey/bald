@@ -1,7 +1,8 @@
 //! A shared library's data pointer to a definition in an SHF_EXCLUDE section:
 //! GNU ld 2.44's silent zero and LLD's preemptible import.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::{gnu_ld, have};
@@ -30,7 +31,7 @@ fn setup() -> Option<AsmLinks> {
 }
 
 fn relocations(t: &AsmLinks) -> String {
-    let out = output_ok(Command::new("llvm-readelf").arg("-rW").arg(t.path("out")), "llvm-readelf");
+    let out = Command::new("llvm-readelf").arg("-rW").arg(t.path("out")).checked_output();
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -69,7 +70,7 @@ fn lld_shared_pointer_to_excluded_definition_imports_it_for_a_provider() {
     let provider = t.compile("clang", "excluded-provider.c", &["-fPIC"], "int hidden=42;");
     t.link_to_ok(&gnu_ld(), "provider.so", &["-shared", &provider], false);
     t.write("loader.c", LOADER);
-    output_ok(Command::new("clang").current_dir(t.path("")).args(["loader.c", "-ldl", "-o", "loader"]), "clang");
+    Command::new("clang").current_dir(t.path("")).args(["loader.c", "-ldl", "-o", "loader"]).checked_output();
     for driver in [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")] {
         t.link_to_ok(&driver, "out", &["-shared", &obj], false);
         assert_eq!(Image::read(&t.path("out")).symbol_records(true)["hidden"].shndx, 0, "{}", driver.display());

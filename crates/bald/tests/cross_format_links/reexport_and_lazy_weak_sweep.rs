@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,18 +26,15 @@ fn setup(flavor: Flavor) -> Option<tempfile::TempDir> {
 }
 
 fn compile(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-O1", "-c"])
         .arg(&src)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "clang: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -67,8 +65,7 @@ fn flat_namespace_reexport_names_its_dylib_ordinal() {
         .version("1351")
         .write(dir.join("sdk/usr/lib/libSystem.tbd"));
     let dep = Tbd::new("/usr/lib/libdep.dylib", "_fwd").version("1").write(dir.join("libdep.tbd"));
-    let list = dir.join("exports.txt");
-    std::fs::write(&list, "_fwd\n_run\n").unwrap();
+    let list = write_fixture(dir.join("exports.txt"), "_fwd\n_run\n");
     let sdk = dir.join("sdk");
     let mut failures = Vec::new();
     for arch in ["arm64", "x86_64"] {

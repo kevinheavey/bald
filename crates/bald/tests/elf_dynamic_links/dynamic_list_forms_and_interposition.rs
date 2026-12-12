@@ -2,7 +2,8 @@
 //! GNU ld 2.44 and LLD export, and an `LD_PRELOAD` provider interposes the
 //! same references at run time.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::{gnu_ld, have};
@@ -23,11 +24,8 @@ fn setup() -> Option<AsmLinks> {
 
 /// Build `main` against the library `image` and run it with `preload`.
 fn run_preloaded(t: &AsmLinks, main: &str, image: &str, preload: &Path) -> String {
-    output_ok(
-        Command::new("clang").current_dir(t.path("")).arg(main).arg(t.path(image)).args(["-o", "program"]),
-        "clang",
-    );
-    let run = output_ok(Command::new(t.path("program")).env("LD_PRELOAD", preload), "program");
+    Command::new("clang").current_dir(t.path("")).arg(main).arg(t.path(image)).args(["-o", "program"]).checked_output();
+    let run = Command::new(t.path("program")).env("LD_PRELOAD", preload).checked_output();
     String::from_utf8_lossy(&run.stdout).into_owned()
 }
 

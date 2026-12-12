@@ -1,6 +1,7 @@
 //! Batch b19: GNU ld PRs 17553-18355.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// One section header of a little-endian ELF file.
@@ -64,8 +65,7 @@ fn b19_read_elf(path: &Path) -> B19Elf {
 
 /// Does `gcc -m32` link a program (32-bit C library present)?
 fn b19_have_m32(t: &TestDir) -> bool {
-    let probe = t.path("probe32.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe32.c"), "int main (void) { return 0; }\n");
     if !link_with(driver(t, "gcc"), &["-m32"], &[&probe], &t.path("probe32")).status.success() {
         eprintln!("skipping: no i386 C library");
         return false;

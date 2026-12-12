@@ -3,20 +3,19 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.s")), source);
     let obj = t.path(&format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args([&format!("-triple={triple}"), "-filetype=obj", "-o"])
         .arg(&obj)
         .arg(&src)
-        .output()
-        .expect("run llvm-mc");
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
@@ -114,22 +113,18 @@ fn arm_dynamic_executable_writes_own_tls_module_id_statically() {
         ".syntax unified\n.globl __tls_get_addr\n.type __tls_get_addr,%function\n__tls_get_addr: bx lr\n",
     );
     let lib = link(&t, None, "libtga.so", &["-shared"], &[&lib_obj]);
-    let src = t.path("t.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("t.c"),
         "__thread int own = 7;\nstatic __thread int st = 9;\nint *p1(void) { return &own; }\n\
          int *p2(void) { return &st; }\nvoid _start(void) { p1(); p2(); }\n",
-    )
-    .unwrap();
+    );
     let obj = t.path("t.o");
-    let out = Command::new("clang")
+    Command::new("clang")
         .args(["--target=armv7a-linux-gnueabihf", "-fPIC", "-O1", "-c"])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .expect("run clang");
-    assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let lld = bald_as(t.dir.path(), "ld.lld");
     let mut bad = Vec::new();
     for (personality, linker) in [("GNU", None), ("ld.lld", Some(lld.as_path()))] {

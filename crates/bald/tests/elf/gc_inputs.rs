@@ -3,6 +3,9 @@
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_cache::GC_FODDER;
 use bald_test_support_elf::elf_fixtures::EXIT_HELPERS;
 use bald_test_support_elf::elf_harness::link_lld_ok;
@@ -252,7 +255,7 @@ fn gc_sections_glibc_static_still_runs() {
     let t = TestDir::new();
     let src = write_file(&t, "g.c", "#include <stdio.h>\nint main(void){puts(\"gc ok\");return 4;}\n");
     let exe = t.path("g.out");
-    output_ok(driver(&t, "gcc").args(["-static", "-Wl,--gc-sections", "-o"]).arg(&exe).arg(&src), "gcc/bald");
+    driver(&t, "gcc").args(["-static", "-Wl,--gc-sections", "-o"]).arg(&exe).arg(&src).checked_as("gcc/bald");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "gc ok\n");
     assert_eq!(res.status.code(), Some(4));
@@ -262,10 +265,7 @@ fn gc_sections_glibc_static_still_runs() {
 fn rodata_gets_its_own_readonly_segment_after_text() {
     // .rodata in the leading metadata segment is legal, but valgrind and gdb
     // reject that mapping; it gets its own read-only PT_LOAD after .text.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -273,7 +273,7 @@ fn rodata_gets_its_own_readonly_segment_after_text() {
         "#include <stdio.h>\nconst char m[]=\"in-rodata\";\nint main(void){puts(m);return 0;}\n",
     );
     let exe = t.path("ro.out");
-    output_ok(driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&src), "gcc/bald");
+    driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("gcc/bald");
     assert_eq!(run(&exe).status.code(), Some(0));
 
     let txt = readelf_stdout(&["-lW"], &exe);
@@ -306,10 +306,7 @@ fn rodata_gets_its_own_readonly_segment_after_text() {
 fn dynamic_link_against_libc_so() {
     // PT_INTERP, DT_NEEDED, lazy PLT, COPY relocations (with glibc's
     // environ/__environ aliases), GLOB_DAT and canonical PLT identity.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let src = write_file(
         &t,
@@ -333,7 +330,7 @@ int main(void) {
 "#,
     );
     let exe = t.path("dyn.out");
-    output_ok(driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&src), "gcc/bald");
+    driver(&t, "gcc").args(["-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("gcc/bald");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "malloc+snprintf: 42\nvia function pointer\n");
     assert_eq!(String::from_utf8_lossy(&res.stderr), "stderr works\n");
@@ -365,7 +362,7 @@ int main() {
 "#,
     );
     let exe = t.path("dexc.out");
-    output_ok(driver(&t, "g++").args(["-no-pie", "-fno-pic", "-o"]).arg(&exe).arg(&src), "g++/bald");
+    driver(&t, "g++").args(["-no-pie", "-fno-pic", "-o"]).arg(&exe).arg(&src).checked_as("g++/bald");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "caught: boom\ncaught=1\n");
     assert_eq!(res.status.code(), Some(44));
@@ -394,7 +391,7 @@ int plugin_run(void) {
 "#,
     );
     let plugin_so = t.path("plugin.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&plugin_so).arg(&plugin_src), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&plugin_so).arg(&plugin_src).checked_output();
 
     let host_src = write_file(
         &t,
@@ -419,7 +416,7 @@ int main(void) {{
         ),
     );
     let exe = t.path("host.out");
-    output_ok(driver(&t, "gcc").args(["-Wl,-E", "-o"]).arg(&exe).arg(&host_src).arg("-ldl"), "gcc/bald");
+    driver(&t, "gcc").args(["-Wl,-E", "-o"]).arg(&exe).arg(&host_src).arg("-ldl").checked_as("gcc/bald");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "plugin: host_value(20)=420\nhost: got 420\n");
     assert_eq!(res.status.code(), Some(42));
@@ -463,14 +460,12 @@ fn nested_response_files_honor_mid_token_escapes() {
     std::fs::write(&top, format!("@{}\n", escape_spaces(&leaf))).unwrap();
 
     let exe = t.path("response.out");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("--no-fork")
         .arg("-o")
         .arg(&exe)
         .arg(format!("@{}", top.display()))
-        .output()
-        .expect("run bald");
-    assert!(out.status.success(), "nested response link failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -498,14 +493,12 @@ fn response_files_honor_mid_token_quotes_and_gnu_whitespace() {
     std::fs::write(&top, format!("@{}\n", quote_middle(&leaf))).unwrap();
 
     let exe = t.path("response-grammar.out");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("--no-fork")
         .arg("-o")
         .arg(&exe)
         .arg(format!("@{}", top.display()))
-        .output()
-        .expect("run bald");
-    assert!(out.status.success(), "GNU response grammar link failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -531,8 +524,7 @@ fn malformed_objects_are_rejected_without_crashing() {
     variants.extend(smashed_section_headers(&good, &[(0x18, 8), (0x20, 8), (0x28, 4), (0x2c, 4), (0x38, 8)]));
 
     for (i, v) in variants.iter().enumerate() {
-        let p = t.path(&format!("m{i}.o"));
-        std::fs::write(&p, v).unwrap();
+        let p = write_fixture(t.path(&format!("m{i}.o")), v);
         // -shared tolerates the undefined symbols, carrying the corruption on
         // into layout and write.
         for extra in [&[][..], &["-shared"][..]] {
@@ -609,8 +601,7 @@ fn bad_relocation_offsets_targets_and_alignments_are_rejected() {
         } else {
             put_u32(&mut bad, at, value as u32);
         }
-        let input = t.path(&format!("bad{i}.o"));
-        std::fs::write(&input, &bad).unwrap();
+        let input = write_fixture(t.path(&format!("bad{i}.o")), &bad);
         let out = link(&input, &format!("bad{i}.so"));
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
@@ -652,15 +643,13 @@ fn malformed_shared_object_is_rejected_without_crashing() {
     let script = write_file(&t, "vd.map", "V_1 {\n global: pub;\n local: *;\n};\n");
     let so = t.path("libvd.so");
     // Build a versioned DSO (verdef / .gnu.version_d) with the system linker.
-    output_ok(
-        Command::new("gcc")
-            .args(["-shared", "-fpic", "-o"])
-            .arg(&so)
-            .arg(&libsrc)
-            .arg(format!("-Wl,--version-script={}", script.display()))
-            .args(["-Wl,-soname,libvd.so"]),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .args(["-shared", "-fpic", "-o"])
+        .arg(&so)
+        .arg(&libsrc)
+        .arg(format!("-Wl,--version-script={}", script.display()))
+        .args(["-Wl,-soname,libvd.so"])
+        .checked_output();
     let good = std::fs::read(&so).unwrap();
 
     // A user object that references the DSO, so the DSO is actually parsed.
@@ -671,8 +660,7 @@ fn malformed_shared_object_is_rejected_without_crashing() {
     let mut variants = vec![good[..good.len() / 2].to_vec()];
     variants.extend(smashed_section_headers(&good, &[(0x18, 8), (0x20, 8), (0x28, 4)]));
     for (i, v) in variants.iter().enumerate() {
-        let p = t.path(&format!("bad{i}.so"));
-        std::fs::write(&p, v).unwrap();
+        let p = write_fixture(t.path(&format!("bad{i}.so")), v);
         let out = Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-o"])
             .arg(t.path(&format!("bad{i}.out")))
@@ -696,14 +684,12 @@ fn elf_table_contract_violations_are_rejected() {
     );
     let source = write_file(&t, "table-contract-provider.c", "int probe(void) { return 7; }\n");
     let shared = t.path("libtable-contract.so");
-    output_ok(
-        Command::new("cc")
-            .args(["-shared", "-fPIC", "-nostdlib", "-o"])
-            .arg(&shared)
-            .arg(&source)
-            .arg("-Wl,-soname,libtable-contract.so"),
-        "cc",
-    );
+    Command::new("cc")
+        .args(["-shared", "-fPIC", "-nostdlib", "-o"])
+        .arg(&shared)
+        .arg(&source)
+        .arg("-Wl,-soname,libtable-contract.so")
+        .checked_output();
 
     let good = std::fs::read(&shared).unwrap();
     assert_eq!(&good[..4], b"\x7fELF");
@@ -771,14 +757,12 @@ fn elf_table_contract_violations_are_rejected() {
     put_u32(&mut bad, dynsym_offset + first_global * 24, dynstr_size as u32);
     variants.push(("dynsym name offset", bad, "dynsym name offset"));
 
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-o"])
-            .arg(t.path("table-contract-good.out"))
-            .arg(&consumer)
-            .arg(&shared),
-        "valid control link",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "-o"])
+        .arg(t.path("table-contract-good.out"))
+        .arg(&consumer)
+        .arg(&shared)
+        .checked_as("valid control link");
 
     assert_rejected_variants(&t, "table-contract", &consumer, &variants);
 
@@ -879,15 +863,13 @@ fn elf_version_graph_contract_violations_are_rejected() {
     let provider = write_file(&t, "version-graph-provider.c", "int version_probe(void) { return 11; }\n");
     let map = write_file(&t, "version-graph.map", "VERSION_1 { global: version_probe; local: *; };\n");
     let shared = t.path("libversion-graph.so");
-    output_ok(
-        Command::new("cc")
-            .args(["-shared", "-fPIC", "-nostdlib", "-o"])
-            .arg(&shared)
-            .arg(&provider)
-            .arg(format!("-Wl,--version-script={}", map.display()))
-            .arg("-Wl,-soname,libversion-graph.so"),
-        "cc",
-    );
+    Command::new("cc")
+        .args(["-shared", "-fPIC", "-nostdlib", "-o"])
+        .arg(&shared)
+        .arg(&provider)
+        .arg(format!("-Wl,--version-script={}", map.display()))
+        .arg("-Wl,-soname,libversion-graph.so")
+        .checked_output();
 
     let good = std::fs::read(&shared).unwrap();
 
@@ -944,14 +926,12 @@ fn elf_version_graph_contract_violations_are_rejected() {
     put_u32(&mut bad, verdef_offset + first_aux_offset as usize, verdef_strtab_size);
     variants.push(("out-of-range version name", bad, "verdef name offset"));
 
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-o"])
-            .arg(t.path("version-graph-good.out"))
-            .arg(&consumer)
-            .arg(&shared),
-        "valid versioned control",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "-o"])
+        .arg(t.path("version-graph-good.out"))
+        .arg(&consumer)
+        .arg(&shared)
+        .checked_as("valid versioned control");
 
     assert_rejected_variants(&t, "version-graph", &consumer, &variants);
 }
@@ -1031,15 +1011,13 @@ merge_roots:
 
         // A prior no-GC parse must not hide named roots when the same cache
         // is used for GC. Remove each output to require materialization.
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["-flavor", "gnu", "--no-fork", "--incremental", "--stats", "--build-id=none", "--gc-sections"])
-                .args(&t.objects)
-                .arg("-o")
-                .arg(&exe)
-                .env("BALD_CACHE", "0"),
-            "fresh incremental merge GC",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["-flavor", "gnu", "--no-fork", "--incremental", "--stats", "--build-id=none", "--gc-sections"])
+            .args(&t.objects)
+            .arg("-o")
+            .arg(&exe)
+            .env("BALD_CACHE", "0")
+            .checked_as("fresh incremental merge GC");
         let fresh_gc = std::fs::read(&exe).unwrap();
         for gc in [false, false, true, true, false, true] {
             std::fs::remove_file(&exe).unwrap();
@@ -1110,8 +1088,7 @@ fn dynamic_list_exports_are_gc_roots_in_an_executable() {
          .section .text.drop,\"ax\"\n.globl drop\n.type drop,@function\ndrop:\n ret\n",
         &[],
     );
-    let list = t.path("exports.list");
-    std::fs::write(&list, "{ keepe; };\n").unwrap();
+    let list = write_fixture(t.path("exports.list"), "{ keepe; };\n");
     let list = format!("--dynamic-list={}", list.display());
     for (option, kept) in [
         ("--export-dynamic-symbol=keepe", &["keepe"][..]),
@@ -1144,8 +1121,7 @@ fn dynamic_list_cpp_entries_export_from_an_executable() {
          .section .text.drop,\"ax\"\n.globl drop\n.type drop,@function\ndrop:\n ret\n",
         &[],
     );
-    let list = t.path("cpp.list");
-    std::fs::write(&list, "{ extern \"C++\" { \"ns::f()\"; ns::g*; }; };\n").unwrap();
+    let list = write_fixture(t.path("cpp.list"), "{ extern \"C++\" { \"ns::f()\"; ns::g*; }; };\n");
     let list = format!("--dynamic-list={}", list.display());
     let exe = t.link_ok(&["-pie", "--gc-sections", &list]);
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &exe);

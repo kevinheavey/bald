@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,18 +10,15 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 /// Compiles C `source` at -O2 with `-flto -fno-builtin` for `target` into
 /// `dir/name.o`.
 fn lto_compile(dir: &Path, target: &str, name: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-O2", "-flto", "-fno-builtin", "-c"])
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -138,14 +136,12 @@ fn wasm_thin_lto_runtime_member_definitions_bind_generated_libcalls() {
         "__int128 __multi3(__int128 a, __int128 b) { return (__int128)((unsigned long long)a * (unsigned long long)b); }\n",
     )
     .unwrap();
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-fno-builtin", "-c"])
         .arg(dir.join("multi3.c"))
         .arg("-o")
         .arg(&multi3)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let int128 = dir.join("int128.o");
     std::fs::write(
         dir.join("int128.c"),
@@ -153,14 +149,12 @@ fn wasm_thin_lto_runtime_member_definitions_bind_generated_libcalls() {
          __int128 __ashlti3(__int128 a, int b) { return a << (b & 63); }\n",
     )
     .unwrap();
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-flto=thin", "-fno-builtin", "-c"])
         .arg(dir.join("int128.c"))
         .arg("-o")
         .arg(&int128)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let native = llvm_ar(dir, "libint128.a", &[&multi3]);
     let builtins = llvm_ar(dir, "libbuiltins.a", &[&int128]);
     let args = [

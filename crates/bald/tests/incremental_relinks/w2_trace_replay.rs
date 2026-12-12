@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 //! An incremental link with a cached archive replays wasm-ld's traces.
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_objects::{Linker, Scratch, execute};
 use serde_json::json;
 
@@ -13,8 +14,7 @@ fn trace_replay_with_incremental_archive_cache() {
     let output = t.path("trace-cache.wasm");
     let flags = ["--no-entry", "--export=result", "--trace", "--trace-symbol=middle", "--trace-symbol=unused"];
     for inputs in [[&archive, &root], [&root, &archive]] {
-        let reference = Linker::Lld.command().args(flags).args(inputs).arg("-o").arg(&output).output().unwrap();
-        assert!(reference.status.success(), "{}", String::from_utf8_lossy(&reference.stderr));
+        let reference = Linker::Lld.command().args(flags).args(inputs).arg("-o").arg(&output).checked_output();
         for _ in 0..2 {
             let result = Linker::Bald
                 .command()
@@ -24,9 +24,7 @@ fn trace_replay_with_incremental_archive_cache() {
                 .args(inputs)
                 .arg("-o")
                 .arg(&output)
-                .output()
-                .unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+                .checked_output();
             assert_eq!(result.stdout, reference.stdout, "{inputs:?}");
             assert_eq!(execute(&output, "e.result()", "{}"), json!(42));
         }

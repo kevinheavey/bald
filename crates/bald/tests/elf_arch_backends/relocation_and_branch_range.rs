@@ -2,6 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -13,13 +14,11 @@ fn link(dir: &Path, flavor: &str, args: &[&str], obj: &Path, out: &Path) -> Outp
 /// The bytes of `section` in `image`.
 fn section(image: &Path, section: &str) -> Vec<u8> {
     let bin = image.with_extension("bin");
-    let out = Command::new("llvm-objcopy")
+    Command::new("llvm-objcopy")
         .args(["-O", "binary", &format!("--only-section={section}")])
         .arg(image)
         .arg(&bin)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     std::fs::read(bin).unwrap()
 }
 
@@ -46,9 +45,7 @@ fn aarch64_plt32_out_of_range_goes_through_a_thunk_as_in_lld() {
 }
 
 fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("llvm-readelf").args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    Command::new("llvm-readelf").args(args).arg(image).checked_stdout()
 }
 
 /// The LoongArch psABI general- and local-dynamic sequences are

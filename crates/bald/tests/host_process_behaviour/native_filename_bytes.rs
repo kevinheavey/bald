@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::ffi::OsStr;
@@ -13,27 +14,22 @@ fn native(bytes: &[u8]) -> &Path {
 }
 
 fn assemble(dir: &Path, name: &[u8], source: &str) {
-    let source_path = dir.join("input.s");
-    std::fs::write(&source_path, source).unwrap();
-    let output = Command::new("clang")
+    let source_path = write_fixture(dir.join("input.s"), source);
+    Command::new("clang")
         .args(["-target", "x86_64-linux-gnu", "-c"])
         .arg(&source_path)
         .arg("-o")
         .arg(dir.join(native(name)))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+        .checked_output();
 }
 
 fn archive(dir: &Path, name: &[u8], members: &[&[u8]]) {
-    let output = Command::new("ar")
+    Command::new("ar")
         .current_dir(dir)
         .arg("rcs")
         .arg(native(name))
         .args(members.iter().map(|member| native(member)))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+        .checked_output();
 }
 
 fn run(command: &mut Command) -> Output {

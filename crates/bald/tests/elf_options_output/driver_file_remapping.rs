@@ -3,18 +3,18 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn link(t: &TestDir, lld: bool, flags: &[&str]) {
     let program = if lld { bald_as(t.dir.path(), "ld.lld") } else { bald_bfd_executable() };
-    let out = Command::new(program)
+    Command::new(program)
         .current_dir(t.path(""))
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-o", "out"])
         .args(flags)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 }
 
 #[test]
@@ -48,19 +48,18 @@ fn lld_remaps_driver_files_and_brands_freebsd() {
         ".text\n.globl _start,foo,bar\n_start: ret\nfoo: ret\nbar: ret\n",
         &["--target=x86_64-linux-gnu"],
     );
-    std::fs::write(t.path("new.ld"), "OUTPUT_FORMAT(elf64-x86-64-freebsd) SECTIONS { .text 0x700000 : { *(.text) } }")
-        .unwrap();
+    write_fixture(t.path("new.ld"), "OUTPUT_FORMAT(elf64-x86-64-freebsd) SECTIONS { .text 0x700000 : { *(.text) } }");
     link(&t, true, &["missing.o", "-T", "new.ld", "--remap-inputs=missing.o=x.o"]);
     let header = readelf_stdout(&["-h"], &t.path("out"));
     assert!(header.contains("FreeBSD"), "{header}");
     assert!(header.contains("0x700000"), "{header}");
-    std::fs::write(t.path("new.map"), "V2 { global: bar; local: *; };").unwrap();
-    std::fs::write(t.path("rules"), "missing.map=new.map\n").unwrap();
+    write_fixture(t.path("new.map"), "V2 { global: bar; local: *; };");
+    write_fixture(t.path("rules"), "missing.map=new.map\n");
     link(&t, true, &["-shared", "x.o", "--version-script=missing.map", "--remap-inputs-file=rules"]);
     let symbols = readelf_stdout(&["--dyn-syms"], &t.path("out"));
     assert!(symbols.contains("bar@@V2"), "{symbols}");
     assert!(!symbols.contains("foo"), "{symbols}");
-    std::fs::write(t.path("new.list"), "{ bar; };").unwrap();
+    write_fixture(t.path("new.list"), "{ bar; };");
     link(&t, true, &["-pie", "x.o", "--dynamic-list=missing.list", "--remap-inputs=*.list=new.list"]);
     let symbols = readelf_stdout(&["--dyn-syms"], &t.path("out"));
     assert!(symbols.contains("bar"), "{symbols}");

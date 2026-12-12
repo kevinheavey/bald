@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -21,9 +23,7 @@ impl Case {
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.dir.join(name);
-        std::fs::write(&path, text).unwrap();
-        path
+        write_fixture(self.dir.join(name), text)
     }
 
     fn assemble(&self, name: &str, source: &str) {
@@ -39,9 +39,7 @@ impl Case {
     /// A shared library built by the system's GNU ld, so the library itself
     /// does not depend on the linker under test.
     fn shared(&self, name: &str, object: &str) {
-        let out =
-            Command::new("/usr/bin/ld").args(["-shared", "-o", name, object]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "ld -shared: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("/usr/bin/ld").args(["-shared", "-o", name, object]).current_dir(&self.dir).checked_output();
     }
 
     fn run(&self, linker: &str, args: &[&str]) -> Output {
@@ -288,19 +286,15 @@ fn macho_map_attributes_commons_to_their_object() {
     skip_unless!(available("clang"), "skipping: no clang");
     let case = Case::new();
     case.write("mc.s", ".globl _f\n_f: ret\n.comm _cv, 4, 2\n");
-    let out = Command::new("clang")
+    Command::new("clang")
         .args(["-target", "arm64-apple-macos11", "-c", "mc.s", "-o", "mc.o"])
         .current_dir(&case.dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
-    let out = Command::new(bald_bfd_executable())
+        .checked_output();
+    Command::new(bald_bfd_executable())
         .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-dylib"])
         .args(["-o", "mc.dylib", "mc.o", "-map", "mc.map"])
         .current_dir(&case.dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "link: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let map = case.read("mc.map");
     let row = map.lines().find(|line| line.ends_with(" _cv")).unwrap_or_else(|| panic!("_cv missing:\n{map}"));
     assert!(row.contains("[  1]"), "_cv attributed to {row:?}, not mc.o:\n{map}");
@@ -342,8 +336,7 @@ fn maps_list_range_extension_thunks() {
     };
     let case = Case::new();
     case.write("th.s", ".section .text.a,\"ax\"\n.globl _start\n_start: bl far\nret\n.section .text.far,\"ax\"\n.globl far\nfar: ret\n");
-    let out = assembler.args(["th.s", "-o", "th.o"]).current_dir(&case.dir).output().unwrap();
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+    assembler.args(["th.s", "-o", "th.o"]).current_dir(&case.dir).checked_output();
     case.write("th.ld", "SECTIONS { .text.a 0x10000 : { *(.text.a) } .text.far 0x20000000 : { *(.text.far) } }\n");
     case.ok("ld", &["-T", "th.ld", "-o", "g.out", "th.o", "-Map", "g.map"]);
     let gnu = case.read("g.map");

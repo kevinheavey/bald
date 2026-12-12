@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_drivers::write_fixture;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{Seek, Write};
@@ -439,8 +440,7 @@ fn plain_enum_uses_the_int_model_size() {
 #[test]
 fn enum_slice_width_and_offset_are_observable() {
     let temp = tempfile::tempdir().unwrap();
-    let base = temp.path().join("baseline.ctf");
-    fs::write(&base, enumeration(4, Some((2, 9)))).unwrap();
+    let base = write_fixture(temp.path().join("baseline.ctf"), enumeration(4, Some((2, 9))));
     let Some(graph) = graph_of(&base) else { return };
     let shape = shape(&graph, 1);
     assert_eq!(shape[3], json!([["A", 1], ["B", 3]]));
@@ -448,8 +448,10 @@ fn enum_slice_width_and_offset_are_observable() {
     assert_eq!(&shape[shape.len() - 4..], json!([1, 2, 9, "slice"]).as_array().unwrap());
     assert_eq!(graph["nodes"][1][1], json!([0]));
     for (offset, width) in [(2, 10), (3, 9)] {
-        let path = temp.path().join(format!("slice-{offset}-{width}.ctf"));
-        fs::write(&path, enumeration(4, Some((offset, width)))).unwrap();
+        let path = write_fixture(
+            temp.path().join(format!("slice-{offset}-{width}.ctf")),
+            enumeration(4, Some((offset, width))),
+        );
         assert!(comparison(&base, &path, &temp.path().join("mutation")).unwrap().is_string());
     }
 }
@@ -476,8 +478,7 @@ fn elf_model_inference_rejects_contradictory_archives() {
     let mut raw = ctf_chain(1, false);
     raw[3] |= 8;
     for (elf32, model, width) in [(true, 1, 4), (false, 2, 8)] {
-        let path = temp.path().join(format!("raw-{model}.o"));
-        fs::write(&path, elf(&raw, elf32, false)).unwrap();
+        let path = write_fixture(temp.path().join(format!("raw-{model}.o")), elf(&raw, elf32, false));
         let Some(graph) = graph_of(&path) else { return };
         assert_eq!(shape(&graph, 1), json!([3, "", width]));
         for compressed in [false, true] {
@@ -507,8 +508,10 @@ fn elf_model_inference_rejects_contradictory_archives() {
 #[test]
 fn dictionary_scopes_keep_private_associations() {
     let temp = tempfile::tempdir().unwrap();
-    let fixture = temp.path().join("gnu-conflicts.ctf");
-    fs::write(&fixture, include_bytes!("../../../bald-ctf-read/tests/fixtures/gnu-conflicts.ctf")).unwrap();
+    let fixture = write_fixture(
+        temp.path().join("gnu-conflicts.ctf"),
+        include_bytes!("../../../bald-ctf-read/tests/fixtures/gnu-conflicts.ctf"),
+    );
     let Some(graph) = graph_of(&fixture) else { return };
     let scopes = graph["scopes"].as_array().unwrap();
     assert_eq!(scopes.len(), 3);

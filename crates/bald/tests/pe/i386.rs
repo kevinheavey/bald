@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_lto::helper::native_helper;
 use bald_test_support_pe::pe::{P, assembler, has, pe_command, readobj, run};
@@ -72,7 +73,7 @@ fn a_freestanding_program_runs_and_its_pdb_names_real_addresses() {
 #[test]
 fn safeseh_tables_list_each_objects_handlers() {
     let Some(t) = tools().then(P::new) else { return };
-    std::fs::write(
+    write_fixture(
         t.path("seh.s"),
         "  .text\n  .def @feat.00; .scl 3; .type 0; .endef\n  .globl @feat.00\n  .set @feat.00, 1\n\
          \x20 .globl _entry\n_entry:\n  ret\n  .def _handler2; .scl 3; .type 32; .endef\n_handler2:\n  ret\n\
@@ -80,8 +81,7 @@ fn safeseh_tables_list_each_objects_handlers() {
          \x20 .safeseh _handler1\n  .safeseh _handler2\n  .data\n  .globl __load_config_used\n  .p2align 2\n\
          __load_config_used:\n  .long 72\n  .fill 60, 1, 0\n  .long ___safe_se_handler_table\n\
          \x20 .long ___safe_se_handler_count\n",
-    )
-    .unwrap();
+    );
     run(assembler(TARGET).arg(t.path("seh.s")).arg("-o").arg(t.path("seh.obj")));
     let ours = bald_link(&t, "seh.exe", &["/entry:entry"], &[&t.path("seh.obj")]);
     let theirs = t.path("lld.exe");
@@ -127,7 +127,7 @@ fn delayed_imports_and_lto() {
            FARPROC f = GetProcAddress(*module, base + names[index] + 2);\n  *slot = f;\n  return f;\n}\n\
          void __cdecl entry(void) { ExitProcess(StrToIntA(\"42\")); }\n",
     );
-    std::fs::write(t.path("sh.def"), "LIBRARY shlwapi.dll\nEXPORTS\n  StrToIntA@4\n").unwrap();
+    write_fixture(t.path("sh.def"), "LIBRARY shlwapi.dll\nEXPORTS\n  StrToIntA@4\n");
     run(Command::new("llvm-dlltool")
         .args(["-m", "i386", "-k", "-d"])
         .arg(t.path("sh.def"))
@@ -171,8 +171,8 @@ const FAULT: &str = "  .text\n  .def @feat.00; .scl 3; .type 0; .endef\n  .globl
 #[test]
 fn seh_handlers_run_and_safeseh_settings_match_lld_link() {
     let Some(t) = tools().then(P::new) else { return };
-    std::fs::write(t.path("fault.s"), FAULT).unwrap();
-    std::fs::write(t.path("k.def"), "LIBRARY kernel32.dll\nEXPORTS\n  ExitProcess@4\n").unwrap();
+    write_fixture(t.path("fault.s"), FAULT);
+    write_fixture(t.path("k.def"), "LIBRARY kernel32.dll\nEXPORTS\n  ExitProcess@4\n");
     // A short import library carries no code, so /safeseh accepts it.
     run(Command::new("llvm-dlltool")
         .args(["-m", "i386", "-k", "-d"])
@@ -318,7 +318,7 @@ fn safeseh_accepts_resources_and_incremental_links() {
         res.extend_from_slice(&value.to_le_bytes());
     }
     res.extend_from_slice(b"hello\0\0\0");
-    std::fs::write(t.path("r.res"), res).unwrap();
+    write_fixture(t.path("r.res"), res);
     for (out, extra) in [("res.exe", t.path("r.res")), ("inc.exe", "/incremental".into())] {
         let image = bald_link(&t, out, &["/entry:entry"], &[&object, &extra]);
         if let Some(code) = exit_code(&t, &image) {

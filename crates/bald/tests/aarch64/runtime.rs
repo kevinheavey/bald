@@ -1,5 +1,6 @@
 use bald_test_support_base::cross::{Cross, gnu_and_qemu, link_glibc, run_glibc};
 use bald_test_support_cross_tools::aarch64_glibc;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::aarch64::A;
 use bald_test_support_lld::{Flavor, reference_lld};
 
@@ -35,8 +36,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 "#;
-    let c = t.path("qemu.c");
-    std::fs::write(&c, src).unwrap();
+    let c = write_fixture(t.path("qemu.c"), src);
     let o = t.path("qemu.o");
     bald_test_support_base::cross::compile_object(gcc, &c, &o, &["-O2"]);
     let want = "ok counter=42 tls 4095 ctor=1 argv";

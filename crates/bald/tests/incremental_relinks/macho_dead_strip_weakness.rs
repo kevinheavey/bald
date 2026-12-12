@@ -2,8 +2,9 @@
 
 use crate::support::{libp_weak, macho_sdk};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use bald_test_support_macho::tbd::Tbd;
 use std::path::Path;
 use std::process::Command;
@@ -38,9 +39,7 @@ fn edit(first: &str, second: &str, u1: &str, flags: &[&str]) -> Option<(bool, bo
             .arg(&main)
             .arg(u0)
             .arg(&u1)
-            .output()
-            .unwrap();
-        assert_success(&output, "link");
+            .checked_output();
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let bald = bald_executable();

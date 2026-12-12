@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -86,8 +87,7 @@ fn arm_no_warn_mismatch_links_mixed_vfp_abi_objects() {
     let args = ["--no-warn-mismatch", "-o", "image", main.as_str(), helper.as_str()];
     let reference = format!("{triple}-ld");
     if available(&reference) {
-        let output = Command::new(&reference).current_dir(t.dir.path()).args(args).output().unwrap();
-        assert!(output.status.success(), "GNU ld refused:\n{}", String::from_utf8_lossy(&output.stderr));
+        Command::new(&reference).current_dir(t.dir.path()).args(args).checked_output();
     }
     let output = bald(&t, triple, &args);
     assert!(

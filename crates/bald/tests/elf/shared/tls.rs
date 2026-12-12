@@ -1,12 +1,12 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 
 #[test]
 fn tls_inside_bald_built_shared_library() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     // GD/LD sequences in a bald-built .so stay __tls_get_addr calls, with no
     // DF_STATIC_TLS, so the library stays dlopen-able.
     let t = TestDir::new();
@@ -26,9 +26,8 @@ int bump_shared(int d) { shared_counter += d; return shared_counter; }
     assert!(text.contains("DTPMOD64"), "GD/LD need DTPMOD64 records:\n{text}");
     assert!(!text.contains("STATIC_TLS"), "dynamic TLS must not force static TLS:\n{text}");
 
-    let mainsrc = t.path("main.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("main.c"),
         r"
 extern __thread int shared_counter;
 int bump(int); int bump_shared(int);
@@ -40,18 +39,14 @@ int main(void) {
     return 42;
 }
 ",
-    )
-    .unwrap();
+    );
     let res = run_against(&t, &mainsrc, "tl");
     assert_eq!(res.status.code(), Some(42), "stderr: {}", String::from_utf8_lossy(&res.stderr));
 }
 
 #[test]
 fn dlopened_library_with_dynamic_tls() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     // A dlopened module's __thread accesses go through __tls_get_addr.
     let t = TestDir::new();
     bald_shared_lib(
@@ -78,9 +73,8 @@ long run_worker(void) {
 ",
         &[],
     );
-    let mainsrc = t.path("main.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("main.c"),
         r#"
 #include <dlfcn.h>
 #include <stdio.h>
@@ -98,10 +92,9 @@ int main(void) {
     return 0;
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("host.out");
-    output_ok(Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc), "gcc");
+    Command::new("gcc").arg("-o").arg(&exe).arg(&mainsrc).checked_output();
     let res = Command::new(&exe).current_dir(t.dir.path()).output().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&res.stdout),
@@ -114,10 +107,7 @@ int main(void) {
 
 #[test]
 fn tlsdesc_in_shared_library_stays_dynamic() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     // gnu2 descriptors in a bald-built .so stay R_X86_64_TLSDESC.
     let t = TestDir::new();
     let so = bald_shared_lib(
@@ -136,9 +126,8 @@ int td_bump_exported(int d) { exported_counter += d; return exported_counter; }
     assert!(text.contains("TLSDESC"), "expected R_X86_64_TLSDESC records:\n{text}");
     assert!(!text.contains("STATIC_TLS"), "TLSDESC must not force static TLS:\n{text}");
 
-    let mainsrc = t.path("main.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("main.c"),
         r"
 extern __thread int exported_counter;
 int td_bump(int); int td_bump_exported(int);
@@ -149,18 +138,14 @@ int main(void) {
     return td_bump(9);  /* 42 */
 }
 ",
-    )
-    .unwrap();
+    );
     let res = run_against(&t, &mainsrc, "td");
     assert_eq!(res.status.code(), Some(42), "stderr: {}", String::from_utf8_lossy(&res.stderr));
 }
 
 #[test]
 fn large_model_tls_sequences_relax_in_an_executable() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     // gcc -mcmodel=large -fPIC calls __tls_get_addr as `movabs
     // $__tls_get_addr@PLTOFF,%rax; add %rbx,%rax; call *%rax` after the
     // GD/LD `lea`. GNU ld rewrites the 22 bytes to IE (the variable is in
@@ -168,9 +153,8 @@ fn large_model_tls_sequences_relax_in_an_executable() {
     let t = TestDir::new();
     bald_shared_lib(&t, "libev.so", "ev.c", "__thread int ev = 100;\n", &[]);
     let dir = t.dir.path().to_str().unwrap();
-    let src = t.path("main.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("main.c"),
         r"
 __thread int tv = 42;                        /* GD -> LE */
 extern __thread int ev;                      /* GD -> IE */
@@ -182,8 +166,7 @@ int main(int argc, char **argv) {
     return gd() == 142 && ld(argc) == 9 ? 42 : 1;
 }
 ",
-    )
-    .unwrap();
+    );
     let exe = t.path("m.out");
     checked(
         Command::new("gcc")

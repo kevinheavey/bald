@@ -1,21 +1,20 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn clang_macho(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=x86_64-apple-macos11", "-O1", "-c"])
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -28,9 +27,7 @@ fn ld64(dir: &Path, cache: &str, out: &Path, extra: &[&str], inputs: &[&Path]) -
         .args(inputs)
         .arg("-o")
         .arg(out)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
@@ -57,8 +54,7 @@ fn macho_patch_lets_a_new_weak_definition_preempt_an_archive_member() {
     let m1 = clang_macho(dir, "m1", "int unrelated(int x) { return x; }\n");
     let m2 = clang_macho(dir, "m2", "int f(int x) { return x * 79 + 4989; }\n");
     let archive = dir.join("libm.a");
-    let ar = Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&m2).output().unwrap();
-    assert!(ar.status.success());
+    Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&m2).checked_output();
     let image = dir.join("out.dylib");
     let cache = dir.join("app.cache");
     let cache = cache.to_str().unwrap();

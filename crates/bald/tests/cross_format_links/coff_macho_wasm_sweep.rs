@@ -1,4 +1,5 @@
 use crate::support::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};
@@ -7,8 +8,7 @@ use std::process::Command;
 
 /// Compile `source` (written to `name`) with clang/clang++ for `target`.
 fn compile(t: &P, driver: &str, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new(driver)
         .arg(format!("--target={target}"))
@@ -47,12 +47,11 @@ fn lld_link_full_lto_internalizes_vftables_two_bitcode_modules_share() {
         eprintln!("skipping: llvm-dlltool missing");
         return;
     };
-    std::fs::write(
+    write_fixture(
         t.path("shape.h"),
         "struct Base { virtual int area() { return 1; } int x = 1; };\n\
          struct Square : virtual Base { int area() override { return 4; } };\n",
-    )
-    .unwrap();
+    );
     let flags = ["-flto", "-fno-threadsafe-statics", "-Xclang", "-cfguard"];
     let first = compile(
         &t,

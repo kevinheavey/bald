@@ -1,13 +1,13 @@
 //! Batch b31: GNU ld PRs 26048-26626.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// Link `inputs` with `gcc <flags>` through the GNU personality into `name`
 /// in the temp dir; the link must succeed.
 fn b31_gcc_link(t: &TestDir, flags: &[&str], inputs: &[&PathBuf], name: &str) -> PathBuf {
     let exe = t.path(name);
-    let out = driver(t, "gcc").args(flags).args(inputs).arg("-o").arg(&exe).output().unwrap();
-    assert_success(&out);
+    driver(t, "gcc").args(flags).args(inputs).arg("-o").arg(&exe).checked_output();
     exe
 }
 

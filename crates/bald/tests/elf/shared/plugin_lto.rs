@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 #[test]
 fn lto_link_via_plugin_optimizes_and_runs() {
@@ -68,18 +69,16 @@ fn relocatable_lto_preserves_ir_for_the_final_link() {
     let answer = mk("partial-answer.c", "int answer(void) { return 42; }");
     let main = mk("partial-main.c", "extern int answer(void); int main(void) { return answer(); }");
     let merged = t.path("partial-lto.o");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-o"])
-            .arg(&merged)
-            .args([&main, &answer]),
-        "relocatable LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-o"])
+        .arg(&merged)
+        .args([&main, &answer])
+        .checked_as("relocatable LTO link");
     let sections = readelf_stdout(&["-SW"], &merged);
     assert!(sections.contains(".gnu.lto_"), "all-LTO relocatable link discarded GCC IR sections");
 
     let exe = t.path("partial-lto.out");
-    output_ok(with_bald("gcc", &t).args(["-flto", "-o"]).arg(&exe).arg(&merged), "final LTO link");
+    with_bald("gcc", &t).args(["-flto", "-o"]).arg(&exe).arg(&merged).checked_as("final LTO link");
     assert_eq!(run(&exe).status.code(), Some(42));
 
     // With ordinary code in the mix, -r takes GCC's nolto-rel fallback, as
@@ -90,18 +89,16 @@ fn relocatable_lto_preserves_ir_for_the_final_link() {
         "extern int answer(void), regular(void); int main(void) { return answer() + regular() - 2; }",
     );
     let mixed = t.path("partial-mixed.o");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-o"])
-            .arg(&mixed)
-            .args([&mixed_main, &answer, &regular]),
-        "mixed relocatable LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(["-flto", "-r", "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-o"])
+        .arg(&mixed)
+        .args([&mixed_main, &answer, &regular])
+        .checked_as("mixed relocatable LTO link");
     let sections = readelf_stdout(&["-SW"], &mixed);
     assert!(!sections.contains(".gnu.lto_"), "mixed relocatable link retained slim IR beside machine code");
 
     let exe = t.path("partial-mixed.out");
-    output_ok(with_bald("gcc", &t).args(["-flto", "-o"]).arg(&exe).arg(&mixed), "final mixed LTO link");
+    with_bald("gcc", &t).args(["-flto", "-o"]).arg(&exe).arg(&mixed).checked_as("final mixed LTO link");
     assert_eq!(run(&exe).status.code(), Some(42));
 }
 
@@ -129,21 +126,19 @@ fn relocatable_lto_with_the_llvm_plugin() {
     let b = mk("lr_b.c", "int helper(int x){ return x * 2; }\n");
 
     let partial = t.path("partial.o");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "-plugin"])
-            .arg(&plugin)
-            .args(["-r", "-o"])
-            .arg(&partial)
-            .arg(&a)
-            .arg(&b),
-        "relocatable LTO link with LLVMgold",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "-plugin"])
+        .arg(&plugin)
+        .args(["-r", "-o"])
+        .arg(&partial)
+        .arg(&a)
+        .arg(&b)
+        .checked_as("relocatable LTO link with LLVMgold");
     let header = readelf_stdout(&["-h", "-W"], &partial);
     assert!(header.contains("REL (Relocatable file)"), "{header}");
 
     let exe = t.path("from-partial");
-    output_ok(Command::new("clang").arg("-o").arg(&exe).arg(&partial), "linking bald's partial object");
+    Command::new("clang").arg("-o").arg(&exe).arg(&partial).checked_as("linking bald's partial object");
     let ran = run(&exe);
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n");
     assert_eq!(ran.status.code(), Some(0));
@@ -160,14 +155,13 @@ fn plugin_generated_objects_are_not_dependencies() {
     let g = mk("dg.c", "int g(void) { return 0; }\n");
     let depfile = t.path("lto.d");
     let tar = t.path("lto.tar");
-    let output = output_ok(
-        with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(t.path("lto.out")).arg(&main).arg(&g).arg(format!(
-            "-Wl,--dependency-file={},--reproduce={}",
-            depfile.display(),
-            tar.display()
-        )),
-        "LTO link",
-    );
+    let output = with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-o"])
+        .arg(t.path("lto.out"))
+        .arg(&main)
+        .arg(&g)
+        .arg(format!("-Wl,--dependency-file={},--reproduce={}", depfile.display(), tar.display()))
+        .checked_as("LTO link");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("--reproduce: cannot read"), "{stderr}");
     let rule = std::fs::read_to_string(&depfile).unwrap();

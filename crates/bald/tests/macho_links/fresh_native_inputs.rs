@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::{compile_asm, fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_macho::image::load_commands;
@@ -86,8 +87,7 @@ fn objects_from_a_different_apple_platform_are_rejected() {
     }
     compile_asm(dir, "x86_64-apple-ios14", "edit", ".text\n.globl _f\n_f:ret\n");
     for reference in [true, false] {
-        let output = invocation(dir, reference, false, "ios-simulator", &["edit.o"]).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        invocation(dir, reference, false, "ios-simulator", &["edit.o"]).checked_output();
         failure(
             invocation(dir, reference, false, "watchos-simulator", &["edit.o"]).output().unwrap(),
             "an iOS object in watchOS simulator output",

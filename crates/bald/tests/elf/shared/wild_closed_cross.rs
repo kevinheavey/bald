@@ -3,6 +3,7 @@
 //! issue it comes from and skips when its cross tools are missing.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
@@ -10,8 +11,7 @@ fn tool_available(tool: &str) -> bool {
 }
 
 fn cross_assemble(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let object = src.with_extension("o");
     checked(Command::new(tool).args(flags).arg(&src).arg("-o").arg(&object));
     object

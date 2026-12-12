@@ -3,6 +3,7 @@
 //! and malformed metadata.
 
 use crate::harness::{W, argv, dependency_names, execute_with, os};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::ffi::OsString;
@@ -94,8 +95,7 @@ fn static_dynamic_library_selection() {
                 let Some(needed) = needed else {
                     // Like ELF linkers, wasm-ld rejects a shared object
                     // named in a static link mode.
-                    let out = t.path("static.wasm");
-                    std::fs::write(&out, b"previous").unwrap();
+                    let out = write_fixture(t.path("static.wasm"), b"previous");
                     let mut args = os(&["--no-entry", mode, "--export=result", &search]);
                     args.extend(os(flags));
                     args.extend(argv(&[&source, &"-o", &out]));
@@ -152,8 +152,7 @@ fn shared_signature_check_override() {
 fn shared_interface_mismatches_preserve_output() {
     let Some(t) = W::new() else { return };
     let provider = provider(&t, "int callback(int x){return x;} int data=42;");
-    let out = t.path("kept.wasm");
-    std::fs::write(&out, b"previous").unwrap();
+    let out = write_fixture(t.path("kept.wasm"), b"previous");
     for (declaration, expression) in
         [("extern int callback(void);", "callback()"), ("extern int data(void);", "data()")]
     {

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -95,8 +96,7 @@ fn i386_gnu_shared_go_tls_gotie_with_stacked_gotpc_links() {
     let dir = dir.path();
     // -print-file-name can succeed even without the 32-bit development
     // headers. Compile the real driver before testing the linker.
-    let main = dir.join("main.c");
-    std::fs::write(&main, GO_386_TLS_MAIN).unwrap();
+    let main = write_fixture(dir.join("main.c"), GO_386_TLS_MAIN);
     skip_unless!(
         Command::new("gcc")
             .args(["-m32", "-pthread", "-c"])
@@ -107,8 +107,7 @@ fn i386_gnu_shared_go_tls_gotie_with_stacked_gotpc_links() {
             .is_ok_and(|out| out.status.success()),
         "skipping: gcc -m32 cannot compile the libc/pthread headers"
     );
-    let asm = dir.join("tls.s");
-    std::fs::write(&asm, GO_386_TLS).unwrap();
+    let asm = write_fixture(dir.join("tls.s"), GO_386_TLS);
     let obj = dir.join("tls.o");
     let assembled = Command::new("gcc").args(["-m32", "-c"]).arg(&asm).arg("-o").arg(&obj).output();
     skip_unless!(assembled.is_ok_and(|o| o.status.success()), "skipping: gcc -m32 cannot assemble");

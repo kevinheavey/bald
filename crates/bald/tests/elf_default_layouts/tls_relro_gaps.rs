@@ -2,6 +2,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -19,16 +21,15 @@ fn gnu_tls_relro_gaps_match_mapped_and_unmapped_reference_cases() {
             std::fs::create_dir(&driver).unwrap();
             bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), driver.join("ld")).unwrap();
             let initial = if initialized_tls { " = 4" } else { "" };
-            std::fs::write(
+            write_fixture(
                 directory.path("main.c"),
                 format!(
                     "#include <stdio.h>\n__thread int counter{initial};\n\
                      int value = 3; int *const pointer = &value;\n\
                      int main(void) {{ counter += *pointer; printf(\"%d\\n\", counter); return 0; }}\n"
                 ),
-            )
-            .unwrap();
-            std::fs::write(
+            );
+            write_fixture(
                 directory.path("image.ld"),
                 format!(
                     "SECTIONS {{\n\
@@ -44,8 +45,7 @@ fn gnu_tls_relro_gaps_match_mapped_and_unmapped_reference_cases() {
                      .data : {{ *(.data .data.*) }} .bss : {{ *(.bss .bss.*) }}\n\
                      . = DATA_SEGMENT_END(.); }}\n"
                 ),
-            )
-            .unwrap();
+            );
             let build = Command::new("gcc")
                 .current_dir(directory.path(""))
                 .env("BALD_CACHE", "0")
@@ -74,8 +74,7 @@ fn gnu_tls_relro_gaps_match_mapped_and_unmapped_reference_cases() {
                 String::from_utf8_lossy(&run.stderr)
             );
             assert_eq!(run.stdout, expected);
-            let headers = Command::new("readelf").arg("-lW").arg(directory.path("image")).output().unwrap();
-            assert!(headers.status.success());
+            let headers = Command::new("readelf").arg("-lW").arg(directory.path("image")).checked_output();
             let text = String::from_utf8_lossy(&headers.stdout);
             let regions: Vec<_> = text
                 .lines()

@@ -2,6 +2,7 @@
 use crate::support::run;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald_bin;
 use std::path::Path;
 use std::process::Command;
@@ -124,7 +125,7 @@ fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols
     .unwrap();
     // Keep .bss input-less: these globals must be emitted into .sdata/.sbss
     // even on compiler releases that default to disabling small data.
-    let out = Command::new("clang")
+    Command::new("clang")
         .current_dir(&dir)
         .args([
             "--target=riscv64-linux-gnu",
@@ -138,9 +139,7 @@ fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols
             "-o",
             "fw.o",
         ])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     std::fs::write(
         dir.join("fw.ld"),
         "OUTPUT_ARCH(riscv)\nENTRY(_start)\nSECTIONS\n{\n  . = 0x10000;\n  .text : { *(.text .text.*) }\n\
@@ -150,13 +149,11 @@ fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols
     )
     .unwrap();
     let ld = bald_bin(&dir, &["ld", "ld.lld"]).join("ld.lld");
-    let result = Command::new(&ld)
+    Command::new(&ld)
         .current_dir(&dir)
         .env("BALD_CACHE", "0")
         .args(["-T", "fw.ld", "fw.o", "-o", "fw"])
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "bald ld.lld: {}", String::from_utf8_lossy(&result.stderr));
+        .checked_output();
     let exe = dir.join("fw");
     let (end, counter, ready) = (symbol(&exe, "end"), symbol(&exe, "counter"), symbol(&exe, "ready"));
     let _ = std::fs::remove_dir_all(&dir);

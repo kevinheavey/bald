@@ -1,4 +1,5 @@
 use crate::{asm, asm_for, console, ready, stderr_of};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{bald_as_lld_link, has, readobj, run};
 use std::process::Command;
 
@@ -8,8 +9,7 @@ use std::process::Command;
 fn lld_28927_unparsable_object_error_names_the_file() {
     let Some(t) = ready() else { return };
     let main = asm(&t, "main", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n");
-    let garbage = t.path("garbage_input.obj");
-    std::fs::write(&garbage, b"this is not a COFF object file\n").unwrap();
+    let garbage = write_fixture(t.path("garbage_input.obj"), b"this is not a COFF object file\n");
     let output = console(&t, &t.path("a.exe")).arg(&main).arg(&garbage).output().unwrap();
     assert!(!output.status.success());
     let error = stderr_of(&output);
@@ -42,8 +42,7 @@ fn lld_35449_directive_include_error_names_the_object() {
 fn lld_38313_wrong_machine_library_is_diagnosed() {
     let Some(t) = ready() else { return };
     bald_test_support_host_tools::skip_unless!(has("llvm-dlltool"), "skipping: llvm-dlltool unavailable");
-    let def = t.path("adv.def");
-    std::fs::write(&def, "LIBRARY adv.dll\nEXPORTS\n  RegFoo\n").unwrap();
+    let def = write_fixture(t.path("adv.def"), "LIBRARY adv.dll\nEXPORTS\n  RegFoo\n");
     let library = t.path("adv64.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     let object =

@@ -2,6 +2,7 @@
 use crate::support::symbols;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
 use std::process::Command;
@@ -39,7 +40,7 @@ fn geometry(path: &Path) -> (u64, Vec<u64>, Vec<Vec<u64>>) {
 fn compare(source: &str, flags: &[&str], lld: bool, header_geometry: bool) {
     let t = TestDir::new();
     std::fs::write(t.path("input.s"), source).unwrap();
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]), "gcc");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]).checked_output();
     let mut reference = if lld { reference_lld(Flavor::LdLld) } else { Command::new("ld") };
     let mut common = vec!["-Ttext=0x8000000", "input.o", "-o"];
     if !lld {
@@ -51,10 +52,13 @@ fn compare(source: &str, flags: &[&str], lld: bool, header_geometry: bool) {
     output_ok(reference.current_dir(t.dir.path()).args(&common).arg("ref").args(flags), "reference");
     let linker = t.path(if lld { "ld.lld" } else { "ld.bfd" });
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), &linker).unwrap();
-    output_ok(
-        Command::new(linker).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(&common).arg("out").args(flags),
-        "bald",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .current_dir(t.dir.path())
+        .args(&common)
+        .arg("out")
+        .args(flags)
+        .checked_output();
     let expected = symbols(&t.path("ref"));
     let actual = symbols(&t.path("out"));
     let expected_geometry = geometry(&t.path("ref"));
@@ -160,7 +164,7 @@ fn empty_readonly_start_keeps_later_data_override() {
 fn readonly_start_noop(section: &str) {
     let t = TestDir::new();
     std::fs::write(t.path("input.s"), format!("{TEXT}.section {section},\"a\"\n.long 0\n{BSS}")).unwrap();
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]), "gcc");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]).checked_output();
     let linker = t.path("ld");
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), &linker).unwrap();
     for mode in ["separate-code", "noseparate-code", "separate-loadable-segments"] {

@@ -6,6 +6,7 @@
 //! little-endian twin runs. Shared libraries are compared with mold's (GNU
 //! ld's for ARM big-endian, which mold does not support).
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -882,15 +883,7 @@ fn relocatable_output_links_again() {
             && available(ld[0])
         {
             let exe = t.path("gnu-again");
-            let out = Command::new(ld[0])
-                .args(&ld[1..])
-                .arg("-static")
-                .args(&combined[0].0)
-                .arg("-o")
-                .arg(&exe)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            Command::new(ld[0]).args(&ld[1..]).arg("-static").args(&combined[0].0).arg("-o").arg(&exe).checked_output();
             let run = Command::new(qemu).arg(&exe).output().unwrap();
             assert_eq!(run.stdout, b"ok\n", "{}: GNU ld's relink", v.name);
         }
@@ -1064,7 +1057,7 @@ fn shared_libraries_and_their_users_match_reference_linkers() {
         {
             let lib = t.path("lib-be.o");
             let gnu = t.path("gnu.so");
-            let out = Command::new(ld[0])
+            Command::new(ld[0])
                 .args(&ld[1..])
                 .args(["-shared", "-soname", "libt.so", "--hash-style=both"])
                 .arg(&lib)
@@ -1072,9 +1065,7 @@ fn shared_libraries_and_their_users_match_reference_linkers() {
                 .arg(t.path("libc-be.so"))
                 .arg("-o")
                 .arg(&gnu)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             // GNU ld adds section symbols and, on aarch64, the TLSDESC tags
             // of a lazy descriptor scheme it keeps for every library.
             // Nor does it give a library a PT_PHDR; on RISC-V it leaves an
@@ -1108,15 +1099,13 @@ fn thunks_and_veneers_reach_their_targets() {
         for big in [true, false] {
             let objs = [t.program(big, false), vec![t.start(big, false)]].concat();
             let name = format!("veneer-{}", if big { "be" } else { "le" });
-            let out = Command::new(bald_test_support_base::bald_bfd_executable())
+            Command::new(bald_test_support_base::bald_bfd_executable())
                 .args(["--no-fork", "-static", "-e", "_start"])
                 .args(&objs)
                 .arg("-o")
                 .arg(t.path(&name))
                 .env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", "1000")
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             t.run_ok(big, &t.path(&name));
             images.push(t.path(&name));
         }
@@ -1136,15 +1125,13 @@ fn thunks_and_veneers_reach_their_targets() {
             let tag = if big { "be" } else { "le" };
             let compiler = if big { v.cc } else { v.cc_le };
             let filler_obj = t.path(&format!("filler-{tag}.o"));
-            let out = Command::new(compiler[0])
+            Command::new(compiler[0])
                 .args(&compiler[1..])
                 .arg("-c")
                 .arg(&filler)
                 .arg("-o")
                 .arg(&filler_obj)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                .checked_output();
             let mut objs = [vec![t.start(big, false)], t.program(big, false)].concat();
             // main, the gap, then the Thumb code main calls.
             let thumb = objs.pop().unwrap();

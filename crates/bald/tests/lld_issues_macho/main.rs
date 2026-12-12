@@ -7,6 +7,7 @@ mod links;
 mod malformed_objects;
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, llvm_tool};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -45,14 +46,12 @@ impl Lab {
     pub(crate) fn asm(&self, triple: &str, name: &str, source: &str) -> PathBuf {
         let source_path = self.write(&format!("{name}.s"), source);
         let object = self.path(&format!("{name}.o"));
-        let out = llvm_tool("llvm-mc")
+        llvm_tool("llvm-mc")
             .arg(format!("-triple={triple}"))
             .args(["-filetype=obj", "-o"])
             .arg(&object)
             .arg(&source_path)
-            .output()
-            .unwrap();
-        assert_success(&out, "llvm-mc");
+            .checked_output();
         object
     }
 
@@ -79,8 +78,7 @@ impl Lab {
     pub(crate) fn yaml(&self, name: &str, text: &str) -> PathBuf {
         let yaml = self.write(&format!("{name}.yaml"), text);
         let object = self.path(name);
-        let out = llvm_tool("yaml2obj").arg(&yaml).arg("-o").arg(&object).output().unwrap();
-        assert_success(&out, "yaml2obj");
+        llvm_tool("yaml2obj").arg(&yaml).arg("-o").arg(&object).checked_output();
         object
     }
 
@@ -137,9 +135,7 @@ impl Lab {
 
 /// The stdout of `llvm-objdump --macho <flags> <path>`.
 pub(crate) fn objdump(flags: &[&str], path: &Path) -> String {
-    let out = llvm_tool("llvm-objdump").arg("--macho").args(flags).arg(path).output().unwrap();
-    assert_success(&out, "llvm-objdump");
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    llvm_tool("llvm-objdump").arg("--macho").args(flags).arg(path).checked_stdout()
 }
 
 /// Each second-level `__unwind_info` entry as `(function offset, encoding)`.

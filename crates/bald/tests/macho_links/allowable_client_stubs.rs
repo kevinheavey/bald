@@ -1,7 +1,7 @@
 use crate::retained_link_fixture::{ARCHES, RetainedLinks};
 use crate::stub_reexport_reachability::{client_flags, document, library, referrer};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::lld_pairs::LldPairs;
-use bald_test_support_macho::macho::assert_success;
 use bald_test_support_macho::macho::ld64;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -44,14 +44,12 @@ fn client_restricted_libraries_admit_only_their_clients() {
     let v5 = v5(&t, "v5.tbd", &["arm64-macos"], &["arm64-macos"]);
     let provider = t.asm("arm64", ".text\n.globl _foo\n_foo: ret\n");
     let binary = t.path("clients.dylib");
-    let built = Command::new(ld64())
+    Command::new(ld64())
         .args(["-arch", "arm64", "-platform_version", "macos", "13", "13", "-dylib", "-allowable_client", "Allowed"])
         .arg(&provider)
         .arg("-o")
         .arg(&binary)
-        .output()
-        .unwrap();
-    assert_success(&built, "ld64.lld -allowable_client");
+        .checked_output();
     for library in [&yaml, &old, &v5, &binary] {
         for reference in [false, true] {
             for (client, success) in [(None, false), (Some("Allowed"), true), (Some("Denied"), false)] {

@@ -4,7 +4,8 @@
 //! no `.sdata` or `.data` contents bald found no section owning gp (the
 //! empty `.data` every `as` object carries stood in) and relaxed nothing.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -21,20 +22,18 @@ fn small_data_relaxes_against_gp_without_a_data_section() {
          \x20.section .sbss,\"aw\",@nobits\n .p2align 2\n .space 256\nv: .space 4\n",
     )
     .unwrap();
-    output_ok(
-        Command::new("riscv64-linux-gnu-as").current_dir(t.dir.path()).args(["-march=rv64gc", "a.s", "-o", "a.o"]),
-        "as",
-    );
+    Command::new("riscv64-linux-gnu-as")
+        .current_dir(t.dir.path())
+        .args(["-march=rv64gc", "a.s", "-o", "a.o"])
+        .checked_output();
     let exe = t.path("out");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
-            .args(["-flavor", "ld.bfd", "a.o", "-o"])
-            .arg(&exe),
-        "bald",
-    );
-    let dump = output_ok(Command::new("riscv64-linux-gnu-objdump").arg("-d").arg(&exe), "objdump");
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .current_dir(t.dir.path())
+        .args(["-flavor", "ld.bfd", "a.o", "-o"])
+        .arg(&exe)
+        .checked_output();
+    let dump = Command::new("riscv64-linux-gnu-objdump").arg("-d").arg(&exe).checked_output();
     let text = String::from_utf8_lossy(&dump.stdout);
     assert_eq!(text.matches("(gp)").count(), 2, "{text}");
     assert!(!text.contains("lui\ta0"), "{text}");

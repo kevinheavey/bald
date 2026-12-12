@@ -6,6 +6,8 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_libc::link_via_gcc;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::{driver, plain_with, write_file, x86_64_host};
 use bald_test_support_pe::pe::stderr;
 use std::path::{Path, PathBuf};
@@ -269,13 +271,11 @@ fn section_and_segment_addresses_are_hexadecimal() {
         assert_eq!(loads(&exe)[0].vaddr, 0x100_0000, "{args:?}");
     }
     let lld = t.path("lld-image-base");
-    let out = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .args(["-flavor", "gnu", "--image-base=16777216", "-o"])
         .arg(&lld)
         .arg(t.path("bare.o"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
+        .checked_output();
     assert_eq!(loads(&lld)[0].vaddr, 0x100_0000);
     // GNU ld 2.44: "invalid hex number `0x'" (likewise `1g', `0x+1', `+').
     for bad in ["-Ttext=0x", "-Ttext=1g", "-Ttext=0x+1", "-Ttext=+"] {
@@ -1030,14 +1030,12 @@ fn lld_script_segments_follow_permissions_not_page_gaps() {
          mov $60, %eax\n syscall\n.section .rodata,\"a\"\nro: .quad 30\n.data\nrw: .quad 4\n",
         &[],
     );
-    let script = t.path("gaps.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("gaps.ld"),
         "SECTIONS {\n . = SIZEOF_HEADERS + 0x400000;\n .text : { *(.text) }\n\
          . = ALIGN(0x1000);\n .rodata : { *(.rodata) }\n . = ALIGN(0x1000);\n\
          .data : { *(.data) }\n .bss : { *(.bss) }\n}\n",
-    )
-    .unwrap();
+    );
     for (args, want) in [(&[][..], &["R", "RE", "R", "RW"][..]), (&["--no-rosegment"], &["RE", "RW"])] {
         let mut shapes = Vec::new();
         for lld in [true, false] {

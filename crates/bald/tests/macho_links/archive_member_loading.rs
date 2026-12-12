@@ -1,5 +1,6 @@
 use crate::support::{llvm_archive, macho_tools, macos11_pairs};
-use bald_test_support_macho::macho::{assert_success, llvm_tool};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::llvm_tool;
 use std::path::{Path, PathBuf};
 
 const MAIN: &str = ".text\n.globl _main\n_main:ret\n";
@@ -59,8 +60,7 @@ fn objc_does_not_force_load_metadata_only_members() {
 #[test]
 fn mixed_archives_keep_native_members_force_loaded() {
     bald_test_support_host_tools::skip_unless!(macho_tools());
-    let libdir = llvm_tool("llvm-config").arg("--libdir").output().unwrap();
-    assert_success(&libdir, "llvm-config");
+    let libdir = llvm_tool("llvm-config").arg("--libdir").checked_output();
     let libdir = PathBuf::from(String::from_utf8_lossy(&libdir.stdout).trim());
     let Some(library) = ["libLTO.so", "libLTO.dylib"].iter().map(|name| libdir.join(name)).find(|p| p.is_file()) else {
         eprintln!("skipping: no libLTO in {}", libdir.display());

@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use crate::support::{bald, clang};
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -8,8 +10,7 @@ use std::process::Command;
 /// success, so the test documents what GNU ld accepts.
 fn reference_accepts(t: &TestDir, reference: &str, args: &[&str]) {
     if Path::new(reference).exists() {
-        let output = Command::new(reference).current_dir(t.dir.path()).args(args).output().expect("run GNU ld");
-        assert!(output.status.success(), "GNU ld refused:\n{}", String::from_utf8_lossy(&output.stderr));
+        Command::new(reference).current_dir(t.dir.path()).args(args).checked_output();
     }
 }
 
@@ -98,7 +99,7 @@ fn arm_kernel_orphan_error_ignores_got_sections_ld_never_makes() {
 
 /// The program headers of `image`, as `(type, p_filesz, flags)`.
 fn load_segments(image: &Path) -> Vec<(String, u64, String)> {
-    let output = output_ok(Command::new("readelf").arg("-lW").arg(image), "readelf");
+    let output = Command::new("readelf").arg("-lW").arg(image).checked_output();
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
@@ -121,23 +122,19 @@ fn nmagic_image_without_data_ends_at_its_last_section() {
     let Some(t) = TestDir::requiring(&["gcc", "readelf"], "gcc or readelf not installed") else {
         return;
     };
-    let src = t.path("boot.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("boot.c"),
         "static const char msg[] = \"booting\";\n\
          void _start(void) { volatile unsigned short *vga = (unsigned short *)0xb8000;\n\
          for (int i = 0; msg[i]; i++) vga[i] = 0x0f00 | msg[i]; for (;;) __asm__(\"hlt\"); }\n",
-    )
-    .unwrap();
-    output_ok(
-        Command::new("gcc")
-            .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-stack-protector"])
-            .args(["-fcf-protection=none", "-c"])
-            .arg(&src)
-            .arg("-o")
-            .arg(t.path("boot.o")),
-        "gcc",
     );
+    Command::new("gcc")
+        .args(["-O2", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables", "-fno-stack-protector"])
+        .args(["-fcf-protection=none", "-c"])
+        .arg(&src)
+        .arg("-o")
+        .arg(t.path("boot.o"))
+        .checked_output();
     let args = ["-n", "-Ttext=0x100000", "-z", "noexecstack", "boot.o"];
     let reference = "/opt/bald-test/binutils-2.44/bin/ld";
     if Path::new(reference).exists() {

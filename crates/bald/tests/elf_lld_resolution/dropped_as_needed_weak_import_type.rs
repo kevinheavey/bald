@@ -5,6 +5,7 @@
 //! FUNC import in every gcc `-shared` link against an unneeded libc).
 
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -24,14 +25,12 @@ fn lld_dropped_as_needed_weak_import_keeps_its_type() {
     assemble("l", ".globl f, d\n.type f,@function\n.type d,@object\nf: ret\n.data\nd: .long 0\n.size d,4\n");
     assemble("a", ".weak f, d\n.globl g\ng: call f@PLT\nmovq d@GOTPCREL(%rip), %rax\nret\n");
     let link = |args: &[&str]| {
-        let out = Command::new(bald_executable())
+        Command::new(bald_executable())
             .current_dir(&dir)
             .env("BALD_CACHE", "0")
             .args(["-flavor", "ld.lld"])
             .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     };
     link(&["-shared", "l.o", "-o", "libl.so"]);
     for (output, kind) in [("out.so", "-shared"), ("out", "--no-pie")] {

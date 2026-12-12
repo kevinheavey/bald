@@ -1,5 +1,6 @@
 #![cfg(not(windows))]
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -40,7 +41,7 @@ fn cxx_exceptions_unwind_and_catch_native() {
     };
     let src = write_file(&t, "exc.cpp", EXC_CPP);
     let exe = t.path("exc.out");
-    output_ok(driver(&t, "g++").args(["-O2", "-o"]).arg(&exe).arg(&src), "g++ -> bald link");
+    driver(&t, "g++").args(["-O2", "-o"]).arg(&exe).arg(&src).checked_as("g++ -> bald link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "score=3\n");
     assert_eq!(res.status.code(), Some(0), "C++ exceptions should be caught, not terminate");
@@ -85,7 +86,7 @@ fn preinit_array_does_not_drag_got_plt_into_relro() {
          int main(void){ printf(\"ok\\n\"); return 0; }\n",
     );
     let exe = t.path("pre.out");
-    output_ok(driver(&t, "cc").args(["-no-pie", "-o"]).arg(&exe).arg(&src), "cc -no-pie link");
+    driver(&t, "cc").args(["-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("cc -no-pie link");
 
     let (gotplt, gotplt_size) = readelf_stdout(&["-SW"], &exe)
         .lines()
@@ -468,14 +469,12 @@ fn arm_merged_float_abi_preserves_explicit_and_static_interpreter_policy() {
     let main = clang_object(&t.path("arm-main.c"), "int f(void); int _start(void){return f();}", &flags);
     let provider = clang_object(&t.path("arm-provider.c"), "int f(void){return 1;}", &flags);
     let library = t.path("arm-provider.so");
-    output_ok(
-        std::process::Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["-flavor", "ld.bfd"])
-            .args(["--no-fork", "-shared", "-o"])
-            .arg(&library)
-            .arg(&provider),
-        "ARM hard-float provider",
-    );
+    std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["-flavor", "ld.bfd"])
+        .args(["--no-fork", "-shared", "-o"])
+        .arg(&library)
+        .arg(&provider)
+        .checked_as("ARM hard-float provider");
     for (name, options, expected, static_output) in [
         ("auto", &[][..], Some("/lib/ld-linux-armhf.so.3"), false),
         ("explicit", &["--dynamic-linker=/custom/loader"], Some("/custom/loader"), false),
@@ -483,16 +482,14 @@ fn arm_merged_float_abi_preserves_explicit_and_static_interpreter_policy() {
         ("static", &["-static"], None, true),
     ] {
         let image = t.path(name);
-        output_ok(
-            std::process::Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["-flavor", "ld.bfd"])
-                .args(["--no-fork", "-e", "_start", "-o"])
-                .arg(&image)
-                .args(options)
-                .arg(&main)
-                .arg(if static_output { &provider } else { &library }),
-            "ARM interpreter policy",
-        );
+        std::process::Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["-flavor", "ld.bfd"])
+            .args(["--no-fork", "-e", "_start", "-o"])
+            .arg(&image)
+            .args(options)
+            .arg(&main)
+            .arg(if static_output { &provider } else { &library })
+            .checked_as("ARM interpreter policy");
         let headers = readelf_stdout(&["-lW"], &image);
         if let Some(expected) = expected {
             assert!(headers.contains(&format!("interpreter: {expected}]")), "{headers}");

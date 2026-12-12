@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -98,13 +99,11 @@ fn gnu_llvmgold_claims_clang_fat_lto_objects_from_their_bitcode() {
     );
     let out = case.clang(&["-flto", "-fuse-ld=bfd", "m.o", "a.o", "b.o", "-o", "prog"]);
     assert!(out.status.success(), "bald refused the link: {}", String::from_utf8_lossy(&out.stderr));
-    let run = Command::new(case.dir.join("prog")).output().unwrap();
-    assert!(run.status.success());
+    let run = Command::new(case.dir.join("prog")).checked_output();
     assert_eq!(String::from_utf8_lossy(&run.stdout), "ctor main\nctor fb\nctor fa\n3\n");
     let out = case.clang(&["-flto", "-fuse-ld=lld", "m.o", "a.o", "b.o", "-o", "native"]);
     assert!(out.status.success(), "lld-mode link: {}", String::from_utf8_lossy(&out.stderr));
-    let run = Command::new(case.dir.join("native")).output().unwrap();
-    assert!(run.status.success());
+    let run = Command::new(case.dir.join("native")).checked_output();
     // The generated object takes the place of the first bitcode file, `m.o`,
     // not the end of the link (LLD #38738), while `b.o` stays machine code.
     assert_eq!(String::from_utf8_lossy(&run.stdout), "ctor main\nctor fa\nctor fb\n3\n");
@@ -182,8 +181,6 @@ fn gnu_gcc_lto_common_overridden_by_an_initialized_library_definition_links_on_a
         .arg("-E")
         .arg(format!("LD_LIBRARY_PATH={}", case.dir.display()))
         .arg(case.dir.join("prog"))
-        .output()
-        .unwrap();
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        .checked_output();
     assert_eq!(String::from_utf8_lossy(&run.stdout), "547\n", "{}", String::from_utf8_lossy(&run.stderr));
 }

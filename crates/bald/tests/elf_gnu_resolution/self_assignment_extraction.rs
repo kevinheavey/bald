@@ -3,6 +3,7 @@
 //! assigns, except for an assignment that reads the name it assigns (`fc =
 //! fc + 0`, `--defsym=fc=fc`): that read is of the definition it replaces.
 use bald_test_support_base::elf_core::{TestDir, run};
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn an_assignment_reading_its_own_name_extracts_the_member_that_defines_it() {
@@ -19,8 +20,7 @@ fn an_assignment_reading_its_own_name_extracts_the_member_that_defines_it() {
         &[],
     );
     t.archive("libfc.a", &[&member], "rcs");
-    let script = t.path("self.ld");
-    std::fs::write(&script, "fc = fc + 0;\ng = fc;\n").unwrap();
+    let script = write_fixture(t.path("self.ld"), "fc = fc + 0;\ng = fc;\n");
     let script = script.to_str().unwrap();
     for args in [
         &["--defsym=fc=fc", "--defsym=g=fc"][..],

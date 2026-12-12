@@ -2,6 +2,8 @@
 use crate::support::{link, tool};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,17 +12,14 @@ fn setup() -> Option<TestDir> {
 }
 
 fn assemble(dir: &Path, name: &str, source: &str) -> String {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = format!("{name}.o");
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "aarch64-linux-gnu"])
         .arg(&src)
         .arg("-o")
         .arg(dir.join(&obj))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 

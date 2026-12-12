@@ -1,5 +1,6 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::{available, readelf};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use std::{path::Path, process::Command};
@@ -186,8 +187,7 @@ fn bstatic_refuses_a_named_shared_library() {
     let foo = compile("foo", "int foo(void) { return 1; }");
     let library = root.join("libfoo.so");
     success(reference_lld(Flavor::LdLld).args(["-shared", "-o"]).arg(&library).arg(&foo));
-    let script = root.join("foo.ld");
-    std::fs::write(&script, format!("INPUT({})\n", library.display())).unwrap();
+    let script = write_fixture(root.join("foo.ld"), format!("INPUT({})\n", library.display()));
     let link = |flags: &[&str], input: &Path| {
         Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["--no-fork", "-o"])
@@ -249,8 +249,7 @@ fn script_library_follows_bstatic_and_records_its_name() {
     let real = compile("real", "int real(void) { return 1; }");
     success(reference_lld(Flavor::LdLld).args(["-shared", "-o"]).arg(lib.join("libreal.so")).arg(&real));
     success(Command::new("llvm-ar").arg("rcs").arg(lib.join("libreal.a")).arg(&real));
-    let script = root.join("real.ld");
-    std::fs::write(&script, "INPUT(-lreal)\n").unwrap();
+    let script = write_fixture(root.join("real.ld"), "INPUT(-lreal)\n");
     for (flags, needed) in [(&[][..], Some("[libreal.so]")), (&["-Bstatic"], None)] {
         let out = root.join("out");
         let output = Command::new(bald_test_support_base::bald_bfd_executable())

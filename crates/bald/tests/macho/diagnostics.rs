@@ -1,4 +1,5 @@
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::macho::{
     ARM64, Md, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, nm, nm_with,
@@ -51,19 +52,16 @@ fn demangle_renders_cpp_symbols_in_diagnostics() {
 fn debug_map_names_the_source_and_an_absolute_object_path() {
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let obj = t.path("srcname.o");
-    std::fs::write(
+    write_fixture(
         t.path("srcname.c"),
         "int srcname_fn(int x){ return x + 1; }\nint main(void){ return srcname_fn(6); }\n",
-    )
-    .unwrap();
+    );
     // -gdwarf-5 for DW_FORM_strx, and a relative input path so DW_AT_name is
     // the bare file name and only DW_AT_comp_dir says where it lives.
-    output_ok(
-        Command::new("clang")
-            .args(["-target", ARM64, "-gdwarf-5", "-O0", "-c", "srcname.c", "-o", "srcname.o"])
-            .current_dir(t.dir.path()),
-        "clang",
-    );
+    Command::new("clang")
+        .args(["-target", ARM64, "-gdwarf-5", "-O0", "-c", "srcname.c", "-o", "srcname.o"])
+        .current_dir(t.dir.path())
+        .checked_output();
     let abbrev = llvm_tool("llvm-dwarfdump").arg("--debug-abbrev").arg(&obj).output().unwrap();
     let abbrev = String::from_utf8_lossy(&abbrev.stdout);
     assert!(
@@ -107,8 +105,7 @@ fn debug_map_names_the_source_and_an_absolute_object_path() {
     let exe = t.path("dm_exe");
     assert!(Command::new("clang").arg(&partial).arg("-o").arg(&exe).status().unwrap().success());
     let dsym = t.path("elsewhere.dSYM");
-    let ds = Command::new("dsymutil").arg(&exe).arg("-o").arg(&dsym).current_dir("/").output().unwrap();
-    assert_success(&ds, "dsymutil");
+    let ds = Command::new("dsymutil").arg(&exe).arg("-o").arg(&dsym).current_dir("/").checked_output();
     let dwarf = dsym.join("Contents/Resources/DWARF").join(exe.file_name().unwrap());
     let dump = llvm_tool("llvm-dwarfdump").arg("--debug-info").arg(&dwarf).output().unwrap();
     assert!(
@@ -481,8 +478,7 @@ fn section_based_literal_relocation_outside_the_section_is_an_error() {
         let header = (bytes.windows(10)).position(|name| name == b"__cstring\0").expect("no __cstring header");
         let addr = u64::from_le_bytes(bytes[header + 32..header + 40].try_into().unwrap());
         bytes[header + 32..header + 40].copy_from_slice(&(addr + 0x100).to_le_bytes());
-        let bad = t.path(&format!("cs-bad-{kind}.o"));
-        std::fs::write(&bad, bytes).unwrap();
+        let bad = write_fixture(t.path(&format!("cs-bad-{kind}.o")), bytes);
         let (_, output) = t.link_to(&format!("cs-bad-{kind}.out"), &[&bad], &flags);
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -533,8 +529,7 @@ fn subtractor_pair_literal_target_outside_the_section_is_an_error() {
                 }
             }
             let name = format!("cs-sub-{arch}-{delta}");
-            let input = t.path(&format!("{name}.o"));
-            std::fs::write(&input, bytes).unwrap();
+            let input = write_fixture(t.path(&format!("{name}.o")), bytes);
             let flags = ["-static", "-e", "_main", "-arch", arch];
             let (_, output) = t.link_to(&format!("{name}.out"), &[&input], &flags);
             let error = String::from_utf8_lossy(&output.stderr);
@@ -615,8 +610,7 @@ fn executable_chained_rebases_below_the_image_base_are_rejected() {
                 ),
             );
             let flags = sdk.with(&["-arch", arch, "-platform_version", "macos", "13", "13", "-fixup_chains"]);
-            let path = t.path("below.out");
-            std::fs::write(&path, b"existing output").unwrap();
+            let path = write_fixture(t.path("below.out"), b"existing output");
             let (_, output) = t.link_to("below.out", &[&object], &flags);
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(!output.status.success() && stderr.contains("does not fit"), "{arch}: {bias}: {stderr}");

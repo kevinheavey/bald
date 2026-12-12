@@ -4,6 +4,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout, sym_addr};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -86,8 +87,7 @@ fn partial_script_groups_share_their_replayed_output_storage() {
         ".text\n.long 5\n.section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\nfoo: .quad 0x11223344\n.section .text.bar,\"axG\",@progbits,bar,comdat\n.globl bar\nbar: .quad 0x55667788\n",
         &[],
     );
-    let script = t.path("combine.lds");
-    std::fs::write(&script, "SECTIONS { .text : { *(.text .text.*) } }").unwrap();
+    let script = write_fixture(t.path("combine.lds"), "SECTIONS { .text : { *(.text .text.*) } }");
     // lld merges the group members into the scripted `.text`; GNU ld (and
     // bald in its default GNU mode) keeps each as its own grouped section.
     let bald_lld = t.path("ld.lld");
@@ -127,8 +127,7 @@ fn partial_script_groups_share_their_replayed_output_storage() {
 fn bald_lld_link(t: &TestDir, source: &str, script: &str) -> std::path::PathBuf {
     let linker = bald_as(t.dir.path(), "ld.lld");
     let object = clang_object(&t.path("in.s"), source, &[]);
-    let script_path = t.path("script.ld");
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path("script.ld"), script);
     let image = t.path("image");
     link(&linker, &image, &[&object], &["-T", script_path.to_str().unwrap()]);
     image

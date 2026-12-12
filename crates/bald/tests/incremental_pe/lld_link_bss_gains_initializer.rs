@@ -4,6 +4,7 @@
 //! the new contents (and the bytes were written into the next section's
 //! file range). Such a patch now falls back to a full link.
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{contains_bytes, pe_section};
 use std::path::Path;
@@ -38,13 +39,11 @@ fn an_initialized_patch_never_lands_in_zero_fill() {
         assert!(status.success());
     };
     let link = || {
-        let output = Command::new(bald_test_support_base::bald_executable())
+        Command::new(bald_test_support_base::bald_executable())
             .current_dir(d)
             .args(["-flavor", "link", "/nodefaultlib", "/entry:run", "/subsystem:console", "/out:out.exe"])
             .args(["main.o", "u0.o", "lib.a", "/incremental"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
     };
     member("int arr1[3];\nint report1(void) { return arr1[0]; }\n");
     link();

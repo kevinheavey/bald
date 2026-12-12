@@ -9,6 +9,7 @@ mod driver;
 mod layout;
 mod resolution;
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald_as_lld_link, has, header_field, hex, read_at_rva, run, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -25,8 +26,7 @@ fn ready() -> Option<P> {
 
 /// Assemble `source` for `triple` into `<name>.obj`.
 fn asm_for(t: &P, triple: &str, name: &str, source: &str) -> PathBuf {
-    let path = t.path(&format!("{name}.s"));
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}.s")), source);
     let object = t.path(&format!("{name}.obj"));
     run(Command::new("llvm-mc").args(["-triple", triple, "-filetype=obj", "-o"]).arg(&object).arg(&path));
     object

@@ -2,6 +2,8 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 fn notes(path: &std::path::Path) -> String {
@@ -26,10 +28,12 @@ fn eight_aligned_property_sections_frame_foreign_notes_by_eight() {
         &[],
     );
     let exe = t.path("image");
-    output_ok(
-        Command::new(bald_executable()).env("BALD_CACHE", "0").arg("-o").arg(&exe).arg(&object),
-        "link 8-aligned property notes",
-    );
+    Command::new(bald_executable())
+        .env("BALD_CACHE", "0")
+        .arg("-o")
+        .arg(&exe)
+        .arg(&object)
+        .checked_as("link 8-aligned property notes");
     let text = notes(&exe);
     assert!(text.contains("x86 feature: IBT, SHSTK"), "{text}");
 }
@@ -60,15 +64,13 @@ fn lld_section_offset_minus_one_is_compared_in_the_offset_domain() {
          .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let script = t.path("end.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("end.ld"),
         "SECTIONS {\n  . = 0x10000;\n  .text : { *(.text) }\n\
          .data : { *(.data) }\n  outside = ADDR(.data) - 1;\n\
          outside_text = ADDR(.text) - 1;\n  plus = ADDR(.data) + 0xffffffffffffffff;\n\
          outside_abs = ABSOLUTE(ADDR(.data) - 1);\n  below = ADDR(.data) - 2;\n}\n",
-    )
-    .unwrap();
+    );
     let mut outputs = Vec::new();
     for reference in [false, true] {
         let exe = t.path(if reference { "lld" } else { "bald" });

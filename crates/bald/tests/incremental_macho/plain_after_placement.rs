@@ -1,5 +1,6 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success, exit_code};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::{Md, exit_code};
 
 /// After the general placer moves an object, same-size edits still take the
 /// plain-byte patch: to the object it placed, whose coordinates it records
@@ -36,9 +37,7 @@ fn same_size_edits_after_a_placed_patch_take_the_plain_patch() {
             .arg("-o")
             .arg(t.path("out"))
             .env("BALD_CACHE", t.path("cache"))
-            .output()
-            .unwrap();
-        assert_success(&result, "incremental link");
+            .checked_output();
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
     main(1, 0);

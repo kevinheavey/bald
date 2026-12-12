@@ -2,13 +2,14 @@
 use crate::support::symbols;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::process::Command;
 
 fn compare(source: &str, flags: &[&str], lld: bool) {
     let t = TestDir::new();
     std::fs::write(t.path("input.s"), source).unwrap();
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]), "gcc");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "input.s", "-o", "input.o"]).checked_output();
     let mut reference = if lld { reference_lld(Flavor::LdLld) } else { Command::new("ld") };
     output_ok(
         reference.current_dir(t.dir.path()).args(["-Ttext=0x8000000", "input.o", "-o", "ref"]).args(flags),
@@ -16,14 +17,12 @@ fn compare(source: &str, flags: &[&str], lld: bool) {
     );
     let linker = t.path(if lld { "ld.lld" } else { "ld.bfd" });
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), &linker).unwrap();
-    output_ok(
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
-            .args(["-Ttext=0x8000000", "input.o", "-o", "out"])
-            .args(flags),
-        "bald",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .current_dir(t.dir.path())
+        .args(["-Ttext=0x8000000", "input.o", "-o", "out"])
+        .args(flags)
+        .checked_output();
     let reference = symbols(&t.path("ref"));
     let actual = symbols(&t.path("out"));
     for name in ["_start", "buf", "data", "_edata", "__bss_start", "_end"] {

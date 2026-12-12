@@ -1,6 +1,7 @@
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
-use bald_test_support_macho::macho::{Md, assert_success, have_arm64_clang};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::{Md, have_arm64_clang};
 use std::process::Command;
 
 #[test]
@@ -34,9 +35,7 @@ fn identical_images_cannot_revive_snapshots_from_an_earlier_policy() {
             .arg(t.path("out"))
             .args([t.path("foo.o"), t.path("bar.o")])
             .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&output, "policy transition");
+            .checked_output();
         String::from_utf8(output.stderr).unwrap()
     };
     object("foo", 7);

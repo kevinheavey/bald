@@ -9,6 +9,7 @@ use crate::support::assemble;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, read_at_rva, tools};
 use std::process::Command;
@@ -29,9 +30,7 @@ fn link(t: &P, marker: &str) -> String {
         .arg(format!("/out:{}", t.path("app.exe").display()))
         .args(["consumer.obj", "data.obj", marker].iter().map(|input| t.path(input)))
         .env("BALD_CACHE", t.path("app.cache"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8(output.stderr).unwrap()
 }
 

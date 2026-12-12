@@ -3,6 +3,8 @@
 //! bug. Each test names the issue it comes from.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn tool_available(tool: &str) -> bool {
@@ -44,9 +46,7 @@ fn rejected(out: &Output) -> String {
 }
 
 fn objdump(args: &[&str], image: &Path) -> String {
-    let out = Command::new("objdump").args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    Command::new("objdump").args(args).arg(image).checked_stdout()
 }
 
 /// Wild #2102: an output section named with fewer than four characters in a
@@ -374,8 +374,7 @@ fn wild_2998_failed_link_leaves_no_new_output() {
         "extern char far_away[];\nunsigned int f(void) { return (unsigned int)(unsigned long)far_away; }\nvoid _start(void) { for (;;) ; }\n",
     );
     let far = gas(&t, "far.s", ".globl far_away\nfar_away = 0x200000000\n");
-    let out = t.path("out");
-    std::fs::write(&out, "old output\n").unwrap();
+    let out = write_fixture(t.path("out"), "old output\n");
     rejected(&link(gnu(), &["-static", "-e", "_start"], &[&user, &far], &out));
     if let Ok(bytes) = std::fs::read(&out) {
         assert!(!bytes.starts_with(b"\x7fELF"), "a failed link wrote an ELF output");
@@ -425,8 +424,7 @@ fn wild_2985_compressed_section_size_mismatch_is_rejected() {
     let offset = usize::from_str_radix(line.split(']').nth(1).unwrap().split_whitespace().nth(3).unwrap(), 16).unwrap();
     let mut bytes = std::fs::read(&control).unwrap();
     bytes[offset + 8..offset + 16].copy_from_slice(&(1u64 << 20).to_le_bytes());
-    let trigger = t.path("trigger.o");
-    std::fs::write(&trigger, bytes).unwrap();
+    let trigger = write_fixture(t.path("trigger.o"), bytes);
     rejected(&link(gnu(), &["-r"], &[&trigger], &t.path("trigger.out")));
 }
 

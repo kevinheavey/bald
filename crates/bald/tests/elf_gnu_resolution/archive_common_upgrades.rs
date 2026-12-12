@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr_opt};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -16,7 +17,7 @@ fn only_data_archive_definitions_upgrade_a_common_symbol() {
         );
         let object = t.obj("provider.s", &source, &[]);
         let archive = t.path("libprovider.a");
-        output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&object), "ar");
+        Command::new("ar").arg("rcs").arg(&archive).arg(&object).checked_output();
         let image = t.path("image");
         let result = Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")
@@ -42,9 +43,9 @@ fn lld_forced_roots_are_read_before_libraries_and_late_entry_roots() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let provider = t.obj("forced.s", ".text\n.globl forced\nforced: ret\n.globl marker\n.set marker,23\n", &[]);
     let archive = t.path("libforced.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&provider), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&provider).checked_output();
     let shared = t.path("libforced.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&shared), "ld");
+    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&shared).checked_output();
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
     for explicit in [false, true] {
@@ -70,7 +71,7 @@ fn lld_fortran_common_only_consults_archives_read_after_the_common() {
         &[],
     );
     let archive = t.path("liborder.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&provider), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&provider).checked_output();
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
     for grouped in [false, true] {
@@ -101,9 +102,9 @@ fn an_unneeded_dso_does_not_shadow_an_archive_definition() {
     let main = t.obj("need.s", ".text\n.globl _start\n_start: call value\n", &[]);
     let provider = t.obj("value.s", ".text\n.globl value\nvalue: ret\n.globl marker\n.set marker,23\n", &[]);
     let archive = t.path("libvalue.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&provider), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&provider).checked_output();
     let shared = t.path("libvalue.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&shared), "ld");
+    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&shared).checked_output();
     for forced in [false, true] {
         let image = t.path("needed.out");
         let mut cmd = Command::new(bald_bfd_executable());
@@ -146,21 +147,19 @@ fn common_group_upgrades_require_new_undefined_names_and_a_fresh_map_walk() {
                 ar.arg(&weak).arg(&data);
             }
             output_ok(&mut ar, "ar first");
-            output_ok(Command::new("ar").arg("rcs").arg(&second).arg(&common).arg(&z), "ar second");
+            Command::new("ar").arg("rcs").arg(&second).arg(&common).arg(&z).checked_as("ar second");
             let image = t.path("group.out");
-            output_ok(
-                Command::new(bald_bfd_executable())
-                    .env("BALD_CACHE", "0")
-                    .arg("--no-fork")
-                    .arg(&main)
-                    .arg("--start-group")
-                    .arg(&first)
-                    .arg(&second)
-                    .arg("--end-group")
-                    .arg("-o")
-                    .arg(&image),
-                "group link",
-            );
+            Command::new(bald_bfd_executable())
+                .env("BALD_CACHE", "0")
+                .arg("--no-fork")
+                .arg(&main)
+                .arg("--start-group")
+                .arg(&first)
+                .arg(&second)
+                .arg("--end-group")
+                .arg("-o")
+                .arg(&image)
+                .checked_as("group link");
             assert_eq!(
                 sym_addr_opt(&image, "gd_m").is_some(),
                 new_undefined,
@@ -190,7 +189,7 @@ fn gnu_common_binding_matches_provider_kind_and_input_order() {
             &[],
         );
         let shared = t.path("libcommon.so");
-        output_ok(Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&shared), "ld shared");
+        Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&shared).checked_as("ld shared");
         for as_needed in [false, true] {
             for before in [false, true] {
                 // GNU's early weak-provider rule differs from a later weak
@@ -235,7 +234,7 @@ fn permitted_unresolved_references_do_not_extract_backward_in_gnu_mode() {
     let provider =
         t.obj("backward-provider.s", ".text\n.globl helper\nhelper: ret\n.globl marker\n.set marker,23\n", &[]);
     let archive = t.path("libbackward.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&provider), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&provider).checked_output();
     for flags in [
         vec!["-shared"],
         vec!["--unresolved-symbols=ignore-all"],
@@ -243,17 +242,15 @@ fn permitted_unresolved_references_do_not_extract_backward_in_gnu_mode() {
         vec!["--noinhibit-exec"],
     ] {
         let image = t.path("backward.out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .arg("--no-fork")
-                .args(&flags)
-                .arg(&archive)
-                .arg(&main)
-                .arg("-o")
-                .arg(&image),
-            "backward link",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .arg("--no-fork")
+            .args(&flags)
+            .arg(&archive)
+            .arg(&main)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("backward link");
         assert!(sym_addr_opt(&image, "marker").is_none(), "{flags:?}");
     }
 }
@@ -267,13 +264,15 @@ fn permitted_shlib_references_do_not_extract_backward_in_gnu_mode() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".text\n.globl g\ng: jmp helper@PLT\n", &[]);
     let library_so = t.path("libd.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "-soname", "libd.so"]).arg(&library).arg("-o").arg(&library_so),
-        "DSO",
-    );
+    Command::new("ld")
+        .args(["-shared", "-soname", "libd.so"])
+        .arg(&library)
+        .arg("-o")
+        .arg(&library_so)
+        .checked_as("DSO");
     let provider = t.obj("provider.s", ".text\n.globl helper\nhelper: ret\n.globl marker\n.set marker,23\n", &[]);
     let archive = t.path("libbackward.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&provider), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&provider).checked_output();
     for (object_reference, flag) in [
         (false, "--allow-shlib-undefined"),
         (false, "--unresolved-symbols=ignore-in-shared-libs"),
@@ -282,18 +281,16 @@ fn permitted_shlib_references_do_not_extract_backward_in_gnu_mode() {
         let call = if object_reference { "call helper\n" } else { "" };
         let main = t.obj("main.s", &format!(".text\n.globl _start\n_start: call g@PLT\n{call}"), &[]);
         let image = t.path("backward.out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .arg("--no-fork")
-                .arg(flag)
-                .arg(&main)
-                .arg(&archive)
-                .arg(&library_so)
-                .arg("-o")
-                .arg(&image),
-            "backward link",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .arg("--no-fork")
+            .arg(flag)
+            .arg(&main)
+            .arg(&archive)
+            .arg(&library_so)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("backward link");
         assert_eq!(
             sym_addr_opt(&image, "marker").is_some(),
             object_reference,
@@ -317,16 +314,21 @@ fn as_needed_archive_shadow(dense: bool) {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let provider = t.obj("foo.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n", &[]);
     let libfoo = t.path("libfoo.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "-soname", "libfoo.so"]).arg(&provider).arg("-o").arg(&libfoo),
-        "libfoo",
-    );
+    Command::new("ld")
+        .args(["-shared", "-soname", "libfoo.so"])
+        .arg(&provider)
+        .arg("-o")
+        .arg(&libfoo)
+        .checked_as("libfoo");
     let user = t.obj("user.s", ".text\n.globl user\nuser: jmp foo@PLT\n", &[]);
     let libuser = t.path("libuser.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "-soname", "libuser.so"]).arg(&user).arg(&libfoo).arg("-o").arg(&libuser),
-        "libuser",
-    );
+    Command::new("ld")
+        .args(["-shared", "-soname", "libuser.so"])
+        .arg(&user)
+        .arg(&libfoo)
+        .arg("-o")
+        .arg(&libuser)
+        .checked_as("libuser");
     let namespace = if dense {
         (0..16_384).map(|index| format!(".globl pad_{index}\n.set pad_{index},1\n")).collect::<String>()
     } else {
@@ -335,18 +337,18 @@ fn as_needed_archive_shadow(dense: bool) {
     let member =
         t.obj("member.s", &format!(".text\n.globl foo\nfoo: ret\n.globl marker\n.set marker,23\n{namespace}"), &[]);
     let archive = t.path("libmember.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&member), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();
     if dense {
         // Keep lazy inputs in the majority even in the two-DSO case.
         for index in 0..3 {
             let padding =
                 t.obj(&format!("padding{index}.s"), &format!(".globl spare_{index}\n.set spare_{index},1\n"), &[]);
-            output_ok(Command::new("ar").arg("rs").arg(&archive).arg(padding), "ar padding");
+            Command::new("ar").arg("rs").arg(&archive).arg(padding).checked_as("ar padding");
         }
     }
     let caller = t.obj("caller.s", ".text\n.globl caller\ncaller: call foo@PLT\n", &[]);
     let callers = t.path("libcaller.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&callers).arg(&caller), "ar");
+    Command::new("ar").arg("rcs").arg(&callers).arg(&caller).checked_output();
     let direct = t.obj("direct.s", ".text\n.globl _start\n_start: call foo@PLT\n", &[]);
     let indirect = t.obj("indirect.s", ".text\n.globl _start\n_start: call caller\n", &[]);
     let through = t.obj("through.s", ".text\n.globl _start\n_start: call user@PLT\n", &[]);
@@ -354,19 +356,17 @@ fn as_needed_archive_shadow(dense: bool) {
         [(&direct, None, true), (&indirect, Some(&callers), true), (&through, Some(&libuser), false)]
     {
         let image = t.path("shadow.out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .arg("--no-fork")
-                .arg(main)
-                .args(before)
-                .arg("--as-needed")
-                .arg(&libfoo)
-                .arg(&archive)
-                .arg("-o")
-                .arg(&image),
-            "shadow link",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .arg("--no-fork")
+            .arg(main)
+            .args(before)
+            .arg("--as-needed")
+            .arg(&libfoo)
+            .arg(&archive)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("shadow link");
         let dynamic = readelf_stdout(&["-d"], &image);
         assert_eq!(dynamic.contains("[libfoo.so]"), shadowed, "{}:\n{dynamic}", main.display());
         assert_eq!(sym_addr_opt(&image, "marker").is_none(), shadowed, "{}", main.display());
@@ -382,28 +382,28 @@ fn a_dropped_as_needed_library_extracts_nothing_backward() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let library = t.obj("lib.s", ".text\n.globl f4\n.type f4,@function\nf4: jmp helper@PLT\n", &[]);
     let library_so = t.path("libd.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "-soname", "libd.so"]).arg(&library).arg("-o").arg(&library_so),
-        "DSO",
-    );
+    Command::new("ld")
+        .args(["-shared", "-soname", "libd.so"])
+        .arg(&library)
+        .arg("-o")
+        .arg(&library_so)
+        .checked_as("DSO");
     let helper = t.obj("helper.s", ".text\n.globl helper\nhelper: ret\n.globl marker\n.set marker,23\n", &[]);
     let f4 = t.obj("f4.s", ".text\n.globl f4\nf4: ret\n", &[]);
     let archive = t.path("liba.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&helper).arg(&f4), "ar");
+    Command::new("ar").arg("rcs").arg(&archive).arg(&helper).arg(&f4).checked_output();
     let main = t.obj("main.s", ".text\n.globl _start\n_start: call f4\n", &[]);
     let image = t.path("dropped.out");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .arg("--no-fork")
-            .arg(&main)
-            .arg(&archive)
-            .arg("--as-needed")
-            .arg(&library_so)
-            .arg("-o")
-            .arg(&image),
-        "dropped link",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .arg("--no-fork")
+        .arg(&main)
+        .arg(&archive)
+        .arg("--as-needed")
+        .arg(&library_so)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("dropped link");
     let dynamic = readelf_stdout(&["-d"], &image);
     assert!(!dynamic.contains("[libd.so]"), "{dynamic}");
     assert!(sym_addr_opt(&image, "marker").is_none());
@@ -416,11 +416,13 @@ fn copying_needed_entries_requires_a_kept_parent() {
     let parent = t.obj("parent.s", ".text\n.globl afun\nafun: ret\n", &[]);
     let child_so = t.path("libchild.so");
     let parent_so = t.path("libparent.so");
-    output_ok(
-        Command::new("ld").args(["-shared", "-soname", "libchild.so"]).arg(&child).arg("-o").arg(&child_so),
-        "child DSO",
-    );
-    output_ok(Command::new("ld").arg("-shared").arg(&parent).arg(&child_so).arg("-o").arg(&parent_so), "parent DSO");
+    Command::new("ld")
+        .args(["-shared", "-soname", "libchild.so"])
+        .arg(&child)
+        .arg("-o")
+        .arg(&child_so)
+        .checked_as("child DSO");
+    Command::new("ld").arg("-shared").arg(&parent).arg(&child_so).arg("-o").arg(&parent_so).checked_as("parent DSO");
     for keep in [false, true] {
         let main = t.obj(
             "copy-main.s",
@@ -455,10 +457,11 @@ fn large_dso_seed_probes_preserve_order_as_needed_and_hidden_references() {
     }
     let object = t.obj("many.s", &source, &[]);
     let shared = t.path("libmany.so");
-    output_ok(
-        Command::new("cc").args(["-nostdlib", "-shared", "-Wl,-soname,libmany.so", "-o"]).arg(&shared).arg(&object),
-        "build large shared library",
-    );
+    Command::new("cc")
+        .args(["-nostdlib", "-shared", "-Wl,-soname,libmany.so", "-o"])
+        .arg(&shared)
+        .arg(&object)
+        .checked_as("build large shared library");
     let provider = t.obj(
         "provider.s",
         ".text\n.globl foo\nfoo: mov $42,%eax\n ret\n.globl extracted_marker\n.set extracted_marker,23\n",
@@ -520,7 +523,7 @@ fn wrapped_references_grow_the_undefined_list_during_group_replay() {
     let user = t.obj("wrap-user.s", ".globl y\ny: call foo; ret\n.comm common,8,8\n", &[]);
     let archives = [t.path("libwrap.a"), t.path("libweak.a"), t.path("libuser.a")];
     for (archive, objects) in archives.iter().zip([vec![wrapper], vec![weak, data], vec![user]]) {
-        output_ok(Command::new("ar").arg("rcs").arg(archive).args(objects), "ar");
+        Command::new("ar").arg("rcs").arg(archive).args(objects).checked_output();
     }
     let padding = t.obj(
         "wrap-padding.s",
@@ -529,7 +532,7 @@ fn wrapped_references_grow_the_undefined_list_during_group_replay() {
     );
     for dense in [false, true] {
         if dense {
-            output_ok(Command::new("ar").arg("rcs").arg(&archives[0]).arg(&padding), "ar padding");
+            Command::new("ar").arg("rcs").arg(&archives[0]).arg(&padding).checked_as("ar padding");
         }
         for binary in [bald_bfd_executable(), "ld".into()] {
             let output = t.path("wrap-group");

@@ -1,5 +1,7 @@
 use crate::support::{bald_as, exports};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
@@ -16,11 +18,7 @@ fn mingw_clang(t: &P, target: &str, linker: &Path, args: &[&str]) -> String {
     command.current_dir(t.path(""));
     if let Some(sysroot) = std::env::var_os("BALD_A34_MINGW_SYSROOT") {
         command.arg("--sysroot").arg(sysroot);
-        let gcc = Command::new(format!("{target}-gcc"))
-            .arg("-print-libgcc-file-name")
-            .output()
-            .expect("configured MinGW SDK needs its GCC driver");
-        assert!(gcc.status.success(), "MinGW GCC: {}", String::from_utf8_lossy(&gcc.stderr));
+        let gcc = Command::new(format!("{target}-gcc")).arg("-print-libgcc-file-name").checked_output();
         let library = PathBuf::from(String::from_utf8(gcc.stdout).unwrap().trim());
         assert!(library.is_file(), "MinGW GCC did not locate libgcc: {}", library.display());
         command.arg("-L").arg(library.parent().unwrap());
@@ -47,11 +45,10 @@ fn lld_mingw_lto_weak_definition_is_auto_exported() {
     let reference = reference_lld_path(Flavor::LdLld);
     skip_unless!(reference.is_file(), "skipping: no reference ld.lld");
     let t = P::new();
-    std::fs::write(
+    write_fixture(
         t.path("c.c"),
         "__attribute__((weak)) int hook(int x) { return x + 1; }\nint api(int x) { return hook(x) * 2; }\n",
-    )
-    .unwrap();
+    );
     let target = "x86_64-w64-mingw32";
     mingw_clang(&t, target, &reference, &["-O1", "-flto", "-c", "c.c", "-o", "c.o"]);
     let link = |linker: &Path, out: &str| {
@@ -69,11 +66,10 @@ fn lld_mingw_lto_weak_definition_is_auto_exported() {
         assert_eq!(exports(&t.path(output)), ["api"]);
     }
     // An uncalled IR weak default is still an exported API and a GC root.
-    std::fs::write(
+    write_fixture(
         t.path("unused.c"),
         "__attribute__((weak)) int hook(int x) { return x + 1; }\nint api(int x) { return x * 2; }\n",
-    )
-    .unwrap();
+    );
     for mode in ["-flto", "-flto=thin"] {
         mingw_clang(&t, target, &reference, &["-O1", mode, "-ffunction-sections", "-c", "unused.c", "-o", "unused.o"]);
         for (linker, output) in [(&reference, "unused-ref.dll"), (&bald_as(&t, "ld.lld"), "unused-bald.dll")] {
@@ -92,8 +88,7 @@ fn lld_lto_two_weak_defaults_next_to_a_native_inline_copy_link() {
         return;
     };
     let cc = |name: &str, source: &str, flags: &[&str]| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("obj");
         run(Command::new("clang++")
             .args(["--target=x86_64-pc-windows-msvc", "-O1", "-std=c++17", "-c"])
@@ -255,8 +250,7 @@ fn lld_wasm_bitcode_lazy_member_keeps_its_symbol_rank_for_export_order() {
     skip_unless!(reference.is_file(), "skipping: no reference wasm-ld");
     let t = P::new();
     let cc = |name: &str, source: &str, flags: &[&str]| {
-        let path = t.path(name);
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(name), source);
         let object = path.with_extension("o");
         run(Command::new("clang").args(["--target=wasm32", "-O1", "-c"]).args(flags).arg(&path).arg("-o").arg(&object));
         object
@@ -357,9 +351,7 @@ fn macho_incremental_patch_drops_a_reexported_library_only_dead_code_named() {
             .arg(out)
             .arg(&main)
             .arg(helper)
-            .output()
-            .unwrap();
-        assert_success(&output, "link");
+            .checked_output();
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let bald = bald_executable();

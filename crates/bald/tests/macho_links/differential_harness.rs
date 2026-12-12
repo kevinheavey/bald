@@ -1,6 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
 use crate::support::system_tbd;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, section, symbol_table};
@@ -95,8 +96,7 @@ fn ld64_bundle_loader_definition_is_not_replaced_by_an_archive_member() {
         );
         let member = t.compile(&target, &format!("helper-{arch}.c"), "int s[1] = {101};\n", &["-O1"]);
         let archive = t.path(&format!("libhelper-{arch}.a"));
-        let ar = Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).output().unwrap();
-        assert_success(&ar, "llvm-ar");
+        Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).checked_output();
         let host = t.path(&format!("host-{arch}"));
         link(&reference, arch, "11.0", &host, &[&host_o, &system], &[], "lld host");
         let host_arg = host.to_str().unwrap();
@@ -155,8 +155,7 @@ fn ld64_archive_member_is_extracted_before_a_later_bitcode_definition() {
             }
             let member = t.compile(&target, &format!("helper{tag}.c"), "int s[1] = {101};\n", &flags);
             let archive = t.path(&format!("libhelper{tag}.a"));
-            let ar = Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).output().unwrap();
-            assert_success(&ar, "llvm-ar");
+            Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).checked_output();
             let mut flags = vec!["-O1"];
             if !later_mode.is_empty() {
                 flags.push(later_mode);

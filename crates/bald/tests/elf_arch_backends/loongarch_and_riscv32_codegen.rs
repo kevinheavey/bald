@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -81,9 +82,7 @@ fn assemble(dir: &Path, bits: u32, name: &str, assembly: &str) -> PathBuf {
     let input = dir.join(format!("{name}.ll"));
     let object = dir.join(format!("{name}.o"));
     std::fs::write(&input, ir).unwrap();
-    let out =
-        Command::new(llc).args(["-filetype=obj", "-mattr=+relax"]).arg(input).arg("-o").arg(&object).output().unwrap();
-    assert!(out.status.success(), "LLVM assembly: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new(llc).args(["-filetype=obj", "-mattr=+relax"]).arg(input).arg("-o").arg(&object).checked_output();
     object
 }
 

@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -23,8 +24,7 @@ fn scratch(triple: &str) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn dynamic_symbol_names(readelf: &str, file: &Path) -> Vec<String> {
-    let out = Command::new(readelf).args(["--dyn-syms", "-W"]).arg(file).output().unwrap();
-    assert!(out.status.success(), "readelf failed: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new(readelf).args(["--dyn-syms", "-W"]).arg(file).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -62,8 +62,7 @@ fn gnu_got_referenced_linker_markers_stay_out_of_the_riscv_and_s390x_dynamic_sym
             continue;
         }
         let (tmp, bin) = scratch(triple);
-        let source = tmp.path().join("main.c");
-        std::fs::write(&source, RESERVED_REFERENCES).unwrap();
+        let source = write_fixture(tmp.path().join("main.c"), RESERVED_REFERENCES);
         let exe = tmp.path().join("main");
         let out = Command::new(&gcc)
             .arg(format!("-B{}/", bin.display()))

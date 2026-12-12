@@ -3,6 +3,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -35,12 +37,10 @@ fn lld_short_circuits_literal_and_deferred_arithmetic() {
         ("(!gate) || (1/zero)", 1),
         ("gate ? (1/zero) : 11", 11),
     ] {
-        let script = t.path("short.ld");
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path("short.ld"),
             format!("SECTIONS {{ .text 0x400000 : {{ *(.text) }} gate = 0; zero = 0; value = {expr}; }}"),
-        )
-        .unwrap();
+        );
         for reference in [false, true] {
             let image = t.path(if reference { "reference" } else { "candidate" });
             let mut command = if reference {
@@ -186,15 +186,13 @@ fn separate_code_places_headers_in_their_own_readonly_load() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("code.s", ".text\n.globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n", &[]);
     let image = t.path("image");
-    let result = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-z", "separate-code"])
         .arg(&object)
         .arg("-o")
         .arg(&image)
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        .checked_output();
     let loads = loads(&image);
     assert!(loads.len() >= 2);
     assert_eq!(loads[0].0, 0);
@@ -265,15 +263,7 @@ fn declared_gnu_relro_uses_data_segment_bounds_instead_of_assigned_data() {
         let result = link(&t, &object, script, &[]);
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         let expected = t.path("gnu-relro");
-        let result = Command::new("ld")
-            .arg("-T")
-            .arg(t.path("script.ld"))
-            .arg(&object)
-            .arg("-o")
-            .arg(&expected)
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        Command::new("ld").arg("-T").arg(t.path("script.ld")).arg(&object).arg("-o").arg(&expected).checked_output();
         let header = |path: &Path| {
             readelf_stdout(&["-lW"], path)
                 .lines()
@@ -322,16 +312,14 @@ fn sorting_is_scoped_to_each_pattern_and_mixed_patterns_use_gnu_tree_order() {
         let result = link(&t, &first, &script, &flags);
         assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
         let expected = t.path("gnu-patterns");
-        let result = Command::new("ld")
+        Command::new("ld")
             .arg("-T")
             .arg(t.path("script.ld"))
             .args(&flags)
             .arg(&first)
             .arg("-o")
             .arg(&expected)
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            .checked_output();
         assert_eq!(section_bytes(&t.path("image"), ".out"), section_bytes(&expected, ".out"), "{patterns} sort={sort}");
     }
 }
@@ -341,16 +329,15 @@ fn implicit_version_blocks_merge_with_earlier_versions_and_explicit_scripts_appl
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object =
         t.obj("implicit-version.s", ".text\n.globl alpha,beta,hidden\nalpha: ret\nbeta: ret\nhidden: ret\n", &[]);
-    std::fs::write(t.path("base.ver"), "BASE { global: alpha; };\n").unwrap();
+    write_fixture(t.path("base.ver"), "BASE { global: alpha; };\n");
     for explicit in [false, true] {
-        std::fs::write(
+        write_fixture(
             t.path("implicit.ld"),
             format!(
                 "VERSION {{ NEXT {{ global: beta; local: *; }} BASE; }} {}",
                 if explicit { format!("INPUT({})", object.display()) } else { String::new() }
             ),
-        )
-        .unwrap();
+        );
         let image = t.path("versions.so");
         let mut cmd = Command::new(bald_bfd_executable());
         cmd.env("BALD_CACHE", "0").args(["--no-fork", "-shared", "--version-script"]).arg(t.path("base.ver"));
@@ -374,7 +361,7 @@ fn implicit_startup_precedes_inputs_and_output_selects_the_artifact() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let ordinary = t.obj("ordinary.s", ".text\n.globl ordinary\nordinary: ret\n", &[]);
     let startup = t.obj("startup.s", ".text\n.globl _start\n_start: mov $60,%eax; mov $42,%edi; syscall\n", &[]);
-    std::fs::write(t.path("startup.ld"), format!("STARTUP({}) OUTPUT(selected.out)", startup.display())).unwrap();
+    write_fixture(t.path("startup.ld"), format!("STARTUP({}) OUTPUT(selected.out)", startup.display()));
     let link = |flags: &[&str]| {
         let result = Command::new(bald_bfd_executable())
             .current_dir(t.path(""))
@@ -411,9 +398,9 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
         t.obj("implicit-common.s", ".text\n.globl _start\n_start: ret\n.comm common,8,8\n.data\n.quad common\n", &[]);
     for (directive, flags) in [("FORCE_COMMON_ALLOCATION", vec!["-r"]), ("INHIBIT_COMMON_ALLOCATION", vec!["-shared"])]
     {
-        std::fs::write(t.path("common.ld"), directive).unwrap();
+        write_fixture(t.path("common.ld"), directive);
         let image = t.path("common.out");
-        let result = Command::new(bald_bfd_executable())
+        Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")
             .arg("--no-fork")
             .args(&flags)
@@ -421,9 +408,7 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
             .arg(t.path("common.ld"))
             .arg("-o")
             .arg(&image)
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            .checked_output();
         let symbols = readelf_stdout(&["-sW"], &image);
         let symbol = symbols.lines().find(|line| line.ends_with(" common")).unwrap();
         assert!(!symbol.contains(" COM "), "{symbols}");
@@ -431,7 +416,7 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
     }
     let object =
         t.obj("cross.s", ".text\n.globl _start\n_start: .quad data_target\n.data\ndata_target: .quad 0\n", &[]);
-    std::fs::write(t.path("cross.ld"), "NOCROSSREFS(.text .data)").unwrap();
+    write_fixture(t.path("cross.ld"), "NOCROSSREFS(.text .data)");
     let result = Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .arg("--no-fork")
@@ -453,25 +438,21 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
 fn lld_ignores_empty_output_addresses_for_both_symbols_and_sections() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object = t.obj("lld-empty.s", ".text\n.globl _start\n_start: ret\n", &[]);
-    let script = t.path("lld-empty.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("lld-empty.ld"),
         "SECTIONS { .text 0x400000 : { *(.text) } .empty 0x500000 : { *(.missing) } after = .; .data : { BYTE(7); } }",
-    )
-    .unwrap();
+    );
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
     let image = t.path("lld-empty");
-    let result = Command::new(&lld)
+    Command::new(&lld)
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-T"])
         .arg(script)
         .arg(object)
         .arg("-o")
         .arg(&image)
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        .checked_output();
     assert_eq!(bald_test_support_base::elf_tools::sym_addr(&image, "after"), 0x400001);
     let sections = readelf_stdout(&["-SW"], &image);
     let row = sections.lines().find(|line| line.contains(".data ")).unwrap();
@@ -573,13 +554,11 @@ fn absolute_script_expressions_take_no_relative_relocation_in_pie() {
          .section .data.rel,\"aw\"\n.quad sa, sb, sc, sd, se, sf\n",
         &[],
     );
-    let script = t.path("assign.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("assign.ld"),
         "sa = ABSOLUTE(_start); sb = LOADADDR(.data); sc = MAX(_start, 1); \
          sd = _start * 2; se = 0 - _start; sf = dv + 8;",
-    )
-    .unwrap();
+    );
     // GNU treats these positional assignments as absolute; LLD preserves the
     // image-relative provenance of `dv + 8`.
     for (flavor, expected) in [(Vec::new(), 0), (vec!["-flavor", "gnu"], 1)] {

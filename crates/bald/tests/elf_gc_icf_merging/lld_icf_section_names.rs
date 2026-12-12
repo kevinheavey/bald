@@ -5,6 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::{available, clang_object};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -35,9 +36,7 @@ fn lld_icf_folds_sections_by_content_not_name() {
             .args(["-flavor", "ld.lld", &format!("--icf={mode}"), "--print-icf-sections", "-o"])
             .arg(t.path("out"))
             .arg(&object)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let report = String::from_utf8_lossy(&output.stdout);
         for removed in [".mycode", ".rodata.b", ".myro"] {
             assert!(

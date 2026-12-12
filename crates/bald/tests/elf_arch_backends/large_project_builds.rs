@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,7 +21,7 @@ fn compile(dir: &Path, compiler: &[&str], name: &str, source: &str, flags: &[&st
 }
 
 fn readelf(args: &[&str], file: &Path) -> String {
-    String::from_utf8_lossy(&output_ok(Command::new("readelf").args(args).arg(file), "readelf").stdout).into_owned()
+    String::from_utf8_lossy(&Command::new("readelf").args(args).arg(file).checked_output().stdout).into_owned()
 }
 
 /// ARM EHABI unwind tables name their compact personality routine only through

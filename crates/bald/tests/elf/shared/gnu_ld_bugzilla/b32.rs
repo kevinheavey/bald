@@ -1,6 +1,7 @@
 //! Batch b32: GNU ld PRs 26655-27230.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// The `readelf -h` OS/ABI line of `image`.
 fn b32_osabi(image: &Path) -> String {
@@ -416,13 +417,11 @@ fn pr_27200_riscv_binary_blob_float_abi() {
     let Some(t) = fixture(&["riscv64-linux-gnu-gcc"]) else { return };
     write(&t, "font.psf", "hello");
     let blob = t.path("font.o");
-    let out = gnu()
+    gnu()
         .current_dir(t.dir.path())
         .args(["-m", "elf64lriscv", "-r", "-b", "binary", "font.psf", "-o"])
         .arg(&blob)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let source = "extern char _binary_font_psf_start[];\nchar *_start(void) { return _binary_font_psf_start; }\n";
     let double = cc(&t, "riscv64-linux-gnu-gcc", &["-O2"], "kd.c", source);
     let soft = cc(&t, "riscv64-linux-gnu-gcc", &["-O2", "-mabi=lp64", "-march=rv64imac"], "ks.c", source);

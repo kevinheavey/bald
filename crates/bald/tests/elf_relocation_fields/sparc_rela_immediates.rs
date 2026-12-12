@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -25,8 +27,7 @@ impl Fixture {
 
     fn compile(&self, name: &str, source: &str, flags: &[&str]) -> Output {
         let extension = if flags.is_empty() { "s" } else { "c" };
-        let src = self.path(&format!("{name}.{extension}"));
-        std::fs::write(&src, source).unwrap();
+        let src = write_fixture(self.path(&format!("{name}.{extension}")), source);
         Command::new("clang")
             .args(["--target=sparc64-linux-gnu", "-c"])
             .args(flags)
@@ -44,16 +45,14 @@ impl Fixture {
     }
 
     fn link(&self, name: &str, inputs: &[&Path], flags: &[&str]) {
-        let out = Command::new(bald_bfd_executable())
+        Command::new(bald_bfd_executable())
             .args(["--no-fork", "--threads=1"])
             .env("BALD_CACHE", "0")
             .args(flags)
             .args(inputs)
             .arg("-o")
             .arg(self.path(name))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
     }
 
     fn word(&self, image: &str, symbol: &str) -> u32 {

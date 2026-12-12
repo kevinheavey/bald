@@ -2,6 +2,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::read_at_va;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::collections::BTreeMap;
@@ -45,7 +47,7 @@ fn object(t: &TestDir, name: &str, referenced: bool, defined: bool) -> PathBuf {
     let input = t.path(&format!("{name}.s"));
     let output = t.path(&format!("{name}.o"));
     std::fs::write(&input, source).unwrap();
-    output_ok(Command::new("gcc").args(["-fPIC", "-c"]).arg(input).arg("-o").arg(&output), "gcc");
+    Command::new("gcc").args(["-fPIC", "-c"]).arg(input).arg("-o").arg(&output).checked_output();
     output
 }
 
@@ -67,8 +69,7 @@ fn link(t: &TestDir, linker: &Path, object: &Path, script: Option<&str>, policy:
     let mut command = Command::new(linker);
     command.env("BALD_CACHE", "0").arg("-shared").arg(object);
     if let Some(script) = script {
-        let path = t.path("fragment.ld");
-        std::fs::write(&path, script).unwrap();
+        let path = write_fixture(t.path("fragment.ld"), script);
         command.arg("-T").arg(path);
     }
     if !policy.is_empty() {
@@ -79,7 +80,7 @@ fn link(t: &TestDir, linker: &Path, object: &Path, script: Option<&str>, policy:
 }
 
 fn symbols(image: &Path) -> BTreeMap<String, u64> {
-    let output = output_ok(Command::new("readelf").args(["-W", "--syms"]).arg(image), "readelf");
+    let output = Command::new("readelf").args(["-W", "--syms"]).arg(image).checked_output();
     String::from_utf8(output.stdout)
         .unwrap()
         .lines()

@@ -1,12 +1,12 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
 fn allocated_sections(path: &Path) -> Vec<Vec<String>> {
-    let output = Command::new("readelf").args(["-SW"]).arg(path).output().unwrap();
-    assert!(output.status.success());
+    let output = Command::new("readelf").args(["-SW"]).arg(path).checked_output();
     String::from_utf8(output.stdout)
         .unwrap()
         .lines()
@@ -19,8 +19,7 @@ fn allocated_sections(path: &Path) -> Vec<Vec<String>> {
         .collect()
 }
 fn symbol_addresses(path: &Path) -> BTreeMap<String, String> {
-    let output = Command::new("readelf").args(["-sW"]).arg(path).output().unwrap();
-    assert!(output.status.success());
+    let output = Command::new("readelf").args(["-sW"]).arg(path).checked_output();
     String::from_utf8(output.stdout)
         .unwrap()
         .lines()
@@ -56,12 +55,10 @@ fn positional_insert_prefixes_match_gnu_with_a_default_or_explicit_layout() {
     ] {
         std::fs::write(dir.join(name), source).unwrap();
     }
-    let assembly = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .current_dir(dir)
         .args(["-filetype=obj", "-triple=x86_64-linux-gnu", "input.s", "-o", "input.o"])
-        .output()
-        .unwrap();
-    assert!(assembly.status.success(), "{}", String::from_utf8_lossy(&assembly.stderr));
+        .checked_output();
     for args in [
         &["first.ld"][..],
         &["later.ld"][..],

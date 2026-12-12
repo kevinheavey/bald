@@ -2,15 +2,15 @@
 use crate::support::bald_bin;
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let src = dir.join(format!("{name}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.c")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).output().unwrap();
-    assert!(out.status.success(), "gcc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -114,8 +114,7 @@ int main(void) { int n = 0; for (int i = 0; i < 64; i++) n += payload[i] == 0x5a
 fn a34_fixregress13_02_eh_frame_hdr_input_payload_survives_the_header_writer() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
-    let src = dir.join("payload.s");
-    std::fs::write(&src, PAYLOAD_ASM).unwrap();
+    let src = write_fixture(dir.join("payload.s"), PAYLOAD_ASM);
     let payload = dir.join("payload.o");
     assert!(Command::new("as").arg(&src).arg("-o").arg(&payload).status().unwrap().success());
     let main = compile(&dir, "main", PAYLOAD_MAIN, &["-O1"]);

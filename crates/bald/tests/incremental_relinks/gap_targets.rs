@@ -1,4 +1,5 @@
 use crate::support::success;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -115,8 +116,7 @@ fn writable_data_edits_preserve_elf_icf_but_candidate_edits_recompute_it() {
                 std::fs::read(dir.join("scratch")).unwrap()
             );
         }
-        let symbols = Command::new("llvm-nm").arg(dir.join("out")).output().unwrap();
-        assert!(symbols.status.success());
+        let symbols = Command::new("llvm-nm").arg(dir.join("out")).checked_output();
         let symbols = String::from_utf8(symbols.stdout).unwrap();
         let address = |name| {
             symbols

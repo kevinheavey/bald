@@ -1,5 +1,6 @@
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -153,15 +154,13 @@ fn unresolved_weak_calls_follow_each_driver_policy() {
                     if name == "lld-bald" {
                         command.arg("--no-fork");
                     }
-                    let out = command
+                    command
                         .env("BALD_CACHE", "0")
                         .args(["-static", "-Ttext=0x90000000", relaxation])
                         .arg(&caller)
                         .arg("-o")
                         .arg(t.path(name))
-                        .output()
-                        .unwrap();
-                    assert!(out.status.success(), "{out:?}");
+                        .checked_output();
                     assert_eq!(t.pair(name), [0x297, 0x280e7], "RV{bits} {relocation} {relaxation}");
                 }
             }

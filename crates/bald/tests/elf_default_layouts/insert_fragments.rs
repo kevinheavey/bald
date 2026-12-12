@@ -3,7 +3,9 @@ use crate::support::w_in_relro_pages;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald_bin;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,8 +13,7 @@ use std::process::Command;
 /// symlinks; `-fuse-ld=lld` in `args` selects the ld.lld personality).
 fn gcc_link(dir: &Path, source: &str, args: &[&str], out: &str) -> Result<(), String> {
     let bin = bald_bin(dir, &["ld", "ld.lld"]);
-    let src = dir.join(format!("{out}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{out}.c")), source);
     let result = Command::new("gcc")
         .current_dir(dir)
         .env("BALD_CACHE", "0")
@@ -127,17 +128,9 @@ fn a34_insertrun_02_lld_static_insert_before_tdata_keeps_writable_section_off_re
 
 /// Assemble `source` for `triple` with LLVM MC into `dir/name.o`.
 fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -173,8 +166,10 @@ fn a34_insertrun_03_gnu_insert_accepts_arm_rela_and_loongarch_iplt_statements() 
     ] {
         let tag = anchor.replace([' ', '.'], "_");
         let obj = asm(&dir, triple, &format!("{triple}{tag}"), source);
-        let script = dir.join(format!("{triple}{tag}.ld"));
-        std::fs::write(&script, format!("SECTIONS {{ .xx : {{ LONG(1) }} }} INSERT {anchor};\n")).unwrap();
+        let script = write_fixture(
+            dir.join(format!("{triple}{tag}.ld")),
+            format!("SECTIONS {{ .xx : {{ LONG(1) }} }} INSERT {anchor};\n"),
+        );
         let image = dir.join(format!("{triple}{tag}.out"));
         let out = Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")
@@ -233,8 +228,7 @@ fn a34_insertrun_04_lld_insert_nobits_segment_after_tbss_keeps_tls_image_page() 
 fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
     let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
-    let script = dir.join("g.ld");
-    std::fs::write(&script, "SECTIONS { .xx : { LONG(1) } } INSERT BEFORE .got.plt;\n").unwrap();
+    let script = write_fixture(dir.join("g.ld"), "SECTIONS { .xx : { LONG(1) } } INSERT BEFORE .got.plt;\n");
     for (triple, qemu, source) in [
         ("aarch64-linux-gnu", "qemu-aarch64-static", ".globl _start\n_start: mov x0, #7\n mov x8, #93\n svc #0\n"),
         ("riscv64-linux-gnu", "qemu-riscv64-static", ".globl _start\n_start: li a0, 7\n li a7, 93\n ecall\n"),
@@ -276,11 +270,10 @@ fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
         ".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n\
          .section .eh_frame,\"a\",@unwind\n.long 0\n",
     );
-    let script = dir.join("eh.ld");
-    std::fs::write(&script, "SECTIONS { .xx : { LONG(1) } } INSERT AFTER .eh_frame_hdr;\n").unwrap();
+    let script = write_fixture(dir.join("eh.ld"), "SECTIONS { .xx : { LONG(1) } } INSERT AFTER .eh_frame_hdr;\n");
     let bin = bald_bin(&dir, &["ld", "ld.lld"]);
     let image = dir.join("eh.out");
-    let out = Command::new(bin.join("ld.lld"))
+    Command::new(bin.join("ld.lld"))
         .env("BALD_CACHE", "0")
         .arg("--eh-frame-hdr")
         .arg(&obj)
@@ -288,9 +281,7 @@ fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
         .arg(&script)
         .arg("-o")
         .arg(&image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert_eq!(Command::new(&image).output().unwrap().status.code(), Some(7));
 }
 
@@ -314,10 +305,9 @@ fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
          .section .wtab,\"aw\"\n.globl wtab\nwtab: .word 1, 2, 3, 4\n\
          .data\n.word 5\n",
     );
-    let script = dir.join("w.ld");
-    std::fs::write(&script, "SECTIONS { .w : { KEEP(*(.wtab)) } } INSERT AFTER .got;\n").unwrap();
+    let script = write_fixture(dir.join("w.ld"), "SECTIONS { .w : { KEEP(*(.wtab)) } } INSERT AFTER .got;\n");
     let image = dir.join("r.out");
-    let out = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .arg("-static")
         .arg(&obj)
@@ -325,9 +315,7 @@ fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
         .arg(&script)
         .arg("-o")
         .arg(&image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     if let Some(violation) = w_in_relro_pages(&image, 0x1000) {
         panic!("{violation}");
     }

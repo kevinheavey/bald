@@ -2,6 +2,7 @@
 
 use crate::harness::{W, execute, p, run_command, run_ok, tool};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::process::Command;
@@ -15,12 +16,10 @@ fn response_files_and_library_search() {
     let b = t.obj("b", "int helper(void) { return 42; }", &[]);
     t.archive("libhelper.a", &[&b]);
     let out = t.path("response.wasm");
-    let rsp = t.path("args.rsp");
-    std::fs::write(
-        &rsp,
+    let rsp = write_fixture(
+        t.path("args.rsp"),
         format!("--no-entry --export=result \"{}\" -L \"{}\" -lhelper -o \"{}\"", p(&a), p(t.dir()), p(&out)),
-    )
-    .unwrap();
+    );
     t.run_ok(BALD, &[&format!("@{}", p(&rsp))]);
     assert_eq!(execute(&out, "e.result()"), 42);
 }
@@ -28,8 +27,7 @@ fn response_files_and_library_search() {
 #[test]
 fn clang_driver_links_with_bald() {
     let Some(t) = W::new() else { return };
-    let c = t.path("driver.c");
-    std::fs::write(&c, "int result(void) { return 42; }").unwrap();
+    let c = write_fixture(t.path("driver.c"), "int result(void) { return 42; }");
     let out = t.path("driver.wasm");
     run_ok(
         Command::new("clang")
@@ -115,8 +113,7 @@ fn mutated_inputs_never_panic() {
 #[test]
 fn malformed_object_diagnostic_names_input() {
     let Some(t) = W::new() else { return };
-    let bad = t.path("offending-input.o");
-    std::fs::write(&bad, b"\0asm\x01\0\0\0\x01").unwrap();
+    let bad = write_fixture(t.path("offending-input.o"), b"\0asm\x01\0\0\0\x01");
     let output = t.path("previous.wasm");
     std::fs::write(&output, b"previous output").unwrap();
     let result = t.run(BALD, &["--no-entry", p(&bad), "-o", p(&output)]);

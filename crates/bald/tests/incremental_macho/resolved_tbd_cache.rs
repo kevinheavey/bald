@@ -1,5 +1,6 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::Tbd;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::PathBuf;
@@ -53,9 +54,7 @@ fn closed_rows_track_imports_roots_targets_directives_and_corruption() {
             .arg("-o")
             .arg(t.path(if cold { "fresh/out" } else { "out" }))
             .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-            .output()
-            .unwrap();
-        assert_success(&output, "resolved SDK link");
+            .checked_output();
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let compare = |input: &std::path::Path, arch, min, extra: &[&str]| {

@@ -1,20 +1,19 @@
 #![cfg(any(target_os = "linux", windows))]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
 
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) {
     std::fs::write(dir.join(name), source).unwrap();
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=x86_64-apple-macos11", "-O1", "-c"])
         .args(flags)
         .arg(dir.join(name))
         .arg("-o")
         .arg(dir.join(name).with_extension("o"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
 }
 
 #[test]

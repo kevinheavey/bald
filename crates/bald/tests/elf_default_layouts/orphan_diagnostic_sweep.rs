@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -64,14 +66,13 @@ fn ppc32_kernel_orphan_error_ignores_got_sections_gnu_never_makes() {
     let Some(t) = TestDir::requiring(&["clang"], "clang not installed") else {
         return;
     };
-    std::fs::write(
+    write_fixture(
         t.path("kernel.c"),
         "unsigned long jiffies = 1; int kbss[64]; const char linux_banner[] = \"Linux version 6.12\";\n\
          int start_kernel(void) { return jiffies + linux_banner[0] + kbss[3]; }\n\
          void _stext(void) { start_kernel(); for (;;); }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("vmlinux.lds"), PPC32_LDS).unwrap();
+    );
+    write_fixture(t.path("vmlinux.lds"), PPC32_LDS);
     let compiled = Command::new("clang")
         .current_dir(t.dir.path())
         .args(["--target=powerpc-linux-gnu", "-O2", "-ffreestanding", "-fno-pic"])
@@ -85,10 +86,11 @@ fn ppc32_kernel_orphan_error_ignores_got_sections_gnu_never_makes() {
     let args = ["-m", "elf32ppc", "--orphan-handling=error", "-T", "vmlinux.lds", "kernel.o"];
     let reference = "/usr/bin/powerpc64-linux-gnu-ld";
     if Path::new(reference).exists() {
-        output_ok(
-            Command::new(reference).current_dir(t.dir.path()).args(args).args(["-o", "vmlinux.ref"]),
-            "GNU ld accepts the 32-bit kernel link",
-        );
+        Command::new(reference)
+            .current_dir(t.dir.path())
+            .args(args)
+            .args(["-o", "vmlinux.ref"])
+            .checked_as("GNU ld accepts the 32-bit kernel link");
     }
     let output = bald(&t, &[&args[..], &["-o", "vmlinux"]].concat());
     assert!(

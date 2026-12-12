@@ -1,19 +1,19 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_base::elf_libc::{glibc_static_available, link_via_gcc};
+use bald_test_support_base::elf_libc::link_via_gcc;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{readelf_ok, with_bald};
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 use std::{path::PathBuf, process::Command};
 
 #[test]
 fn symbol_versioning_binds_correct_versions() {
     // Imports from versioned glibc get .gnu.version/.gnu.version_r entries.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let exe = link_via_gcc(
         &t,
@@ -46,10 +46,7 @@ int main(void) {
 
 #[test]
 fn ttext_segment_sets_custom_load_address() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let mut t = TestDir::new();
     t.compile(
         "ts.c",
@@ -67,39 +64,36 @@ fn ttext_segment_sets_custom_load_address() {
 fn unreferenced_undefined_global_is_not_an_error() {
     // Like GNU ld, ignore a global UND symbol no relocation references (as
     // in gcrt1.o).
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let s = t.path("u.s");
-    std::fs::write(&s, ".globl spurious_undef\n.text\n.globl helper\nhelper:\n\tmovl $7, %eax\n\tret\n").unwrap();
+    let s =
+        write_fixture(t.path("u.s"), ".globl spurious_undef\n.text\n.globl helper\nhelper:\n\tmovl $7, %eax\n\tret\n");
     let o = t.path("u.o");
-    output_ok(Command::new("gcc").arg("-c").arg(&s).arg("-o").arg(&o), "gcc");
-    let m = t.path("um.c");
-    std::fs::write(&m, "extern int helper(void);\nint main(void){ return helper() - 7; }\n").unwrap();
+    Command::new("gcc").arg("-c").arg(&s).arg("-o").arg(&o).checked_output();
+    let m = write_fixture(t.path("um.c"), "extern int helper(void);\nint main(void){ return helper() - 7; }\n");
     let exe = t.path("u.out");
-    output_ok(
-        with_bald("gcc", &t).args(["-O2", "-o"]).arg(&exe).arg(&m).arg(&o),
-        "link with an unreferenced UND global",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(&m)
+        .arg(&o)
+        .checked_as("link with an unreferenced UND global");
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
 #[test]
 fn profiling_build_links_and_runs() {
     // gcrt1.o needs the linker-defined `etext`; the program writes gmon.out.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("pg.c");
-    std::fs::write(&src, "#include <stdio.h>\nint work(int n){int s=0;for(int i=0;i<n;i++)s+=i;return s;}\nint main(void){printf(\"%d\\n\", work(100));return work(100)-4950;}\n").unwrap();
+    let src = write_fixture(
+        t.path("pg.c"),
+        "#include <stdio.h>\nint work(int n){int s=0;for(int i=0;i<n;i++)s+=i;return s;}\nint main(void){printf(\"%d\\n\", work(100));return work(100)-4950;}\n",
+    );
     let probe = Command::new("gcc").args(["-pg", "-c"]).arg(&src).arg("-o").arg(t.path("pg.o")).output().unwrap();
     skip_unless!(probe.status.success(), "skipping: -pg not supported");
     let exe = t.path("pg.out");
-    output_ok(with_bald("gcc", &t).args(["-O2", "-pg", "-no-pie", "-o"]).arg(&exe).arg(&src), "profiling link");
+    with_bald("gcc", &t).args(["-O2", "-pg", "-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("profiling link");
     // Run in the temp dir so gmon.out lands there.
     let res = Command::new(&exe).current_dir(t.dir.path()).output().unwrap();
     assert_eq!(res.status.code(), Some(0));
@@ -109,14 +103,10 @@ fn profiling_build_links_and_runs() {
 #[test]
 fn large_code_model_relocations_resolve() {
     // -mcmodel=large uses GOTPC64, GOTOFF64, PLTOFF64 and GOT64.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("lg.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("lg.c"),
         r#"
 #include <stdio.h>
 static int table[4] = {10, 20, 30, 40};
@@ -128,8 +118,7 @@ int main(void){
     return (s == 100 && fp(14) == 42) ? 0 : 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let obj = t.path("lg.o");
     let cc = Command::new("gcc")
         .args(["-O2", "-mcmodel=large", "-no-pie", "-c"])
@@ -140,7 +129,7 @@ int main(void){
         .unwrap();
     skip_unless!(cc.status.success(), "skipping: gcc lacks -mcmodel=large");
     let exe = t.path("lg.out");
-    output_ok(with_bald("gcc", &t).args(["-mcmodel=large", "-no-pie", "-o"]).arg(&exe).arg(&src), "large-model link");
+    with_bald("gcc", &t).args(["-mcmodel=large", "-no-pie", "-o"]).arg(&exe).arg(&src).checked_as("large-model link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "s=100 fp=42\n");
     assert_eq!(res.status.code(), Some(0));
@@ -165,42 +154,37 @@ const GOT_WORDS: &str = ".globl _start\n_start:\n  lea w1(%rip), %rcx\n  mov w1(
 #[test]
 fn protected_visibility_symbols_are_exported() {
     // STV_PROTECTED symbols are exported, keep their visibility, and bind.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("p.c"),
         r#"
 __attribute__((visibility("protected"))) int prot_var = 42;
 __attribute__((visibility("protected"))) int prot_fn(void){ return prot_var + 1; }
 __attribute__((visibility("hidden")))    int hidden_fn(void){ return 7; }
 "#,
-    )
-    .unwrap();
-    let so = t.path("libp.so");
-    output_ok(
-        with_bald("gcc", &t).args(["-O2", "-fpic", "-shared", "-o"]).arg(&so).arg(t.path("p.c")),
-        "shared lib link",
     );
+    let so = t.path("libp.so");
+    with_bald("gcc", &t)
+        .args(["-O2", "-fpic", "-shared", "-o"])
+        .arg(&so)
+        .arg(t.path("p.c"))
+        .checked_as("shared lib link");
     let ds = readelf_stdout(&["--dyn-syms", "-W"], &so);
     assert!(ds.contains("PROTECTED") && ds.contains("prot_fn"), "protected prot_fn not exported as PROTECTED:\n{ds}");
     assert!(ds.contains("prot_var"), "protected prot_var not exported:\n{ds}");
     assert!(!ds.contains("hidden_fn"), "hidden symbol leaked into dynsym:\n{ds}");
 
-    std::fs::write(t.path("pm.c"), "extern int prot_fn(void);\nint main(void){ return prot_fn() - 43; }\n").unwrap();
+    write_fixture(t.path("pm.c"), "extern int prot_fn(void);\nint main(void){ return prot_fn() - 43; }\n");
     let exe = t.path("p.out");
     let ld = t.path("").display().to_string();
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-o"])
-            .arg(&exe)
-            .arg(t.path("pm.c"))
-            .args(["-L", &ld, "-lp"])
-            .arg(format!("-Wl,-rpath,{ld}")),
-        "client link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(t.path("pm.c"))
+        .args(["-L", &ld, "-lp"])
+        .arg(format!("-Wl,-rpath,{ld}"))
+        .checked_as("client link");
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
@@ -263,10 +247,11 @@ fn undefined_visibility_controls_binding_and_propagates_to_definitions() {
          .section .note.GNU-stack,\"\",@progbits\n",
     );
     let weak_stage = t.path("weak-nondefault-stage.o");
-    output_ok(
-        Command::new(&bald).args(["--no-fork", "-r", "-o"]).arg(&weak_stage).arg(&weak),
-        "staging weak visibility object",
-    );
+    Command::new(&bald)
+        .args(["--no-fork", "-r", "-o"])
+        .arg(&weak_stage)
+        .arg(&weak)
+        .checked_as("staging weak visibility object");
     let staged_symbols = readelf_stdout(&["--syms", "-W"], &weak_stage);
     assert!(staged_symbols.lines().any(|line| line.contains(" WEAK   HIDDEN ") && line.ends_with(" hidden_weak")));
     assert!(
@@ -275,13 +260,11 @@ fn undefined_visibility_controls_binding_and_propagates_to_definitions() {
     let provider_src = t.path("visibility-provider.c");
     let provider = t.path("libvisibility-provider.so");
     std::fs::write(&provider_src, "int hidden_weak = 7; int protected_weak = 9;\n").unwrap();
-    output_ok(
-        Command::new("cc")
-            .args(["-shared", "-fpic", "-Wl,-soname,libvisibility-provider.so", "-o"])
-            .arg(&provider)
-            .arg(&provider_src),
-        "building visibility provider",
-    );
+    Command::new("cc")
+        .args(["-shared", "-fpic", "-Wl,-soname,libvisibility-provider.so", "-o"])
+        .arg(&provider)
+        .arg(&provider_src)
+        .checked_as("building visibility provider");
     let main_src = t.path("visibility-main.c");
     let executable = t.path("visibility-main.out");
     std::fs::write(
@@ -290,17 +273,15 @@ fn undefined_visibility_controls_binding_and_propagates_to_definitions() {
          int main(void){ return weak_nondefault_is_zero(); }\n",
     )
     .unwrap();
-    output_ok(
-        with_bald("cc", &t)
-            .arg("-o")
-            .arg(&executable)
-            .arg(&main_src)
-            .arg(&weak_stage)
-            .arg("-Wl,--no-as-needed")
-            .arg(&provider)
-            .arg("-Wl,-rpath,$ORIGIN"),
-        "linking weak visibility executable",
-    );
+    with_bald("cc", &t)
+        .arg("-o")
+        .arg(&executable)
+        .arg(&main_src)
+        .arg(&weak_stage)
+        .arg("-Wl,--no-as-needed")
+        .arg(&provider)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .checked_as("linking weak visibility executable");
     assert_eq!(run(&executable).status.code(), Some(0));
     let dynamic = readelf_stdout(&["-rW", "--dyn-syms"], &executable);
     assert!(!dynamic.contains("hidden_weak"));

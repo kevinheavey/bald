@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{
     LC_DYLD_CHAINED_FIXUPS, MachoSection, load_commands, macho_sections, read_at_vmaddr, section, segments,
@@ -535,7 +535,7 @@ fn universal_archive_input_resolves_through_the_targets_slice() {
     let intel = mk_a("x86_64-apple-macos11", "intel", 9);
     let apple = mk_a(ARM64, "apple", 40);
     let universal = t.path("libh.a");
-    output_ok(Command::new("lipo").arg("-create").arg(&intel).arg(&apple).arg("-output").arg(&universal), "lipo");
+    Command::new("lipo").arg("-create").arg(&intel).arg(&apple).arg("-output").arg(&universal).checked_output();
 
     let main_o = t.cc("umain.c", "int helper(void); int main(void){ return helper() + 2; }");
 
@@ -564,15 +564,13 @@ fn negative_arm64_addend_is_sign_extended() {
     let object = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/macho-arm64-negative-addend.o");
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("negative.dylib");
-    output_ok(
-        Command::new(env!("CARGO_BIN_EXE_bald"))
-            .args(["--no-fork", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
-            .args(["-dylib", "-o"])
-            .arg(&out)
-            .arg(object)
-            .env("BALD_CACHE", "0"),
-        "link the negative-addend object",
-    );
+    Command::new(env!("CARGO_BIN_EXE_bald"))
+        .args(["--no-fork", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
+        .args(["-dylib", "-o"])
+        .arg(&out)
+        .arg(object)
+        .env("BALD_CACHE", "0")
+        .checked_as("link the negative-addend object");
     let image = std::fs::read(&out).unwrap();
     let symbols = symbol_table(&image);
     let address = |name: &str| {
@@ -849,7 +847,7 @@ fn aliases_inherit_definition_attributes() {
                 assert!(table[..locals].iter().all(|symbol| symbol.n_type & 1 == 0));
                 assert!(table[locals..locals + definitions].iter().all(|symbol| symbol.n_type & 1 != 0));
                 let reference = t.path("reference.dylib");
-                output_ok(Command::new(ld64()).args(&flags).arg(&object).arg("-o").arg(&reference), "ld64 aliases");
+                Command::new(ld64()).args(&flags).arg(&object).arg("-o").arg(&reference).checked_as("ld64 aliases");
                 let expected = objdump(&["--macho", "--exports-trie"], &reference);
                 for name in ["_alias", "_chain"] {
                     let flags_for = |text: &str| {
@@ -1120,8 +1118,7 @@ fn classic_weak_locations_rebase_their_default_definitions() {
         );
         let flags = ["-arch", arch, "-platform_version", "macos", "11", "11", "-dylib", "-no_fixup_chains"];
         let reference = t.path("reference.dylib");
-        let result = Command::new(ld64()).args(flags).arg(&object).arg("-o").arg(&reference).output().unwrap();
-        assert_success(&result, "ld64.lld");
+        Command::new(ld64()).args(flags).arg(&object).arg("-o").arg(&reference).checked_output();
         for incremental in [false, true] {
             let mut options = flags.to_vec();
             if incremental {

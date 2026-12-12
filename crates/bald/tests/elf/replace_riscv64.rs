@@ -4,6 +4,8 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_harness::assert_success;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::loader_view::assert_loads_like;
@@ -43,11 +45,9 @@ impl Target {
     }
 
     fn compile(&self, t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-        let file = t.path(name);
-        std::fs::write(&file, source).unwrap();
+        let file = write_fixture(t.path(name), source);
         let object = file.with_extension("o");
-        let out = Command::new(self.gcc).arg("-c").args(flags).arg(&file).arg("-o").arg(&object).output().unwrap();
-        assert_success(&out);
+        Command::new(self.gcc).arg("-c").args(flags).arg(&file).arg("-o").arg(&object).checked_output();
         object
     }
 
@@ -65,8 +65,7 @@ impl Target {
         command.args(["-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork"]).args(flags);
         command.arg("-o").arg(t.path(image)).args(inputs);
         command.env("BALD_CACHE", if image == "fresh" { "0".into() } else { t.path("cache") });
-        let out = command.output().unwrap();
-        assert_success(&out);
+        let out = command.checked_output();
         String::from_utf8_lossy(&out.stderr).into_owned()
     }
 

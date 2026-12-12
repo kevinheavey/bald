@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -23,9 +24,7 @@ fn function(path: &Path, symbol: &str) -> Vec<(u64, String)> {
     let out = Command::new("llvm-objdump")
         .args(["-d", "--no-show-raw-insn", &format!("--disassemble-symbols={symbol}")])
         .arg(path)
-        .output()
-        .expect("run llvm-objdump");
-    assert!(out.status.success(), "llvm-objdump failed: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -241,15 +240,13 @@ fn elf32_thread_local_label_below_the_tls_segment_is_written_wrapped() {
          .section .tdata,\"awT\",@progbits\n.globl tl\n.type tl,@tls_object\ntl: .long 1\n",
     );
     let gnu = bald_as(dir.path(), "ld.bfd");
-    let out = Command::new(&gnu)
+    Command::new(&gnu)
         .env("BALD_CACHE", "0")
         .args(["-m", "elf_i386", "-shared"])
         .arg(&label)
         .arg("-o")
         .arg(&image)
-        .output()
-        .expect("run bald as ld");
-    assert!(out.status.success(), "i386 GNU mode: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let symbols = Command::new("llvm-readelf").arg("-s").arg(&image).output().expect("run llvm-readelf");
     let symbols = String::from_utf8_lossy(&symbols.stdout);
     let value = symbols.lines().find(|line| line.ends_with(" loc")).and_then(|line| line.split_whitespace().nth(1));

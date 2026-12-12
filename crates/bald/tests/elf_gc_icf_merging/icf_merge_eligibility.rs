@@ -1,8 +1,9 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::x86_64_host;
 use std::process::Command;
 
@@ -38,15 +39,13 @@ fn check_binding(sections: &str, body: &str, start: &str, distinct: bool, global
             if cache && revision == 2 && !globals {
                 std::fs::remove_file(&image).unwrap();
             }
-            output_ok(
-                Command::new(bald_bfd_executable())
-                    .args(["--no-fork", "--threads=2", "--stats", "--incremental", mode])
-                    .arg(&object)
-                    .arg("-o")
-                    .arg(&image)
-                    .env("BALD_CACHE", if cache { t.path("cache") } else { "0".into() }),
-                "link merge eligibility regression",
-            );
+            Command::new(bald_bfd_executable())
+                .args(["--no-fork", "--threads=2", "--stats", "--incremental", mode])
+                .arg(&object)
+                .arg("-o")
+                .arg(&image)
+                .env("BALD_CACHE", if cache { t.path("cache") } else { "0".into() })
+                .checked_as("link merge eligibility regression");
             assert_eq!(run(&image).status.code(), Some(i32::from(distinct)), "{mode}/{revision}");
             let pointers = read_at_va(&image, sym_addr(&image, "probes"), 24);
             let pointers: Vec<_> = pointers.as_chunks::<8>().0.iter().map(|bytes| u64::from_le_bytes(*bytes)).collect();
@@ -171,10 +170,12 @@ fn comdat_and_plain_code_fold() {
     {
         let mode = "--icf=all";
         let image = t.path("groups");
-        output_ok(
-            Command::new(bald_bfd_executable()).args(["--no-fork", mode]).arg(&object).arg("-o").arg(&image),
-            "link group ICF",
-        );
+        Command::new(bald_bfd_executable())
+            .args(["--no-fork", mode])
+            .arg(&object)
+            .arg("-o")
+            .arg(&image)
+            .checked_as("link group ICF");
         let pointers = read_at_va(&image, sym_addr(&image, "probes"), 16);
         assert_eq!(&pointers[..8], &pointers[8..]);
     }

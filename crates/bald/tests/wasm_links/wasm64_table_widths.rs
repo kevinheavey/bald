@@ -2,6 +2,7 @@
 //! legacy table32 import: LLVM 19 moved wasm64 `call_indirect` to table64,
 //! and these fixtures mix that ABI with table32 producers.
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_wasm_objects::{Linker, Scratch, execute, node_runs_wasm64, read_u};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,13 +27,11 @@ fn clang19() -> Option<String> {
 }
 
 fn clang(compiler: &str, args: &[&Path], flags: &[&str]) {
-    let out = Command::new(compiler).arg("--target=wasm64").args(flags).args(args).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new(compiler).arg("--target=wasm64").args(flags).args(args).checked_output();
 }
 
 fn compile(t: &Scratch, compiler: &str, name: &str, text: &str) -> PathBuf {
-    let source = t.path(&format!("{name}.c"));
-    std::fs::write(&source, text).unwrap();
+    let source = write_fixture(t.path(&format!("{name}.c")), text);
     let object = source.with_extension("o");
     clang(compiler, &[&source, Path::new("-o"), &object], &["-O2", "-c"]);
     object

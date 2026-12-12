@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -18,8 +19,7 @@ const LONG: &[(&str, &str)] = &[
 impl Fixture {
     fn new(bits: u32) -> Option<Self> {
         let t = Self { dir: tempfile::tempdir().unwrap(), bits };
-        let source = t.path("probe.s");
-        std::fs::write(&source, ".text\njr $ra\n").unwrap();
+        let source = write_fixture(t.path("probe.s"), ".text\njr $ra\n");
         if Command::new("clang")
             .args([format!("--target=loongarch{bits}-linux-gnu"), "-c".into()])
             .arg(source)
@@ -43,14 +43,12 @@ impl Fixture {
         let file = self.path(&format!("{name}.s"));
         let object = file.with_extension("o");
         std::fs::write(&file, source).unwrap();
-        let out = Command::new("clang")
+        Command::new("clang")
             .args([format!("--target=loongarch{}-linux-gnu", self.bits), "-c".into()])
             .arg(file)
             .arg("-o")
             .arg(&object)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         object
     }
 
@@ -67,14 +65,12 @@ impl Fixture {
     fn library(&self, name: &str, source: &str) -> PathBuf {
         let object = self.compile(name, source);
         let library = self.path(name);
-        let out = reference_lld(Flavor::LdLld)
+        reference_lld(Flavor::LdLld)
             .args(["-shared", "-soname", name])
             .arg(object)
             .arg("-o")
             .arg(&library)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         library
     }
 

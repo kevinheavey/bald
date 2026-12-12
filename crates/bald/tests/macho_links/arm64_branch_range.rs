@@ -1,7 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::lld_pairs::LldPairs;
-use bald_test_support_macho::macho::{Md, assert_success, have_tools, ld64, sym_addr};
+use bald_test_support_macho::macho::{Md, have_tools, ld64, sym_addr};
 use std::process::Command;
 
 #[test]
@@ -31,13 +32,11 @@ fn store_hints_preserve_an_address_that_is_also_the_stored_value() {
     let image = t.link_to_ok("stores", &[&object], &["--no-fork", "-static", "-e", "_main"]);
     let bytes = std::fs::read(&image).unwrap();
     let reference = t.path("reference");
-    let linked = Command::new(ld64())
+    Command::new(ld64())
         .args(["-arch", "arm64", "-platform_version", "macos", "11", "11", "-o"])
         .arg(&reference)
         .arg(&object)
-        .output()
-        .unwrap();
-    assert_success(&linked, "reference Mach-O link");
+        .checked_output();
     let reference_bytes = std::fs::read(&reference).unwrap();
     for name in ["b", "h", "w", "x"] {
         for (path, image) in [(&image, &bytes), (&reference, &reference_bytes)] {

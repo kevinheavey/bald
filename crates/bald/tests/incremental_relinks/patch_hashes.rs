@@ -1,4 +1,5 @@
 use bald_input_fingerprint::{SectionCheck, fingerprint, fingerprint_for_patch};
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -65,9 +66,7 @@ fn body_patch_and_new_section_fallback_agree_with_cold_output() {
                 .env("BALD_CACHE", if cold { "0" } else { "cache" })
                 .args(if incremental { &["--incremental"][..] } else { &[][..] })
                 .args(["--no-fork", "--threads=1", "--stats", "--build-id=none", "-e", "entry", "input.o", "-o", "out"])
-                .output()
-                .unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+                .checked_output();
             String::from_utf8(result.stderr).unwrap()
         };
         std::fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();

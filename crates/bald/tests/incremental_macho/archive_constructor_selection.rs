@@ -2,6 +2,7 @@
 #![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
@@ -40,7 +41,7 @@ impl Relinks {
     }
 
     fn rearchive(&self, path: &Path, members: &[&Path]) {
-        assert_success(&llvm_tool("llvm-ar").arg("rcs").arg(path).args(members).output().unwrap(), "llvm-ar");
+        llvm_tool("llvm-ar").arg("rcs").arg(path).args(members).checked_output();
     }
 
     fn incremental(&self, inputs: &[&Path], flags: &[&str], cache: bool) -> Output {

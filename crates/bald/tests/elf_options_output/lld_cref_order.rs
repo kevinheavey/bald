@@ -4,6 +4,7 @@
 //! names.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -20,9 +21,7 @@ fn lld_cross_reference_table_follows_input_order() {
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["-flavor", "ld.lld", "a.o", "b.o", "--cref", "-o", "out"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let table = String::from_utf8_lossy(&output.stdout);
     let rows: Vec<String> = table
         .lines()

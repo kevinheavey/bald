@@ -2,6 +2,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -138,7 +140,7 @@ zero:\t.zero 4
 fn a34_fixregress11_02_insert_before_bss_stays_below_bss_start() {
     skip_unless!(available("llvm-mc"), "skipping: llvm-mc not found");
     let case = Case::with_links(&["ld"]);
-    std::fs::write(case.path("keep.ld"), "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT BEFORE .bss;\n").unwrap();
+    write_fixture(case.path("keep.ld"), "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT BEFORE .bss;\n");
     let combined = X86_64_CLEAR_BSS
         .replace("\tmovl\t$7, zero(%rip)\n", "\tmovl\t$7, zero(%rip)\n\tmovl\t$9, small_bss(%rip)\n")
         .replace(
@@ -175,7 +177,7 @@ fn a34_fixregress11_02_insert_before_bss_stays_below_bss_start() {
         .replace("\t.bss\n\t.p2align 2\nzero:\t.zero 4\n", "")
         + ".data\n.quad 1\n.section .sdata,\"aw\"\n.p2align 2\n.long 5\n";
     let obj = case.asm("x86_64", "start-empty-bss", &absent);
-    std::fs::write(case.path("after.ld"), "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT AFTER .bss;\n").unwrap();
+    write_fixture(case.path("after.ld"), "SECTIONS { .keep (NOLOAD) : { *(.keep) } } INSERT AFTER .bss;\n");
     for mode in [&["-no-pie"][..], &["-static"], &["-static", "-pie", "--no-dynamic-linker"]] {
         let image = format!("after-empty-bss-{}.out", mode.len());
         let mut args = mode.to_vec();
@@ -218,14 +220,12 @@ fn a34_fixregress11_03_lld_ifunc_alias_beside_other_assignments_shares_its_addre
     skip_unless!(available("gcc"), "skipping: gcc not found");
     let case = Case::with_links(&["ld"]);
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), case.path("ld.lld")).unwrap();
-    std::fs::write(case.path("prog.c"), IFUNC_ALIAS_PROGRAM).unwrap();
-    std::fs::write(case.path("alias.t"), "ds = g_ifunc;\n").unwrap();
+    write_fixture(case.path("prog.c"), IFUNC_ALIAS_PROGRAM);
+    write_fixture(case.path("alias.t"), "ds = g_ifunc;\n");
     let mut failures = Vec::new();
     for (mode, pic) in [("-pie", "-fPIE"), ("-no-pie", "-fno-pie")] {
         let obj = format!("prog{mode}.o");
-        let out =
-            Command::new("gcc").args(["-O1", pic, "-c", "prog.c", "-o", &obj]).current_dir(&case.dir).output().unwrap();
-        assert!(out.status.success(), "gcc: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("gcc").args(["-O1", pic, "-c", "prog.c", "-o", &obj]).current_dir(&case.dir).checked_output();
         for (label, extra) in
             [("defsyms", &["-Wl,--defsym=ds=g_ifunc", "-Wl,--defsym=n2=7"][..]), ("script", &["alias.t"][..])]
         {

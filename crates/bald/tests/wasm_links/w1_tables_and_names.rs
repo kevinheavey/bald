@@ -2,6 +2,7 @@
 //! demangled display names, undefined-symbol names and exnref types.
 
 use crate::harness::{W, argv, execute_with, function_names, leb, node};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -55,10 +56,10 @@ fn element_segment_object_forms() {
         })
         .collect();
     let altered = |flags: u8, body: &[u8]| {
-        let path = t.path(&format!("elements{flags}.o"));
-        std::fs::write(&path, [&original[..start], &[9], &uleb(body.len() as u64), body, &original[end..]].concat())
-            .unwrap();
-        path
+        write_fixture(
+            t.path(&format!("elements{flags}.o")),
+            [&original[..start], &[9], &uleb(body.len() as u64), body, &original[end..]].concat(),
+        )
     };
     for flags in 0..8u8 {
         let mut header = [uleb(1), uleb(u64::from(flags))].concat();

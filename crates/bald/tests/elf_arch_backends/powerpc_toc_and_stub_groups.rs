@@ -3,6 +3,7 @@ use crate::support::output;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_link;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -17,8 +18,7 @@ fn describe(out: &Output) -> String {
 }
 
 fn assemble(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    let source = t.path(&format!("{name}.s"));
-    std::fs::write(&source, text).unwrap();
+    let source = write_fixture(t.path(&format!("{name}.s")), text);
     let object = t.path(&format!("{name}.o"));
     let out = output(Command::new(AS).arg(&source).arg("-o").arg(&object));
     assert!(out.status.success(), "{AS} {name}.s failed: {}", describe(&out));
@@ -74,8 +74,7 @@ fn gnu_ppc64_orphan_toc_under_a_text_only_script_is_within_the_toc_window() {
     skip_unless!(available(AS), "skipping: {AS} not installed");
     let t = TestDir::new();
     let object = assemble(&t, "start", SMALL_MODEL_START);
-    let script = t.path("text.lds");
-    std::fs::write(&script, "SECTIONS { . = 0x10000000; .text : { *(.text*) } }\n").unwrap();
+    let script = write_fixture(t.path("text.lds"), "SECTIONS { . = 0x10000000; .text : { *(.text*) } }\n");
 
     if available(GNU_LD) {
         let reference = t.path("gnu.exe");

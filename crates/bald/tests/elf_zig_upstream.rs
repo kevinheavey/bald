@@ -3,24 +3,31 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, output: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let output = t.path(output);
-    output_ok(
-        with_bald("cc", t).current_dir(t.dir.path()).args(flags).args(inputs).arg("-o").arg(&output),
-        "link Zig ELF fixture",
-    );
+    with_bald("cc", t)
+        .current_dir(t.dir.path())
+        .args(flags)
+        .args(inputs)
+        .arg("-o")
+        .arg(&output)
+        .checked_as("link Zig ELF fixture");
     output
 }
 
 fn run(t: &TestDir, exe: &Path) -> Vec<u8> {
-    output_ok(Command::new(exe).current_dir(t.dir.path()).env("LD_LIBRARY_PATH", t.dir.path()), "run Zig ELF fixture")
+    Command::new(exe)
+        .current_dir(t.dir.path())
+        .env("LD_LIBRARY_PATH", t.dir.path())
+        .checked_as("run Zig ELF fixture")
         .stdout
 }
 

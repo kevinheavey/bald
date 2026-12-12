@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr_opt};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -28,14 +29,12 @@ fn folded_elfv1_descriptor_entry_words_are_relocated_in_pic_images() {
                     assert!(String::from_utf8_lossy(&rejected.stderr).contains("ELFv1"));
                     continue;
                 }
-                output_ok(
-                    Command::new(&program)
-                        .args(["-flavor", "ld.bfd"])
-                        .args(["--no-fork", mode, icf, "-e", "first", "-o"])
-                        .arg(&image)
-                        .args(&objects),
-                    "PPC64 link",
-                );
+                Command::new(&program)
+                    .args(["-flavor", "ld.bfd"])
+                    .args(["--no-fork", mode, icf, "-e", "first", "-o"])
+                    .arg(&image)
+                    .args(&objects)
+                    .checked_as("PPC64 link");
                 let entries: Vec<_> = ["first", "second"]
                     .iter()
                     .map(|name| {

@@ -1,4 +1,6 @@
 use bald_test_support_base::elf_tools::{AARCH64_PIC, bald_ok, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::aarch64::{A, objdump, tools};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
@@ -37,17 +39,14 @@ b: ret
         ("overflow", Some(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 2][..]), false),
     ] {
         let input = if let Some(payload) = payload {
-            let data = t.path(&format!("{name}.bin"));
-            std::fs::write(&data, payload).unwrap();
+            let data = write_fixture(t.path(&format!("{name}.bin")), payload);
             let patched = t.path(&format!("{name}.o"));
-            let output = Command::new("llvm-objcopy")
+            Command::new("llvm-objcopy")
                 .arg("--update-section")
                 .arg(format!(".llvm_addrsig={}", data.display()))
                 .arg(&object)
                 .arg(&patched)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{output:?}");
+                .checked_output();
             patched
         } else {
             object.clone()

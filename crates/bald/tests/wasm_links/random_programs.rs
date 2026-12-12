@@ -1,4 +1,6 @@
 use crate::support::{setup_with, wasm_linker};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,19 +23,16 @@ fn setup() -> Option<tempfile::TempDir> {
 
 /// Compiles `source` (C++ when `name` ends in `.cc`) for wasm32 into `dir/<stem>.o`.
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let file = dir.join(name);
-    std::fs::write(&file, source).unwrap();
+    let file = write_fixture(dir.join(name), source);
     let object = file.with_extension("o");
     let compiler = if name.ends_with(".cc") { "clang++" } else { "clang" };
-    let output = Command::new(compiler)
+    Command::new(compiler)
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
         .arg(&file)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -44,10 +43,8 @@ fn link(reference: bool, args: &[&Path], flags: &[&str], out: &Path) -> Result<(
 
 /// What `run` prints in node.
 fn run(dir: &Path, module: &Path) -> String {
-    let runner = dir.join("run.js");
-    std::fs::write(&runner, RUNNER).unwrap();
-    let output = Command::new("node").arg(&runner).arg(module).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let runner = write_fixture(dir.join("run.js"), RUNNER);
+    let output = Command::new("node").arg(&runner).arg(module).checked_output();
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 

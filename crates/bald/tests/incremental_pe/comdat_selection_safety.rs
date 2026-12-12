@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::export_rva as export;
 use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, readobj, stderr, tools};
@@ -299,16 +300,13 @@ fn native_archive_additions_refresh_future_import_choices() {
         let t = P::new();
         let provider = target.object(&t, "provider.s", &target.function("foo", 99, None));
         let import = t.path("provider.lib");
-        assert_ok(
-            &Command::new(bald_executable())
-                .args(["--no-fork", "/dll", "/noentry", "/nodefaultlib", "/safeseh:no", "/export:foo"])
-                .arg(format!("/out:{}", t.path("provider.dll").display()))
-                .arg(format!("/implib:{}", import.display()))
-                .arg(provider)
-                .env("BALD_CACHE", "0")
-                .output()
-                .unwrap(),
-        );
+        Command::new(bald_executable())
+            .args(["--no-fork", "/dll", "/noentry", "/nodefaultlib", "/safeseh:no", "/export:foo"])
+            .arg(format!("/out:{}", t.path("provider.dll").display()))
+            .arg(format!("/implib:{}", import.display()))
+            .arg(provider)
+            .env("BALD_CACHE", "0")
+            .checked_output();
         let entry_source = target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 32768\n";
         let entry = target.object(&t, "entry.s", &entry_source);
         let keeper = target.object(&t, "keeper.s", &target.function("keeper", 42, None));

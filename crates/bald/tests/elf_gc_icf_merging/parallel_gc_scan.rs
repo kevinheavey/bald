@@ -5,7 +5,8 @@
 //! sections in order, in either personality.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -37,7 +38,7 @@ fn source() -> String {
 }
 
 fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> {
-    let result = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args([
@@ -47,9 +48,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> 
             "--no-fork",
         ])
         .args(["--gc-sections", "--eh-frame-hdr", "-o", output, "big.o"])
-        .output()
-        .expect("run bald");
-    assert!(result.status.success(), "bald refused:\n{}", String::from_utf8_lossy(&result.stderr));
+        .checked_output();
     std::fs::read(t.path(output)).unwrap()
 }
 
@@ -57,7 +56,7 @@ fn link(t: &TestDir, personality: &str, threads: &str, output: &str) -> Vec<u8> 
 fn parallel_gc_scan_matches_one_worker() {
     let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]), "gcc -c");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]).checked_output();
     for personality in ["gnu", "lld"] {
         let whole = link(&t, personality, "1", "whole");
         let shared = link(&t, personality, "8", "shared");

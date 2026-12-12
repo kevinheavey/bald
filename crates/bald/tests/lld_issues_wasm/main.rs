@@ -11,6 +11,8 @@ mod resolution;
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_reader::{leb, name, section};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -73,9 +75,7 @@ impl T {
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.path(name);
-        std::fs::write(&path, text).unwrap();
-        path
+        write_fixture(self.path(name), text)
     }
 
     /// Compiles C `source` for wasm32 with `flags` into `<name>.o`.
@@ -118,7 +118,7 @@ impl T {
 
     /// Writes raw bytes to `name`.
     fn bytes(&self, name: &str, bytes: &[u8]) -> String {
-        std::fs::write(self.path(name), bytes).unwrap();
+        write_fixture(self.path(name), bytes);
         name.to_owned()
     }
 
@@ -213,8 +213,7 @@ impl T {
 }
 
 fn node(js: &str, arg: &Path) -> Value {
-    let output = Command::new("node").arg("-e").arg(js).arg(arg).output().unwrap();
-    assert!(output.status.success(), "node: {}", String::from_utf8_lossy(&output.stderr));
+    let output = Command::new("node").arg("-e").arg(js).arg(arg).checked_output();
     serde_json::from_slice(&output.stdout).unwrap()
 }
 

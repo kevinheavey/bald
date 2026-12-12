@@ -1,6 +1,7 @@
 //! `/manifest:embed` with `/manifestinput:` documents.
 
 use crate::{available, console, entry_and_helper, lld_link, ok, s, with};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::P;
 
 /// The embedded manifest's XML text: from `<?xml` to the closing `</assembly>`.
@@ -35,8 +36,7 @@ const LONG_PATH_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standal
 fn lld_57715_merged_manifest_keeps_attributes_unprefixed() {
     let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
-    let manifest = t.path("test.manifest");
-    std::fs::write(&manifest, LONG_PATH_MANIFEST).unwrap();
+    let manifest = write_fixture(t.path("test.manifest"), LONG_PATH_MANIFEST);
     let input = format!("/manifestinput:{}", s(&manifest));
     let flags = console("m.exe");
     ok(&lld_link(&t, &with(&flags, &[s(&entry), s(&helper), "/manifest:embed", &input])));
@@ -51,8 +51,7 @@ fn lld_57715_merged_manifest_keeps_attributes_unprefixed() {
 fn lld_58444_repeated_manifestinput_merges_once() {
     let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
-    let manifest = t.path("app.manifest");
-    std::fs::write(&manifest, LONG_PATH_MANIFEST).unwrap();
+    let manifest = write_fixture(t.path("app.manifest"), LONG_PATH_MANIFEST);
     let input = format!("/manifestinput:{}", s(&manifest));
     let flags = console("m2.exe");
     ok(&lld_link(&t, &with(&flags, &[s(&entry), s(&helper), "/manifest:embed", &input, &input])));
@@ -66,9 +65,8 @@ fn lld_58444_repeated_manifestinput_merges_once() {
 fn lld_123323_manifest_without_default_namespace_does_not_crash() {
     let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
-    let manifest = t.path("v2.manifest");
-    std::fs::write(
-        &manifest,
+    let manifest = write_fixture(
+        t.path("v2.manifest"),
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly manifestVersion="1.0" xmlns:asmv2="urn:schemas-microsoft-com:asm.v2">
 	<asmv2:trustInfo>
@@ -80,8 +78,7 @@ fn lld_123323_manifest_without_default_namespace_does_not_crash() {
 	</asmv2:trustInfo>
 </assembly>
 "#,
-    )
-    .unwrap();
+    );
     let input = format!("/manifestinput:{}", s(&manifest));
     let flags = console("v.exe");
     let output = lld_link(&t, &with(&flags, &[s(&entry), s(&helper), "/manifest:embed", &input]));

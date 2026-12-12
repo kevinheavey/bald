@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::cross::Cross;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -56,8 +57,7 @@ const FIRMWARE_C: &str = "int counter = 3;\nint zeroed[8];\n\
 fn lld_script_section_after_addressed_successor_of_removed_section_resumes_after_it() {
     bald_test_support_host_tools::skip_unless!(tools_available(&["clang", "llvm-readelf"]));
     let dir = tempfile::tempdir().expect("temp dir");
-    let src = dir.path().join("startup.c");
-    std::fs::write(&src, FIRMWARE_C).unwrap();
+    let src = write_fixture(dir.path().join("startup.c"), FIRMWARE_C);
     let obj = dir.path().join("startup.o");
     let cc = run(Command::new("clang")
         .args(["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-O2", "-c"])
@@ -75,8 +75,7 @@ fn lld_script_section_after_addressed_successor_of_removed_section_resumes_after
              .data 0x20000000 : {load}{{ _sdata = .; *(.data*) _edata = .; }}\n  \
              .bss : {{ _sbss = .; *(.bss*) *(COMMON) _ebss = .; }}\n}}\n"
         );
-        let script_path = dir.path().join("flash.ld");
-        std::fs::write(&script_path, &script).unwrap();
+        let script_path = write_fixture(dir.path().join("flash.ld"), &script);
         let mut linkers: Vec<(&str, Command)> =
             vec![("bald ld.lld", bald_as(dir.path(), "ld.lld")), ("bald ld", bald_as(dir.path(), "ld"))];
         if reference {

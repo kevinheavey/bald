@@ -3,6 +3,8 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::system_ld;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -69,8 +71,7 @@ fn observe(image: &Path) -> String {
 /// Link with `-T script` plus `args` in both tools; return what each saw,
 /// or `None` when the reference is unavailable.
 fn compare(t: &TestDir, lld: bool, script: &str, args: &[&str]) -> Option<(String, String)> {
-    let path = t.path("case.ld");
-    std::fs::write(&path, script).unwrap();
+    let path = write_fixture(t.path("case.ld"), script);
     let mut seen = Vec::new();
     for reference in [true, false] {
         let image: PathBuf = t.path(if reference { "reference" } else { "candidate" });
@@ -112,8 +113,8 @@ fn fixture() -> Option<TestDir> {
     }
     let mut t = TestDir::new();
     t.obj("a.s", CODE, &[]);
-    std::fs::write(t.path("entry.ld"), "ENTRY(alt2)\n").unwrap();
-    std::fs::write(t.path("binary.ld"), "OUTPUT_FORMAT(binary)\n").unwrap();
+    write_fixture(t.path("entry.ld"), "ENTRY(alt2)\n");
+    write_fixture(t.path("binary.ld"), "OUTPUT_FORMAT(binary)\n");
     Some(t)
 }
 
@@ -281,13 +282,11 @@ fn assert_insert_payload(t: &TestDir, name: &str, context: &str) {
     let mut alignments = Vec::new();
     for image in ["reference", "candidate"] {
         let dump = t.path(&format!("{image}.bin"));
-        let output = Command::new("objcopy")
+        Command::new("objcopy")
             .arg("--dump-section")
             .arg(format!("{name}={}", dump.display()))
             .arg(t.path(image))
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         bytes.push(std::fs::read(dump).unwrap());
         let table = Command::new("readelf").arg("-SW").arg(t.path(image)).output().unwrap();
         let table = String::from_utf8(table.stdout).unwrap();

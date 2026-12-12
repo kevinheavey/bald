@@ -1,13 +1,13 @@
 use crate::support::imported_dlls;
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::PathBuf;
 use std::process::Command;
 
 /// A short-format (LLVM / MSVC `lib.exe`) import library for `dll`.
 fn short_import_library(t: &P, dll: &str, export: &str, archive: &str) -> PathBuf {
-    let def = t.path(&format!("{dll}.def"));
-    std::fs::write(&def, format!("LIBRARY {dll}.dll\nEXPORTS\n{export}\n")).unwrap();
+    let def = write_fixture(t.path(&format!("{dll}.def")), format!("LIBRARY {dll}.dll\nEXPORTS\n{export}\n"));
     let library = t.path(archive);
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     library

@@ -3,6 +3,8 @@ use crate::lld_script_relro::{link, link_both};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -51,27 +53,24 @@ fn lld_insert_inputless_section_inherits_write_flag() {
         "#include <stdio.h>\nlong arena_fill(void);\nint main(void) { printf(\"%ld\\n\", arena_fill()); return 0; }\n",
         &["-O1"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("heap.lds"),
         "SECTIONS {\n  .heap (NOLOAD) : {\n    . = ALIGN(16);\n    __heap_start = .;\n    . += 0x10000;\n\
          __heap_end = .;\n  }\n} INSERT AFTER .data;\n",
-    )
-    .unwrap();
+    );
     std::fs::create_dir_all(t.path("lld")).unwrap();
     std::fs::create_dir_all(t.path("bald")).unwrap();
     let args = ["-shared", "-soname", "libarena.so", "-T", "heap.lds", lib.to_str().unwrap()];
     link(&t, true, &args, "lld/libarena.so");
     link(&t, false, &args, "bald/libarena.so");
     let exe = t.path("main");
-    let built = Command::new("clang")
+    Command::new("clang")
         .arg(&main)
         .arg(format!("-L{}", t.path("lld").display()))
         .arg("-larena")
         .arg("-o")
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert!(built.status.success(), "clang: {}", String::from_utf8_lossy(&built.stderr));
+        .checked_output();
     let run = |dir: &str| Command::new(&exe).env("LD_LIBRARY_PATH", t.path(dir)).output().unwrap();
     let lld = run("lld");
     assert!(lld.status.success(), "the LLD-linked library runs");
@@ -112,7 +111,7 @@ fn lld_symbol_after_dropped_synthetic_section_stays_in_previous_section() {
          .section .rodata,\"a\"\n.globl banner\nbanner: .asciz \"Linux\"\n.data\n.quad 1\n",
         &["--target=aarch64-linux-gnu"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("vmlinux.lds"),
         "OUTPUT_ARCH(aarch64)\nENTRY(_text)\nSECTIONS\n{\n . = 0xffff800008000000;\n\
          .head.text : { _text = .; KEEP(*(.head.text)) }\n\
@@ -122,8 +121,7 @@ fn lld_symbol_after_dropped_synthetic_section_stays_in_previous_section() {
          . = ALIGN(0x00010000);\n _etext = .;\n\
          . = ALIGN((1 << 12));\n .rodata : AT(ADDR(.rodata) - 0) { __start_rodata = .; *(.rodata) *(.rodata.*) }\n\
          . = ALIGN((1 << 12));\n .data : { *(.data) }\n _end = .;\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-T", "vmlinux.lds", object.to_str().unwrap()];
     let (lld, bald) = link_both(&t, &args, "vmlinux");
     assert_eq!(symbol_section(&lld, "_etext"), ".text", "LLD defines _etext in .text");
@@ -158,7 +156,7 @@ fn lld_sizeof_headers_counts_load_after_nobits() {
          .section .lbss,\"awl\",@nobits\n.globl big_bss\nbig_bss: .zero 4096\n",
         &["--target=x86_64-linux-gnu"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("default.x"),
         "ENTRY(_start)\nSECTIONS\n{\n\
          PROVIDE (__executable_start = SEGMENT_START(\"text-segment\", 0x400000)); \
@@ -181,24 +179,21 @@ fn lld_sizeof_headers_counts_load_after_nobits() {
          . = ALIGN(64 / 8);\n\
          _end = .; PROVIDE (end = .);\n\
          . = DATA_SEGMENT_END (.);\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-T", "default.x", object.to_str().unwrap()];
     let lld = link(&t, true, &args, "a.lld");
     let status = Command::new(&lld).status().unwrap();
     assert_eq!(status.code(), Some(7), "the LLD-linked program reads its large data");
     let ld_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &ld_lld).unwrap();
-    let output = Command::new(&ld_lld)
+    Command::new(&ld_lld)
         .env("BALD_CACHE", "0")
         .arg("--no-fork")
         .current_dir(t.path(""))
         .args(args)
         .arg("-o")
         .arg(t.path("a.bald"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "bald refuses the link: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let status = Command::new(t.path("a.bald")).status().unwrap();
     assert_eq!(status.code(), Some(7), "bald's program does not run like LLD's");
 }

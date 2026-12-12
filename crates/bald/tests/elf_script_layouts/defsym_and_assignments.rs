@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,8 +15,7 @@ impl Case {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         std::fs::write(dir.join("a.s"), ".text\n.globl _start\n_start: ret\n").unwrap();
-        let out = Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).output().unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
         for name in ["ld", "ld.lld"] {
             bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(name)).unwrap();
         }
@@ -29,8 +29,7 @@ impl Case {
     /// Assemble `source` into `a.o`, replacing the default object.
     fn assemble(&self, source: &str) {
         self.write("a.s", source);
-        let out = Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("as").args(["a.s", "-o", "a.o"]).current_dir(&self.dir).checked_output();
     }
 
     /// The first PT_LOAD's offset, vaddr, paddr, filesz and memsz.
@@ -62,8 +61,7 @@ impl Case {
 }
 
 fn nm(path: &Path) -> String {
-    let out = Command::new("nm").arg(path).output().unwrap();
-    assert!(out.status.success());
+    let out = Command::new("nm").arg(path).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -111,13 +109,11 @@ fn defined_sees_native_absolute_symbols_after_an_implicit_script() {
     let case = Case::new();
     case.assemble(".text\n.globl _start\n_start: ret\n.globl native_abs\n.set native_abs, 123\n");
     case.write("implicit.ld", "x = DEFINED(native_abs) ? native_abs : 1;\n");
-    let output = Command::new(case.dir.join("ld"))
+    Command::new(case.dir.join("ld"))
         .args(["--no-fork", "implicit.ld", "a.o", "-o", "out"])
         .current_dir(&case.dir)
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     assert_eq!(value(&nm(&case.dir.join("out")), "x"), Some(123));
 }
 

@@ -2,6 +2,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,8 +16,7 @@ fn tools(cc: &str) -> bool {
 }
 
 fn gcc_link(t: &TestDir, cc: &str, name: &str, source: &str, args: &[&str]) -> (PathBuf, Output) {
-    let src = t.path(&format!("{name}.c"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.c")), source);
     let image = t.path(name);
     let out = Command::new(cc)
         .env("BALD_CACHE", "0")

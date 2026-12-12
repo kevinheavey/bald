@@ -5,6 +5,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,17 +15,14 @@ use std::time::{Duration, Instant};
 
 /// Assemble `source` for `triple` into `dir/name`.
 fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(name);
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", &format!("-triple={triple}")])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
@@ -164,9 +163,7 @@ fn lld_trace_symbol_goes_to_standard_output() {
     let out = Command::new(bald_as(dir, "ld.lld"))
         .current_dir(dir)
         .args(["-y", "_start", "start.o", "-o", "out"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         stdout.contains("definition of _start"),

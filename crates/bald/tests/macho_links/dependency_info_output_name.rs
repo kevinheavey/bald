@@ -6,6 +6,7 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -19,14 +20,12 @@ fn macho_dependency_info_names_dev_null() {
         .status()
         .unwrap();
     assert!(mc.success());
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .current_dir(dir)
         .env("BALD_CACHE", "0")
         .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13", "13", "-r", "a.o"])
         .args(["-o", "/dev/null", "-dependency_info", "dep.bin"])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let bytes = std::fs::read(dir.join("dep.bin")).unwrap();
     assert!(bytes.windows(11).any(|w| w == b"\x40/dev/null\0"), "{}", String::from_utf8_lossy(&bytes));
 }

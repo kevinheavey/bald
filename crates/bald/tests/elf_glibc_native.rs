@@ -4,6 +4,8 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
@@ -26,7 +28,7 @@ fn app(t: &mut TestDir, source: &str, dsos: &[&Path], flags: &[&str]) -> PathBuf
 }
 
 fn run(image: &Path) -> String {
-    let out = output_ok(Command::new(image).env_remove("LD_LIBRARY_PATH"), "run native glibc fixture");
+    let out = Command::new(image).env_remove("LD_LIBRARY_PATH").checked_as("run native glibc fixture");
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -39,10 +41,11 @@ fn shared(t: &mut TestDir, name: &str, source: &str) -> PathBuf {
 fn tst_debug1() {
     let mut t = TestDir::new();
     let library = shared(&mut t, "full.so", "int example(void) {return 1;}");
-    output_ok(
-        Command::new("objcopy").arg("--only-keep-debug").arg(library).arg(t.path("debug.so")),
-        "extract separate debug object",
-    );
+    Command::new("objcopy")
+        .arg("--only-keep-debug")
+        .arg(library)
+        .arg(t.path("debug.so"))
+        .checked_as("extract separate debug object");
     let exe = app(
         &mut t,
         r#"
@@ -83,10 +86,11 @@ int main(int argc, char **argv) {
         &[&dso],
         &["-Wl,-z,lazy,-rpath,$ORIGIN"],
     );
-    let output = output_ok(
-        Command::new(exe).env("LD_DEBUG", "symbols").env_remove("LD_DEBUG_OUTPUT").env_remove("LD_BIND_NOW"),
-        "trace symbol lookup after clearing argv[0]",
-    );
+    let output = Command::new(exe)
+        .env("LD_DEBUG", "symbols")
+        .env_remove("LD_DEBUG_OUTPUT")
+        .env_remove("LD_BIND_NOW")
+        .checked_as("trace symbol lookup after clearing argv[0]");
     let trace = String::from_utf8(output.stderr).unwrap();
     assert!(trace.contains("symbol=answer;") && trace.contains("function.so"), "{trace}");
 }
@@ -202,9 +206,8 @@ fn tst_unwind_ctor() {
 fn tst_ro_dynamic() {
     let mut t = TestDir::new();
     let object = t.obj("readonly.c", "int value = -1;", &["-fPIC"]);
-    let script = t.path("layout.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("layout.ld"),
         r#"
 PHDRS {
     load PT_LOAD FLAGS(4) FILEHDR PHDRS;
@@ -216,8 +219,7 @@ SECTIONS {
     .rodata : { *(.data*) } :load
 }
 "#,
-    )
-    .unwrap();
+    );
     let library = link(
         &t,
         "readonly.so",
@@ -351,7 +353,7 @@ int main(int argc, char **argv) {
     );
     let flags = if static_link { &["-static", "-no-pie", "-ldl"][..] } else { &["-pie", "-ldl"][..] };
     let exe = app(&mut t, &main, &[], flags);
-    let output = output_ok(Command::new(exe).arg(library), "collect rseq and TLS address ranges");
+    let output = Command::new(exe).arg(library).checked_as("collect rseq and TLS address ranges");
     let stdout = String::from_utf8(output.stdout).unwrap();
     let snapshots: Vec<_> = stdout.split("snapshot\n").filter(|part| !part.is_empty()).collect();
     assert_eq!(snapshots.len(), 2, "{stdout}");
@@ -401,7 +403,7 @@ fn tst_dst_static() {
     );
     let mut t = TestDir::new();
     let exe = app(&mut t, "int main(void) {return 0;}", &[], &["-static", "-no-pie"]);
-    output_ok(Command::new(exe).env("LD_LIBRARY_PATH", "$ORIGIN"), "start static ELF with an ORIGIN search token");
+    Command::new(exe).env("LD_LIBRARY_PATH", "$ORIGIN").checked_as("start static ELF with an ORIGIN search token");
 }
 
 #[test]
@@ -576,7 +578,7 @@ int main(void) {
 fn tst_leaks1() {
     let mut t = TestDir::new();
     let exe = invalid_dlopen(&mut t);
-    let out = output_ok(Command::new(exe).current_dir(t.dir.path()), "repeat rejected dlopen calls");
+    let out = Command::new(exe).current_dir(t.dir.path()).checked_as("repeat rejected dlopen calls");
     assert_eq!(out.stdout, b"10 rejected\n");
 }
 
@@ -650,7 +652,7 @@ fn valgrind_test() {
     let mut t = TestDir::new();
     let exe = locale_fixture(&mut t);
     let loader = interpreter(&exe);
-    let out = output_ok(Command::new(&exe).env("LC_ALL", "C").arg(&loader), "run locale and gettext smoke fixture");
+    let out = Command::new(&exe).env("LC_ALL", "C").arg(&loader).checked_as("run locale and gettext smoke fixture");
     let expected = format!("bin: {}\nld.so: {}\n", exe.display(), loader.display());
     assert_eq!(out.stdout, expected.as_bytes());
 }
@@ -683,16 +685,17 @@ int main(void) {
         &[&library],
         &["-Wl,-z,lazy,-rpath,$ORIGIN"],
     );
-    let out = output_ok(
-        Command::new(exe).env_clear().env("LD_PROFILE", "profile.so").env("LD_PROFILE_OUTPUT", t.dir.path()),
-        "profile a Bald-linked shared object",
-    );
+    let out = Command::new(exe)
+        .env_clear()
+        .env("LD_PROFILE", "profile.so")
+        .env("LD_PROFILE_OUTPUT", t.dir.path())
+        .checked_as("profile a Bald-linked shared object");
     assert!(out.stderr.is_empty());
     let profile = t.path("profile.so.profile");
     let bytes = std::fs::read(&profile).unwrap();
     assert!(bytes.len() > 128 && bytes.iter().any(|&byte| byte != 0));
     if Command::new("sprof").arg("--version").output().is_ok_and(|out| out.status.success()) {
-        output_ok(Command::new("sprof").arg("-p").arg(library).arg(profile), "print the loader's profile");
+        Command::new("sprof").arg("-p").arg(library).arg(profile).checked_as("print the loader's profile");
     }
 }
 
@@ -822,7 +825,7 @@ int main(void) {
         &[&libraries[0], &libraries[1]],
         &["-pie", "-Wl,-rpath,$ORIGIN"],
     );
-    let out = output_ok(Command::new(executable).env("LD_PRELOAD", preload), "check protected function binding");
+    let out = Command::new(executable).env("LD_PRELOAD", preload).checked_as("check protected function binding");
     assert_eq!(out.stdout, b"1 10 100 44 68\n");
 }
 
@@ -876,7 +879,7 @@ int main(int argc, char **argv) {
         &[],
         &["-ldl"],
     );
-    let out = output_ok(Command::new(executable).arg(image), "check dladdr at ELF load boundaries");
+    let out = Command::new(executable).arg(image).checked_as("check dladdr at ELF load boundaries");
     assert_eq!(out.stdout, b"object extents\n");
 }
 

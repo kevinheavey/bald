@@ -1,6 +1,7 @@
 //! Input discovery, archives and driver options.
 
 use crate::{available, console, entry_and_helper, ld_lld, lld_link, ok, s, stderr, tool, with};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, pe_has_section};
 
 /// LLD #55948: lld-link on a non-Windows host takes `/libpath:\dir\sub` literally instead of
@@ -26,8 +27,7 @@ fn lld_55948_backslash_libpath_finds_library() {
 fn lld_56906_wholearchive_res_member_becomes_resource() {
     let Some(t) = available(&["llvm-rc", "llvm-ar"]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
-    let rc = t.path("r.rc");
-    std::fs::write(&rc, "1 RCDATA { \"hello\" }\n").unwrap();
+    let rc = write_fixture(t.path("r.rc"), "1 RCDATA { \"hello\" }\n");
     let res = t.path("r.res");
     tool("llvm-rc", &["/fo", s(&res), "--", s(&rc)]);
     let archive = t.path("lib.a");
@@ -53,8 +53,7 @@ fn lld_58445_winmd_no_is_accepted() {
 fn lld_60623_i386_duplicate_symbol_has_no_relocation_warnings() {
     // GCC's objects (with DWARF `.eh_frame` relocations) trigger the warnings; clang's do not.
     let Some(t) = available(&["i686-w64-mingw32-gcc"]).then(P::new) else { return };
-    let source = t.path("a.c");
-    std::fs::write(&source, "int main() { return 0; }\n").unwrap();
+    let source = write_fixture(t.path("a.c"), "int main() { return 0; }\n");
     let a = t.path("a.obj");
     tool("i686-w64-mingw32-gcc", &["-c", s(&source), "-o", s(&a)]);
     let b = t.path("b.obj");
@@ -100,8 +99,7 @@ fn lld_133044_library_before_defining_object_links() {
 fn lld_185312_mingw_accepts_linker_script_option() {
     let Some(t) = available(&[]).then(P::new) else { return };
     let object = t.assemble("p", "x86_64-w64-mingw32", ".text\n.globl entry\nentry: ret\n");
-    let script = t.path("s.ld");
-    std::fs::write(&script, "SECTIONS\n{\n  .text : { *(.text) }\n}\n").unwrap();
+    let script = write_fixture(t.path("s.ld"), "SECTIONS\n{\n  .text : { *(.text) }\n}\n");
     let output = ld_lld(&t, &["-m", "i386pep", "-T", s(&script), "-e", "entry", "-o", "p.exe", s(&object)]);
     let error = stderr(&output);
     assert!(!error.contains("unknown argument"), "{error}");

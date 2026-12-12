@@ -2,6 +2,7 @@
 //! link them or refuse them with a diagnostic, never crash.
 
 use crate::{assert_no_crash, assert_rejected, bald_link, coff_tools, patch, yaml_object};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, run};
 use std::process::Command;
 
@@ -68,12 +69,10 @@ const G_SYMBOL: &str = "  - Name:            g
 #[test]
 fn lld_235243_tls_used_without_an_output_section_does_not_crash() {
     let Some(t) = coff_tools().then(P::new) else { return };
-    let source = t.path("abs.s");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("abs.s"),
         ".text\n.globl main\nmain:\n  ret\n.section .tls$,\"dw\"\n.p2align 4\n.quad 0\n.globl _tls_used\n_tls_used = 0x1000\n",
-    )
-    .unwrap();
+    );
     let absolute = t.path("abs.obj");
     run(Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple=x86_64-windows-msvc", "-o"])

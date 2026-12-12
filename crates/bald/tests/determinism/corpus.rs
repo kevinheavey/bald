@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -93,8 +94,7 @@ pub fn write(dir: &Path, size: Size, hosted: bool, cxx: bool) -> Vec<(PathBuf, b
     std::fs::create_dir_all(dir).unwrap();
     let mut sources = Vec::new();
     let mut put = |name: String, text: String, is_cxx: bool| {
-        let path = dir.join(name);
-        std::fs::write(&path, text).unwrap();
+        let path = write_fixture(dir.join(name), text);
         sources.push((path, is_cxx));
     };
     for u in 0..size.units {

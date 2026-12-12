@@ -3,14 +3,14 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn assemble(t: &TestDir, name: &str, source: &str) -> PathBuf {
     std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
     let object = t.path(&format!("{name}.o"));
-    let out = Command::new("as").arg(t.path(&format!("{name}.s"))).arg("-o").arg(&object).output().unwrap();
-    assert!(out.status.success(), "{out:?}");
+    Command::new("as").arg(t.path(&format!("{name}.s"))).arg("-o").arg(&object).checked_output();
     object
 }
 

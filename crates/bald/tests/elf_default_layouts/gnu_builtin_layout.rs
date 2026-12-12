@@ -2,6 +2,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,16 +17,13 @@ fn setup() -> Option<TestDir> {
 
 /// Assemble `source` for `triple` with llvm-mc.
 fn mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.s")), source);
     let obj = t.path(&format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args([&format!("-triple={triple}"), "-filetype=obj", "-o"])
         .arg(&obj)
         .arg(&src)
-        .output()
-        .expect("run llvm-mc");
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 

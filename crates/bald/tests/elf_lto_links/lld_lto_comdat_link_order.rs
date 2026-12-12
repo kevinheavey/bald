@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,10 +14,14 @@ fn clangxx_object(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(
-        Command::new("clang++").arg(format!("--target={triple}")).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj),
-        "clang++",
-    );
+    Command::new("clang++")
+        .arg(format!("--target={triple}"))
+        .args(flags)
+        .arg("-c")
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
@@ -56,12 +60,7 @@ fn lld_lto_winning_comdat_discards_native_link_order_members() {
         &["-O2"],
     );
     let (main, member) = (main.to_str().unwrap(), member.to_str().unwrap());
-    let reference_out = Command::new(&reference)
-        .current_dir(dir.path())
-        .args([main, member, "-o", "reference"])
-        .output()
-        .expect("run reference LLD");
-    assert!(reference_out.status.success(), "LLD 23: {}", String::from_utf8_lossy(&reference_out.stderr));
+    Command::new(&reference).current_dir(dir.path()).args([main, member, "-o", "reference"]).checked_output();
     let out = bald(dir.path(), "ld.lld", &[main, member, "-o", "bald"]);
     assert!(
         out.status.success(),
@@ -100,7 +99,7 @@ fn lld_lto_comdat_link_order_metadata_follows_winners_and_archive_extraction() {
             );
             let archive = dir.path().join("member.a");
             let _ = std::fs::remove_file(&archive);
-            output_ok(Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member), "archive member");
+            Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).checked_as("archive member");
             for native in [&member, &archive] {
                 for native_first in [false, true] {
                     let inputs = if native_first { [native, &main] } else { [&main, native] };

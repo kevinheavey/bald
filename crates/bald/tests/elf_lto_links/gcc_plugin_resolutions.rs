@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -59,8 +60,7 @@ impl Case {
     }
 
     fn ar(&self, archive: &str, members: &[&str]) {
-        let out = Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir).output().unwrap();
-        assert!(out.status.success(), "ar: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir).checked_output();
     }
 
     /// Link with `gcc -O2 -flto <args> -o <out>` and run the program.

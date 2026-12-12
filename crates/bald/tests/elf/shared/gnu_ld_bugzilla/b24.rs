@@ -1,13 +1,14 @@
 //! Batch b24: GNU ld PRs 21348-22068.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// Link through `gcc`-style `compiler` with the GNU personality inside the
 /// temp dir; the link must succeed. Returns the output path.
 fn b24_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
     let out = t.path(name);
-    let result = driver(t, compiler).args(args).arg("-o").arg(&out).output().unwrap();
-    assert_success(&result);
+    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
     out
 }
 
@@ -439,8 +440,7 @@ fn pr_21803_unknown_relocation_type_is_a_clean_diagnostic() {
     assert_eq!(bytes.windows(8).filter(|window| *window == marker).count(), 1);
     // The 8-byte addend follows r_info, whose low word is the type.
     bytes[at - 8..at - 4].copy_from_slice(&200_u32.to_le_bytes());
-    let patched = t.path("y.o");
-    std::fs::write(&patched, bytes).unwrap();
+    let patched = write_fixture(t.path("y.o"), bytes);
     let stderr = rejected(&ld(&[], &[&patched], &t.path("y")));
     assert!(stderr.contains("y.o"), "{stderr}");
     assert!(stderr.contains("200") || stderr.contains("0xc8"), "{stderr}");

@@ -3,6 +3,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_debug::relr_places;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -18,7 +20,7 @@ fn weak_large_model_calls_use_the_plt_without_acquiring_a_canonical_address() {
         &[],
     );
     let library = t.path("provider.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library), "link provider");
+    Command::new("ld").arg("-shared").arg(&provider).arg("-o").arg(&library).checked_as("link provider");
     for literal in [false, true] {
         let call = if literal { "mov offset(%rip),%rax" } else { "movabs $hook@PLTOFF,%rax" };
         let object = t.obj(
@@ -114,19 +116,16 @@ fn link_riscv(t: &TestDir, source: &str, check: impl Fn(&Path, bool, bool)) {
     // A shared object needs a dependency advertising glibc's RELR ABI.
     let provider =
         clang_object(&t.path("relr.s"), ".data\n.globl marker\nmarker: .quad 0\n", &["--target=riscv64-linux-gnu"]);
-    let versions = t.path("relr.versions");
-    std::fs::write(&versions, "GLIBC_ABI_DT_RELR { marker; };\n").unwrap();
+    let versions = write_fixture(t.path("relr.versions"), "GLIBC_ABI_DT_RELR { marker; };\n");
     let library = t.path("relr.so");
-    output_ok(
-        Command::new(reference_lld_path(Flavor::LdLld))
-            .arg("-shared")
-            .arg("--version-script")
-            .arg(&versions)
-            .arg(&provider)
-            .arg("-o")
-            .arg(&library),
-        "link RELR ABI provider",
-    );
+    Command::new(reference_lld_path(Flavor::LdLld))
+        .arg("-shared")
+        .arg("--version-script")
+        .arg(&versions)
+        .arg(&provider)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link RELR ABI provider");
     // Reference linkers can leave dynamic coordinates unrelaxed, so use the
     // final pointer and target symbols as the coordinate oracle. Exercise both
     // personalities: GNU RISC-V ignores RELR while LLD can encode even sites.
@@ -194,7 +193,7 @@ fn symbolic_relocations_in_relaxed_code_follow_their_sites() {
     );
     let reference = reference_lld_path(Flavor::LdLld);
     let library = t.path("provider.so");
-    output_ok(Command::new(&reference).arg("-shared").arg(&provider).arg("-o").arg(&library), "link symbolic provider");
+    Command::new(&reference).arg("-shared").arg(&provider).arg("-o").arg(&library).checked_as("link symbolic provider");
     let linker = bald_bfd_executable();
     for mode in ["-no-pie", "-pie", "-shared"] {
         for threads in ["--threads=1", "--threads=4"] {

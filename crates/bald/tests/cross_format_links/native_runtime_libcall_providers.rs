@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -7,11 +8,9 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Compiles C `source` with clang `flags` into `dir/name.o`.
 fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang").args(flags).arg("-c").arg(&c).arg("-o").arg(&object).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    Command::new("clang").args(flags).arg("-c").arg(&c).arg("-o").arg(&object).checked_output();
     object
 }
 

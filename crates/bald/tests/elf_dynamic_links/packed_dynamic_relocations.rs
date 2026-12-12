@@ -2,12 +2,12 @@
 
 use crate::support::{assemble, link, linked};
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
 fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("llvm-readelf").args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "llvm-readelf: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-readelf").args(args).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 

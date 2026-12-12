@@ -4,6 +4,8 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -131,14 +133,12 @@ fn got_addends_apply_to_the_stored_address_and_dtp_offset() {
                         let combined = t.path("combined.o");
                         let input = if partial {
                             let program = if lld { "ld.lld" } else { "ld.bfd" };
-                            let output = Command::new(bald_bfd_executable())
+                            Command::new(bald_bfd_executable())
                                 .env("BALD_CACHE", "0")
                                 .args(["-flavor", program, "-r", "-o"])
                                 .arg(&combined)
                                 .arg(&object)
-                                .output()
-                                .unwrap();
-                            assert!(output.status.success(), "{output:?}");
+                                .checked_output();
                             &combined
                         } else {
                             &object
@@ -207,13 +207,11 @@ fn toc_relative_references_alone_give_the_link_a_got() {
          .data\nv: .long 40\nv2: .long 2\n",
         LE,
     );
-    let script = t.path("kernel.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("kernel.ld"),
         "SECTIONS {\n  . = 0x10000000;\n  .text : { *(.text) }\n  . = ALIGN(0x10000);\n  \
          .data : { *(.data) }\n  .got ALIGN(256) : { __toc_start = .; *(.got) *(.toc) }\n}\n",
-    )
-    .unwrap();
+    );
     for lld in [false, true] {
         let image = success(link(&t, lld, &[&object], &["-T", script.to_str().unwrap()]));
         let sections = readelf_stdout(&["-SW"], &image);
@@ -252,8 +250,7 @@ fn script_alias_keeps_the_local_entry_point_in_gnu_mode() {
          li 3, 7\nblr\n",
         LE,
     );
-    let script = t.path("alias.ld");
-    std::fs::write(&script, "alias = sf;\n").unwrap();
+    let script = write_fixture(t.path("alias.ld"), "alias = sf;\n");
     for (lld, skip) in [(false, 8), (true, 0)] {
         let image = success(link(&t, lld, &[&object, &script], &[]));
         let call = sym_addr(&image, "_start") + 8;
@@ -386,9 +383,7 @@ fn non_pic_toc_setup_preserves_full_width_addresses() {
         let reference = Path::new("/usr/bin/powerpc64le-linux-gnu-ld");
         if reference.exists() {
             let expected = t.path("full_toc.ref");
-            let output =
-                Command::new(reference).arg("-T").arg(&script).arg(&object).arg("-o").arg(&expected).output().unwrap();
-            assert!(output.status.success(), "GNU ld: {}", String::from_utf8_lossy(&output.stderr));
+            Command::new(reference).arg("-T").arg(&script).arg(&object).arg("-o").arg(&expected).checked_output();
             assert_eq!(words, words_le(&expected, sym_addr(&expected, "_start"), 2));
             assert_eq!(toc, sym_addr(&expected, ".TOC."));
         }

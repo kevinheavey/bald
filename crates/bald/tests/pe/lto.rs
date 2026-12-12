@@ -1,5 +1,6 @@
 use super::{link_log, pdbutil};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lto::{cache_snapshot, helper::helper_for_library};
 use bald_test_support_pe::pe::{
     P, assert_runs_42, pdb_streams_without_invocation, pe_command, pe_section, pe_section_bytes, readobj, run, run_err,
@@ -440,8 +441,7 @@ fn thinlto_cache_reuses_objects_across_parallel_and_edited_links() {
         assert_eq!(automatic_image, fs::read(t.path("app.exe")).unwrap(), "same-argv cached/fresh EXE");
         assert_eq!(automatic_pdb, fs::read(t.path("app.pdb")).unwrap(), "same-argv cached/fresh PDB");
         assert_runs_42(&t.path("app.exe"));
-        let invalid = t.path("cache-is-a-file");
-        fs::write(&invalid, b"keep me").unwrap();
+        let invalid = write_fixture(t.path("cache-is-a-file"), b"keep me");
         let failed = run_err(c.arg(format!("/lldltocache:{}", invalid.display())));
         assert!(failed.contains("ThinLTO cache"), "{failed}");
         assert_eq!(fs::read(invalid).unwrap(), b"keep me");
@@ -564,7 +564,7 @@ fn lto_backend_options_change_codegen_and_separate_thin_cache_entries() {
                 assert!(!cache_snapshot(&directory.path()).is_empty());
             }
         }
-        fs::write(t.path("app.exe"), b"previous image").unwrap();
+        write_fixture(t.path("app.exe"), b"previous image");
         let failed =
             run_err(command(&t, &library, "x64").arg(&object).args(["-mllvm", "-bald-nonexistent-backend-option"]));
         assert!(failed.contains("bald-nonexistent-backend-option"), "{failed}");

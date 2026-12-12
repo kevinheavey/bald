@@ -2,6 +2,8 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -21,17 +23,14 @@ impl Dir {
     }
 
     fn asm(&self, triple: &str, name: &str, text: &str) -> PathBuf {
-        let src = self.path(&format!("{name}.s"));
-        std::fs::write(&src, text).unwrap();
+        let src = write_fixture(self.path(&format!("{name}.s")), text);
         let obj = self.path(name);
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", &format!("-triple={triple}")])
             .arg(&src)
             .arg("-o")
             .arg(&obj)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 

@@ -3,6 +3,8 @@
 use bald_test_support_base::cross::gnu_and_qemu;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -34,9 +36,7 @@ fn gcc_ok(t: &TestDir, args: &[&str], sources: &[&Path], name: &str) -> PathBuf 
 }
 
 fn source(t: &TestDir, name: &str, text: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, text).unwrap();
-    path
+    write_fixture(t.path(name), text)
 }
 
 fn stdout_of(exe: &Path, library_dir: Option<&Path>) -> String {
@@ -296,15 +296,13 @@ fn no_apply_dynamic_relocs_clears_only_the_relocated_field() {
          word: .long target\n.long 0x12345678\ntarget: .quad 0\n",
     );
     let obj = t.path("a.o");
-    output_ok(Command::new("as").arg("-o").arg(&obj).arg(&src), "as");
+    Command::new("as").arg("-o").arg(&obj).arg(&src).checked_output();
     let exe = t.path("out");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-pie", "-z", "noreloc-overflow", "--no-apply-dynamic-relocs", "-o"])
         .arg(&exe)
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let data = readelf_stdout(&["-x", ".data"], &exe);
     assert!(data.contains("00000000 78563412"), "{data}");
 }
@@ -342,8 +340,7 @@ fn no_apply_dynamic_relocs_zeroes_places_on_32_bit_rela_targets() {
         if !apply {
             command.arg("--no-apply-dynamic-relocs");
         }
-        let out = command.args(["-shared", "-o"]).arg(&lib).arg(&obj).output().unwrap();
-        assert_success(&out);
+        command.args(["-shared", "-o"]).arg(&lib).arg(&obj).checked_output();
         let data = readelf_stdout(&["-x", ".data"], &lib);
         assert!(data.contains(words), "apply={apply}: {data}");
         if apply {
@@ -505,10 +502,10 @@ fn strip_all_leaves_out_the_symbol_table_headers() {
     // GNU ld and lld write no `.symtab`/`.strtab` headers under -s; the
     // section-name table stays last and is still found.
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    std::fs::write(t.path("m.c"), "int main(void) { return 3; }\n").unwrap();
+    write_fixture(t.path("m.c"), "int main(void) { return 3; }\n");
     for flags in [&["-s"][..], &["-s", "-static"], &["-s", "-shared", "-fPIC"]] {
         let out = t.path("m.out");
-        assert_success(&with_bald("gcc", &t).args(flags).arg(t.path("m.c")).arg("-o").arg(&out).output().unwrap());
+        with_bald("gcc", &t).args(flags).arg(t.path("m.c")).arg("-o").arg(&out).checked_output();
         let names: Vec<String> = sections(&out).into_iter().map(|(name, ..)| name).collect();
         assert!(!names.iter().any(|name| name == ".symtab" || name == ".strtab"), "{flags:?}: {names:?}");
         assert_eq!(names.last().map(String::as_str), Some(".shstrtab"), "{flags:?}");

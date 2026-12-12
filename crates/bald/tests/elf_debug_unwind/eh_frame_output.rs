@@ -1,21 +1,21 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
@@ -31,8 +31,7 @@ fn linked(dir: &Path, personality: &str, args: &[&str]) -> Output {
 
 /// `(pc_begin, pc_end)` of every FDE in the image's `.eh_frame`.
 fn fdes(image: &Path) -> Vec<(u64, u64)> {
-    let out = Command::new("readelf").arg("--debug-dump=frames").arg(image).output().unwrap();
-    assert!(out.status.success(), "readelf: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("readelf").arg("--debug-dump=frames").arg(image).checked_output();
     String::from_utf8(out.stdout)
         .unwrap()
         .lines()
@@ -195,9 +194,7 @@ fn icf_reuse_does_not_carry_folds_across_personalities() {
             .current_dir(&dir)
             .env_remove("BALD_CACHE")
             .args(["l.o", "-o", "out", "--icf=all", "--print-icf-sections"])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
     };
     assert!(run("ld").contains("removing identical section"), "GNU mode folds f3 into f1");
@@ -281,12 +278,10 @@ fn gnu_zero_range_pruning_preserves_riscv_relocation_computed_ranges() {
         "\t.long 0\n\t.reloc .-4, R_RISCV_ADD32, .Lend\n\t.reloc .-4, R_RISCV_SUB32, _start\n\t.uleb128 0",
     );
     std::fs::write(dir.join("r.s"), format!(".text\n.globl _start\n_start: ret\n.Lend:\n{frames}")).unwrap();
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "riscv64-linux-gnu", "r.s", "-o", "r.o"])
         .current_dir(&dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let relocations = Command::new("readelf").args(["-rW", "r.o"]).current_dir(&dir).output().unwrap();
     assert!(String::from_utf8_lossy(&relocations.stdout).contains("R_RISCV_ADD32"));
     linked(&dir, "ld", &["r.o", "-o", "out", "--eh-frame-hdr"]);

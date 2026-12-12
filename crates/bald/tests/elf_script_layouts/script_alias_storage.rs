@@ -3,8 +3,10 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_script::{symbol_value, system_ld};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -37,13 +39,11 @@ fn fixture() -> Option<Fixture> {
         &[],
     );
     let library = t.path("libd.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["-shared", "-soname", "libd.so", "-o"])
-            .arg(&library)
-            .arg(&library_object),
-        "library",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["-shared", "-soname", "libd.so", "-o"])
+        .arg(&library)
+        .arg(&library_object)
+        .checked_as("library");
     let main = t.obj(
         "main.s",
         ".globl _start\n.text\n_start:\nmov valias(%rip), %edi\ncall falias\n\
@@ -226,8 +226,7 @@ fn icf_keeps_script_output_section_ownership() {
             cases.iter().flat_map(|case| objects.iter().map(move |object| (case, object)))
         {
             let name = format!("{name}-{route}");
-            let script_path = t.path(&format!("{name}.ld"));
-            std::fs::write(&script_path, script).unwrap();
+            let script_path = write_fixture(t.path(&format!("{name}.ld")), script);
             let out = t.path(&format!("{name}.out"));
             let _ = std::fs::remove_file(&out);
             let output = Command::new(&linker)

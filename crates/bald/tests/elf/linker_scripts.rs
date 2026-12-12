@@ -1569,10 +1569,7 @@ fn emit_relocs_describes_what_the_linker_wrote() {
 
 #[test]
 fn emit_relocs_names_imports_and_merged_strings() {
-    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
     // A dynamic C++ program: calls through the PLT must name the imported
     // symbol (they are not in an ordinary .symtab at all), and references
     // into merged string data must name the section and the offset the

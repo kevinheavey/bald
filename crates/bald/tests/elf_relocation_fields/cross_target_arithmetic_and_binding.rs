@@ -1,9 +1,11 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::success;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf_rewrite::retype_relocations;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
@@ -117,10 +119,12 @@ fn arm_and_thumb_runtime_weak_calls_reach_the_plt() {
         &["--target=armv7-linux-gnueabi"],
     );
     let library = t.path("runtime.so");
-    output_ok(
-        Command::new(reference_lld_path(Flavor::LdLld)).arg("-shared").arg(&helper).arg("-o").arg(&library),
-        "link runtime provider",
-    );
+    Command::new(reference_lld_path(Flavor::LdLld))
+        .arg("-shared")
+        .arg(&helper)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link runtime provider");
     for thumb in [false, true] {
         let source = if thumb {
             ".syntax unified\n.thumb\n.text\n.globl _start\n.thumb_func\n_start: bl hook\n bx lr\n"
@@ -178,10 +182,14 @@ fn weak_plt_literal(arch: &str, kind: &str, big: bool, entry: u64) {
         "skipping: {assembler} required for PLT literal fixture"
     );
     let t = TestDir::new();
-    let src = t.path("literal.s");
-    std::fs::write(&src, format!(".text\n.globl _start\n_start: nop\n.section .rodata\n.globl field\nfield:.long 0\n.reloc field,{kind},hook\n.weak hook\n.type hook,@function\n")).unwrap();
+    let src = write_fixture(
+        t.path("literal.s"),
+        format!(
+            ".text\n.globl _start\n_start: nop\n.section .rodata\n.globl field\nfield:.long 0\n.reloc field,{kind},hook\n.weak hook\n.type hook,@function\n"
+        ),
+    );
     let object = t.path("literal.o");
-    output_ok(Command::new(assembler).arg(&src).arg("-o").arg(&object), "assemble PLT literal");
+    Command::new(assembler).arg(&src).arg("-o").arg(&object).checked_as("assemble PLT literal");
     for threads in ["--threads=1", "--threads=4"] {
         for dynamic in [true, false] {
             let image = t.path("image");
@@ -396,8 +404,8 @@ fn arm_defined_zero_is_a_thunk_target_but_undefined_weak_falls_through() {
             ),
             &["--target=armv7-linux-gnueabihf"],
         );
-        let script = t.path("zero.ld");
-        std::fs::write(&script, "SECTIONS { .zero 0 : { *(.zero) } .caller 0x10000 : { *(.caller) } }").unwrap();
+        let script =
+            write_fixture(t.path("zero.ld"), "SECTIONS { .zero 0 : { *(.zero) } .caller 0x10000 : { *(.caller) } }");
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("image");
             success(link(&image, &[&object], &["-T", script.to_str().unwrap()], threads));
@@ -512,8 +520,7 @@ fn aarch64_prel_unsigned_positive_values_are_refused_by_both_drivers() {
             ),
             &["--target=aarch64-linux-gnu"],
         );
-        let script = t.path("prel.ld");
-        std::fs::write(&script, "SECTIONS { .data 0x1000 : { *(.data) } }").unwrap();
+        let script = write_fixture(t.path("prel.ld"), "SECTIONS { .data 0x1000 : { *(.data) } }");
         for linker in [bald_bfd_executable(), lld.clone()] {
             let image = t.path("prel");
             let out = Command::new(linker)
@@ -595,15 +602,13 @@ fn thumb_conditional_branches_get_reachable_state_changing_and_far_thunks() {
             ),
             &["--target=armv7-linux-gnueabihf"],
         );
-        let script = t.path("conditional.ld");
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path("conditional.ld"),
             format!(
                 "SECTIONS {{ .caller 0x10000 : {{ *(.caller) }} .target {} : {{ *(.target) }} }}",
                 if thumb { "0x300000" } else { "0x10100" }
             ),
-        )
-        .unwrap();
+        );
         for threads in ["--threads=1", "--threads=4"] {
             let image = t.path("conditional");
             success(link(&image, &[&object], &["-T", script.to_str().unwrap()], threads));

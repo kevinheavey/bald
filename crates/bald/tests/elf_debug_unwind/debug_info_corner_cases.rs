@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -14,23 +15,20 @@ impl Case {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         std::fs::write(dir.join("a.s"), source).unwrap();
-        let out = Command::new("as").args(as_args).args(["a.s", "-o", "a.o"]).current_dir(&dir).output().unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+        Command::new("as").args(as_args).args(["a.s", "-o", "a.o"]).current_dir(&dir).checked_output();
         bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), dir.join("ld")).unwrap();
         Self { _tmp: tmp, dir }
     }
 
     fn link(&self, args: &[&str]) {
-        let out = Command::new(self.dir.join("ld"))
+        Command::new(self.dir.join("ld"))
             .arg("--no-fork")
             .arg("a.o")
             .args(args)
             .args(["-o", "out"])
             .current_dir(&self.dir)
             .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     /// (name, file offset, sh_addralign) of every SHF_COMPRESSED section.

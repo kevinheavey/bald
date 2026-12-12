@@ -1,38 +1,36 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// GNU as (`--32` etc. in `extra`), so GNU-only directives are available.
 fn gas(dir: &Path, extra: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("as").args(extra).arg(&src).arg("-o").arg(&obj).output().unwrap();
-    assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("as").args(extra).arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
 fn llvm_mc(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
         .arg(&src)
         .arg("-o")
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     obj
 }
 
 fn archive(dir: &Path, name: &str, members: &[&Path]) -> PathBuf {
     let path = dir.join(name);
-    let out = Command::new("ar").arg("rc").arg(&path).args(members).output().unwrap();
-    assert!(out.status.success(), "ar: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("ar").arg("rc").arg(&path).args(members).checked_output();
     path
 }
 
@@ -46,8 +44,7 @@ fn linked(dir: &Path, personality: &str, args: &[&str]) {
 }
 
 fn readelf(args: &[&str], image: &Path) -> String {
-    let out = Command::new("readelf").args(args).arg(image).output().unwrap();
-    assert!(out.status.success(), "readelf: {}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("readelf").args(args).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 

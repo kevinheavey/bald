@@ -2,6 +2,7 @@
 
 use crate::support::{link, linked, x86_64_assemble};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,8 +18,7 @@ fn scratch(name: &str) -> Option<PathBuf> {
 }
 
 fn readelf(image: &Path, args: &[&str]) -> String {
-    let out = Command::new("llvm-readelf").args(args).arg("-W").arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-readelf").args(args).arg("-W").arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -73,9 +73,7 @@ fn gnu_refuses_a_shared_library_without_section_headers() {
     x86_64_assemble(&dir, "l", ".globl fa\n.type fa,@function\nfa: ret\n");
     x86_64_assemble(&dir, "e", ".globl _start\n_start: ret\n");
     linked(&dir, "ld", &["-shared", "-soname", "libl.so", "l.o", "-o", "libl.so"]);
-    let out =
-        Command::new("llvm-objcopy").current_dir(&dir).args(["--strip-sections", "libl.so", "ns.so"]).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    Command::new("llvm-objcopy").current_dir(&dir).args(["--strip-sections", "libl.so", "ns.so"]).checked_output();
     let out = link(&dir, "ld", &["e.o", "ns.so", "-o", "e.out"]);
     assert!(
         !out.status.success(),

@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -9,8 +10,7 @@ use bald_test_support_drivers::bald_link;
 fn gcc(t: &TestDir, flags: &[&str], source: &str, text: &str) -> PathBuf {
     let src = write(t, source, text);
     let object = t.path(&source.replace(".c", ".o"));
-    let out = Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&object).output().expect("gcc");
-    assert!(out.status.success(), "gcc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&object).checked_output();
     object
 }
 

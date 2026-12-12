@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,13 +18,13 @@ fn x86_64_tools() -> bool {
 fn gcc_object(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     let src = write(t, &format!("{name}.c"), source);
     let obj = t.path(&format!("{name}.o"));
-    output_ok(Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj), "gcc -c");
+    Command::new("gcc").args(flags).arg("-c").arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
 fn bald_gnu(t: &TestDir, args: &[&Path]) {
     let ld = bald_as(t.dir.path(), "ld");
-    output_ok(Command::new(&ld).env("BALD_CACHE", "0").args(args), "bald (GNU personality)");
+    Command::new(&ld).env("BALD_CACHE", "0").args(args).checked_as("bald (GNU personality)");
 }
 
 fn stdout(command: &mut Command, what: &str) -> String {

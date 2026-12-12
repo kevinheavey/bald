@@ -5,7 +5,8 @@
 //! `--chroot`, output redirect, section-GC policy, staged outputs or reuse
 //! policy.
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::os::unix::fs::FileTypeExt as _;
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,7 +29,7 @@ impl Inputs {
         let dir = t.dir.path().to_path_buf();
         let start = t.obj("start.s", START, &[]);
         let bar = t.obj("bar.s", BAR, &[]);
-        output_ok(Command::new("ar").arg("crs").arg(dir.join("libbar.a")).arg(&bar), "ar");
+        Command::new("ar").arg("crs").arg(dir.join("libbar.a")).arg(&bar).checked_output();
         // The same files again, at their logical paths under a --chroot root.
         let root = dir.join("root");
         for sub in ["src", "libs"] {
@@ -108,7 +109,7 @@ fn references(inputs: &Inputs) -> Vec<Option<Vec<u8>>> {
         .links("reference")
         .into_iter()
         .map(|(args, output)| {
-            output_ok(Command::new(BALD).args(&args), "bald");
+            Command::new(BALD).args(&args).checked_output();
             output.map(|output| std::fs::read(output).unwrap())
         })
         .collect()

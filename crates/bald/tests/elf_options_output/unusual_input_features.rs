@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -51,7 +52,7 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
          }\n",
     )
     .expect("write main.c");
-    output_ok(Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c"]), "gcc main.c");
+    Command::new("gcc").current_dir(dir).args(["-O1", "-c", "main.c"]).checked_as("gcc main.c");
     let ref_dir = link_dir(dir, "ref", &reference);
     let bald_dir = link_dir(dir, "bald", &bald_bfd_executable());
 
@@ -70,8 +71,8 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
                 .args(["-o", out]),
             out,
         );
-        let run = output_ok(Command::new(dir.join(out)).current_dir(dir), "run");
-        let nm = output_ok(Command::new("nm").arg(dir.join(out)), "nm");
+        let run = Command::new(dir.join(out)).current_dir(dir).checked_as("run");
+        let nm = Command::new("nm").arg(dir.join(out)).checked_output();
         let mut syms: Vec<String> = String::from_utf8_lossy(&nm.stdout)
             .lines()
             .filter_map(|l| l.split_whitespace().last())
@@ -91,17 +92,10 @@ fn gnu_gc_sections_keeps_unreferenced_binary_format_inputs() {
     );
     let mut partials = Vec::new();
     for (linker, out) in [(&ref_dir, "ref-partial.out"), (&bald_dir, "bald-partial.out")] {
-        output_ok(
-            Command::new(linker.join("ld")).current_dir(dir).args([
-                "-r",
-                "-b",
-                "binary",
-                "payload.bin",
-                "-o",
-                &format!("{out}.o"),
-            ]),
-            "partial binary input",
-        );
+        Command::new(linker.join("ld"))
+            .current_dir(dir)
+            .args(["-r", "-b", "binary", "payload.bin", "-o", &format!("{out}.o")])
+            .checked_as("partial binary input");
         partials.push(build(linker, out, true));
     }
     assert_eq!(partials[0].0, "missing", "a partial link turns the blob into collectable ELF data");

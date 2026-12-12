@@ -2,6 +2,7 @@
 
 use crate::{Lab, objdump, unwind_entries};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{assert_success, have_clangxx, llvm_tool};
 use std::path::Path;
@@ -20,8 +21,7 @@ fn lld_56386_incompatible_archive_member_does_not_hide_a_later_definition() {
     let main = lab.cc("x86_64-apple-macos11", "main.c", "int bar(void);\nint main(void) { return bar(); }\n", &[]);
     let archive = |name: &str, member: &Path| {
         let path = lab.path(name);
-        let out = llvm_tool("llvm-ar").arg("rcs").arg(&path).arg(member).output().unwrap();
-        assert_success(&out, "llvm-ar");
+        llvm_tool("llvm-ar").arg("rcs").arg(&path).arg(member).checked_output();
         path
     };
     let libfoo1 = archive("libfoo1.a", &foo_arm64);
@@ -410,8 +410,7 @@ fn lld_237789_lto_keeps_the_fdes_of_global_functions() {
     let path = lab.link_ok("arm64", "t", &[&throwers, &main], &["-L.", "-lSystem", "-lc++"]);
     let image = Image::read(&path);
     let entries = unwind_entries(&path);
-    let frames = llvm_tool("llvm-objdump").arg("--dwarf=frames").arg(&path).output().unwrap();
-    assert_success(&frames, "llvm-objdump --dwarf=frames");
+    let frames = llvm_tool("llvm-objdump").arg("--dwarf=frames").arg(&path).checked_output();
     let frames = String::from_utf8_lossy(&frames.stdout);
     let fde_starts: Vec<u64> = frames
         .lines()

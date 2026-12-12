@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -208,14 +210,12 @@ fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
         let Some(t) = Fixture::new(target) else {
             continue;
         };
-        let script = t.path("got.lds");
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path("got.lds"),
             "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x20000; \
              .got : { got_begin = .; *(.got) } . = 0x30000; \
              .tdata : { *(.tdata) } .data : { *(.data) } }",
-        )
-        .unwrap();
+        );
         for (relocation, instruction, tls, kind) in [
             ("ADR_GOT_PAGE", "adrp x3,0", false, 0),
             ("LD64_GOT_LO12_NC", "ldr x3,[x3]", false, 1),
@@ -354,14 +354,12 @@ fn kept_traditional_tls_movw_can_end_its_section() {
                 };
                 let out = t.link("tls-bald", &[&input], &["-shared", "--no-relax"]);
                 assert!(out.status.success(), "{target} partial={partial}: {out:?}");
-                let reference = Command::new("aarch64-linux-gnu-ld")
+                Command::new("aarch64-linux-gnu-ld")
                     .args(["-shared", if target == "aarch64_be" { "-EB" } else { "-EL" }])
                     .arg(&input)
                     .arg("-o")
                     .arg(t.path("tls-gnu"))
-                    .output()
-                    .unwrap();
-                assert!(reference.status.success(), "{reference:?}");
+                    .checked_output();
                 assert_eq!(t.word("tls-bald"), 0xd2a0_0005);
                 assert_eq!(t.word("tls-bald"), t.word("tls-gnu"));
             }

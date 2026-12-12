@@ -4,6 +4,7 @@ use crate::lld_link_fixture::ARCHES;
 use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn order_file_diagnostics_use_the_same_i386_names_as_layout() {
@@ -37,8 +38,7 @@ fn order_file_diagnostics_use_the_same_i386_names_as_layout() {
 }
 
 fn bitcode(f: &Fixture, name: &str, source: &str, arch: Arch, mode: &str) -> std::path::PathBuf {
-    let path = f.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(f.path(name), source);
     let object = path.with_extension("bc");
     let target = format!("{}-pc-windows-msvc", arch.name());
     let (path, object_arg) = (path.to_str().unwrap(), object.to_str().unwrap());
@@ -49,7 +49,7 @@ fn bitcode(f: &Fixture, name: &str, source: &str, arch: Arch, mode: &str) -> std
 #[test]
 fn lto_exports_keep_decorated_definitions() {
     let Some(f) = Fixture::with_tools(&[]) else { return };
-    std::fs::write(f.path("exports.def"), "EXPORTS\n  foo\n").unwrap();
+    write_fixture(f.path("exports.def"), "EXPORTS\n  foo\n");
     for arch in ARCHES {
         let entry = f.entry(arch, "");
         let conventions: &[&str] =

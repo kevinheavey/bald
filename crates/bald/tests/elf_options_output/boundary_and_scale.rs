@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::fmt::Write as _;
@@ -73,8 +74,7 @@ fn ok(out: &Output, what: &str) {
 
 /// Assemble `source` with llvm-mc for `triple`.
 fn assemble(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(dir.join(format!("{name}.s")), source);
     let obj = dir.join(format!("{name}.o"));
     let out = Command::new("llvm-mc")
         .args(["-filetype=obj", &format!("-triple={triple}"), "-o"])

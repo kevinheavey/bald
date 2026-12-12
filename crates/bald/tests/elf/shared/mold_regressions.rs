@@ -1,4 +1,6 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn undefined_references_in_discarded_sections_are_not_errors() {
@@ -31,8 +33,7 @@ fn default_version_definition_binds_plain_and_explicit_references() {
     let exe = t.link_ok(&["-u", "implementation", "--gc-sections"]);
     assert_eq!(run(&exe).status.code(), Some(14));
     // A shared library must declare the version it defines (GNU ld, lld).
-    let script = t.path("v.map");
-    std::fs::write(&script, "V1 {};\n").unwrap();
+    let script = write_fixture(t.path("v.map"), "V1 {};\n");
     let script = format!("--version-script={}", script.display());
     let so = t.link_ok(&["-shared", "-u", "implementation", &script]);
     let symbols = readelf_ok(&["--dyn-syms"], &so);
@@ -60,14 +61,12 @@ fn dso_handle_fallback_is_local_and_does_not_override_crt() {
         .unwrap();
     assert!(!gnu.status.success());
     assert!(String::from_utf8_lossy(&gnu.stderr).contains("__dso_handle"), "{gnu:?}");
-    output_ok(
-        Command::new(personality_linker(&t, true))
-            .args(["-shared", "-z", "defs", "-z", "combreloc", "-z", "nocopyreloc"])
-            .args(&t.objects)
-            .arg("-o")
-            .arg(&output),
-        "LLD handle fallback",
-    );
+    Command::new(personality_linker(&t, true))
+        .args(["-shared", "-z", "defs", "-z", "combreloc", "-z", "nocopyreloc"])
+        .args(&t.objects)
+        .arg("-o")
+        .arg(&output)
+        .checked_as("LLD handle fallback");
     let exe = output;
     let symbols = readelf_ok(&["-sW"], &exe);
     assert!(symbols.lines().any(|line| line.contains("__dso_handle") && !line.contains("UND")), "{symbols}");
@@ -82,7 +81,7 @@ fn nocopyreloc_rejects_copy_but_accepts_got_imports() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let data = t.obj("data.c", "int external_data = 9;", &["-fPIC"]);
     let so = t.path("libdata.so");
-    output_ok(Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&so).arg(data), "bald");
+    Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&so).arg(data).checked_output();
     for (name, instruction, copy) in [
         ("direct.s", "mov external_data(%rip),%edi", true),
         ("got.s", "mov external_data@GOTPCREL(%rip),%rax; mov (%rax),%edi", false),
@@ -124,13 +123,12 @@ fn shared_start_stop_exports_are_rebased_and_bind_locally() {
     }
     let main = t.obj("load-bounds.c", "#include <dlfcn.h>\nint main(int argc, char **argv) { (void)argc; void *h = dlopen(argv[1], RTLD_NOW); if (!h) return 1; int *start = dlsym(h, \"__start_items\"), *stop = dlsym(h, \"__stop_items\"); long (*count)(void) = dlsym(h, \"count\"); return !start || !stop || !count || stop-start != 1 || *start != 7 || count() != 1; }", &[]);
     let exe = t.path("load-bounds");
-    output_ok(Command::new("gcc").arg(main).args(["-ldl", "-o"]).arg(&exe), "gcc");
+    Command::new("gcc").arg(main).args(["-ldl", "-o"]).arg(&exe).checked_output();
     let result = Command::new(exe).arg(so).output().unwrap();
     assert_eq!(result.status.code(), Some(0), "{}", String::from_utf8_lossy(&result.stderr));
     // TensorFlow localizes its registry boundaries with this same pattern.
     // GNU ld and Mold honor it; LLD 22 exports late-synthesized boundaries.
-    let version = t.path("bounds.map");
-    std::fs::write(&version, "V { global: count; local: *; };").unwrap();
+    let version = write_fixture(t.path("bounds.map"), "V { global: count; local: *; };");
     let so = t.link_ok(&["-shared", "--gc-sections", "--version-script", version.to_str().unwrap()]);
     let symbols = readelf_ok(&["--dyn-syms"], &so);
     assert!(symbols.contains("count@@V"), "{symbols}");

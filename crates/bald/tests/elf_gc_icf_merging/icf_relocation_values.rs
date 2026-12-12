@@ -1,6 +1,6 @@
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{available, read_at_va, readelf, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, segments};
 use bald_test_support_macho::macho::{Md, sym_addr as macho_symbol};
@@ -31,16 +31,14 @@ fn macho_links(source: &str, check: impl Fn(&Path, bool)) {
                 if revision == 2 {
                     std::fs::remove_file(&image).unwrap();
                 }
-                let linked = output_ok(
-                    bald_test_support_macho::macho::link_command()
-                        .args(["--no-fork", "-arch", "x86_64", "-dylib", "--incremental", "--stats", threads])
-                        .arg(if folded { "--icf=all" } else { "--icf=none" })
-                        .args([&object, &version])
-                        .arg("-o")
-                        .arg(&image)
-                        .env("BALD_CACHE", t.path("cache")),
-                    "link Mach-O relocation identities",
-                );
+                let linked = bald_test_support_macho::macho::link_command()
+                    .args(["--no-fork", "-arch", "x86_64", "-dylib", "--incremental", "--stats", threads])
+                    .arg(if folded { "--icf=all" } else { "--icf=none" })
+                    .args([&object, &version])
+                    .arg("-o")
+                    .arg(&image)
+                    .env("BALD_CACHE", t.path("cache"))
+                    .checked_as("link Mach-O relocation identities");
                 if folded && revision == 2 {
                     let stats = String::from_utf8_lossy(&linked.stderr);
                     assert!(
@@ -205,16 +203,14 @@ fn sparc_size_relocations_compare_sizes_instead_of_alias_addresses() {
                 sparc_size_relocations(&object, kind);
                 for folded in [false, true] {
                     let image = t.path().join("sizes");
-                    output_ok(
-                        Command::new(bald_bfd_executable())
-                            .args(["--no-fork", "--threads=2"])
-                            .arg(if folded { "--icf=all" } else { "--icf=none" })
-                            .arg(&object)
-                            .arg("-o")
-                            .arg(&image)
-                            .env("BALD_CACHE", "0"),
-                        "link SPARC sizes",
-                    );
+                    Command::new(bald_bfd_executable())
+                        .args(["--no-fork", "--threads=2"])
+                        .arg(if folded { "--icf=all" } else { "--icf=none" })
+                        .arg(&object)
+                        .arg("-o")
+                        .arg(&image)
+                        .env("BALD_CACHE", "0")
+                        .checked_as("link SPARC sizes");
                     let pointers = read_at_va(&image, sym_addr(&image, "probes"), 24);
                     let pointers: Vec<_> = pointers.as_chunks::<8>().0.iter().map(|b| u64::from_be_bytes(*b)).collect();
                     for (index, value) in [4u64, size + 3, 4].into_iter().enumerate() {

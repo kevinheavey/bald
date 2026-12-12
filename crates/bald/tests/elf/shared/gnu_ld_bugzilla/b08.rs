@@ -1,6 +1,7 @@
 //! Batch b08: GNU ld bugzilla PRs 6938-10317 (linkonce pairs, IFUNC in executables, ARM/SPARC/PPC64 relocs, PE TLS).
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// The lines of `readelf <args> <file>` output that contain `needle`.
 fn b08_lines(args: &[&str], file: &Path, needle: &str) -> Vec<String> {
@@ -122,13 +123,11 @@ fn pr_7093_arm_relocatable_from_binary_input() {
     let Some(t) = fixture(&["arm-linux-gnueabihf-gcc", "qemu-arm-static"]) else { return };
     write(&t, "blob", "hello blob\n");
     let blob = t.path("blob.o");
-    let out = gnu()
+    gnu()
         .args(["-m", "armelf_linux_eabi", "-r", "-b", "binary", "blob", "-o"])
         .arg(&blob)
         .current_dir(t.dir.path())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert!(readelf_stdout(&["-h"], &blob).contains("ARM"));
     let symbols = readelf_stdout(&["-sW"], &blob);
     for name in ["_binary_blob_start", "_binary_blob_end", "_binary_blob_size"] {

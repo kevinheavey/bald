@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -504,10 +505,9 @@ int main(void) {
     );
     // Each namespace loads libc. Reserve enough static TLS for hosts that
     // retain some TLS slots between rounds so this tests namespace reuse.
-    output_ok(
-        Command::new(exe).env("GLIBC_TUNABLES", "glibc.rtld.nns=16:glibc.rtld.optional_static_tls=32768"),
-        "open and reclaim all 15 non-base namespaces over ten rounds",
-    );
+    Command::new(exe)
+        .env("GLIBC_TUNABLES", "glibc.rtld.nns=16:glibc.rtld.optional_static_tls=32768")
+        .checked_as("open and reclaim all 15 non-base namespaces over ten rounds");
 }
 
 #[test]
@@ -640,10 +640,9 @@ int main(void) {
 "#,
         &[&first, &second],
     );
-    let out = output_ok(
-        Command::new(exe).env_remove("BALD_GLIBC_CONSTRUCTOR"),
-        "run constructors with a nested null-path dlopen",
-    );
+    let out = Command::new(exe)
+        .env_remove("BALD_GLIBC_CONSTRUCTOR")
+        .checked_as("run constructors with a nested null-path dlopen");
     assert_eq!(out.stdout, b"1 1 constructed\n");
 }
 
@@ -746,15 +745,13 @@ int main(int argc, char **argv) {
     let directory = root.file_name().unwrap();
     let relative_parent = Path::new("..").join(directory).join("one.so");
     let absolute_parent = root.join(&relative_parent);
-    let out = output_ok(
-        Command::new(exe)
-            .current_dir(root)
-            .arg("./one.so")
-            .arg(relative_parent)
-            .arg(root.join("one.so"))
-            .arg(absolute_parent),
-        "open one DSO under four path spellings",
-    );
+    let out = Command::new(exe)
+        .current_dir(root)
+        .arg("./one.so")
+        .arg(relative_parent)
+        .arg(root.join("one.so"))
+        .arg(absolute_parent)
+        .checked_as("open one DSO under four path spellings");
     assert_eq!(out.stdout, b"init\nfini\n");
 }
 

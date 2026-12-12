@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 fn link_textrel_library(t: &mut TestDir, extra: &[&str]) -> (PathBuf, Output) {
     // The large code model without -fPIC puts an absolute address in .text.
@@ -31,15 +32,13 @@ fn z_notext_text_relocations_mark_the_output_and_load() {
     let main = t.path("main.c");
     std::fs::write(&main, "int *get_value(void); int main(void) { return *get_value(); }").unwrap();
     let program = t.path("main");
-    output_ok(
-        Command::new("cc")
-            .arg("-o")
-            .arg(&program)
-            .arg(&main)
-            .arg(&library)
-            .arg(format!("-Wl,-rpath,{}", t.path("").display())),
-        "cc",
-    );
+    Command::new("cc")
+        .arg("-o")
+        .arg(&program)
+        .arg(&main)
+        .arg(&library)
+        .arg(format!("-Wl,-rpath,{}", t.path("").display()))
+        .checked_output();
     assert_eq!(run(&program).status.code(), Some(3));
 }
 

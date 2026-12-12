@@ -10,3 +10,8 @@ pub fn runtime_host(available: impl FnOnce() -> bool, missing: &str) -> bool {
     }
     true
 }
+
+/// Run native glibc tests only where a static link is possible.
+pub fn glibc_host() -> bool {
+    runtime_host(bald_test_support_base::elf_libc::glibc_static_available, "skipping: glibc not installed")
+}

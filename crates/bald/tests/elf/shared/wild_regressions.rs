@@ -3,6 +3,7 @@
 //! the issue it comes from.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 use bald_test_support_host_tools::skip_unless;
 
@@ -169,7 +170,7 @@ fn wild_3147_relocatable_gc_keeps_targets_of_live_relocations() {
     );
     assert!(symtab_has(&partial, "feature_leaf"), "{}", readelf_ok(&["-sW"], &partial));
     let program = t.path("program");
-    output_ok(with_bald("gcc", &t).arg(&main).arg(&partial).arg("-o").arg(&program), "gcc");
+    with_bald("gcc", &t).arg(&main).arg(&partial).arg("-o").arg(&program).checked_output();
     assert_eq!(run(&program).status.code(), Some(0));
 }
 
@@ -225,7 +226,7 @@ fn wild_3143_sframe_for_discarded_duplicate_comdat() {
         "int first();\nint second();\nint main() { return first() + second() == 42 ? 0 : 1; }\n",
     );
     let program = t.path("program");
-    output_ok(with_bald("g++", &t).arg(&main).arg(&first).arg(&second).arg("-o").arg(&program), "g++");
+    with_bald("g++", &t).arg(&main).arg(&first).arg(&second).arg("-o").arg(&program).checked_output();
     assert_eq!(run(&program).status.code(), Some(0));
 }
 
@@ -244,14 +245,12 @@ fn wild_3142_retain_symbols_file_keeps_inlined_function() {
     );
     write(&t, "retain.txt", "main\nretained_api\n");
     let program = t.path("program");
-    output_ok(
-        clang_with_bald(&t, "clang")
-            .arg(&main)
-            .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
-            .arg("-o")
-            .arg(&program),
-        "clang",
-    );
+    clang_with_bald(&t, "clang")
+        .arg(&main)
+        .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
+        .arg("-o")
+        .arg(&program)
+        .checked_output();
     assert!(symtab_has(&program, "retained_api"), "{}", readelf_ok(&["-sW"], &program));
     assert_eq!(run(&program).status.code(), Some(0));
 }
@@ -272,14 +271,12 @@ fn wild_3130_exclude_libs_all_hides_archive_symbol_from_export_dynamic() {
     let hidden = compile_with(&t, "cc", &flags, "hidden.c", "int hidden_gap(void) { return 42; }\n");
     let archive = t.archive("libhidden.a", &[&hidden], "crs");
     let program = t.path("program");
-    output_ok(
-        with_bald("cc", &t)
-            .arg(&main)
-            .arg(&archive)
-            .args(["-Wl,--exclude-libs,ALL", "-Wl,--export-dynamic", "-ldl", "-o"])
-            .arg(&program),
-        "cc",
-    );
+    with_bald("cc", &t)
+        .arg(&main)
+        .arg(&archive)
+        .args(["-Wl,--exclude-libs,ALL", "-Wl,--export-dynamic", "-ldl", "-o"])
+        .arg(&program)
+        .checked_output();
     let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &program);
     assert!(!dynsym_defines(&dynsyms, "hidden_gap"), "{dynsyms}");
     assert_eq!(run(&program).status.code(), Some(0));
@@ -373,10 +370,14 @@ fn wild_3126_lto_weak_reference_does_not_bind_to_unextracted_archive_member() {
     let definition = compile_with(&t, "clang", &["-O1", "-fPIC"], "definition.c", "int target(void) { return 42; }\n");
     let archive = t.archive("libdefinition.a", &[&definition], "rcs");
     let program = t.path("out");
-    output_ok(
-        clang_with_bald(&t, "clang").arg("-flto").arg(&main).arg(&weak).arg(&archive).arg("-o").arg(&program),
-        "clang",
-    );
+    clang_with_bald(&t, "clang")
+        .arg("-flto")
+        .arg(&main)
+        .arg(&weak)
+        .arg(&archive)
+        .arg("-o")
+        .arg(&program)
+        .checked_output();
     assert_eq!(run(&program).status.code(), Some(0));
 }
 
@@ -464,16 +465,14 @@ fn wild_3014_common_allocation_does_not_wrap() {
             assert!(stderr.contains("overflow") && !stderr.contains("panicked"), "{what}: {stderr}");
         }
         // Commons that fit still link.
-        let fits = Command::new(bald_as(t.dir.path(), driver))
+        Command::new(bald_as(t.dir.path(), driver))
             .args(args)
             .arg(&start)
             .arg(&small)
             .arg(&half)
             .arg("-o")
             .arg(t.path("out"))
-            .output()
-            .unwrap();
-        assert_success(&fits);
+            .checked_output();
     }
 }
 
@@ -593,7 +592,7 @@ fn wild_2996_common_symbol_takes_strictest_alignment() {
     );
     for order in [[&m, &a, &b], [&m, &b, &a]] {
         let program = t.path("out");
-        output_ok(with_bald("cc", &t).args(order).arg("-o").arg(&program), "cc");
+        with_bald("cc", &t).args(order).arg("-o").arg(&program).checked_output();
         let symbols = readelf_ok(&["-sW"], &program);
         let address = symbols
             .lines()
@@ -687,17 +686,15 @@ fn wild_2987_relocatable_link_keeps_lto_code() {
         "int retained_function(void);\nint main(void) { return retained_function(); }\n",
     );
     let merged = t.path("merged.o");
-    output_ok(
-        clang_with_bald(&t, "clang")
-            .args(["-flto", "-Wl,--build-id=none", "-nostdlib", "-r"])
-            .arg(&function)
-            .arg("-o")
-            .arg(&merged),
-        "clang -r",
-    );
+    clang_with_bald(&t, "clang")
+        .args(["-flto", "-Wl,--build-id=none", "-nostdlib", "-r"])
+        .arg(&function)
+        .arg("-o")
+        .arg(&merged)
+        .checked_output();
     assert!(symtab_has(&merged, "retained_function"), "{}", readelf_ok(&["-sW"], &merged));
     let program = t.path("final");
-    output_ok(clang_with_bald(&t, "clang").arg(&main).arg(&merged).arg("-o").arg(&program), "clang");
+    clang_with_bald(&t, "clang").arg(&main).arg(&merged).arg("-o").arg(&program).checked_output();
     assert_eq!(run(&program).status.code(), Some(42));
 }
 
@@ -738,17 +735,15 @@ fn wild_1302_versioned_and_unversioned_alias_of_one_definition() {
         "extern struct { unsigned v[4]; } cpu_model;\nint main(void) { return cpu_model.v[0] == 7 ? 0 : 1; }\n",
     );
     let program = t.path("program");
-    output_ok(
-        with_bald("cc", &t)
-            .arg("-no-pie")
-            .arg(&main)
-            .arg(&library)
-            .arg("-Wl,-rpath")
-            .arg(t.dir.path())
-            .arg("-o")
-            .arg(&program),
-        "cc",
-    );
+    with_bald("cc", &t)
+        .arg("-no-pie")
+        .arg(&main)
+        .arg(&library)
+        .arg("-Wl,-rpath")
+        .arg(t.dir.path())
+        .arg("-o")
+        .arg(&program)
+        .checked_output();
     let relocations = readelf_ok(&["-rW"], &program);
     assert_eq!(relocations.matches("R_X86_64_COPY").count(), 1, "{relocations}");
     assert_eq!(run(&program).status.code(), Some(0));
@@ -796,17 +791,15 @@ fn wild_800_no_dynamic_relocation_for_references_to_a_copy_relocated_symbol() {
         "extern long shared_value;\nlong *pointer = &shared_value;\nint main(void) { return shared_value == 5 && pointer == &shared_value ? 0 : 1; }\n",
     );
     let program = t.path("program");
-    output_ok(
-        with_bald("cc", &t)
-            .arg("-no-pie")
-            .arg(&main)
-            .arg(&library)
-            .arg("-Wl,-rpath")
-            .arg(t.dir.path())
-            .arg("-o")
-            .arg(&program),
-        "cc",
-    );
+    with_bald("cc", &t)
+        .arg("-no-pie")
+        .arg(&main)
+        .arg(&library)
+        .arg("-Wl,-rpath")
+        .arg(t.dir.path())
+        .arg("-o")
+        .arg(&program)
+        .checked_output();
     let relocations = readelf_ok(&["-rW"], &program);
     let mentions: Vec<&str> = relocations.lines().filter(|line| line.contains("shared_value")).collect();
     assert_eq!(mentions.len(), 1, "{relocations}");

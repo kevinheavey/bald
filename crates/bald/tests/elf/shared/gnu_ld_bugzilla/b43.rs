@@ -1,6 +1,8 @@
 //! Batch b43: GNU ld bugzilla PRs 33499-33864 (versioning, scripts, plugins, SFrame and scale cases).
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 /// Address of `symbol` according to `nm`.
 fn b43_nm_address(file: &Path, symbol: &str) -> u64 {
@@ -31,12 +33,10 @@ fn pr_33524_aarch64_oformat_binary() {
          mov x8, 93\n svc #0\n",
     );
     let main = gas(&t, "aarch64-linux-gnu-as", &[], "main.s", ".text\n.globl main\nmain:\n mov w0, #42\n ret\n");
-    let script = t.path("link.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("link.ld"),
         "SECTIONS\n{\n . = 0x0;\n .text : { *(.text.start) *(.text) }\n .data : { *(.data) }\n .bss : { *(.bss) }\n}\n",
-    )
-    .unwrap();
+    );
     let out = t.path("out.bin");
     let link = ld(&["-m", "aarch64linux", "-T", script.to_str().unwrap(), "--oformat=binary"], &[&start, &main], &out);
     assert_success(&link);
@@ -121,16 +121,15 @@ fn pr_33633_build_id_covers_symbol_names() {
 fn pr_33676_binary_input_in_noload_section() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let main = gas(&t, "as", &[], "main.s", ".text\n.globl main\nmain: xor %eax, %eax\n ret\n");
-    std::fs::write(t.path("test.bin"), "DUMMY_BINARY_DATA\n").unwrap();
-    std::fs::write(
+    write_fixture(t.path("test.bin"), "DUMMY_BINARY_DATA\n");
+    write_fixture(
         t.path("linker.ld"),
         "MEMORY\n{\n FLASH (rx) : ORIGIN = 0x60000000, LENGTH = 16M\n RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 1M\n}\n\
          ENTRY(main)\nTARGET(binary)\nINPUT(test.bin)\nOUTPUT_FORMAT(default)\nSECTIONS\n{\n\
          .text : { *(.text*) } > FLASH\n\
          .data_noload (NOLOAD) : {\n __binary_start = .;\n test.bin\n __binary_end = .;\n } > FLASH\n\
          .data : { *(.data*) } > RAM AT> FLASH\n .bss : { *(.bss*) } > RAM\n}\n",
-    )
-    .unwrap();
+    );
     let mut command = gnu();
     command.current_dir(t.dir.path());
     let exe = t.path("test.elf");
@@ -181,9 +180,8 @@ fn pr_33726_symbols_of_removed_empty_section() {
         "bug.s",
         ".text\n.global _start\n.type _start, @function\n_start:\n ret\n.size _start, . - _start\n",
     );
-    let script = t.path("test.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("test.ld"),
         "MEMORY\n{\n TLS (r): ORIGIN = 0, LENGTH = 64K\n ROM (r): ORIGIN = 0x10000000, LENGTH = 64K\n\
          RAM : ORIGIN = 0x20000000, LENGTH = 64K\n}\nENTRY(_start)\nSECTIONS\n{\n\
          .text : { *(.text .text.*) } > ROM\n\
@@ -191,8 +189,7 @@ fn pr_33726_symbols_of_removed_empty_section() {
          .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.*) . = ALIGN(4); __bss_end = .; } >RAM\n\
          .noinit (NOLOAD) : { _noinit_start = .; *(.noinit .noinit.*) _noinit_end = .; } >RAM\n\
          .tdata : { *(.tdata .tdata.*) . = ALIGN(4); __tls_tdata_size = .; } >TLS\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("bug.elf");
     assert_success(&ld(&["-T", script.to_str().unwrap()], &[&obj], &exe));
     let table = objdump(&["-t"], &exe);
@@ -265,17 +262,15 @@ fn pr_33773_riscv_relax_code_in_flagless_sections() {
          .weak msi_irq_handler\n.set msi_irq_handler, default_trap_handler\n\
          .section .text.main,\"ax\",@progbits\n.globl main\nmain:\n ret\n",
     );
-    let script = t.path("rvx.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("rvx.ld"),
         "ENTRY(rvx_boot)\nMEMORY { RVX_TCM (wx) : ORIGIN = 0x00000000, LENGTH = 32K }\nSECTIONS\n{\n\
          .text : { *(.init.rvx_boot) *(.init.rvx_trap_vector) *(.text*) } > RVX_TCM\n\
          .data : ALIGN(4) { *(.data*) . = ALIGN(8); PROVIDE(__global_pointer$ = . + 0x800); *(.sdata*) } > RVX_TCM\n\
          .bss (NOLOAD) : ALIGN(4) { PROVIDE(__bss_start = .); *(.sbss*) *(.bss*) PROVIDE(__bss_end = .); } \
          > RVX_TCM\n/DISCARD/ : { *(.riscv.attributes) }\n}\n\
          PROVIDE(__stack_top = ORIGIN(RVX_TCM) + LENGTH(RVX_TCM));\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("rvx.elf");
     let out = ld(&["-m", "elf64lriscv", "-T", script.to_str().unwrap(), "--gc-sections"], &[&obj], &exe);
     assert_success(&out);
@@ -300,16 +295,14 @@ fn pr_33830_no_linker_created_sframe_without_inputs() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
     let obj =
         gas(&t, "as", &[], "a.s", ".text\n.globl f\nf: call ext@PLT\n ret\n.section .note.GNU-stack,\"\",@progbits\n");
-    let script = t.path("s.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("s.ld"),
         "SECTIONS {\n .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) } .dynsym : { *(.dynsym) } \
          .dynstr : { *(.dynstr) }\n .rela.dyn : { *(.rela.*) }\n .text : { *(.text*) *(.plt) *(.plt.*) *(.iplt) }\n\
          .eh_frame : { *(.eh_frame) }\n .dynamic : { *(.dynamic) }\n .got : { *(.got) *(.got.plt) *(.igot*) }\n\
          .data : { *(.data*) }\n .bss : { *(.bss*) *(.dynbss) }\n\
          /DISCARD/ : { *(.note.*) *(.comment) *(.gnu.version*) *(.interp) }\n}\n",
-    )
-    .unwrap();
+    );
     for extra in [None, Some("--no-ld-generated-unwind-info")] {
         let lib = t.path("a.so");
         let mut args = vec!["-shared", "--orphan-handling=error", "-T", script.to_str().unwrap()];
@@ -388,8 +381,7 @@ fn pr_33577_undefined_symbol_not_bound_to_base_version() {
         "extern void show_undef_weak (void) __attribute__((weak));\n\
          void foo (void) { if (show_undef_weak) show_undef_weak (); }\n",
     );
-    let map = t.path("vers33.map");
-    std::fs::write(&map, "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n").unwrap();
+    let map = write_fixture(t.path("vers33.map"), "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n");
     let lib = t.path("vers33.so");
     assert_success(&ld(&["-shared", "--version-script", map.to_str().unwrap()], &[&obj], &lib));
     let versym = b43_section_bytes(&lib, ".gnu.version");
@@ -420,17 +412,15 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
          .section .note.gnu.property,\"a\",@note\n.p2align 3\n.long 4, 16, 5\n.string \"GNU\"\n\
          .long 0xc0000002, 4, 3\n.p2align 3\n.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let script = t.path("s.x");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("s.x"),
         "ENTRY(_start)\nPHDRS {\n text PT_LOAD FILEHDR PHDRS;\n data PT_LOAD;\n r_debug PT_LOAD;\n note PT_NOTE;\n}\n\
          SECTIONS {\n . = 0x10000 + SIZEOF_HEADERS;\n\
          .note.gnu.build-id : { *(.note.gnu.build-id) } :text :note\n\
          .text : { *(.text*) } :text\n .rodata : { *(.rodata*) *(.eh_frame*) }\n\
          . = ALIGN(CONSTANT(MAXPAGESIZE));\n .data : { *(.data*) } :data\n .bss : { *(.bss*) }\n\
          . = ALIGN(CONSTANT(COMMONPAGESIZE));\n .r_debug : { *(.r_debug) } :r_debug\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("boot");
     let out = ld(&["-T", script.to_str().unwrap(), "--build-id"], &[&obj], &exe);
     if !out.status.success() {
@@ -469,9 +459,8 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
 #[test]
 fn pr_33764_plugin_added_linker_script() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let plugin_src = t.path("plugin.c");
-    std::fs::write(
-        &plugin_src,
+    let plugin_src = write_fixture(
+        t.path("plugin.c"),
         r#"#include <string.h>
 #include <sys/types.h>
 struct input_file { const char *name; int fd; off_t offset; off_t filesize; void *handle; };
@@ -500,12 +489,11 @@ int onload(struct tv *tv) {
   return 0;
 }
 "#,
-    )
-    .unwrap();
+    );
     let plugin = t.path("plugin.so");
     checked(Command::new("gcc").args(["-shared", "-fPIC", "-O"]).arg(&plugin_src).arg("-o").arg(&plugin));
-    std::fs::write(t.path("captured.in"), "").unwrap();
-    std::fs::write(t.path("inserted.ld"), "ENTRY(alt)\n").unwrap();
+    write_fixture(t.path("captured.in"), "");
+    write_fixture(t.path("inserted.ld"), "ENTRY(alt)\n");
     // GNU ld needs two shared libraries in the link to loop.
     for name in ["h", "z"] {
         let obj = gas(&t, "as", &[], &format!("{name}.s"), &format!(".text\n.globl {name}\n{name}: ret\n"));
@@ -547,10 +535,8 @@ int onload(struct tv *tv) {
     assert!(!out.status.success(), "a plugin-added linker script is not ignored:\n{stderr}");
     assert!(stderr.contains("inserted.ld") && stderr.contains("not an ELF object"), "{stderr}");
     // gcc passes its liblto_plugin to every link; without IR that is silent.
-    let source = t.path("quiet.c");
-    std::fs::write(&source, "int main(void) { return 0; }\n").unwrap();
-    let out = driver(&t, "gcc").arg(&source).arg("-o").arg(t.path("quiet")).output().unwrap();
-    assert_success(&out);
+    let source = write_fixture(t.path("quiet.c"), "int main(void) { return 0; }\n");
+    let out = driver(&t, "gcc").arg(&source).arg("-o").arg(t.path("quiet")).checked_output();
     assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
@@ -562,27 +548,24 @@ int onload(struct tv *tv) {
 #[test]
 fn pr_33673_base_symbol_resolves_unversioned_references() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let unversioned = t.path("pr33577-unversioned.c");
-    std::fs::write(&unversioned, "extern void bar (void);\nint foo (void) { bar (); return 0; }\n").unwrap();
-    let versioned = t.path("pr33577-versioned.c");
-    std::fs::write(
-        &versioned,
+    let unversioned = write_fixture(
+        t.path("pr33577-unversioned.c"),
+        "extern void bar (void);\nint foo (void) { bar (); return 0; }\n",
+    );
+    let versioned = write_fixture(
+        t.path("pr33577-versioned.c"),
         "extern void bar (void);\nint foo (void) { return 1; }\nint foo_base (void) { bar (); return 0; }\n\
          asm (\".symver foo_base, foo@\");\n",
-    )
-    .unwrap();
-    let map = t.path("pr33577.map");
-    std::fs::write(&map, "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n").unwrap();
+    );
+    let map = write_fixture(t.path("pr33577.map"), "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n");
     let main = |expect: i32| {
         format!(
             "#include <stdio.h>\nextern int foo (void);\nvoid bar (void) {{}}\n\
              int main () {{ if (foo () == {expect}) printf (\"PASS\\n\"); return 0; }}\n"
         )
     };
-    let main_a = t.path("pr33577a.c");
-    std::fs::write(&main_a, main(0)).unwrap();
-    let main_b = t.path("pr33577b.c");
-    std::fs::write(&main_b, main(1)).unwrap();
+    let main_a = write_fixture(t.path("pr33577a.c"), main(0));
+    let main_b = write_fixture(t.path("pr33577b.c"), main(1));
     for style in ["sysv", "gnu", "both"] {
         let hash = format!("-Wl,--hash-style={style}");
         let dir_un = t.path(&format!("un-{style}"));

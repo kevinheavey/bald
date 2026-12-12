@@ -2,10 +2,11 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{
-    P, assert_exit_in_prefix, assert_ok, has, header_field, hex, pe_data_directory, pe_section_bytes, read_at_rva,
-    readobj, run, stderr, tools,
+    P, assert_exit_in_prefix, has, header_field, hex, pe_data_directory, pe_section_bytes, read_at_rva, readobj, run,
+    stderr, tools,
 };
 use std::{
     fs,
@@ -17,16 +18,13 @@ const X64: &str = "x86_64-pc-windows-msvc";
 
 /// An incremental link of `objects` to `<name>.exe`, re-placing allowed.
 fn link_to(t: &P, name: &str, objects: &[&Path], extra: &[&str]) -> Output {
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .args(["--no-fork", "--stats", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
         .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
         .args(extra)
         .args(objects)
         .env_remove("BALD_CACHE")
-        .output()
-        .unwrap();
-    assert_ok(&out);
-    out
+        .checked_output()
 }
 
 fn link(t: &P, objects: &[&Path]) -> Output {
@@ -35,15 +33,13 @@ fn link(t: &P, objects: &[&Path]) -> Output {
 
 /// A cacheless full link of the same inputs, to `scratch.exe`.
 fn scratch(t: &P, objects: &[&Path], extra: &[&str]) -> PathBuf {
-    let out = Command::new(bald_executable())
+    Command::new(bald_executable())
         .args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
         .arg(format!("/out:{}", t.path("scratch.exe").display()))
         .args(extra)
         .args(objects)
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert_ok(&out);
+        .checked_output();
     t.path("scratch.exe")
 }
 
@@ -353,8 +349,7 @@ fn removed_names_lose_their_public_symbols() {
     link_to(&t, "app", &[&main, &a], &extra);
     t.cc_flags(X64, "a.c", "int f(int x){return x+2;}", &flags);
     assert_patched(&link_to(&t, "app", &[&main, &a], &extra), "removed name");
-    let publics = Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(t.path("app.pdb")).output().unwrap();
-    assert_ok(&publics);
+    let publics = Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(t.path("app.pdb")).checked_output();
     let publics = String::from_utf8_lossy(&publics.stdout);
     assert!(publics.contains("`f`"), "{publics}");
     assert!(!publics.contains("unused_name"), "{publics}");
@@ -368,38 +363,31 @@ fn gnu_style_patches_flag_code_publics_as_functions() {
     let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
     let pdb = t.path("app.pdb");
     let link = || {
-        let out = Command::new(bald_executable())
+        Command::new(bald_executable())
             .args(["--no-fork", "--stats", "-m", "i386pep", "--incremental"])
             .args(["-e", "entry", "-o"])
             .arg(t.path("app.exe"))
             .arg(format!("--pdb={}", pdb.display()))
             .args([t.path("m.o"), t.path("a.o")])
             .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
+            .checked_output()
     };
     let flags = ["-g", "-gcodeview", "-O0", "-c", "-o"];
     let compile = |name: &str, src: &str| {
         fs::write(t.path(&format!("{name}.c")), src).unwrap();
-        assert_ok(
-            &Command::new("clang")
-                .args(["--target=x86_64-w64-mingw32"])
-                .args(flags)
-                .arg(t.path(&format!("{name}.o")))
-                .arg(t.path(&format!("{name}.c")))
-                .output()
-                .unwrap(),
-        );
+        Command::new("clang")
+            .args(["--target=x86_64-w64-mingw32"])
+            .args(flags)
+            .arg(t.path(&format!("{name}.o")))
+            .arg(t.path(&format!("{name}.c")))
+            .checked_output();
     };
     compile("m", "int f(int);int entry(void){return f(3);}");
     compile("a", "int f(int x){return x+1;}");
     link();
     compile("a", "int f(int x){return x+2;}\n__asm__(\".text\\n.globl untyped\\nuntyped: ret\\n\");");
     assert_patched(&link(), "new untyped name");
-    let publics = Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(&pdb).output().unwrap();
-    assert_ok(&publics);
+    let publics = Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(&pdb).checked_output();
     let publics = String::from_utf8_lossy(&publics.stdout);
     let lines: Vec<&str> = publics.lines().map(str::trim).collect();
     let at = lines.iter().position(|line| line.ends_with("`untyped`")).unwrap_or_else(|| panic!("{publics}"));
@@ -425,9 +413,7 @@ fn patches_that_drop_reloc_drop_it_from_the_pdb() {
     let dump = Command::new("llvm-pdbutil")
         .args(["dump", "-section-headers", "-section-map", "-symbols"])
         .arg(t.path("app.pdb"))
-        .output()
-        .unwrap();
-    assert_ok(&dump);
+        .checked_output();
     let dump = String::from_utf8_lossy(&dump.stdout);
     assert!(!dump.contains(".reloc"), "{dump}");
     assert_eq!(dump.matches("S_SECTION").count(), count, "{dump}");
@@ -443,16 +429,13 @@ fn patches_that_drop_reloc_drop_it_from_the_pdb() {
 fn gnu_style_members_with_constructors_link_in_full_when_unneeded() {
     let Some(t) = P::with_tools_quiet() else { return };
     let link = |inputs: &[&str]| {
-        let out = Command::new(bald_executable())
+        Command::new(bald_executable())
             .args(["--no-fork", "--stats", "-m", "i386pep", "--incremental"])
             .args(["-e", "entry", "-o"])
             .arg(t.path("app.exe"))
             .args(inputs.iter().map(|name| t.path(name)))
             .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
+            .checked_output()
     };
     let compile = |name: &str, src: &str| compile_mingw(&t, name, src);
     let ctor = |name: &str, n: u32| {
@@ -509,9 +492,7 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
             Some(cache) => command.env("BALD_CACHE", cache),
             None => command.env_remove("BALD_CACHE"),
         };
-        let out = command.output().unwrap();
-        assert_ok(&out);
-        out
+        command.checked_output()
     };
     let compile = |name: &str, src: &str| compile_mingw(&t, name, src);
     compile("mem", "int chosen(void) { return 7; }");
@@ -534,15 +515,12 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
 fn dlls_without_an_entry_point_are_patched() {
     let Some(t) = P::with_tools_quiet() else { return };
     let run = |args: &[&str], objects: &[PathBuf]| {
-        let out = Command::new(bald_executable())
+        Command::new(bald_executable())
             .args(["--no-fork", "--stats"])
             .args(args)
             .args(objects)
             .env_remove("BALD_CACHE")
-            .output()
-            .unwrap();
-        assert_ok(&out);
-        out
+            .checked_output()
     };
     let out = t.path("noentry.dll");
     let link = |a: &[PathBuf]| {
@@ -556,14 +534,11 @@ fn dlls_without_an_entry_point_are_patched() {
     assert_patched(&link(&a), "/noentry");
     let mingw = |src: &str| {
         fs::write(t.path("m.c"), src).unwrap();
-        assert_ok(
-            &Command::new("clang")
-                .args(["--target=x86_64-w64-mingw32", "-O1", "-c", "-o"])
-                .arg(t.path("m.o"))
-                .arg(t.path("m.c"))
-                .output()
-                .unwrap(),
-        );
+        Command::new("clang")
+            .args(["--target=x86_64-w64-mingw32", "-O1", "-c", "-o"])
+            .arg(t.path("m.o"))
+            .arg(t.path("m.c"))
+            .checked_output();
         vec![t.path("m.o")]
     };
     let dll = t.path("gnu.dll");
@@ -635,13 +610,11 @@ fn new_references_to_local_imports_link_in_full() {
     assert!(stderr(&out).contains(&warning(&c)), "{}", stderr(&out));
 }
 
-/// A patch after which nothing refers to an import any more keeps it while
-/// its DLL serves other imports in use, as it keeps code nothing reaches:
-/// the loader still loads the same DLLs. The last references may go in
-/// separate patches, and there may be many. (`dropped_uses` covers the
-/// last import from a DLL, which links in full.)
+/// Retire an import on its last use, keeping the DLL and its other
+/// imports. The references can disappear in one patch or several.
+/// `dropped_uses` covers dropping the last import from a DLL.
 #[test]
-fn imports_left_unreferenced_stay_while_their_dll_is_used() {
+fn imports_retire_after_their_last_caller_while_the_dll_is_used() {
     skip_unless!(tools());
     for callers in [2, 17] {
         let context = format!("{callers} callers");
@@ -661,19 +634,25 @@ fn imports_left_unreferenced_stay_while_their_dll_is_used() {
         inputs.push(lib);
         let inputs: Vec<&Path> = inputs.iter().map(PathBuf::as_path).collect();
         link(&t, &inputs);
+        let imports = |path: &Path| {
+            let dump = readobj(&["--coff-imports"], path);
+            assert!(dump.contains("other.dll") && dump.contains("ext_a"), "{context}: {dump}");
+            dump.lines().filter(|line| line.contains("Symbol:")).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let image = t.path("app.exe");
         let drop_b = "return ext_a(x)*3;";
         if callers == 2 {
             caller(0, drop_b);
             assert_patched(&link(&t, &inputs), &context);
+            assert!(imports(&image).iter().any(|symbol| symbol.contains("ext_b")), "{context}");
             caller(1, drop_b);
         } else {
             (0..callers).for_each(|i| drop(caller(i, drop_b)));
         }
-        // other.dll still serves ext_a: the patch keeps the unused ext_b,
-        // and the loader loads what a full link's image would make it load.
         assert_patched(&link(&t, &inputs), &context);
-        let imports = readobj(&["--coff-imports"], &t.path("app.exe"));
-        assert!(imports.contains("ext_b"), "{context}: {imports}");
+        let patched = imports(&image);
+        assert!(!patched.iter().any(|symbol| symbol.contains("ext_b")), "{context}: {patched:?}");
+        assert_eq!(patched, imports(&scratch(&t, &inputs, &[])), "{context}");
     }
 }
 
@@ -815,14 +794,11 @@ fn exporting_members_left_unneeded_by_a_patchs_new_user_link_in_full() {
 
 fn compile_mingw(t: &P, name: &str, src: &str) {
     fs::write(t.path(&format!("{name}.c")), src).unwrap();
-    assert_ok(
-        &Command::new("clang")
-            .args(["--target=x86_64-w64-mingw32", "-O1", "-c", "-o"])
-            .arg(t.path(&format!("{name}.o")))
-            .arg(t.path(&format!("{name}.c")))
-            .output()
-            .unwrap(),
-    );
+    Command::new("clang")
+        .args(["--target=x86_64-w64-mingw32", "-O1", "-c", "-o"])
+        .arg(t.path(&format!("{name}.o")))
+        .arg(t.path(&format!("{name}.c")))
+        .checked_output();
 }
 
 fn local_import_objects(t: &P) -> [PathBuf; 3] {
@@ -978,14 +954,7 @@ fn new_references_to_names_a_later_object_defines_link_in_full() {
         let member = cc(&t, "ma.c", "__declspec(selectany) int s_ma = 1; int ma_marker = 0x5a5a5a5a;");
         let lib = if thin {
             let lib = t.path("l.lib");
-            assert_ok(
-                &Command::new("llvm-ar")
-                    .current_dir(t.path(""))
-                    .args(["crsDT", "l.lib"])
-                    .arg(&member)
-                    .output()
-                    .unwrap(),
-            );
+            Command::new("llvm-ar").current_dir(t.path("")).args(["crsDT", "l.lib"]).arg(&member).checked_output();
             lib
         } else {
             t.llvm_lib("l.lib", &[&member])

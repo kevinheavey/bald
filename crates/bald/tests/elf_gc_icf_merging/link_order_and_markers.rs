@@ -7,6 +7,8 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
@@ -47,14 +49,12 @@ fn icf_drops_the_link_order_metadata_of_folded_functions() {
                     "on" => t.path(&format!("cache-{flavor}")).into_os_string(),
                     off => off.into(),
                 };
-                output_ok(
-                    Command::new(bald_as(t.dir.path(), flavor))
-                        .env("BALD_CACHE", cache)
-                        .args(["--icf=all", "-z", "nostart-stop-gc", "-o"])
-                        .arg(&output)
-                        .args(&t.objects),
-                    "link folded functions with metadata",
-                );
+                Command::new(bald_as(t.dir.path(), flavor))
+                    .env("BALD_CACHE", cache)
+                    .args(["--icf=all", "-z", "nostart-stop-gc", "-o"])
+                    .arg(&output)
+                    .args(&t.objects)
+                    .checked_as("link folded functions with metadata");
                 assert_eq!(run(&output).status.code(), Some(7));
                 assert_eq!(section_size(&output, "__patchable_function_entries"), Some(8), "{flavor}");
                 assert_eq!(section_size(&output, ".stack_sizes"), Some(9), "{flavor}");
@@ -75,14 +75,12 @@ fn markers_only_a_shared_library_names_are_defined_and_exported() {
         &[],
     );
     let shared = t.path("libspan.so");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .args(["-shared", "-soname", "libspan.so", "-o"])
-            .arg(&shared)
-            .arg(&library),
-        "link the library",
-    );
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .args(["-shared", "-soname", "libspan.so", "-o"])
+        .arg(&shared)
+        .arg(&library)
+        .checked_as("link the library");
     t.compile(
         "main.s",
         ".text\n.globl _start\n_start: call span@PLT\n mov %eax,%edi\n\
@@ -144,14 +142,12 @@ fn gc_keeps_jcr() {
     );
     for flavor in ["ld", "ld.lld"] {
         let output = t.path("out");
-        output_ok(
-            Command::new(bald_as(t.dir.path(), flavor))
-                .env("BALD_CACHE", "0")
-                .args(["--gc-sections", "-o"])
-                .arg(&output)
-                .args(&t.objects),
-            "link with .jcr",
-        );
+        Command::new(bald_as(t.dir.path(), flavor))
+            .env("BALD_CACHE", "0")
+            .args(["--gc-sections", "-o"])
+            .arg(&output)
+            .args(&t.objects)
+            .checked_as("link with .jcr");
         assert_eq!(section_size(&output, ".jcr"), Some(8), "{flavor}");
         assert_eq!(section_size(&output, ".unused"), None, "{flavor}");
     }
@@ -201,14 +197,12 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
     let clang = |args: &[&str]| Command::new("clang").args(args).output();
     skip_unless!(clang(&["--version"]).is_ok_and(|output| output.status.success()), "skipping: clang required");
     let t = TestDir::new();
-    let source = t.path("m.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("m.c"),
         "int ga = 1;\nint fa(int x){ return ga + x; }\nint fc(int x){ return ga + x; }\n\
          int sa(int x){ return ga * x + 7; }\nint sc(int x){ return ga * x + 7; }\n\
          void _start(void){}\nint __aeabi_unwind_cpp_pr0(void){ return 3; }\n",
-    )
-    .unwrap();
+    );
     let object = t.path("m.o");
     let target = "--target=armv7a-linux-gnueabi";
     let flags = ["-ffreestanding", "-nostdlib", "-O2", "-ffunction-sections", "-funwind-tables", "-c"];
@@ -216,14 +210,12 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
     skip_unless!(built.is_ok_and(|output| output.status.success()), "skipping: clang cannot target armv7a");
     let size = |icf: &str| {
         let output = t.path(&format!("out{icf}"));
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-static", "--no-merge-exidx-entries", icf, "-o"])
-                .arg(&output)
-                .arg(&object),
-            "link folded ARM functions",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-static", "--no-merge-exidx-entries", icf, "-o"])
+            .arg(&output)
+            .arg(&object)
+            .checked_as("link folded ARM functions");
         section_size(&output, ".ARM.exidx").unwrap()
     };
     // Each of the two folds takes its function's entry with it. Every
@@ -268,7 +260,7 @@ fn discarding_a_section_drops_its_link_order_metadata() {
         ));
     }
     let object = t.obj("lo.s", &source, &[]);
-    std::fs::write(t.path("dd.ld"), "SECTIONS { /DISCARD/ : { *(.text.drop1) } } INSERT AFTER .text;").unwrap();
+    write_fixture(t.path("dd.ld"), "SECTIONS { /DISCARD/ : { *(.text.drop1) } } INSERT AFTER .text;");
     let script = t.path("dd.ld");
     for flavor in ["ld", "ld.lld"] {
         for gc in [&[][..], &["--gc-sections", "-z", "nostart-stop-gc"]] {
@@ -309,14 +301,12 @@ fn link_order_metadata_of_a_losing_comdat_copy_goes_with_it() {
         // inl's record once, f1's and f2's: as GNU ld keeps them.
         assert_eq!(meta_records(&t, "ld", &["-z", "notext"], &objects), Some(3));
         let partial = t.path("partial.o");
-        let result = Command::new(bald_as(t.dir.path(), "ld.bfd"))
+        Command::new(bald_as(t.dir.path(), "ld.bfd"))
             .env("BALD_CACHE", "0")
             .args(["-r", "-o"])
             .arg(&partial)
             .args(&objects[1..])
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            .checked_output();
         assert_eq!(meta_records(&t, "ld", &["-z", "notext"], &[main.as_path(), partial.as_path()]), Some(3));
     }
 }

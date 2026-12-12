@@ -4,6 +4,8 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -14,8 +16,7 @@ fn a_weak_reference_to_a_dropped_library_stays_undefined() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let a = t.obj("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     let b = t.obj("b.c", "int foo(void) { return 2; }\n", &["-fPIC"]);
-    let map = t.path("b.map");
-    std::fs::write(&map, "V1 { global: foo; };\n").unwrap();
+    let map = write_fixture(t.path("b.map"), "V1 { global: foo; };\n");
     for (object, name, extra) in [(&a, "liba.so", None), (&b, "libb.so", Some(&map))] {
         let mut command = Command::new(bald_executable());
         command.env("BALD_CACHE", "0").args(["-flavor", "ld.bfd", "-shared", "-soname", name]);
@@ -26,16 +27,14 @@ fn a_weak_reference_to_a_dropped_library_stays_undefined() {
     }
     let main = t.obj("m.s", ".globl _start\n.weak foo\n_start:\n  call foo@PLT\n  ret\n", &[]);
     let exe = t.path("main");
-    output_ok(
-        Command::new(bald_executable())
-            .env("BALD_CACHE", "0")
-            .current_dir(t.dir.path())
-            .args(["-flavor", "ld.lld", "-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"])
-            .arg(&main)
-            .args(["-L.", "--as-needed", "-la", "--no-as-needed", "-lb", "-o"])
-            .arg(&exe),
-        "bald ld.lld",
-    );
+    Command::new(bald_executable())
+        .env("BALD_CACHE", "0")
+        .current_dir(t.dir.path())
+        .args(["-flavor", "ld.lld", "-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"])
+        .arg(&main)
+        .args(["-L.", "--as-needed", "-la", "--no-as-needed", "-lb", "-o"])
+        .arg(&exe)
+        .checked_as("bald ld.lld");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     let foo = symbols.lines().find(|line| line.contains(" foo")).unwrap_or_else(|| panic!("{symbols}"));
     assert!(foo.ends_with(" foo") && foo.contains(" UND "), "{symbols}");

@@ -3,14 +3,15 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn provider(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let input = t.path(&format!("{name}.c"));
-    std::fs::write(&input, source).unwrap();
+    let input = write_fixture(t.path(&format!("{name}.c")), source);
     let library = t.path(&format!("{name}.so"));
-    output_ok(Command::new("cc").args(["-shared", "-fPIC"]).arg(&input).arg("-o").arg(&library), "build weak provider");
+    Command::new("cc").args(["-shared", "-fPIC"]).arg(&input).arg("-o").arg(&library).checked_as("build weak provider");
     library
 }
 
@@ -69,9 +70,8 @@ fn check(t: &TestDir, source: &Path, library: &Path, model: &[&str], names: &[&s
 fn dropped_providers_do_not_make_locally_bound_weak_references_dynamic() {
     let Some(t) = TestDir::x86_64() else { return };
     let library = provider(&t, "provider", "int hookfn(void) { return 42; } int hookdata = 42;");
-    let source = t.path("main.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("main.c"),
         r#"
 extern int hookfn(void) __attribute__((weak));
 extern int hookdata __attribute__((weak));
@@ -88,8 +88,7 @@ int main(int argc, char **argv) {
         || (data_pointer && *data_pointer != 42);
 }
 "#,
-    )
-    .unwrap();
+    );
     check(&t, &source, &library, &[], &["hookfn", "hookdata"]);
 }
 
@@ -99,9 +98,8 @@ fn dropped_tls_providers_do_not_change_executable_relaxation_binding() {
     for model in [&[][..], &["-mtls-dialect=gnu2"][..], &["-ftls-model=initial-exec"][..]] {
         let t = TestDir::new();
         let library = provider(&t, "tlsprovider", "__thread int hooktls = 42;");
-        let source = t.path("main.c");
-        std::fs::write(
-            &source,
+        let source = write_fixture(
+            t.path("main.c"),
             r#"
 #include <dlfcn.h>
 extern __thread int hooktls __attribute__((weak));
@@ -114,8 +112,7 @@ int main(int argc, char **argv) {
     return actual != provided || *actual != 42;
 }
 "#,
-        )
-        .unwrap();
+        );
         check(&t, &source, &library, model, &["hooktls"]);
     }
 }
@@ -123,20 +120,16 @@ int main(int argc, char **argv) {
 #[test]
 fn locally_bound_versioned_weak_references_need_no_dropped_provider() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = t.path("provider.c");
-    std::fs::write(&source, "int hookfn(void) { return 42; }").unwrap();
-    let versions = t.path("versions");
-    std::fs::write(&versions, "V1 { global: hookfn; };").unwrap();
+    let source = write_fixture(t.path("provider.c"), "int hookfn(void) { return 42; }");
+    let versions = write_fixture(t.path("versions"), "V1 { global: hookfn; };");
     let library = t.path("provider.so");
-    output_ok(
-        Command::new("cc")
-            .args(["-shared", "-fPIC"])
-            .arg(&source)
-            .arg(format!("-Wl,--version-script={}", versions.display()))
-            .arg("-o")
-            .arg(&library),
-        "build versioned provider",
-    );
+    Command::new("cc")
+        .args(["-shared", "-fPIC"])
+        .arg(&source)
+        .arg(format!("-Wl,--version-script={}", versions.display()))
+        .arg("-o")
+        .arg(&library)
+        .checked_as("build versioned provider");
     let main = t.path("main.c");
     std::fs::write(
         &main,

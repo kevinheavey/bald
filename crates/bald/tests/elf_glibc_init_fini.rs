@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -23,15 +24,13 @@ fn compile(t: &TestDir, file: &str, configs: &[&str]) -> PathBuf {
 
 fn link(t: &TestDir, file: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
     let image = t.path(file);
-    output_ok(
-        with_bald("cc", t)
-            .args(flags)
-            .args(["-Wl,--no-as-needed", "-Wl,-rpath,$ORIGIN"])
-            .args(objects)
-            .arg("-o")
-            .arg(&image),
-        "link init/fini fixture",
-    );
+    with_bald("cc", t)
+        .args(flags)
+        .args(["-Wl,--no-as-needed", "-Wl,-rpath,$ORIGIN"])
+        .args(objects)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("link init/fini fixture");
     image
 }
 
@@ -41,7 +40,7 @@ fn library(t: &TestDir, configs: &[&str]) -> PathBuf {
 }
 
 fn check(image: &Path, expected: &str) {
-    let out = output_ok(Command::new(image).env_remove("LD_LIBRARY_PATH"), "run init/fini array fixture");
+    let out = Command::new(image).env_remove("LD_LIBRARY_PATH").checked_as("run init/fini array fixture");
     assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{}", image.display());
 }
 

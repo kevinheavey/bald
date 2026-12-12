@@ -3,6 +3,7 @@
 //! UTF-8, beside U+FFFD decoys that spell their lossy form.
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -51,8 +52,7 @@ impl NativeLinks {
     /// Assemble `source` for `target` with clang `flags` into `name`.
     pub(crate) fn obj(&self, name: &[u8], source: &[u8], target: &str, flags: &[&str]) -> PathBuf {
         let path = self.native(name);
-        let asm = path.with_extension("s");
-        std::fs::write(&asm, source).unwrap();
+        let asm = write_fixture(path.with_extension("s"), source);
         ok(self
             .command("clang")
             .arg(format!("--target={target}"))

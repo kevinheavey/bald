@@ -3,6 +3,7 @@
 //! imports need, against wasm-ld.
 
 use crate::harness::{W, argv, diagnostics, execute_flags, execute_with, memory64_node_flags, node, tool};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 
@@ -237,8 +238,7 @@ fn shared_memory_concurrent_workers() {
 fn shared_memory_empty_tls_and_feature_errors() {
     let Some(t) = W::new() else { return };
     let plain = t.obj("plain", "int get(void) { return 42; }", &[]);
-    let out = t.path("preserved.wasm");
-    std::fs::write(&out, b"previous output").unwrap();
+    let out = write_fixture(t.path("preserved.wasm"), b"previous output");
     for linker in LINKERS {
         let p = t.run(linker, &argv(&[&"--no-entry", &"--shared-memory", &"--export=get", &plain, &"-o", &out]));
         assert!(!p.ok(), "{linker:?}");

@@ -1,5 +1,6 @@
 #![cfg(unix)]
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump, sym_addr};
@@ -437,7 +438,7 @@ fn new_common_definitions_replace_previous_imports() {
     for arch in ["arm64", "x86_64"] {
         let p = Project::new(arch, false);
         p.object("provider", ".data\n.globl _foo\n_foo: .quad 41\n");
-        let result = Command::new(bald_executable())
+        Command::new(bald_executable())
             .args([
                 "--no-fork",
                 "-dylib",
@@ -455,9 +456,7 @@ fn new_common_definitions_replace_previous_imports() {
             .arg("-o")
             .arg(p.t.path("provider.dylib"))
             .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        assert_success(&result, "common provider");
+            .checked_output();
         p.object(
             "entry",
             &(p.function("entry", 0, false, false) + ".data\n.space 64\n.globl _ptr\n_ptr: .quad _foo\n"),
@@ -500,9 +499,7 @@ fn dead_strip_archive_link(p: &Project, fresh: bool) -> (PathBuf, String) {
         .arg("-o")
         .arg(&output)
         .env("BALD_CACHE", if fresh { PathBuf::from("0") } else { p.t.path("cache") })
-        .output()
-        .unwrap();
-    assert_success(&result, "dead archive binding safety link");
+        .checked_output();
     (output, String::from_utf8_lossy(&result.stderr).into_owned())
 }
 

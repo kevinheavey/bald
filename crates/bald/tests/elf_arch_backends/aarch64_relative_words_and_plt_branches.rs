@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -12,8 +13,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Option<Self> {
         let t = Self { dir: tempfile::tempdir().unwrap() };
-        let file = t.dir.path().join("probe.s");
-        std::fs::write(&file, ".text\nret\n").unwrap();
+        let file = write_fixture(t.dir.path().join("probe.s"), ".text\nret\n");
         let clang = Command::new("clang")
             .args(["-target", "aarch64-linux-gnu", "-c"])
             .arg(file)
@@ -46,13 +46,11 @@ impl Fixture {
     }
     fn library(&self, name: &str, object: &Path) -> PathBuf {
         let file = self.dir.path().join(name);
-        let out = reference_lld(Flavor::LdLld)
+        reference_lld(Flavor::LdLld)
             .args(["-m", "aarch64linux", "-shared", "-soname", name, "-o"])
             .arg(&file)
             .arg(object)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         file
     }
 }

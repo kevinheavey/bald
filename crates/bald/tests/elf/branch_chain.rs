@@ -1,13 +1,14 @@
 #![cfg(not(windows))]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::{touch_future, write_file};
 use std::path::Path;
 use std::process::Command;
 
 fn dump(path: &Path) -> String {
-    let out = output_ok(Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(path), "llvm-objdump");
+    let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(path).checked_output();
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -16,7 +17,7 @@ fn first_start_instruction(disassembly: &str) -> &str {
 }
 
 fn python_check(script: &str, image: &Path) {
-    output_ok(bald_test_support_python::command().arg("-c").arg(script).arg(image), "python check");
+    bald_test_support_python::command().arg("-c").arg(script).arg(image).checked_as("python check");
 }
 
 #[test]
@@ -48,10 +49,12 @@ fn branch_chains_preserve_addresses_and_collapse_without_a_depth_limit() {
         if aarch64 {
             let src = write_file(&t, "chain.s", &source);
             let obj = t.path("chain.o");
-            output_ok(
-                Command::new("clang").args(["--target=aarch64-linux-gnu", "-c"]).arg(&src).arg("-o").arg(&obj),
-                "clang",
-            );
+            Command::new("clang")
+                .args(["--target=aarch64-linux-gnu", "-c"])
+                .arg(&src)
+                .arg("-o")
+                .arg(&obj)
+                .checked_output();
             t.objects.push(obj);
         } else {
             t.compile("chain.s", &source, &[]);
@@ -295,7 +298,7 @@ for r in s:
 ",
         &optimized,
     );
-    output_ok(Command::new("llvm-readelf").arg("--unwind").arg(&optimized), "llvm-readelf --unwind");
+    Command::new("llvm-readelf").arg("--unwind").arg(&optimized).checked_output();
 }
 
 #[test]
@@ -323,16 +326,14 @@ int main() {
     let exe = t.path("exceptions");
     let linker = bald_as(t.dir.path(), "ld.lld");
     for _ in 0..3 {
-        output_ok(
-            Command::new("clang++")
-                .args(["-O2", "-g", "-fbasic-block-sections=all"])
-                .arg(format!("--ld-path={}", linker.display()))
-                .arg("-Wl,--optimize-bb-jumps,--no-fork")
-                .arg(&source)
-                .arg("-o")
-                .arg(&exe),
-            "clang++",
-        );
+        Command::new("clang++")
+            .args(["-O2", "-g", "-fbasic-block-sections=all"])
+            .arg(format!("--ld-path={}", linker.display()))
+            .arg("-Wl,--optimize-bb-jumps,--no-fork")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .checked_output();
         assert_eq!(run(&exe).status.code(), Some(0));
     }
 }

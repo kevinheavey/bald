@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -43,8 +44,7 @@ fn orphan_between_overlay_members_does_not_corrupt_the_load_region() {
          __attribute__((section(\".ovl_b.text\"))) int filter_b(int x) { return x * gain_b; }\n\
          int counter = 1;\nint scratch;\nvoid _start(void) { scratch = counter; }\n",
     );
-    let out = Command::new("gcc").args(["-O1", "-c"]).arg(&src).arg("-o").arg(t.path("fw.o")).output().expect("gcc");
-    assert!(out.status.success(), "gcc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").args(["-O1", "-c"]).arg(&src).arg("-o").arg(t.path("fw.o")).checked_output();
     let ld = bald_link(&t, "ld");
     for (name, tcm) in [("itcm.ld", "0x00000000"), ("dtcm.ld", "0x30000000")] {
         write(&t, name, &OVERLAY_SCRIPT.replace("@TCM@", tcm));
@@ -74,8 +74,7 @@ fn gnu_alias_in_an_empty_output_section_is_not_relocated_twice() {
         "int ticks = 1;\nconst int limits[2] = { 3, 4 };\n\
          void Reset_Handler(void) { while (ticks < limits[1]) ticks++; }\n",
     );
-    let out = Command::new("gcc").args(["-O1", "-c"]).arg(&src).arg("-o").arg(t.path("app.o")).output().expect("gcc");
-    assert!(out.status.success(), "gcc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("gcc").args(["-O1", "-c"]).arg(&src).arg("-o").arg(t.path("app.o")).checked_output();
     write(
         &t,
         "flash.ld",
@@ -134,14 +133,12 @@ fn lld_ram_section_after_an_overlay_loads_at_its_vma() {
          __attribute__((section(\".ovl_b\"))) int filter_b(int x) { return x * 5; }\n\
          void Reset_Handler(void) { scratch[0] = counter; for (;;); }\n",
     );
-    let out = Command::new("clang")
+    Command::new("clang")
         .args(["--target=thumbv7m-none-eabi", "-ffreestanding", "-O1", "-c"])
         .arg(&src)
         .arg("-o")
         .arg(t.path("fw.o"))
-        .output()
-        .expect("clang");
-    assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     write(
         &t,
         "fw.ld",

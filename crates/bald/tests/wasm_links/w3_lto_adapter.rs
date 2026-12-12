@@ -7,6 +7,7 @@ use crate::harness::{
     W, clang_major, execute, files, lld_major, p, run_command, run_ok, tool, wide_flag, wide_target, widths,
 };
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lto::helper::native_helper;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
@@ -145,8 +146,7 @@ fn lto_helper_discovery_skips_unloadable_helpers_and_failed_installs_keep_the_ol
     // tested executable's ctime, which invalidates concurrent derived-cache
     // proofs.
     std::fs::copy(bald_executable(), &executable).unwrap();
-    let wrong = isolated.join("libbald-lto.so");
-    std::fs::write(&wrong, b"invalid shared library").unwrap();
+    let wrong = write_fixture(isolated.join("libbald-lto.so"), b"invalid shared library");
     let matching = t.path("matching");
     std::fs::create_dir(&matching).unwrap();
     let installed = matching.join("libbald-lto.so");
@@ -258,8 +258,7 @@ fn lto_duplicate_resolution_controls() {
             let out = t.link(&[&a, &b], &["--export=result", flag], BALD);
             assert_eq!(execute(&out, "e.result()"), expected, "{mode} {flag}");
         }
-        let out = t.path("protected.wasm");
-        std::fs::write(&out, b"previous").unwrap();
+        let out = write_fixture(t.path("protected.wasm"), b"previous");
         let args =
             ["--no-entry", "--export=result", "--noinhibit-exec", "--fatal-warnings", p(&a), p(&b), "-o", p(&out)];
         assert!(!t.run(BALD, &args).ok());
@@ -388,8 +387,7 @@ fn distributed_thinlto_index_files_and_cache_policy() {
             }
         }
         let listing = t.path(&format!("{}.objects", label(linker)));
-        let protected = t.path("no-final-output.wasm");
-        std::fs::write(&protected, b"preserve").unwrap();
+        let protected = write_fixture(t.path("no-final-output.wasm"), b"preserve");
         t.run_ok(
             linker,
             &[

@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -13,8 +15,7 @@ fn bald(t: &TestDir, personality: &str, args: &[&str]) -> Output {
 
 /// Link `objects` with `script` under `personality`, requiring success.
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &[&str], out: &str) -> PathBuf {
-    let script_path = t.path(&format!("{out}.ld"));
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path(&format!("{out}.ld")), script);
     let image = t.path(out);
     let mut all: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     all.extend(["-T".to_string(), script_path.display().to_string()]);
@@ -28,13 +29,15 @@ fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &
 
 /// Assemble `source` for `triple` with llvm-mc.
 fn llvm_mc(t: &TestDir, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.s")), source);
     let obj = t.path(&format!("{name}.o"));
-    output_ok(
-        Command::new("llvm-mc").arg(format!("-triple={triple}")).arg("-filetype=obj").arg(&src).arg("-o").arg(&obj),
-        "llvm-mc",
-    );
+    Command::new("llvm-mc")
+        .arg(format!("-triple={triple}"))
+        .arg("-filetype=obj")
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
@@ -342,7 +345,7 @@ fn lld_assignment_before_insert_beats_a_later_provide() {
          .text\n.globl Reset\nReset: jmp Reset\n",
         &[],
     );
-    std::fs::write(t.path("memory.x"), RP235X_MEMORY_X).unwrap();
+    write_fixture(t.path("memory.x"), RP235X_MEMORY_X);
     let dir = t.path("");
     let image = link(&t, "ld.lld", CORTEX_M_RT_LINK_X, &[&object], &["-L", dir.to_str().unwrap()], "firmware.elf");
     let sections = readelf_stdout(&["-SW"], &image);
@@ -432,7 +435,7 @@ fn gnu_assignment_between_sections_survives_an_insert_fragment() {
          .section .sdh_soc_observers0,\"a\"\n.long 0x55\n.data\n.long 3, 4\n.bss\n.zero 8\n",
         &[],
     );
-    std::fs::write(t.path("nrf_common.ld"), NRF_COMMON_LD).unwrap();
+    write_fixture(t.path("nrf_common.ld"), NRF_COMMON_LD);
     let dir = t.path("");
     let image = link(&t, "ld", NRF52832_LD, &[&object], &["-L", dir.to_str().unwrap()], "app.elf");
     // GNU ld 2.44: __etext = 0x18, the RW LOAD's p_paddr.

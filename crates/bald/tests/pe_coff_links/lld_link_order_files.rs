@@ -4,6 +4,7 @@
 //! repeated lines.
 
 use crate::support::{cc_for, clang_tools};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::{P, bald_as_lld_link};
 use std::path::{Path, PathBuf};
@@ -69,8 +70,7 @@ fn compile(t: &P, target: &str, name: &str, source: &str) -> PathBuf {
 
 /// Link `inputs` with `/order:@<file holding order>` under lld-link and bald.
 fn link_both(t: &P, stem: &str, order: &str, args: &[&str], inputs: &[&Path]) -> [Linked; 2] {
-    let file = t.path(&format!("{stem}.order"));
-    std::fs::write(&file, order).unwrap();
+    let file = write_fixture(t.path(&format!("{stem}.order")), order);
     let mut bald = bald_as_lld_link(t.dir.path());
     bald.env("BALD_CACHE", "0");
     [(reference_lld(Flavor::LldLink), "ref"), (bald, "bald")].map(|(mut command, who)| {

@@ -3,13 +3,15 @@
 //! ld's keeps `_DYNAMIC` there), `.plt` is SHF_AARCH64_PURECODE, and a
 //! range thunk for a section-symbol target takes that symbol's empty name.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 const SHF_AARCH64_PURECODE: u64 = 0x2000_0000;
 
 fn link(t: &TestDir, args: &[&str]) {
-    output_ok(Command::new(bald_bfd_executable()).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args), "bald");
+    Command::new(bald_bfd_executable()).env("BALD_CACHE", "0").current_dir(t.dir.path()).args(args).checked_output();
 }
 
 /// Each section's (name, address, size, flags), from the raw headers.
@@ -36,16 +38,13 @@ fn lld_aarch64_got_has_no_header_and_plt_is_purecode() {
         return;
     };
     std::fs::write(t.path("lib.s"), ".globl g\n.data\ng: .quad 1\n.text\n.globl f\nf: ret\n").unwrap();
-    std::fs::write(t.path("m.s"), ".globl _start\n_start: adrp x0, :got:g\nldr x0, [x0, :got_lo12:g]\nbl f\nret\n")
-        .unwrap();
+    write_fixture(t.path("m.s"), ".globl _start\n_start: adrp x0, :got:g\nldr x0, [x0, :got_lo12:g]\nbl f\nret\n");
     for name in ["lib", "m"] {
-        output_ok(
-            Command::new("aarch64-linux-gnu-as")
-                .current_dir(t.dir.path())
-                .args([&format!("{name}.s"), "-o"])
-                .arg(format!("{name}.o")),
-            "as",
-        );
+        Command::new("aarch64-linux-gnu-as")
+            .current_dir(t.dir.path())
+            .args([&format!("{name}.s"), "-o"])
+            .arg(format!("{name}.o"))
+            .checked_output();
     }
     link(&t, &["-flavor", "ld.lld", "-shared", "lib.o", "-o", "libg.so"]);
     for (personality, got_size, purecode) in [("lld", 8, true), ("gnu", 16, false)] {
@@ -66,12 +65,11 @@ fn lld_aarch64_thunk_for_a_section_symbol_has_an_empty_name() {
         return;
     };
     // `far` is local: the branch is against `.far`'s section symbol.
-    std::fs::write(
+    write_fixture(
         t.path("a.s"),
         ".globl _start\n.text\n_start: bl far\nret\n.section .far,\"ax\",@progbits\nfar: ret\n",
-    )
-    .unwrap();
-    output_ok(Command::new("aarch64-linux-gnu-as").current_dir(t.dir.path()).args(["a.s", "-o", "a.o"]), "as");
+    );
+    Command::new("aarch64-linux-gnu-as").current_dir(t.dir.path()).args(["a.s", "-o", "a.o"]).checked_output();
     link(
         &t,
         &["-flavor", "ld.lld", "--section-start=.text=0x400000", "--section-start=.far=0x20000000", "a.o", "-o", "out"],

@@ -2,7 +2,8 @@
 //! LLD writes a local-exec `add xN, xN, #:tprel_hi12:v` whose high part is
 //! zero as a `nop` (unless --no-relax, or when the registers differ).
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -16,23 +17,21 @@ fn a_zero_high_tprel_add_becomes_a_nop() {
          \x20 add x1, x0, #:tprel_hi12:v\n  ret\n.section .tbss,\"awT\",%nobits\n.p2align 2\nv: .space 4\n",
     )
     .unwrap();
-    output_ok(
-        Command::new("clang").current_dir(t.dir.path()).args(["--target=aarch64-linux-gnu", "-c", "t.s", "-o", "t.o"]),
-        "clang",
-    );
+    Command::new("clang")
+        .current_dir(t.dir.path())
+        .args(["--target=aarch64-linux-gnu", "-c", "t.s", "-o", "t.o"])
+        .checked_output();
     for (extra, nops) in [(None, 1), (Some("--no-relax"), 0)] {
         let out = t.path("out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-flavor", "ld.lld", "-static"])
-                .args(extra)
-                .arg(t.path("t.o"))
-                .arg("-o")
-                .arg(&out),
-            "bald",
-        );
-        let dump = output_ok(Command::new("llvm-objdump").arg("-d").arg(&out), "objdump");
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-flavor", "ld.lld", "-static"])
+            .args(extra)
+            .arg(t.path("t.o"))
+            .arg("-o")
+            .arg(&out)
+            .checked_output();
+        let dump = Command::new("llvm-objdump").arg("-d").arg(&out).checked_output();
         let text = String::from_utf8_lossy(&dump.stdout);
         assert_eq!(text.matches("\tnop").count(), nops, "{extra:?}:\n{text}");
         assert!(text.contains("add\tx1, x0"), "{text}");

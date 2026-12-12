@@ -3,8 +3,10 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use bald_test_support_host_tools::elf_image::Image;
 use std::path::{Path, PathBuf};
@@ -12,15 +14,18 @@ use std::process::{Command, Output};
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], options: &[&str]) -> (PathBuf, Output) {
     let image = t.path(name);
-    let output = output_ok(
-        with_bald("cc", t).current_dir(t.dir.path()).args(inputs).args(options).arg("-o").arg(&image),
-        "link mold fixture",
-    );
+    let output = with_bald("cc", t)
+        .current_dir(t.dir.path())
+        .args(inputs)
+        .args(options)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("link mold fixture");
     (image, output)
 }
 
 fn run(image: &Path) -> Vec<u8> {
-    output_ok(&mut Command::new(image), "run mold fixture").stdout
+    Command::new(image).checked_as("run mold fixture").stdout
 }
 
 #[test]
@@ -280,8 +285,7 @@ fn bsd_archive(short_index_name: bool) {
             bytes.push(b'\n');
         }
     }
-    let archive = t.path("libbsd.a");
-    std::fs::write(&archive, bytes).unwrap();
+    let archive = write_fixture(t.path("libbsd.a"), bytes);
     let (exe, trace) = link(&t, "bsd", &[&caller, &archive], &["-Wl,-t,-t"]);
     let trace = String::from_utf8_lossy(&trace.stdout);
     assert!(trace.lines().any(|line| line.ends_with("libbsd.a)member.o")), "{trace}");
@@ -372,7 +376,7 @@ int main(void) {
 "#,
         &["-fno-PIC", "-fno-PIE"],
     );
-    std::fs::write(t.path("versions.map"), "V1 {}; V2 { global: get_*; call_*; local: *; };").unwrap();
+    write_fixture(t.path("versions.map"), "V1 {}; V2 { global: get_*; call_*; local: *; };");
     let check = |objects: &[&Path], flags: &[&str]| {
         let mut so_options = vec!["-shared", "-Wl,--version-script=versions.map,-soname,libversioned.so"];
         so_options.extend(flags);

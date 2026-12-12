@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn large_dynamic_tables_preserve_bytes_and_runtime_across_threads() {
@@ -29,9 +30,8 @@ fn large_dynamic_tables_preserve_bytes_and_runtime_across_threads() {
     };
     let serial = link("--threads=1");
     assert_eq!(serial, link("--threads=8"));
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         r#"
 #include <dlfcn.h>
 #include <stdio.h>
@@ -50,8 +50,7 @@ int main(int argc, char **argv) {
     return dlsym(lib, "exported_absolute") != (void *)0x1234;
 }
 "#,
-    )
-    .unwrap();
+    );
     let loader = t.path("loader");
     checked(Command::new("gcc").arg(&source).args(["-ldl", "-o"]).arg(&loader));
     checked(Command::new(loader).arg(&output));

@@ -2,9 +2,11 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,24 +18,21 @@ fn linkers(t: &TestDir) -> [PathBuf; 2] {
 
 fn link(t: &TestDir, linker: &Path, options: &[&str]) -> PathBuf {
     let library = t.path("library.so");
-    output_ok(
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .args(["--no-fork", "-shared"])
-            .args(options)
-            .arg("-o")
-            .arg(&library)
-            .args(&t.objects)
-            .arg(t.path("symbols.ld")),
-        "cold script-symbol link",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "-shared"])
+        .args(options)
+        .arg("-o")
+        .arg(&library)
+        .args(&t.objects)
+        .arg(t.path("symbols.ld"))
+        .checked_as("cold script-symbol link");
     library
 }
 
 fn loader(t: &TestDir, tls: bool) -> PathBuf {
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         format!(
             "#include <dlfcn.h>\n#include <stdlib.h>\n\
              {} int alias = 99;\n\
@@ -47,13 +46,13 @@ fn loader(t: &TestDir, tls: bool) -> PathBuf {
                return *a == 7 ? 0 : 103;\n}}\n",
             if tls { "__thread" } else { "" },
         ),
-    )
-    .unwrap();
-    let executable = t.path("loader");
-    output_ok(
-        Command::new("cc").arg(source).args(["-Wl,--export-dynamic", "-ldl", "-o"]).arg(&executable),
-        "compile script-symbol loader",
     );
+    let executable = t.path("loader");
+    Command::new("cc")
+        .arg(source)
+        .args(["-Wl,--export-dynamic", "-ldl", "-o"])
+        .arg(&executable)
+        .checked_as("compile script-symbol loader");
     executable
 }
 
@@ -84,11 +83,11 @@ fn forward_script_aliases_preserve_tls_type_and_runtime_address() {
         if length == 64 {
             assignments.reverse();
         }
-        std::fs::write(t.path("symbols.ld"), assignments.join("\n")).unwrap();
+        write_fixture(t.path("symbols.ld"), assignments.join("\n"));
         for linker in &linkers {
             for threads in ["--threads=1", "--threads=8"] {
                 let library = link(&t, linker, &[threads, "--gc-sections"]);
-                output_ok(Command::new(&loader).arg(&library), "load forward TLS alias");
+                Command::new(&loader).arg(&library).checked_as("load forward TLS alias");
                 for table in ["--syms", "--dyn-syms"] {
                     let symbols = readelf_stdout(&[table, "-W"], &library);
                     let alias = symbols
@@ -107,10 +106,10 @@ fn self_assignments_preserve_the_previous_tls_type() {
     let Some(mut t) = TestDir::x86_64() else { return };
     tls_object(&mut t);
     let loader = loader(&t, true);
-    std::fs::write(t.path("symbols.ld"), "alias = value; alias = alias;\n").unwrap();
+    write_fixture(t.path("symbols.ld"), "alias = value; alias = alias;\n");
     for linker in linkers(&t) {
         let library = link(&t, &linker, &[]);
-        output_ok(Command::new(&loader).arg(library), "load reassigned TLS alias");
+        Command::new(&loader).arg(library).checked_as("load reassigned TLS alias");
     }
 }
 
@@ -139,9 +138,8 @@ fn symbolic_functions_keep_scripted_data_and_tls_interposable() {
             ),
             &[],
         );
-        std::fs::write(t.path("symbols.ld"), "alias = value;\n").unwrap();
-        let list = t.path("dynamic.list");
-        std::fs::write(&list, "{ alias; };\n").unwrap();
+        write_fixture(t.path("symbols.ld"), "alias = value;\n");
+        let list = write_fixture(t.path("dynamic.list"), "{ alias; };\n");
         let list_option = format!("--dynamic-list={}", list.display());
         let loader = loader(&t, tls);
         for (lld, linker) in [false, true].into_iter().zip(linkers(&t)) {
@@ -161,7 +159,7 @@ fn symbolic_functions_keep_scripted_data_and_tls_interposable() {
                     let mut flags = vec![threads];
                     flags.extend(binding);
                     let library = link(&t, &linker, &flags);
-                    output_ok(Command::new(&loader).arg(library).arg(expected), "load scripted interposable data");
+                    Command::new(&loader).arg(library).arg(expected).checked_as("load scripted interposable data");
                 }
             }
         }
@@ -180,7 +178,7 @@ fn locally_bound_script_ifunc_aliases_call_the_implementation() {
          .section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    std::fs::write(
+    write_fixture(
         t.path("loader.c"),
         "#include <dlfcn.h>\n\
          int main(int argc, char **argv) {\n\
@@ -190,13 +188,12 @@ fn locally_bound_script_ifunc_aliases_call_the_implementation() {
            int (*alias)(void) = dlsym(h, \"alias\");\n\
            if (!get || !alias) return 101;\n\
            return get() == 37 && alias() == 37 ? 0 : 102;\n}\n",
-    )
-    .unwrap();
+    );
     let loader = t.path("loader");
-    output_ok(Command::new("cc").arg(t.path("loader.c")).args(["-ldl", "-o"]).arg(&loader), "compile IFUNC loader");
+    Command::new("cc").arg(t.path("loader.c")).args(["-ldl", "-o"]).arg(&loader).checked_as("compile IFUNC loader");
     let linkers = linkers(&t);
     for script in ["alias = value;\n", "alias = middle; middle = value;\n", "alias = 1 ? value : get;\n"] {
-        std::fs::write(t.path("symbols.ld"), script).unwrap();
+        write_fixture(t.path("symbols.ld"), script);
         for linker in &linkers {
             // LLD intentionally copies a type only for a bare symbol.
             if linker == &linkers[1] && script.contains('?') {
@@ -205,7 +202,7 @@ fn locally_bound_script_ifunc_aliases_call_the_implementation() {
             for threads in ["--threads=1", "--threads=8"] {
                 for strip in ["--strip-all", "--discard-none"] {
                     let library = link(&t, linker, &[threads, "-Bsymbolic", "--gc-sections", strip]);
-                    output_ok(Command::new(&loader).arg(&library), "run scripted IFUNC alias and its export");
+                    Command::new(&loader).arg(&library).checked_as("run scripted IFUNC alias and its export");
                     let relocations = readelf_stdout(&["-rW"], &library);
                     // GNU retains symbolic IFUNC dispatch under -Bsymbolic;
                     // LLD binds the alias locally through IRELATIVE.
@@ -237,10 +234,10 @@ fn conditional_script_aliases_use_only_the_evaluated_type_sources() {
         "!DEFINED(missing) ? value : other",
         "1 ? (0 ? other : value) : other",
     ] {
-        std::fs::write(t.path("symbols.ld"), format!("alias = {expr};\n")).unwrap();
+        write_fixture(t.path("symbols.ld"), format!("alias = {expr};\n"));
         for threads in ["--threads=1", "--threads=8"] {
             let library = link(&t, &bald_bfd_executable(), &[threads, "--gc-sections"]);
-            output_ok(Command::new(&loader).arg(&library), "load conditional TLS alias");
+            Command::new(&loader).arg(&library).checked_as("load conditional TLS alias");
             for table in ["--dyn-syms", "--syms"] {
                 let symbols = readelf_stdout(&[table, "-W"], &library);
                 let alias = symbols.lines().find(|line| line.split_whitespace().last() == Some("alias")).unwrap();

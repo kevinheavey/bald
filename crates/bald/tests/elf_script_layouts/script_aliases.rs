@@ -3,16 +3,17 @@
 
 use crate::support::host;
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn loader(t: &TestDir) -> PathBuf {
-    let source = t.path("loader.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("loader.c"),
         "#include <dlfcn.h>\n\
          int main(int argc, char **argv) {\n\
            void *h = dlopen(argv[1], RTLD_NOW);\n\
@@ -23,24 +24,21 @@ fn loader(t: &TestDir) -> PathBuf {
            if (!expected || !alias || !get) return 101;\n\
            if (alias != expected) return 102;\n\
            return get() == (void *)((char *)expected + (argc > 4 ? 3 : 0)) ? 0 : 103;\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("loader");
-    output_ok(Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&exe), "compile alias loader");
+    Command::new("cc").arg(source).args(["-ldl", "-o"]).arg(&exe).checked_as("compile alias loader");
     exe
 }
 
 fn link(t: &TestDir, linker: &Path, output: &Path, flags: &[&str]) {
-    output_ok(
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .args(["--no-fork", "-shared"])
-            .args(flags)
-            .arg("-o")
-            .arg(output)
-            .args(&t.objects),
-        "cold shared alias link",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "-shared"])
+        .args(flags)
+        .arg("-o")
+        .arg(output)
+        .args(&t.objects)
+        .checked_as("cold shared alias link");
 }
 
 fn symbol_section(table: &str, name: &str) -> String {
@@ -85,10 +83,10 @@ fn marker_shaped_aliases_keep_the_target_section_in_dynsym() {
                         "--defsym=middle=__start_items",
                     ],
                 );
-                output_ok(
-                    Command::new(&loader).arg(&library).args(["__start_items", alias]),
-                    "load marker-shaped alias",
-                );
+                Command::new(&loader)
+                    .arg(&library)
+                    .args(["__start_items", alias])
+                    .checked_as("load marker-shaped alias");
                 for table in ["--dyn-syms", "--syms"] {
                     let symbols = readelf_stdout(&[table, "-W"], &library);
                     assert_eq!(symbol_section(&symbols, alias), symbol_section(&symbols, "__start_items"));
@@ -129,10 +127,10 @@ fn aliases_of_absolute_script_symbols_stay_absolute() {
                     &[threads, "-Bsymbolic", script_flag, "--defsym=alias=middle", "--defsym=middle=fixed"],
                 );
                 // get returns alias+3; compare alias's export separately.
-                output_ok(
-                    Command::new(&loader).arg(&library).args(["fixed", "alias", "addend"]),
-                    "load pointer to absolute alias",
-                );
+                Command::new(&loader)
+                    .arg(&library)
+                    .args(["fixed", "alias", "addend"])
+                    .checked_as("load pointer to absolute alias");
                 for table in ["--dyn-syms", "--syms"] {
                     let symbols = readelf_stdout(&[table, "-W"], &library);
                     for name in ["fixed", "middle", "alias"] {
@@ -179,10 +177,10 @@ fn implicit_script_expressions_can_read_defsym_alias_chains() {
                         "--defsym=middle=fixed",
                     ],
                 );
-                output_ok(
-                    Command::new(&loader).arg(&library).args(["fixed", "through"]),
-                    "load script read through aliases",
-                );
+                Command::new(&loader)
+                    .arg(&library)
+                    .args(["fixed", "through"])
+                    .checked_as("load script read through aliases");
                 let relocations = readelf_stdout(&["-rW"], &library);
                 assert_eq!(relocations.contains("R_X86_64_RELATIVE"), target == "data", "{target}: {relocations}");
                 for table in ["--dyn-syms", "--syms"] {
@@ -203,8 +201,7 @@ fn implicit_script_alias_dependencies_settle_before_the_layout_pass_limit() {
          .data\npointer: .quad through\n.section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let script = t.path("chain.ld");
-    std::fs::write(&script, "through = alias_0; fixed = 0x12345;\n").unwrap();
+    let script = write_fixture(t.path("chain.ld"), "through = alias_0; fixed = 0x12345;\n");
     let loader = loader(&t);
     let library = t.path("chain.so");
     for reverse in [false, true] {
@@ -222,10 +219,10 @@ fn implicit_script_alias_dependencies_settle_before_the_layout_pass_limit() {
         let mut flags = vec!["-Bsymbolic", script.to_str().unwrap()];
         flags.extend(aliases.iter().map(String::as_str));
         link(&t, &bald_bfd_executable(), &library, &flags);
-        output_ok(
-            Command::new(&loader).arg(&library).args(["fixed", "through"]),
-            "load long implicit-script alias dependency",
-        );
+        Command::new(&loader)
+            .arg(&library)
+            .args(["fixed", "through"])
+            .checked_as("load long implicit-script alias dependency");
     }
 }
 
@@ -239,15 +236,14 @@ fn an_implicit_script_can_override_an_alias_with_a_relative_assignment() {
          pointer: .quad alias\n.section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let script = t.path("override.ld");
-    std::fs::write(&script, "alias = data; fixed = 0x12345;\n").unwrap();
+    let script = write_fixture(t.path("override.ld"), "alias = data; fixed = 0x12345;\n");
     let loader = loader(&t);
     let lld = t.path("ld.lld");
     make_file_link(bald_bfd_executable(), &lld).unwrap();
     for linker in [bald_bfd_executable(), lld] {
         let library = t.path("override.so");
         link(&t, &linker, &library, &["-Bsymbolic", "--defsym=alias=fixed", script.to_str().unwrap()]);
-        output_ok(Command::new(&loader).arg(&library).args(["data", "alias"]), "load script override of alias");
+        Command::new(&loader).arg(&library).args(["data", "alias"]).checked_as("load script override of alias");
         for table in ["--dyn-syms", "--syms"] {
             let symbols = readelf_stdout(&[table, "-W"], &library);
             assert_eq!(symbol_section(&symbols, "alias"), symbol_section(&symbols, "data"));

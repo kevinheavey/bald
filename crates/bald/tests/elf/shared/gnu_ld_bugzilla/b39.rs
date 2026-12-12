@@ -1,6 +1,7 @@
 //! Batch b39: GNU ld bugzilla PRs 31848-32367 (GOT/TLS checks, LTO wrapping, PLT SFrame, note placement).
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// `(name, address, file offset, size, flags)` of each section in `readelf -SW` order (index 0 left out).
@@ -622,8 +623,7 @@ fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
         "extern int * get_gd (void);\n__thread int gd = 4;\nint main () { return get_gd () == &gd ? 0 : 1; }\n",
     )
     .unwrap();
-    let probe = t.path("probe.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe.c"), "int main (void) { return 0; }\n");
     skip_unless!(
         link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
         "skipping: no i386 C library"

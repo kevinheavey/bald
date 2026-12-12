@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, header_field, pe_section, readobj, run, run_err};
 use std::process::Command;
@@ -11,8 +12,7 @@ fn mingw_dll_only_writes_an_explicit_import_library() {
         for explicit in [false, true] {
             let name = format!("dll-{reference}-{explicit}");
             let dll = t.path(&format!("{name}.dll"));
-            let lib = t.path(&format!("{name}.lib"));
-            std::fs::write(&lib, b"unrelated file").unwrap();
+            let lib = write_fixture(t.path(&format!("{name}.lib")), b"unrelated file");
             let mut command = if reference { reference_lld(Flavor::LldLink) } else { bald_as_lld_link(t.dir.path()) };
             command
                 .args(["-lldmingw", "-dll", "-noentry", "-export:f"])

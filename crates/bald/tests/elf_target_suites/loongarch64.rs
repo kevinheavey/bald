@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -54,15 +55,12 @@ impl La {
     }
 
     fn write(&self, name: &str, text: &str) -> PathBuf {
-        let p = self.path(name);
-        std::fs::write(&p, text).unwrap();
-        p
+        write_fixture(self.path(name), text)
     }
 
     /// Compile `src` to the object `out` without linking.
     fn object(&self, src: &Path, out: &Path, flags: &[&str]) {
-        let output = Command::new(GCC).args(flags).arg("-c").arg(src).arg("-o").arg(out).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        Command::new(GCC).args(flags).arg("-c").arg(src).arg("-o").arg(out).checked_output();
     }
 
     /// Run the cross gcc driver; `ld` selects the linker ("bald", "gnu",
@@ -416,13 +414,11 @@ fn extreme_model_descriptors_reach_their_slots() {
     let obj = la.path("lib.o");
     la.object(&src, &obj, &["-O2", "-fPIC", "-mcmodel=extreme", "-mtls-dialect=desc"]);
     let out = la.path("far.so");
-    let link = Command::new(la.bald.join("ld"))
+    Command::new(la.bald.join("ld"))
         .args(["-shared", "--section-start=.got=0x300000000", "-o"])
         .arg(&out)
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "{}", String::from_utf8_lossy(&link.stderr));
+        .checked_output();
     let mut slots: Vec<u64> = readelf(&["-rW"], &out)
         .lines()
         .filter(|line| line.contains("R_LARCH_TLS_DESC64"))
@@ -713,16 +709,14 @@ fn relaxation_shrinks_text_and_preserves_calls_like_mold() {
         la.check(&mold, "ok counter=42");
         if available(OBJDUMP) {
             let rewrites = |image: &Path| {
-                let output = Command::new(OBJDUMP).arg("-d").arg(image).output().unwrap();
-                assert!(output.status.success());
+                let output = Command::new(OBJDUMP).arg("-d").arg(image).checked_output();
                 let dis = String::from_utf8_lossy(&output.stdout);
                 ["pcaddi", "lu12i.w", "add.d", "ori"]
                     .map(|opcode| dis.lines().filter(|line| line.split_whitespace().nth(2) == Some(opcode)).count())
             };
             assert_eq!(rewrites(&relaxed), rewrites(&mold), "address/TLS relaxation rewrites differ");
             let main_instructions = |image: &Path| {
-                let output = Command::new(OBJDUMP).args(["-d", "--disassemble=main"]).arg(image).output().unwrap();
-                assert!(output.status.success());
+                let output = Command::new(OBJDUMP).args(["-d", "--disassemble=main"]).arg(image).checked_output();
                 String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .filter_map(|line| line.split('\t').nth(2).map(|mnemonic| mnemonic.trim().to_string()))
@@ -1005,13 +999,11 @@ fn relocatable_emit_relocs_gc_and_icf() {
         })
         .collect();
     let combined = la.path("combined.o");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-m", "elf64loongarch", "-r", "-o"])
         .arg(&combined)
         .args(&objs)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "-r failed: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert!(readelf(&["-rW"], &combined).contains("R_LARCH_RELAX"));
     let exe = la.gcc("bald", "from_r", &["-static"], &[&combined]);
     la.check(&exe, "main fails=0");
@@ -1340,13 +1332,11 @@ fn text_at_the_image_base_keeps_what_precedes_it_mapped() {
     let obj = la.path("ttext.o");
     la.object(&src, &obj, &["-O2", "-fno-pic", "-mcmodel=extreme"]);
     let exe = la.path("ttext");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-static", "-Ttext=0x120000000", "--section-start=.fard=0x300000000", "-o"])
         .arg(&exe)
         .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert_eq!(la.run(&exe).status.code(), Some(47));
     let headers = Command::new(READELF).arg("-lW").arg(&exe).output().unwrap();
     let loads: Vec<(u64, u64)> = String::from_utf8_lossy(&headers.stdout)

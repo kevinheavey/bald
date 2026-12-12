@@ -4,6 +4,8 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_pe::pe::P;
@@ -16,8 +18,7 @@ use std::process::Output;
 
 /// Compiles C `source` (written to `name`) with clang for `target`.
 pub(crate) fn cc_pe(t: &P, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new("clang")
         .arg(format!("--target={target}"))
@@ -37,10 +38,9 @@ pub(crate) fn bald_as(t: &P, name: &str) -> PathBuf {
 
 /// Compiles C `source` for `target` with `-O2 -flto` (plus `flags`) into `dir/name.o`.
 pub(crate) fn compile(dir: &Path, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-O2", "-flto"])
         .args(flags)
@@ -48,9 +48,7 @@ pub(crate) fn compile(dir: &Path, target: &str, name: &str, source: &str, flags:
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 

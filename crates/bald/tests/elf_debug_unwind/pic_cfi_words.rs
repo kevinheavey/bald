@@ -2,6 +2,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -45,17 +46,19 @@ fn i386_imported_personality_keeps_its_rel_addend_in_the_frame_word() {
         &["--target=i386-linux-gnu"],
     );
     let dso = t.path("libpersonality.so");
-    output_ok(Command::new("ld").args(["-m", "elf_i386", "-shared", "-o"]).arg(&dso).arg(provider), "personality DSO");
+    Command::new("ld").args(["-m", "elf_i386", "-shared", "-o"]).arg(&dso).arg(provider).checked_as("personality DSO");
     let caller = clang_object(
         &t.path("caller.s"),
         ".text\n.globl _start\n_start:\n.cfi_startproc\n.set pers_addend, personality+4\n.cfi_personality 0, pers_addend\nret\n.cfi_endproc\n",
         &["--target=i386-linux-gnu"],
     );
     let image = t.path("image");
-    output_ok(
-        Command::new(bald_bfd_executable()).args(["--no-fork", "-pie", "-o"]).arg(&image).arg(caller).arg(dso),
-        "i386 PIE",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["--no-fork", "-pie", "-o"])
+        .arg(&image)
+        .arg(caller)
+        .arg(dso)
+        .checked_as("i386 PIE");
     let relocations = readelf_stdout(&["-rW"], &image);
     let record = relocations.lines().find(|line| line.contains("R_386_32") && line.contains("personality")).unwrap();
     let address = u64::from_str_radix(record.split_whitespace().next().unwrap(), 16).unwrap();

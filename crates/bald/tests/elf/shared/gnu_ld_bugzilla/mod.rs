@@ -13,6 +13,7 @@
 //! bug is fixed.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// Bald under its GNU ld personality, `--no-fork`.
 fn gnu() -> Command {
@@ -49,8 +50,7 @@ fn cc(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> Path
 /// Write `source` to `name` and assemble it with a GNU `as` (`as`,
 /// `aarch64-linux-gnu-as`, ...).
 fn gas(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let object = src.with_extension("o");
     checked(Command::new(tool).args(flags).arg(&src).arg("-o").arg(&object));
     object

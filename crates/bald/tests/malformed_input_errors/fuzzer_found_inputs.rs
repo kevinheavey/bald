@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -131,29 +132,25 @@ fn elf_emitted_debug_relocation_past_the_symbol_table_is_rejected() {
 fn elf_relocation_sums_wrap_instead_of_overflowing() {
     bald_test_support_host_tools::skip_unless!(cfg!(all(target_os = "linux", target_arch = "x86_64")));
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("wrap.s");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        dir.path().join("wrap.s"),
         ".globl _start\n_start: mov $60, %eax\n syscall\n\
          .section .tbss,\"awT\",@nobits\n.globl tl\ntl: .zero 8\n\
          .data\n.quad _start + 0x7fffffffffffffff\n.quad tl@tpoff - 0x7fffffffffffffff - 1\n",
-    )
-    .unwrap();
+    );
     let object = dir.path().join("wrap.o");
     let Ok(assembled) = Command::new("as").arg(&source).arg("-o").arg(&object).status() else {
         eprintln!("skipping: no assembler");
         return;
     };
     assert!(assembled.success());
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .arg("--no-fork")
         .arg(&object)
         .arg("-o")
         .arg(dir.path().join("wrap"))
         .env("BALD_CACHE", "0")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let image = std::fs::read(dir.path().join("wrap")).unwrap();
     // `_start + i64::MAX` wrapped: _start's address with the top bit set.
     let start = 0x401000u64;
@@ -166,8 +163,7 @@ fn elf_relocation_sums_wrap_instead_of_overflowing() {
 #[test]
 fn unsupported_machines_are_refused_naming_the_supported_ones() {
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("m.s");
-    std::fs::write(&source, "nop\n").unwrap();
+    let source = write_fixture(dir.path().join("m.s"), "nop\n");
     for (target, expected) in [
         ("mips64el-linux-gnuabi64", "bald links x86-64, i386, AArch64"),
         ("mipsel-linux-gnu", "only i386, riscv32"),
@@ -232,12 +228,10 @@ fn relocation_field_past_its_section_is_rejected() {
             "relocation offset 0x0 is outside its 2-byte section",
         ),
     ] {
-        let source = dir.path().join(format!("{name}.s"));
-        std::fs::write(
-            &source,
+        let source = write_fixture(
+            dir.path().join(format!("{name}.s")),
             format!(".text\n.globl _start\n_start: nop\n.data\n{data}\n.reloc .-2, {rtype}, _start\n"),
-        )
-        .unwrap();
+        );
         let object = dir.path().join(format!("{name}.o"));
         let Ok(assembled) = Command::new("clang")
             .arg(format!("--target={target}"))
@@ -277,8 +271,8 @@ fn loongarch_alignment_padding_past_its_section_is_rejected() {
              nop\nnop\nnop\nnop\nret\n",
         ),
     ] {
-        let source = dir.path().join(format!("{name}.s"));
-        std::fs::write(&source, format!(".globl _start\n.text\n_start:\n{body}")).unwrap();
+        let source =
+            write_fixture(dir.path().join(format!("{name}.s")), format!(".globl _start\n.text\n_start:\n{body}"));
         let object = dir.path().join(format!("{name}.o"));
         let Ok(assembled) = Command::new("clang")
             .args(["--target=loongarch64-unknown-elf", "-c"])

@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::i386;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 
 const CALLS: &str = ".text\n.globl call_all\n.type call_all, @function\ncall_all:\n \
@@ -34,8 +35,7 @@ fn disassemble(image: &Path, section: &str) -> String {
 #[test]
 fn retpoline_plts_match_lld() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let script = t.path("pinned.lds");
-    std::fs::write(&script, PINNED).unwrap();
+    let script = write_fixture(t.path("pinned.lds"), PINNED);
     for bits in ["64", "32"] {
         let flag = format!("-m{bits}");
         let calls = t.obj(&format!("calls{bits}.s"), CALLS, &[&flag]);
@@ -134,11 +134,7 @@ int plugin(int x) { return lib_a(x) + lib_b(x) + ifn(x); }
 fn retpoline_plts_bind_lazily_and_run() {
     let Some(t) = TestDir::x86_64() else { return };
     let dir = t.dir.path().to_str().unwrap().to_owned();
-    let source = |name: &str, text: &str| {
-        let path = t.path(name);
-        std::fs::write(&path, text).unwrap();
-        path
-    };
+    let source = |name: &str, text: &str| write_fixture(t.path(name), text);
     let (library, program, plugin) = (source("lib.c", LIBRARY), source("main.c", PROGRAM), source("plugin.c", PLUGIN));
     let rpath = format!("-Wl,-rpath,{dir}");
     for cet in ["-fcf-protection=none", "-fcf-protection=full"] {
@@ -216,8 +212,7 @@ void _start(void) {
 fn i386_iplt_stubs_run_through_the_retpoline_thunk() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-m32", "-ffreestanding", "-fno-pic", "-fno-stack-protector", "-O1"];
-    let src = t.path("free.c");
-    std::fs::write(&src, FREESTANDING).unwrap();
+    let src = write_fixture(t.path("free.c"), FREESTANDING);
     let object = t.path("free.o");
     let compiled = Command::new("cc").args(flags).arg("-c").arg("-o").arg(&object).arg(&src).output();
     bald_test_support_host_tools::skip_unless!(

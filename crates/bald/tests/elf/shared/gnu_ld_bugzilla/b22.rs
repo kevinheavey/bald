@@ -1,6 +1,7 @@
 //! Batch b22: GNU ld bugzilla PRs 20060-20688 (large commons, i386 GOT forms, LTO archives, ppc64 ifunc, ARM PLT).
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 /// Parse a hex number with or without a `0x` prefix.
@@ -342,14 +343,11 @@ fn pr_20535_origin_in_needed_library_runpath() {
     write(&t, "dso1.c", "void fun1(void) {}\n");
     write(&t, "dso2.c", "void fun1(void);\nvoid fun2(void) { fun1(); }\n");
     write(&t, "main.c", "void fun2(void);\nint main(void) { fun2(); return 0; }\n");
-    let out = driver(&t, "gcc").args(["-shared", "-fPIC", "-o", "dsos/libdso1.so", "dso1.c"]).output().unwrap();
-    assert_success(&out);
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc").args(["-shared", "-fPIC", "-o", "dsos/libdso1.so", "dso1.c"]).checked_output();
+    driver(&t, "gcc")
         .args(["-shared", "-fPIC", "-o", "dsos/libdso2.so", "-Wl,-soname,libdso2.so", "-Wl,-rpath=$ORIGIN", "dso2.c"])
         .args(["-Ldsos", "-ldso1"])
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let out = driver(&t, "gcc").args(["-Wl,-rpath=$ORIGIN/dsos", "main.c", "dsos/libdso2.so", "-o", "main"]).output();
     let stderr = assert_success(&out.unwrap());
     assert!(!stderr.contains("not found"), "{stderr}");
@@ -365,9 +363,9 @@ fn pr_20535_origin_in_needed_library_runpath() {
 fn pr_20537_no_eh_frame_hdr_option() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "m.c", "int main(void) { return 3; }\n");
-    assert_success(&driver(&t, "gcc").args(["m.c", "-o", "with"]).output().unwrap());
+    driver(&t, "gcc").args(["m.c", "-o", "with"]).checked_output();
     assert!(readelf_stdout(&["-lW"], &t.path("with")).contains("GNU_EH_FRAME"));
-    assert_success(&driver(&t, "gcc").args(["m.c", "-Wl,--no-eh-frame-hdr", "-o", "without"]).output().unwrap());
+    driver(&t, "gcc").args(["m.c", "-Wl,--no-eh-frame-hdr", "-o", "without"]).checked_output();
     let exe = t.path("without");
     assert!(!readelf_stdout(&["-lW"], &exe).contains("GNU_EH_FRAME"));
     assert!(!readelf_stdout(&["-SW"], &exe).contains(".eh_frame_hdr"));
@@ -398,7 +396,7 @@ fn pr_20159_regular_definition_preempts_versioned_ifunc() {
         &["main.c", "ok.c", "libfoo.so", "libbar.so", "-o", "main"],
     ];
     for args in steps {
-        assert_success(&driver(&t, "gcc").args(args).output().unwrap());
+        driver(&t, "gcc").args(args).checked_output();
     }
     let exe = t.path("main");
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &exe);
@@ -479,10 +477,10 @@ fn pr_20519_ppc64_weak_alias_and_hidden_undefweak_dyn_relocs() {
            return weak_var == 5 ? 0 : 2;\n}\n",
     );
     let compiler = "powerpc64le-linux-gnu-gcc";
-    assert_success(&driver(&t, compiler).args(["-O2", "-fPIE", "-pie", "a.c", "-o", "a"]).output().unwrap());
+    driver(&t, compiler).args(["-O2", "-fPIE", "-pie", "a.c", "-o", "a"]).checked_output();
     let ran = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &t.path("a"));
     assert_eq!(ran.status.code(), Some(0), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_success(&driver(&t, compiler).args(["-O2", "-fPIC", "-shared", "a.c", "-o", "a.so"]).output().unwrap());
+    driver(&t, compiler).args(["-O2", "-fPIC", "-shared", "a.c", "-o", "a.so"]).checked_output();
     let relocs = readelf_stdout(&["-rW"], &t.path("a.so"));
     assert!(!relocs.contains("hidden_undef"), "{relocs}");
 }
@@ -684,8 +682,7 @@ fn pr_20104_llvm_lto_archives_with_shared_member_name() {
     let out = driver(&t, "clang").args(flags).args(["-o", "bad", "main.a", "dead.a", "live.a"]).output().unwrap();
     let stderr = rejected(&out);
     assert!(stderr.contains("dead") && !stderr.contains("format"), "{stderr}");
-    let out = driver(&t, "clang").args(flags).args(["-o", "good", "main.a", "live.a", "dead.a"]).output().unwrap();
-    assert_success(&out);
+    driver(&t, "clang").args(flags).args(["-o", "good", "main.a", "live.a", "dead.a"]).checked_output();
     assert_eq!(run(&t.path("good")).status.code(), Some(0));
 }
 
@@ -838,7 +835,7 @@ fn pr_20321_lto_duplicated_plugin_with_strip_all() {
     let plugin = Command::new("gcc").arg("-print-prog-name=liblto_plugin.so").output().unwrap();
     let plugin = String::from_utf8_lossy(&plugin.stdout).trim().to_owned();
     let flags = ["-pipe", "-O3", "-fno-fat-lto-objects", "-flto", "-Wl,-O1,-s", "Z.c"];
-    assert_success(&driver(&t, "gcc").args(flags).args(["-o", "once"]).output().unwrap());
+    driver(&t, "gcc").args(flags).args(["-o", "once"]).checked_output();
     assert_eq!(run(&t.path("once")).status.code(), Some(0));
     let twice = driver(&t, "gcc").args(flags).arg(format!("-Wl,-plugin,{plugin}")).args(["-o", "twice"]).output();
     assert_success(&twice.unwrap());

@@ -5,6 +5,7 @@
 //! the CRT's, so the links need nothing but kernel32.
 
 use crate::support::{cc_for, clang_tools, exit_code};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, readobj, run};
 use std::path::{Path, PathBuf};
@@ -239,12 +240,10 @@ fn tls_callbacks_run_before_the_entry_point() {
 fn i386_threads_get_fresh_copies() {
     let Some(tls) = setup() else { return };
     // `-k` imports the stdcall functions by their undecorated names.
-    let def = tls.t.path("kernel32_32.def");
-    std::fs::write(
-        &def,
+    let def = write_fixture(
+        tls.t.path("kernel32_32.def"),
         "LIBRARY kernel32.dll\nEXPORTS\nCreateThread@24\nWaitForSingleObject@8\nGetExitCodeThread@8\n",
-    )
-    .unwrap();
+    );
     let kernel32 = tls.t.path("kernel32_32.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386", "-k", "-d"]).arg(&def).arg("-l").arg(&kernel32));
     // The CRT's absolute `__tls_array`: the TEB offset of the TLS pointer array.

@@ -5,6 +5,7 @@
 use crate::retained_link_fixture::{ARCHES, RetainedLinks, args};
 use crate::stub_reexport_reachability::client_flags;
 use crate::support::llvm_archive;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{assert_success, llvm_tool};
@@ -40,14 +41,12 @@ fn native_names(dir: &Path) -> bool {
 /// Assemble `folder/m.o` defining `_answer` as `value`.
 fn member(arch: &str, folder: &Path, value: u64) {
     std::fs::write(folder.join("m.s"), format!(".data\n.globl _answer\n_answer: .quad {value}\n")).unwrap();
-    let out = Command::new("clang")
+    Command::new("clang")
         .args(["-target", &format!("{arch}-apple-macos11"), "-c"])
         .arg(folder.join("m.s"))
         .arg("-o")
         .arg(folder.join("m.o"))
-        .output()
-        .unwrap();
-    assert_success(&out, "clang");
+        .checked_output();
 }
 
 fn answer(image: &Path) -> u64 {
@@ -72,8 +71,7 @@ fn thin_archive_members_follow_native_parent_and_edits() {
         let main = t.asm(arch, ".data\n.globl _root\n_root: .quad _answer\n");
         member(arch, &raw, 7);
         member(arch, &decoy, 99);
-        let out = llvm_tool("llvm-ar").current_dir(&raw).args(["crsT", "libt.a", "m.o"]).output().unwrap();
-        assert_success(&out, "llvm-ar");
+        llvm_tool("llvm-ar").current_dir(&raw).args(["crsT", "libt.a", "m.o"]).checked_output();
         for value in [7, 13, 21] {
             member(arch, &raw, value);
             let (reference, _) = t.reference(&[&main, &archive], &client_flags(arch), true);

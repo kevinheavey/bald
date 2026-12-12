@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_host_tools::{gnu_ld, ok};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_host_tools::gnu_ld;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -35,7 +36,7 @@ impl Case {
     }
 
     fn gcc(&self, args: &[&str]) {
-        ok(Command::new("gcc").args(args).current_dir(&self.dir), "gcc");
+        Command::new("gcc").args(args).current_dir(&self.dir).checked_output();
     }
 
     fn link(&self, linker: &str, args: &[&str]) -> Result<PathBuf, String> {
@@ -161,7 +162,7 @@ fn gnu_command_line_undefined_activates_an_earlier_script_provide() {
     );
     case.write("pool.c", "int pool_size = 146;\n");
     case.gcc(&["-O1", "-c", "main.c", "pool.c"]);
-    ok(Command::new("ar").args(["rcs", "libpool.a", "pool.o"]).current_dir(&case.dir), "ar");
+    Command::new("ar").args(["rcs", "libpool.a", "pool.o"]).current_dir(&case.dir).checked_output();
     case.write("defaults.ld", "PROVIDE(pool_size = default_pool_size);\n");
     let forms: [&[&str]; 2] = [
         &["-Wl,-u,pool_size", "defaults.ld", "main.o", "libpool.a"],
@@ -205,7 +206,7 @@ fn gnu_provide_satisfying_a_later_reference_blocks_backward_extraction() {
     );
     case.gcc(&["-O1", "-c", "main.c", "extra.c", "direct.c"]);
     case.gcc(&["-O1", "-fPIC", "-shared", "host.c", "-o", "libhost.so", "-Wl,-soname,libhost.so"]);
-    ok(Command::new("ar").args(["rcs", "libextra.a", "extra.o"]).current_dir(&case.dir), "ar");
+    Command::new("ar").args(["rcs", "libextra.a", "extra.o"]).current_dir(&case.dir).checked_output();
     case.write("defaults.ld", "PROVIDE(on_event = default_on_event);\n");
     let forms: [&[&str]; 2] = [
         &["defaults.ld", "main.o", "libextra.a", "libhost.so", "-Wl,-rpath,$ORIGIN"],

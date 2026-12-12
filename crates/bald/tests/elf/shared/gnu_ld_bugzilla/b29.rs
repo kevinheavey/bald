@@ -1,6 +1,7 @@
 //! Batch b29: GNU ld bugzilla PRs 24689-25294 (scripts, TLS, LTO, ARM/AArch64/RISC-V stubs and layout, PE headers).
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// `(address, size)` of section `name` according to `readelf -SW`.
 fn b29_section(file: &Path, name: &str) -> Option<(u64, u64)> {
@@ -107,7 +108,7 @@ fn pr_24784_tls_gd_with_gotpcrel_indirect_call() {
     assert!(relocs.contains("R_X86_64_GOTPCREL ") && relocs.contains("R_X86_64_TLSGD"), "{relocs}");
     for (name, flags) in [("exe", &["-no-pie"][..]), ("pie", &["-pie"][..])] {
         let exe = t.path(name);
-        assert_success(&driver(&t, "gcc").args(flags).arg(&object).arg("-o").arg(&exe).output().unwrap());
+        driver(&t, "gcc").args(flags).arg(&object).arg("-o").arg(&exe).checked_output();
         let out = run(&exe);
         assert_eq!(String::from_utf8_lossy(&out.stdout), "42 7\n", "{name}");
     }
@@ -234,13 +235,13 @@ fn pr_24857_dynsym_local_past_sh_info_in_shared_library() {
     let object =
         cc(&t, "gcc", &["-fPIC"], "l.c", "int used_fn(void) { return 7; }\nint unused_fn(void) { return 8; }\n");
     let lib = t.path("libl.so");
-    assert_success(&driver(&t, "gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).output().unwrap());
+    driver(&t, "gcc").arg("-shared").arg(&object).arg("-o").arg(&lib).checked_output();
     b29_make_dynsym_local(&lib, "unused_fn");
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(symbols.lines().any(|l| l.contains("LOCAL") && l.ends_with(" unused_fn")), "{symbols}");
     write(&t, "m.c", "int used_fn(void);\nint main(void) { return used_fn() == 7 ? 0 : 1; }\n");
     let exe = t.path("m");
-    assert_success(&driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).output().unwrap());
+    driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).checked_output();
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
@@ -311,7 +312,7 @@ fn pr_24912_lto_relocatable_link_then_final_link() {
             command.args([opt, "-flto", "-r", "-nostdlib"]).args(extra).arg(&helper).arg(&main).arg("-o").arg(&partial);
             assert_success(&command.output().unwrap());
             let exe = t.path(&format!("r-{name}{opt}"));
-            assert_success(&driver(&t, "gcc").args([opt, "-flto"]).arg(&partial).arg("-o").arg(&exe).output().unwrap());
+            driver(&t, "gcc").args([opt, "-flto"]).arg(&partial).arg("-o").arg(&exe).checked_output();
             assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n", "{name} {opt}");
         }
         let exe = t.path(&format!("none{opt}"));
@@ -342,7 +343,7 @@ fn pr_24951_thin_archive_with_compressed_debug_sections() {
     checked(Command::new("ar").arg("rcT").arg(&archive).arg(&member));
     let exe = t.path("th");
     let dir = format!("-L{}", t.dir.path().display());
-    assert_success(&driver(&t, "gcc").arg(&main).arg(&dir).arg("-lthin").arg("-o").arg(&exe).output().unwrap());
+    driver(&t, "gcc").arg(&main).arg(&dir).arg("-lthin").arg("-o").arg(&exe).checked_output();
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n");
     let info = readelf_stdout(&["--debug-dump=info"], &exe);
     assert!(info.contains("thinmember.c"), "the member's DWARF is missing:\n{info}");

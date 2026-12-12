@@ -2,6 +2,7 @@
 use crate::support::{gcc_ok, hex, x86_64_tools};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -102,12 +103,11 @@ const NOCOMBRELOC_SCRIPT: &str = r#"SECTIONS
 fn gnu_nocombreloc_script_keeps_dynamic_relocations_in_one_run() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("nocombreloc.x"), NOCOMBRELOC_SCRIPT).unwrap();
-    std::fs::write(
+    write_fixture(
         t.path("p.c"),
         "#include <stdio.h>\nint (*say)(const char *) = puts;\n\
          int main(void) { say(\"via pointer\"); fprintf(stdout, \"stdout ok\\n\"); return 0; }\n",
-    )
-    .unwrap();
+    );
     gcc_ok(&t, &["-O1", "-fPIC", "-c", "p.c", "-o", "p.o"]);
     gcc_ok(&t, &["-no-pie", "-Wl,-z,nocombreloc", "-Wl,-T,nocombreloc.x", "p.o", "-o", "p"]);
 
@@ -175,8 +175,8 @@ fn glibc_shlib_lds_from_verbose_keeps_libio_vtables_in_relro() {
         .args(["-shared", "-O1", "-z", "relro", "--verbose"])
         .output()
         .expect("run bald --verbose");
-    std::fs::write(t.path("shlib.lds"), glibc_shlib_lds(&String::from_utf8_lossy(&verbose.stdout))).unwrap();
-    std::fs::write(
+    write_fixture(t.path("shlib.lds"), glibc_shlib_lds(&String::from_utf8_lossy(&verbose.stdout)));
+    write_fixture(
         t.path("libio.c"),
         "#include <stdio.h>\n\
          struct jump { void (*f)(void); const char *n; };\n\
@@ -185,8 +185,7 @@ fn glibc_shlib_lds_from_verbose_keeps_libio_vtables_in_relro() {
          static void flush(void) { puts(\"flush\"); }\n\
          __attribute__((section(\"__libc_atexit\"), used)) static void (*const atexit_hook)(void) = flush;\n\
          void run(void) { file_jumps.f(); atexit_hook(); }\n",
-    )
-    .unwrap();
+    );
     gcc_ok(&t, &["-O1", "-fPIC", "-c", "libio.c", "-o", "libio.os"]);
     gcc_ok(&t, &["-shared", "-nostartfiles", "-Wl,-z,relro", "-Wl,-T,shlib.lds", "libio.os", "-o", "libc.so"]);
 

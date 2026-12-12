@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_elf::elf_fixtures::IFUNC_DEF_SRC;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
@@ -53,19 +54,16 @@ impl R {
         self.dir.path().join(n)
     }
     fn clang(&self, name: &str, src: &str, flags: &[&str]) -> PathBuf {
-        let s = self.path(name);
-        std::fs::write(&s, src).unwrap();
+        let s = write_fixture(self.path(name), src);
         let o = s.with_extension("o");
-        let out = Command::new("clang")
+        Command::new("clang")
             .args(["-target", "riscv64-linux-gnu"])
             .args(flags)
             .arg("-c")
             .arg(&s)
             .arg("-o")
             .arg(&o)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "clang: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         o
     }
     fn cc(&self, name: &str, src: &str, model: &str) -> PathBuf {
@@ -177,8 +175,7 @@ fn elf_flags_and_arch_attributes_merge_for_final_and_partial_links() {
         assert!(header.contains("RVC"), "{header}");
         assert!(header.contains("double-float ABI"), "{header}");
 
-        let attributes = Command::new(readelf()).arg("-A").arg(&output).output().unwrap();
-        assert!(attributes.status.success());
+        let attributes = Command::new(readelf()).arg("-A").arg(&output).checked_output();
         let attributes = String::from_utf8_lossy(&attributes.stdout);
         assert!(attributes.contains("zba"), "{attributes}");
         assert!(attributes.contains("zbb"), "{attributes}");
@@ -651,8 +648,7 @@ void _start(void){
     .into_iter()
     .enumerate()
     {
-        let path = t.path(&format!("gp{i}.ld"));
-        std::fs::write(&path, script).unwrap();
+        let path = write_fixture(t.path(&format!("gp{i}.ld")), script);
         let exe = t.link_ok(&format!("sgp{i}.elf"), "_start", &[&d, &m], &["-T", path.to_str().unwrap()]);
         let gp = sym_addr(&exe, "__global_pointer$");
         let dis = objdump(&exe, "get1");
@@ -818,15 +814,13 @@ fn relr_resizes_when_its_growth_changes_the_encoding() {
     let lld = t.path("ld.lld");
     make_file_link(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
     let exe = t.path("shift");
-    output_ok(
-        Command::new(lld)
-            .args(["--no-fork", "-e", "f", "-z", "pack-relative-relocs"])
-            .args(flags)
-            .arg(&obj)
-            .arg("-o")
-            .arg(&exe),
-        "link LLD RELR resize fixture",
-    );
+    Command::new(lld)
+        .args(["--no-fork", "-e", "f", "-z", "pack-relative-relocs"])
+        .args(flags)
+        .arg(&obj)
+        .arg("-o")
+        .arg(&exe)
+        .checked_as("link LLD RELR resize fixture");
     let (a, b) = (sym_addr(&exe, "a"), sym_addr(&exe, "b"));
     assert_eq!(relr_places(&exe), [a, b, b + 8]);
 }
@@ -1052,28 +1046,24 @@ fn dynamic_tls_index_carries_the_dtv_bias() {
         return;
     }
     let t = R::new();
-    let src = t.path("gd.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("gd.c"),
         "#include <pthread.h>\n\
          __attribute__((tls_model(\"global-dynamic\"))) __thread int v = 7;\n\
          static void *w(void *p) { v += (long)p; return (void *)(long)v; }\n\
          int main(void) { pthread_t th; void *r;\n\
            pthread_create(&th, 0, w, (void *)1L); pthread_join(th, &r);\n\
            return (long)r == 8 ? 0 : 1; }\n",
-    )
-    .unwrap();
+    );
     let driver = t.bald_dir("driver");
     let exe = t.path("gd.elf");
-    let out = Command::new(cc)
+    Command::new(cc)
         .arg(format!("-B{}", driver.display()))
         .args(["-O1", "-no-pie", "-fno-pie", "-o"])
         .arg(&exe)
         .arg(&src)
         .arg("-lpthread")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let text = readelf_stdout(&["-x", ".got", "-W"], &exe);
     assert!(
         text.contains("00f8ffff ffffffff") || text.contains("00f8ffffffffffff"),
@@ -1115,8 +1105,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 "#;
-    let c = t.path("qemu.c");
-    std::fs::write(&c, src).unwrap();
+    let c = write_fixture(t.path("qemu.c"), src);
     let o = t.path("qemu.o");
     bald_test_support_base::cross::compile_object(gcc, &c, &o, &["-O2"]);
     let want = "ok counter=42 tls 4095 argv";
@@ -1381,9 +1370,8 @@ mv s0,ra
         "add a0,a0,a1\nadd a0,a0,a2\nret\ncheck_end:\n.section .rodata,\"a\"\n.globl far_datum\nfar_datum: .quad 7\n",
     );
     let object = t.cc("gp-retry.s", &source, "medany");
-    let script = t.path("gp-retry.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("gp-retry.ld"),
         r"
 SECTIONS {
   . = 0x10000;
@@ -1392,8 +1380,7 @@ SECTIONS {
   .rodata : { *(.rodata) }
 }
 ",
-    )
-    .unwrap();
+    );
     let script = script.to_str().unwrap();
     let original = t.link_ok("unrelaxed.elf", "_start", &[&object], &["--threads=1", "--no-relax", "-T", script]);
     assert!(sym_addr(&original, "far_datum") - sym_addr(&original, "__global_pointer$") > 2048);
@@ -1560,12 +1547,10 @@ fn relaxed_call_pushed_out_of_reach_by_a_script_is_refused() {
     // The far call sits 4 + 2000 * 8 bytes into `.text.a`, 4,112 bytes
     // inside `jal` reach of the second 1 MiB boundary.
     let start = 0x20_0000 - ((1 << 20) - 4096 - 16) - (4 + 2000 * 8);
-    let script = t.path("pushed.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("pushed.ld"),
         format!("SECTIONS {{ . = {start:#x}; .text : {{ *(.text.a) . = ALIGN(0x100000); *(.text.b) }} }}\n"),
-    )
-    .unwrap();
+    );
     let script = script.to_str().unwrap();
     let (_, output) = t.link_with("pushed.elf", "_start", &[&object], &["-T", script]);
     assert!(!output.status.success());
@@ -1657,9 +1642,8 @@ fn tls_descriptors_are_kept_in_libraries_and_relaxed_in_executables() {
     };
     skip_unless!(tools(), "skipping: llvm/clang tools not available");
     let t = R::new();
-    let source = t.path("tlsdesc.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("tlsdesc.c"),
         r#"
 #include <stdio.h>
 __thread int near_tv = 5;
@@ -1670,8 +1654,7 @@ int main(void) {
     return near_tv + far_tv == 14 ? 0 : 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let object = t.path("tlsdesc.o");
     let compiled = Command::new("clang")
         .args(["--target=riscv64-linux-gnu", "-march=rv64gc", "-O1", "-fPIC", "-mtls-dialect=desc", "-c"])
@@ -1699,15 +1682,13 @@ int main(void) {
         assert_eq!(String::from_utf8_lossy(&run.stdout), "5 9 1\n");
     }
     let library = t.path("libtlsdesc.so");
-    let link = Command::new(gcc)
+    Command::new(gcc)
         .arg(format!("-B{}", bdir.display()))
         .arg("-shared")
         .arg("-o")
         .arg(&library)
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(link.status.success());
+        .checked_output();
     let text = readelf_stdout(&["-rW"], &library);
     // Older readelf names type 12 only by number.
     assert!(
@@ -1864,7 +1845,7 @@ fn thirty_two_bit_fields_refuse_values_that_do_not_fit() {
             "{name}: {stderr}"
         );
         let image = t.path(&format!("word-near-{name}"));
-        output_ok(Command::new(linker.get_program()).args(near).arg(&object).arg("-o").arg(&image), "R_RISCV_32");
+        Command::new(linker.get_program()).args(near).arg(&object).arg("-o").arg(&image).checked_as("R_RISCV_32");
         assert_eq!(read_at_va(&image, sym_addr(&image, "word"), 4), (sym_addr(&image, "farv") as u32).to_le_bytes());
     }
 
@@ -2199,8 +2180,7 @@ fn quoted_defsym_names_are_literal_beside_real_symver_definitions() {
              .globl input_abs_impl\n.set input_abs_impl,789\n.symver input_abs_impl,input_abs@@V1\n",
             &["-target", target],
         );
-        let script = t.path("versions.map");
-        std::fs::write(&script, "V1 { global: foo; input_abs; };\n").unwrap();
+        let script = write_fixture(t.path("versions.map"), "V1 { global: foo; input_abs; };\n");
         let bald = t.path(if cfg!(windows) { "ld.lld.exe" } else { "ld.lld" });
         make_file_link(bald_test_support_base::bald_bfd_executable(), &bald).unwrap();
         for (label, mut command) in [("reference", reference_lld(Flavor::LdLld)), ("bald", Command::new(&bald))] {

@@ -2,8 +2,9 @@
 //! a definition here directly, a weak thread variable through the cell dyld
 //! coalesces.
 #![cfg(unix)]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{macho_sections, read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, Sdk, assert_success, can_execute_macho, have_tools, run};
+use bald_test_support_macho::macho::{Md, Sdk, can_execute_macho, have_tools, run};
 use std::path::{Path, PathBuf};
 
 const MAIN: &str = "int printf(const char *, ...);\nint b(void);\nint *weak_counter(void);\n\
@@ -33,9 +34,7 @@ fn link(t: &Md, sdk: &Sdk, inputs: &[&Path], platform: &str, cache: bool) -> (Pa
         .arg(&out)
         .args(inputs)
         .env("BALD_CACHE", if cache { t.path("cache").into_os_string() } else { "0".into() })
-        .output()
-        .unwrap();
-    assert_success(&result, "bald --incremental");
+        .checked_output();
     (out, String::from_utf8_lossy(&result.stderr).into_owned())
 }
 

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use crate::support::have_gcc_lto;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have, ok};
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -46,7 +47,7 @@ impl Case {
     }
 
     fn ar(&self, archive: &str, members: &[&str]) {
-        ok(Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir), "ar");
+        Command::new("ar").arg("rcs").arg(archive).args(members).current_dir(&self.dir).checked_output();
     }
 
     /// Link with `driver` through `<linker>/ld` (GNU personality; clang gets
@@ -233,7 +234,7 @@ fn lld_provide_of_a_lazy_name_extracts_the_member_its_expression_reads() {
     // Seed 4471 (AArch64): the same with the PROVIDE's name defined only by
     // a shared library; LLD 23 defines `f0 = m_a01` in the executable.
     case.compile("clang", &["-fPIC"], "so.c", "const char *f0(void) { return \"so\"; }\n");
-    ok(Command::new("clang").args(["-shared", "so.o", "-o", "libso.so"]).current_dir(&case.dir), "libso.so");
+    Command::new("clang").args(["-shared", "so.o", "-o", "libso.so"]).current_dir(&case.dir).checked_output();
     case.compile("clang", &[], "m1.c", "long m_a01(void) { return 1; }\n");
     case.ar("libm.a", &["m1.o"]);
     let args = ["main.o", "libm.a", "s.ld", "-L.", "-lso", "-Wl,-rpath,."];
@@ -252,10 +253,10 @@ fn gnu_dropped_as_needed_library_reference_does_not_activate_a_provide() {
     let Some(case) = have(&["gcc"]).then(Case::new) else { return };
     case.compile("gcc", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("gcc", &["-fPIC"], "s0.c", "extern int hook(void);\nint s0(void) { return hook(); }\n");
-    ok(
-        Command::new("gcc").args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).current_dir(&case.dir),
-        "libs0.so",
-    );
+    Command::new("gcc")
+        .args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.write("defaults.ld", "PROVIDE(hook = board_hook);\n");
     let args = ["main.o", "defaults.ld", "-L.", "-Wl,--as-needed", "-ls0", "-Wl,--no-as-needed"];
     if case.reference_gnu() {
@@ -279,12 +280,10 @@ fn lld_weak_ir_reference_still_exempts_a_shared_library_undefined_after_lto() {
     let case = Case::new();
     case.compile("clang", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("clang", &["-fPIC"], "s2.c", "extern long m_a00(void);\nlong s2(void) { return m_a00(); }\n");
-    ok(
-        Command::new("clang")
-            .args(["-shared", "s2.o", "-o", "libs2.so", "-Wl,-soname,libs2.so"])
-            .current_dir(&case.dir),
-        "libs2.so",
-    );
+    Command::new("clang")
+        .args(["-shared", "s2.o", "-o", "libs2.so", "-Wl,-soname,libs2.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile(
         "clang",
         &["-flto"],
@@ -318,12 +317,10 @@ fn lld_lto_comdat_link_keeps_a_shared_library_definition_over_a_later_archive() 
          int main(void) { printf(\"%s %ld\\n\", api(), helper()); return 0; }\n",
     );
     case.compile("clang", &["-fPIC"], "api.c", "const char *api(void) { return \"shared\"; }\n");
-    ok(
-        Command::new("clang")
-            .args(["-shared", "api.o", "-o", "libapi.so", "-Wl,-soname,libapi.so"])
-            .current_dir(&case.dir),
-        "libapi.so",
-    );
+    Command::new("clang")
+        .args(["-shared", "api.o", "-o", "libapi.so", "-Wl,-soname,libapi.so"])
+        .current_dir(&case.dir)
+        .checked_output();
     case.compile("clang", &[], "fb.c", "const char *api(void) { return \"fallback\"; }\n");
     case.compile("clang", &[], "helper.c", "long util(void);\nlong helper(void) { return util(); }\n");
     case.compile("clang", &[], "util.c", "long util(void) { return 7; }\n");

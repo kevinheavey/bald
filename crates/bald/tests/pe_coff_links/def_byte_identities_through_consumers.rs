@@ -10,6 +10,7 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::rename_symbol;
 use crate::support::gnu_ld;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use std::ffi::OsString;
 use std::path::Path;
@@ -227,9 +228,10 @@ fn check(frontend: Frontend) {
             }
             let decorated = if label == DECORATED.0 { &b"@4"[..] } else { b"" };
             let f = &*links.f;
-            let object = f.path("x.obj");
-            std::fs::write(&object, rename_symbol(&template, b"implfunc", &[prefix, target, decorated].concat()))
-                .unwrap();
+            let object = write_fixture(
+                f.path("x.obj"),
+                rename_symbol(&template, b"implfunc", &[prefix, target, decorated].concat()),
+            );
             let input = match route {
                 Route::Loose => object.clone(),
                 Route::Archive | Route::Thin => {
@@ -240,7 +242,7 @@ fn check(frontend: Frontend) {
                     archive
                 }
                 Route::FullLto | Route::ThinLto => {
-                    std::fs::write(f.path("lto.c"), "int foo(void) { return 11; }\n").unwrap();
+                    write_fixture(f.path("lto.c"), "int foo(void) { return 11; }\n");
                     let lto = if route == Route::FullLto { "-flto=full" } else { "-flto=thin" };
                     let target = format!("--target={}-pc-windows-msvc", arch.name());
                     f.tool("clang", &[target.as_str(), "-O2", lto, "-c", "lto.c", "-o", "x.obj"]);
@@ -253,7 +255,7 @@ fn check(frontend: Frontend) {
                 b"__imp_lookup",
                 &[b"__imp_", prefix, public, imported_decoration].concat(),
             );
-            std::fs::write(f.path("consumer.obj"), consumer).unwrap();
+            write_fixture(f.path("consumer.obj"), consumer);
             let public_spelling = if quoted { [b"\"", public, b"\""].concat() } else { public.to_vec() };
             let mut definition =
                 [b"LIBRARY \"", module, b"\"\nEXPORTS\n", &public_spelling, b"=\"", target, b"\" @17"].concat();
@@ -261,7 +263,7 @@ fn check(frontend: Frontend) {
                 definition.extend([b" EXPORTAS \"", renamed, b"\""].concat());
             }
             definition.extend([b"\n", comment].concat());
-            std::fs::write(f.path("x.def"), definition).unwrap();
+            write_fixture(f.path("x.def"), definition);
             let expected = renamed.unwrap_or(public);
             let case = format!("{label} {route:?}");
             // GNU ld rejects an unquoted 0x80 in a public name.
@@ -299,13 +301,12 @@ fn check(frontend: Frontend) {
         // Raw bytes and an actual replacement character must coexist.
         let f = &*links.f;
         let identities: [&[u8]; 3] = [b"a\xffb", b"a\x80b", "a\u{fffd}b".as_bytes()];
-        let object = f.path("x.obj");
-        std::fs::write(&object, rename_symbol(&template, b"implfunc", &[prefix, b"foo"].concat())).unwrap();
+        let object = write_fixture(f.path("x.obj"), rename_symbol(&template, b"implfunc", &[prefix, b"foo"].concat()));
         let mut definition = b"LIBRARY \"x\xff.dll\"\nEXPORTS\n".to_vec();
         for (ordinal, name) in (17..).zip(identities) {
             definition.extend([b"\"", name, format!("\"=foo @{ordinal}\n").as_bytes()].concat());
         }
-        std::fs::write(f.path("x.def"), definition).unwrap();
+        write_fixture(f.path("x.def"), definition);
         let slots: String = (0..3).map(|index| format!("{} __imp_lookup{index}\n", arch.word())).collect();
         let multi = f.cc("multi", &format!(".text\n.globl {entry}\n{entry}: ret\n.data\n{slots}"), arch);
         let mut consumer = std::fs::read(multi).unwrap();
@@ -316,7 +317,7 @@ fn check(frontend: Frontend) {
                 &[b"__imp_", prefix, name].concat(),
             );
         }
-        std::fs::write(f.path("consumer.obj"), consumer).unwrap();
+        write_fixture(f.path("consumer.obj"), consumer);
         let mut sorted = identities.map(<[u8]>::to_vec);
         sorted.sort();
         let dll_flags = links.dll_flags(&object);

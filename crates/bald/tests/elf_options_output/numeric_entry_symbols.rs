@@ -2,6 +2,8 @@
 //! A numeric `-e` is an address, not a symbol name.
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 /// GNU ld 2.44 (and lld) take `-e 0x401002` as the entry address and add
@@ -11,17 +13,17 @@ use std::process::Command;
 fn numeric_entry_adds_no_undefined_symbol() {
     let temporary = tempfile::tempdir().unwrap();
     let dir = temporary.path();
-    let source = dir.join("s.s");
-    std::fs::write(&source, ".globl _start\n_start: nop\nnop\nret\n.section .note.GNU-stack,\"\",@progbits\n").unwrap();
+    let source = write_fixture(
+        dir.join("s.s"),
+        ".globl _start\n_start: nop\nnop\nret\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
     let object = dir.join("s.o");
-    let out = Command::new("llvm-mc")
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
         .arg(&source)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     for (flavor, extra) in [("ld.bfd", &[][..]), ("ld.bfd", &["-shared"]), ("ld.lld", &[])] {
         let entry = if extra.is_empty() { "0x401002" } else { "0x1000" };
         let out = Command::new(bald_as(dir, flavor))

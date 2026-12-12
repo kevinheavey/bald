@@ -3,18 +3,22 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], args: &[&str]) -> PathBuf {
     let image = t.path(name);
-    output_ok(
-        with_bald("cc", t).current_dir(t.dir.path()).args(objects).args(args).arg("-o").arg(&image),
-        "link glibc loader fixture",
-    );
+    with_bald("cc", t)
+        .current_dir(t.dir.path())
+        .args(objects)
+        .args(args)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("link glibc loader fixture");
     image
 }
 
@@ -56,7 +60,7 @@ int check(void) {
     let unpacked = link(&t, "unpacked", &[&main, &table], &["-no-pie", "-Wl,-z,nopack-relative-relocs"]);
     assert!(!readelf_stdout(&["-Wd"], &unpacked).contains("(RELR)"));
     for image in [dso_main, pie, unpacked] {
-        output_ok(Command::new(image).env("LD_LIBRARY_PATH", t.dir.path()), "run pointer table check");
+        Command::new(image).env("LD_LIBRARY_PATH", t.dir.path()).checked_as("run pointer table check");
     }
 }
 
@@ -85,7 +89,7 @@ int main(void) {
         &[],
     );
     let exe = link(&t, "version", &[&main], &["-ldl"]);
-    output_ok(Command::new(exe).current_dir(t.dir.path()), "check zero-hash symbol version");
+    Command::new(exe).current_dir(t.dir.path()).checked_as("check zero-hash symbol version");
 }
 
 #[test]
@@ -152,10 +156,10 @@ int main(void) {
         &[],
     );
     let exe = link(&t, "tls", &[&main], &["-ldl", "-pthread"]);
-    let result = output_ok(
-        Command::new(exe).current_dir(t.dir.path()).env("LD_AUDIT", auditor),
-        "run audited TLS descriptor fixture",
-    );
+    let result = Command::new(exe)
+        .current_dir(t.dir.path())
+        .env("LD_AUDIT", auditor)
+        .checked_as("run audited TLS descriptor fixture");
     assert_eq!(result.stderr, b"audit active\n");
 }
 
@@ -186,10 +190,10 @@ int main(int argc, char **argv) {
         ("self-exec", "-no-pie", "cannot dynamically load executable"),
     ] {
         let exe = link(&t, name, &[&main], &[mode, "-ldl"]);
-        output_ok(
-            Command::new(format!("./{name}")).current_dir(exe.parent().unwrap()).arg(message),
-            "dlopen of executable",
-        );
+        Command::new(format!("./{name}"))
+            .current_dir(exe.parent().unwrap())
+            .arg(message)
+            .checked_as("dlopen of executable");
     }
 }
 
@@ -230,7 +234,7 @@ int main(void) {
     let exe = link(&t, "namespaces", &[&main], &["-ldl"]);
     let needed = readelf_stdout(&["-Wd"], &runner);
     assert!(needed.contains("libcounter.so") && needed.contains("$ORIGIN"), "{needed}");
-    output_ok(Command::new(exe).current_dir(t.dir.path()), "check independent loader namespaces");
+    Command::new(exe).current_dir(t.dir.path()).checked_as("check independent loader namespaces");
 }
 
 #[test]
@@ -283,7 +287,7 @@ int main(void) {
     );
     let exe = link(&t, "dlclose", &[&main], &["-ldl"]);
     let result =
-        output_ok(Command::new(exe).current_dir(t.dir.path()).env_remove("LD_BIND_NOW"), "run lazy destructor fixture");
+        Command::new(exe).current_dir(t.dir.path()).env_remove("LD_BIND_NOW").checked_as("run lazy destructor fixture");
     assert_eq!(result.stdout, b"front\ninterposed\n");
 }
 
@@ -328,7 +332,7 @@ int main(void) {
         let dynamic = readelf_stdout(&["-Wd"], &runner);
         assert!(dynamic.lines().any(|line| line.contains(tag) && line.contains("$ORIGIN/private")), "{dynamic}");
         let exe = link(&t, "direct", &[&main, &runner], &["-Wl,-rpath,$ORIGIN", "-ldl"]);
-        output_ok(Command::new(exe).env_remove("LD_LIBRARY_PATH"), "check caller-specific dlopen search");
+        Command::new(exe).env_remove("LD_LIBRARY_PATH").checked_as("check caller-specific dlopen search");
     }
 }
 
@@ -383,8 +387,8 @@ int main(int argc, char **argv) {
         &[],
     );
     let exe = link(&t, "search", &[&main], &["-ldl"]);
-    output_ok(Command::new(&exe).env_remove("LD_AUDIT"), "confirm the original dependency is absent");
-    output_ok(Command::new(exe).env("LD_AUDIT", audit).arg("audited"), "resolve a version through audit replacement");
+    Command::new(&exe).env_remove("LD_AUDIT").checked_as("confirm the original dependency is absent");
+    Command::new(exe).env("LD_AUDIT", audit).arg("audited").checked_as("resolve a version through audit replacement");
 }
 
 #[test]
@@ -425,7 +429,7 @@ int main(void) {
         &[],
     );
     let exe = link(&t, "nodelete", &[&main], &["-ldl"]);
-    output_ok(Command::new(exe).current_dir(t.dir.path()), "check NODELETE propagation through a data relocation");
+    Command::new(exe).current_dir(t.dir.path()).checked_as("check NODELETE propagation through a data relocation");
 }
 
 #[test]
@@ -472,7 +476,7 @@ int main(void) {
         );
     }
     for image in [shared, local] {
-        output_ok(&mut Command::new(image), "check aligned initial TLS contents");
+        Command::new(image).checked_as("check aligned initial TLS contents");
     }
 }
 
@@ -515,7 +519,7 @@ int main(void) {
         &[],
     );
     let exe = link(&t, "tls-info", &[&main], &["-ldl"]);
-    output_ok(Command::new(exe).current_dir(t.dir.path()), "inspect allocation of the linked TLS module");
+    Command::new(exe).current_dir(t.dir.path()).checked_as("inspect allocation of the linked TLS module");
 }
 
 #[test]
@@ -572,6 +576,6 @@ int main(void) {
     );
     for binding in ["-Wl,-z,lazy", "-Wl,-z,now"] {
         let exe = link(&t, "ifunc", &[&main, &library], &["-pie", "-Wl,-rpath,$ORIGIN", binding]);
-        output_ok(&mut Command::new(exe), "check pointer identity of linked IFUNCs");
+        Command::new(exe).checked_as("check pointer identity of linked IFUNCs");
     }
 }

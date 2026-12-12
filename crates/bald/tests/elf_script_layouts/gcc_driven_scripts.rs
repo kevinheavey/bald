@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 use crate::support::{gcc_ok, hex, x86_64_tools};
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::driver_dir;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -143,13 +145,12 @@ const RELRO_SCRIPT: &str = r#"SECTIONS
 fn gnu_script_keeps_read_only_copy_relocations_in_relro() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("lib.c"), "const int table[4] = {1, 2, 3, 4};\nint counter = 7;\n").unwrap();
-    std::fs::write(
+    write_fixture(
         t.path("main.c"),
         "#include <stdio.h>\nextern const int table[4];\nextern int counter;\n\
          int main(void) { printf(\"%d %d\\n\", table[2], counter); return 0; }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("relro.lds"), RELRO_SCRIPT).unwrap();
+    );
+    write_fixture(t.path("relro.lds"), RELRO_SCRIPT);
     gcc_ok(&t, &["-shared", "-fPIC", "lib.c", "-o", "libt.so"]);
     let rpath = format!("-Wl,-rpath,{}", t.path("").display());
     gcc_ok(&t, &["-O2", "-no-pie", "-fno-pic", "main.c", "-L.", "-lt", &rpath, "-Wl,-T,relro.lds", "-o", "main"]);
@@ -180,14 +181,13 @@ fn gnu_script_keeps_read_only_copy_relocations_in_relro() {
 #[test]
 fn gnu_script_places_read_only_copies_with_regular_inputs_and_renamed_hosts() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
-    std::fs::write(t.path("lib.c"), "const int table[4] = {1, 2, 3, 4};\n").unwrap();
-    std::fs::write(
+    write_fixture(t.path("lib.c"), "const int table[4] = {1, 2, 3, 4};\n");
+    write_fixture(
         t.path("main.c"),
         "#include <stdio.h>\nextern const int table[4];\n\
          int anchor __attribute__((section(\".data.rel.ro\"))) = 42;\n\
          int main(void) { printf(\"%d %d\\n\", table[2], anchor); return 0; }\n",
-    )
-    .unwrap();
+    );
     gcc_ok(&t, &["-shared", "-fPIC", "lib.c", "-o", "libt.so"]);
     let rpath = format!("-Wl,-rpath,{}", t.path("").display());
     for host in [".data.rel.ro", ".copied", "orphan"] {
@@ -200,14 +200,12 @@ fn gnu_script_places_read_only_copies_with_regular_inputs_and_renamed_hosts() {
                 .replace("orphan : { LONG(0x12345678) *(.data.rel.ro.local*) *(.data.rel.ro .data.rel.ro.*) }", "")
                 .replace(".data : { *(.data .data.*) }", ".data : { *(.data) }");
         }
-        std::fs::write(t.path("relro.lds"), script).unwrap();
+        write_fixture(t.path("relro.lds"), script);
         gcc_ok(&t, &["-O2", "-no-pie", "-fno-pic", "main.c", "-L.", "-lt", &rpath, "-Wl,-T,relro.lds", "-o", "main"]);
-        let reference = Command::new("gcc")
+        Command::new("gcc")
             .current_dir(t.path(""))
             .args(["-O2", "-no-pie", "-fno-pic", "main.c", "-L.", "-lt", &rpath, "-Wl,-T,relro.lds", "-o", "reference"])
-            .output()
-            .expect("run GNU reference gcc");
-        assert!(reference.status.success(), "{}", String::from_utf8_lossy(&reference.stderr));
+            .checked_output();
         let reference_run = Command::new(t.path("reference")).output().expect("run reference program");
         assert_eq!(String::from_utf8_lossy(&reference_run.stdout), "3 42\n");
         let image = t.path("main");

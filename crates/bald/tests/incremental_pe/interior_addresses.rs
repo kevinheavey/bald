@@ -1,7 +1,8 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::export_rva as export;
-use bald_test_support_pe::pe::{P, assert_ok, header_field, pe_section_bytes, read_at_rva, stderr, tools};
+use bald_test_support_pe::pe::{P, header_field, pe_section_bytes, read_at_rva, stderr, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -62,9 +63,7 @@ fn command(t: &P, objects: &[&Path], fresh: bool) -> Command {
 }
 
 fn link(t: &P, objects: &[&Path], fresh: bool) -> Output {
-    let out = command(t, objects, fresh).output().unwrap();
-    assert_ok(&out);
-    out
+    command(t, objects, fresh).checked_output()
 }
 
 fn check_code(image: &Path, arm: bool, at: u64, value: u32) {
@@ -197,11 +196,8 @@ fn retained_comdat_references_to_a_section_keep_the_function_body() {
             )
         };
         let object = callee(0, true);
-        let link = |fresh| {
-            let out = command(&t, &[&caller, &object, &standin], fresh).arg("/export:pointer,DATA").output().unwrap();
-            assert_ok(&out);
-            out
-        };
+        let link =
+            |fresh| command(&t, &[&caller, &object, &standin], fresh).arg("/export:pointer,DATA").checked_output();
         link(false);
         callee(300, false);
         let out = link(false);
@@ -264,11 +260,8 @@ fn retained_private_code_dependencies_survive_an_earlier_move() {
             )
         };
         let object = callee(0);
-        let link = |fresh| {
-            let out = command(&t, &[&caller, &object, &standin], fresh).arg("/export:pointer,DATA").output().unwrap();
-            assert_ok(&out);
-            out
-        };
+        let link =
+            |fresh| command(&t, &[&caller, &object, &standin], fresh).arg("/export:pointer,DATA").checked_output();
         link(false);
         callee(1);
         let out = link(false);

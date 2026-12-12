@@ -1,11 +1,9 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
 fn run_here(t: &TestDir, program: &str) -> String {
-    let output =
-        Command::new(t.path(program)).current_dir(t.dir.path()).env("LD_LIBRARY_PATH", t.dir.path()).output().unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    Command::new(t.path(program)).current_dir(t.dir.path()).env("LD_LIBRARY_PATH", t.dir.path()).checked_stdout()
 }
 
 #[test]
@@ -21,22 +19,16 @@ fn gnu_export_nominations_match_across_worker_counts() {
                  int live_{name}(void) {{ return keep + duplicate + (absent ? absent() : 0); }}\n"
             ),
         );
-        output_ok(
-            Command::new("gcc").current_dir(t.dir.path()).args([
-                "-shared",
-                "-fPIC",
-                &format!("{name}.c"),
-                "-o",
-                &format!("lib{name}.so"),
-            ]),
-            "build duplicate DSO nominations",
-        );
+        Command::new("gcc")
+            .current_dir(t.dir.path())
+            .args(["-shared", "-fPIC", &format!("{name}.c"), "-o", &format!("lib{name}.so")])
+            .checked_as("build duplicate DSO nominations");
     }
     write(&t, "drop.c", "extern int discard; int unused(void) { return discard; }\n");
-    output_ok(
-        Command::new("gcc").current_dir(t.dir.path()).args(["-shared", "-fPIC", "drop.c", "-o", "libdrop.so"]),
-        "build dropped DSO nomination",
-    );
+    Command::new("gcc")
+        .current_dir(t.dir.path())
+        .args(["-shared", "-fPIC", "drop.c", "-o", "libdrop.so"])
+        .checked_as("build dropped DSO nomination");
     write(
         &t,
         "main.c",
@@ -45,11 +37,13 @@ fn gnu_export_nominations_match_across_worker_counts() {
          int main(void) { return live_one() != 42 || live_two() != 42; }\n",
     );
     write(&t, "versions.map", "V1 { };\n");
-    output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]), "main object");
+    Command::new("gcc").current_dir(t.dir.path()).args(["-c", "main.c", "-o", "main.o"]).checked_as("main object");
     let mut expected = None;
     for threads in ["--threads=1", "--threads=2"] {
-        output_ok(
-            personality_driver(&t, "gcc", false).env("BALD_CACHE", "0").current_dir(t.dir.path()).args([
+        personality_driver(&t, "gcc", false)
+            .env("BALD_CACHE", "0")
+            .current_dir(t.dir.path())
+            .args([
                 "main.o",
                 "-Wl,--as-needed",
                 "./libone.so",
@@ -59,9 +53,8 @@ fn gnu_export_nominations_match_across_worker_counts() {
                 &format!("-Wl,--no-fork,{threads}"),
                 "-o",
                 "nominations",
-            ]),
-            "GNU nominations across worker counts",
-        );
+            ])
+            .checked_as("GNU nominations across worker counts");
         let image = t.path("nominations");
         let symbols = readelf_stdout(&["--dyn-syms", "-W"], &image);
         assert!(dynsym_defines(&symbols, "keep@@V1"), "{symbols}");
@@ -119,7 +112,7 @@ fn a_shared_librarys_undefined_reference_extracts_archive_members() {
     );
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "dl.c", "hp.c", "mn.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "dl.o", "-o", "libdl1.so"]);
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "hp.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "hp.o"]).checked_output();
     with_bald_in_dir(&t, "gcc", &["mn.o", "./libdl1.so", "libhp.a", "-o", "mn"]);
     assert_eq!(run_here(&t, "mn"), "42\n");
     assert!(dynsym_defines(&readelf_stdout(&["--dyn-syms", "-W"], &t.path("mn")), "helper"));
@@ -142,7 +135,7 @@ fn an_unneeded_as_needed_librarys_references_extract_nothing() {
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "l.c", "a.c", "f.c", "m.c", "ml.c", "mf.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "l.o", "-o", "libl.so"]);
     for (archive, member) in [("liba.a", "a.o"), ("libf.a", "f.o")] {
-        output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", archive, member]), "ar");
+        Command::new("ar").current_dir(t.dir.path()).args(["rcs", archive, member]).checked_output();
     }
     for (main, expected) in [("m.o", 0), ("ml.o", 2), ("mf.o", 2)] {
         let mut args = vec![main];
@@ -171,7 +164,7 @@ fn a_kept_librarys_reference_keeps_a_later_as_needed_library() {
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "a.c", "b.c", "z.c", "m.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "a.o", "-o", "libA.so"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "b.o", "-o", "libB.so"]);
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libz.a", "z.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libz.a", "z.o"]).checked_output();
     with_bald_in_dir(
         &t,
         "gcc",
@@ -206,7 +199,7 @@ fn a_shared_definition_read_before_a_reference_keeps_an_earlier_archive_out() {
     with_bald_in_dir(&t, "gcc", &["-shared", "dso.o", "-o", "libplain.so"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "dso.o", "-Wl,--version-script=v.map", "-o", "libver.so"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "user.o", "./libver.so", "-o", "libuser.so"]);
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "hp.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "hp.o"]).checked_output();
     with_bald_in_dir(&t, "gcc", &["-Wl,--no-as-needed", "libhp.a", "./libplain.so", "mn.o", "-o", "after"]);
     assert_eq!(run_here(&t, "after"), "1\n");
     // Read before the library, the reference still extracts the member.
@@ -214,7 +207,7 @@ fn a_shared_definition_read_before_a_reference_keeps_an_earlier_archive_out() {
     assert_eq!(run_here(&t, "before"), "2\n");
     // A reference first discovered inside an extracted member obeys the
     // same rule; resolving only the initial objects misses this case.
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libuser.a", "user.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libuser.a", "user.o"]).checked_output();
     write(
         &t,
         "ma.c",
@@ -250,7 +243,7 @@ fn a_reference_no_later_archive_provides_binds_to_a_later_shared_definition() {
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "f1.c", "fs.c", "b.c", "m.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "fs.o", "-o", "libfs.so"]);
     for (archive, member) in [("libf1.a", "f1.o"), ("libb.a", "b.o")] {
-        output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", archive, member]), "ar");
+        Command::new("ar").current_dir(t.dir.path()).args(["rcs", archive, member]).checked_output();
     }
     for as_needed in ["-Wl,--no-as-needed", "-Wl,--as-needed"] {
         let args = ["-Wl,--warn-backrefs", "m.o", "libf1.a", "libb.a", "-L.", as_needed, "-lfs", "-o", "prog"];
@@ -280,7 +273,7 @@ fn a_hidden_reference_extracts_a_member_despite_an_earlier_shared_definition() {
     );
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "dso.c", "hp.c", "mn.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "dso.o", "-o", "libplain.so"]);
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "hp.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "hp.o"]).checked_output();
     with_bald_in_dir(&t, "gcc", &["-Wl,--no-as-needed", "mn.o", "./libplain.so", "libhp.a", "-o", "hidden"]);
     assert_eq!(run_here(&t, "hidden"), "2\n");
 }
@@ -307,7 +300,7 @@ fn a_members_hidden_reference_extracts_a_member_despite_an_earlier_shared_defini
     );
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-c", "dso.c", "hp.c", "user.c", "mn.c"]);
     with_bald_in_dir(&t, "gcc", &["-shared", "dso.o", "-o", "libplain.so"]);
-    output_ok(Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "user.o", "hp.o"]), "ar");
+    Command::new("ar").current_dir(t.dir.path()).args(["rcs", "libhp.a", "user.o", "hp.o"]).checked_output();
     with_bald_in_dir(&t, "gcc", &["-Wl,--no-as-needed", "mn.o", "./libplain.so", "libhp.a", "-o", "hidden"]);
     assert_eq!(run_here(&t, "hidden"), "2\n");
 }
@@ -502,12 +495,10 @@ fn start_stop_visibility_takes_every_elf_visibility() {
         ] {
             let exported = !lld || exported;
             let flag = format!("-Wl,-z,start-stop-visibility={visibility}");
-            output_ok(
-                personality_driver(&t, "gcc", lld)
-                    .current_dir(t.dir.path())
-                    .args(["-fPIC", "-shared", "v.c", &flag, "-o", "libv.so"]),
-                "marker library",
-            );
+            personality_driver(&t, "gcc", lld)
+                .current_dir(t.dir.path())
+                .args(["-fPIC", "-shared", "v.c", &flag, "-o", "libv.so"])
+                .checked_as("marker library");
             let image = t.path("libv.so");
             let symbols = readelf_stdout(&["-sW"], &image);
             // GNU retains global hidden/internal bounds and exports their metadata.
@@ -527,10 +518,10 @@ fn start_stop_visibility_takes_every_elf_visibility() {
             assert_eq!(bald_test_support_base::elf_tools::sym_addr(&image, "__stop_mysec"), start + size);
             let dynamic = readelf_stdout(&["--dyn-syms", "-W"], &image);
             assert_eq!(dynamic.contains("__start_mysec"), exported, "{visibility}");
-            output_ok(
-                Command::new("gcc").current_dir(t.dir.path()).args(["main.c", "-L.", "-lv", "-o", "main"]),
-                "marker user",
-            );
+            Command::new("gcc")
+                .current_dir(t.dir.path())
+                .args(["main.c", "-L.", "-lv", "-o", "main"])
+                .checked_as("marker user");
             assert_eq!(run_here(&t, "main"), "");
         }
     }
@@ -563,26 +554,17 @@ fn sort_section_orders_input_sections_by_name_or_alignment() {
     );
     write(&t, "s2.c", "__attribute__((section(\".text.mid\"), aligned(16))) void mid(void) {}\nvoid _start(void) {}\n");
     write(&t, "s.lds", "SECTIONS { .text : { *(.text*) } }\n");
-    output_ok(
-        Command::new("cc").current_dir(t.dir.path()).args([
-            "-O0",
-            "-fno-pic",
-            "-fcf-protection=none",
-            "-c",
-            "s1.c",
-            "s2.c",
-        ]),
-        "cc",
-    );
+    Command::new("cc")
+        .current_dir(t.dir.path())
+        .args(["-O0", "-fno-pic", "-fcf-protection=none", "-c", "s1.c", "s2.c"])
+        .checked_output();
     let order = |args: &[&str]| {
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .current_dir(t.dir.path())
-                .args(args)
-                .args(["s1.o", "s2.o", "-o", "out"]),
-            "bald",
-        );
-        let output = output_ok(Command::new("nm").arg("-n").arg(t.path("out")), "nm");
+        Command::new(bald_bfd_executable())
+            .current_dir(t.dir.path())
+            .args(args)
+            .args(["s1.o", "s2.o", "-o", "out"])
+            .checked_output();
+        let output = Command::new("nm").arg("-n").arg(t.path("out")).checked_output();
         String::from_utf8_lossy(&output.stdout)
             .lines()
             .filter_map(|line| line.split_whitespace().nth(2))
@@ -610,12 +592,13 @@ fn raw_output_formats_write_what_gnu_ld_writes() {
         ".text\n.globl _start\n_start: jmp _start\n.section .rodata,\"a\"\n\
          msg: .ascii \"hello, ihex world\"\n.data\n.p2align 2\ncounter: .long 5\n",
     );
-    output_ok(Command::new("as").current_dir(t.dir.path()).args(["r.s", "-o", "r.o"]), "as");
+    Command::new("as").current_dir(t.dir.path()).args(["r.s", "-o", "r.o"]).checked_output();
     let link = |args: &[&str], output: &str| {
-        output_ok(
-            Command::new(bald_bfd_executable()).current_dir(t.dir.path()).args(args).args(["r.o", "-o", output]),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .current_dir(t.dir.path())
+            .args(args)
+            .args(["r.o", "-o", output])
+            .checked_output();
         std::fs::read(t.path(output)).unwrap()
     };
     // GNU ld 2.42's files for this input: no headers are loaded, so `.text`

@@ -3,6 +3,8 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::elf_fixtures::{CXX_SHARED, EXIT_HELPERS, PLAIN, TLS_SETUP, text_size};
 use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
@@ -169,8 +171,7 @@ fn references_into_a_discarded_comdat_copy_are_errors() {
 
     // With the referring file's copy kept, the link is fine.
     let exe = t.path("kept");
-    let output = Command::new(bald_bfd_executable()).arg("-o").arg(&exe).arg(&late).arg(&early).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    Command::new(bald_bfd_executable()).arg("-o").arg(&exe).arg(&late).arg(&early).checked_output();
 }
 
 #[test]
@@ -212,7 +213,7 @@ fn text_bytes(exe: &Path) -> Vec<u8> {
     // Not /dev/stdout: objcopy renames a temporary file over its output,
     // which as root replaces the /dev/stdout symlink.
     let out = exe.with_extension("text");
-    output_ok(Command::new("objcopy").args(["-O", "binary", "--only-section=.text"]).arg(exe).arg(&out), "objcopy");
+    Command::new("objcopy").args(["-O", "binary", "--only-section=.text"]).arg(exe).arg(&out).checked_output();
     std::fs::read(&out).unwrap()
 }
 
@@ -259,9 +260,8 @@ tv: .zero 8
 #[test]
 fn apx_got_and_tls_relocations_relax_like_their_legacy_forms() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = t.path("apx.s");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("apx.s"),
         r#"
 .text
 .globl _start
@@ -278,37 +278,33 @@ data: .quad 1
 .globl tv
 tv: .zero 8
 "#,
-    )
-    .unwrap();
+    );
     let object = t.path("apx.o");
     skip_unless!(
         Command::new("as").arg("-o").arg(&object).arg(&source).status().is_ok_and(|status| status.success()),
         "skipping: assembler without APX support"
     );
-    let descriptor_source = t.path("descriptor-only.s");
-    std::fs::write(
-        &descriptor_source,
+    let descriptor_source = write_fixture(
+        t.path("descriptor-only.s"),
         std::fs::read_to_string(&source).unwrap().replace("    movq tv@gottpoff(%rip), %r17\n", ""),
-    )
-    .unwrap();
-    let descriptor_object = t.path("descriptor-only.o");
-    output_ok(
-        Command::new("as").arg("-o").arg(&descriptor_object).arg(&descriptor_source),
-        "descriptor-only APX object",
     );
+    let descriptor_object = t.path("descriptor-only.o");
+    Command::new("as")
+        .arg("-o")
+        .arg(&descriptor_object)
+        .arg(&descriptor_source)
+        .checked_as("descriptor-only APX object");
     for personality in ["gnu", "lld"] {
         let lld = personality == "lld";
         let link = |name: &str, flags: &[&str], input: &Path| {
             let image = t.path(&format!("{personality}-{name}"));
-            output_ok(
-                Command::new(bald_bfd_executable())
-                    .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
-                    .args(["--no-fork", "-o"])
-                    .arg(&image)
-                    .args(flags)
-                    .arg(input),
-                "APX link",
-            );
+            Command::new(bald_bfd_executable())
+                .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
+                .args(["--no-fork", "-o"])
+                .arg(&image)
+                .args(flags)
+                .arg(input)
+                .checked_as("APX link");
             image
         };
         for (pie, flags) in [(false, &[][..]), (true, &["-pie"][..])] {
@@ -484,10 +480,11 @@ fn tls_type_mismatches_are_refused() {
     };
     let shared = |name: &str, object: &Path| {
         let library = t.path(name);
-        output_ok(
-            Command::new(bald_bfd_executable()).args(["-shared", "-o"]).arg(&library).arg(object),
-            "shared library",
-        );
+        Command::new(bald_bfd_executable())
+            .args(["-shared", "-o"])
+            .arg(&library)
+            .arg(object)
+            .checked_as("shared library");
         library
     };
     let object_library = shared("libobject.so", &object_def);

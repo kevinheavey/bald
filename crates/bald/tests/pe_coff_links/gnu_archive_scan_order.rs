@@ -1,4 +1,5 @@
 //! GNU PE archive scan order and script input provenance.
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald, pe_section, run, tools};
 
 #[test]
@@ -19,9 +20,10 @@ fn archive_provider_follows_reference_and_groups_rescan() {
                 command.arg("--start-group");
             }
             if group == 2 {
-                let script = t.path("group.ld");
-                std::fs::write(&script, format!("GROUP ( {} {} )", t.path("liba.a").display(), main.display()))
-                    .unwrap();
+                let script = write_fixture(
+                    t.path("group.ld"),
+                    format!("GROUP ( {} {} )", t.path("liba.a").display(), main.display()),
+                );
                 command.arg(script);
             } else {
                 command.arg(t.path("liba.a")).arg(&main);
@@ -42,8 +44,8 @@ fn whole_archive_members_match_script_file_patterns() {
     let main = t.assemble("entry", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n");
     let member = t.assemble("member", "x86_64-windows-gnu", ".section .ta,\"dr\"\n.long 42\n");
     t.llvm_ar("libmembers.a", &[&member]);
-    let script = t.path("order.ld");
-    std::fs::write(&script, "SECTIONS { .picked : { *libmembers.a:*(.ta) } } INSERT AFTER .text;\n").unwrap();
+    let script =
+        write_fixture(t.path("order.ld"), "SECTIONS { .picked : { *libmembers.a:*(.ta) } } INSERT AFTER .text;\n");
     let exe = t.path("out.exe");
     run(bald("entry", &exe)
         .arg(&main)

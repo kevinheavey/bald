@@ -1,4 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::{
     LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments,
 };
@@ -404,8 +406,7 @@ fn exported_symbols_list_demotes_everything_else_to_local() {
          int hide_me(void){ return 2; }\n\
          int main(void){ return keep_me() + hide_me() + 39; }\n",
     );
-    let list = t.path("exports.txt");
-    std::fs::write(&list, "_main\n_keep_me\n").unwrap();
+    let list = write_fixture(t.path("exports.txt"), "_main\n_keep_me\n");
     let list_s = list.display().to_string();
     let exe = t.link_to_ok("ex.out", &[&o], &sdk.with(&["-exported_symbols_list", &list_s]));
     assert_eq!(exit_code(&exe), Some(42), "the program stopped working");
@@ -558,8 +559,7 @@ fn alignment_padding_does_not_count_as_image_contents() {
         let header = (bytes.windows(name.len())).position(|n| n == name).expect("no section header");
         bytes[header + 52..header + 56].copy_from_slice(&28u32.to_le_bytes());
     }
-    let patched = t.path("al28.o");
-    std::fs::write(&patched, bytes).unwrap();
+    let patched = write_fixture(t.path("al28.o"), bytes);
     let exe = t.link_to_ok("al28.out", &[&patched], &["-arch", "arm64", "-static", "-e", "_main"]);
     assert_eq!(sym_addr(&exe, "_ro"), 0x1_1000_0000);
     assert_eq!(sym_addr(&exe, "_page"), 0x1_2000_0000);
@@ -815,8 +815,7 @@ fn dead_strip_dylib_roots_follow_weak_resolution() {
                     "losing copy survived: {kind}, {reverse}"
                 );
                 let reference = t.path("reference.dylib");
-                let result = Command::new(ld64()).args(flags).args(objects).arg("-o").arg(&reference).output().unwrap();
-                assert_success(&result, "ld64 weak roots");
+                Command::new(ld64()).args(flags).args(objects).arg("-o").arg(&reference).checked_output();
                 assert!(exports_text(&reference).contains("_answer [weak_def]"));
                 let reference_data = std::fs::read(&reference).unwrap();
                 assert_eq!(

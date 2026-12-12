@@ -1,5 +1,6 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_elf::elf_harness::{write_file, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
@@ -29,21 +30,19 @@ fn have(tool: &str) -> bool {
 fn clang(t: &TestDir, name: &str, source: &str, flags: &[&str]) -> PathBuf {
     let src = write_file(t, &format!("{name}.c"), source);
     let obj = t.path(&format!("{name}.o"));
-    output_ok(Command::new("clang").args(["-c", "-O1", "-fno-pic"]).args(flags).arg("-o").arg(&obj).arg(&src), "clang");
+    Command::new("clang").args(["-c", "-O1", "-fno-pic"]).args(flags).arg("-o").arg(&obj).arg(&src).checked_output();
     obj
 }
 
 fn link(t: &TestDir, name: &str, args: &[&str], objects: &[&PathBuf]) -> PathBuf {
     let out = t.path(name);
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .arg("--no-fork")
-            .args(args)
-            .arg("-o")
-            .arg(&out)
-            .args(objects),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .arg("--no-fork")
+        .args(args)
+        .arg("-o")
+        .arg(&out)
+        .args(objects)
+        .checked_output();
     out
 }
 
@@ -192,7 +191,7 @@ cie: .long 16, 0; .byte 1; .asciz \"zR\"; .byte 1, 0x78, 16, 1, 0x1b, 0, 0, 0
 fn fold_pair(t: &TestDir, name: &str, asm: &str) -> Option<i32> {
     let src = write_file(t, &format!("{name}.s"), asm);
     let obj = t.path(&format!("{name}.o"));
-    output_ok(Command::new("clang").arg("-c").arg("-o").arg(&obj).arg(&src), "clang");
+    Command::new("clang").arg("-c").arg("-o").arg(&obj).arg(&src).checked_output();
     let user = clang(t, &format!("{name}-user"), VOID_PAIR_USER, &[]);
     let exe = link(t, &format!("{name}.out"), &["--icf=all"], &[&obj, &user]);
     run(&exe).status.code()
@@ -323,16 +322,14 @@ fn safe_icf_ignores_an_addrsig_table_relinked_by_ld_r() {
         &["-ffunction-sections", "-faddrsig"],
     );
     let relinked = t.path("relinked.o");
-    output_ok(Command::new("ld").arg("-r").arg("-o").arg(&relinked).arg(&both), "ld -r");
+    Command::new("ld").arg("-r").arg("-o").arg(&relinked).arg(&both).checked_as("ld -r");
     skip_unless!(readelf_stdout(&["-SW"], &relinked).contains("llvm_addrsig"), "skipping: ld -r dropped .llvm_addrsig");
     let out = t.path("out");
-    let output = output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .args(["--no-fork", "--icf=safe", "-o"])
-            .arg(&out)
-            .arg(&relinked),
-        "bald",
-    );
+    let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "--icf=safe", "-o"])
+        .arg(&out)
+        .arg(&relinked)
+        .checked_output();
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("--icf=safe conservatively ignores SHT_LLVM_ADDRSIG"),
         "{}",
@@ -377,10 +374,8 @@ fn icf_folds_relro_data_and_keeps_one_relative_relocation() {
     let relative = |exe: &PathBuf| readelf_stdout(&["-r", "-W"], exe).matches("R_X86_64_RELATIVE").count();
     let link = |name: &str, flags: &[&str]| {
         let exe = t.path(name);
-        let output = output_ok(
-            with_bald("clang", &t).arg("-pie").args(flags).arg("-o").arg(&exe).args([&main, &a, &b]),
-            "clang",
-        );
+        let output =
+            with_bald("clang", &t).arg("-pie").args(flags).arg("-o").arg(&exe).args([&main, &a, &b]).checked_output();
         let mut report = String::from_utf8_lossy(&output.stdout).into_owned();
         report.push_str(&String::from_utf8_lossy(&output.stderr));
         (exe, report)

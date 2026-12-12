@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, has};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,9 +37,7 @@ fn ok(command: &mut Command, what: &str) -> String {
 }
 
 fn write(t: &P, name: &str, text: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, text).unwrap();
-    path
+    write_fixture(t.path(name), text)
 }
 
 /// `DW_AT_location` lines of the variables named in `names`, in DIE order.

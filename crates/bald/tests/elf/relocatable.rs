@@ -1,11 +1,14 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{
     compile_with, dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
 };
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 use std::{
     path::{Path, PathBuf},
@@ -24,15 +27,14 @@ fn gnu_extensions_claim_the_gnu_osabi() {
     // IFUNC is only decodable under the GNU OS/ABI, which a program using no
     // GNU extension must not claim.
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("ifunc.c"),
         "static int real_impl(int x) { return x + 1; }\n\
          static void *resolver(void) { void *p = (void *)(real_impl); __asm__(\"\" : \"+r\"(p)); return p; }\n\
          int fn(int) __attribute__((ifunc(\"resolver\")));\n\
          int main(void) { return fn(41) == 42 ? 0 : 1; }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("plain.c"), "int main(void) { return 0; }\n").unwrap();
+    );
+    write_fixture(t.path("plain.c"), "int main(void) { return 0; }\n");
     with_bald_in_dir(&t, "gcc", &["-O1", "-o", "ifunc.out", "ifunc.c"]);
     with_bald_in_dir(&t, "gcc", &["-O1", "-o", "plain.out", "plain.c"]);
 
@@ -58,8 +60,7 @@ fn force_group_allocation_writes_no_groups() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     t.compile("g1.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl a\na: call f\n", &[]);
     t.compile("g2.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl b\nb: call f\n", &[]);
-    let script = t.path("force.ld");
-    std::fs::write(&script, "FORCE_GROUP_ALLOCATION\n").unwrap();
+    let script = write_fixture(t.path("force.ld"), "FORCE_GROUP_ALLOCATION\n");
     let sections = |object: &Path| readelf_stdout(&["-SW"], object);
     let grouped = t.link_ok(&["-r"]);
     assert!(sections(&grouped).contains("GROUP"), "{}", sections(&grouped));
@@ -81,15 +82,14 @@ fn relocatable_output_keeps_merge_flags() {
     let t = TestDir::new();
     let literal = "a_long_shared_string_literal_here";
     for (name, func) in [("s1.c", "p1"), ("s2.c", "p2")] {
-        std::fs::write(t.path(name), format!("const char *{func}(void) {{ return \"{literal}\"; }}\n")).unwrap();
+        write_fixture(t.path(name), format!("const char *{func}(void) {{ return \"{literal}\"; }}\n"));
     }
-    std::fs::write(
+    write_fixture(
         t.path("main.c"),
         "#include <stdio.h>\n\
          const char *p1(void); const char *p2(void);\n\
          int main(void) { printf(\"%s%s\\n\", p1(), p2()); return 0; }\n",
-    )
-    .unwrap();
+    );
     with_bald_in_dir(&t, "gcc", &["-O1", "-r", "-nostdlib", "-o", "stage.o", "s1.c", "s2.c"]);
 
     let sections = readelf_stdout(&["-SW"], &t.path("stage.o"));
@@ -120,7 +120,7 @@ fn relocatable_output_drops_merge_flags_its_inputs_disagree_on() {
         ("m3.s", ".section .rodata.y,\"aM\",@progbits,8\n.quad 2\n"),
     ];
     for (name, text) in sources {
-        std::fs::write(t.path(name), text).unwrap();
+        write_fixture(t.path(name), text);
     }
     let args = ["-r", "-nostdlib", "-o", "mixed.o", "m1.s", "m2.s", "m3.s"];
     with_bald_in_dir(&t, "gcc", &args);
@@ -139,15 +139,14 @@ fn relocatable_output_keeps_function_section_granularity() {
     // A -r output that fuses function sections leaves a final --gc-sections
     // nothing to collect.
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("lib.c"),
         "#include <stdio.h>\n\
          void used_one(void) { puts(\"used_one\"); }\n\
          void dead_alpha(void) { puts(\"dead_alpha\"); }\n\
          void dead_beta(void) { puts(\"dead_beta\"); }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("main.c"), "void used_one(void);\nint main(void) { used_one(); return 0; }\n").unwrap();
+    );
+    write_fixture(t.path("main.c"), "void used_one(void);\nint main(void) { used_one(); return 0; }\n");
     let gcc = |args: &[&str]| {
         let flags = ["-O1", "-ffunction-sections", "-fdata-sections"];
         with_bald_in_dir(&t, "gcc", &[&flags[..], args].concat());
@@ -181,9 +180,8 @@ fn relocatable_output_past_65k_sections_uses_extended_indices() {
     for i in 0..count {
         asm.push_str(&format!(".section .text.f{i},\"ax\",@progbits\n.globl f{i}\nf{i}: ret\n"));
     }
-    std::fs::write(t.path("many.s"), asm).unwrap();
-    let assembled = Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).output().unwrap();
-    assert!(assembled.status.success());
+    write_fixture(t.path("many.s"), asm);
+    Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).checked_output();
 
     with_bald_in_dir(&t, "gcc", &["-r", "-nostdlib", "-o", "stage.o", "many.o"]);
 
@@ -212,7 +210,7 @@ fn relocatable_output_past_65k_sections_uses_extended_indices() {
     );
 
     // A linker must be able to read the encoding back.
-    std::fs::write(t.path("m.c"), "int f0(void);\nint main(void) { f0(); return 0; }\n").unwrap();
+    write_fixture(t.path("m.c"), "int f0(void);\nint main(void) { f0(); return 0; }\n");
     with_bald_in_dir(&t, "gcc", &["-O1", "-o", "big.out", "m.c", "stage.o"]);
     assert_eq!(run(&t.path("big.out")).status.code(), Some(0));
 }
@@ -231,9 +229,8 @@ fn final_link_past_65k_sections_uses_extended_symbol_indices() {
         asm.push_str(&format!(".section sec{i},\"a\",@progbits\n.globl o{i}\no{i}:\n.byte {}\n", i & 0xff));
     }
     asm.push_str(".text\n.globl _start\n_start:\nmovzbl o65999(%rip), %edi\nmovl $60, %eax\nsyscall\n");
-    std::fs::write(t.path("many.s"), asm).unwrap();
-    let assembled = Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).output().unwrap();
-    assert!(assembled.status.success());
+    write_fixture(t.path("many.s"), asm);
+    Command::new("as").args(["-o", "many.o", "many.s"]).current_dir(t.dir.path()).checked_output();
     for lld in [false, true] {
         for (out, args) in [("exe", &["-static"][..]), ("lib.so", &["-shared", "-Bsymbolic"][..])] {
             let linked = Command::new(bald_test_support_base::bald_bfd_executable())
@@ -302,20 +299,18 @@ fn relocatable_output_keeps_init_priority_section_names() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: host cannot build/run x86-64 Linux ELF");
     // `.init_array.NNNNN` is the final link's sort key, so -r must keep it.
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("prio.c"),
         "#include <stdio.h>\n\
          __attribute__((constructor(101))) static void first(void) { puts(\"first\"); }\n\
          __attribute__((constructor(500))) static void last(void) { puts(\"last\"); }\n",
-    )
-    .unwrap();
-    std::fs::write(
+    );
+    write_fixture(
         t.path("plain.c"),
         "#include <stdio.h>\n\
          __attribute__((constructor)) static void plain(void) { puts(\"plain\"); }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("main.c"), "int main(void) { return 0; }\n").unwrap();
+    );
+    write_fixture(t.path("main.c"), "int main(void) { return 0; }\n");
 
     with_bald_in_dir(&t, "gcc", &["-O1", "-r", "-nostdlib", "-o", "stage.o", "prio.c"]);
     let sections = readelf_stdout(&["-SW"], &t.path("stage.o"));
@@ -340,12 +335,11 @@ fn no_eh_frame_hdr_drops_the_index_and_its_segment() {
     // --no-eh-frame-hdr drops .eh_frame_hdr and PT_GNU_EH_FRAME but keeps
     // .eh_frame, and the output is still a valid ELF file.
     let t = TestDir::new();
-    let src = t.path("unwind.c");
-    std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+    let src = write_fixture(t.path("unwind.c"), "int main(void) { return 0; }\n");
 
     let build = |name: &str, extra: &[&str]| -> PathBuf {
         let exe = t.path(name);
-        output_ok(with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).args(extra), "gcc");
+        with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).args(extra).checked_output();
         exe
     };
     let plain = build("plain.out", &[]);
@@ -373,23 +367,20 @@ fn no_eh_frame_hdr_drops_the_index_and_its_segment() {
 fn section_start_places_a_section_without_padding_the_file() {
     // Like GNU ld, an explicitly placed section gets a LOAD segment of its
     // own instead of the gap being written to the file.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("placed.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("placed.c"),
         "__attribute__((section(\".mysec\"))) int placed_var = 42;\n\
          int main(void) { return placed_var == 42 ? 0 : 1; }\n",
-    )
-    .unwrap();
-    let exe = t.path("placed.out");
-    output_ok(
-        with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).arg("-Wl,--section-start=.mysec=0x800000"),
-        "gcc",
     );
+    let exe = t.path("placed.out");
+    with_bald("gcc", &t)
+        .args(["-O1", "-o"])
+        .arg(&exe)
+        .arg(&src)
+        .arg("-Wl,--section-start=.mysec=0x800000")
+        .checked_output();
     let text = readelf_stdout(&["-SW"], &exe);
     assert!(
         text.lines().any(|line| {
@@ -419,23 +410,17 @@ fn section_start_places_a_section_without_padding_the_file() {
 
 #[test]
 fn spare_dynamic_tags_reserves_room_past_the_terminator() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("spare.c");
-    std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+    let src = write_fixture(t.path("spare.c"), "int main(void) { return 0; }\n");
     let size_with = |spare: u32| -> u64 {
         let exe = t.path("spare.out");
-        output_ok(
-            with_bald("gcc", &t)
-                .args(["-O1", "-o"])
-                .arg(&exe)
-                .arg(&src)
-                .arg(format!("-Wl,--spare-dynamic-tags={spare}")),
-            "gcc",
-        );
+        with_bald("gcc", &t)
+            .args(["-O1", "-o"])
+            .arg(&exe)
+            .arg(&src)
+            .arg(format!("-Wl,--spare-dynamic-tags={spare}"))
+            .checked_output();
         assert_eq!(run(&exe).status.code(), Some(0), "a padded .dynamic must still load");
         readelf_stdout(&["-SW"], &exe)
             .lines()
@@ -455,15 +440,11 @@ fn spare_dynamic_tags_reserves_room_past_the_terminator() {
 fn unresolved_symbols_modes_match_gnu() {
     // As in GNU ld, report-all and ignore-in-shared-libs both reject an
     // object's undefined reference even when linking a shared library.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("undef.c");
-    std::fs::write(&src, "extern int nowhere(void);\nint main(void) { return nowhere(); }\n").unwrap();
+    let src = write_fixture(t.path("undef.c"), "extern int nowhere(void);\nint main(void) { return nowhere(); }\n");
     let obj = t.path("undef.o");
-    output_ok(Command::new("gcc").args(["-O1", "-fpic", "-c", "-o"]).arg(&obj).arg(&src), "gcc");
+    Command::new("gcc").args(["-O1", "-fpic", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
     let links = |mode: &str, shared: bool| -> bool {
         let out = t.path(if shared { "u.so" } else { "u.out" });
         let mut cmd = with_bald("gcc", &t);
@@ -495,28 +476,21 @@ fn unresolved_symbols_modes_match_gnu() {
 fn gc_sections_keeps_the_personality_reference_alive() {
     // The `DW.ref.*` personality pointer is referenced only from a CIE, and
     // --gc-sections must still treat that as an edge.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("unwind.cc");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("unwind.cc"),
         "struct E { int v; };\n\
          int deep(int n) { if (n == 0) throw E{7}; return deep(n - 1); }\n\
          int main() { try { deep(3); } catch (const E &e) { return e.v == 7 ? 0 : 1; }\n\
            return 2; }\n",
-    )
-    .unwrap();
-    let exe = t.path("unwind.out");
-    output_ok(
-        with_bald("g++", &t)
-            .args(["-O1", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-o"])
-            .arg(&exe)
-            .arg(&src),
-        "g++",
     );
+    let exe = t.path("unwind.out");
+    with_bald("g++", &t)
+        .args(["-O1", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-o"])
+        .arg(&exe)
+        .arg(&src)
+        .checked_output();
     let syms = Command::new("nm").arg(&exe).output().unwrap();
     assert!(
         String::from_utf8_lossy(&syms.stdout).contains("DW.ref.__gxx_personality_v0"),
@@ -529,14 +503,10 @@ fn gc_sections_keeps_the_personality_reference_alive() {
 fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
     // GCC's gnu2 dialect may load the descriptor into any register before
     // moving it to %rax, and local-dynamic code names `_TLS_MODULE_BASE_`.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("tlsdesc.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("tlsdesc.c"),
         "#include <pthread.h>\n\
          __attribute__((tls_model(\"local-dynamic\"))) __thread int ld_a = 5;\n\
          __attribute__((tls_model(\"local-dynamic\"))) __thread int ld_b = 6;\n\
@@ -551,13 +521,14 @@ fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
            pthread_join(th, &r);\n\
            return (long)r == 24 ? 0 : 1;\n\
          }\n",
-    )
-    .unwrap();
-    let exe = t.path("tlsdesc.out");
-    output_ok(
-        with_bald("gcc", &t).args(["-O1", "-mtls-dialect=gnu2", "-o"]).arg(&exe).arg(&src).arg("-lpthread"),
-        "gnu2 TLS descriptor link",
     );
+    let exe = t.path("tlsdesc.out");
+    with_bald("gcc", &t)
+        .args(["-O1", "-mtls-dialect=gnu2", "-o"])
+        .arg(&exe)
+        .arg(&src)
+        .arg("-lpthread")
+        .checked_as("gnu2 TLS descriptor link");
     assert_eq!(run(&exe).status.code(), Some(0), "each thread must see its own copy at the right offsets");
 }
 
@@ -565,23 +536,22 @@ fn tlsdesc_relaxes_from_any_register_and_defines_the_module_base() {
 fn driver_run_relocatable_lto_link_survives_pass_through_libraries() {
     // GCC's `-flto -r` passes -plugin-opt=-pass-through=-lgcc_s, which a
     // relocatable link must not materialize as a shared-object input.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let a = lto_object(&t, "rel_a", "int part_a(void) { return 4; }\n");
     let b = lto_object(&t, "rel_b", "int part_a(void);\nint part_b(void) { return part_a() + 3; }\n");
     let partial = t.path("partial.o");
-    output_ok(
-        with_bald("gcc", &t).args(["-O2", "-flto", "-r", "-o"]).arg(&partial).arg(&a).arg(&b),
-        "driver-run relocatable LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-r", "-o"])
+        .arg(&partial)
+        .arg(&a)
+        .arg(&b)
+        .checked_as("driver-run relocatable LTO link");
 
     let main = t.path("rel_main.c");
     std::fs::write(&main, "int part_b(void);\nint main(void) { return part_b() - 7; }\n").unwrap();
     let exe = t.path("rel.out");
-    output_ok(with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).arg(&main).arg(&partial), "gcc");
+    with_bald("gcc", &t).args(["-O2", "-flto", "-o"]).arg(&exe).arg(&main).arg(&partial).checked_output();
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
@@ -589,10 +559,7 @@ fn driver_run_relocatable_lto_link_survives_pass_through_libraries() {
 fn wrap_reaches_definitions_the_plugin_owns() {
     // --wrap renames after LTO resolution: `__wrap_X` and the real `X` must
     // stay plugin roots, and an archive member defining `X` must be extracted.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let wrapper = lto_object(
         &t,
@@ -601,27 +568,23 @@ fn wrap_reaches_definitions_the_plugin_owns() {
     );
     let member = lto_object(&t, "member", "int wtarget(void) { return 5; }\n");
     let archive = t.path("libwrapped.a");
-    let out = Command::new("ar").arg("rcs").arg(&archive).arg(&member).output().unwrap();
-    assert!(out.status.success());
+    Command::new("ar").arg("rcs").arg(&archive).arg(&member).checked_output();
 
     // The reference lives in an ordinary object, so it survives to the link.
     let main = t.path("wmain.c");
     std::fs::write(&main, "extern int wtarget(void);\nint main(void) { return wtarget(); }\n").unwrap();
     let main_object = t.path("wmain.o");
-    let out = Command::new("gcc").args(["-O2", "-c", "-o"]).arg(&main_object).arg(&main).output().unwrap();
-    assert!(out.status.success());
+    Command::new("gcc").args(["-O2", "-c", "-o"]).arg(&main_object).arg(&main).checked_output();
 
     let exe = t.path("wrapped.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-o"])
-            .arg(&exe)
-            .arg(&main_object)
-            .arg(&wrapper)
-            .arg(&archive)
-            .arg("-Wl,--wrap=wtarget"),
-        "wrapped LTO link",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-o"])
+        .arg(&exe)
+        .arg(&main_object)
+        .arg(&wrapper)
+        .arg(&archive)
+        .arg("-Wl,--wrap=wtarget")
+        .checked_as("wrapped LTO link");
     assert_eq!(run(&exe).status.code(), Some(15), "the call must reach the wrapper, and the wrapper the original");
 }
 
@@ -629,39 +592,30 @@ fn wrap_reaches_definitions_the_plugin_owns() {
 fn lto_keeps_definitions_that_shadow_a_library_export() {
     // An executable definition shadowing a library export is referenced only
     // by the library, so it must be an LTO root and stay exported.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = t.path("shadowlib.c");
-    std::fs::write(
-        &libsrc,
+    let libsrc = write_fixture(
+        t.path("shadowlib.c"),
         "int shadowed(void) { return 3; }\n\
          int probe(void) { return shadowed(); }\n",
-    )
-    .unwrap();
+    );
     let so = t.path("libshadow.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-O2", "-o"]).arg(&so).arg(&libsrc), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-O2", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = t.path("shadowmain.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("shadowmain.c"),
         "int shadowed(void) { return 7; }\n\
          extern int probe(void);\n\
          int main(void) { return probe(); }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("shadowmain.out");
     let dir = t.dir.path().to_str().unwrap();
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-fno-fat-lto-objects", "-o"])
-            .arg(&exe)
-            .arg(&mainsrc)
-            .args(["-L", dir, "-lshadow"]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-fno-fat-lto-objects", "-o"])
+        .arg(&exe)
+        .arg(&mainsrc)
+        .args(["-L", dir, "-lshadow"])
+        .checked_output();
 
     let text = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     assert!(dynsym_defines(&text, "shadowed"), "the plugin deleted a definition the executable has to export:\n{text}");
@@ -681,26 +635,22 @@ fn dynamic_list_symbols_survive_lto_internalization() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("ltolist.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("ltolist.c"),
         "int ps_published(void) { return 7; }\n\
          int not_published(void) { return 8; }\n\
          int main(void) { return 0; }\n",
-    )
-    .unwrap();
-    let obj = t.path("ltolist.o");
-    output_ok(Command::new("gcc").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj), "gcc");
-    std::fs::write(t.path("ps.list"), "{ ps_published; };\n").unwrap();
-    let exe = t.path("ltolist.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-o"])
-            .arg(&exe)
-            .arg(&obj)
-            .arg(format!("-Wl,--dynamic-list={}", t.path("ps.list").display())),
-        "gcc",
     );
+    let obj = t.path("ltolist.o");
+    Command::new("gcc").args(["-O2", "-flto", "-c"]).arg(&src).arg("-o").arg(&obj).checked_output();
+    write_fixture(t.path("ps.list"), "{ ps_published; };\n");
+    let exe = t.path("ltolist.out");
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-o"])
+        .arg(&exe)
+        .arg(&obj)
+        .arg(format!("-Wl,--dynamic-list={}", t.path("ps.list").display()))
+        .checked_output();
     let text = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     assert!(
         dynsym_defines(&text, "ps_published"),
@@ -714,24 +664,19 @@ fn dynamic_list_symbols_survive_lto_internalization() {
 fn dynamic_list_selectively_exports_from_an_executable() {
     // On an executable the list is a selective --export-dynamic: exactly the
     // named symbols join .dynsym, and --dynamic-list-data names all data.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("exports.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("exports.c"),
         "int listed_fn(void) { return 1; }\n\
          int unlisted_fn(void) { return 2; }\n\
          int listed_data = 3;\n\
          int main(void) { return listed_fn() + unlisted_fn() + listed_data - 6; }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("exp.txt"), "{ listed_fn; };\n").unwrap();
+    );
+    write_fixture(t.path("exp.txt"), "{ listed_fn; };\n");
     let exports = |flag: &str| -> Vec<String> {
         let exe = t.path("exports.out");
-        output_ok(with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).arg(format!("-Wl,{flag}")), "gcc");
+        with_bald("gcc", &t).args(["-O1", "-o"]).arg(&exe).arg(&src).arg(format!("-Wl,{flag}")).checked_output();
         let mut names: Vec<String> = readelf_stdout(&["--dyn-syms", "-W"], &exe)
             .lines()
             .filter_map(|line| {
@@ -762,10 +707,7 @@ fn canonical_plt_is_published_only_for_address_taken_imports() {
     // A non-zero st_value on an undefined dynsym publishes a canonical PLT:
     // only address-taken imports need one, and the loader must be able to
     // find it through .gnu.hash.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     fn undefined_dynsym_value(exe: &Path, name: &str) -> Option<u64> {
         readelf_stdout(&["--dyn-syms", "-W"], exe)
             .lines()
@@ -777,20 +719,17 @@ fn canonical_plt_is_published_only_for_address_taken_imports() {
     }
 
     let t = TestDir::new();
-    let libsrc = t.path("provider.c");
-    std::fs::write(
-        &libsrc,
+    let libsrc = write_fixture(
+        t.path("provider.c"),
         "int taken_fn(void) { return 7; }\n\
          int called_fn(void) { return 5; }\n\
          void *addr_of_taken(void) { return (void *)&taken_fn; }\n",
-    )
-    .unwrap();
+    );
     let so = t.path("libcanon.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-O1", "-o"]).arg(&so).arg(&libsrc), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-O1", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = t.path("main.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("main.c"),
         r"
 extern int taken_fn(void);
 extern int called_fn(void);
@@ -801,18 +740,15 @@ int main(void) {
     return mine == addr_of_taken() ? 42 : 2;
 }
 ",
-    )
-    .unwrap();
+    );
     let exe = t.path("canon.out");
     let dir = t.dir.path().to_str().unwrap();
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-no-pie", "-fno-pie", "-O1", "-o"])
-            .arg(&exe)
-            .arg(&mainsrc)
-            .args(["-L", dir, "-lcanon"]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-no-pie", "-fno-pie", "-O1", "-o"])
+        .arg(&exe)
+        .arg(&mainsrc)
+        .args(["-L", dir, "-lcanon"])
+        .checked_output();
 
     assert_eq!(
         undefined_dynsym_value(&exe, "called_fn"),
@@ -848,7 +784,7 @@ fn relocatable_output_over_an_old_file_is_deterministic() {
         std::fs::read(t.path(out)).unwrap()
     };
     let fresh = link("fresh.o");
-    std::fs::write(t.path("reused.o"), vec![0xa5; fresh.len() + 4096]).unwrap();
+    write_fixture(t.path("reused.o"), vec![0xa5; fresh.len() + 4096]);
     assert_eq!(link("reused.o"), fresh);
 }
 
@@ -867,14 +803,12 @@ fn relocatable_output_compresses_every_debug_section() {
     let object = compile_with(&t, "cc", &["-g", "-O1"], "big.c", &source);
     let relocatable = |name: &str, extra: &[&str]| {
         let output = t.path(name);
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["-r", "-o"])
-                .arg(&output)
-                .arg(&object)
-                .args(extra),
-            "bald -r",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["-r", "-o"])
+            .arg(&output)
+            .arg(&object)
+            .args(extra)
+            .checked_output();
         output
     };
     let raw = relocatable("raw.o", &[]);
@@ -890,12 +824,12 @@ fn relocatable_output_compresses_every_debug_section() {
         assert!(flags.contains('C'), "{section} is not compressed: {line}");
     }
     let unpacked = t.path("unpacked.o");
-    output_ok(Command::new("objcopy").arg("--decompress-debug-sections").arg(&packed).arg(&unpacked), "objcopy");
+    Command::new("objcopy").arg("--decompress-debug-sections").arg(&packed).arg(&unpacked).checked_output();
     for section in [".debug_info", ".debug_line", ".debug_str", ".rela.debug_info"] {
         assert_eq!(debug_hex_dump(&unpacked, section), debug_hex_dump(&raw, section), "{section}");
     }
     let exe = t.path("big");
-    output_ok(with_bald("cc", &t).arg("-o").arg(&exe).arg(&packed), "link");
+    with_bald("cc", &t).arg("-o").arg(&exe).arg(&packed).checked_as("link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "14\n");
 }
 
@@ -914,13 +848,14 @@ fn relocatable_links_decompress_compressed_debug_inputs() {
     source += "int main(void) { printf(\"%d\\n\", f7(1)); return 0; }\n";
     let packed = compile_with(&t, "cc", &["-g", "-O1", "-gz=zlib"], "gz.c", &source);
     let plain = t.path("plain.o");
-    output_ok(Command::new("objcopy").arg("--decompress-debug-sections").arg(&packed).arg(&plain), "objcopy");
+    Command::new("objcopy").arg("--decompress-debug-sections").arg(&packed).arg(&plain).checked_output();
     let relocatable = |input: &Path, name: &str| {
         let output = t.path(name);
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable()).args(["-r", "-o"]).arg(&output).arg(input),
-            "bald -r",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["-r", "-o"])
+            .arg(&output)
+            .arg(input)
+            .checked_output();
         output
     };
     let from_packed = relocatable(&packed, "from-gz.o");
@@ -935,7 +870,7 @@ fn relocatable_links_decompress_compressed_debug_inputs() {
         assert_eq!(debug_hex_dump(&from_packed, section), debug_hex_dump(&from_plain, section), "{section}");
     }
     let exe = t.path("gz");
-    output_ok(with_bald("cc", &t).arg("-o").arg(&exe).arg(&from_packed), "link");
+    with_bald("cc", &t).arg("-o").arg(&exe).arg(&from_packed).checked_as("link");
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "14\n");
 }
 
@@ -985,8 +920,7 @@ fn relocatable_script_aliases_keep_their_targets_type() {
     // `alias = f;` in a -r script is a function, as ld -r and ld.lld -r say.
     let mut t = TestDir::new();
     t.compile("f.s", ".text\n.globl f\n.type f,@function\nf: ret\n.size f,1\n", &[]);
-    let script = t.path("alias.ld");
-    std::fs::write(&script, "f_alias = f;\n").unwrap();
+    let script = write_fixture(t.path("alias.ld"), "f_alias = f;\n");
     assert_eq!(
         partial_symbols(&t, &["-T", script.to_str().unwrap()], &["f", "f_alias"]),
         ["f FUNC GLOBAL", "f_alias FUNC GLOBAL"]

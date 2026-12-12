@@ -4,6 +4,7 @@
 //! link.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -16,8 +17,7 @@ fn a_repeated_asterisk_warns_as_in_lld() {
         ("V1 { global: *; };\nV2 { global: *; };", Some("is used for multiple version definitions")),
         ("{ global: foo*; local: *; };", None),
     ] {
-        let map = t.path("v.map");
-        std::fs::write(&map, script).unwrap();
+        let map = write_fixture(t.path("v.map"), script);
         let output = Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")
             .args(["-flavor", "ld.lld", "-shared", "--fatal-warnings"])

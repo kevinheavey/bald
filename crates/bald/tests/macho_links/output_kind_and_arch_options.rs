@@ -1,8 +1,9 @@
 use crate::support::{Ld64Pairs, MACOS13, command_string};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{LC_ID_DYLIB, symbol_table};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::{assert_success, llvm_tool, objdump};
+use bald_test_support_macho::macho::{llvm_tool, objdump};
 use std::ffi::OsStr;
 
 const CPU_SUBTYPE_X86_64_LIB64: u32 = 0x8000_0003;
@@ -19,7 +20,7 @@ fn header_symbols_can_name_an_absent_text_section() {
     for flags in [&["-dylib", "-dead_strip"][..], &["-bundle", "-dead_strip", "-no_exported_symbols"]] {
         for reference in [false, true] {
             let out = t.link_as(reference, "arm64", MACOS13, &[&data], flags, true);
-            assert_success(&llvm_tool("llvm-readobj").arg("--symbols").arg(&out).output().unwrap(), "llvm-readobj");
+            llvm_tool("llvm-readobj").arg("--symbols").arg(&out).checked_output();
             let image = Image::read(&out);
             assert!(image.section("__TEXT", "__text").is_none(), "{flags:?} reference={reference}");
             for symbol in symbol_table(&image.data).into_iter().filter(|s| s.n_type & 0xe0 == 0) {

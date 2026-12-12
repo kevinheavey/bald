@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -41,8 +42,7 @@ fn run_linker(program: &Path, arch: &str, root: &Path, out: &Path, inputs: &[&Pa
 /// `llvm-ar rcs` (GNU ar indexes only the bitcode members of a mixed archive).
 fn archive(t: &Md, name: &str, members: &[&Path]) -> PathBuf {
     let path = t.path(name);
-    let out = Command::new("llvm-ar").arg("rcs").arg(&path).args(members).output().unwrap();
-    assert_success(&out, "llvm-ar");
+    Command::new("llvm-ar").arg("rcs").arg(&path).args(members).checked_output();
     path
 }
 

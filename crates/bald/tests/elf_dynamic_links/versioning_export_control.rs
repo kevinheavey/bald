@@ -3,14 +3,14 @@
 use crate::support::{link, linked, x86_64_assemble};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
 /// `llvm-readelf --dyn-syms` names (with their `@`/`@@` version suffixes),
 /// sorted, without the version-node `ABS` symbols GNU mode adds.
 fn dynsym_names(image: &Path) -> Vec<String> {
-    let out = Command::new("llvm-readelf").args(["--dyn-syms", "-W"]).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-readelf").args(["--dyn-syms", "-W"]).arg(image).checked_output();
     let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -150,8 +150,7 @@ fn gnu_export_dynamic_keeps_a_versioned_override_matched_by_its_node_locals() {
 /// `llvm-readelf -V` version-definition names (empty when there is no
 /// `.gnu.version_d`).
 fn verdef_names(image: &Path) -> Vec<String> {
-    let out = Command::new("llvm-readelf").args(["-V", "-W"]).arg(image).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("llvm-readelf").args(["-V", "-W"]).arg(image).checked_output();
     let text = String::from_utf8_lossy(&out.stdout);
     let Some(defs) = text.split("Version definition section").nth(1) else {
         return Vec::new();

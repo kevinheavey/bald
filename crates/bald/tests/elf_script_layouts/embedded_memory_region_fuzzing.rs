@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -14,7 +15,7 @@ fn link(linker: &Path, args: &[&Path], what: &str) {
 
 /// `(p_vaddr, p_paddr)` of every PT_LOAD, as `readelf -lW` prints them.
 fn loads(elf: &Path) -> Vec<(u64, u64)> {
-    let out = output_ok(Command::new("readelf").arg("-lW").arg(elf), "readelf -lW");
+    let out = Command::new("readelf").arg("-lW").arg(elf).checked_output();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
@@ -53,14 +54,12 @@ fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
     let mut objects = Vec::new();
     for src in [&main, &data] {
         let obj = src.with_extension("o");
-        output_ok(
-            Command::new("aarch64-linux-gnu-gcc")
-                .args(["-O2", "-fno-pie", "-ffreestanding", "-c"])
-                .arg(src)
-                .arg("-o")
-                .arg(&obj),
-            "aarch64-linux-gnu-gcc -c",
-        );
+        Command::new("aarch64-linux-gnu-gcc")
+            .args(["-O2", "-fno-pie", "-ffreestanding", "-c"])
+            .arg(src)
+            .arg("-o")
+            .arg(&obj)
+            .checked_as("aarch64-linux-gnu-gcc -c");
         objects.push(obj);
     }
     let script = write(
@@ -104,7 +103,7 @@ fn lld_at_region_load_address_is_aligned_from_region_cursor() {
          \t.data\n\t.p2align 3\n\t.quad 3\n",
     );
     let obj = t.path("fw.o");
-    output_ok(Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj), "aarch64-linux-gnu-as");
+    Command::new("aarch64-linux-gnu-as").arg(&src).arg("-o").arg(&obj).checked_output();
     let script = write(
         &t,
         "fw.ld",

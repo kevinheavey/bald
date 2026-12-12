@@ -1,4 +1,5 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::driver;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,7 +17,7 @@ fn link(t: &TestDir, inputs: &[PathBuf], cold: bool) -> String {
 }
 
 fn run(image: &Path) -> Vec<u8> {
-    output_ok(Command::new(image).env("LD_LIBRARY_PATH", image.parent().unwrap()), "COPY executable").stdout
+    Command::new(image).env("LD_LIBRARY_PATH", image.parent().unwrap()).checked_as("COPY executable").stdout
 }
 
 #[test]
@@ -31,7 +32,7 @@ fn versioned_stderr_copy_is_reused_for_structural_edits() {
     let value = t.obj("value.c", old, FLAGS);
     let inputs = [main, value];
     link(&t, &inputs, false);
-    let relocations = output_ok(Command::new("readelf").args(["-rW"]).arg(t.path("out")), "COPY relocations");
+    let relocations = Command::new("readelf").args(["-rW"]).arg(t.path("out")).checked_as("COPY relocations");
     assert!(
         String::from_utf8_lossy(&relocations.stdout)
             .lines()
@@ -85,15 +86,13 @@ fn changed_default_version_of_copied_data_requires_a_full_link() {
             if version == 2 { "@@" } else { "@" }
         );
         std::fs::write(directory.join("versions.c"), source).unwrap();
-        output_ok(
-            Command::new("cc")
-                .args(["-shared", "-fPIC", "-Wl,-soname,libcopy.so"])
-                .arg(format!("-Wl,--version-script={}", directory.join("versions.map").display()))
-                .arg(directory.join("versions.c"))
-                .arg("-o")
-                .arg(&library),
-            "versioned data DSO",
-        );
+        Command::new("cc")
+            .args(["-shared", "-fPIC", "-Wl,-soname,libcopy.so"])
+            .arg(format!("-Wl,--version-script={}", directory.join("versions.map").display()))
+            .arg(directory.join("versions.c"))
+            .arg("-o")
+            .arg(&library)
+            .checked_as("versioned data DSO");
     };
     build(1);
     let main = t.obj(

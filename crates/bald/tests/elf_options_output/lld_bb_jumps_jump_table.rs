@@ -5,9 +5,11 @@
 //! addend is the entry's place in the table, not an offset into the block;
 //! bald remapped it and sent `case 3` into case 2's block.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -20,23 +22,21 @@ fn jump_tables_survive_bb_jump_optimization() {
     let driver = t.path("driver");
     std::fs::create_dir(&driver).unwrap();
     make_file_link(bald_bfd_executable(), driver.join("ld.lld")).unwrap();
-    std::fs::write(
+    write_fixture(
         t.path("s.c"),
         "int sw(int x) { switch (x) { case 0: return 1; case 1: return 2; case 2: return 4; case 4: return -1; default: return 0; } }\n",
-    )
-    .unwrap();
-    std::fs::write(
+    );
+    write_fixture(
         t.path("t.c"),
         "#include <stdio.h>\nint sw(int);\nint main(void) { for (int i = 0; i < 6; i++) printf(\"%d \", sw(i)); return 0; }\n",
-    )
-    .unwrap();
+    );
     let cc = |args: &[&str]| {
-        output_ok(Command::new("clang").current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args), "clang")
+        Command::new("clang").current_dir(t.dir.path()).env("BALD_CACHE", "0").args(args).checked_output()
     };
     cc(&["-O0", "-fbasic-block-sections=all", "-c", "s.c", "-o", "s.o"]);
     cc(&["-O0", "-c", "t.c", "-o", "t.o"]);
     let b = format!("-B{}", driver.display());
     cc(&["-fuse-ld=lld", &b, "t.o", "s.o", "-Wl,--optimize-bb-jumps", "-o", "out"]);
-    let output = output_ok(&mut Command::new(t.path("out")), "out");
+    let output = Command::new(t.path("out")).checked_output();
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1 2 4 0 -1 0");
 }

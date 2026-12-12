@@ -3,6 +3,7 @@ use crate::support::{assemble, link_incremental};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, has, run, tools};
 use std::process::Command;
@@ -54,9 +55,7 @@ fn ordered_archive_references_refresh_selection_and_hashed_guid() {
                 .arg(t.path("consumer.obj"))
                 .arg(t.path("members.lib"))
                 .env("BALD_CACHE", t.path(&format!("{tag}.cache")))
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                .checked_output();
             String::from_utf8(output.stderr).unwrap()
         };
         let mut generation = None;
@@ -158,9 +157,7 @@ fn new_codegen_units_keep_native_patching_with_archive_dependency_tracking() {
                         let output = c
                             .arg(t.path("members.lib"))
                             .env("BALD_CACHE", t.path(&format!("{tag}.cache")))
-                            .output()
-                            .unwrap();
-                        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                            .checked_output();
                         String::from_utf8(output.stderr).unwrap()
                     };
                     let steps: &[usize] = if birth_member { &[0, 0, 1, 1, 2, 2, 1] } else { &[0, 1, 1, 2, 2, 1, 0, 1] };

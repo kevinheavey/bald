@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{
     P, bald_msvc, has, header_field, hex, lld_link, pe_section, read_at_rva, run, run_err, tools,
 };
@@ -59,8 +60,7 @@ fn runtime_owned_addr32_wraps_and_ordinary_addr32_stays_checked() {
     bald_test_support_host_tools::skip_unless!(tools() && has("llvm-lib"));
     for (machine, triple) in [("x64", "x86_64-pc-windows-msvc"), ("arm64", "aarch64-pc-windows-msvc")] {
         let t = P::new();
-        let def = t.path("provider.def");
-        std::fs::write(&def, "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n").unwrap();
+        let def = write_fixture(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n");
         let library = t.path("provider.lib");
         run(Command::new("llvm-lib")
             .arg(format!("/machine:{machine}"))

@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::{cache, checked};
 use std::path::Path;
 use std::process::Command;
@@ -52,8 +53,7 @@ fn strings(wide: bool, shared: bool) {
         if !wide && Command::new("node").arg("--version").output().is_ok() {
             // Verify the unchanged suffix consumer, independently of byte equality.
             let output = Command::new("node").args(["-e", "const fs=require('fs');const e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1])),{}).exports;process.stdout.write(Buffer.from(e.memory.buffer,e.b(),3).toString())"])
-                .arg(dir.join("out")).output().unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                .arg(dir.join("out")).checked_output();
             assert_eq!(output.stdout, b"ple");
         }
         link(dir, wide, shared, true, &[]);

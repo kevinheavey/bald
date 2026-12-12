@@ -1,4 +1,5 @@
 #![cfg(any(target_os = "linux", windows))]
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::Path;
 
 use crate::support::{binds_of, ld64, sdk_with_stubs};
@@ -15,8 +16,7 @@ const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
 /// The export-trie lines `llvm-objdump --exports-trie` prints for `image`,
 /// with the addresses dropped.
 fn exports(image: &Path) -> Vec<String> {
-    let out = llvm_tool("llvm-objdump").args(["--macho", "--exports-trie"]).arg(image).output().unwrap();
-    assert_success(&out, "llvm-objdump --exports-trie");
+    let out = llvm_tool("llvm-objdump").args(["--macho", "--exports-trie"]).arg(image).checked_output();
     let mut lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .skip_while(|l| !l.starts_with("Exports trie"))
@@ -40,8 +40,7 @@ fn exports(image: &Path) -> Vec<String> {
 fn export_pattern_does_not_reexport_a_name_a_hidden_bitcode_definition_owns() {
     let Some(t) = Md::with_tools() else { return };
     let root = sdk_with_stubs(&t, &[("codec", "_codec_crc32, _codec_open")]);
-    let list = t.path("exports.txt");
-    std::fs::write(&list, "_codec_app_*\n_codec_c*\n").unwrap();
+    let list = write_fixture(t.path("exports.txt"), "_codec_app_*\n_codec_c*\n");
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let source = "__attribute__((visibility(\"hidden\"))) unsigned codec_crc32(const unsigned char *p, unsigned long n) {\n\
                   \x20 unsigned c = ~0u;\n\

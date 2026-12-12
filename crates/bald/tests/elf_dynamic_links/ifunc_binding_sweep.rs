@@ -2,6 +2,7 @@
 
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
@@ -237,7 +238,7 @@ fn ppc64le_gnu_ifunc_slot_stays_in_relro_under_the_default_now_script() {
         "link program",
     );
     assert_eq!(PPC64LE.run_status(dir.path(), "prog"), ("42\n".to_string(), true));
-    let headers = output_ok(Command::new("readelf").args(["-Wl", "prog"]).current_dir(dir.path()), "readelf -l");
+    let headers = Command::new("readelf").args(["-Wl", "prog"]).current_dir(dir.path()).checked_output();
     let headers = String::from_utf8_lossy(&headers.stdout);
     let relro = headers
         .lines()
@@ -250,7 +251,7 @@ fn ppc64le_gnu_ifunc_slot_stays_in_relro_under_the_default_now_script() {
             })
         })
         .expect("PT_GNU_RELRO");
-    let relocs = output_ok(Command::new("readelf").args(["-Wr", "prog"]).current_dir(dir.path()), "readelf -r");
+    let relocs = Command::new("readelf").args(["-Wr", "prog"]).current_dir(dir.path()).checked_output();
     let slots: Vec<u64> = String::from_utf8_lossy(&relocs.stdout)
         .lines()
         .filter(|line| line.contains("R_PPC64_IRELATIVE"))

@@ -1,14 +1,17 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::{bald_bfd_executable, elf_core::TestDir};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
 fn gnu_backend_orphans_follow_target_and_output_kind() {
     let t = TestDir::new();
-    let source = t.path("empty.s");
-    std::fs::write(&source, ".text\n.globl _start\n_start: nop\n").unwrap();
-    let script = t.path("script.ld");
-    std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.note*) *(.comment) } }").unwrap();
+    let source = write_fixture(t.path("empty.s"), ".text\n.globl _start\n_start: nop\n");
+    let script = write_fixture(
+        t.path("script.ld"),
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.note*) *(.comment) } }",
+    );
     for (triple, reference) in [
         ("x86_64-linux-gnu", "ld"),
         ("aarch64-linux-gnu", "aarch64-linux-gnu-ld"),
@@ -18,9 +21,7 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
             continue;
         }
         let object = t.path("empty.o");
-        let out =
-            Command::new("clang").args(["-target", triple, "-c"]).arg(&source).arg("-o").arg(&object).output().unwrap();
-        assert!(out.status.success(), "{out:?}");
+        Command::new("clang").args(["-target", triple, "-c"]).arg(&source).arg("-o").arg(&object).checked_output();
         for mode in ["", "-pie", "-shared"] {
             let mut reports = Vec::new();
             for linker in [std::path::PathBuf::from(reference), bald_bfd_executable()] {
@@ -35,8 +36,7 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
                 if !mode.is_empty() {
                     command.arg(mode);
                 }
-                let out = command.output().unwrap();
-                assert!(out.status.success(), "{out:?}");
+                let out = command.checked_output();
                 let stderr = String::from_utf8_lossy(&out.stderr);
                 let mut names: Vec<_> = stderr
                     .lines()
@@ -57,12 +57,13 @@ fn gnu_backend_orphans_follow_target_and_output_kind() {
 #[test]
 fn kernel_pie_script_places_backend_tables_without_iplt_patterns() {
     let t = TestDir::new();
-    let source = t.path("start.s");
-    std::fs::write(&source, ".text\n.globl _start\n_start: ret\n").unwrap();
+    let source = write_fixture(t.path("start.s"), ".text\n.globl _start\n_start: ret\n");
     let object = t.path("start.o");
     assert!(Command::new("as").arg(&source).arg("-o").arg(&object).status().unwrap().success());
-    let script = t.path("kernel.ld");
-    std::fs::write(&script, "SECTIONS { .text : { *(.text) } .got.plt : { *(.got.plt) } .got : { *(.got) } .plt : { *(.plt) *(.plt.*) } .rela.dyn : { *(.rela.*) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.dynamic) *(.dynsym) *(.dynstr) *(.dynbss) *(.hash) *(.gnu.hash) *(.gnu.version*) *(.note.*) *(.eh_frame) *(.sframe) *(.data.rel.ro) *(.interp) *(.comment) } }").unwrap();
+    let script = write_fixture(
+        t.path("kernel.ld"),
+        "SECTIONS { .text : { *(.text) } .got.plt : { *(.got.plt) } .got : { *(.got) } .plt : { *(.plt) *(.plt.*) } .rela.dyn : { *(.rela.*) } .data : { *(.data) } .bss : { *(.bss) } /DISCARD/ : { *(.dynamic) *(.dynsym) *(.dynstr) *(.dynbss) *(.hash) *(.gnu.hash) *(.gnu.version*) *(.note.*) *(.eh_frame) *(.sframe) *(.data.rel.ro) *(.interp) *(.comment) } }",
+    );
     for linker in [std::path::PathBuf::from("ld"), bald_bfd_executable()] {
         for mode in ["-pie", "-shared"] {
             let out = Command::new(&linker)

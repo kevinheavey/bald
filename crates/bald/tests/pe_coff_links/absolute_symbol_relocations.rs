@@ -6,6 +6,7 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::u32_at;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -119,14 +120,11 @@ fn entry_accepts_absolute_symbols_and_import_thunks() {
             &format!(".text\n.globl {prefix}entry\n{prefix}entry:ret\n"),
             arch,
         );
-        let output = f
-            .command(Linker::Lld)
+        f.command(Linker::Lld)
             .args(["/dll", "/noentry", "/nodefaultlib", "/safeseh:no", "/export:entry", "/out:provider.dll"])
             .arg("/implib:provider.lib")
             .arg(&provider)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let machine = match arch {
             Arch::X64 => "/machine:x64",
             Arch::I386 => "/machine:x86",

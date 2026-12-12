@@ -1,5 +1,6 @@
 //! Direct PC-relative fields bind locally; CALL/CALL_PLT alone use the PLT.
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -14,8 +15,7 @@ const FORMS: [(&str, &str); 5] = [
 ];
 
 fn compile(dir: &Path, arch: &str, name: &str, source: &str) -> bool {
-    let source_path = dir.join(format!("{name}.s"));
-    std::fs::write(&source_path, source).unwrap();
+    let source_path = write_fixture(dir.join(format!("{name}.s")), source);
     let output = Command::new("clang")
         .args(["-target", &format!("{arch}-linux-gnu"), "-c"])
         .arg(source_path)
@@ -291,8 +291,7 @@ tls: .word 42
             }
             let emulator = format!("qemu-{arch}-static");
             if bald_test_support_base::elf_tools::available(&emulator) {
-                let result = Command::new(&emulator).arg(&image).output().unwrap();
-                assert!(result.status.success(), "{result:?}");
+                Command::new(&emulator).arg(&image).checked_output();
             }
         }
     }

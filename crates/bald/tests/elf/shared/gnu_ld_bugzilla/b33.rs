@@ -1,6 +1,7 @@
 //! Batch b33: GNU ld bugzilla PRs 27259-28124 (LINK_ORDER self-links, LTO, PE flags, code16, IFUNC GOTOFF).
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 /// `readelf -SW` reports section `name` as SHF_LINK_ORDER (`L`) with
@@ -371,7 +372,7 @@ fn pr_27952_pie_is_refused_as_link_input() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
     write(&t, "p.c", "int f(void) { return 1; }\nint main(void) { return 0; }\n");
     let pie = t.path("p");
-    assert_success(&driver(&t, "gcc").args(["-fpie", "-pie", "p.c", "-o"]).arg(&pie).output().unwrap());
+    driver(&t, "gcc").args(["-fpie", "-pie", "p.c", "-o"]).arg(&pie).checked_output();
     let flags = readelf_stdout(&["-d"], &pie);
     assert!(flags.contains("FLAGS_1") && flags.contains("PIE"), "{flags}");
     let object = cc(&t, "gcc", &["-fPIC"], "u.c", "extern int f(void);\nint g(void) { return f(); }\n");
@@ -448,15 +449,13 @@ fn pr_28040_llvmgold_archive_members_share_a_descriptor() {
     let exe = t.path("a.out");
     let mut link = driver(&t, "gcc");
     link.arg(&main_object).arg("lib.a").arg(format!("-Wl,-plugin,{plugin}")).arg("-o").arg(&exe);
-    let out = Command::new("sh")
+    Command::new("sh")
         .arg("-c")
         .arg("ulimit -n 32 && exec \"$@\"")
         .arg("sh")
         .arg(link.get_program())
         .args(link.get_args())
         .current_dir(t.dir.path())
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "1176\n");
 }

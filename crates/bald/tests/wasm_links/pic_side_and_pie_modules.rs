@@ -1,4 +1,6 @@
 use crate::support::{link, setup_with};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,18 +13,15 @@ fn setup() -> Option<tempfile::TempDir> {
 /// Compiles C `source` into `dir/name.o` with Emscripten's side-module flags
 /// (`-fPIC -fvisibility=default`) for `target`.
 fn compile_pic(dir: &Path, name: &str, target: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .arg(format!("--target={target}"))
         .args(["-fPIC", "-fvisibility=default", "-O1", "-c"])
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -134,8 +133,7 @@ fn pic_emit_relocs_data_function_address_of_import_stays_readable() {
         &out,
     );
     assert!(output.status.success(), "bald: {}", String::from_utf8_lossy(&output.stderr));
-    let read = Command::new("llvm-readobj").args(["--relocations", "--symbols"]).arg(&out).output().unwrap();
-    assert!(read.status.success(), "llvm-readobj rejects bald's module: {}", String::from_utf8_lossy(&read.stderr));
+    Command::new("llvm-readobj").args(["--relocations", "--symbols"]).arg(&out).checked_output();
 }
 
 /// wasm-ld replaces the missing weak function with an `undefined_weak:hook`

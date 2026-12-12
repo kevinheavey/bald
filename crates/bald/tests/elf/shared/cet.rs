@@ -1,4 +1,6 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 
 const PROGRAM: &str = r#"
 #include <stdio.h>
@@ -26,26 +28,23 @@ fn notes(path: &Path) -> String {
 fn ibt_outputs_get_landing_pads_in_the_plt_and_still_bind_lazily() {
     let Some(t) = TestDir::x86_64() else { return };
     let library = t.path("libget.so");
-    let source = t.path("get.c");
-    std::fs::write(&source, "int get(void) { return 41; }").unwrap();
-    output_ok(
-        Command::new("cc").args(["-shared", "-fPIC", "-fcf-protection=full", "-o"]).arg(&library).arg(&source),
-        "cc -shared",
-    );
+    let source = write_fixture(t.path("get.c"), "int get(void) { return 41; }");
+    Command::new("cc")
+        .args(["-shared", "-fPIC", "-fcf-protection=full", "-o"])
+        .arg(&library)
+        .arg(&source)
+        .checked_output();
     let rpath = format!("-Wl,-rpath,{}", t.path("").display());
-    let main = t.path("main.c");
-    std::fs::write(&main, PROGRAM).unwrap();
+    let main = write_fixture(t.path("main.c"), PROGRAM);
     for (pie, bind) in [("-pie", "-Wl,-z,lazy"), ("-no-pie", "-Wl,-z,now")] {
         let program = t.path("main");
-        output_ok(
-            with_bald("gcc", &t)
-                .args(["-fcf-protection=full", "-Wl,-z,ibt", pie, bind, "-o"])
-                .arg(&program)
-                .arg(&main)
-                .arg(&library)
-                .arg(&rpath),
-            "gcc",
-        );
+        with_bald("gcc", &t)
+            .args(["-fcf-protection=full", "-Wl,-z,ibt", pie, bind, "-o"])
+            .arg(&program)
+            .arg(&main)
+            .arg(&library)
+            .arg(&rpath)
+            .checked_output();
         let output = run(&program);
         assert_eq!(output.status.code(), Some(42), "{pie} {bind}");
         assert!(notes(&program).contains("IBT"));
@@ -95,8 +94,10 @@ void _start(void) { exit(5); }
 #[test]
 fn i386_program_properties_use_the_elf32_layout() {
     let Some(t) = TestDir::x86_64() else { return };
-    let source = t.path("start.c");
-    std::fs::write(&source, "void _start(void) { __asm__ volatile(\"int $0x80\" :: \"a\"(1), \"b\"(3)); }").unwrap();
+    let source = write_fixture(
+        t.path("start.c"),
+        "void _start(void) { __asm__ volatile(\"int $0x80\" :: \"a\"(1), \"b\"(3)); }",
+    );
     let object = t.path("start.o");
     let status = Command::new("cc")
         .args(["-m32", "-c", "-ffreestanding", "-fno-pic", "-o"])
@@ -106,13 +107,11 @@ fn i386_program_properties_use_the_elf32_layout() {
         .unwrap();
     bald_test_support_host_tools::skip_unless!(status.success(), "skipping: no 32-bit x86 compiler support");
     let exe = t.path("start");
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .args(["-m", "elf_i386", "-z", "ibt", "-z", "x86-64-v2", "-o"])
-            .arg(&exe)
-            .arg(&object),
-        "bald",
-    );
+    Command::new(bald_bfd_executable())
+        .args(["-m", "elf_i386", "-z", "ibt", "-z", "x86-64-v2", "-o"])
+        .arg(&exe)
+        .arg(&object)
+        .checked_output();
     let text = notes(&exe);
     assert!(text.contains("x86 feature: IBT") && text.contains("x86-64-v2") && !text.contains("corrupt"), "{text}");
 }

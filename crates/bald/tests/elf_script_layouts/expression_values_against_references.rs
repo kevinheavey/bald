@@ -1,7 +1,8 @@
 //! Script expression values, their section identity and the loader's view of
 //! them agree with GNU ld 2.44 and LLD, fresh and retained.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::{gnu_ld, have};
@@ -166,7 +167,7 @@ int main(int argc, char **argv) {
 fn builtin_address_values_keep_dynamic_symbol_bases() {
     let Some(t) = setup() else { return };
     t.write("loader.c", LOADER);
-    output_ok(Command::new("clang").current_dir(t.path("")).args(["loader.c", "-ldl", "-o", "loader"]), "clang");
+    Command::new("clang").current_dir(t.path("")).args(["loader.c", "-ldl", "-o", "loader"]).checked_output();
     let obj = t.compile(
         "clang",
         "builtin.c",

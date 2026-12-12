@@ -1,6 +1,8 @@
 //! Batch b21: GNU ld PRs 19263-20059.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 /// The value of `field` (a hexadecimal number) in `objdump -p` output.
@@ -106,12 +108,10 @@ fn pr_19368_arm_irelative_sorted_after_glob_dat() {
     write(&t, "m.c", "#include <stdio.h>\nint call(void);\nint main(void) { printf(\"%d\\n\", call()); return 0; }\n");
     let exe = t.path("m");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, "arm-linux-gnueabihf-gcc")
+    driver(&t, "arm-linux-gnueabihf-gcc")
         .args(["m.c", "-L.", "-lifn", rpath.as_str(), "-o"])
         .arg(&exe)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let ran = qemu_run("qemu-arm-static", "/usr/arm-linux-gnueabihf", &exe);
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n", "{ran:?}");
 }
@@ -226,8 +226,7 @@ fn pr_19572_i386_text_segment_beyond_32_bits_rejected() {
 #[test]
 fn pr_19601_i386_got32x_after_got32_same_got_entry() {
     let Some(t) = x86_64_fixture(&["gcc"]) else { return };
-    let probe = t.path("probe.c");
-    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    let probe = write_fixture(t.path("probe.c"), "int main (void) { return 0; }\n");
     skip_unless!(
         link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success(),
         "skipping: no i386 C library"
@@ -345,16 +344,14 @@ fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
     assert_success(&ld(&["-shared", "-soname", "libf.so"], &[&f, &libc], &libf));
     let dir = t.dir.path().to_str().unwrap();
     let out = t.path("libb.so");
-    let synthetic = gnu()
+    gnu()
         .args(["-shared", "-o"])
         .arg(&out)
         .arg(&b)
         .args(["-L", dir, "-lf", "--as-needed"])
         .arg(&libc)
         .arg(&rtld)
-        .output()
-        .unwrap();
-    assert_success(&synthetic);
+        .checked_output();
     let dynamic = readelf_stdout(&["-dW"], &out);
     let needed: Vec<&str> = dynamic.lines().filter(|l| l.contains("(NEEDED)")).collect();
     assert_eq!(needed.len(), 1, "{dynamic}");
@@ -369,14 +366,12 @@ fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
     let libg = t.path("libg.so");
     assert_success(&ld(&["-shared", "-soname", "libg.so"], &[&g, Path::new(system_libc)], &libg));
     let out = t.path("libb2.so");
-    let report = gnu()
+    gnu()
         .args(["-shared", "-o"])
         .arg(&out)
         .arg(&b)
         .args(["-L", dir, "-lg", "--as-needed", system_libc, system_ldso])
-        .output()
-        .unwrap();
-    assert_success(&report);
+        .checked_output();
     let dynamic = readelf_stdout(&["-dW"], &out);
     assert!(!dynamic.contains("ld-linux"), "{dynamic}");
     assert!(!dynamic.contains("[libc.so.6]"), "{dynamic}");
@@ -456,8 +451,7 @@ fn pr_20026_included_script_parsed_like_direct_script() {
         let out = gnu().current_dir(t.dir.path()).args(["-T", script, "-o", "out"]).arg(&object).output().unwrap();
         rejected(&out);
     }
-    let out = gnu().current_dir(t.dir.path()).args(["-T", "tok.ld", "-o", "ok"]).arg(&object).output().unwrap();
-    assert_success(&out);
+    gnu().current_dir(t.dir.path()).args(["-T", "tok.ld", "-o", "ok"]).arg(&object).checked_output();
     let symbols = nm(&[], &t.path("ok"));
     assert!(symbols.lines().any(|l| l.starts_with("0000000000001234") && l.ends_with(" ab")), "{symbols}");
 }

@@ -9,6 +9,7 @@ use crate::lld_link_fixture::byte_object;
 use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::returns;
 use crate::support::gnu_ld;
+use bald_test_support_drivers::write_fixture;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -152,8 +153,7 @@ fn check_identity(
     let object = case.join("p.obj");
     let definitions: Vec<_> = definitions.iter().map(|(name, value)| (name.as_slice(), *value)).collect();
     byte_object(&object, &definitions, None, false);
-    let definition = case.join("x.def");
-    std::fs::write(&definition, text).unwrap();
+    let definition = write_fixture(case.join("x.def"), text);
     let want: BTreeMap<_, _> = expected.iter().map(|(name, value)| (name.clone(), returns(*value))).collect();
     let mut oracle = None;
     for reference in [true, false] {
@@ -307,9 +307,8 @@ fn def_size_channels_follow_reference_precedence() {
     let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.path("channels.obj");
     byte_object(&object, &[(b"foo", 17)], None, false);
-    std::fs::write(f.path("a.def"), "STACKSIZE 131072,32768\nEXPORTS foo\n").unwrap();
-    let last = f.path("b.def");
-    std::fs::write(&last, "STACKSIZE 262144\nHEAPSIZE 524288,8192\nEXPORTS foo\n").unwrap();
+    write_fixture(f.path("a.def"), "STACKSIZE 131072,32768\nEXPORTS foo\n");
+    let last = write_fixture(f.path("b.def"), "STACKSIZE 262144\nHEAPSIZE 524288,8192\nEXPORTS foo\n");
     let earlier = format!("/def:{}", f.path("a.def").display());
     let flag_sets: [&[&str]; 4] =
         [&[], &["/stack:1048576,65536", "/heap:1048576,32768"], &[&earlier], &["/stack:1048576,65536", &earlier]];
@@ -401,16 +400,16 @@ fn unsupported_raw_def_identities_fail_without_replacing_outputs() {
     let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.path("unsupported.obj");
     byte_object(&object, &[(b"foo", 17), (b"t\x80", 23)], None, false);
-    std::fs::write(f.path("ir.c"), "int ir_function(void) { return 1; }\n").unwrap();
+    write_fixture(f.path("ir.c"), "int ir_function(void) { return 1; }\n");
     f.tool("clang", &["--target=x86_64-pc-windows-msvc", "-O2", "-emit-llvm", "-c", "ir.c", "-o", "ir.obj"]);
     let cases: [(&[u8], &[&str], &str); 2] = [
         (b"EXPORTS \"p\xff\"=\"t\x80\"\n", &["ir.obj"], "non-UTF-8 LTO export target is unsupported"),
         (b"EXPORTS foo\nSECTIONS \"a\xff\" READ\n", &[], "unknown directive: SECTIONS"),
     ];
     for (text, extra, diagnostic) in cases {
-        std::fs::write(f.path("x.def"), text).unwrap();
-        std::fs::write(f.path("x.dll"), "prior-image").unwrap();
-        std::fs::write(f.path("x.lib"), "prior-library").unwrap();
+        write_fixture(f.path("x.def"), text);
+        write_fixture(f.path("x.dll"), "prior-image");
+        write_fixture(f.path("x.lib"), "prior-library");
         let output = driver(&f, Mode::Lld, false, false)
             .args(["/dll", "/noentry", "/nodefaultlib"])
             .arg(&object)

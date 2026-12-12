@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -21,12 +22,10 @@ impl Case {
 
     fn assemble(&self, name: &str, source: &str) {
         std::fs::write(self.dir.join(format!("{name}.s")), source).unwrap();
-        let out = Command::new("as")
+        Command::new("as")
             .args([format!("{name}.s"), "-o".into(), format!("{name}.o")])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "as: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
     }
 
     fn run(&self, linker: &str, args: &[&str]) -> Output {

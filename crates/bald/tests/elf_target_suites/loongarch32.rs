@@ -4,6 +4,7 @@
 //! tell the widths apart). GNU as assembles the relaxable sequences Clang 18
 //! does not emit.
 
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,8 +58,7 @@ impl T {
         self.dir.path().join(name)
     }
     fn cc(&self, name: &str, src: &str, flags: &[&str]) -> PathBuf {
-        let c = self.path(&format!("{name}.c"));
-        std::fs::write(&c, src).unwrap();
+        let c = write_fixture(self.path(&format!("{name}.c")), src);
         let o = self.path(&format!("{name}.o"));
         let out = Command::new("clang")
             .args([
@@ -81,8 +81,7 @@ impl T {
         o
     }
     fn asm(&self, name: &str, src: &str, defs: &[&str]) -> PathBuf {
-        let s = self.path(&format!("{name}.s"));
-        std::fs::write(&s, src).unwrap();
+        let s = write_fixture(self.path(&format!("{name}.s")), src);
         let o = self.path(&format!("{name}.o"));
         let mut cmd = Command::new(AS);
         cmd.args(["-mabi=ilp32d", "-mrelax"]);

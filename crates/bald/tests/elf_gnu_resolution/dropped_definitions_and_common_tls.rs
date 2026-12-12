@@ -4,6 +4,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object};
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -12,8 +13,7 @@ fn object(t: &TestDir, name: &str, source: &str) -> PathBuf {
 }
 /// GNU as, which alone spells a TLS COMMON (`.tls_common`).
 fn gas_object(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = t.path(name);
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(name), source);
     let obj = src.with_extension("o");
     let out = Command::new("as").arg(&src).arg("-o").arg(&obj).output().unwrap();
     success(&out);
@@ -55,7 +55,7 @@ fn references_from_discarded_sections_need_no_definition() {
         "d.s",
         &format!("{START}.section .foo,\"a\"\n.quad undef_sym\n.section .bar,\"ae\"\n.quad undef2\n"),
     );
-    std::fs::write(t.path("d.ld"), "SECTIONS { .text : { *(.text) } /DISCARD/ : { *(.foo) } }\n").unwrap();
+    write_fixture(t.path("d.ld"), "SECTIONS { .text : { *(.text) } /DISCARD/ : { *(.foo) } }\n");
     let script = t.path("d.ld");
     let script = script.to_str().unwrap();
     for lld in [false, true] {
@@ -127,8 +127,8 @@ fn version_script_local_referenced_by_shared_library() {
     let library = object(&t, "lib.s", ".text\n.globl libf\nlibf: call foo@PLT\nret\n");
     success(&link_to(&t, false, "libl.so", &[&library], &["-shared"]));
     let main = object(&t, "m.s", ".text\n.globl main,foo,_start\n_start: call libf@PLT\nmain: ret\nfoo: ret\n");
-    std::fs::write(t.path("v.map"), "{ global: main; _start; local: *; };\n").unwrap();
-    std::fs::write(t.path("v2.map"), "{ global: main; _start; foo; local: *; };\n").unwrap();
+    write_fixture(t.path("v.map"), "{ global: main; _start; local: *; };\n");
+    write_fixture(t.path("v2.map"), "{ global: main; _start; foo; local: *; };\n");
     let so = t.path("libl.so");
     let local = format!("--version-script={}", t.path("v.map").display());
     let exported = format!("--version-script={}", t.path("v2.map").display());

@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -12,8 +13,7 @@ fn run_ok(command: &mut Command, what: &str) -> String {
 
 /// Assemble `source` as an i386 object with llvm-mc.
 fn mc32(t: &TestDir, name: &str, source: &str) -> PathBuf {
-    let src = t.path(&format!("{name}.s"));
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path(&format!("{name}.s")), source);
     let obj = t.path(&format!("{name}.o"));
     run_ok(
         Command::new("llvm-mc").args(["--triple=i386-linux-gnu", "--filetype=obj", "-o"]).arg(&obj).arg(&src),
@@ -61,14 +61,12 @@ fn i386_section_symbol_offset_wraps_to_32_bits() {
         ".globl _start\n_start = entry - 0x80000000\nlocal_start = entry - 0x80000000\n\
          .text\n.globl entry\nentry:\n movl $1, %eax\n int $0x80\n",
     );
-    let script = t.path("kernel.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("kernel.ld"),
         "OUTPUT_FORMAT(\"elf32-i386\", \"elf32-i386\", \"elf32-i386\")\nOUTPUT_ARCH(i386)\nENTRY(_start)\n\
          SECTIONS\n{\n\t. = 0x80100000;\n\t.text : AT(0x100000) {\n\t\t*(.text .stub .text.* .gnu.linkonce.t.*)\n\t}\n\
          \tPROVIDE(etext = .);\n\t. = ALIGN(0x1000);\n\t.data : { *(.data) }\n\t.bss : { *(.bss) }\n\tPROVIDE(end = .);\n}\n",
-    )
-    .unwrap();
+    );
     let mut bad = Vec::new();
     for personality in ["ld", "ld.lld"] {
         let image = t.path(&format!("kernel-{personality}.elf"));
@@ -222,14 +220,12 @@ fn i386_gnu_script_keeps_got_slot_relocations_named_rel_got() {
          \tleal _DYNAMIC@GOTOFF(%ebx), %eax\n\tleal _bss@GOTOFF(%ebx), %edi\n\tcall main\n\thlt\n\
          \t.section .stacks,\"aw\",@nobits\n\t.fill 4096,1,0\n\t.section .note.GNU-stack,\"\",@progbits\n",
     );
-    let src = t.path("main.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("main.c"),
         "struct test { const char *name; void (*fn)(void); };\nstatic void a(void) {}\nvoid b(void) {}\n\
          const char *names[] = {\"x\", \"y\"};\nstruct test tests[] = {{\"a\", a}, {\"b\", b}};\nint counter;\n\
          int main(void) { int s = 0; for (int i = 0; i < 2; i++) { tests[i].fn(); s += names[i][0]; } return s + counter; }\n",
-    )
-    .unwrap();
+    );
     let mut bad = Vec::new();
     for relax in ["-Wa,-mrelax-relocations=yes", "-Wa,-mrelax-relocations=no"] {
         let obj = t.path("main.o");
@@ -246,8 +242,7 @@ fn i386_gnu_script_keeps_got_slot_relocations_named_rel_got() {
             eprintln!("skipping: cc -m32 cannot compile: {}", String::from_utf8_lossy(&cc.stderr));
             return;
         }
-        let script = t.path("memtest_shared.lds");
-        std::fs::write(&script, MEMTEST_SHARED_LDS).unwrap();
+        let script = write_fixture(t.path("memtest_shared.lds"), MEMTEST_SHARED_LDS);
         let image = t.path("memtest_shared");
         run_ok(
             bald_as(&t, "ld")
@@ -313,13 +308,11 @@ fn i386_pie_iplt_slot_below_the_got_base_links() {
     else {
         return;
     };
-    let src = t.path("ifunc.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("ifunc.c"),
         "static int impl(void) { return 42; }\nstatic void *res(void) { return (void *)impl; }\n\
          int ifn(void) __attribute__((ifunc(\"res\")));\nvoid _start(void) { ifn(); }\n",
-    )
-    .unwrap();
+    );
     let obj = t.path("ifunc.o");
     let cc = Command::new("cc")
         .args(["-m32", "-fPIE", "-O2", "-ffreestanding", "-fno-asynchronous-unwind-tables", "-c", "-o"])
@@ -332,9 +325,8 @@ fn i386_pie_iplt_slot_below_the_got_base_links() {
         "skipping: cc -m32 cannot compile: {}",
         String::from_utf8_lossy(&cc.stderr)
     );
-    let script = t.path("pie.x");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("pie.x"),
         "SECTIONS\n{\n  . = SEGMENT_START(\"text-segment\", 0) + SIZEOF_HEADERS;\n  .interp : { *(.interp) }\n\
          .dynsym : { *(.dynsym) }\n  .dynstr : { *(.dynstr) }\n\
          .rel.dyn : { *(.rel.text .rel.text.*) *(.rel.got) *(.rel.ifunc) }\n\
@@ -344,8 +336,7 @@ fn i386_pie_iplt_slot_below_the_got_base_links() {
          . = DATA_SEGMENT_RELRO_END (SIZEOF (.got.plt) >= 12 ? 12 : 0, .);\n\
          .got.plt : { *(.got.plt) *(.igot.plt) }\n  .data : { *(.data .data.*) }\n  .bss : { *(.bss .bss.*) }\n\
          . = DATA_SEGMENT_END (.);\n}\n",
-    )
-    .unwrap();
+    );
     let image = t.path("pie");
     let out =
         output(bald_as(&t, "ld").args(["-m", "elf_i386", "-pie", "-T"]).arg(&script).arg("-o").arg(&image).arg(&obj));

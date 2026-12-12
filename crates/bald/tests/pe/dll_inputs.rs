@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, pe_command, pe_section, run, run_err, stderr};
 use std::path::{Path, PathBuf};
@@ -27,8 +28,7 @@ impl Mingw {
 
     /// Compile `src` to `<name>.o`.
     fn cc(&self, t: &P, name: &str, src: &str) -> PathBuf {
-        let source = t.path(&format!("{name}.c"));
-        std::fs::write(&source, src).unwrap();
+        let source = write_fixture(t.path(&format!("{name}.c")), src);
         let object = t.path(&format!("{name}.o"));
         run(self.tool("gcc").args(["-O1", "-c"]).arg(&source).arg("-o").arg(&object));
         object
@@ -36,8 +36,7 @@ impl Mingw {
 
     /// Build `<name>.dll` from `src`, with `extra` gcc arguments.
     fn dll(&self, t: &P, name: &str, src: &str, extra: &[&str]) -> PathBuf {
-        let source = t.path(&format!("{name}.c"));
-        std::fs::write(&source, src).unwrap();
+        let source = write_fixture(t.path(&format!("{name}.c")), src);
         let dll = t.path(&format!("{name}.dll"));
         run(self.tool("gcc").arg("-shared").arg(&source).args(extra).arg("-o").arg(&dll));
         dll
@@ -162,8 +161,7 @@ fn dll_inputs_classify_reordered_forwarded_and_custom_exports() {
             continue;
         };
         let t = P::new();
-        let definition = t.path("provider.def");
-        std::fs::write(&definition, "EXPORTS\na_func @9\nz_value @1 DATA\n").unwrap();
+        let definition = write_fixture(t.path("provider.def"), "EXPORTS\na_func @9\nz_value @1 DATA\n");
         let implib = t.path("provider.lib");
         let library_flag = format!("-Wl,--out-implib,{}", implib.display());
         let provider = mingw.dll(
@@ -338,8 +336,7 @@ fn dll_inputs_import_like_gnu_ld() {
         return;
     };
     let t = P::new();
-    let definition = t.path("lib.def");
-    std::fs::write(&definition, DEFINITION).unwrap();
+    let definition = write_fixture(t.path("lib.def"), DEFINITION);
     let dll = mingw.dll(&t, "provider", LIBRARY, &[definition.to_str().unwrap()]);
     let main = mingw.cc(&t, "main", PROGRAM);
     let args = [main.as_os_str(), dll.as_os_str()];
@@ -515,11 +512,10 @@ fn incremental_links_follow_dll_changes() {
     assert!(link().contains("null-link"));
     assert_exit(&t.path("app.exe"), 42);
     // A new export is a new DLL: the link reads it again.
-    std::fs::write(
+    write_fixture(
         t.path("provider.c"),
         format!("{source}__declspec(dllexport) int sub(int a, int b) {{ return a - b; }}\n"),
-    )
-    .unwrap();
+    );
     mingw.dll(&t, "provider", &std::fs::read_to_string(t.path("provider.c")).unwrap(), &[]);
     entry("sub(add(40, 3), 1)");
     let log = link();

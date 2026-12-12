@@ -2,6 +2,7 @@
 //! every input claims the same version, and fills in an empty
 //! `Tag_CPU_name` from the merged architecture ("ARM v7") once some input
 //! has named a CPU.
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 fn attributes(path: &std::path::Path) -> String {
@@ -31,13 +32,11 @@ fn conformance_and_cpu_name_merge_as_in_gnu_ld() {
         return;
     }
     let link = |inputs: &[&str], out: &str| {
-        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+        Command::new(bald_test_support_base::bald_bfd_executable())
             .args(["-flavor", "ld.bfd", "-r", "-o"])
             .arg(path(out))
             .args(inputs.iter().map(|name| path(name)))
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         attributes(&path(out))
     };
     assert!(attributes(&path("v7.o")).contains("conformance"));

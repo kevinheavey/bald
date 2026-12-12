@@ -7,6 +7,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,15 +19,13 @@ fn object(t: &TestDir, name: &str, triple: &str, source: &str) -> PathBuf {
 fn link(t: &TestDir, flavor: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let program = bald_as(t.dir.path(), flavor);
     let image = t.path("image");
-    let out = Command::new(program)
+    Command::new(program)
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-o"])
         .arg(&image)
         .args(flags)
         .args(inputs)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     image
 }
 

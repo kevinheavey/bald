@@ -1,7 +1,8 @@
 #![cfg(unix)]
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
-use bald_test_support_macho::macho::{Md, assert_success, have_tools};
+use bald_test_support_macho::macho::{Md, have_tools};
 use std::process::Command;
 
 #[test]
@@ -66,9 +67,7 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
                 .arg("-o")
                 .arg(t.path(if cold { "fresh/out" } else { "out" }))
                 .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            assert_success(&result, "incremental plain link");
+                .checked_output();
             String::from_utf8_lossy(&result.stderr).into_owned()
         };
         let input = stage(1, false);
@@ -168,9 +167,7 @@ fn oversized_structural_growth_declines_before_patch_loading_but_small_growth_pa
                 .arg("-o")
                 .arg(t.path(if cold { "fresh/out" } else { "out" }))
                 .env("BALD_CACHE", if cold { "0".into() } else { t.path("cache").into_os_string() })
-                .output()
-                .unwrap();
-            assert_success(&result, "incremental growth link");
+                .checked_output();
             String::from_utf8_lossy(&result.stderr).into_owned()
         };
         let input = stage(0, 1);

@@ -1,3 +1,4 @@
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lto::{helper::native_helper, llvm_toolchain};
 use std::{path::Path, process::Command};
 
@@ -116,9 +117,7 @@ fn an_unchanged_wasm_lto_relink_reuses_the_output_and_an_edit_links_in_full() {
             .args([path("a.bc"), path("b.bc")])
             .arg("-o")
             .arg("out.wasm")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         (stderr.contains("null-link"), std::fs::read(path("out.wasm")).unwrap(), stderr)
     };

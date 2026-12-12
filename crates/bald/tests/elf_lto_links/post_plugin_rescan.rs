@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 use crate::support::GnuCase as Case;
 use crate::support::have_gcc_lto;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_host_tools::{have, ok};
 use std::process::Command;
 
 /// GNU ld's post-plugin rescan extracts a member for a weak reference that a
@@ -293,7 +294,7 @@ fn gnu_fat_lto_member_of_an_earlier_archive_stays_out_for_a_dead_ir_reference() 
          void m_n0(void) { printf(\"%s %d\\n\", f6(), v1); }\n\
          __attribute__((constructor)) static void c(void) { puts(\"ctor n0\"); }\n",
     );
-    ok(Command::new("gcc-ar").args(["rcs", "libA0.a", "a00.o"]).current_dir(&case.dir), "gcc-ar");
+    Command::new("gcc-ar").args(["rcs", "libA0.a", "a00.o"]).current_dir(&case.dir).checked_output();
     case.ar("libA1.a", &["a10.o"]);
     let alone = ["-flto", "main.o", "-L.", "-lA0", "n0.o"];
     let later = ["-flto", "main.o", "-L.", "-lA0", "n0.o", "-lA1"];
@@ -531,12 +532,10 @@ fn gnu_conditional_library_callbacks_follow_the_original_ir_read_order() {
                 "{name}/{linker}"
             );
             for dynamic in [false, true] {
-                let table = ok(
-                    Command::new("readelf")
-                        .args([if dynamic { "--dyn-syms" } else { "--syms" }, "-W", &image])
-                        .current_dir(&case.dir),
-                    "callback symbols",
-                );
+                let table = Command::new("readelf")
+                    .args([if dynamic { "--dyn-syms" } else { "--syms" }, "-W", &image])
+                    .current_dir(&case.dir)
+                    .checked_as("callback symbols");
                 let symbols = String::from_utf8_lossy(&table.stdout);
                 let rows: Vec<_> = symbols
                     .lines()

@@ -1,22 +1,18 @@
 //! A link that ran LLVM's gold plugin may be reused when nothing changed,
 //! but never patched: a native edit can change what LTO kept or inlined.
 #![cfg(target_os = "linux")]
-use bald_test_support_base::{
-    bald_executable,
-    elf_core::{TestDir, output_ok},
-};
+use bald_test_support_base::{bald_executable, elf_core::TestDir};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 fn compile(t: &TestDir, name: &str, source: &str, options: &[&str]) {
     std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
-    output_ok(
-        Command::new("clang")
-            .current_dir(t.dir.path())
-            .args(["-O2", "-c", &format!("{name}.c"), "-o"])
-            .arg(format!("{name}.o"))
-            .args(options),
-        "compile fixture",
-    );
+    Command::new("clang")
+        .current_dir(t.dir.path())
+        .args(["-O2", "-c", &format!("{name}.c"), "-o"])
+        .arg(format!("{name}.o"))
+        .args(options)
+        .checked_as("compile fixture");
 }
 
 fn stats(output: &std::process::Output) -> String {
@@ -37,25 +33,23 @@ fn an_unchanged_lto_relink_reuses_the_output_and_any_edit_links_in_full() {
     compile(&t, "main", "int a(int),n(int);int main(int c,char**v){return a(c)+n(c);}\n", &["-flto=thin"]);
     compile(&t, "n", "int n(int x){return x+10;}\n", &[]);
     let link = |extra: &[&str]| {
-        let output = output_ok(
-            Command::new("clang")
-                .current_dir(t.dir.path())
-                .env_remove("BALD_CACHE")
-                .arg(format!("--ld-path={}", ld.display()))
-                .args([
-                    "-flto=thin",
-                    "-Wl,--incremental",
-                    "-Wl,--stats",
-                    "-Wl,--no-fork",
-                    "main.o",
-                    "a.o",
-                    "n.o",
-                    "-o",
-                    "out",
-                ])
-                .args(extra),
-            "link fixture",
-        );
+        let output = Command::new("clang")
+            .current_dir(t.dir.path())
+            .env_remove("BALD_CACHE")
+            .arg(format!("--ld-path={}", ld.display()))
+            .args([
+                "-flto=thin",
+                "-Wl,--incremental",
+                "-Wl,--stats",
+                "-Wl,--no-fork",
+                "main.o",
+                "a.o",
+                "n.o",
+                "-o",
+                "out",
+            ])
+            .args(extra)
+            .checked_as("link fixture");
         let status = Command::new(t.path("out")).status().unwrap().code().unwrap();
         (stats(&output), status)
     };
@@ -96,18 +90,17 @@ fn a_replaced_plugin_links_in_full() {
     compile(&t, "a", "int entry(void){return 0;}\n", &["-flto"]);
     let ld = t.path("ld.bfd");
     std::os::unix::fs::symlink(bald_executable(), &ld).unwrap();
-    let link =
-        || {
-            stats(&output_ok(
-                Command::new(&ld)
-                    .current_dir(t.dir.path())
-                    .env_remove("BALD_CACHE")
-                    .arg("-plugin")
-                    .arg(&plugin)
-                    .args(["--incremental", "--stats", "--no-fork", "-e", "entry", "a.o", "-o", "out"]),
-                "link fixture",
-            ))
-        };
+    let link = || {
+        stats(
+            &Command::new(&ld)
+                .current_dir(t.dir.path())
+                .env_remove("BALD_CACHE")
+                .arg("-plugin")
+                .arg(&plugin)
+                .args(["--incremental", "--stats", "--no-fork", "-e", "entry", "a.o", "-o", "out"])
+                .checked_as("link fixture"),
+        )
+    };
     link();
     assert!(relinked(&link()), "an unchanged GNU-mode LTO relink reuses the output");
     let file = std::fs::File::options().write(true).open(&plugin).unwrap();
@@ -127,15 +120,13 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
     compile(&t, "a", "int a(int x){return x+1;}\n", &["-flto=thin"]);
     compile(&t, "main", "int a(int);int main(int c,char**v){return a(c);}\n", &["-flto=thin"]);
     let link = |out: &str, extra: &[&str]| {
-        output_ok(
-            Command::new("clang")
-                .current_dir(t.dir.path())
-                .env_remove("BALD_CACHE")
-                .arg(format!("--ld-path={}", ld.display()))
-                .args(["-flto=thin", "-Wl,--no-fork", "main.o", "a.o", "-o", out])
-                .args(extra),
-            "link fixture",
-        );
+        Command::new("clang")
+            .current_dir(t.dir.path())
+            .env_remove("BALD_CACHE")
+            .arg(format!("--ld-path={}", ld.display()))
+            .args(["-flto=thin", "-Wl,--no-fork", "main.o", "a.o", "-o", out])
+            .args(extra)
+            .checked_as("link fixture");
         assert_eq!(Command::new(t.path(out)).status().unwrap().code(), Some(2));
     };
     let entries = |dir: &str| std::fs::read_dir(t.path(dir)).map_or(0, |entries| entries.count());
@@ -164,25 +155,23 @@ fn an_unchanged_gcc_lto_relink_reuses_the_output_and_an_edit_links_in_full() {
     bald_test_support_base::bald_as(&t.path("bin"), "ld.lld");
     let gcc = |name: &str, source: &str| {
         std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
-        output_ok(
-            Command::new("gcc").current_dir(t.dir.path()).args(["-O2", "-flto", "-c", &format!("{name}.c")]),
-            "compile fixture",
-        );
+        Command::new("gcc")
+            .current_dir(t.dir.path())
+            .args(["-O2", "-flto", "-c", &format!("{name}.c")])
+            .checked_as("compile fixture");
     };
     gcc("a", "int a(int x){return x+1;}\n");
     gcc("main", "int a(int);int main(int c,char**v){return a(c)+10;}\n");
     for personality in ["gnu", "lld"] {
         let link = |extra: &[&str]| {
-            let output = output_ok(
-                Command::new("gcc")
-                    .current_dir(t.dir.path())
-                    .env_remove("BALD_CACHE")
-                    .arg(if personality == "gnu" { "-fuse-ld=bfd" } else { "-fuse-ld=lld" })
-                    .args(["-O2", "-flto", "-Bbin", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork"])
-                    .args(extra)
-                    .args(["main.o", "a.o", "-o", "out"]),
-                "link fixture",
-            );
+            let output = Command::new("gcc")
+                .current_dir(t.dir.path())
+                .env_remove("BALD_CACHE")
+                .arg(if personality == "gnu" { "-fuse-ld=bfd" } else { "-fuse-ld=lld" })
+                .args(["-O2", "-flto", "-Bbin", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork"])
+                .args(extra)
+                .args(["main.o", "a.o", "-o", "out"])
+                .checked_as("link fixture");
             (stats(&output), Command::new(t.path("out")).status().unwrap().code().unwrap())
         };
         let (first, status) = link(&[]);
@@ -219,24 +208,22 @@ fn an_incremental_gcc_15_lto_link_keeps_gcc_s_partition_cache() {
     bald_test_support_base::bald_as(&t.path("bin"), "ld.lld");
     let compile = |name: &str, source: &str| {
         std::fs::write(t.path(&format!("{name}.c")), source).unwrap();
-        output_ok(
-            Command::new(gcc).current_dir(t.dir.path()).args(["-O2", "-flto", "-c", &format!("{name}.c")]),
-            "compile fixture",
-        );
+        Command::new(gcc)
+            .current_dir(t.dir.path())
+            .args(["-O2", "-flto", "-c", &format!("{name}.c")])
+            .checked_as("compile fixture");
     };
     compile("a", "int a(int x){return x+1;}\n");
     compile("main", "int a(int);int main(int c,char**v){return a(c)+10;}\n");
     let link = |extra: &[&str]| {
-        output_ok(
-            Command::new(gcc)
-                .current_dir(t.dir.path())
-                .env_remove("BALD_CACHE")
-                .arg("-fuse-ld=bfd")
-                .args(["-O2", "-flto", "-Bbin", "-Wl,--incremental", "-Wl,--no-fork"])
-                .args(extra)
-                .args(["main.o", "a.o", "-o", "out"]),
-            "link fixture",
-        );
+        Command::new(gcc)
+            .current_dir(t.dir.path())
+            .env_remove("BALD_CACHE")
+            .arg("-fuse-ld=bfd")
+            .args(["-O2", "-flto", "-Bbin", "-Wl,--incremental", "-Wl,--no-fork"])
+            .args(extra)
+            .args(["main.o", "a.o", "-o", "out"])
+            .checked_as("link fixture");
         Command::new(t.path("out")).status().unwrap().code().unwrap()
     };
     assert_eq!(link(&[]), 12);

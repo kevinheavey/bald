@@ -3,14 +3,14 @@
 use crate::support::mc;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn dynamic_symbols(image: &Path) -> String {
-    let out = Command::new("llvm-readelf").arg("--dyn-syms").arg("-W").arg(image).output().expect("run llvm-readelf");
-    assert!(out.status.success(), "llvm-readelf: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    Command::new("llvm-readelf").arg("--dyn-syms").arg("-W").arg(image).checked_stdout()
 }
 
 fn link(t: &TestDir, linker: Option<&Path>, out: &str, args: &[&std::ffi::OsStr]) -> PathBuf {
@@ -45,8 +45,7 @@ fn lld_gc_drops_weak_references_made_only_by_discarded_sections() {
     );
     let provider = mc(&t, "prov", "\t.text\n\t.globl getrandom\n\t.type getrandom,@function\ngetrandom:\n\tret\n");
     let provider = link(&t, None, "libprov.so", &["-shared".as_ref(), provider.as_os_str()]);
-    let map = t.path("lib.map");
-    std::fs::write(&map, "{ global: live; local: *; };\n").unwrap();
+    let map = write_fixture(t.path("lib.map"), "{ global: live; local: *; };\n");
     let mut version_script = std::ffi::OsString::from("--version-script=");
     version_script.push(&map);
     let shared: Vec<&std::ffi::OsStr> =

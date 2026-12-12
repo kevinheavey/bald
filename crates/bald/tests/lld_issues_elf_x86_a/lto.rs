@@ -1,6 +1,7 @@
 //! LTO issues.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 const DATALAYOUT: &str = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128\"\n\
                           target triple = \"x86_64-unknown-linux-gnu\"\n";
@@ -34,7 +35,7 @@ fn lld_47163_lto_common_keeps_largest_alignment() {
     let Some(f) = Fixture::new(&["llvm-as", "llvm-mc", "llvm-nm"]) else { return };
     let ir = f.write("common.ll", &format!("{DATALAYOUT}@b = common global i64 0, align 4\n"));
     let bitcode = f.path("common.bc.o");
-    output_ok(Command::new("llvm-as").arg(&ir).arg("-o").arg(&bitcode), "llvm-as");
+    Command::new("llvm-as").arg(&ir).arg("-o").arg(&bitcode).checked_output();
     let native = f.asm("common2", ".comm b,4,16\n.globl _start\n_start: ret\n.data\n.byte 1\n");
     for (label, inputs) in [("bitcode first", [&bitcode, &native]), ("native first", [&native, &bitcode])] {
         let out = f.path("out");
@@ -53,9 +54,9 @@ fn lld_47246_thinlto_save_temps_with_non_ascii_file_name() {
     let Some(f) = Fixture::new(&["llvm-as", "opt", "llvm-nm"]) else { return };
     let ir = f.write("t.ll", &format!("{DATALAYOUT}@_start = global i32 0\n"));
     let regular = f.path("reg£.o");
-    output_ok(Command::new("llvm-as").arg(&ir).arg("-o").arg(&regular), "llvm-as");
+    Command::new("llvm-as").arg(&ir).arg("-o").arg(&regular).checked_output();
     let thin = f.path("thin£.o");
-    output_ok(Command::new("opt").arg("-module-summary").arg(&ir).arg("-o").arg(&thin), "opt");
+    Command::new("opt").arg("-module-summary").arg(&ir).arg("-o").arg(&thin).checked_output();
     for input in [regular, thin] {
         let out = input.with_extension("out");
         f.link_ok(&[input.as_os_str(), "-o".as_ref(), out.as_os_str(), "--save-temps".as_ref()]);

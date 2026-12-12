@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -12,10 +13,13 @@ use std::process::Command;
 fn program(t: &mut TestDir, source: &str, dep: Option<&Path>, flags: &[&str]) -> PathBuf {
     let main = t.obj("main.c", source, &["-fPIE"]);
     let exe = t.path("program");
-    output_ok(
-        with_bald("cc", t).arg(main).args(dep).args(flags).args(["-Wl,-rpath,$ORIGIN", "-ldl", "-o"]).arg(&exe),
-        "link loader policy program",
-    );
+    with_bald("cc", t)
+        .arg(main)
+        .args(dep)
+        .args(flags)
+        .args(["-Wl,-rpath,$ORIGIN", "-ldl", "-o"])
+        .arg(&exe)
+        .checked_as("link loader policy program");
     exe
 }
 
@@ -28,10 +32,11 @@ fn loader(image: &Path) -> PathBuf {
 }
 
 fn listing(loader: &Path, values: &str) -> String {
-    let out = output_ok(
-        Command::new(loader).env_clear().env("GLIBC_TUNABLES", values).arg("--list-tunables"),
-        "query loader tunables",
-    );
+    let out = Command::new(loader)
+        .env_clear()
+        .env("GLIBC_TUNABLES", values)
+        .arg("--list-tunables")
+        .checked_as("query loader tunables");
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -99,10 +104,10 @@ fn tst_tunables_enable_secure() {
         ("glibc.malloc.check=2:glibc.rtld.enable_secure=1", "1\n", 0),
         ("glibc.rtld.enable_secure=0:glibc.malloc.check=2", "0\n", 2),
     ] {
-        let output = output_ok(
-            Command::new(&image).env_clear().env("GLIBC_TUNABLES", input),
-            "report libc secure execution state",
-        );
+        let output = Command::new(&image)
+            .env_clear()
+            .env("GLIBC_TUNABLES", input)
+            .checked_as("report libc secure execution state");
         assert_eq!(output.stdout, expect_secure.as_bytes(), "{input}");
         let out = listing(&ld, input);
         assert_eq!(tunable(&out, "glibc.malloc.check"), expect_check, "{input}");
@@ -134,10 +139,11 @@ int main(void) {
         "skipping simulated secure environment: loader has no enable_secure tunable"
     );
     let run = |value| {
-        let output = output_ok(
-            Command::new(&image).env_clear().env("GLIBC_TUNABLES", value).env("LD_BIND_NOW", "1"),
-            "read loader environment and auxv",
-        );
+        let output = Command::new(&image)
+            .env_clear()
+            .env("GLIBC_TUNABLES", value)
+            .env("LD_BIND_NOW", "1")
+            .checked_as("read loader environment and auxv");
         String::from_utf8(output.stdout).unwrap()
     };
     let normal = run("glibc.rtld.enable_secure=0");
@@ -204,14 +210,12 @@ fn stack_policy(source: StackSource, static_link: bool, option: &str) {
     let dso = if needs_dso {
         let object = t.obj("request.c", "int answer(void) {return 42;}", &["-fPIC"]);
         let path = t.path("request.so");
-        output_ok(
-            with_bald("cc", &t)
-                .args(["-shared", "-Wl,-z,execstack,-soname,request.so"])
-                .arg(object)
-                .arg("-o")
-                .arg(&path),
-            "link DSO with an executable stack request",
-        );
+        with_bald("cc", &t)
+            .args(["-shared", "-Wl,-z,execstack,-soname,request.so"])
+            .arg(object)
+            .arg("-o")
+            .arg(&path)
+            .checked_as("link DSO with an executable stack request");
         Some(path)
     } else {
         None
@@ -336,10 +340,10 @@ int main(void) {
         "skipping mapping decoration: loader lacks glibc.mem.decorate_maps"
     );
     let run = |enabled| {
-        let out = output_ok(
-            Command::new(&image).env_clear().env("GLIBC_TUNABLES", format!("glibc.mem.decorate_maps={enabled}")),
-            "read glibc process mapping annotations",
-        );
+        let out = Command::new(&image)
+            .env_clear()
+            .env("GLIBC_TUNABLES", format!("glibc.mem.decorate_maps={enabled}"))
+            .checked_as("read glibc process mapping annotations");
         String::from_utf8(out.stdout).unwrap()
     };
     assert_eq!(run(0), "0 0\n");
@@ -361,7 +365,7 @@ int main(void) {
         &["-fPIE"],
     );
     let support = t.path("probe");
-    output_ok(with_bald("cc", &t).arg(probe).arg("-o").arg(&support), "link mapping annotation probe");
+    with_bald("cc", &t).arg(probe).arg("-o").arg(&support).checked_as("link mapping annotation probe");
     if Command::new(support).status().unwrap().success() {
         assert_eq!(fields[0], 1, "{out}");
         assert!(fields[1] > 0, "{out}");
@@ -453,10 +457,10 @@ int main(void) {
         &[],
     );
     for mask in ["-AVX,-AVX2,-AVX512F", ",-,-AVX,,-AVX2,-AVX512F,,"] {
-        let out = output_ok(
-            Command::new(&image).env_clear().env("GLIBC_TUNABLES", format!("glibc.cpu.hwcaps={mask}")),
-            "check disabled CPU features and memcpy fallback",
-        );
+        let out = Command::new(&image)
+            .env_clear()
+            .env("GLIBC_TUNABLES", format!("glibc.cpu.hwcaps={mask}"))
+            .checked_as("check disabled CPU features and memcpy fallback");
         assert_eq!(out.stdout, b"0 0 0\n", "{mask}");
     }
 }
@@ -547,7 +551,7 @@ fn tst_env_setuid_tunables() {
         ":glibc.malloc.garbage=2:glibc.malloc.check=1",
     ] {
         let secure = format!("glibc.rtld.enable_secure=1:{sample}");
-        output_ok(Command::new(&image).env_clear().env("GLIBC_TUNABLES", &secure), "strip secure tunables");
+        Command::new(&image).env_clear().env("GLIBC_TUNABLES", &secure).checked_as("strip secure tunables");
         let values = listing(&ld, &secure);
         for name in ["glibc.malloc.check", "glibc.malloc.mmap_threshold", "glibc.malloc.perturb"] {
             assert_eq!(tunable(&values, name), 0, "{secure}");
@@ -562,10 +566,12 @@ fn tst_dlopen_sgid() {
     std::fs::create_dir(&hold).unwrap();
     let obj = t.obj("marker.c", "int marker(void) {return 42;}", &["-fPIC"]);
     let dso = hold.join("libbald_secure_search.so");
-    output_ok(
-        with_bald("cc", &t).args(["-shared", "-Wl,-soname,libbald_secure_search.so"]).arg(obj).arg("-o").arg(dso),
-        "link isolated secure-search fixture",
-    );
+    with_bald("cc", &t)
+        .args(["-shared", "-Wl,-soname,libbald_secure_search.so"])
+        .arg(obj)
+        .arg("-o")
+        .arg(dso)
+        .checked_as("link isolated secure-search fixture");
     let image = program(
         &mut t,
         r#"
@@ -596,13 +602,11 @@ int main(void) {
         "skipping secure dlopen search: loader lacks glibc.rtld.enable_secure"
     );
     for (mode, expected) in [("0", &b"accessible\n"[..]), ("1", &b"blocked\n"[..])] {
-        let output = output_ok(
-            Command::new(&image)
-                .env_clear()
-                .env("LD_LIBRARY_PATH", &hold)
-                .env("GLIBC_TUNABLES", format!("glibc.rtld.enable_secure={mode}")),
-            "check dynamic library search policy under simulated secure execution",
-        );
+        let output = Command::new(&image)
+            .env_clear()
+            .env("LD_LIBRARY_PATH", &hold)
+            .env("GLIBC_TUNABLES", format!("glibc.rtld.enable_secure={mode}"))
+            .checked_as("check dynamic library search policy under simulated secure execution");
         assert_eq!(output.stdout, expected);
     }
 }

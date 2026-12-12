@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -23,12 +24,10 @@ impl Case {
     fn asm(&self, name: &str, source: &str) -> String {
         std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
         let obj = format!("{name}.o");
-        let out = Command::new("llvm-mc")
+        Command::new("llvm-mc")
             .args(["-filetype=obj", "-triple", "x86_64-linux-gnu", &format!("{name}.s"), "-o", &obj])
             .current_dir(&self.dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+            .checked_output();
         obj
     }
 
@@ -152,8 +151,7 @@ ptrs: .quad .Lhello
 "#,
     );
     case.link(&["--emit-relocs", "-o", "prog", &obj]);
-    let run = Command::new(case.path("prog")).output().unwrap();
-    assert!(run.status.success(), "{run:?}");
+    let run = Command::new(case.path("prog")).checked_output();
     assert_eq!(String::from_utf8_lossy(&run.stdout), "world\nrld\n");
 
     let elf = std::fs::read(case.path("prog")).unwrap();

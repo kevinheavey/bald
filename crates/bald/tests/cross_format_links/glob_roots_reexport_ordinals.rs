@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_pe::constructors::constructor_order;
@@ -120,8 +121,7 @@ void mainCRTStartup(void){char*volatile a=(char*)(xc_a+1);char*volatile z=(char*
 
 /// Compile MSVC-target C `source` as `name` into `<stem>.obj`.
 fn msvc_cc(t: &P, name: &str, source: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("obj");
     run(Command::new("clang")
         .args(["--target=x86_64-pc-windows-msvc", "-O1", "-c", "-fno-stack-protector"])
@@ -163,7 +163,7 @@ fn pe_optional_include_follows_export_and_alternatename_roots() {
         "int alt_c(void);\n#pragma comment(linker, \"/alternatename:alt_c=impl_c\")\n\
          int user(void) { return alt_c(); }\n",
     );
-    std::fs::write(t.path("exports.def"), "EXPORTS\n  impl_c\n").unwrap();
+    write_fixture(t.path("exports.def"), "EXPORTS\n  impl_c\n");
     let def = t.path("exports.def");
     let ld_lld = bald_as(t.dir.path(), "ld.lld");
     let lld_link = bald_as(t.dir.path(), "lld-link");

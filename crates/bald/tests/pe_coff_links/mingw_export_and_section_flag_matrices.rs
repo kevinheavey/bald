@@ -9,6 +9,7 @@ use crate::lld_link_fixture::Linker;
 use crate::lld_link_fixture::available;
 use crate::support::bald_as;
 use crate::support::gnu_ld;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::has;
 use std::cell::Cell;
@@ -36,8 +37,7 @@ impl Families {
     }
 
     fn assemble(&self, arch: Arch, source: &str) -> PathBuf {
-        let path = self.f.path("input.s");
-        std::fs::write(&path, source).unwrap();
+        let path = write_fixture(self.f.path("input.s"), source);
         let object = path.with_extension("o");
         let target = format!("--target={}-windows-gnu", arch.name());
         self.f.tool("clang", &[target.as_ref(), "-c".as_ref(), path.as_os_str(), "-o".as_ref(), object.as_os_str()]);

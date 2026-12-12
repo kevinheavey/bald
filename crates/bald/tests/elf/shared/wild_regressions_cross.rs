@@ -4,6 +4,8 @@
 //! them, and Bald must link them or reject them cleanly.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 
 fn clang_targets(target: &str) -> bool {
@@ -239,8 +241,10 @@ fn wild_2993_riscv_tlsdesc_relocations() {
     let Some(t) = clang_targets("riscv64-linux-gnu").then(TestDir::new) else { return };
     let flags =
         ["--target=riscv64-linux-gnu", "-O2", "-fPIC", "-mtls-dialect=desc", "-ffreestanding", "-fno-stack-protector"];
-    let src = t.path("tls.c");
-    std::fs::write(&src, "__thread int tls_var __attribute__((tls_model(\"global-dynamic\"))) = 40;\nint _start(void) { return tls_var; }\n").unwrap();
+    let src = write_fixture(
+        t.path("tls.c"),
+        "__thread int tls_var __attribute__((tls_model(\"global-dynamic\"))) = 40;\nint _start(void) { return tls_var; }\n",
+    );
     let object = t.path("tls.o");
     let compiled = Command::new("clang").args(flags).arg("-c").arg(&src).arg("-o").arg(&object).output().unwrap();
     skip_unless!(compiled.status.success(), "skipping: clang has no RISC-V TLSDESC dialect");
@@ -264,8 +268,7 @@ fn wild_3015_riscv_out_of_order_relaxation_relocations() {
                   .4byte 0x00000097\n.4byte 0x000080e7\n.4byte 0x00000097\n.4byte 0x000080e7\ntarget:\nret\n\
                   .reloc _start + 8, R_RISCV_CALL, target\n.reloc _start + 8, R_RISCV_RELAX\n\
                   .reloc _start, R_RISCV_CALL, target\n.reloc _start, R_RISCV_RELAX\n";
-    let src = t.path("repro.s");
-    std::fs::write(&src, source).unwrap();
+    let src = write_fixture(t.path("repro.s"), source);
     let object = t.path("repro.o");
     // GNU as keeps the .reloc order; clang may sort it.
     let gnu = Command::new("riscv64-linux-gnu-as")
@@ -301,15 +304,13 @@ fn wild_3016_riscv_section_symbol_relocation_into_merged_strings() {
                  .reloc .Lhi + 4, R_RISCV_PCREL_LO12_I, .Lhi\n.reloc .Lhi + 4, R_RISCV_RELAX\n"
             ),
         );
-        let out = Command::new(bald_bfd_executable())
+        Command::new(bald_bfd_executable())
             .args(["-m", "elf64lriscv", "-static", "--gc-sections", "-e", "_start"])
             .arg(&entry)
             .arg(&relay)
             .arg("-o")
             .arg(t.path("out"))
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
     }
 }
 

@@ -4,14 +4,14 @@ use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
 fn assemble(t: &TestDir, name: &str, source: &str) {
-    let input = t.path(&format!("{name}.s"));
-    std::fs::write(&input, source).unwrap();
-    let out = Command::new("as").arg(input).arg("-o").arg(t.path(&format!("{name}.o"))).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let input = write_fixture(t.path(&format!("{name}.s")), source);
+    Command::new("as").arg(input).arg("-o").arg(t.path(&format!("{name}.o"))).checked_output();
 }
 
 fn archive(t: &TestDir) {
@@ -37,8 +37,7 @@ fn link(t: &TestDir, linker: &Path, output: &str, cache: &Path, expected: i32, c
     if linker != Path::new("ld") {
         command.arg("--no-fork").env("BALD_CACHE", cache);
     }
-    let out = command.output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    command.checked_output();
     assert_eq!(Command::new(t.path(output)).status().unwrap().code(), Some(expected));
 }
 
@@ -109,8 +108,7 @@ fn one_global_object_keeps_self_relocations_and_metadata() {
         "start",
         ".text\n.globl _start\n_start:\nmovabs $node,%rax\ncmp %rax,(%rax)\njne 1f\nmov $42,%edi\njmp 2f\n1: mov $1,%edi\n2: mov $60,%eax\nsyscall\n",
     );
-    let keep = t.path("keep.txt");
-    std::fs::write(&keep, "_start\nnode\n").unwrap();
+    let keep = write_fixture(t.path("keep.txt"), "_start\nnode\n");
     let bald = bald_bfd_executable();
     for file_local in [false, true] {
         let prefix = if file_local { ".file \"provider.c\"\n" } else { "" };
@@ -135,7 +133,7 @@ fn one_global_object_keeps_self_relocations_and_metadata() {
             vec!["--retain-symbols-file", keep.to_str().unwrap()],
         ] {
             let image = t.path("single.out");
-            let output = Command::new(&bald)
+            Command::new(&bald)
                 .args(&flags)
                 .arg("--no-fork")
                 .arg(t.path("start.o"))
@@ -143,9 +141,7 @@ fn one_global_object_keeps_self_relocations_and_metadata() {
                 .arg("-o")
                 .arg(&image)
                 .env("BALD_CACHE", "0")
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                .checked_output();
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
             let bytes = std::fs::read(&image).unwrap();
             let elf = Elf64View::parse(&bytes).unwrap();

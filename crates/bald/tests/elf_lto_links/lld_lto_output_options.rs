@@ -6,6 +6,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -101,8 +102,9 @@ fn shared_whole_program_visibility_devirtualizes() {
          int B::f(){return 2;}\nint call(A*a){return a->f();}\nA*make(){return new B;}\n",
     )
     .unwrap();
-    output_ok(
-        Command::new("clang++").current_dir(dir).args([
+    Command::new("clang++")
+        .current_dir(dir)
+        .args([
             "--target=x86_64-linux-gnu",
             "-fPIC",
             "-O2",
@@ -112,9 +114,8 @@ fn shared_whole_program_visibility_devirtualizes() {
             "v.cc",
             "-o",
             "v.o",
-        ]),
-        "v.cc",
-    );
+        ])
+        .checked_output();
     link(dir, &["-shared", "v.o", "-o", "out.so", "--lto-whole-program-visibility"]);
     let out = Command::new("llvm-objdump")
         .args(["-d", "--no-show-raw-insn", "--disassemble-symbols=_Z4callP1A"])

@@ -1,5 +1,6 @@
 //! Valid producer inputs and loader metadata found outside the local generators.
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::{compile_asm, fixture};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::Path;
@@ -38,8 +39,7 @@ fn dash_export_has_the_same_meaning_as_slash_export() {
     for reference in [true, false] {
         success(link(dir, reference, &["-export:foo", "/export:bar", "edit.o"]));
         let exports =
-            Command::new("llvm-readobj").current_dir(dir).args(["--coff-exports", "out.dll"]).output().unwrap();
-        assert!(exports.status.success());
+            Command::new("llvm-readobj").current_dir(dir).args(["--coff-exports", "out.dll"]).checked_output();
         assert!(String::from_utf8_lossy(&exports.stdout).contains("Name: foo"));
     }
 }

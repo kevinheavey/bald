@@ -1,7 +1,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_elf64_view::Elf64View;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -56,16 +57,14 @@ fn global_section_symbols_still_remap_merge_addends() {
         for driver in [bald_bfd_executable(), lld.clone()] {
             for threads in ["--threads=1", "--threads=4"] {
                 let image = t.path("image");
-                output_ok(
-                    Command::new(&driver)
-                        .env("BALD_CACHE", "0")
-                        .args(["--no-fork", threads])
-                        .arg(&first)
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image),
-                    "merge section-symbol link",
-                );
+                Command::new(&driver)
+                    .env("BALD_CACHE", "0")
+                    .args(["--no-fork", threads])
+                    .arg(&first)
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .checked_as("merge section-symbol link");
                 assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
                 let bytes = std::fs::read(&image).unwrap();
                 let view = Elf64View::parse(&bytes).unwrap();

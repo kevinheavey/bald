@@ -1,13 +1,14 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::ok;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
 
 fn have_clang_thin_lto(dir: &Path) -> bool {
-    let probe = dir.join("probe.c");
-    std::fs::write(&probe, "int main(void){return 0;}\n").unwrap();
+    let probe = write_fixture(dir.join("probe.c"), "int main(void){return 0;}\n");
     let out = Command::new("clang").args(["-flto=thin", "-c"]).arg(&probe).arg("-o").arg(dir.join("probe.o")).output();
     if !out.is_ok_and(|out| out.status.success()) {
         eprintln!("skipping: clang -flto=thin unavailable");
@@ -52,15 +53,13 @@ int main(int argc, char **argv) {
     )
     .unwrap();
     for name in ["d1", "d2"] {
-        ok(
-            Command::new("clang")
-                .args(["-O2", "-fcommon", "-flto=thin", "-c"])
-                .arg(format!("{name}.c"))
-                .arg("-o")
-                .arg(format!("{name}.o"))
-                .current_dir(dir),
-            "clang",
-        );
+        Command::new("clang")
+            .args(["-O2", "-fcommon", "-flto=thin", "-c"])
+            .arg(format!("{name}.c"))
+            .arg("-o")
+            .arg(format!("{name}.o"))
+            .current_dir(dir)
+            .checked_output();
     }
     let bald_dir = dir.join("bald-bin");
     std::fs::create_dir_all(&bald_dir).unwrap();
@@ -74,20 +73,18 @@ int main(int argc, char **argv) {
         ("thin", "thin", true, false),
     ] {
         for (name, mode) in [("d1", first), ("d2", second), ("d3", "thin")] {
-            ok(
-                Command::new("clang")
-                    .args([
-                        "-O2",
-                        "-fcommon",
-                        &format!("-flto={mode}"),
-                        "-c",
-                        &format!("{name}.c"),
-                        "-o",
-                        &format!("{name}.o"),
-                    ])
-                    .current_dir(dir),
-                "clang LTO variant",
-            );
+            Command::new("clang")
+                .args([
+                    "-O2",
+                    "-fcommon",
+                    &format!("-flto={mode}"),
+                    "-c",
+                    &format!("{name}.c"),
+                    "-o",
+                    &format!("{name}.o"),
+                ])
+                .current_dir(dir)
+                .checked_as("clang LTO variant");
             if hidden {
                 let path = dir.join(format!("{name}.o"));
                 let bytes = std::fs::read(&path).unwrap();
@@ -114,7 +111,7 @@ int main(int argc, char **argv) {
                 "guard=0 table=1\n",
                 "{tag}: {first}/{second}, hidden={hidden}, reverse={reverse}"
             );
-            let table = ok(Command::new("readelf").args(["--dyn-syms", "-W", tag]).current_dir(dir), "readelf");
+            let table = Command::new("readelf").args(["--dyn-syms", "-W", tag]).current_dir(dir).checked_output();
             let text = String::from_utf8_lossy(&table.stdout);
             let row = text.lines().find(|line| line.split_whitespace().last() == Some("table")).unwrap();
             assert_eq!(row.split_whitespace().nth(2), Some("256"), "{tag}: {row}");

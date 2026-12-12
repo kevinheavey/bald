@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// A clang driver that links with Bald as `ld.lld`.
 fn clang_link(t: &TestDir) -> Command {
@@ -46,7 +47,7 @@ fn lld_225546_wrap_of_memcpy_lowered_by_lto_resolves_the_wrapper() {
     );
     tool(&t, "clang", &["-O2", "-flto", "-c", "fail.c", "-o", "fail.o"]);
     tool(&t, "clang", &["-O2", "-flto", "-c", "wrap.c", "-o", "wrap.o"]);
-    output_ok(clang_link(&t).args(["-flto", "fail.o", "wrap.o", "-Wl,--wrap=memcpy", "-o", "w.out"]), "clang -flto");
+    clang_link(&t).args(["-flto", "fail.o", "wrap.o", "-Wl,--wrap=memcpy", "-o", "w.out"]).checked_output();
     let status = Command::new(t.path("w.out")).status().unwrap();
     assert_eq!(status.code(), Some(0), "memcpy was not wrapped");
 }
@@ -68,10 +69,10 @@ fn lld_148805_conflicting_profile_summaries_name_the_profile_mismatch() {
     );
     tool(&t, "clang", &["-O2", "-fprofile-generate", "a.c", "b.c", "-o", "gen"]);
     for (profile, args) in [("a", &[][..]), ("b", &["foo"][..])] {
-        output_ok(
-            Command::new(t.path("gen")).args(args).env("LLVM_PROFILE_FILE", t.path(&format!("{profile}.profraw"))),
-            "instrumented run",
-        );
+        Command::new(t.path("gen"))
+            .args(args)
+            .env("LLVM_PROFILE_FILE", t.path(&format!("{profile}.profraw")))
+            .checked_as("instrumented run");
         tool(&t, "llvm-profdata", &["merge", &format!("-output={profile}.profdata"), &format!("{profile}.profraw")]);
         tool(
             &t,

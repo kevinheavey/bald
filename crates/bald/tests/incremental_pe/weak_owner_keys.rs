@@ -1,5 +1,6 @@
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_section_bytes, read_at_rva, tools};
 use std::process::Command;
@@ -202,8 +203,7 @@ fn strict_lld_new_private_target_conflict_is_diagnosed_after_warm_edit() {
         bytes[symbols + 3 * 18..symbols + 4 * 18].copy_from_slice(&first);
         bytes[symbols + 4 * 18..symbols + 4 * 18 + 7].copy_from_slice(b"w000000");
         bytes[symbols + 5 * 18..symbols + 5 * 18 + 4].copy_from_slice(&0u32.to_le_bytes());
-        let owner = t.path("owner.obj");
-        std::fs::write(&owner, &bytes).unwrap();
+        let owner = write_fixture(t.path("owner.obj"), &bytes);
         let link = |fresh: bool| {
             bald_as_lld_link(t.dir.path())
                 .args([

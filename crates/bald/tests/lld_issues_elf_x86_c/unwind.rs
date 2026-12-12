@@ -1,4 +1,5 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 
 /// Compile C++ `source` with clang++ and `flags` into `<name>.o`.
@@ -37,10 +38,9 @@ fn lld_158011_emit_relocs_eh_frame_relocations_avoid_record_headers() {
     let flags = ["-O2", "-fPIC", "-mcmodel=large"];
     let first = clangxx(&t, "test1", &eh_source(1, "invalid_argument"), &flags);
     let second = clangxx(&t, "test2", &eh_source(2, "runtime_error"), &flags);
-    output_ok(
-        clangxx_link(&t).args(["-rdynamic", "-Wl,--emit-relocs", "-shared", "-o", "test.so", &first, &second]),
-        "clang++ -shared",
-    );
+    clangxx_link(&t)
+        .args(["-rdynamic", "-Wl,--emit-relocs", "-shared", "-o", "test.so", &first, &second])
+        .checked_output();
     let (bytes, list) = sections(&t.path("test.so"));
     let eh = list.iter().find(|s| s.name == ".eh_frame").expect(".eh_frame");
     let data = &bytes[eh.offset as usize..(eh.offset + eh.size) as usize];
@@ -151,7 +151,7 @@ fn lld_165139_gc_collects_a_dead_function_with_split_eh_code() {
     );
     assert!(readelf(&t, &["-SW"], &main).contains(".gcc_except_table._Z3foov"));
     let bar = clangxx(&t, "bar", "void bar() {}\n", &["-ffunction-sections"]);
-    output_ok(clangxx_link(&t).args(["-Wl,--gc-sections", &main, &bar, "-o", "a.out"]), "clang++");
+    clangxx_link(&t).args(["-Wl,--gc-sections", &main, &bar, "-o", "a.out"]).checked_output();
     let symbols = readelf(&t, &["-sW"], "a.out");
     // Neither foo nor its cold part `_Z3foov.cold` may survive.
     assert!(!symbols.contains("_Z3foov"), "dead foo (or its cold part) survived --gc-sections:\n{symbols}");
@@ -185,7 +185,7 @@ fn lld_156667_sframe_reference_to_discarded_comdat_links() {
         objects.push(object);
     }
     assert!(readelf(&t, &["-SW"], "second.o").contains(".sframe"));
-    output_ok(clangxx_link(&t).args(&objects).args(["-o", "program"]), "clang++");
+    clangxx_link(&t).args(&objects).args(["-o", "program"]).checked_output();
     let status = Command::new(t.path("program")).status().unwrap();
     assert_eq!(status.code(), Some(0));
 }

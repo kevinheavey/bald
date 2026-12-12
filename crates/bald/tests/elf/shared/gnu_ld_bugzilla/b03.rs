@@ -1,13 +1,13 @@
 //! Batch b03: GNU ld PRs 858-2112.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// `compiler <args> -o <out>` linking through Bald inside the temp dir; the
 /// link must succeed.
 fn b03_driver_link(t: &TestDir, compiler: &str, args: &[&str], name: &str) -> PathBuf {
     let out = t.path(name);
-    let result = driver(t, compiler).args(args).arg("-o").arg(&out).output().unwrap();
-    assert_success(&result);
+    driver(t, compiler).args(args).arg("-o").arg(&out).checked_output();
     out
 }
 
@@ -156,7 +156,7 @@ fn pr_996_many_objects_link_under_low_fd_limit() {
         inputs.push(copy.to_str().unwrap().to_owned());
     }
     let out = t.path("out");
-    let result = Command::new("sh")
+    Command::new("sh")
         .arg("-c")
         .arg("ulimit -n 16 && exec \"$0\" \"$@\"")
         .arg(bald_bfd_executable())
@@ -164,9 +164,7 @@ fn pr_996_many_objects_link_under_low_fd_limit() {
         .args(&inputs)
         .arg("-o")
         .arg(&out)
-        .output()
-        .unwrap();
-    assert_success(&result);
+        .checked_output();
     let (_, _, size) = b03_section(&out, ".data");
     assert_eq!(size, 200 * 4);
 }

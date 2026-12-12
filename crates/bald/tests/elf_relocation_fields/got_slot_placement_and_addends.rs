@@ -2,7 +2,8 @@
 //! data addends, and the slot forms absolute, local, TLS and preemptible
 //! targets take, against LLD.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::{Image, PT_TLS};
 use bald_test_support_host_tools::elf_symbols::{PT_GNU_RELRO, STT_SECTION, STT_TLS};
@@ -130,7 +131,7 @@ fn moved_static_got_slots_and_addends_execute() {
 }
 
 fn relocation_kinds(t: &AsmLinks, file: &str) -> Vec<String> {
-    let out = output_ok(Command::new("llvm-readelf").arg("-rW").arg(t.path(file)), "llvm-readelf");
+    let out = Command::new("llvm-readelf").arg("-rW").arg(t.path(file)).checked_output();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.lines()
         .filter(|line| line.contains(" R_AARCH64_"))
@@ -250,7 +251,7 @@ fn named_local_got_load_executes() {
         let target = Image::read(&t.path(&obj)).symbol_record("target");
         assert_eq!((target.value, target.size, target.kind, target.bind), (8, 0, 0, 0));
         // Instruction fixups keep the named local, unlike explicit .reloc.
-        let out = output_ok(Command::new("llvm-readelf").arg("-rW").arg(t.path(&obj)), "llvm-readelf");
+        let out = Command::new("llvm-readelf").arg("-rW").arg(t.path(&obj)).checked_output();
         assert_eq!(String::from_utf8_lossy(&out.stdout).matches(" target + 0").count(), 2);
         for flags in [
             &[][..],

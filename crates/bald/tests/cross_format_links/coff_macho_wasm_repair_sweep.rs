@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
@@ -24,8 +25,7 @@ fn bald_as(t: &P, name: &str) -> Command {
 
 /// Write `source` as `name` and compile it with `compiler` (`-O1 -c`).
 fn compile(t: &P, compiler: &[&str], name: &str, source: &str) -> PathBuf {
-    let path = t.path(name);
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(name), source);
     let object = path.with_extension("o");
     run(Command::new(compiler[0]).args(&compiler[1..]).args(["-O1", "-c"]).arg(&path).arg("-o").arg(&object));
     object
@@ -130,8 +130,7 @@ fn lld_symbol_table_names_resolved_weak_externals() {
 #[test]
 fn lld_mingw_auto_imported_slot_keeps_the_refptr_name() {
     let Some(t) = have(&["clang", "llvm-nm", "llvm-dlltool"]).then(P::new) else { return };
-    let def = t.path("foo.def");
-    std::fs::write(&def, "LIBRARY foo.dll\nEXPORTS\ndv DATA\n").unwrap();
+    let def = write_fixture(t.path("foo.def"), "LIBRARY foo.dll\nEXPORTS\ndv DATA\n");
     let implib = t.path("libfoo.a");
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&implib));
     let object = compile(

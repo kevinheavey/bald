@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use std::path::Path;
 use std::process::Command;
 
@@ -27,7 +28,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<(
         return Err(String::from_utf8_lossy(&linked.stderr).into_owned());
     }
     let ran = output_ok(&mut Command::new(dir.join(out)), out);
-    let dynamic = output_ok(Command::new("llvm-readelf").arg("-d").arg(dir.join(out)), "llvm-readelf -d");
+    let dynamic = Command::new("llvm-readelf").arg("-d").arg(dir.join(out)).checked_output();
     let needed = String::from_utf8_lossy(&dynamic.stdout)
         .lines()
         .filter_map(|line| line.split("Shared library: [").nth(1))

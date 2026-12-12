@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_as;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -37,16 +38,14 @@ fn speculative_root_parse_errors_only_matter_for_selected_members() {
             let image = t.path(&format!("image-{threads}-{fork}"));
             // Explicit -u foo precedes the entry root bar. foo pulls baz,
             // whose member defines bar before that entry root is settled.
-            output_ok(
-                Command::new(&linker)
-                    .env("BALD_CACHE", "0")
-                    .arg(fork)
-                    .arg(format!("--threads={threads}"))
-                    .args(["-u", "foo", "-e", "bar", "-o"])
-                    .arg(&image)
-                    .arg(&archive),
-                "link with unselected malformed root provider",
-            );
+            Command::new(&linker)
+                .env("BALD_CACHE", "0")
+                .arg(fork)
+                .arg(format!("--threads={threads}"))
+                .args(["-u", "foo", "-e", "bar", "-o"])
+                .arg(&image)
+                .arg(&archive)
+                .checked_as("link with unselected malformed root provider");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(37));
         }
     }

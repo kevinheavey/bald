@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::Path;
@@ -39,13 +40,11 @@ fn insert_timestamp_stamps_the_export_directory_not_the_debug_directory() {
         .map_or_else(|| std::path::PathBuf::from(GNU_PE_LD), std::path::PathBuf::from);
     skip_unless!(reference_ld.exists(), "skipping: {GNU_PE_LD} unavailable");
     let t = P::new();
-    let source = t.path("t.c");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("t.c"),
         "int __stdcall DllMainCRTStartup(void *h, unsigned r, void *p) { return 1; }\n\
          __declspec(dllexport) int answer(void) { return 42; }\n",
-    )
-    .unwrap();
+    );
     let object = t.path("t.o");
     run(Command::new("x86_64-w64-mingw32-gcc").args(["-O2", "-c"]).arg(&source).arg("-o").arg(&object));
     let link = |linker: &Path, out: &str| {

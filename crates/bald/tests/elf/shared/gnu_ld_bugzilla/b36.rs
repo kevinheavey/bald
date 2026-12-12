@@ -1,6 +1,7 @@
 //! Batch b36: GNU ld PRs 29843-30493.
 
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
 
 /// The bytes of `section` in `file`, from `objdump -s -j <section>`.
 fn b36_section_bytes(file: &Path, section: &str) -> Vec<u8> {
@@ -222,14 +223,12 @@ fn pr_30281_lto_symver_alias_with_version_script() {
     );
     write(&t, "pr30281.t", "GLIBC_2.2.5 {\n  global:\n    foo;\n};\n");
     let lib = t.path("pr30281.so");
-    let out = driver(&t, "gcc")
+    driver(&t, "gcc")
         .args(["-shared", "-Wl,--version-script,pr30281.t", "-O2", "-fPIC", "-flto-partition=max", "-flto=2"])
         .arg("pr30281.c")
         .arg("-o")
         .arg(&lib)
-        .output()
-        .unwrap();
-    assert_success(&out);
+        .checked_output();
     let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &lib);
     assert!(dynsym.contains(" foo@GLIBC_2.2.5"), "{dynsym}");
     assert!(dynsym.contains(" __collector_foo_2_2"), "{dynsym}");

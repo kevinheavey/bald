@@ -2,20 +2,20 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
 fn link(image: &Path, objects: &[&Path], flags: &[&str]) {
-    let out = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork"])
         .args(flags)
         .args(objects)
         .arg("-o")
         .arg(image)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 }
 
 #[test]
@@ -107,24 +107,20 @@ fn big_endian_riscv_variant_plt_reserves_dynamic_tag_and_marks_import() {
     let assembler = "riscv64-linux-gnu-as";
     bald_test_support_host_tools::skip_unless!(available(assembler), "skipping: {assembler} required");
     let t = TestDir::new();
-    let source = t.path("caller.s");
-    std::fs::write(
-        &source,
+    let source = write_fixture(
+        t.path("caller.s"),
         ".text\n.globl _start\n_start: call foo@plt\nret\n.globl foo\n.type foo,@function\n.variant_cc foo\n",
-    )
-    .unwrap();
+    );
     for (march, abi) in [("rv32gc", "ilp32d"), ("rv64gc", "lp64d")] {
         let object = t.path("caller.o");
-        let output = Command::new(assembler)
+        Command::new(assembler)
             .arg("-mbig-endian")
             .arg(format!("-march={march}"))
             .arg(format!("-mabi={abi}"))
             .arg(&source)
             .arg("-o")
             .arg(&object)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            .checked_output();
         let image = t.path("variant.so");
         link(&image, &[&object], &["-shared"]);
         let tags = readelf_stdout(&["-dW"], &image);

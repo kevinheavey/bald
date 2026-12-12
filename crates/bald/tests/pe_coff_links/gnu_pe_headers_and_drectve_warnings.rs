@@ -3,29 +3,25 @@
 //! are enabled), and an unrecognized `.drectve` option is quoted the way
 //! `pe-dll.c` quotes it, without the section's NUL padding.
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_pe::pe::P;
 use std::process::{Command, Output};
 
 fn assemble(t: &P, arch: &str, name: &str, source: &str) {
     std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
-    let output = Command::new(format!("{arch}-w64-mingw32-as"))
+    Command::new(format!("{arch}-w64-mingw32-as"))
         .current_dir(t.dir.path())
         .args([&format!("{name}.s"), "-o", &format!("{name}.o")])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "as: {}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
 }
 
 fn gnu_ld(t: &P, args: &[&str]) -> Output {
-    let output = Command::new(bald_test_support_base::bald_executable())
+    Command::new(bald_test_support_base::bald_executable())
         .env("BALD_CACHE", "0")
         .current_dir(t.dir.path())
         .args(["-flavor", "ld.bfd", "--no-fork"])
         .args(args)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "bald: {}", String::from_utf8_lossy(&output.stderr));
-    output
+        .checked_output()
 }
 
 fn size_of_headers(t: &P, image: &str) -> u32 {

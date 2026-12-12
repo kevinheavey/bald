@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::{cache, checked, compile_asm, fixture, link};
 use bald_test_support_macho::image::{c_str, load_commands, read_at_vmaddr, symbol_table};
 use std::path::Path;
@@ -143,9 +144,7 @@ fn hidden_archive_definitions_stay_private_in_patches() {
             let output = Command::new("llvm-objdump")
                 .current_dir(dir)
                 .args(["--macho", "--exports-trie", if fresh { "scratch/out" } else { "out" }])
-                .output()
-                .unwrap();
-            assert!(output.status.success());
+                .checked_output();
             assert!(!String::from_utf8_lossy(&output.stdout).contains("_hidden"));
         }
     }

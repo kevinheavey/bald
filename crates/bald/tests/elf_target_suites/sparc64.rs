@@ -1,6 +1,7 @@
 //! Debian ships no sparc64 C++ compiler, so the C++ test builds with
 //! `clang++ --target=sparc64` against the sysroot's `libstdc++.so.6`.
 
+use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -369,8 +370,7 @@ fn cxx_exceptions_unwind_across_a_library_and_through_gc_icf_and_relocatable_lin
     t.write("thrower.cc", THROWER);
     t.write("catcher.cc", CATCHER);
     let clang = |args: &[&str]| {
-        let out = Command::new("clang++").args(cxx_flags()).args(args).current_dir(t.dir.path()).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        Command::new("clang++").args(cxx_flags()).args(args).current_dir(t.dir.path()).checked_output();
     };
     clang(&["-fPIC", "-O2", "-c", "thrower.cc", "-o", "thrower-pic.o"]);
     clang(&["-g", "-O2", "-ffunction-sections", "-c", "thrower.cc", "catcher.cc"]);

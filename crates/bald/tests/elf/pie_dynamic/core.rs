@@ -1,21 +1,20 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::{bald_as_ld, ctor_dtor_program, glibc_static_available, link_via_gcc};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn dynamic_cxx_exceptions_shared_libstdcxx() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("exc.cpp");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("exc.cpp"),
         r#"
 #include <stdexcept>
 #include <cstdio>
@@ -25,10 +24,9 @@ int main() {
     return 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("exc.out");
-    output_ok(with_bald("g++", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&src), "g++");
+    with_bald("g++", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&src).checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "dyn\n");
     assert_eq!(res.status.code(), Some(21));
@@ -37,23 +35,18 @@ int main() {
 #[test]
 fn pie_default_gcc_link_and_aslr() {
     // A default gcc link is an ET_DYN PIE whose addresses vary under ASLR.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("aslr.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("aslr.c"),
         r#"
 #include <stdio.h>
 int global_var = 42;
 int main(void) { printf("%p %d\n", (void *)&global_var, global_var); return 7; }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("aslr.out");
-    output_ok(with_bald("gcc", &t).arg("-o").arg(&exe).arg(&src), "gcc");
+    with_bald("gcc", &t).arg("-o").arg(&exe).arg(&src).checked_output();
 
     // ET_DYN (type 3).
     let bytes = std::fs::read(&exe).unwrap();
@@ -71,14 +64,10 @@ int main(void) { printf("%p %d\n", (void *)&global_var, global_var); return 7; }
 
 #[test]
 fn pie_cxx_exceptions_and_data() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("p.cpp");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("p.cpp"),
         r#"
 #include <stdexcept>
 #include <cstdio>
@@ -89,10 +78,9 @@ int main() {
     return 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("p.out");
-    output_ok(with_bald("g++", &t).arg("-o").arg(&exe).arg(&src), "g++");
+    with_bald("g++", &t).arg("-o").arg(&exe).arg(&src).checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "caught\n");
     assert_eq!(res.status.code(), Some(24));
@@ -106,9 +94,8 @@ fn pie_rust_program() {
         return;
     }
     let t = TestDir::new();
-    let src = t.path("hi.rs");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("hi.rs"),
         r#"
 fn main() {
     let v: Vec<String> = (1..=3).map(|i| format!("r{i}")).collect();
@@ -117,14 +104,16 @@ fn main() {
     std::process::exit(if r.is_err() { 19 } else { 1 });
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("hi.out");
     let bdir = bald_as_ld(&t);
-    output_ok(
-        Command::new("rustc").arg("-C").arg(format!("link-arg=-B{}", bdir.display())).arg("-o").arg(&exe).arg(&src),
-        "rustc",
-    );
+    Command::new("rustc")
+        .arg("-C")
+        .arg(format!("link-arg=-B{}", bdir.display()))
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "r1-r2-r3\n");
     assert_eq!(res.status.code(), Some(19));
@@ -143,10 +132,7 @@ fn constructors_run_in_pie() {
 }
 
 fn check_constructors(flags: &[&str]) {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let exe = link_via_gcc(&t, "cd.c", ctor_dtor_program(), flags);
     let res = run(&exe);
@@ -159,24 +145,19 @@ fn check_constructors(flags: &[&str]) {
 fn cxx_static_initializer_runs_pie() {
     // The everyday case: a C++ global object whose constructor has a side
     // effect, linked as a default PIE.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("g.cpp");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("g.cpp"),
         r#"
 #include <cstdio>
 struct G { int v; G() { v = 88; } ~G() { fputs("gone\n", stderr); } };
 static G g;
 int main() { printf("v=%d\n", g.v); return g.v == 88 ? 0 : 1; }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("g.out");
-    output_ok(with_bald("g++", &t).arg("-o").arg(&exe).arg(&src), "g++");
+    with_bald("g++", &t).arg("-o").arg(&exe).arg(&src).checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "v=88\n");
     assert_eq!(res.status.code(), Some(0));
@@ -188,18 +169,13 @@ int main() { printf("v=%d\n", g.v); return g.v == 88 ? 0 : 1; }
 /// file pages between segments, would otherwise break).
 #[test]
 fn over_page_aligned_data_stays_aligned_in_pie_and_shared_library() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let lib = t.path("big.c");
-    std::fs::write(
-        &lib,
+    let lib = write_fixture(
+        t.path("big.c"),
         "_Alignas(1 << 20) char big[16] = {1};\n\
          long misalign(void) { return (long)big & ((1 << 20) - 1); }\n",
-    )
-    .unwrap();
+    );
     let main = t.path("main.c");
     std::fs::write(&main, "long misalign(void);\nint main(void) { return misalign() != 0; }\n").unwrap();
     let load_aligns = |image: &std::path::Path| -> Vec<String> {
@@ -212,28 +188,28 @@ fn over_page_aligned_data_stays_aligned_in_pie_and_shared_library() {
     };
     for (name, extra) in [("pie", &[][..]), ("pie-shared-pages", &["-Wl,-z,noseparate-code"][..])] {
         let exe = t.path(name);
-        output_ok(
-            with_bald("gcc", &t).args(["-O1", "-fPIE", "-pie", "-o"]).arg(&exe).args([&main, &lib]).args(extra),
-            "link",
-        );
+        with_bald("gcc", &t)
+            .args(["-O1", "-fPIE", "-pie", "-o"])
+            .arg(&exe)
+            .args([&main, &lib])
+            .args(extra)
+            .checked_as("link");
         assert!(load_aligns(&exe).iter().any(|align| align == "0x100000"));
         for _ in 0..4 {
             assert!(run(&exe).status.success(), "{name}: `big` is misaligned");
         }
     }
     let so = t.path("libbig.so");
-    output_ok(with_bald("gcc", &t).args(["-O1", "-fPIC", "-shared", "-o"]).arg(&so).arg(&lib), "link");
+    with_bald("gcc", &t).args(["-O1", "-fPIC", "-shared", "-o"]).arg(&so).arg(&lib).checked_as("link");
     assert!(load_aligns(&so).iter().any(|align| align == "0x100000"));
     let user = t.path("user");
-    output_ok(
-        with_bald("gcc", &t)
-            .arg("-o")
-            .arg(&user)
-            .arg(&main)
-            .arg(&so)
-            .arg(format!("-Wl,-rpath,{}", t.dir.path().display())),
-        "link",
-    );
+    with_bald("gcc", &t)
+        .arg("-o")
+        .arg(&user)
+        .arg(&main)
+        .arg(&so)
+        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+        .checked_as("link");
     for _ in 0..4 {
         assert!(run(&user).status.success(), "shared: `big` is misaligned");
     }

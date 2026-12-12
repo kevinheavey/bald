@@ -2,6 +2,8 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::macho::{Sdk, have_arm64_clang};
@@ -32,9 +34,7 @@ fn gnu_link(t: &P, image: &Path, cache: &str, inputs: &[&Path]) -> String {
         .args(["--no-fork", "--stats", "-m", "i386pep", "-e", "start", "--no-insert-timestamp", "--incremental", "-o"])
         .arg(image)
         .args(inputs)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
@@ -80,8 +80,7 @@ fn macho_flags(image: &Path) -> u32 {
 }
 
 fn clang_arm64(t: &P, name: &str, source: &str) -> std::path::PathBuf {
-    let path = t.path(&format!("{name}.c"));
-    std::fs::write(&path, source).unwrap();
+    let path = write_fixture(t.path(&format!("{name}.c")), source);
     let object = t.path(&format!("{name}.o"));
     run(Command::new("clang").args(["-target", "arm64-apple-macos13", "-O1", "-c"]).arg(&path).arg("-o").arg(&object));
     object

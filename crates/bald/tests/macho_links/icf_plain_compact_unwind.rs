@@ -1,4 +1,4 @@
-use bald_test_support_base::elf_core::output_ok;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, have_tools, sym_addr};
 
 #[test]
@@ -32,15 +32,13 @@ fn ordinary_unwind_encodings_and_missing_records_prevent_folding() {
                     &[],
                 );
                 let image = t.path("out.dylib");
-                output_ok(
-                    bald_test_support_macho::macho::link_command()
-                        .args(["-dylib", "-arch", arch, mode, "--no-fork"])
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image)
-                        .env("BALD_CACHE", t.path(mode)),
-                    "link ordinary compact unwind records",
-                );
+                bald_test_support_macho::macho::link_command()
+                    .args(["-dylib", "-arch", arch, mode, "--no-fork"])
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .env("BALD_CACHE", t.path(mode))
+                    .checked_as("link ordinary compact unwind records");
                 let a = sym_addr(&image, "_a");
                 assert_eq!(a, sym_addr(&image, "_c"), "{arch}/{mode}: clones");
                 assert_eq!(a == sym_addr(&image, "_b"), revision == 3, "{arch}/{mode}/{revision}: unwind rules");

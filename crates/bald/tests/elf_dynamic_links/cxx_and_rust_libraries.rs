@@ -3,6 +3,7 @@
 use crate::support::mc;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -43,9 +44,10 @@ fn gnu_gc_sections_keeps_nonalloc_section_defining_exported_symbol() {
         ".text\n.globl __rustc_proc_macro_decls\n__rustc_proc_macro_decls:\nret\n\
          .section .note.GNU-stack,\"\",@progbits\n",
     );
-    let list = t.path("list");
-    std::fs::write(&list, "{\n  global:\n    __rustc_proc_macro_decls;\n    rust_metadata_pm;\n  local:\n    *;\n};\n")
-        .unwrap();
+    let list = write_fixture(
+        t.path("list"),
+        "{\n  global:\n    __rustc_proc_macro_decls;\n    rust_metadata_pm;\n  local:\n    *;\n};\n",
+    );
     let vs = format!("--version-script={}", list.display());
     let so = bald(&t, "libpm.so", &["-m", "elf_x86_64", "-shared", "--gc-sections", &vs], &[&code, &rmeta]);
     assert!(

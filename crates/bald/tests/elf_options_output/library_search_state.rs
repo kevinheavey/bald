@@ -4,6 +4,7 @@
 //! each bald link also matches its fresh incremental twin.
 
 use bald_test_support_base::bald_as;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;
@@ -123,13 +124,11 @@ fn default_library_directories_follow_user_paths() {
     let native = OsStr::from_bytes(b"arm-main\xff.o");
     std::fs::copy(t.path(&cross), t.path("").join(native)).unwrap();
     let library_dir = format!("-L{}", t.path("sdk/usr/lib/aarch64-linux-gnu").display());
-    let lld = Command::new(reference_lld_path(Flavor::LdLld))
+    Command::new(reference_lld_path(Flavor::LdLld))
         .current_dir(t.path(""))
         .args(["-m", "aarch64linux", &library_dir, &sysroot, "-lfoo", "-o", "reference"])
         .arg(native)
-        .output()
-        .unwrap();
-    assert!(lld.status.success(), "{}", String::from_utf8_lossy(&lld.stderr));
+        .checked_output();
     let args = [native.to_owned(), sysroot.into(), "-lfoo".into()];
     let image = native_pair(&t, &args);
     assert_eq!(u16::from_le_bytes([image[18], image[19]]), 183);

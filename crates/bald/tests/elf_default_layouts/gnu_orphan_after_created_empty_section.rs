@@ -3,6 +3,7 @@
 //! places orphans; empty, it has no flags then, so no orphan follows it.
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 
 #[test]
 fn an_orphan_does_not_follow_an_empty_section_that_assigns() {
@@ -14,15 +15,13 @@ fn an_orphan_does_not_follow_an_empty_section_that_assigns() {
         &[],
     );
     for body in ["r = .;", "FILL(0x90)", "PROVIDE_HIDDEN(r = .);"] {
-        let script = t.path("link.t");
-        std::fs::write(
-            &script,
+        let script = write_fixture(
+            t.path("link.t"),
             format!(
                 "SECTIONS {{\n  . = 0x400000;\n  .text : {{ *(.text) }}\n  .rodata : {{ {body} }}\n\
                  \x20 .custom : {{ *(foo) }}\n  .data : {{ *(.data) }}\n}}\n"
             ),
-        )
-        .unwrap();
+        );
         let exe = t.link_ok(&["-flavor", "ld.bfd", "-static", "-T", script.to_str().unwrap()]);
         let sections = readelf_stdout(&["-SW"], &exe);
         let order: Vec<&str> = sections

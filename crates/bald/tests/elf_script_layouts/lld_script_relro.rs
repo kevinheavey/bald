@@ -3,6 +3,7 @@ use crate::support::hex;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -64,14 +65,13 @@ fn lld_sections_between_data_segment_align_and_relro_end_are_relro() {
          .section .data.rel.ro,\"aw\"\n.quad 2\n.data\n.quad 3\n",
         &["--target=x86_64-linux-gnu"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("r.lds"),
         "SECTIONS {\n  . = 0x400000 + SIZEOF_HEADERS;\n  .text : { *(.text) }\n\
          . = DATA_SEGMENT_ALIGN (CONSTANT (MAXPAGESIZE), CONSTANT (COMMONPAGESIZE));\n\
          .data.read_mostly : { *(.data.read_mostly) }\n  .data.rel.ro : { *(.data.rel.ro) }\n\
          . = DATA_SEGMENT_RELRO_END (0, .);\n  .data : { *(.data) }\n  . = DATA_SEGMENT_END (.);\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-Tr.lds", object.to_str().unwrap()];
     let (lld, bald) = link_both(&t, &args, "image");
     let mostly = symbol(&lld, "mostly");
@@ -102,22 +102,20 @@ fn lld_insert_sections_match_inputs_in_script_order() {
          void Reset(void) { dma_buf[0] = 1; log_buf[0] = 2; for (;;); }\n",
         &["--target=thumbv7em-none-eabi", "-O2"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("memory.x"),
         "MEMORY\n{\n  FLASH : ORIGIN = 0x08000000, LENGTH = 256K\n  RAM : ORIGIN = 0x20000000, LENGTH = 64K\n\
          SRAM2 : ORIGIN = 0x10000000, LENGTH = 16K\n}\nSECTIONS\n{\n  .sram2 (NOLOAD) : ALIGN(4)\n  {\n\
          *(.uninit.sram2 .uninit.sram2.*);\n    . = ALIGN(4);\n  } > SRAM2\n} INSERT AFTER .uninit;\n",
-    )
-    .unwrap();
-    std::fs::write(
+    );
+    write_fixture(
         t.path("link.x"),
         "INCLUDE memory.x\nENTRY(Reset);\nSECTIONS\n{\n  .text : { *(.text .text.*); } > FLASH\n\
          .data : ALIGN(4) { *(.data .data.*); . = ALIGN(4); } > RAM AT>FLASH\n\
          .bss (NOLOAD) : ALIGN(4) { *(.bss .bss.*); *(COMMON); . = ALIGN(4); } > RAM\n\
          .uninit (NOLOAD) : ALIGN(4) { . = ALIGN(4); __suninit = .; *(.uninit .uninit.*); . = ALIGN(4); \
          __euninit = .; } > RAM\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-Tlink.x", object.to_str().unwrap()];
     let (lld, bald) = link_both(&t, &args, "image");
     assert_eq!(symbol(&lld, "dma_buf"), 0x1000_0000, "lld places the buffer in SRAM2");
@@ -143,13 +141,12 @@ fn lld_script_got_entry_alone_makes_no_got_plt() {
          void _start(void) { if (optional_hook) optional_hook(); for (;;); }\n",
         &["--target=x86_64-linux-gnu", "-O2", "-fPIE"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("w.lds"),
         "SECTIONS {\n  . = 0x200000;\n  .text : { *(.text*) }\n  .got : { *(.got) }\n  .data : { *(.data*) }\n\
          .bss : { *(.bss*) }\n  /DISCARD/ : { *(.eh_frame) *(.comment) *(.note*) }\n\
          .symtab 0 : { *(.symtab) }\n  .strtab 0 : { *(.strtab) }\n  .shstrtab 0 : { *(.shstrtab) }\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-Tw.lds", "--orphan-handling=error", object.to_str().unwrap()];
     let lld = link(&t, true, &args, "image.lld");
     assert!(!readelf_stdout(&["-SW"], &lld).contains(".got.plt"), "lld makes no .got.plt");
@@ -180,13 +177,12 @@ fn lld_script_places_ibt_plt_sec_where_the_script_names_it() {
         "extern int ext_fn(int); extern int ext2(int);\nint f(int x) { return ext_fn(x) + ext2(x); }\n",
         &["--target=x86_64-linux-gnu", "-O2", "-fPIC", "-fcf-protection=full"],
     );
-    std::fs::write(
+    write_fixture(
         t.path("ibt.lds"),
         "SECTIONS {\n  .init : { KEEP (*(SORT_NONE(.init))) }\n  .plt : { *(.plt) *(.iplt) }\n\
          .plt.got : { *(.plt.got) }\n  .plt.sec : { *(.plt.sec) }\n  .text : { *(.text .text.*) }\n\
          .fini : { KEEP (*(SORT_NONE(.fini))) }\n  etext = .;\n  .data : { *(.data .data.*) }\n}\n",
-    )
-    .unwrap();
+    );
     let args = ["-shared", "-Tibt.lds", object.to_str().unwrap()];
     let (lld, bald) = link_both(&t, &args, "lib");
     let (plt_sec, _) = section(&lld, ".plt.sec").expect("lld splits the IBT PLT");

@@ -4,9 +4,12 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{
     dynsym_defines, readelf_ok, run_with_library_path, with_bald, with_bald_in_dir,
 };
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_elf::elf_debug::readelf_dynamic;
 use bald_test_support_elf::elf_fixtures::START_EXIT_STATIC_VALUE;
 use bald_test_support_host_tools::skip_unless;
@@ -24,24 +27,20 @@ fn defsym_injects_absolute_symbol() {
         "skipping: glibc/gcc not available",
     ));
     let t = TestDir::new();
-    let src = t.path("ds.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("ds.c"),
         "#include <stdio.h>\nextern char cfg[];\nint main(void){unsigned long v=(unsigned long)cfg;printf(\"v=0x%lx\\n\",v);return v==0x40000?66:1;}\n",
-    )
-    .unwrap();
+    );
     let obj = t.path("ds.o");
-    output_ok(Command::new("cc").args(["-O2", "-fno-pic", "-c", "-o"]).arg(&obj).arg(&src), "cc");
+    Command::new("cc").args(["-O2", "-fno-pic", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
     let exe = t.path("ds.out");
     // A forward multi-hop chain that ends in an absolute value.
-    output_ok(
-        with_bald("gcc", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&obj).args([
-            "-Wl,--defsym=cfg=middle_cfg",
-            "-Wl,--defsym=middle_cfg=base_cfg",
-            "-Wl,--defsym=base_cfg=0x40000",
-        ]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-no-pie", "-o"])
+        .arg(&exe)
+        .arg(&obj)
+        .args(["-Wl,--defsym=cfg=middle_cfg", "-Wl,--defsym=middle_cfg=base_cfg", "-Wl,--defsym=base_cfg=0x40000"])
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "v=0x40000\n");
     assert_eq!(res.status.code(), Some(66));
@@ -50,31 +49,33 @@ fn defsym_injects_absolute_symbol() {
 #[test]
 fn defsym_aliases_one_symbol_to_another() {
     // --defsym alias=target makes `alias` reach `target`'s definition.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    std::fs::write(t.path("da.c"), "int real_func(void){ return 77; }\nint real_data = 42;\n").unwrap();
-    std::fs::write(t.path("dm.c"),
-        "extern int alias_func(void);\nextern int alias_data;\nint main(void){ return alias_func() + alias_data - 119; }\n").unwrap();
+    write_fixture(t.path("da.c"), "int real_func(void){ return 77; }\nint real_data = 42;\n");
+    write_fixture(
+        t.path("dm.c"),
+        "extern int alias_func(void);\nextern int alias_data;\nint main(void){ return alias_func() + alias_data - 119; }\n",
+    );
     let obj = |n: &str| -> PathBuf {
         let o = t.path(n).with_extension("o");
-        output_ok(Command::new("gcc").args(["-O2", "-fno-pic", "-c"]).arg(t.path(n)).arg("-o").arg(&o), "gcc");
+        Command::new("gcc").args(["-O2", "-fno-pic", "-c"]).arg(t.path(n)).arg("-o").arg(&o).checked_output();
         o
     };
     let (ao, mo) = (obj("da.c"), obj("dm.c"));
     let exe = t.path("da.out");
     // A multi-hop alias chain, listed from its defined target outward.
-    output_ok(
-        with_bald("gcc", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&mo).arg(&ao).args([
+    with_bald("gcc", &t)
+        .args(["-no-pie", "-o"])
+        .arg(&exe)
+        .arg(&mo)
+        .arg(&ao)
+        .args([
             "-Wl,--defsym,middle_data=real_data",
             "-Wl,--defsym,middle_func=real_func",
             "-Wl,--defsym,alias_func=middle_func",
             "-Wl,--defsym,alias_data=middle_data",
-        ]),
-        "defsym alias link",
-    );
+        ])
+        .checked_as("defsym alias link");
     assert_eq!(run(&exe).status.code(), Some(0)); // 77 + 42 - 119 == 0
 
     // Aliasing to an undefined target is a clear error.
@@ -123,16 +124,14 @@ fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
     let mut prior = None;
     for workers in [1, 8] {
         let exe = t.path(&format!("cycle-{workers}"));
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .arg("--no-fork")
-                .arg(format!("--threads={workers}"))
-                .arg("-o")
-                .arg(&exe)
-                .args([&main, &a, &b, &a]),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .arg("--no-fork")
+            .arg(format!("--threads={workers}"))
+            .arg("-o")
+            .arg(&exe)
+            .args([&main, &a, &b, &a])
+            .checked_output();
         assert_eq!(run(&exe).status.code(), Some(42));
         let bytes = std::fs::read(&exe).unwrap();
         if let Some(prior) = &prior {
@@ -176,16 +175,14 @@ fn wrap_redirects_undefined_references() {
         &["-O2"],
     );
     let exe = t.path("w.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-o"])
-            .arg(&exe)
-            .arg(t.path("wm.o"))
-            .arg(t.path("wt.o"))
-            .arg(t.path("ww.o"))
-            .arg("-Wl,--wrap=real_target"),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(t.path("wm.o"))
+        .arg(t.path("wt.o"))
+        .arg(t.path("ww.o"))
+        .arg("-Wl,--wrap=real_target")
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "r=1010\n");
     assert_eq!(res.status.code(), Some(55));
@@ -211,16 +208,14 @@ fn wrap_real_reference_extracts_archive_member() {
     );
     let real_archive = t.archive("libwrap-real-only.a", &[&real], "rcs");
     let exe = t.path("wra.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-o"])
-            .arg(&exe)
-            .arg(t.path("wra-main.o"))
-            .arg(t.path("wra-wrap.o"))
-            .arg(&real_archive)
-            .arg("-Wl,--wrap=wrapped_archive_target"),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(t.path("wra-main.o"))
+        .arg(t.path("wra-wrap.o"))
+        .arg(&real_archive)
+        .arg("-Wl,--wrap=wrapped_archive_target")
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "r=1010\n");
     assert_eq!(res.status.code(), Some(56));
@@ -264,21 +259,18 @@ fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
         "skipping: glibc/gcc not available",
     ));
     let mut t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("compat.c"),
         "int compat_impl(int x){return x*9;}\n__asm__(\".symver compat_impl,versioned_choice@COMPAT_1\");\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("compat.map"), "COMPAT_1 { global: versioned_choice; local: *; };\n").unwrap();
-    let compat = t.path("libcompat-only.so");
-    output_ok(
-        Command::new("gcc")
-            .args(["-shared", "-fpic", "-o"])
-            .arg(&compat)
-            .arg(t.path("compat.c"))
-            .arg(format!("-Wl,--version-script={}", t.path("compat.map").display())),
-        "gcc",
     );
+    write_fixture(t.path("compat.map"), "COMPAT_1 { global: versioned_choice; local: *; };\n");
+    let compat = t.path("libcompat-only.so");
+    Command::new("gcc")
+        .args(["-shared", "-fpic", "-o"])
+        .arg(&compat)
+        .arg(t.path("compat.c"))
+        .arg(format!("-Wl,--version-script={}", t.path("compat.map").display()))
+        .checked_output();
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &compat);
     assert!(dynsyms.contains("versioned_choice@COMPAT_1"));
     assert!(!dynsyms.contains("versioned_choice@@COMPAT_1"));
@@ -291,10 +283,13 @@ fn nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference() {
     );
     let real_archive = t.archive("libchoice.a", &[&real], "rcs");
     let exe = t.path("choice.out");
-    output_ok(
-        with_bald("gcc", &t).args(["-O2", "-o"]).arg(&exe).arg(t.path("choice-main.o")).arg(&real_archive).arg(&compat),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(t.path("choice-main.o"))
+        .arg(&real_archive)
+        .arg(&compat)
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "r=10\n");
     assert_eq!(res.status.code(), Some(57));
@@ -309,36 +304,31 @@ fn version_script_filters_and_versions_exports() {
         "skipping: glibc/gcc not available",
     ));
     let t = TestDir::new();
-    let libsrc = t.path("vl.c");
-    std::fs::write(&libsrc, "int public_api(int x){return x+1;}\nint internal_helper(int x){return x*2;}\n").unwrap();
+    let libsrc =
+        write_fixture(t.path("vl.c"), "int public_api(int x){return x+1;}\nint internal_helper(int x){return x*2;}\n");
     let libobj = t.path("vl.o");
-    output_ok(Command::new("cc").args(["-O2", "-fpic", "-c", "-o"]).arg(&libobj).arg(&libsrc), "cc");
-    let script = t.path("v.map");
-    std::fs::write(&script, "LIBV_1.0 {\n global: public_api;\n local: *;\n};\n").unwrap();
+    Command::new("cc").args(["-O2", "-fpic", "-c", "-o"]).arg(&libobj).arg(&libsrc).checked_output();
+    let script = write_fixture(t.path("v.map"), "LIBV_1.0 {\n global: public_api;\n local: *;\n};\n");
     let libso = t.path("vl.so");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-shared", "-fpic", "-o"])
-            .arg(&libso)
-            .arg(&libobj)
-            .arg(format!("-Wl,--version-script={}", script.display()))
-            .args(["-Wl,-soname,vl.so"]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-shared", "-fpic", "-o"])
+        .arg(&libso)
+        .arg(&libobj)
+        .arg(format!("-Wl,--version-script={}", script.display()))
+        .args(["-Wl,-soname,vl.so"])
+        .checked_output();
 
     let ds = readelf_stdout(&["--dyn-syms"], &libso);
     assert!(ds.contains("public_api@@LIBV_1.0"), "public_api not versioned:\n{ds}");
     assert!(!ds.contains("internal_helper"), "internal_helper leaked into dynsym:\n{ds}");
 
     // A consumer links against it, records public_api@LIBV_1.0, and runs.
-    let usrc = t.path("vu.c");
-    std::fs::write(
-        &usrc,
+    let usrc = write_fixture(
+        t.path("vu.c"),
         "#include <stdio.h>\nextern int public_api(int);\nint main(void){printf(\"r=%d\\n\", public_api(41));return public_api(41)==42?77:1;}\n",
-    )
-    .unwrap();
+    );
     let uexe = t.path("vu.out");
-    output_ok(with_bald("gcc", &t).arg("-o").arg(&uexe).arg(&usrc).arg(&libso), "consumer link");
+    with_bald("gcc", &t).arg("-o").arg(&uexe).arg(&usrc).arg(&libso).checked_as("consumer link");
     let need = readelf_stdout(&["-V"], &uexe);
     assert!(need.contains("LIBV_1.0"), "consumer did not record the version dependency");
     let res = run_with_library_path(&uexe, t.dir.path());
@@ -350,22 +340,21 @@ fn version_script_filters_and_versions_exports() {
 fn version_script_extern_cpp_matches_demangled_exports() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 C++ toolchain unavailable");
     let t = TestDir::new();
-    let source = t.path("cpp-version.cc");
-    std::fs::write(&source, "namespace ns { int visible(int x){return x+1;} int hidden(int x){return x-1;} }\n")
-        .unwrap();
-    let object = t.path("cpp-version.o");
-    output_ok(Command::new("c++").args(["-O2", "-fpic", "-c", "-o"]).arg(&object).arg(&source), "c++");
-    let script = t.path("cpp-version.map");
-    std::fs::write(&script, "CPP_1 { global: extern \"C++\" { ns::visible*; }; local: *; };\n").unwrap();
-    let library = t.path("libcpp-version.so");
-    output_ok(
-        with_bald("c++", &t)
-            .args(["-shared", "-o"])
-            .arg(&library)
-            .arg(&object)
-            .arg(format!("-Wl,--version-script={}", script.display())),
-        "c++",
+    let source = write_fixture(
+        t.path("cpp-version.cc"),
+        "namespace ns { int visible(int x){return x+1;} int hidden(int x){return x-1;} }\n",
     );
+    let object = t.path("cpp-version.o");
+    Command::new("c++").args(["-O2", "-fpic", "-c", "-o"]).arg(&object).arg(&source).checked_output();
+    let script =
+        write_fixture(t.path("cpp-version.map"), "CPP_1 { global: extern \"C++\" { ns::visible*; }; local: *; };\n");
+    let library = t.path("libcpp-version.so");
+    with_bald("c++", &t)
+        .args(["-shared", "-o"])
+        .arg(&library)
+        .arg(&object)
+        .arg(format!("-Wl,--version-script={}", script.display()))
+        .checked_output();
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
     assert!(symbols.contains("_ZN2ns7visibleEi@@CPP_1"), "{symbols}");
     assert!(!symbols.contains("_ZN2ns6hiddenEi"), "{symbols}");
@@ -387,23 +376,19 @@ fn whole_archive_forces_unreferenced_members() {
     let used = t.obj("wg.c", "int used_fn(void){return 10;}\n", &["-O2"]);
     let lib = t.archive("libwa.a", &[&unused, &used], "rcs");
 
-    let main_src = t.path("wm.c");
-    std::fs::write(
-        &main_src,
+    let main_src = write_fixture(
+        t.path("wm.c"),
         "#include <stdio.h>\nextern int used_fn(void);\nint main(void){printf(\"u=%d\\n\", used_fn());return 0;}\n",
-    )
-    .unwrap();
-    let exe = t.path("wa.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-o"])
-            .arg(&exe)
-            .arg(&main_src)
-            .arg("-Wl,--whole-archive")
-            .arg(&lib)
-            .arg("-Wl,--no-whole-archive"),
-        "gcc",
     );
+    let exe = t.path("wa.out");
+    with_bald("gcc", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(&main_src)
+        .arg("-Wl,--whole-archive")
+        .arg(&lib)
+        .arg("-Wl,--no-whole-archive")
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "ctor\nu=10\n");
     assert_eq!(res.status.code(), Some(0));
@@ -418,30 +403,25 @@ fn rpath_and_cross_dso_exceptions() {
         "skipping: glibc/g++ not available",
     ));
     let t = TestDir::new();
-    let libsrc = t.path("libx.cpp");
-    std::fs::write(
-        &libsrc,
+    let libsrc = write_fixture(
+        t.path("libx.cpp"),
         r#"
 #include <stdexcept>
 __attribute__((visibility("default"))) void do_throw(int x) {
     if (x < 0) throw std::runtime_error("neg");
 }
 "#,
-    )
-    .unwrap();
-    let libso = t.path("libx.so");
-    output_ok(
-        with_bald("g++", &t)
-            .args(["-O2", "-fpic", "-shared", "-fvisibility=hidden", "-o"])
-            .arg(&libso)
-            .arg(&libsrc)
-            .arg("-Wl,-soname,libx.so"),
-        "library link",
     );
+    let libso = t.path("libx.so");
+    with_bald("g++", &t)
+        .args(["-O2", "-fpic", "-shared", "-fvisibility=hidden", "-o"])
+        .arg(&libso)
+        .arg(&libsrc)
+        .arg("-Wl,-soname,libx.so")
+        .checked_as("library link");
 
-    let appsrc = t.path("appx.cpp");
-    std::fs::write(
-        &appsrc,
+    let appsrc = write_fixture(
+        t.path("appx.cpp"),
         r#"
 #include <cstdio>
 #include <stdexcept>
@@ -452,19 +432,15 @@ int main() {
     return caught ? 71 : 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("appx.out");
     let dir = t.dir.path().to_str().unwrap();
-    output_ok(
-        with_bald("g++", &t).args(["-O2", "-o"]).arg(&exe).arg(&appsrc).args([
-            "-L",
-            dir,
-            "-lx",
-            &format!("-Wl,-rpath,{dir}"),
-        ]),
-        "application link",
-    );
+    with_bald("g++", &t)
+        .args(["-O2", "-o"])
+        .arg(&exe)
+        .arg(&appsrc)
+        .args(["-L", dir, "-lx", &format!("-Wl,-rpath,{dir}")])
+        .checked_as("application link");
 
     let rd = readelf_stdout(&["-d"], &exe);
     assert!(rd.contains("RUNPATH") && rd.contains(dir), "no DT_RUNPATH:\n{rd}");
@@ -484,9 +460,8 @@ fn merge_section_with_relocations_not_merged() {
         "skipping: glibc/g++ not available",
     ));
     let t = TestDir::new();
-    let src = t.path("fn.cpp");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("fn.cpp"),
         r#"
 #include <cstdio>
 #include <functional>
@@ -499,10 +474,9 @@ int main() {
     return (a == 49 && b == 123) ? 55 : 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("fn.out");
-    output_ok(with_bald("g++", &t).args(["-O2", "-no-pie", "-fno-pic", "-o"]).arg(&exe).arg(&src), "g++");
+    with_bald("g++", &t).args(["-O2", "-no-pie", "-fno-pic", "-o"]).arg(&exe).arg(&src).checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "f=49 g=123\n");
     assert_eq!(res.status.code(), Some(55));
@@ -511,19 +485,14 @@ int main() {
 #[test]
 fn dynamic_link_against_own_shared_library() {
     // DT_NEEDED for a -l library, with COPY and GLOB_DAT data imports.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = t.path("impl.c");
-    std::fs::write(&libsrc, "int lib_data = 40;\nint lib_fn(int x) { return x + lib_data; }\n").unwrap();
+    let libsrc = write_fixture(t.path("impl.c"), "int lib_data = 40;\nint lib_fn(int x) { return x + lib_data; }\n");
     let so = t.path("libown.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
 
-    let mainsrc = t.path("main.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("main.c"),
         r#"
 #include <stdio.h>
 extern int lib_data;                 /* non-PIC access: COPY reloc */
@@ -534,11 +503,10 @@ int main(void) {
     return lib_data;                 /* 40 via the .bss copy */
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("main.out");
     let dir = t.dir.path().to_str().unwrap();
-    output_ok(with_bald("gcc", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&mainsrc).args(["-L", dir, "-lown"]), "gcc");
+    with_bald("gcc", &t).args(["-no-pie", "-o"]).arg(&exe).arg(&mainsrc).args(["-L", dir, "-lown"]).checked_output();
     let res = run_with_library_path(&exe, dir);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "lib_data = 40\n");
     assert_eq!(res.status.code(), Some(40));
@@ -553,24 +521,21 @@ fn versioned_copy_relocation_keeps_provider_version() {
     // A COPY definition keeps its provider's version, and the internal
     // `name@version` lookup key never becomes a second dynsym entry.
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("versioned-copy.c"),
         "long feature_data = 35;\nint verify(long x) { return x == feature_data ? 0 : 1; }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("versioned-copy.map"), "PROBE_1 { global: feature_data; verify; local: *; };\n").unwrap();
-    let so = t.path("libversioned-copy.so");
-    output_ok(
-        Command::new("gcc")
-            .args(["-shared", "-fpic", "-o"])
-            .arg(&so)
-            .arg(t.path("versioned-copy.c"))
-            .arg(format!("-Wl,--version-script={}", t.path("versioned-copy.map").display()))
-            .arg("-Wl,-soname,libversioned-copy.so"),
-        "gcc",
     );
+    write_fixture(t.path("versioned-copy.map"), "PROBE_1 { global: feature_data; verify; local: *; };\n");
+    let so = t.path("libversioned-copy.so");
+    Command::new("gcc")
+        .args(["-shared", "-fpic", "-o"])
+        .arg(&so)
+        .arg(t.path("versioned-copy.c"))
+        .arg(format!("-Wl,--version-script={}", t.path("versioned-copy.map").display()))
+        .arg("-Wl,-soname,libversioned-copy.so")
+        .checked_output();
 
-    std::fs::write(
+    write_fixture(
         t.path("versioned-copy-main.c"),
         r"
 extern long feature_data;
@@ -581,18 +546,15 @@ int main(void) {
     return verify(71);
 }
 ",
-    )
-    .unwrap();
-    let exe = t.path("versioned-copy.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-no-pie", "-fno-pic", "-o"])
-            .arg(&exe)
-            .arg(t.path("versioned-copy-main.c"))
-            .arg(&so)
-            .arg("-Wl,-rpath,$ORIGIN"),
-        "gcc",
     );
+    let exe = t.path("versioned-copy.out");
+    with_bald("gcc", &t)
+        .args(["-no-pie", "-fno-pic", "-o"])
+        .arg(&exe)
+        .arg(t.path("versioned-copy-main.c"))
+        .arg(&so)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .checked_output();
     assert_eq!(run(&exe).status.code(), Some(0));
 
     let feature_rows = |dynsyms: &str| -> Vec<String> {
@@ -625,7 +587,7 @@ int main(void) {
 
     // Requesting the default version explicitly swaps the two lookup keys;
     // the base name still must not become an alias.
-    std::fs::write(
+    write_fixture(
         t.path("versioned-copy-explicit.c"),
         r#"
 extern long requested_feature_data;
@@ -637,18 +599,15 @@ int main(void) {
     return verify(72);
 }
 "#,
-    )
-    .unwrap();
-    let explicit = t.path("versioned-copy-explicit.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-no-pie", "-fno-pic", "-o"])
-            .arg(&explicit)
-            .arg(t.path("versioned-copy-explicit.c"))
-            .arg(&so)
-            .arg("-Wl,-rpath,$ORIGIN"),
-        "gcc",
     );
+    let explicit = t.path("versioned-copy-explicit.out");
+    with_bald("gcc", &t)
+        .args(["-no-pie", "-fno-pic", "-o"])
+        .arg(&explicit)
+        .arg(t.path("versioned-copy-explicit.c"))
+        .arg(&so)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .checked_output();
     assert_eq!(run(&explicit).status.code(), Some(0));
     let explicit_dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &explicit);
     let explicit_feature_rows = feature_rows(&explicit_dynsyms);
@@ -680,7 +639,7 @@ fn copy_assignment_at_bulk_boundary() {
         }
         let libobj = t.compile("copy-lib.s", &library, &[]);
         let so = t.path("libcopy.so");
-        output_ok(Command::new("cc").args(["-shared", "-nostdlib", "-o"]).arg(&so).arg(libobj), "cc");
+        Command::new("cc").args(["-shared", "-nostdlib", "-o"]).arg(&so).arg(libobj).checked_output();
         let obj = t.compile("copy-main.s", &main, &[]);
         for flags in [
             &[][..],
@@ -719,9 +678,9 @@ fn dso_without_soname_keeps_exact_input_path() {
 
     // Without DT_SONAME, DT_NEEDED is the input name verbatim, `./` and all.
     let mut t = TestDir::new();
-    std::fs::write(t.path("naked.c"), "int probe(void) { return 7; }\n").unwrap();
+    write_fixture(t.path("naked.c"), "int probe(void) { return 7; }\n");
     let so = t.path("libnaked.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-nostdlib", "-o"]).arg(&so).arg(t.path("naked.c")), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-nostdlib", "-o"]).arg(&so).arg(t.path("naked.c")).checked_output();
     assert!(!readelf_ok(&["-dW"], &so).contains("(SONAME)"), "test DSO unexpectedly has a SONAME");
 
     t.compile(
@@ -742,15 +701,13 @@ _start:
     );
 
     let link = |output: &str, inputs: &[&str]| {
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .current_dir(t.dir.path())
-                .args(["-o", output, "-e", "_start", "-dynamic-linker"])
-                .arg(interpreter)
-                .args(["-rpath", "$ORIGIN", "needed-path.o"])
-                .args(inputs),
-            "bald",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .current_dir(t.dir.path())
+            .args(["-o", output, "-e", "_start", "-dynamic-linker"])
+            .arg(interpreter)
+            .args(["-rpath", "$ORIGIN", "needed-path.o"])
+            .args(inputs)
+            .checked_output();
         t.path(output)
     };
 
@@ -785,47 +742,39 @@ _start:
 /// references reached: 11 both interposed, 33 both bound locally, 13 data
 /// interposed only, 31 function interposed only.
 fn dynamic_list_probe(t: &TestDir, library_flags: &[&str]) -> Option<i32> {
-    let libsrc = t.path("dlprobe.c");
-    std::fs::write(
-        &libsrc,
+    let libsrc = write_fixture(
+        t.path("dlprobe.c"),
         "int data_sym = 3;\n\
          int func_sym(void) { return 3; }\n\
          int probe_data(void) { return data_sym; }\n\
          int probe_func(void) { return func_sym(); }\n",
-    )
-    .unwrap();
+    );
     let so = t.path("libdl_probe.so");
     let bdir = bald_as_ld(t);
-    output_ok(
-        Command::new("gcc")
-            .arg(format!("-B{}", bdir.display()))
-            .args(["-shared", "-fpic", "-O1", "-o"])
-            .arg(&so)
-            .arg(&libsrc)
-            .args(library_flags.iter().map(|f| format!("-Wl,{f}"))),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .arg(format!("-B{}", bdir.display()))
+        .args(["-shared", "-fpic", "-O1", "-o"])
+        .arg(&so)
+        .arg(&libsrc)
+        .args(library_flags.iter().map(|f| format!("-Wl,{f}")))
+        .checked_output();
 
-    let mainsrc = t.path("dlmain.c");
-    std::fs::write(
-        &mainsrc,
+    let mainsrc = write_fixture(
+        t.path("dlmain.c"),
         "int data_sym = 1;\n\
          int func_sym(void) { return 1; }\n\
          extern int probe_data(void);\n\
          extern int probe_func(void);\n\
          int main(void) { return probe_data() * 10 + probe_func(); }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("dlmain.out");
     let dir = t.dir.path().to_str().unwrap().to_string();
-    output_ok(
-        Command::new("gcc").args(["-O1", "-Wl,--export-dynamic", "-o"]).arg(&exe).arg(&mainsrc).args([
-            "-L",
-            &dir,
-            "-ldl_probe",
-        ]),
-        "gcc",
-    );
+    Command::new("gcc")
+        .args(["-O1", "-Wl,--export-dynamic", "-o"])
+        .arg(&exe)
+        .arg(&mainsrc)
+        .args(["-L", &dir, "-ldl_probe"])
+        .checked_output();
     Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap().status.code()
 }
 
@@ -834,12 +783,9 @@ fn dynamic_list_and_export_dynamic_symbol_are_different_options() {
     // Only --dynamic-list* binds unlisted symbols locally, and an explicit
     // list of either kind replaces -Bsymbolic-functions' data exemption.
     // The expected codes match GNU ld.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    std::fs::write(t.path("funclist.txt"), "{ func_sym; };\n").unwrap();
+    write_fixture(t.path("funclist.txt"), "{ func_sym; };\n");
     let list = format!("--dynamic-list={}", t.path("funclist.txt").display());
 
     assert_eq!(
@@ -886,58 +832,46 @@ fn dynamic_list_and_export_dynamic_symbol_are_different_options() {
 fn lto_keeps_defsym_targets_and_excluded_archive_symbols() {
     // A --defsym target must stay an LTO root, and --exclude-libs must still
     // apply to members the plugin regenerates.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let src = t.path("dsx.c");
-    std::fs::write(&src, "int aliased(void) { return 7; }\nint main(void) { return 0; }\n").unwrap();
+    let src = write_fixture(t.path("dsx.c"), "int aliased(void) { return 7; }\nint main(void) { return 0; }\n");
     let object = t.path("dsx.o");
-    output_ok(
-        Command::new("gcc").args(["-O2", "-flto", "-fno-fat-lto-objects", "-c", "-o"]).arg(&object).arg(&src),
-        "gcc",
-    );
+    Command::new("gcc")
+        .args(["-O2", "-flto", "-fno-fat-lto-objects", "-c", "-o"])
+        .arg(&object)
+        .arg(&src)
+        .checked_output();
     let exe = t.path("dsx.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-o"])
-            .arg(&exe)
-            .arg(&object)
-            .arg("-Wl,--defsym=alias_for_aliased=aliased"),
-        "LTO link keeping a --defsym target",
-    );
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-o"])
+        .arg(&exe)
+        .arg(&object)
+        .arg("-Wl,--defsym=alias_for_aliased=aliased")
+        .checked_as("LTO link keeping a --defsym target");
 
     // --exclude-libs over an archive of IR.
-    let libsrc = t.path("exlib.c");
-    std::fs::write(&libsrc, "int archive_api(void) { return 3; }\n").unwrap();
+    let libsrc = write_fixture(t.path("exlib.c"), "int archive_api(void) { return 3; }\n");
     let libobj = t.path("exlib.o");
-    output_ok(
-        Command::new("gcc")
-            .args(["-O2", "-flto", "-fno-fat-lto-objects", "-fpic", "-c", "-o"])
-            .arg(&libobj)
-            .arg(&libsrc),
-        "gcc",
-    );
+    Command::new("gcc")
+        .args(["-O2", "-flto", "-fno-fat-lto-objects", "-fpic", "-c", "-o"])
+        .arg(&libobj)
+        .arg(&libsrc)
+        .checked_output();
     let archive = t.path("libexcluded.a");
-    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(&libobj), "ar");
-    let mainsrc = t.path("exmain.c");
-    std::fs::write(
-        &mainsrc,
+    Command::new("ar").arg("rcs").arg(&archive).arg(&libobj).checked_output();
+    let mainsrc = write_fixture(
+        t.path("exmain.c"),
         "extern int archive_api(void);\nint own_api(void) { return 4; }\n\
          int main(void) { return archive_api() + own_api() - 7; }\n",
-    )
-    .unwrap();
-    let exe = t.path("exmain.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-O2", "-flto", "-o"])
-            .arg(&exe)
-            .arg(&mainsrc)
-            .arg(&archive)
-            .args(["-Wl,--export-dynamic", "-Wl,--exclude-libs,libexcluded.a"]),
-        "gcc",
     );
+    let exe = t.path("exmain.out");
+    with_bald("gcc", &t)
+        .args(["-O2", "-flto", "-o"])
+        .arg(&exe)
+        .arg(&mainsrc)
+        .arg(&archive)
+        .args(["-Wl,--export-dynamic", "-Wl,--exclude-libs,libexcluded.a"])
+        .checked_output();
     let text = readelf_stdout(&["--dyn-syms", "-W"], &exe);
     assert!(
         dynsym_defines(&text, "own_api"),
@@ -956,12 +890,11 @@ fn referenced_weak_undefined_symbols_stay_bindable() {
     // crtbegin's weak `__gmon_start__` reference needs a dynsym entry and a
     // GLOB_DAT slot so a preloaded definition can bind it at run time.
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("hook.c"),
         "#include <stdio.h>\nvoid __gmon_start__(void) { fprintf(stderr, \"HOOK\\n\"); }\n",
-    )
-    .unwrap();
-    std::fs::write(t.path("main.c"), "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n").unwrap();
+    );
+    write_fixture(t.path("main.c"), "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
     let gcc = |args: &[&str]| {
         with_bald_in_dir(&t, "gcc", &[&["-O1"], args].concat());
     };
@@ -990,7 +923,7 @@ fn referenced_weak_undefined_symbols_stay_bindable() {
     assert_eq!(preloaded.status.code(), Some(0));
 
     // A weak function import keeps its FUNC type, as in GNU ld's output.
-    std::fs::write(
+    write_fixture(
         t.path("typed-weak.s"),
         ".weak typed_weak\n\
          .type typed_weak,@function\n\
@@ -999,8 +932,7 @@ fn referenced_weak_undefined_symbols_stay_bindable() {
          typed_weak_slot:\n\
            .quad typed_weak\n\
          .section .note.GNU-stack,\"\",@progbits\n",
-    )
-    .unwrap();
+    );
     gcc(&["-shared", "-nostdlib", "-o", "typed-weak.so", "typed-weak.s"]);
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &t.path("typed-weak.so"));
     let typed_weak =
@@ -1029,8 +961,8 @@ fn dynamic_tags_match_gnu_for_relacount_flags_and_debug() {
         source.push_str(&format!("&v{i},"));
     }
     source.push_str("};\nint main(void) { return *ptrs[0]; }\n");
-    std::fs::write(t.path("main.c"), source).unwrap();
-    std::fs::write(t.path("lib.c"), "int lib_data = 7;\nint lib_fn(int x) { return x + lib_data; }\n").unwrap();
+    write_fixture(t.path("main.c"), source);
+    write_fixture(t.path("lib.c"), "int lib_data = 7;\nint lib_fn(int x) { return x + lib_data; }\n");
 
     let gcc = |args: &[&str]| {
         with_bald_in_dir(&t, "gcc", &[&["-O1"], args].concat());
@@ -1067,23 +999,20 @@ fn relocatable_debug_info_follows_the_surviving_comdat_copy() {
     // In a -r link, debug references to a discarded COMDAT copy follow the
     // surviving copy instead of being neutralized.
     let t = TestDir::new();
-    std::fs::write(
+    write_fixture(
         t.path("inl.hpp"),
         "#pragma once\ninline int inline_helper(int x) { int y = x * 3; return y + 1; }\n",
-    )
-    .unwrap();
+    );
     for (name, func) in [("d1.cc", "one"), ("d2.cc", "two")] {
-        std::fs::write(
+        write_fixture(
             t.path(name),
             format!("#include \"inl.hpp\"\nint {func}(int x) {{ return inline_helper(x); }}\n"),
-        )
-        .unwrap();
+        );
     }
-    std::fs::write(
+    write_fixture(
         t.path("main.cc"),
         "int one(int); int two(int);\nint main() { return one(1) + two(2) > 0 ? 0 : 1; }\n",
-    )
-    .unwrap();
+    );
     let gxx = |args: &[&str]| {
         with_bald_in_dir(&t, "g++", &[&["-O2", "-g"], args].concat());
     };
@@ -1139,17 +1068,14 @@ fn copy_aliases_stay_with_their_provider_across_many_imports() {
         }
         source.push_str(&format!("int verify_{prefix}(void) {{ {checks} return 0; }}\n"));
         declarations.push_str(&format!("extern int verify_{prefix}(void);\n"));
-        let input = t.path(&format!("{prefix}.c"));
-        std::fs::write(&input, source).unwrap();
+        let input = write_fixture(t.path(&format!("{prefix}.c")), source);
         let so = t.path(&format!("lib{prefix}.so"));
-        output_ok(
-            Command::new("gcc")
-                .args(["-shared", "-fPIC", "-o"])
-                .arg(&so)
-                .arg(&input)
-                .arg(format!("-Wl,-soname,lib{prefix}.so")),
-            "gcc",
-        );
+        Command::new("gcc")
+            .args(["-shared", "-fPIC", "-o"])
+            .arg(&so)
+            .arg(&input)
+            .arg(format!("-Wl,-soname,lib{prefix}.so"))
+            .checked_output();
         let address = readelf_ok(&["--dyn-syms", "-W"], &so)
             .lines()
             .find_map(|line| {
@@ -1166,15 +1092,13 @@ fn copy_aliases_stay_with_their_provider_across_many_imports() {
     std::fs::write(&main, format!("{declarations}\nint main(void) {{ {writes} return verify_a() || verify_b(); }}\n"))
         .unwrap();
     let exe = t.path("copy-main");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-no-pie", "-fno-pic", "-o"])
-            .arg(&exe)
-            .arg(&main)
-            .args(&libraries)
-            .args(["-Wl,-rpath,$ORIGIN", "-Wl,--hash-style=both"]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-no-pie", "-fno-pic", "-o"])
+        .arg(&exe)
+        .arg(&main)
+        .args(&libraries)
+        .args(["-Wl,-rpath,$ORIGIN", "-Wl,--hash-style=both"])
+        .checked_output();
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
@@ -1189,10 +1113,12 @@ fn check_defsym_order(options: &[&str], expected: i32, partial: bool) {
         let output = t.path("ordered.out");
         let input = if partial {
             let input = t.path("ordered-partial.o");
-            output_ok(
-                Command::new(linker).args(["-r", "-o"]).arg(&input).args(options).arg(&object),
-                "ordered partial link",
-            );
+            Command::new(linker)
+                .args(["-r", "-o"])
+                .arg(&input)
+                .args(options)
+                .arg(&object)
+                .checked_as("ordered partial link");
             input
         } else {
             object.clone()
@@ -1324,8 +1250,7 @@ fn default_version_competes_with_a_plain_definition_by_binding() {
         |bind: &str| format!(".text\n{bind} foo_v2\nfoo_v2:\n mov $2, %eax\n ret\n.symver foo_v2,foo@@V2\n");
     let link = |plain: &str, versioned: &str, versioned_first: bool, args: &[&str]| {
         let mut t = TestDir::new();
-        let script = t.path("v.map");
-        std::fs::write(&script, "V2 { global: foo; callfoo; local: *; };\n").unwrap();
+        let script = write_fixture(t.path("v.map"), "V2 { global: foo; callfoo; local: *; };\n");
         t.compile("main.s", MAIN, &[]);
         if versioned_first {
             t.compile("b.s", versioned, &[]);
@@ -2086,10 +2011,9 @@ fn lto_archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
     let Some(t) = TestDir::x86_64() else { return };
     let ir = ["-O2", "-flto", "-fno-fat-lto-objects"];
     let compile = |name: &str, source: &str| {
-        let src = t.path(name);
-        std::fs::write(&src, source).unwrap();
+        let src = write_fixture(t.path(name), source);
         let object = src.with_extension("o");
-        output_ok(Command::new("gcc").args(ir).arg("-c").arg("-o").arg(&object).arg(&src), "gcc");
+        Command::new("gcc").args(ir).arg("-c").arg("-o").arg(&object).arg(&src).checked_output();
         object
     };
     let main = compile("main.c", "int bar(void);\nint main(void) { return bar(); }\n");
@@ -2099,18 +2023,16 @@ fn lto_archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
         ("lib3.a", "int foo(void) { return 3; }\n"),
     ] {
         let member = compile(&archive.replace(".a", ".c"), source);
-        output_ok(Command::new("gcc-ar").arg("rcs").arg(t.path(archive)).arg(&member), "gcc-ar");
+        Command::new("gcc-ar").arg("rcs").arg(t.path(archive)).arg(&member).checked_output();
     }
     let exe = t.path("lto.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(ir)
-            .arg("-o")
-            .arg(&exe)
-            .arg(&main)
-            .args(["lib1.a", "lib2.a", "lib3.a"].map(|archive| t.path(archive))),
-        "LTO link over three archives",
-    );
+    with_bald("gcc", &t)
+        .args(ir)
+        .arg("-o")
+        .arg(&exe)
+        .arg(&main)
+        .args(["lib1.a", "lib2.a", "lib3.a"].map(|archive| t.path(archive)))
+        .checked_as("LTO link over three archives");
     assert_eq!(run(&exe).status.code(), Some(3));
 }
 
@@ -2130,8 +2052,7 @@ fn own_default_version_keeps_an_archive_definition_out() {
     let member =
         t.obj("m.s", ".text\n.globl foo\nfoo:\n mov $9, %eax\n ret\n.data\n.globl marker\nmarker:\n .long 1\n", &[]);
     t.archive("lib.a", &[&member], "rcs");
-    let script = t.path("v.vs");
-    std::fs::write(&script, "V2 { global: *; };\n").unwrap();
+    let script = write_fixture(t.path("v.vs"), "V2 { global: *; };\n");
     let script = format!("--version-script={}", script.display());
     let (library, out) = t.link(&["-shared", &script]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -2149,8 +2070,7 @@ fn default_version_unifies_with_common_hidden_and_defsym_names() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     const EXIT: &str = " mov %eax, %edi\n mov $60, %eax\n syscall\n";
     let mut t = TestDir::new();
-    let script = t.path("v.map");
-    std::fs::write(&script, "V2 { global: foo; g; };\n").unwrap();
+    let script = write_fixture(t.path("v.map"), "V2 { global: foo; g; };\n");
     let script = format!("--version-script={}", script.display());
     t.compile("main.s", &format!(".text\n.globl _start\n_start:\n mov foo(%rip), %eax\n{EXIT}.comm foo,4,4\n"), &[]);
     t.compile("v.s", ".data\n.globl foo_v2\nfoo_v2:\n .long 5\n.symver foo_v2,foo@@V2\n", &[]);
@@ -2251,7 +2171,7 @@ fn common_after_an_archive_in_the_same_group_takes_the_member_definition() {
     );
     let link = |args: &[&OsStr]| {
         let exe = t.path("out");
-        output_ok(Command::new(bald_bfd_executable()).arg("-static").arg("-o").arg(&exe).args(args), "bald");
+        Command::new(bald_bfd_executable()).arg("-static").arg("-o").arg(&exe).args(args).checked_output();
         run(&exe).status.code()
     };
     let (archive, late) = (archive.as_os_str(), late.as_os_str());
@@ -2310,16 +2230,14 @@ fn script_group_upgrades_a_common_like_start_group() {
         &[],
     );
     let link = |args: &[&str], script: &str| {
-        std::fs::write(t.path("s.ld"), script).unwrap();
+        write_fixture(t.path("s.ld"), script);
         let exe = t.path("out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .current_dir(t.path(""))
-                .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
-                .arg(&exe)
-                .args(args),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .current_dir(t.path(""))
+            .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
+            .arg(&exe)
+            .args(args)
+            .checked_output();
         run(&exe).status.code()
     };
     for spelling in [&["s.ld"][..], &["-T", "s.ld"]] {
@@ -2354,17 +2272,15 @@ fn common_takes_the_definition_of_an_archive_read_again_after_it() {
          .comm x,4,4\n",
         &[],
     );
-    std::fs::write(t.path("s.ld"), "INPUT(lib.a late.o lib.a)").unwrap();
+    write_fixture(t.path("s.ld"), "INPUT(lib.a late.o lib.a)");
     let link = |args: &[&str]| {
         let exe = t.path("out");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .current_dir(t.path(""))
-                .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
-                .arg(&exe)
-                .args(args),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .current_dir(t.path(""))
+            .args(["-static", "-Ttext=0x401000", "-Tdata=0x402000", "-Tbss=0x403000", "-e", "_start", "-o"])
+            .arg(&exe)
+            .args(args)
+            .checked_output();
         run(&exe).status.code()
     };
     assert_eq!(link(&["lib.a", "late.o", "lib.a"]), Some(9));
@@ -2393,7 +2309,7 @@ fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
     t.obj("f.s", ".data\n", &[]);
     let script = |name: &str, entries: &[&str]| {
         let body = format!("INPUT({})", entries.join(" "));
-        std::fs::write(t.path(name), body).unwrap();
+        write_fixture(t.path(name), body);
     };
     let filler = |count: usize| vec!["f.o"; count];
     script("long.ld", &[&["lib.a"][..], &filler(600), &["late.o"]].concat());
@@ -2425,10 +2341,12 @@ fn common_upgrade_follows_every_entry_of_a_long_or_nested_script() {
     for linker in &linkers {
         for (args, code) in cases {
             let exe = t.path("out");
-            output_ok(
-                Command::new(linker).current_dir(t.path("")).args(["-static", "-o"]).arg(&exe).args(args),
-                "link",
-            );
+            Command::new(linker)
+                .current_dir(t.path(""))
+                .args(["-static", "-o"])
+                .arg(&exe)
+                .args(args)
+                .checked_as("link");
             let status = run(&exe).status.code();
             assert_eq!(status, Some(code), "{} {args:?}", linker.display());
         }
@@ -2470,15 +2388,13 @@ fn archives_after_a_claimed_file_upgrade_a_later_common() {
     for linker in linkers {
         for (inputs, code) in cases {
             let exe = t.path("out");
-            output_ok(
-                Command::new("gcc")
-                    .current_dir(t.path(""))
-                    .args(linker)
-                    .args(["-flto", "-nostdlib", "-static", "-o"])
-                    .arg(&exe)
-                    .args(inputs),
-                "gcc -flto",
-            );
+            Command::new("gcc")
+                .current_dir(t.path(""))
+                .args(linker)
+                .args(["-flto", "-nostdlib", "-static", "-o"])
+                .arg(&exe)
+                .args(inputs)
+                .checked_output();
             let status = run(&exe).status.code();
             assert_eq!(status, Some(code), "{linker:?} {inputs:?}");
         }
@@ -2486,10 +2402,7 @@ fn archives_after_a_claimed_file_upgrade_a_later_common() {
     let Some(gold) = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path() else {
         return;
     };
-    output_ok(
-        Command::new("clang").current_dir(t.path("")).args(["-flto", "-O2", "-c", "-o", "ir.o", "ir.c"]),
-        "clang -flto",
-    );
+    Command::new("clang").current_dir(t.path("")).args(["-flto", "-O2", "-c", "-o", "ir.o", "ir.c"]).checked_output();
     let mut linkers = vec![bald_bfd_executable()];
     if Command::new("ld.bfd").arg("--version").output().is_ok() {
         linkers.push(PathBuf::from("ld.bfd"));
@@ -2497,16 +2410,14 @@ fn archives_after_a_claimed_file_upgrade_a_later_common() {
     for linker in &linkers {
         for (inputs, code) in &cases[..3] {
             let exe = t.path("out");
-            output_ok(
-                Command::new(linker)
-                    .current_dir(t.path(""))
-                    .arg("-plugin")
-                    .arg(&gold)
-                    .args(["-static", "-o"])
-                    .arg(&exe)
-                    .args(*inputs),
-                "LLVMgold link",
-            );
+            Command::new(linker)
+                .current_dir(t.path(""))
+                .arg("-plugin")
+                .arg(&gold)
+                .args(["-static", "-o"])
+                .arg(&exe)
+                .args(*inputs)
+                .checked_as("LLVMgold link");
             let status = run(&exe).status.code();
             assert_eq!(status, Some(*code), "{} {inputs:?}", linker.display());
         }
@@ -2564,7 +2475,7 @@ fn script_assignments_are_typed_and_placed_like_the_reference_linker() {
          _start: ret\nf: .zero 15\n.size f, 15\n.data\nw: .long 1\n.size w, 4\n",
         &[],
     );
-    std::fs::write(t.path("assign.ld"), "x = f;\ny = f + 1;\nz = w;\nq = 0x10 + w;\nr = f - _start;\n").unwrap();
+    write_fixture(t.path("assign.ld"), "x = f;\ny = f + 1;\nz = w;\nq = 0x10 + w;\nr = f - _start;\n");
     let script = t.path("assign.ld");
     let defsyms = ["--defsym=aln=f+1", "--defsym=alw=w+2", "--defsym=alm=f-_start", "--defsym=alk=0x10+f"];
     // Each assigned symbol's type and section name, in both tables.
@@ -2820,7 +2731,7 @@ fn group_reference_after_its_provider_takes_it_on_the_next_pass() {
          syscall\n",
         &[],
     );
-    std::fs::write(t.path("g.ld"), "GROUP(a1.a o7.o)\n").unwrap();
+    write_fixture(t.path("g.ld"), "GROUP(a1.a o7.o)\n");
     exits_as_in_gnu_ld(
         &t,
         &[
@@ -2850,7 +2761,7 @@ fn ld_lld_extracts_the_first_provider_on_the_command_line() {
     let inputs = ["main.o", "lib1.a", "lib2.a", "lib3.a"];
     let link = |linker: &Path, args: &[&str]| {
         let exe = t.path("out");
-        output_ok(Command::new(linker).current_dir(t.path("")).args(["-static", "-o"]).arg(&exe).args(args), "link");
+        Command::new(linker).current_dir(t.path("")).args(["-static", "-o"]).arg(&exe).args(args).checked_as("link");
         run(&exe).status.code()
     };
     let grouped = ["main.o", "--start-group", "lib3.a", "lib2.a", "lib1.a", "--end-group"];
@@ -2973,10 +2884,13 @@ fn ld_lld_upgrades_commons_only_with_fortran_common() {
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
     let link = |linker: &Path, option: Option<&str>, args: &[&str]| {
         let exe = t.path("out");
-        output_ok(
-            Command::new(linker).current_dir(t.path("")).args(option).args(["-static", "-o"]).arg(&exe).args(args),
-            "link",
-        );
+        Command::new(linker)
+            .current_dir(t.path(""))
+            .args(option)
+            .args(["-static", "-o"])
+            .arg(&exe)
+            .args(args)
+            .checked_as("link");
         run(&exe).status.code()
     };
     let cases: [&[&str]; 3] = [&["late.o", "lib.a"], &["lib.a", "late.o", "lib.a"], &["main.o", "libc.a", "lib.a"]];
@@ -3006,10 +2920,9 @@ fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
     );
     let t = TestDir::new();
     let compile = |name: &str, source: &str| {
-        let src = t.path(name);
-        std::fs::write(&src, source).unwrap();
+        let src = write_fixture(t.path(name), source);
         let object = src.with_extension("o");
-        output_ok(Command::new("clang").args(["-O2", "-flto", "-c", "-o"]).arg(&object).arg(&src), "clang");
+        Command::new("clang").args(["-O2", "-flto", "-c", "-o"]).arg(&object).arg(&src).checked_output();
         object
     };
     let main = compile("main.c", "int bar(void);\nint main(void) { return bar(); }\n");
@@ -3019,22 +2932,20 @@ fn ld_lld_lto_keeps_the_ir_provider_lld_extracts() {
         ("lib3.a", "int foo(void) { return 3; }\n"),
     ] {
         let member = compile(&archive.replace(".a", ".c"), source);
-        output_ok(Command::new("ar").arg("rcs").arg(t.path(archive)).arg(&member), "ar");
+        Command::new("ar").arg("rcs").arg(t.path(archive)).arg(&member).checked_output();
     }
     let bald_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
     for linker in [reference_lld_path(Flavor::LdLld), bald_lld] {
         let exe = t.path("lto.out");
-        output_ok(
-            Command::new("clang")
-                .args(["-flto", "-fuse-ld=lld"])
-                .arg(format!("--ld-path={}", linker.display()))
-                .arg("-o")
-                .arg(&exe)
-                .arg(&main)
-                .args(["lib1.a", "lib2.a", "lib3.a"].map(|archive| t.path(archive))),
-            "clang -flto -fuse-ld=lld",
-        );
+        Command::new("clang")
+            .args(["-flto", "-fuse-ld=lld"])
+            .arg(format!("--ld-path={}", linker.display()))
+            .arg("-o")
+            .arg(&exe)
+            .arg(&main)
+            .args(["lib1.a", "lib2.a", "lib3.a"].map(|archive| t.path(archive)))
+            .checked_as("clang -flto -fuse-ld=lld");
         assert_eq!(run(&exe).status.code(), Some(1), "{}", linker.display());
     }
 }
@@ -3112,7 +3023,7 @@ fn script_assignments_of_thread_locals_and_commons_are_typed_as_them() {
          .quad 1\ntv: .long 2\n.size tv, 4\n.comm c, 8, 8\n",
         &[],
     );
-    std::fs::write(t.path("assign.ld"), "st = tv;\nsc = c;\n").unwrap();
+    write_fixture(t.path("assign.ld"), "st = tv;\nsc = c;\n");
     let script = t.path("assign.ld");
     // Each assigned symbol's value and type, in both tables.
     let symbols = |output: &Path| -> Vec<String> {
@@ -3162,7 +3073,7 @@ fn linked_images_list_undefined_globals_in_symtab_like_lld() {
          mov lib_d(%rip), %eax\n mov $lib_f, %rax\n mov $wk, %rax\n mov $hw, %rax\n ret\n",
         &[],
     );
-    std::fs::write(t.path("keep.txt"), "lib_f\nwk\n").unwrap();
+    write_fixture(t.path("keep.txt"), "lib_f\nwk\n");
     // Each listed symbol's binding, type, whether it is defined, its size
     // and whether it has a value.
     let symbols = |output: &Path| -> Vec<String> {
@@ -3337,7 +3248,7 @@ fn check_in_sweep_providers(main: &str) {
 
 fn static_reference_pair(t: &TestDir) -> (PathBuf, PathBuf) {
     let gnu = t.path("gnu.out");
-    output_ok(Command::new("ld").args(["-static", "-o"]).arg(&gnu).args(&t.objects), "ld");
+    Command::new("ld").args(["-static", "-o"]).arg(&gnu).args(&t.objects).checked_output();
     let (exe, output) = t.link(&["-static"]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     (gnu, exe)

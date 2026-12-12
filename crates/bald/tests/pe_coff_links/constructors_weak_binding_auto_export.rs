@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, bald, bald_as_lld_link, header_field, pe_section, read_at_rva, readobj, run, run_err,
@@ -119,8 +120,8 @@ fn gnu_definition_quotes_and_code_data_declarations_preserve_image_attributes() 
     let Some(t) = P::with_tools_quiet() else { return };
     let object =
         t.assemble("definition", "x86_64-windows-gnu", ".text\n.globl entry, f\nentry: ret\nf: ret\n.data\n.long 42\n");
-    let definition = t.path("quoted.def");
-    std::fs::write(&definition, "LIBRARY 'foo.dll'\nCODE READ SHARED\nDATA EXECUTE SHARED\nEXPORTS 'f'\n").unwrap();
+    let definition =
+        write_fixture(t.path("quoted.def"), "LIBRARY 'foo.dll'\nCODE READ SHARED\nDATA EXECUTE SHARED\nEXPORTS 'f'\n");
     let dll = t.path("definition.dll");
     run(bald("entry", &dll).arg("--shared").args([&object, &definition]));
     let image = std::fs::read(&dll).unwrap();

@@ -1,9 +1,11 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{bald_ok, readelf_stdout};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -34,17 +36,15 @@ fn dropped_as_needed_libraries_do_not_make_gnu_executables_dynamic() {
             (vec!["--no-as-needed"], true, true),
         ] {
             let image = t.path("image");
-            output_ok(
-                Command::new(&driver)
-                    .args(["--no-fork", "--threads=1", "--as-needed"])
-                    .arg("--dynamic-linker=/bald-test-nonexistent-loader")
-                    .args(&flags)
-                    .args([&start, &library])
-                    .arg("-o")
-                    .arg(&image)
-                    .env("BALD_CACHE", "0"),
-                "link with as-needed library",
-            );
+            Command::new(&driver)
+                .args(["--no-fork", "--threads=1", "--as-needed"])
+                .arg("--dynamic-linker=/bald-test-nonexistent-loader")
+                .args(&flags)
+                .args([&start, &library])
+                .arg("-o")
+                .arg(&image)
+                .env("BALD_CACHE", "0")
+                .checked_as("link with as-needed library");
             let headers = readelf_stdout(&["-Wl"], &image);
             assert_eq!(headers.contains("DYNAMIC"), dynamic, "lld={lld} {flags:?}\n{headers}");
             assert_eq!(headers.contains("INTERP"), interpreter, "lld={lld} {flags:?}\n{headers}");
@@ -53,16 +53,14 @@ fn dropped_as_needed_libraries_do_not_make_gnu_executables_dynamic() {
             }
         }
         let image = t.path("used-image");
-        output_ok(
-            Command::new(&driver)
-                .args(["--no-fork", "--threads=1", "--as-needed"])
-                .arg("--dynamic-linker=/lib64/ld-linux-x86-64.so.2")
-                .args([&used_start, &library])
-                .arg("-o")
-                .arg(&image)
-                .env("BALD_CACHE", "0"),
-            "link with a needed library",
-        );
+        Command::new(&driver)
+            .args(["--no-fork", "--threads=1", "--as-needed"])
+            .arg("--dynamic-linker=/lib64/ld-linux-x86-64.so.2")
+            .args([&used_start, &library])
+            .arg("-o")
+            .arg(&image)
+            .env("BALD_CACHE", "0")
+            .checked_as("link with a needed library");
         assert!(readelf_stdout(&["-Wl"], &image).contains("INTERP"));
         assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
     }
@@ -79,27 +77,23 @@ fn an_input_interpreter_runs_even_without_dynamic_metadata() {
     let loader = t.path("loader");
     bald_ok(&loader, &["-pie", "--no-dynamic-linker"], &[&loader_object]);
     let start = t.obj("own-interpreter.s", &format!(".section .interp,\"a\",@progbits\n.asciz \"{}\"\n.text\n.globl _start\n_start: mov $7,%edi; mov $60,%eax; syscall\n.section .note.GNU-stack,\"\",@progbits\n", loader.display()), &[]);
-    let script = t.path("layout.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("layout.ld"),
         "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .interp : { *(.interp) } .text : { *(.text) } }",
-    )
-    .unwrap();
+    );
     for lld in [false, true] {
         let driver = t.path(if lld { "ld.lld" } else { "ld.bfd" });
         make_file_link(bald_bfd_executable(), &driver).unwrap();
         for flags in [vec![], vec!["-pie"], vec!["-shared"], vec!["-T", script.to_str().unwrap()]] {
             let image = t.path("image");
-            output_ok(
-                Command::new(&driver)
-                    .args(["--no-fork", "--threads=1"])
-                    .args(&flags)
-                    .arg(&start)
-                    .arg("-o")
-                    .arg(&image)
-                    .env("BALD_CACHE", "0"),
-                "link with an input interpreter",
-            );
+            Command::new(&driver)
+                .args(["--no-fork", "--threads=1"])
+                .args(&flags)
+                .arg(&start)
+                .arg("-o")
+                .arg(&image)
+                .env("BALD_CACHE", "0")
+                .checked_as("link with an input interpreter");
             let headers = readelf_stdout(&["-Wl"], &image);
             assert!(headers.contains("INTERP"), "lld={lld} {flags:?}\n{headers}");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
@@ -111,27 +105,23 @@ fn an_input_interpreter_runs_even_without_dynamic_metadata() {
 fn empty_interpreter_inputs_do_not_request_a_loader() {
     let mut t = TestDir::new();
     let start = t.obj("empty-interpreter.s", ".section .interp,\"a\",@progbits\n.text\n.globl _start\n_start: mov $42,%edi; mov $60,%eax; syscall\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
-    let script = t.path("layout.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("layout.ld"),
         "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .interp : { *(.interp) } .text : { *(.text) } }",
-    )
-    .unwrap();
+    );
     for name in ["ld", "ld.lld"] {
         let driver = t.path(name);
         make_file_link(bald_bfd_executable(), &driver).unwrap();
         for flags in [vec![], vec!["-pie"], vec!["-shared", "-e", "_start"], vec!["-T", script.to_str().unwrap()]] {
             let image = t.path("image");
-            output_ok(
-                Command::new(&driver)
-                    .args(["--no-fork", "--threads=1"])
-                    .args(&flags)
-                    .arg(&start)
-                    .arg("-o")
-                    .arg(&image)
-                    .env("BALD_CACHE", "0"),
-                "link with an empty interpreter section",
-            );
+            Command::new(&driver)
+                .args(["--no-fork", "--threads=1"])
+                .args(&flags)
+                .arg(&start)
+                .arg("-o")
+                .arg(&image)
+                .env("BALD_CACHE", "0")
+                .checked_as("link with an empty interpreter section");
             let headers = readelf_stdout(&["-Wl"], &image);
             assert!(!headers.contains("INTERP"), "{name} {flags:?}\n{headers}");
             assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));

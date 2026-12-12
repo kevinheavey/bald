@@ -1,11 +1,11 @@
 //! Batch b42: GNU ld PRs 33259-33489.
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// Does the host `as` accept `--gsframe`?
 fn b42_as_has_sframe(t: &TestDir) -> bool {
-    let src = t.path("probe.s");
-    std::fs::write(&src, ".text\n").unwrap();
+    let src = write_fixture(t.path("probe.s"), ".text\n");
     let ok = Command::new("as")
         .args(["--gsframe", "-o"])
         .arg(t.path("probe.o"))

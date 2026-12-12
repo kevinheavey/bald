@@ -1,6 +1,8 @@
 use crate::lld_link_fixture::Image;
 use crate::support::header_section_names;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_pe::pe::{P, bald_as_lld_link, pe_section};
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -107,9 +109,7 @@ impl Coff {
         file
     }
     fn write(&self, t: &P, name: &str) -> PathBuf {
-        let path = t.path(name);
-        std::fs::write(&path, self.bytes()).unwrap();
-        path
+        write_fixture(t.path(name), self.bytes())
     }
 }
 
@@ -465,8 +465,7 @@ fn a34_coffin_11_merged_chunks_keep_their_own_alignment() {
         let at = 20 + 40 * header + 16;
         bytes[at..at + 4].copy_from_slice(&4u32.to_le_bytes());
     }
-    let input = t.path("a.obj");
-    std::fs::write(&input, bytes).unwrap();
+    let input = write_fixture(t.path("a.obj"), bytes);
     let image = linked(&t, "a.exe", &[&input], &[]);
     assert_eq!(lea_targets(&image, 2), [0x2010, 0x2040], "LLD 23 addresses of A and B");
 }
@@ -485,8 +484,7 @@ fn a34_coffin_12_initialized_section_without_file_data_is_zero_filled() {
     object.symbol("d", 0, foo, 0, EXTERNAL, &[]);
     let mut bytes = object.bytes();
     bytes[20 + 40 + 16..20 + 40 + 20].copy_from_slice(&4u32.to_le_bytes());
-    let input = t.path("a.obj");
-    std::fs::write(&input, bytes).unwrap();
+    let input = write_fixture(t.path("a.obj"), bytes);
     let image = linked(&t, "a.exe", &[&input], &[]);
     assert_eq!(pe_section(&image, b".foo").1[..4], [0; 4]);
 }
@@ -506,14 +504,12 @@ fn a34_coffin_13_only_the_last_directive_section_counts() {
     object.symbol("bar", 2, 1, 0x20, EXTERNAL, &[]);
     let input = object.write(&t, "a.obj");
     let image = t.path("a.dll");
-    let output = bald_as_lld_link(t.dir.path())
+    bald_as_lld_link(t.dir.path())
         .env("BALD_CACHE", "0")
         .args(["/dll", "/noentry", "/nodefaultlib"])
         .arg(format!("/out:{}", image.display()))
         .arg(&input)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let export_rva = u64::from(Image::read(&image).directory(0).0);
     let (rdata, contents) = pe_section(&image, b".rdata");
     let directory = (export_rva - rdata) as usize;
@@ -588,8 +584,7 @@ fn a34_coffin_17_split_data_sections_do_not_crash_the_symbol_table() {
     object.symbol("main", 0, 1, 0x20, EXTERNAL, &[]);
     let mut bytes = object.bytes();
     bytes[20 + 40 + 16..20 + 40 + 20].copy_from_slice(&64u32.to_le_bytes());
-    let input = t.path("a.obj");
-    std::fs::write(&input, bytes).unwrap();
+    let input = write_fixture(t.path("a.obj"), bytes);
     linked(&t, "a.exe", &[&input], &["/lldmingw", "/debug:dwarf"]);
 }
 
@@ -613,17 +608,14 @@ fn a34_coffin_18_gnu_collects_every_data_input_into_one_section() {
     object.symbol("d", 0, data, 0, EXTERNAL, &[]);
     let mut bytes = object.bytes();
     bytes[20 + 40 + 16..20 + 40 + 20].copy_from_slice(&64u32.to_le_bytes());
-    let input = t.path("a.obj");
-    std::fs::write(&input, bytes).unwrap();
+    let input = write_fixture(t.path("a.obj"), bytes);
     let image = t.path("a.exe");
-    let output = std::process::Command::new(bald_test_support_base::bald_executable())
+    std::process::Command::new(bald_test_support_base::bald_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-m", "i386pep", "-e", "main", "-o"])
         .arg(&image)
         .arg(&input)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     assert_eq!(section_count(&image, b".data"), 1, "GNU ld writes one `.data`");
     assert_eq!(lea_targets(&image, 1)[0], pe_section(&image, b".data").0 + 0x40, "GNU ld: d at .data+0x40");
 }
@@ -664,17 +656,14 @@ fn a34_coffin_19_gnu_orphans_follow_the_section_of_their_kind() {
     for header in [3, 7] {
         bytes[20 + 40 * header + 16..20 + 40 * header + 20].copy_from_slice(&8u32.to_le_bytes());
     }
-    let input = t.path("a.obj");
-    std::fs::write(&input, bytes).unwrap();
+    let input = write_fixture(t.path("a.obj"), bytes);
     let image = t.path("a.exe");
-    let output = std::process::Command::new(bald_test_support_base::bald_executable())
+    std::process::Command::new(bald_test_support_base::bald_executable())
         .env("BALD_CACHE", "0")
         .args(["--no-fork", "-m", "i386pep", "-e", "main", "-o"])
         .arg(&image)
         .arg(&input)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let named = [".text", ".zcode", ".data", ".adata", ".rdata", ".brdata", ".bss", ".cbss"];
     let order: Vec<String> =
         header_section_names(&image).into_iter().filter(|name| named.contains(&name.as_str())).collect();

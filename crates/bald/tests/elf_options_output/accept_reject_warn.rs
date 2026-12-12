@@ -1,6 +1,8 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -11,17 +13,10 @@ fn assemble(dir: &Path, name: &str, source: &str) -> PathBuf {
 }
 
 fn assemble_for(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
-    let src = dir.join(format!("{name}.s"));
-    std::fs::write(&src, format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n")).unwrap();
+    let src =
+        write_fixture(dir.join(format!("{name}.s")), format!("{source}\n.section .note.GNU-stack,\"\",@progbits\n"));
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("llvm-mc")
-        .args(["-filetype=obj", "-triple", triple])
-        .arg(&src)
-        .arg("-o")
-        .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "llvm-mc: {}", String::from_utf8_lossy(&out.stderr));
+    Command::new("llvm-mc").args(["-filetype=obj", "-triple", triple]).arg(&src).arg("-o").arg(&obj).checked_output();
     obj
 }
 
@@ -445,16 +440,13 @@ fn gnu_relocatable_link_warns_about_a_missing_stack_note() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
     assemble(&dir, "s", START_STACK);
-    let src = dir.join("fn.s");
-    std::fs::write(&src, ".globl f\nf: ret\n").unwrap();
-    let out = Command::new("llvm-mc")
+    let src = write_fixture(dir.join("fn.s"), ".globl f\nf: ret\n");
+    Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", "x86_64-linux-gnu"])
         .arg(&src)
         .arg("-o")
         .arg(dir.join("fn.o"))
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+        .checked_output();
     assert_fails(&dir, "ld", &["-r", "s.o", "fn.o", "--fatal-warnings", "-o", "out"]);
 }
 

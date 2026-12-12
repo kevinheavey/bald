@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -204,15 +205,13 @@ fn aarch64_lld_static_lto_keeps_linkonce_helpers_shared_with_libstdcxx_archive()
     )
     .expect("write main.cc");
     for mode in ["-static", "-static-libstdc++"] {
-        output_ok(
-            Command::new("clang++")
-                .current_dir(dir.path())
-                .env("BALD_CACHE", "0")
-                .args(["--target=aarch64-linux-gnu", "-fuse-ld=lld"])
-                .arg(format!("--ld-path={}", bin.join("ld.lld").display()))
-                .args(["-O0", "-flto", mode, "main.cc", "-o", "prog"]),
-            "link",
-        );
+        Command::new("clang++")
+            .current_dir(dir.path())
+            .env("BALD_CACHE", "0")
+            .args(["--target=aarch64-linux-gnu", "-fuse-ld=lld"])
+            .arg(format!("--ld-path={}", bin.join("ld.lld").display()))
+            .args(["-O0", "-flto", mode, "main.cc", "-o", "prog"])
+            .checked_as("link");
         let out = Command::new("qemu-aarch64-static")
             .arg("-L")
             .arg(&sysroot)

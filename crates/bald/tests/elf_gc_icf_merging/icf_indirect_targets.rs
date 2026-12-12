@@ -1,8 +1,9 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
@@ -68,15 +69,13 @@ implementation:
                     // Retain parsed/derived caches while requiring a full write.
                     std::fs::remove_file(t.path(tag)).unwrap();
                 }
-                output_ok(
-                    with_bald("cc", &t)
-                        .current_dir(t.dir.path())
-                        .args(["-no-pie", "-o", tag, "main.o"])
-                        .args(&objects)
-                        .arg(format!("-Wl,{flags},--incremental,--stats"))
-                        .env("BALD_CACHE", t.path(&format!("cache-{tag}"))),
-                    "link IFUNC regression",
-                );
+                with_bald("cc", &t)
+                    .current_dir(t.dir.path())
+                    .args(["-no-pie", "-o", tag, "main.o"])
+                    .args(&objects)
+                    .arg(format!("-Wl,{flags},--incremental,--stats"))
+                    .env("BALD_CACHE", t.path(&format!("cache-{tag}")))
+                    .checked_as("link IFUNC regression");
                 let image = t.path(tag);
                 assert_eq!(run(&image).status.code(), Some(0), "{tag}, local={local}");
                 let pointers = read_at_va(&image, sym_addr(&image, "probes"), 24);
@@ -188,16 +187,14 @@ probes: .quad f,g,h
                 if revision == 2 {
                     std::fs::remove_file(&image).unwrap();
                 }
-                output_ok(
-                    Command::new(bald_bfd_executable())
-                        .args(["--no-fork", "--threads=2", "--incremental", "--stats"])
-                        .arg(format!("--icf={mode}"))
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&image)
-                        .env("BALD_CACHE", t.path(&format!("cache-{mode}"))),
-                    "link GOT identity regression",
-                );
+                Command::new(bald_bfd_executable())
+                    .args(["--no-fork", "--threads=2", "--incremental", "--stats"])
+                    .arg(format!("--icf={mode}"))
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&image)
+                    .env("BALD_CACHE", t.path(&format!("cache-{mode}")))
+                    .checked_as("link GOT identity regression");
                 assert_eq!(run(&image).status.code(), Some(1), "{mode}, local={local}");
                 let address = sym_addr(&image, "probes");
                 let values = read_at_va(&image, address, 24);

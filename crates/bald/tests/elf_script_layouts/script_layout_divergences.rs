@@ -3,6 +3,8 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::{available, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,8 +12,7 @@ use std::process::Command;
 /// `ld.lld`), returning the output path.
 fn link(t: &TestDir, personality: &str, script: &str, objects: &[&Path], args: &[&str]) -> PathBuf {
     let linker = bald_as(t.dir.path(), personality);
-    let script_path = t.path("script.ld");
-    std::fs::write(&script_path, script).unwrap();
+    let script_path = write_fixture(t.path("script.ld"), script);
     let image = t.path("image");
     let _ = std::fs::remove_file(&image);
     output_ok(
@@ -215,9 +216,8 @@ fn lld_empty_section_keeps_the_at_load_offset() {
         "skipping the AArch64 case: no aarch64-linux-gnu-as"
     );
     let object = t.path("lma-a64.o");
-    let source_path = t.path("lma-a64.s");
-    std::fs::write(&source_path, source).unwrap();
-    output_ok(Command::new("aarch64-linux-gnu-as").arg("-o").arg(&object).arg(&source_path), "aarch64-linux-gnu-as");
+    let source_path = write_fixture(t.path("lma-a64.s"), source);
+    Command::new("aarch64-linux-gnu-as").arg("-o").arg(&object).arg(&source_path).checked_output();
     let script = "SECTIONS { .text 0x1000 : { *(.text) } .data 0x2000 : AT(0x4000) { *(.data) } .gap : { gap = .; }\n\
                   .data2 : { *(.data2) } lma2 = LOADADDR(.data2); }\n";
     let image = link(&t, "ld.lld", script, &[&object], &[]);
@@ -349,14 +349,12 @@ fn gnu_removed_aligned_empty_section_does_not_move_the_next_section() {
 fn gnu_guarded_read_of_a_provided_symbol_settles() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("guarded.s", ".section .text.a,\"ax\"\n.globl _start\n_start: ret\n", &[]);
-    let script = t.path("script.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("script.ld"),
         "SECTIONS {\n.text : ALIGN(0x1000) { *(.text.a) s2 = DEFINED(nosuch) ? (s1) : MAX(ALIGN(0x1000), ALIGN(2)); }\n\
          PROVIDE(s3 = s2);\n\
          .bss (s4 << 1) : { PROVIDE_HIDDEN(s6 = MIN(s5, DEFINED(s3) ? s5 : (s5 - s3))); *(.bss.z) s7 = s6; }\n}\n",
-    )
-    .unwrap();
+    );
     let linker = t.path("ld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
     let mut child = Command::new(&linker)
@@ -388,22 +386,19 @@ fn lld_static_default_version_is_localized_before_its_name_is_trimmed() {
          .symver real,foo@@V2\n.section .note.GNU-stack,\"\",@progbits\n",
         &[],
     );
-    let version_script = t.path("versions.map");
-    std::fs::write(&version_script, "V1 {global: foo;}; V2 {local: foo;};").unwrap();
+    let version_script = write_fixture(t.path("versions.map"), "V1 {global: foo;}; V2 {local: foo;};");
     let linker = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
     let image = t.path("image");
-    output_ok(
-        Command::new(linker)
-            .env("BALD_CACHE", "0")
-            .arg("--no-fork")
-            .arg("--version-script")
-            .arg(version_script)
-            .arg(object)
-            .arg("-o")
-            .arg(&image),
-        "static LLD version localization",
-    );
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .arg("--no-fork")
+        .arg("--version-script")
+        .arg(version_script)
+        .arg(object)
+        .arg("-o")
+        .arg(&image)
+        .checked_as("static LLD version localization");
     let symbols = readelf_stdout(&["-sW"], &image);
     let aliases: Vec<Vec<&str>> = symbols
         .lines()

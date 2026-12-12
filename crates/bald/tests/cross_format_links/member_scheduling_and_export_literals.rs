@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_wasm_reader::export_names;
 use std::ffi::OsStr;
@@ -11,17 +12,14 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Compiles C `source` at -O2 for wasm32 into `dir/name.o`.
 fn wasm_compile(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-c"])
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -124,12 +122,9 @@ fn gnu_pe_ld() -> PathBuf {
 
 /// Compiles MinGW C `source` into `dir/name.o`.
 fn mingw_cc(dir: &Path, name: &str, source: &str) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output =
-        Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).arg(&c).arg("-o").arg(&object).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    Command::new("x86_64-w64-mingw32-gcc").args(["-O1", "-c"]).arg(&c).arg("-o").arg(&object).checked_output();
     object
 }
 

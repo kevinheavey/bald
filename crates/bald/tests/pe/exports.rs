@@ -1,4 +1,5 @@
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assembler, assert_runs_42, bald_as_lld_link, contains_bytes, has, header_field, hex, read_at_rva, readobj,
@@ -125,8 +126,10 @@ fn definition_constant_and_description_match_the_references() {
         return;
     };
     let object = t.cc("constant.c", "int value = 1;\nint get(void){ return 2; }\nint both = 3;\n");
-    let definition = t.path("constant.def");
-    fs::write(&definition, "LIBRARY constant\nEXPORTS\n value CONSTANT\n get @5\n both CONSTANT DATA\n").unwrap();
+    let definition = write_fixture(
+        t.path("constant.def"),
+        "LIBRARY constant\nEXPORTS\n value CONSTANT\n get @5\n both CONSTANT DATA\n",
+    );
     let libraries = reference_import_libraries(&t, "constant", &object, &definition, short_import_types);
     assert_eq!(libraries[0].0, ["both 2", "get 0", "value 2"]);
     assert_eq!(libraries[0], libraries[1]);
@@ -142,8 +145,8 @@ fn definition_constant_and_description_match_the_references() {
         .unwrap();
     assert!(!lld.status.success());
     // `constant` is GNU ld's attribute but another export name to lld-link.
-    let described_msvc = t.path("described_msvc.def");
-    fs::write(&described_msvc, "LIBRARY described\nDESCRIPTION \"a library\"\nEXPORTS\n get\n").unwrap();
+    let described_msvc =
+        write_fixture(t.path("described_msvc.def"), "LIBRARY described\nDESCRIPTION \"a library\"\nEXPORTS\n get\n");
     let bald = bald_lld_dll(&t, &t.path("described_bald.dll"))
         .arg(format!("/def:{}", described_msvc.display()))
         .arg(&object)
@@ -195,8 +198,7 @@ fn exclude_all_symbols_wins_over_export_all_symbols() {
 fn constant_imports_bind_their_bare_name_to_the_slot() {
     let Some(t) = P::with_tools() else { return };
     let object = t.cc("constant.c", "int value = 42;\n");
-    let definition = t.path("constant.def");
-    fs::write(&definition, "LIBRARY constant.dll\nEXPORTS\n value CONSTANT\n").unwrap();
+    let definition = write_fixture(t.path("constant.def"), "LIBRARY constant.dll\nEXPORTS\n value CONSTANT\n");
     let implib = t.path("constant.lib");
     run(reference_lld(Flavor::LldLink)
         .args(["/dll", "/noentry", "/nodefaultlib"])
@@ -238,8 +240,7 @@ fn executable_sections_without_cnt_code_export_code() {
     let Some(t) = P::requiring(&["llvm-nm"], "tools unavailable") else {
         return;
     };
-    let source = t.path("xonly.s");
-    fs::write(&source, ".section .xtext,\"xr\"\n.globl f\nf: movl $42, %eax\nret\n").unwrap();
+    let source = write_fixture(t.path("xonly.s"), ".section .xtext,\"xr\"\n.globl f\nf: movl $42, %eax\nret\n");
     let object = t.path("xonly.obj");
     run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
     // Clear IMAGE_SCN_CNT_CODE from `.xtext`, leaving MEM_EXECUTE.
@@ -274,8 +275,7 @@ fn executable_sections_without_cnt_code_export_code() {
 fn lld_link_import_hints_are_explicit_ordinals_or_zero() {
     let Some(t) = P::with_tools() else { return };
     let object = t.cc("hints.c", "int a(void){ return 1; }\nint b(void){ return 2; }\nint c(void){ return 3; }\n");
-    let definition = t.path("hints.def");
-    fs::write(&definition, "LIBRARY hints\nEXPORTS\n a\n b @7\n c @9 NONAME\n").unwrap();
+    let definition = write_fixture(t.path("hints.def"), "LIBRARY hints\nEXPORTS\n a\n b @7\n c @9 NONAME\n");
     let hints = reference_import_libraries(&t, "hints", &object, &definition, short_import_hints);
     assert_eq!(hints[0], ["a 0", "b 7", "c 9"]);
     assert_eq!(hints[0], hints[1]);
@@ -384,8 +384,10 @@ int internal_data = 9;
     let definition = t.path("ordinal_options.def");
     run(bald_lld_dll(&t, &dll).arg(format!("/implib:{}", implib.display())).arg(&object));
     // Definition-file emission belongs to the GNU frontend.
-    let input_definition = t.path("ordinal_input.def");
-    fs::write(&input_definition, "EXPORTS\n zeta @22\n ord_five @5\n public_data=internal_data @7 DATA\n hidden @12 NONAME\n private_fn @20 PRIVATE\n alpha @21\n").unwrap();
+    let input_definition = write_fixture(
+        t.path("ordinal_input.def"),
+        "EXPORTS\n zeta @22\n ord_five @5\n public_data=internal_data @7 DATA\n hidden @12 NONAME\n private_fn @20 PRIVATE\n alpha @21\n",
+    );
     run(bald_dll(&t.path("ordinal_gnu.dll")).arg("--output-def").arg(&definition).arg(&input_definition).arg(&object));
 
     let lld = t.path("ordinal_options_lld.dll");
@@ -666,8 +668,7 @@ fn exports_of_imports_and_the_image_base_match_lld() {
     );
 
     // i386: the C name `ExitProcess` finds the stdcall import `_ExitProcess@4`.
-    let definition = t.path("kernel32_i386.def");
-    fs::write(&definition, "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n").unwrap();
+    let definition = write_fixture(t.path("kernel32_i386.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n");
     let kernel32_i386 = t.path("kernel32_i386.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386", "-k", "-d"]).arg(&definition).arg("-l").arg(&kernel32_i386));
     let object_i386 = t.cc_target("i686-pc-windows-msvc", "export_import_i386.c", "int dummy(void){ return 0; }\n");
@@ -684,8 +685,7 @@ fn exports_of_imports_and_the_image_base_match_lld() {
         assert_eq!(export_points_at(&dll, "ExitProcess"), "thunk", "{linker}");
     }
 
-    let absolute = t.path("absolute.s");
-    fs::write(&absolute, "  .globl absval\n  .set absval, 0x1234\n").unwrap();
+    let absolute = write_fixture(t.path("absolute.s"), "  .globl absval\n  .set absval, 0x1234\n");
     let absolute_object = t.path("absolute.obj");
     run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&absolute_object).arg(&absolute));
     // An unrepresentable PE32+ export must not wrap to another address.
@@ -700,8 +700,7 @@ fn exports_of_imports_and_the_image_base_match_lld() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("32-bit RVA"));
 
     // GNU style: a `.def` export of an import from a short import library.
-    let definition = t.path("export_import.def");
-    fs::write(&definition, "EXPORTS\n  myexit=ExitProcess\n").unwrap();
+    let definition = write_fixture(t.path("export_import.def"), "EXPORTS\n  myexit=ExitProcess\n");
     let dll = t.path("export_gnu.dll");
     run(bald_dll(&dll).args([&object, &definition, &kernel32]));
     assert_eq!(export_points_at(&dll, "myexit"), "thunk");
@@ -719,17 +718,15 @@ fn module_definition_exports_match_lld_and_bind_at_runtime() {
     let library = t.llvm_lib("definition_export.lib", &[&member]);
 
     // `/DEF:` identifies the format; the path need not end in `.def`.
-    let definition = t.path("definition_export.exports");
-    std::fs::write(
-        &definition,
+    let definition = write_fixture(
+        t.path("definition_export.exports"),
         "LIBRARY declared.dll BASE=6979321856\n\
          STACKSIZE 3145728,0\n\
          HEAPSIZE 0,36864\n\
          VERSION 0.5\n\
          EXPORTS public_answer=definition_answer @9\n\
                  process_id=KERNEL32.GetCurrentProcessId\n",
-    )
-    .unwrap();
+    );
     let dll = t.path("definition_export_physical.dll");
     let implib = t.path("definition_export_import.lib");
     run(bald_lld_dll(&t, &dll)
@@ -767,8 +764,8 @@ fn module_definition_exports_match_lld_and_bind_at_runtime() {
 
     // A forwarder-only definition has no object to infer the machine from:
     // `/DEF:` alone must select PE (AMD64).
-    let forward_definition = t.path("forward_only.input");
-    std::fs::write(&forward_definition, "LIBRARY forward_only.dll\nEXPORTS tick=KERNEL32.GetTickCount\n").unwrap();
+    let forward_definition =
+        write_fixture(t.path("forward_only.input"), "LIBRARY forward_only.dll\nEXPORTS tick=KERNEL32.GetTickCount\n");
     let forward_dll = t.path("forward_only.dll");
     run(bald_dll(&forward_dll).arg(format!("/DEF:{}", forward_definition.display())));
     let exports = readobj(&["--coff-exports"], &forward_dll);
@@ -798,8 +795,7 @@ fn module_definition_exports_match_lld_and_bind_at_runtime() {
 fn extensionless_library_names_take_dll() {
     let Some(t) = P::with_tools() else { return };
     let object = t.cc("library_name.c", "int answer(void){ return 42; }\n");
-    let definition = t.path("library_name.def");
-    std::fs::write(&definition, "LIBRARY mylib\nEXPORTS answer\n").unwrap();
+    let definition = write_fixture(t.path("library_name.def"), "LIBRARY mylib\nEXPORTS answer\n");
     let dll_name = |image: &Path| {
         let headers = run(Command::new("llvm-objdump").arg("-p").arg(image));
         let line = headers.lines().find(|line| line.contains("DLL name:"));
@@ -835,8 +831,8 @@ fn extensionless_library_names_take_dll() {
 fn definition_numbers_with_a_leading_zero_are_octal() {
     let Some(t) = P::with_tools() else { return };
     let object = t.cc("octal.c", "int answer(void){ return 42; }\n");
-    let definition = t.path("octal.def");
-    fs::write(&definition, "LIBRARY octal BASE=010000000\nSTACKSIZE 0200000,010\nEXPORTS answer\n").unwrap();
+    let definition =
+        write_fixture(t.path("octal.def"), "LIBRARY octal BASE=010000000\nSTACKSIZE 0200000,010\nEXPORTS answer\n");
     let fields =
         |image: &Path| ["ImageBase", "SizeOfStackReserve", "SizeOfStackCommit"].map(|key| header_field(image, key));
     let expected = ["0x200000", "65536", "8"].map(str::to_owned);
@@ -1089,7 +1085,7 @@ fn explicit_i386_exports_find_decorated_common_targets() {
 fn i386_lld_link_exports_with_an_at_name_symbols_as_spelled() {
     let Some(t) = P::with_tools() else { return };
     let object = t.cc_target("i686-pc-windows-msvc", "mul.c", "int __stdcall mul(int a, int b) { return a * b; }");
-    fs::write(t.path("mul.def"), "LIBRARY mul\nEXPORTS\n  mul@8\n").unwrap();
+    write_fixture(t.path("mul.def"), "LIBRARY mul\nEXPORTS\n  mul@8\n");
     let def = format!("/def:{}", t.path("mul.def").display());
     for option in ["/export:mul@8", def.as_str()] {
         let flags = ["/dll", "/noentry", "/nodefaultlib", "/machine:x86", option];
@@ -1123,14 +1119,14 @@ fn i386_lld_link_exports_with_an_at_name_symbols_as_spelled() {
 #[test]
 fn i386_exports_name_c_symbols_even_beside_their_own_spelling() {
     let Some(t) = P::with_tools() else { return };
-    let source = t.path("spelled.s");
-    fs::write(&source, "  .text\n  .globl foo, _bar, _baz\nfoo: ret\n_bar: ret\n_baz: ret\n").unwrap();
+    let source =
+        write_fixture(t.path("spelled.s"), "  .text\n  .globl foo, _bar, _baz\nfoo: ret\n_bar: ret\n_baz: ret\n");
     let object = t.path("spelled.obj");
     run(assembler("i686-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
     let gnu_ld = has("i686-w64-mingw32-ld");
     for (index, name) in ["_bar", "foo", "baz"].into_iter().enumerate() {
-        let def = t.path(&format!("spelled{index}.def"));
-        fs::write(&def, format!("LIBRARY spelled\nEXPORTS\n  {name}\n")).unwrap();
+        let def =
+            write_fixture(t.path(&format!("spelled{index}.def")), format!("LIBRARY spelled\nEXPORTS\n  {name}\n"));
         let lld_link = |mut command: Command, tag: &str| {
             command
                 .args(["/dll", "/noentry", "/nodefaultlib", "/machine:x86"])
@@ -1263,9 +1259,10 @@ fn decorated_exports_pull_static_library_members() {
         for definition in [false, true] {
             let dll = t.path("member.dll");
             let reference = t.path("reference.dll");
-            let def = t.path("member.def");
-            std::fs::write(&def, "EXPORTS\npublic_answer=chosen @9\nprocess_id=KERNEL32.GetCurrentProcessId\n")
-                .unwrap();
+            let def = write_fixture(
+                t.path("member.def"),
+                "EXPORTS\npublic_answer=chosen @9\nprocess_id=KERNEL32.GetCurrentProcessId\n",
+            );
             let mut bald = Command::new(bald_executable());
             bald.args(["--no-fork", "/DLL", "/NOENTRY", "/OPT:REF"])
                 .arg(format!("/MACHINE:{machine}"))
@@ -1417,8 +1414,7 @@ int two(void){ return 2; }
 int three(void){ return 3; }
 "#,
     );
-    let definition = t.path("duplicate.def");
-    fs::write(&definition, "EXPORTS\n  q=one @3 DATA\n").unwrap();
+    let definition = write_fixture(t.path("duplicate.def"), "EXPORTS\n  q=one @3 DATA\n");
     let definition = format!("/def:{}", definition.display());
     let second = second.display().to_string();
     // (case, extra inputs and options, whether both linkers warn)
@@ -1502,8 +1498,7 @@ fn ignored_duplicate_exports_still_need_their_targets() {
             assert!(stderr.contains("undefined symbol: nonexistent"), "{stderr}");
         }
     }
-    let definition = t.path("duplicate_undefined.def");
-    fs::write(&definition, "EXPORTS\n  foo=nonexistent\n").unwrap();
+    let definition = write_fixture(t.path("duplicate_undefined.def"), "EXPORTS\n  foo=nonexistent\n");
     // GNU ignores the MSVC-style directive; the explicit .def target still
     // needs a definition.
     let error = run_err(bald_dll(&t.path("duplicate_undefined_gnu.dll")).args([&object, &definition]));
@@ -1580,8 +1575,7 @@ fn definition_exports(t: &P, name: &str, definition: &str, gnu: bool) -> Option<
     .unwrap();
     let object = t.path("attribute_names.obj");
     run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
-    let def = t.path(&format!("{name}.def"));
-    fs::write(&def, definition).unwrap();
+    let def = write_fixture(t.path(&format!("{name}.def")), definition);
     let links: [(&str, Command); 2] = if gnu {
         let reference = reference_mingw_ld()?;
         let mut bald = Command::new(bald_executable());
@@ -1771,8 +1765,7 @@ fn lldmingw_selects_mingw_semantics() {
         return;
     };
     let assemble = |name: &str, source: &str| {
-        let path = t.path(&format!("{name}.s"));
-        fs::write(&path, source).unwrap();
+        let path = write_fixture(t.path(&format!("{name}.s")), source);
         let object = t.path(&format!("{name}.obj"));
         run(assembler("x86_64-w64-windows-gnu").arg("-o").arg(&object).arg(&path));
         object
@@ -1783,8 +1776,7 @@ fn lldmingw_selects_mingw_semantics() {
         "  .text\n  .globl entry, _pei386_runtime_relocator\n\
          entry: movl var(%rip), %eax\n  ret\n_pei386_runtime_relocator: ret\n",
     );
-    let def = t.path("mingw_data.def");
-    fs::write(&def, "LIBRARY data.dll\nEXPORTS\n var DATA\n").unwrap();
+    let def = write_fixture(t.path("mingw_data.def"), "LIBRARY data.dll\nEXPORTS\n var DATA\n");
     let library = t.path("mingw_data.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     for flag in ["-lldmingw", "/lldmingw"] {
@@ -2002,8 +1994,7 @@ fn lldmingw_takes_lld_link_mingw_options() {
         "  .text\n  .globl entry, _pei386_runtime_relocator\n\
          entry: movl var(%rip), %eax\n  ret\n_pei386_runtime_relocator: ret\n",
     );
-    let def = t.path("mingw_import.def");
-    fs::write(&def, "LIBRARY data.dll\nEXPORTS\n var DATA\n").unwrap();
+    let def = write_fixture(t.path("mingw_import.def"), "LIBRARY data.dll\nEXPORTS\n var DATA\n");
     let library = t.path("mingw_import.lib");
     run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&def).arg("-l").arg(&library));
     for (flag, links) in [
@@ -2135,8 +2126,7 @@ fn gnu_auto_exports_include_absolute_definitions() {
 #[test]
 fn gnu_absolute_exports_preserve_the_target_address_contract() {
     let Some(t) = P::with_tools() else { return };
-    let definition = t.path("absolute-contract.def");
-    fs::write(&definition, "EXPORTS\nabsolute_value DATA\n").unwrap();
+    let definition = write_fixture(t.path("absolute-contract.def"), "EXPORTS\nabsolute_value DATA\n");
     let object = t.cc_target("x86_64-w64-windows-gnu", "absolute-contract.c", "void entry(void) {}\n");
     for (label, value) in [("underflow", 0x1234u64), ("overflow", 0x110000000)] {
         let out = Command::new(bald_executable())

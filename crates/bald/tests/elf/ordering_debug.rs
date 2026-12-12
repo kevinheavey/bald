@@ -2,6 +2,8 @@
 
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
 use bald_test_support_base::elf_tools::{readelf, readelf_stdout};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::{assert_success, with_bald};
 use bald_test_support_elf::elf_fixtures::PLAIN;
 use bald_test_support_elf::elf_harness::{link_lld, link_lld_ok, write_file};
@@ -55,8 +57,7 @@ fn section_ordering_file_orders_named_sections_last() {
     for (lines, text, data) in
         [(".text.c\n.data.y\n.text.b*\n", "0a0d0c0b", "0102"), (".text.*\n.text.a\n", "0b0c0d0a", "0102")]
     {
-        let file = t.path("order.txt");
-        std::fs::write(&file, lines).unwrap();
+        let file = write_fixture(t.path("order.txt"), lines);
         let exe = t.link_ok(&[&format!("--section-ordering-file={}", file.display())]);
         assert_eq!(bytes(&exe, ".text"), text, "{lines}");
         assert_eq!(bytes(&exe, ".data"), data, "{lines}");
@@ -179,14 +180,12 @@ _start:
     std::fs::write(&list, "hot_b\n").expect("write");
     let ordered = link_lld_ok(&t, &[&format!("--symbol-ordering-file={}", list.display())]);
     let reference = t.path("reference");
-    output_ok(
-        reference_lld(Flavor::LdLld)
-            .arg(format!("--symbol-ordering-file={}", list.display()))
-            .arg("-o")
-            .arg(&reference)
-            .args(&t.objects),
-        "ld.lld",
-    );
+    reference_lld(Flavor::LdLld)
+        .arg(format!("--symbol-ordering-file={}", list.display()))
+        .arg("-o")
+        .arg(&reference)
+        .args(&t.objects)
+        .checked_output();
     assert_eq!(
         text_symbol_order(&reference),
         ["hot_b", "hot_a", "cold1", "_start"],
@@ -240,13 +239,11 @@ fn call_graph_profile_sort_algorithms_match_lld() {
         let exe = link_lld_ok(&t, &[&graph, &format!("--call-graph-profile-sort={algorithm}")]);
         assert_eq!(text_symbol_order(&exe).join(" "), expected, "{algorithm}");
         let lld = t.path("lld");
-        output_ok(
-            reference_lld(Flavor::LdLld)
-                .args([graph.as_str(), &format!("--call-graph-profile-sort={algorithm}"), "-o"])
-                .arg(&lld)
-                .args(&t.objects),
-            "ld.lld",
-        );
+        reference_lld(Flavor::LdLld)
+            .args([graph.as_str(), &format!("--call-graph-profile-sort={algorithm}"), "-o"])
+            .arg(&lld)
+            .args(&t.objects)
+            .checked_output();
         assert_eq!(text_symbol_order(&lld).join(" "), expected, "lld {algorithm}");
     }
 }
@@ -277,13 +274,11 @@ fn call_graph_profile_sort_agrees_with_lld_on_random_graphs() {
             let algorithm = format!("--call-graph-profile-sort={algorithm}");
             let ours = text_symbol_order(&link_lld_ok(&t, &[&graph_arg, &algorithm]));
             let lld = t.path("lld");
-            output_ok(
-                reference_lld(Flavor::LdLld)
-                    .args([graph_arg.as_str(), algorithm.as_str(), "-o"])
-                    .arg(&lld)
-                    .args(&t.objects),
-                "ld.lld",
-            );
+            reference_lld(Flavor::LdLld)
+                .args([graph_arg.as_str(), algorithm.as_str(), "-o"])
+                .arg(&lld)
+                .args(&t.objects)
+                .checked_output();
             assert_eq!(ours, text_symbol_order(&lld), "round {round}, {algorithm}, graph:\n{graph}");
         }
     }
@@ -493,10 +488,7 @@ void _start(void) {
 
     // The same layout without the index, for gdb-add-index to index.
     let plain = t.path("plain");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&plain).args(&t.objects),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&plain).args(&t.objects).checked_output();
     let added = Command::new("gdb-add-index").arg(&plain).output();
     match added {
         Ok(out) if out.status.success() => {}
@@ -703,23 +695,21 @@ fn macro_imports_name_the_kept_copy_of_their_group() {
         return;
     }
     let mut t = TestDir::new();
-    std::fs::write(t.path("m.h"), "#define MACRO_COMMON 7\n#define MACRO_TWICE(x) ((x) * 2)\n").unwrap();
+    write_fixture(t.path("m.h"), "#define MACRO_COMMON 7\n#define MACRO_TWICE(x) ((x) * 2)\n");
     let flags = ["-g3", "-gdwarf-5", "-O0", "-ffreestanding", "-fno-pic", "-fno-asynchronous-unwind-tables"];
     t.compile("ma.c", &format!("#define MACRO_A 42\n#include \"m.h\"\n{HELPER_START}"), &flags);
     t.compile("mb.c", "#include \"m.h\"\nint other(int x) { return MACRO_TWICE(x) + MACRO_COMMON; }\n", &flags);
     let exe = t.link_ok(&[]);
     let partial = t.path("partial.o");
     let relinked = t.path("relinked");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable()).args(["-r", "-o"]).arg(&partial).args(&t.objects),
-        "bald -r",
-    );
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&relinked).arg(&partial),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["-r", "-o"])
+        .arg(&partial)
+        .args(&t.objects)
+        .checked_output();
+    Command::new(bald_test_support_base::bald_bfd_executable()).arg("-o").arg(&relinked).arg(&partial).checked_output();
     for file in [&exe, &relinked] {
-        let dump = output_ok(Command::new("llvm-dwarfdump").arg("--debug-macro").arg(file), "llvm-dwarfdump");
+        let dump = Command::new("llvm-dwarfdump").arg("--debug-macro").arg(file).checked_output();
         let dump = String::from_utf8_lossy(&dump.stdout);
         let hex = |s: &str| u64::from_str_radix(s.trim().trim_start_matches("0x"), 16).unwrap();
         let units: Vec<u64> =
@@ -802,7 +792,7 @@ fn separate_debug_file_renumbers_the_symbols_it_keeps() {
     // in a `wm4.*` group of .debug_macro alone, which goes with it; a
     // code group keeps its member under its new index.
     let mut t = TestDir::new();
-    std::fs::write(t.path("m.h"), "#define MACRO_COMMON 7\n").unwrap();
+    write_fixture(t.path("m.h"), "#define MACRO_COMMON 7\n");
     t.compile(
         "grp.cc",
         "#include \"m.h\"\ninline int inl(int x) { return x + MACRO_COMMON; }\n\
@@ -1000,8 +990,7 @@ fn reproduce_tar_relinks_byte_identically() {
 
     let unpacked = t.path("unpacked");
     std::fs::create_dir_all(&unpacked).expect("mkdir");
-    let out = Command::new("tar").arg("xf").arg(&tar).arg("-C").arg(&unpacked).output().expect("run tar");
-    assert!(out.status.success(), "tar failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    Command::new("tar").arg("xf").arg(&tar).arg("-C").arg(&unpacked).checked_output();
     // Everything lives under one directory named for the tarball.
     let root = unpacked.join("rp");
     assert!(root.join("response.txt").exists(), "no response file");
@@ -1011,14 +1000,12 @@ fn reproduce_tar_relinks_byte_identically() {
     assert!(response.contains("rp.ld"), "{response}");
 
     // Relink to a new file rather than over the original's absolute path.
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .current_dir(&root)
         .arg("@response.txt")
         .arg("-o")
         .arg("again")
-        .output()
-        .expect("run bald in the unpacked tree");
-    assert!(out.status.success(), "reproduction failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let again = std::fs::read(root.join("again")).expect("reproduced output");
     assert_eq!(original, again, "the reproduction is a different binary");
 }
@@ -1030,43 +1017,37 @@ fn binary_input_embeds_a_data_file() {
     let Some(t) = TestDir::x86_64() else { return };
     let blob = t.path("blob.txt");
     std::fs::write(&blob, "hello blob\n").unwrap();
-    let src = t.path("bm.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("bm.c"),
         "#include <stdio.h>\n\
          extern char _binary_blob_txt_start[], _binary_blob_txt_end[];\n\
          int main(void){\n\
            fwrite(_binary_blob_txt_start, 1, _binary_blob_txt_end - _binary_blob_txt_start, stdout);\n\
            return 0;\n\
          }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("bm.out");
     // The symbol names come from the path as written.
-    output_ok(
-        with_bald("gcc", &t)
-            .current_dir(t.dir.path())
-            .arg("-o")
-            .arg(&exe)
-            .arg(&src)
-            .args(["-Xlinker", "-b", "-Xlinker", "binary", "blob.txt"])
-            .args(["-Xlinker", "-b", "-Xlinker", "default"]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .current_dir(t.dir.path())
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .args(["-Xlinker", "-b", "-Xlinker", "binary", "blob.txt"])
+        .args(["-Xlinker", "-b", "-Xlinker", "default"])
+        .checked_output();
     let r = run(&exe);
     assert_eq!(String::from_utf8_lossy(&r.stdout), "hello blob\n");
     // The size symbol is absolute and equal to the length.
     assert_eq!(symbol_value(&exe, "_binary_blob_txt_size"), Some(11));
 
     let obj = t.path("blob.o");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .current_dir(t.dir.path())
-            .args(["--no-fork", "-r", "-b", "binary", "-o"])
-            .arg(&obj)
-            .arg("blob.txt"),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-r", "-b", "binary", "-o"])
+        .arg(&obj)
+        .arg("blob.txt")
+        .checked_output();
     let syms = Command::new("nm").arg(&obj).output().unwrap();
     let text = String::from_utf8_lossy(&syms.stdout);
     for want in [
@@ -1098,7 +1079,7 @@ hot_b: ret
         let src = t.path("cg.s");
         let obj = t.path("cg.o");
         std::fs::write(&src, source).unwrap();
-        output_ok(Command::new("clang").args(["-target", target, "-c"]).arg(&src).arg("-o").arg(&obj), "clang");
+        Command::new("clang").args(["-target", target, "-c"]).arg(&src).arg("-o").arg(&obj).checked_output();
         t.objects.push(obj.clone());
         // cdsort, which (unlike C3, as in lld) leaves a zero-weight call
         // unordered, so zeroing the weight below changes the order.
@@ -1141,15 +1122,13 @@ hot_b: ret
 
 fn cross_debug_bytes(t: &bald_test_support_base::cross::Cross, image: &str, section: &str) -> Vec<u8> {
     let dump = t.path("section.bytes");
-    output_ok(
-        Command::new(format!("{}objcopy", t.prefix))
-            .current_dir(t.dir.path())
-            .arg("--dump-section")
-            .arg(format!("{section}={}", dump.display()))
-            .arg(image)
-            .arg(t.path("section-copy.elf")),
-        "cross objcopy section dump",
-    );
+    Command::new(format!("{}objcopy", t.prefix))
+        .current_dir(t.dir.path())
+        .arg("--dump-section")
+        .arg(format!("{section}={}", dump.display()))
+        .arg(image)
+        .arg(t.path("section-copy.elf"))
+        .checked_as("cross objcopy section dump");
     std::fs::read(dump).unwrap()
 }
 
@@ -1293,10 +1272,10 @@ fn clang_dwarf5_indexes_follow_big_endian_indexed_addresses_and_range_lists() {
                 linker.arg("--be8");
             }
             output_ok(linker.args(&objects).arg("-o").arg(output), "big-endian DWARF 5 index");
-            output_ok(Command::new("llvm-dwarfdump").arg("--verify").arg(output), "clang DWARF verification");
+            Command::new("llvm-dwarfdump").arg("--verify").arg(output).checked_as("clang DWARF verification");
         }
         let dump = |image: &Path| {
-            let output = output_ok(Command::new("llvm-dwarfdump").arg("--gdb-index").arg(image), "dump GDB index");
+            let output = Command::new("llvm-dwarfdump").arg("--gdb-index").arg(image).checked_as("dump GDB index");
             String::from_utf8(output.stdout).unwrap()
         };
         let ours = dump(&executable);
@@ -1343,23 +1322,12 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
     ] {
         let source = write_file(&t, &format!("{name}.cc"), source);
         let object = t.path(&format!("{name}.o"));
-        output_ok(
-            Command::new("clang++")
-                .args([
-                    "-g",
-                    "-gdwarf-5",
-                    "-gpubnames",
-                    "-O1",
-                    "-ffunction-sections",
-                    "-fno-exceptions",
-                    "-fno-rtti",
-                    "-c",
-                ])
-                .arg(source)
-                .arg("-o")
-                .arg(&object),
-            "compiler name index",
-        );
+        Command::new("clang++")
+            .args(["-g", "-gdwarf-5", "-gpubnames", "-O1", "-ffunction-sections", "-fno-exceptions", "-fno-rtti", "-c"])
+            .arg(source)
+            .arg("-o")
+            .arg(&object)
+            .checked_as("compiler name index");
         objects.push(object);
     }
     for compression in
@@ -1386,25 +1354,23 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
                 String::from_utf8_lossy(&verified.stdout),
                 String::from_utf8_lossy(&verified.stderr)
             );
-            let dump = output_ok(Command::new("llvm-dwarfdump").arg("--debug-names").arg(debug), "merged name index");
+            let dump = Command::new("llvm-dwarfdump").arg("--debug-names").arg(debug).checked_as("merged name index");
             let dump = String::from_utf8(dump.stdout).unwrap();
             assert_eq!(dump.matches("Name Index @").count(), 1, "{dump}");
             assert!(dump.contains("CU count: 2"), "{dump}");
             let reference = t.path("names-lld");
-            output_ok(
-                reference_lld(Flavor::LdLld)
-                    .args(["--debug-names", compression])
-                    .args(&objects)
-                    .arg("-o")
-                    .arg(&reference),
-                "LLD name index",
-            );
+            reference_lld(Flavor::LdLld)
+                .args(["--debug-names", compression])
+                .args(&objects)
+                .arg("-o")
+                .arg(&reference)
+                .checked_as("LLD name index");
             for name in ["Thing", "N", "answer", "Ω", "café"] {
                 for image in [debug, &reference] {
-                    let found = output_ok(
-                        Command::new("llvm-dwarfdump").arg(format!("--find={name}")).arg(image),
-                        "index lookup",
-                    );
+                    let found = Command::new("llvm-dwarfdump")
+                        .arg(format!("--find={name}"))
+                        .arg(image)
+                        .checked_as("index lookup");
                     assert!(String::from_utf8_lossy(&found.stdout).contains("DW_TAG_"), "missing {name}: {found:?}");
                 }
             }
@@ -1417,15 +1383,13 @@ fn compiler_debug_names_merge_units_names_and_parent_references() {
     }
     for flags in [["--debug-names", "--no-debug-names"], ["--no-debug-names", "--debug-names"]] {
         let output = t.path("last-option");
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(flags)
-                .args(&objects)
-                .arg("-o")
-                .arg(&output),
-            "name index switch order",
-        );
-        let dump = output_ok(Command::new("llvm-dwarfdump").arg("--debug-names").arg(output), "name index switch dump");
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(flags)
+            .args(&objects)
+            .arg("-o")
+            .arg(&output)
+            .checked_as("name index switch order");
+        let dump = Command::new("llvm-dwarfdump").arg("--debug-names").arg(output).checked_as("name index switch dump");
         let count = String::from_utf8_lossy(&dump.stdout).matches("Name Index @").count();
         assert_eq!(count, if flags[1] == "--debug-names" { 1 } else { 2 });
     }
@@ -1442,14 +1406,12 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
             "namespace Types { struct Thing { int value; }; __attribute__((used,noinline)) static int value(Thing x) { return x.value; } }\n",
         );
         let object = t.path("original.o");
-        output_ok(
-            Command::new("clang++")
-                .args(["-target", target, "-g", "-gdwarf-5", "-gpubnames", "-O0", "-c"])
-                .arg(source)
-                .arg("-o")
-                .arg(&object),
-            "name-index units",
-        );
+        Command::new("clang++")
+            .args(["-target", target, "-g", "-gdwarf-5", "-gpubnames", "-O0", "-c"])
+            .arg(source)
+            .arg("-o")
+            .arg(&object)
+            .checked_as("name-index units");
         let mut objects = Vec::new();
         for i in 0..copies {
             let copy = t.path(&format!("copy-{i}.o"));
@@ -1457,14 +1419,12 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
             objects.push(copy);
         }
         let output = t.path("merged");
-        output_ok(
-            Command::new(bald_test_support_base::bald_bfd_executable())
-                .args(["--debug-names", "--compress-debug-sections=zstd", "-e", "0"])
-                .args(&objects)
-                .arg("-o")
-                .arg(&output),
-            "merged name-index units",
-        );
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["--debug-names", "--compress-debug-sections=zstd", "-e", "0"])
+            .args(&objects)
+            .arg("-o")
+            .arg(&output)
+            .checked_as("merged name-index units");
         let verified = Command::new("llvm-dwarfdump").arg("--verify").arg(&output).output().unwrap();
         assert!(
             verified.status.success(),
@@ -1473,20 +1433,22 @@ fn merged_debug_names_widen_cu_indexes_and_support_big_endian_targets() {
             String::from_utf8_lossy(&verified.stderr)
         );
         let names =
-            output_ok(Command::new("llvm-dwarfdump").arg("--debug-names").arg(&output), "widened name-index fields");
+            Command::new("llvm-dwarfdump").arg("--debug-names").arg(&output).checked_as("widened name-index fields");
         let text = String::from_utf8(names.stdout).unwrap();
         assert!(text.contains(&format!("CU count: {copies}")), "{text}");
         if copies > 255 {
             assert!(text.contains("DW_IDX_compile_unit: DW_FORM_data2"), "{text}");
         }
         let reference = t.path("reference");
-        output_ok(
-            reference_lld(Flavor::LdLld).args(["--debug-names", "-e", "0"]).args(&objects).arg("-o").arg(&reference),
-            "LLD merged name-index units",
-        );
+        reference_lld(Flavor::LdLld)
+            .args(["--debug-names", "-e", "0"])
+            .args(&objects)
+            .arg("-o")
+            .arg(&reference)
+            .checked_as("LLD merged name-index units");
         for image in [&output, &reference] {
             let found =
-                output_ok(Command::new("llvm-dwarfdump").arg("--find=Thing").arg(image), "type lookup across CUs");
+                Command::new("llvm-dwarfdump").arg("--find=Thing").arg(image).checked_as("type lookup across CUs");
             assert_eq!(
                 String::from_utf8_lossy(&found.stdout).matches("DW_TAG_structure_type").count(),
                 copies,
@@ -1515,10 +1477,12 @@ fn debug_names_keep_dwarf_lookup_when_gdb_index_would_be_partial() {
     let object = t.path("entry.o");
     for name in ["before", "afterr"] {
         std::fs::write(&src, format!("int foreign(int); int {name}(int x) {{ return foreign(x); }}\nvoid _start(void) {{ __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"({name}(6) - 7)); __builtin_unreachable(); }}\n")).unwrap();
-        output_ok(
-            Command::new("clang").args(["-g", "-gdwarf-5", "-gpubnames", "-O0", "-c"]).arg(&src).arg("-o").arg(&object),
-            "edited compiler name index",
-        );
+        Command::new("clang")
+            .args(["-g", "-gdwarf-5", "-gpubnames", "-O0", "-c"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&object)
+            .checked_as("edited compiler name index");
         for split in [false, true] {
             let output = t.path(if split { "combined-split" } else { "combined" });
             let symbols = t.path("combined.debug");
@@ -1541,14 +1505,14 @@ fn debug_names_keep_dwarf_lookup_when_gdb_index_would_be_partial() {
             assert!(String::from_utf8_lossy(&linked.stderr).contains("omitting the incomplete index"));
             assert_eq!(run(&output).status.code(), Some(0));
             let debug = if split { &symbols } else { &output };
-            let names = output_ok(
-                Command::new("llvm-dwarfdump").arg(format!("--find={name}")).arg(debug),
-                "edited name lookup",
-            );
+            let names = Command::new("llvm-dwarfdump")
+                .arg(format!("--find={name}"))
+                .arg(debug)
+                .checked_as("edited name lookup");
             assert!(String::from_utf8_lossy(&names.stdout).contains("DW_TAG_subprogram"));
             if name == "afterr" {
                 let old =
-                    output_ok(Command::new("llvm-dwarfdump").arg("--find=before").arg(debug), "removed name lookup");
+                    Command::new("llvm-dwarfdump").arg("--find=before").arg(debug).checked_as("removed name lookup");
                 assert!(!String::from_utf8_lossy(&old.stdout).contains("DW_TAG_"));
             }
             // Clang supplies .debug_names, while only the foreign GCC unit

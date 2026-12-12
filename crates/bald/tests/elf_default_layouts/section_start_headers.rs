@@ -4,8 +4,9 @@
 //! section above the image base, and nothing may then take the headers up
 //! with the sections after `.text`.
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 /// (address, flags) of each LOAD.
@@ -33,16 +34,14 @@ fn gnu_headers_go_below_a_section_start_under_a_placed_text() {
     );
     for (far, headers) in [(0x50_0000u64, 0x4f_f000u64), (0x804_9000, 0x804_8000)] {
         let image = t.path("image");
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .env("BALD_CACHE", "0")
-                .args(["-flavor", "ld.bfd", "--no-fork", "-Ttext=0x10000000"])
-                .arg(format!("--section-start=.far={far:#x}"))
-                .arg(&object)
-                .arg("-o")
-                .arg(&image),
-            "bald",
-        );
+        Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .args(["-flavor", "ld.bfd", "--no-fork", "-Ttext=0x10000000"])
+            .arg(format!("--section-start=.far={far:#x}"))
+            .arg(&object)
+            .arg("-o")
+            .arg(&image)
+            .checked_output();
         assert_eq!(
             loads(&image),
             [(headers, "R".to_owned()), (far, "R E".to_owned()), (0x1000_0000, "R E".to_owned())],

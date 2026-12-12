@@ -1,11 +1,13 @@
 #![cfg(not(windows))]
 
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_libc::{
     MUSL_DIR, bald_as_ld, compile_musl, fde_count, gcc_dir, glibc_static_available, link_glibc_static, link_with_musl,
     musl_available,
 };
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_elf::elf_fixtures::{EXIT_HELPERS, PLAIN};
 use bald_test_support_host_tools::skip_unless;
@@ -135,9 +137,8 @@ fn musl_real_unwinder_walks_our_eh_frame() {
         return;
     };
     let t = TestDir::new();
-    let src = t.path("unwind.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("unwind.c"),
         r#"
 #include <stdio.h>
 #include <unwind.h>
@@ -183,31 +184,25 @@ __attribute__((noinline)) static void level2(void) { level3(); __asm__ volatile(
 __attribute__((noinline)) static void level1(void) { level2(); __asm__ volatile(""); }
 int main(void) { level1(); return frames >= 4 ? 0 : 1; }
 "#,
-    )
-    .unwrap();
-    let obj = t.path("unwind.o");
-    output_ok(
-        Command::new("musl-gcc").args(["-c", "-fasynchronous-unwind-tables", "-o"]).arg(&obj).arg(&src),
-        "musl-gcc",
     );
+    let obj = t.path("unwind.o");
+    Command::new("musl-gcc").args(["-c", "-fasynchronous-unwind-tables", "-o"]).arg(&obj).arg(&src).checked_output();
 
     let exe = t.path("out");
-    output_ok(
-        Command::new(bald_test_support_base::bald_bfd_executable())
-            .arg("-o")
-            .arg(&exe)
-            // Like ld, bald builds .eh_frame_hdr only when asked.
-            .arg("--eh-frame-hdr")
-            .arg("-static")
-            .arg(format!("{MUSL_DIR}/crt1.o"))
-            .arg(format!("{MUSL_DIR}/crti.o"))
-            .arg(&obj)
-            .args(["-L", MUSL_DIR, "-L"])
-            .arg(gcc)
-            .args(["-lc", "-lgcc_eh", "-lgcc"])
-            .arg(format!("{MUSL_DIR}/crtn.o")),
-        "bald",
-    );
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .arg("-o")
+        .arg(&exe)
+        // Like ld, bald builds .eh_frame_hdr only when asked.
+        .arg("--eh-frame-hdr")
+        .arg("-static")
+        .arg(format!("{MUSL_DIR}/crt1.o"))
+        .arg(format!("{MUSL_DIR}/crti.o"))
+        .arg(&obj)
+        .args(["-L", MUSL_DIR, "-L"])
+        .arg(gcc)
+        .args(["-lc", "-lgcc_eh", "-lgcc"])
+        .arg(format!("{MUSL_DIR}/crtn.o"))
+        .checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "unwound enough frames\n");
     assert_eq!(res.status.code(), Some(0));
@@ -262,8 +257,7 @@ void _start(void) {{ exit(local_fn(2)); }}"
     let exe = t.link_ok(&[]);
     assert_eq!(run(&exe).status.code(), Some(7));
 
-    let out = Command::new("nm").arg(&exe).output().expect("run nm");
-    assert!(out.status.success());
+    let out = Command::new("nm").arg(&exe).checked_output();
     let text = String::from_utf8_lossy(&out.stdout);
     let has = |suffix: &str| text.lines().any(|l| l.ends_with(suffix));
     assert!(has(" T _start"), "no _start in nm output:\n{text}");
@@ -309,15 +303,11 @@ void _start(void) {{
 fn merge_strings_pie_data_pointers() {
     // In a PIE, the addend of an R_X86_64_RELATIVE pointing into a merged
     // string section is mapped through the deduplicated layout.
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
     let t = TestDir::new();
     // Two TUs share strings, so dedup reorders output offsets vs each input.
-    let a = t.path("ma.c");
-    std::fs::write(
-        &a,
+    let a = write_fixture(
+        t.path("ma.c"),
         r#"#include <stdio.h>
 #include <string.h>
 const char *A[] = {"alpha_one", "bravo_two", "charlie_three"};
@@ -328,17 +318,15 @@ int main(void){
     printf("%s %s %s %s\n", A[0], A[1], B[0], B[1]);
     return 0;
 }"#,
-    )
-    .unwrap();
-    let b = t.path("mb.c");
-    std::fs::write(&b, r#"const char *B[] = {"charlie_three", "bravo_two"};"#).unwrap();
+    );
+    let b = write_fixture(t.path("mb.c"), r#"const char *B[] = {"charlie_three", "bravo_two"};"#);
     let ao = t.path("ma.o");
     let bo = t.path("mb.o");
     for (src, obj) in [(&a, &ao), (&b, &bo)] {
-        output_ok(Command::new("cc").args(["-O2", "-fpie", "-c"]).arg(src).arg("-o").arg(obj), "cc");
+        Command::new("cc").args(["-O2", "-fpie", "-c"]).arg(src).arg("-o").arg(obj).checked_output();
     }
     let exe = t.path("m.out");
-    output_ok(with_bald("gcc", &t).args(["-pie", "-o"]).arg(&exe).arg(&ao).arg(&bo), "link");
+    with_bald("gcc", &t).args(["-pie", "-o"]).arg(&exe).arg(&ao).arg(&bo).checked_as("link");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "alpha_one bravo_two charlie_three bravo_two\n");
     assert_eq!(res.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&res.stderr));
@@ -389,7 +377,7 @@ fn merge_constants_preserve_strictest_duplicate_alignment() {
         &[],
     );
     // GNU as aligns cst16 to 16; lower it to the alignment LLVM may emit.
-    output_ok(Command::new("objcopy").args(["--set-section-alignment", ".rodata.cst16=1"]).arg(&loose), "objcopy");
+    Command::new("objcopy").args(["--set-section-alignment", ".rodata.cst16=1"]).arg(&loose).checked_output();
     t.compile(
         "strict-constant.s",
         ".section .rodata.cst16,\"aM\",@progbits,16\n\
@@ -518,9 +506,8 @@ fn glibc_static_hello() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("hello.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("hello.c"),
         r#"
 #include <stdio.h>
 #include <string.h>
@@ -531,10 +518,9 @@ int main(void) {
     return (int)strlen(buf) & 0x7f;  /* 18 */
 }
 "#,
-    )
-    .unwrap();
+    );
     let obj = t.path("hello.o");
-    output_ok(Command::new("gcc").args(["-c", "-o"]).arg(&obj).arg(&src), "gcc");
+    Command::new("gcc").args(["-c", "-o"]).arg(&obj).arg(&src).checked_output();
     let exe = link_glibc_static(&t, &obj, false);
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "glibc static works\n");
@@ -551,9 +537,8 @@ fn glibc_static_cxx_exceptions() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("exc.cpp");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("exc.cpp"),
         r#"
 #include <iostream>
 #include <stdexcept>
@@ -572,10 +557,9 @@ int main() {
     return 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let obj = t.path("exc.o");
-    output_ok(Command::new("g++").args(["-c", "-o"]).arg(&obj).arg(&src), "g++");
+    Command::new("g++").args(["-c", "-o"]).arg(&obj).arg(&src).checked_output();
     let exe = link_glibc_static(&t, &obj, true);
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "C++ exceptions through bald \nexception caught!\n");
@@ -593,9 +577,8 @@ fn glibc_static_cxx_exceptions_without_eh_frame_hdr() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("exc.cpp");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("exc.cpp"),
         r#"
 #include <cstdio>
 #include <stdexcept>
@@ -605,20 +588,17 @@ int main(int argc, char **) {
     return 1;
 }
 "#,
-    )
-    .unwrap();
+    );
     let obj = t.path("exc.o");
-    output_ok(Command::new("g++").args(["-O1", "-c", "-o"]).arg(&obj).arg(&src), "g++");
+    Command::new("g++").args(["-O1", "-c", "-o"]).arg(&obj).arg(&src).checked_output();
     let bdir = bald_as_ld(&t);
     let exe = t.path("out");
-    output_ok(
-        Command::new("g++")
-            .arg(format!("-B{}", bdir.display()))
-            .args(["-static", "-Wl,--no-eh-frame-hdr", "-o"])
-            .arg(&exe)
-            .arg(&obj),
-        "g++ -B<bald> -static",
-    );
+    Command::new("g++")
+        .arg(format!("-B{}", bdir.display()))
+        .args(["-static", "-Wl,--no-eh-frame-hdr", "-o"])
+        .arg(&exe)
+        .arg(&obj)
+        .checked_as("g++ -B<bald> -static");
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "thrown\n");
     assert_eq!(res.status.code(), Some(33));
@@ -631,10 +611,9 @@ fn gcc_driver_uses_bald_as_ld() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("d.c");
-    std::fs::write(&src, "#include <stdio.h>\nint main(void){puts(\"driver ok\");return 9;}\n").unwrap();
+    let src = write_fixture(t.path("d.c"), "#include <stdio.h>\nint main(void){puts(\"driver ok\");return 9;}\n");
     let exe = t.path("d.out");
-    output_ok(with_bald("gcc", &t).args(["-static", "-o"]).arg(&exe).arg(&src), "gcc");
+    with_bald("gcc", &t).args(["-static", "-o"]).arg(&exe).arg(&src).checked_output();
     let res = run(&exe);
     assert_eq!(String::from_utf8_lossy(&res.stdout), "driver ok\n");
     assert_eq!(res.status.code(), Some(9));
@@ -648,9 +627,8 @@ fn rustc_uses_bald_as_linker() {
         return;
     }
     let t = TestDir::new();
-    let src = t.path("hi.rs");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("hi.rs"),
         r#"
 fn main() {
     let v: Vec<String> = (1..=3).map(|i| format!("rust-{i}")).collect();
@@ -661,19 +639,16 @@ fn main() {
     std::process::exit(21);
 }
 "#,
-    )
-    .unwrap();
+    );
     let exe = t.path("hi.out");
     let bdir = bald_as_ld(&t);
-    output_ok(
-        Command::new("rustc")
-            .args(["-C", "target-feature=+crt-static", "-C"])
-            .arg(format!("link-arg=-B{}", bdir.display()))
-            .arg("-o")
-            .arg(&exe)
-            .arg(&src),
-        "rustc",
-    );
+    Command::new("rustc")
+        .args(["-C", "target-feature=+crt-static", "-C"])
+        .arg(format!("link-arg=-B{}", bdir.display()))
+        .arg("-o")
+        .arg(&exe)
+        .arg(&src)
+        .checked_output();
     let res = run(&exe);
     assert_eq!(
         String::from_utf8_lossy(&res.stdout),
@@ -720,9 +695,8 @@ fn static_executable_protects_its_relro_sections() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("r.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("r.c"),
         "extern void (*__init_array_start[])(void);\n\
          static void f(void) {}\n\
          __attribute__((constructor)) static void c(void) {}\n\
@@ -732,11 +706,10 @@ fn static_executable_protects_its_relro_sections() {
              if (argc > 1) *(void (*volatile *)(void))__init_array_start = f;\n\
              return *cp[0];\n\
          }\n",
-    )
-    .unwrap();
+    );
     // A static non-PIE image gets a RELRO region, as from ld and lld.
     let exe = t.path("r");
-    output_ok(with_bald("gcc", &t).args(["-fPIE", "-static", "-Wl,-z,relro", "-o"]).arg(&exe).arg(&src), "gcc");
+    with_bald("gcc", &t).args(["-fPIE", "-static", "-Wl,-z,relro", "-o"]).arg(&exe).arg(&src).checked_output();
     // (Its `.got` needs no region: a static image's is read-only.)
     assert_in_relro(&exe, &[".init_array", ".data.rel.ro"]);
     assert_eq!(run(&exe).status.code(), Some(7));
@@ -751,19 +724,17 @@ fn tls_template_lies_inside_relro() {
         "skipping: glibc static not installed",
     ));
     let t = TestDir::new();
-    let src = t.path("tl.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("tl.c"),
         "int g; __thread int t = 5; __thread int z;\n\
          int *const cp[] = {&g};\n\
          int main(void) { return t - 5 + z + (cp[0] != &g); }\n",
-    )
-    .unwrap();
+    );
     // The loader only reads the template, so ld and lld protect it with
     // the rest of the RELRO run, ahead of the arrays.
     for (out, mode) in [("pie", "-pie"), ("static", "-static")] {
         let exe = t.path(out);
-        output_ok(with_bald("gcc", &t).args(["-fPIE", mode, "-Wl,-z,relro", "-o"]).arg(&exe).arg(&src), "gcc");
+        with_bald("gcc", &t).args(["-fPIE", mode, "-Wl,-z,relro", "-o"]).arg(&exe).arg(&src).checked_output();
         assert_in_relro(&exe, &[".tdata", ".init_array", ".data.rel.ro"]);
         assert_eq!(run(&exe).status.code(), Some(0), "{mode}");
     }

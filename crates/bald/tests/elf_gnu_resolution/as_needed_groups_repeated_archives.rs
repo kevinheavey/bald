@@ -2,8 +2,9 @@
 
 use crate::support::archive;
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_host_tools::{have, ok};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,40 +18,32 @@ fn scratch(name: &str) -> PathBuf {
 
 fn cc(dir: &Path, stem: &str, source: &str) {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    ok(
-        Command::new("gcc")
-            .args(["-fPIC", "-O1", "-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
-            .current_dir(dir),
-        "gcc -c",
-    );
+    Command::new("gcc")
+        .args(["-fPIC", "-O1", "-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")])
+        .current_dir(dir)
+        .checked_output();
 }
 
 fn shared(dir: &Path, name: &str, source: &str) {
     cc(dir, name, source);
     let soname = format!("-Wl,-soname,lib{name}.so");
-    ok(
-        Command::new("gcc")
-            .args(["-shared", &format!("{name}.o"), &soname, "-o", &format!("lib{name}.so")])
-            .current_dir(dir),
-        "gcc -shared",
-    );
+    Command::new("gcc")
+        .args(["-shared", &format!("{name}.o"), &soname, "-o", &format!("lib{name}.so")])
+        .current_dir(dir)
+        .checked_output();
 }
 
 /// Link `args` with gcc driving bald's GNU personality and run the program.
 fn link_and_run(dir: &Path, args: &[&str]) -> String {
     let bin = format!("-B{}", dir.join("bin").display());
-    let link = Command::new("gcc")
+    Command::new("gcc")
         .arg(&bin)
         .args(args)
         .args(["-o", "prog"])
         .env("BALD_CACHE", "0")
         .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(link.status.success(), "bald link failed: {}", String::from_utf8_lossy(&link.stderr));
-    let run = Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).output().unwrap();
-    assert!(run.status.success(), "program failed: {}", String::from_utf8_lossy(&run.stderr));
-    String::from_utf8_lossy(&run.stdout).into_owned()
+        .checked_output();
+    Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).checked_stdout()
 }
 
 #[test]
@@ -106,8 +99,11 @@ fn repeated_archive_does_not_extract_an_lto_member_with_a_common_twice() {
     )
     .unwrap();
     std::fs::write(dir.join("foo.c"), "int counter;\nint foo(void){ return ++counter + 40; }\n").unwrap();
-    ok(Command::new("gcc").args(["-O2", "-c", "main.c"]).current_dir(&dir), "gcc -c main.c");
-    ok(Command::new("gcc").args(["-O2", "-flto", "-fcommon", "-c", "foo.c"]).current_dir(&dir), "gcc -flto -c foo.c");
+    Command::new("gcc").args(["-O2", "-c", "main.c"]).current_dir(&dir).checked_as("gcc -c main.c");
+    Command::new("gcc")
+        .args(["-O2", "-flto", "-fcommon", "-c", "foo.c"])
+        .current_dir(&dir)
+        .checked_as("gcc -flto -c foo.c");
     archive(&dir, "libfoo.a", &["foo"]);
     let out = link_and_run(&dir, &["main.o", "libfoo.a", "libfoo.a"]);
     assert_eq!(out, "41\n");

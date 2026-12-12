@@ -6,6 +6,8 @@
 use crate::support::{archive, compile, link};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -31,8 +33,7 @@ fn tools(names: &[&str]) -> Option<tempfile::TempDir> {
 /// Build `sources` for wasm32-wasi with clang, linking with Bald as wasm-ld;
 /// `None` (after saying so) when the WASI sysroot is missing.
 fn wasi_program(dir: &Path, source: &str, compile_flags: &[&str], link_flags: &[&str]) -> Option<PathBuf> {
-    let c = dir.join("main.c");
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join("main.c"), source);
     let object = dir.join("main.o");
     let out = Command::new("clang")
         .args(["--target=wasm32-wasi", "-c"])
@@ -58,23 +59,19 @@ fn wasi_program(dir: &Path, source: &str, compile_flags: &[&str], link_flags: &[
     }
     let wasm = dir.join("program.wasm");
     let linker = bald_as(dir, "wasm-ld");
-    let out = Command::new("clang")
+    Command::new("clang")
         .arg("--target=wasm32-wasi")
         .arg(format!("-fuse-ld={}", linker.display()))
         .args(link_flags)
         .arg(&object)
         .arg("-o")
         .arg(&wasm)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     Some(wasm)
 }
 
 fn node(script: &str, module: &Path) -> String {
-    let out = Command::new("node").arg("-e").arg(script).arg(module).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    Command::new("node").arg("-e").arg(script).arg(module).checked_stdout()
 }
 
 /// Wild #2334: `--export=__wasm_call_ctors` was "not found".
@@ -133,17 +130,17 @@ fn wild_2802_features_archive_exports_and_custom_sections() {
     let member = compile(dir.path(), "member", "int exported_fn(void) { return 7; }\n", &flags);
     let library = archive(dir.path(), "libx.a", &[member]);
     let entry = compile(dir.path(), "entry", "void entry(void) {}\n", &flags);
-    let custom_source = dir.path().join("custom.s");
-    std::fs::write(&custom_source, ".section .custom_section.my_custom,\"\",@\n.ascii \"hello-meta\"\n").unwrap();
+    let custom_source = write_fixture(
+        dir.path().join("custom.s"),
+        ".section .custom_section.my_custom,\"\",@\n.ascii \"hello-meta\"\n",
+    );
     let custom = dir.path().join("custom.o");
-    let out = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .arg(&custom_source)
         .arg("-o")
         .arg(&custom)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     let wasm = dir.path().join("out.wasm");
     let args = ["--no-entry", "--export=exported_fn", "--export=entry", "--features=mutable-globals,sign-ext"];
     let out = link(false, &args, &[entry, custom, library], &wasm);

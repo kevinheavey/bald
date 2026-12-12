@@ -3,6 +3,7 @@
 //! partial links and PIC-relative relocations, against wasm-ld.
 
 use crate::harness::{W, argv, execute_with, tool};
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -41,8 +42,7 @@ fn stdout_output_is_a_usable_module() {
             assert!(stdout.starts_with(b"\0asm\x01\0\0\0"), "{linker:?} {flags:?}");
             assert!(!t.path("-").exists());
             assert!(no_cache_files(&t));
-            let output = t.path("stdout.wasm");
-            std::fs::write(&output, &stdout).unwrap();
+            let output = write_fixture(t.path("stdout.wasm"), &stdout);
             if flags == ["-r"] {
                 let output = t.link(&[output], &["--export=result"], Linker::Lld);
                 assert_eq!(execute_with(&output, "e.result()", "{}"), json!(42));
@@ -183,8 +183,7 @@ fn weak_stub_dependencies_are_exported() {
     );
     let glue = t.obj("weak_glue", "int glue(void){return 42;}", &[]);
     let archive = t.ar("rcs", "glue.a", &[glue]);
-    let stub = t.path("host.so");
-    std::fs::write(&stub, "#STUB\nhost: glue\n").unwrap();
+    let stub = write_fixture(t.path("host.so"), "#STUB\nhost: glue\n");
     for linker in LINKERS {
         let output = t.link(&[&obj, &stub, &archive], &["--export=result"], linker);
         assert_eq!(execute_with(&output, "e.glue()", "{env:{host:()=>0}}"), json!(42), "{linker:?}");
@@ -228,8 +227,7 @@ fn strip_table_abi(yaml: &str) -> String {
 
 fn legacy_table_object(obj: &Path) {
     let yaml = tool("obj2yaml", &[obj]).stdout;
-    let path = obj.with_extension("yaml");
-    std::fs::write(&path, strip_table_abi(&yaml)).unwrap();
+    let path = write_fixture(obj.with_extension("yaml"), strip_table_abi(&yaml));
     tool("yaml2obj", &argv(&[&path, &"-o", &obj]));
 }
 

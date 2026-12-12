@@ -1,8 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok, run};
+use bald_test_support_base::elf_core::{TestDir, run};
 use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::cache;
 use std::process::Command;
 
@@ -53,16 +54,14 @@ b: mov $43,%eax
         if output.exists() {
             std::fs::remove_file(&output).unwrap();
         }
-        output_ok(
-            Command::new(bald_bfd_executable())
-                .args(["--no-fork", "--icf=all", "--build-id=none", "--stats", "-e", "_start"])
-                .arg(format!("--threads={threads}"))
-                .env("BALD_CACHE", cache(directory, !cached))
-                .arg(&object)
-                .arg("-o")
-                .arg(&output),
-            "link ICF target batches",
-        );
+        Command::new(bald_bfd_executable())
+            .args(["--no-fork", "--icf=all", "--build-id=none", "--stats", "-e", "_start"])
+            .arg(format!("--threads={threads}"))
+            .env("BALD_CACHE", cache(directory, !cached))
+            .arg(&object)
+            .arg("-o")
+            .arg(&output)
+            .checked_as("link ICF target batches");
         assert_eq!(run(&output).status.code(), Some(0));
         let words = read_at_va(&output, sym_addr(&output, "probes"), 4096 * 8);
         let pointers: Vec<_> = words.as_chunks::<8>().0.iter().map(|word| u64::from_le_bytes(*word)).collect();

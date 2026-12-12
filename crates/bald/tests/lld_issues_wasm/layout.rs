@@ -2,6 +2,7 @@
 //! metadata.
 
 use crate::{comdats, data_segment_sizes, function_bodies, setup};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_wasm_reader::sections;
 use serde_json::json;
 use std::process::Command;
@@ -37,11 +38,7 @@ fn lld_43861_debug_addresses_are_code_section_offsets() {
     );
     t.link_ok(&["--no-entry", "--export=foo", "--export=bar", &object, "-o", "out.wasm"]);
     let starts: Vec<u64> = function_bodies(&t.read("out.wasm")).iter().map(|(start, _)| *start as u64).collect();
-    let dump = |what: &str| {
-        let output = Command::new("llvm-dwarfdump").arg(what).arg(t.path("out.wasm")).output().unwrap();
-        assert!(output.status.success());
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
+    let dump = |what: &str| Command::new("llvm-dwarfdump").arg(what).arg(t.path("out.wasm")).checked_stdout();
     let info = dump("--debug-info");
     let foo = low_pc(&info, "foo").expect("foo low_pc");
     let bar = low_pc(&info, "bar").expect("bar low_pc");

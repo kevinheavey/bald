@@ -2,8 +2,9 @@
 //! exported symbols, `-static` positions, version nodes and their symbols,
 //! dynamic flags, section headers, BTI reports and `--just-symbols`.
 
-use bald_test_support_base::elf_core::{elf_x86_64_host, output_ok};
+use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -85,10 +86,10 @@ fn static_is_positional() {
     t.dso(&gnu_ld(), "libfoo", ".data\n.globl foo\nfoo: .quad 7\n");
     t.write("script", "INPUT(-lfoo)");
     t.write("deps.c", "#pragma comment(lib, \"foo\")\nint dep;\n");
-    output_ok(
-        Command::new("clang").current_dir(t.path("")).args(["-fms-extensions", "-c", "deps.c", "-o", "deps.o"]),
-        "clang deps.c",
-    );
+    Command::new("clang")
+        .current_dir(t.path(""))
+        .args(["-fms-extensions", "-c", "deps.c", "-o", "deps.o"])
+        .checked_as("clang deps.c");
     let modes: [&[&str]; 4] =
         [&[], &["-shared"], &["--no-dynamic-linker"], &["--dynamic-linker=/lib64/ld-linux-x86-64.so.2"]];
     for lld in [false, true] {

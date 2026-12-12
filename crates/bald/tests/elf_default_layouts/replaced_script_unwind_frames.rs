@@ -4,6 +4,8 @@ use bald_test_support_base::{
     elf_core::TestDir,
     elf_tools::{read_at_va, readelf_stdout},
 };
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use std::path::Path;
 use std::process::Command;
 
@@ -84,22 +86,19 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
     .unwrap();
     for linker in [std::path::PathBuf::from("ld"), bald_bfd_executable()] {
         let image = t.path("rooted");
-        let out = Command::new(linker)
+        Command::new(linker)
             .env("BALD_CACHE", "0")
             .args(["--gc-sections", "--undefined=frame_root", "-T"])
             .arg(&script)
             .arg(&rooted)
             .arg("-o")
             .arg(&image)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+            .checked_output();
         assert!(readelf_stdout(&["-SW"], &image).contains(" .eh_frame "));
     }
     // Default GNU scripts, INSERT augmentations and LLD mode retain unwind.
     std::fs::write(&script, "SECTIONS { . = 0x10000; .text : { *(.text*) } }").unwrap();
-    let insert = t.path("insert.ld");
-    std::fs::write(&insert, "SECTIONS { .marker : { BYTE(0) } } INSERT AFTER .text;").unwrap();
+    let insert = write_fixture(t.path("insert.ld"), "SECTIONS { .marker : { BYTE(0) } } INSERT AFTER .text;");
     let script_arg = script.to_str().unwrap();
     let insert_arg = insert.to_str().unwrap();
     for flags in [
@@ -127,13 +126,11 @@ fn replacing_gnu_script_must_keep_unwind_before_gc_edges_fire() {
         "ENTRY(_start) MEMORY { rom (rx) : ORIGIN = 0x10000, LENGTH = 0x10 } SECTIONS { .text : { *(.text*) } > rom }",
     )
     .unwrap();
-    let out = Command::new(bald_bfd_executable())
+    Command::new(bald_bfd_executable())
         .args(["--gc-sections", "-T"])
         .arg(&script)
         .arg(&object)
         .arg("-o")
         .arg(t.path("firmware"))
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
+        .checked_output();
 }

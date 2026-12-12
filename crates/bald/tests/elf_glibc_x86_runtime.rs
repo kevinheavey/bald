@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -73,7 +74,7 @@ fn features(static_link: bool, comparison: Comparison) {
     let main = t.obj("features.c", &source, &[]);
     let flags = if static_link { &["-static", "-no-pie"][..] } else { &["-pie"][..] };
     let exe = link(&t, "features", &[&main], flags);
-    let out = output_ok(Command::new(exe).env_remove("GLIBC_TUNABLES"), "read glibc x86 feature cache");
+    let out = Command::new(exe).env_remove("GLIBC_TUNABLES").checked_as("read glibc x86 feature cache");
     let out = String::from_utf8(out.stdout).unwrap();
     let kernel = std::fs::read_to_string("/proc/cpuinfo").unwrap();
     let flags: BTreeSet<_> = kernel
@@ -141,12 +142,10 @@ fn tst_platform_1() {
         &["-fPIE", "-mno-avx"],
     );
     let exe = link(&t, "platform", &[&main, &base], &["-pie", "-Wl,-rpath,$ORIGIN"]);
-    let out = output_ok(
-        Command::new(exe)
-            .env("GLIBC_TUNABLES", "glibc.cpu.hwcaps=-AVX512F,-AVX2")
-            .env("LD_PRELOAD", t.path("$PLATFORM/masked.so")),
-        "expand PLATFORM in preload path",
-    );
+    let out = Command::new(exe)
+        .env("GLIBC_TUNABLES", "glibc.cpu.hwcaps=-AVX512F,-AVX2")
+        .env("LD_PRELOAD", t.path("$PLATFORM/masked.so"))
+        .checked_as("expand PLATFORM in preload path");
     assert_eq!(out.stdout, b"1234\n");
 }
 
@@ -205,10 +204,10 @@ int main(int argc,char **argv) {
         &["-fPIE"],
     );
     let exe = link(&t, "isa-level", &[&object], &["-pie", "-ldl", "-Wl,-rpath,$ORIGIN"]);
-    let out = output_ok(
-        Command::new(exe).args(["base.so", "v2.so", "v3.so", "v4.so"]).env_remove("GLIBC_TUNABLES"),
-        "load DSOs with different ISA requirements",
-    );
+    let out = Command::new(exe)
+        .args(["base.so", "v2.so", "v3.so", "v4.so"])
+        .env_remove("GLIBC_TUNABLES")
+        .checked_as("load DSOs with different ISA requirements");
     let trace = String::from_utf8(out.stdout).unwrap();
     let rows = trace.lines().collect::<Vec<_>>();
     assert_eq!(rows.len(), 5, "{trace}");
@@ -350,10 +349,10 @@ fn tst_glibc_hwcaps() {
     let main = t.obj("main.c", &source, &["-fPIE"]);
     let inputs = std::iter::once(main.as_path()).chain(libs.iter().map(PathBuf::as_path)).collect::<Vec<_>>();
     let exe = link(&t, "hwcaps", &inputs, &["-pie", "-Wl,-rpath,$ORIGIN"]);
-    let out = output_ok(
-        Command::new(exe).env_remove("LD_LIBRARY_PATH").env_remove("GLIBC_TUNABLES"),
-        "select highest usable glibc-hwcaps DSOs",
-    );
+    let out = Command::new(exe)
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("GLIBC_TUNABLES")
+        .checked_as("select highest usable glibc-hwcaps DSOs");
     let trace = String::from_utf8(out.stdout).unwrap();
     let nums = trace.split_whitespace().map(|s| s.parse::<u8>().unwrap()).collect::<Vec<_>>();
     let [level, two, three, four] = nums[..] else { panic!("{trace}") };
@@ -400,10 +399,10 @@ marker:
     );
     let main = t.obj("main.c", &source, &["-fPIE"]);
     let exe = link(&t, "hwcaps-with-isa", &[&main, &base.unwrap()], &["-pie", "-Wl,-rpath,$ORIGIN"]);
-    let out = output_ok(
-        Command::new(exe).env_remove("LD_LIBRARY_PATH").env_remove("GLIBC_TUNABLES"),
-        "reject ISA-incompatible hwcaps candidates",
-    );
+    let out = Command::new(exe)
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("GLIBC_TUNABLES")
+        .checked_as("reject ISA-incompatible hwcaps candidates");
     let trace = String::from_utf8(out.stdout).unwrap();
     let nums = trace.split_whitespace().map(|s| s.parse::<u8>().unwrap()).collect::<Vec<_>>();
     let [level, marker] = nums[..] else { panic!("{trace}") };
@@ -423,10 +422,11 @@ fn hwcaps_option(prepend: bool) {
     let exe = link(&t, "hwcaps-options", &[&main, &base], &["-pie", "-Wl,-rpath,$ORIGIN"]);
     let args =
         if prepend { ["--glibc-hwcaps-prepend", "prepend-marker"] } else { ["--glibc-hwcaps-mask", "unavailable"] };
-    let out = output_ok(
-        Command::new(loader(&exe)).env_remove("LD_LIBRARY_PATH").args(args).arg(exe),
-        "apply glibc-hwcaps loader options",
-    );
+    let out = Command::new(loader(&exe))
+        .env_remove("LD_LIBRARY_PATH")
+        .args(args)
+        .arg(exe)
+        .checked_as("apply glibc-hwcaps loader options");
     assert_eq!(out.stdout, if prepend { b"3\n" } else { b"1\n" });
 }
 

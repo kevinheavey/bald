@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,7 +89,7 @@ fn tst_rtld_dash_dash() {
 fn tst_rtld_help() {
     let mut t = TestDir::new();
     let loader = loader(&mut t);
-    let output = output_ok(command(&loader).arg("--help"), "show loader help");
+    let output = command(&loader).arg("--help").checked_as("show loader help");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.starts_with("Usage:") && stdout.contains("--library-path") && stdout.contains("--argv0"),
@@ -102,10 +103,10 @@ fn tst_rtld_load_self() {
     let loader = loader(&mut t);
     let normal = command(&loader).arg(&loader).output().unwrap();
     assert!(normal.status.code().is_some_and(|status| status <= 127), "{normal:?}");
-    output_ok(command(&loader).arg("--list").arg(&loader), "list the loader's dependencies");
+    command(&loader).arg("--list").arg(&loader).checked_as("list the loader's dependencies");
     let verify = command(&loader).arg("--verify").arg(&loader).output().unwrap();
     assert_eq!(verify.status.code(), Some(2), "{verify:?}");
-    output_ok(command(&loader).env("LD_TRACE_LOADED_OBJECTS", "1").arg(&loader), "trace the loader itself");
+    command(&loader).env("LD_TRACE_LOADED_OBJECTS", "1").arg(&loader).checked_as("trace the loader itself");
 }
 
 fn diagnostic_key(key: &str) -> bool {
@@ -127,7 +128,7 @@ fn diagnostic_key(key: &str) -> bool {
 fn tst_rtld_list_diagnostics() {
     let mut t = TestDir::new();
     let loader = loader(&mut t);
-    let output = output_ok(command(&loader).arg("--list-diagnostics"), "list loader diagnostics");
+    let output = command(&loader).arg("--list-diagnostics").checked_as("list loader diagnostics");
     let stdout = String::from_utf8(output.stdout).unwrap();
     let mut keys = BTreeSet::new();
     for line in stdout.lines() {
@@ -150,7 +151,7 @@ fn list_tunables() {
     skip_unless!(bald_test_support_dynamic::loader_probe::glibc_at_least(2, 41));
     let mut t = TestDir::new();
     let loader = loader(&mut t);
-    let output = output_ok(command(&loader).arg("--list-tunables"), "list loader tunables and bounds");
+    let output = command(&loader).arg("--list-tunables").checked_as("list loader tunables and bounds");
     let stdout = String::from_utf8(output.stdout).unwrap();
     let entries = stdout
         .lines()
@@ -179,10 +180,12 @@ fn trace_libraries(visible: usize) {
     let d1 = library(&mut t, "libtracemod1/libtracemod1.so", &libs[0], "", &[&d2, &d3]);
     let path =
         std::env::join_paths(std::iter::once(t.dir.path()).chain(dirs[1..=visible].iter().map(PathBuf::as_path)));
-    let out = output_ok(
-        command(&loader).env("LD_TRACE_LOADED_OBJECTS", "1").arg("--library-path").arg(path.unwrap()).arg(d1),
-        "trace partly visible dependency graph",
-    );
+    let out = command(&loader)
+        .env("LD_TRACE_LOADED_OBJECTS", "1")
+        .arg("--library-path")
+        .arg(path.unwrap())
+        .arg(d1)
+        .checked_as("trace partly visible dependency graph");
     let text = String::from_utf8(out.stdout).unwrap();
     let observed = text.lines().filter_map(|line| line.trim().split_once(" => ")).collect::<BTreeMap<_, _>>();
     assert!(observed.contains_key("libc.so.6"), "{text}");
@@ -279,21 +282,19 @@ fn tst_origin() {
     let target = t.path("sub/program");
     std::fs::rename(&exe, &target).unwrap();
     symlink("sub/program", &exe).unwrap();
-    let direct = output_ok(command(&loader).arg(&target), "check executable-relative ORIGIN");
+    let direct = command(&loader).arg(&target).checked_as("check executable-relative ORIGIN");
     assert_eq!(direct.stdout, b"42\n");
 
     // The host loader may predate glibc's symlink fix. Establish the host
     // behavior with a GNU ld link of the same executable before comparison.
     let reference = t.path("sub/reference");
-    output_ok(
-        Command::new("cc")
-            .args(["-fuse-ld=bfd", "-pie", "-Wl,-rpath,$ORIGIN"])
-            .arg(t.path("main.o"))
-            .arg(&dso)
-            .arg("-o")
-            .arg(&reference),
-        "link the ORIGIN reference executable",
-    );
+    Command::new("cc")
+        .args(["-fuse-ld=bfd", "-pie", "-Wl,-rpath,$ORIGIN"])
+        .arg(t.path("main.o"))
+        .arg(&dso)
+        .arg("-o")
+        .arg(&reference)
+        .checked_as("link the ORIGIN reference executable");
     symlink("sub/reference", t.path("reference")).unwrap();
     let reference = command(&loader).current_dir(t.dir.path()).arg("./reference").output().unwrap();
     let actual = command(&loader).current_dir(t.dir.path()).arg("./program").output().unwrap();
@@ -306,10 +307,11 @@ fn tst_origin() {
         let error = String::from_utf8(actual.stderr).unwrap();
         assert!(error.contains("origin.so: cannot open shared object file"), "{error}");
     }
-    let trace = output_ok(
-        command(&loader).current_dir(t.dir.path()).env("LD_TRACE_LOADED_OBJECTS", "1").arg("./program"),
-        "trace ORIGIN dependencies through a symlink",
-    );
+    let trace = command(&loader)
+        .current_dir(t.dir.path())
+        .env("LD_TRACE_LOADED_OBJECTS", "1")
+        .arg("./program")
+        .checked_as("trace ORIGIN dependencies through a symlink");
     let list = String::from_utf8(trace.stdout).unwrap();
     assert_eq!(list.contains("/sub/origin.so"), reference.status.success(), "{list}");
     assert_eq!(list.contains("origin.so => not found"), !reference.status.success(), "{list}");
@@ -371,7 +373,7 @@ int main(void) {
     let loader = interpreter(&exe);
     let paths = std::env::join_paths([t.path("will-be-empty"), t.path("for-renamed"), t.path(".")]).unwrap();
     let out =
-        output_ok(command(&loader).env("LD_LIBRARY_PATH", paths).arg(exe), "find a renamed DSO in the search path");
+        command(&loader).env("LD_LIBRARY_PATH", paths).arg(exe).checked_as("find a renamed DSO in the search path");
     assert_eq!(out.stdout, b"0\n");
 }
 
@@ -397,11 +399,12 @@ int main(int argc, char **argv) {
         &["-fno-pie"],
     );
     let exe = link(&t, "static-tool", &[&object], &["-static", "-no-pie"]);
-    let normal = output_ok(command(&loader).arg(&exe).arg("--help"), "run static tool under the loader");
+    let normal = command(&loader).arg(&exe).arg("--help").checked_as("run static tool under the loader");
     assert_eq!(normal.stdout, b"Usage: static-tool [OPTION...]\n");
-    let override_name = output_ok(
-        command(&loader).args(["--argv0", "alias"]).arg(exe).arg("--help"),
-        "override argv[0] of static tool under the loader",
-    );
+    let override_name = command(&loader)
+        .args(["--argv0", "alias"])
+        .arg(exe)
+        .arg("--help")
+        .checked_as("override argv[0] of static tool under the loader");
     assert_eq!(override_name.stdout, b"Usage: alias [OPTION...]\n");
 }

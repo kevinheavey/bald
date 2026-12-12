@@ -1,3 +1,4 @@
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assert_windows_exit, bald, bald_as_lld_link, bald_msvc, lld_link, readobj, reference_mingw_ld, run, run_err,
@@ -70,8 +71,10 @@ int mainCRTStartup(void) { return live_function(41); }
     // A replacement script supplies no KEEP: code/data collection remains
     // enabled. GNU 2.44 also leaves the removed function's unwind address 0
     // with this script; that is distinct from the default KEEP policy.
-    let script = t.path("replacement.ld");
-    fs::write(&script, "SECTIONS { . = 0x140001000; .text : { *(.text*) } .data : { *(.data*) } .rdata : { *(.rdata*) } .pdata : { *(.pdata*) } .xdata : { *(.xdata*) } .bss : { *(.bss*) } }").unwrap();
+    let script = write_fixture(
+        t.path("replacement.ld"),
+        "SECTIONS { . = 0x140001000; .text : { *(.text*) } .data : { *(.data*) } .rdata : { *(.rdata*) } .pdata : { *(.pdata*) } .xdata : { *(.xdata*) } .bss : { *(.bss*) } }",
+    );
     let replacement_pdb = t.path("replacement.pdb");
     run(bald("mainCRTStartup", &t.path("replacement.exe"))
         .args(["--gc-sections", "--pdb"])

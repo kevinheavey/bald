@@ -1,6 +1,7 @@
 //! Batch b48: GNU ld bugzilla PRs 34865-35104 (crafted-input robustness, relaxation and unwind cases).
 
 use super::*;
+use bald_test_support_drivers::write_fixture;
 
 /// A section header's location and extent in an ELF file.
 struct B48Section {
@@ -84,9 +85,7 @@ fn b48_symbol64(data: &[u8], name: &str) -> usize {
 fn b48_patched(t: &TestDir, src: &Path, name: &str, edit: impl FnOnce(&mut Vec<u8>)) -> PathBuf {
     let mut data = std::fs::read(src).unwrap();
     edit(&mut data);
-    let out = t.path(name);
-    std::fs::write(&out, data).unwrap();
-    out
+    write_fixture(t.path(name), data)
 }
 
 /// Run `command`, failing the test if it has not finished within two minutes.
@@ -205,8 +204,8 @@ fn pr_34874_output_format_foreign_elf_target() {
     .iter()
     .enumerate()
     {
-        let script = t.path(&format!("s{i}.ld"));
-        std::fs::write(&script, format!("{head}\nSECTIONS {{ .text : {{ *(.text) }} }}\n")).unwrap();
+        let script =
+            write_fixture(t.path(&format!("s{i}.ld")), format!("{head}\nSECTIONS {{ .text : {{ *(.text) }} }}\n"));
         let out = ld(&["-melf_x86_64", "-T", script.to_str().unwrap()], &[&obj], &t.path("out"));
         rejected(&out);
     }
@@ -349,16 +348,14 @@ fn pr_34942_gc_sections_fde_pc_begin_with_eh_frame_below_text() {
     let eh = relocs.split("'.rela.eh_frame'").nth(1).expect("no .rela.eh_frame");
     let line = eh.lines().find(|l| l.contains(".text.used1 + 0")).expect("no FDE relocation for used1");
     let offset = u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap();
-    let script = t.path("f.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("f.ld"),
         format!(
             "SECTIONS {{\n  . = 0x10000;\n  .rodata : {{ *(.rodata*) }}\n  .eh_frame : {{ KEEP(*(.eh_frame)) }}\n  \
              .text (ADDR(.eh_frame) + {offset:#x}) : {{ *(.text.used1) *(.text*) }}\n  \
              .data : {{ *(.data*) *(.bss*) }}\n}}\n"
         ),
-    )
-    .unwrap();
+    );
     for (i, hdr) in ["--no-eh-frame-hdr", "--eh-frame-hdr"].into_iter().enumerate() {
         let exe = t.path(&format!("out{i}"));
         let out = ld(&["-pie", "--gc-sections", hdr, "-e", "main", "-T", script.to_str().unwrap()], &[&obj], &exe);

@@ -5,6 +5,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::write_fixture;
 use std::process::Command;
 
 #[test]
@@ -21,8 +22,7 @@ fn a_plain_definition_and_a_default_version_share_one_object() {
         // gives plain foo the non-default foo@VB.
         ("VA { }; VB { global: foo; };", &["foo@@VA", "foo@VB", "foo_impl"]),
     ] {
-        let map = t.path("v.map");
-        std::fs::write(&map, script).unwrap();
+        let map = write_fixture(t.path("v.map"), script);
         let library = t.path("x.so");
         let output = Command::new(bald_bfd_executable())
             .env("BALD_CACHE", "0")

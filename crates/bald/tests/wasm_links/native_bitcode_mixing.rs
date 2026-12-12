@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -177,18 +178,15 @@ fn lld_shared_lto_bitcode_reference_does_not_keep_a_hidden_definition_global() {
 
 /// Compiles C++ `source` for wasm32 with `flags` into `dir/name.o`.
 fn wasm_compile_cxx(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let cpp = dir.join(format!("{name}.cpp"));
-    std::fs::write(&cpp, source).unwrap();
+    let cpp = write_fixture(dir.join(format!("{name}.cpp")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang++")
+    Command::new("clang++")
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
         .arg(&cpp)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 

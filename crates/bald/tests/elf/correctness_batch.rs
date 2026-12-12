@@ -1,5 +1,6 @@
 use super::*;
 use bald_test_support_base::elf_libc::bald_as_ld;
+use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 #[test]
@@ -70,8 +71,8 @@ fn gnu_appended_default_names_preserve_runtime_data_and_constructors() {
         let script = write_file(&t, "runtime.ld", format!("SECTIONS {{ {section} : {{ *(.tag) }} }}"));
         for mode in ["-no-pie", "-pie"] {
             let image = t.path("runtime");
-            assert_success(&driver(&t, "gcc").arg(mode).arg(&obj).arg(&script).arg("-o").arg(&image).output().unwrap());
-            assert_success(&Command::new(image).output().unwrap());
+            driver(&t, "gcc").arg(mode).arg(&obj).arg(&script).arg("-o").arg(&image).checked_output();
+            Command::new(image).checked_output();
         }
     }
 }

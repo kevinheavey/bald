@@ -1,4 +1,6 @@
 use super::*;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn nm(image: &Path) -> String {
@@ -116,14 +118,12 @@ fn exclude_libs_matches_the_stem_only_for_gnu_ld() {
     let bald_lld = bald_as(t.dir.path(), "ld.lld");
     let exports_helper = |linker: &Path, exclusion: &str| {
         let so = t.path("out.so");
-        let out = Command::new(linker)
+        Command::new(linker)
             .args(["-shared", "-o"])
             .arg(&so)
             .arg(format!("--exclude-libs={exclusion}"))
             .args(&t.objects)
-            .output()
-            .unwrap();
-        assert_success(&out);
+            .checked_output();
         readelf_stdout(&["--dyn-syms", "-W"], &so).contains("helper")
     };
     assert!(!exports_helper(&bald_bfd_executable(), "libhelper"));
@@ -201,31 +201,25 @@ void _start(void) { exit(9); }
 fn bstatic_bdynamic_selects_archive_vs_shared() {
     // -l finds lib<name>.a inside a -Bstatic region and lib<name>.so outside
     // it, without making the whole link static.
-    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    bald_test_support_host_tools::skip_unless!(bald_test_support_dynamic::prerequisites::glibc_host());
     let t = TestDir::new();
     let libdir = t.path("libdir");
     std::fs::create_dir_all(&libdir).unwrap();
 
     // libbd.a and libbd.so side by side.
-    let bd_c = t.path("bd.c");
-    std::fs::write(&bd_c, "int bd_value(void){ return 42; }\n").unwrap();
+    let bd_c = write_fixture(t.path("bd.c"), "int bd_value(void){ return 42; }\n");
     let bd_o = t.path("bd.o");
-    output_ok(Command::new("cc").args(["-O2", "-fpic", "-c"]).arg(&bd_c).arg("-o").arg(&bd_o), "cc");
-    output_ok(Command::new("ar").arg("rcs").arg(libdir.join("libbd.a")).arg(&bd_o), "ar");
-    output_ok(
-        Command::new("cc")
-            .args(["-shared", "-fpic", "-o"])
-            .arg(libdir.join("libbd.so"))
-            .arg(&bd_o)
-            .arg("-Wl,-soname,libbd.so"),
-        "cc -shared",
-    );
+    Command::new("cc").args(["-O2", "-fpic", "-c"]).arg(&bd_c).arg("-o").arg(&bd_o).checked_output();
+    Command::new("ar").arg("rcs").arg(libdir.join("libbd.a")).arg(&bd_o).checked_output();
+    Command::new("cc")
+        .args(["-shared", "-fpic", "-o"])
+        .arg(libdir.join("libbd.so"))
+        .arg(&bd_o)
+        .arg("-Wl,-soname,libbd.so")
+        .checked_output();
 
-    let main_c = t.path("bdmain.c");
-    std::fs::write(&main_c, "extern int bd_value(void);\nint main(void){ return bd_value() - 42; }\n").unwrap();
+    let main_c =
+        write_fixture(t.path("bdmain.c"), "extern int bd_value(void);\nint main(void){ return bd_value() - 42; }\n");
 
     let link = |extra: &[&str], exe: &Path, what: &str| {
         output_ok(
@@ -266,20 +260,18 @@ __asm__(".symver version_impl,version_api@@V1");
 "#,
         &["-O2", "-fPIC", "-ffunction-sections"],
     );
-    let script = t.path("exports.map");
-    std::fs::write(&script, "V1 { global: public_api; version_api; local: *; };\n").unwrap();
+    let script = write_fixture(t.path("exports.map"), "V1 { global: public_api; version_api; local: *; };\n");
     for late in [false, true] {
         let mut args = vec!["-shared", "--gc-sections", "--version-script", script.to_str().unwrap()];
         if late {
             args.push("--defsym=export_alias=public_api");
         }
         let so = t.link_ok(&args);
-        let names = String::from_utf8_lossy(&output_ok(Command::new("nm").arg(&so), "nm").stdout).into_owned();
+        let names = String::from_utf8_lossy(&Command::new("nm").arg(&so).checked_output().stdout).into_owned();
         assert!(!names.contains("unused_local"), "{names}");
         assert!(names.contains("live_local"), "{names}");
-        let result = bald_test_support_python::command().args(["-c",
+        bald_test_support_python::command().args(["-c",
             "import ctypes,sys; lib=ctypes.CDLL(sys.argv[1]); assert lib.public_api()==42; assert lib.version_api()==23"])
-            .arg(&so).output().unwrap();
-        assert_success(&result);
+            .arg(&so).checked_output();
     }
 }

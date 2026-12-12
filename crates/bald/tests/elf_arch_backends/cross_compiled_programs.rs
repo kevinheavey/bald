@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::tools_available;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -11,10 +11,14 @@ fn clang_object(dir: &Path, triple: &str, name: &str, source: &str, flags: &[&st
     let src = dir.join(name);
     std::fs::write(&src, source).expect("write source");
     let obj = src.with_extension("o");
-    output_ok(
-        Command::new("clang").arg(format!("--target={triple}")).args(flags).arg("-c").arg(&src).arg("-o").arg(&obj),
-        "clang",
-    );
+    Command::new("clang")
+        .arg(format!("--target={triple}"))
+        .args(flags)
+        .arg("-c")
+        .arg(&src)
+        .arg("-o")
+        .arg(&obj)
+        .checked_output();
     obj
 }
 
@@ -38,7 +42,7 @@ fn ppc64_libraries_added_after_inputs_do_not_overflow_the_scan_rank() {
         &["-O2", "-fPIC"],
     );
     let bar = clang_object(dir.path(), triple, "bar.c", "int bar(void) { return 41; }\n", &["-O2", "-fPIC"]);
-    output_ok(Command::new("llvm-ar").arg("rc").arg(dir.path().join("libbar.a")).arg(&bar), "llvm-ar");
+    Command::new("llvm-ar").arg("rc").arg(dir.path().join("libbar.a")).arg(&bar).checked_output();
     let out = bald(
         dir.path(),
         "ld.lld",
@@ -46,8 +50,7 @@ fn ppc64_libraries_added_after_inputs_do_not_overflow_the_scan_rank() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success() && !stderr.contains("panicked"), "LLD 23 links this; bald: {stderr}");
-    let symbols =
-        output_ok(Command::new("llvm-readelf").arg("--dyn-syms").arg(dir.path().join("user.so")), "llvm-readelf");
+    let symbols = Command::new("llvm-readelf").arg("--dyn-syms").arg(dir.path().join("user.so")).checked_output();
     let symbols = String::from_utf8_lossy(&symbols.stdout);
     assert!(
         symbols.lines().any(|line| line.ends_with(" bar") && !line.contains(" UND ")),
@@ -87,7 +90,7 @@ fn arm_gnu_attribute_merge_keeps_hardfp_use_and_optimization_goals_as_gnu_ld() {
         &["-m", "armelf_linux_eabi", first.to_str().unwrap(), second.to_str().unwrap(), "-o", "out"],
     );
     assert!(out.status.success(), "bald failed: {}", String::from_utf8_lossy(&out.stderr));
-    let attrs = output_ok(Command::new("llvm-readelf").arg("-A").arg(dir.path().join("out")), "llvm-readelf -A");
+    let attrs = Command::new("llvm-readelf").arg("-A").arg(dir.path().join("out")).checked_output();
     let attrs = String::from_utf8_lossy(&attrs.stdout);
     for tag in ["ABI_HardFP_use", "ABI_optimization_goals"] {
         assert!(

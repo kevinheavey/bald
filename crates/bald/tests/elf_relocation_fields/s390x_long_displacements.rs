@@ -1,3 +1,4 @@
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -8,8 +9,7 @@ struct Fixture(tempfile::TempDir);
 impl Fixture {
     fn new() -> Option<Self> {
         let t = Self(tempfile::tempdir().unwrap());
-        let source = t.0.path().join("probe.s");
-        std::fs::write(&source, ".text\n lghi %r2,42\n").unwrap();
+        let source = write_fixture(t.0.path().join("probe.s"), ".text\n lghi %r2,42\n");
         if Command::new("clang")
             .args(["--target=s390x-linux-gnu", "-c"])
             .arg(source)
@@ -29,14 +29,7 @@ impl Fixture {
         let file = self.0.path().join("input.s");
         let obj = file.with_extension("o");
         std::fs::write(&file, source).unwrap();
-        let out = Command::new("clang")
-            .args(["--target=s390x-linux-gnu", "-c"])
-            .arg(file)
-            .arg("-o")
-            .arg(&obj)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+        Command::new("clang").args(["--target=s390x-linux-gnu", "-c"]).arg(file).arg("-o").arg(&obj).checked_output();
         obj
     }
 

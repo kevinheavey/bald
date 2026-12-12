@@ -1,18 +1,18 @@
 #![cfg(not(windows))]
 
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_base::elf_libc::{glibc_static_available, gnu_stack_flags, link_via_gcc};
+use bald_test_support_base::elf_libc::{gnu_stack_flags, link_via_gcc};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_dynamic::prerequisites::glibc_host;
 use bald_test_support_host_tools::skip_unless;
 use std::process::Command;
 
 #[test]
 fn stack_non_executable_by_default() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let exe = link_via_gcc(&t, "s.c", "int main(void){return 0;}", &[]);
     assert_eq!(gnu_stack_flags(&exe), "RW", "default stack should be non-exec");
@@ -25,30 +25,23 @@ fn stack_non_executable_by_default() {
 
 #[test]
 fn as_needed_drops_unused_dso() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
-    let libsrc = t.path("u.c");
-    std::fs::write(&libsrc, "int unused_export(void){return 7;}\n").unwrap();
+    let libsrc = write_fixture(t.path("u.c"), "int unused_export(void){return 7;}\n");
     let so = t.path("libunused.so");
-    output_ok(Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc), "gcc");
+    Command::new("gcc").args(["-shared", "-fpic", "-o"]).arg(&so).arg(&libsrc).checked_output();
     let dir = t.dir.path().to_str().unwrap().to_string();
-    let src = t.path("m.c");
-    std::fs::write(&src, "int main(void){return 0;}").unwrap();
+    let src = write_fixture(t.path("m.c"), "int main(void){return 0;}");
 
     let needed = |flag: &str| -> bool {
         let exe = t.path("m.out");
-        output_ok(
-            with_bald("gcc", &t)
-                .arg(format!("-Wl,{flag}"))
-                .arg("-o")
-                .arg(&exe)
-                .arg(&src)
-                .args(["-L", &dir, "-lunused"]),
-            "gcc",
-        );
+        with_bald("gcc", &t)
+            .arg(format!("-Wl,{flag}"))
+            .arg("-o")
+            .arg(&exe)
+            .arg(&src)
+            .args(["-L", &dir, "-lunused"])
+            .checked_output();
         readelf_stdout(&["-d"], &exe).contains("libunused")
     };
     assert!(!needed("--as-needed"), "unused DSO should be dropped under --as-needed");
@@ -56,28 +49,22 @@ fn as_needed_drops_unused_dso() {
 
     // An input script's AS_NEEDED (with a quoted path) overrides the
     // surrounding --no-as-needed.
-    let script = t.path("unused.ld");
-    std::fs::write(&script, "GROUP(AS_NEEDED(\"libunused.so\"))\n").unwrap();
+    let script = write_fixture(t.path("unused.ld"), "GROUP(AS_NEEDED(\"libunused.so\"))\n");
     let scripted = t.path("scripted.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .args(["-Wl,--no-as-needed", "-o"])
-            .arg(&scripted)
-            .arg(&src)
-            .arg(&script)
-            .args(["-L", &dir]),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .args(["-Wl,--no-as-needed", "-o"])
+        .arg(&scripted)
+        .arg(&src)
+        .arg(&script)
+        .args(["-L", &dir])
+        .checked_output();
     let d = readelf_stdout(&["-d"], &scripted);
     assert!(!d.contains("libunused"), "script-scoped AS_NEEDED should drop the unused DSO");
 }
 
 #[test]
 fn as_needed_tracks_strong_dso_dependencies_but_not_weak_references() {
-    skip_unless!(bald_test_support_dynamic::prerequisites::runtime_host(
-        glibc_static_available,
-        "skipping: glibc not installed"
-    ));
+    skip_unless!(glibc_host());
     let t = TestDir::new();
     let build_dso = |name: &str, source: &str| {
         let src = t.path(&format!("{name}.c"));
@@ -109,19 +96,17 @@ fn as_needed_tracks_strong_dso_dependencies_but_not_weak_references() {
     )
     .unwrap();
     let exe = t.path("needed.out");
-    output_ok(
-        with_bald("gcc", &t)
-            .arg("-o")
-            .arg(&exe)
-            .arg(&main)
-            .arg("-Wl,--no-as-needed")
-            .arg(&consumer)
-            .arg("-Wl,--as-needed")
-            .arg(&required)
-            .arg(&weak)
-            .arg("-Wl,-rpath,$ORIGIN"),
-        "gcc",
-    );
+    with_bald("gcc", &t)
+        .arg("-o")
+        .arg(&exe)
+        .arg(&main)
+        .arg("-Wl,--no-as-needed")
+        .arg(&consumer)
+        .arg("-Wl,--as-needed")
+        .arg(&required)
+        .arg(&weak)
+        .arg("-Wl,-rpath,$ORIGIN")
+        .checked_output();
 
     let dynamic = readelf_stdout(&["-dW"], &exe);
     assert!(dynamic.contains("libconsumer.so"), "consumer was not retained");

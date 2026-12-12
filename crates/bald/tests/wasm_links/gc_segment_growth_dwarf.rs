@@ -1,6 +1,7 @@
 //! Runtime segment operands that grow when segments are renumbered, and the
 //! function offsets and DWARF addresses that must follow (or forbid) it.
 
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_wasm_objects::gc_links::{GcLinks, each_width};
 use bald_test_support_wasm_objects::gc_objects::{ARRAY, Body, GcObject, I32, func};
 use bald_test_support_wasm_objects::{blob, cat, custom, is_custom, name, parts, u, write};
@@ -38,13 +39,10 @@ fn add_debug_section(path: &Path) {
 }
 
 fn compile(g: &GcLinks, label: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = g.path(&format!("{label}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(g.path(&format!("{label}.c")), source);
     let object = g.path(&format!("{label}.o"));
     let target = if g.wide { "--target=wasm64-unknown-unknown" } else { "--target=wasm32-unknown-unknown" };
-    let output =
-        Command::new("clang").args([target, "-O1", "-c"]).args(flags).arg(&c).arg("-o").arg(&object).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    Command::new("clang").args([target, "-O1", "-c"]).args(flags).arg(&c).arg("-o").arg(&object).checked_output();
     object
 }
 

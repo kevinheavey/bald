@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -14,26 +15,26 @@ fn cold_link(image: &Path, objects: &[&Path], options: &[&str]) {
 }
 
 fn cold_link_as(image: &Path, objects: &[&Path], options: &[&str], personality: &str) -> Output {
-    output_ok(
-        Command::new(bald_bfd_executable())
-            .env("BALD_CACHE", "0")
-            .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
-            .args(["--no-fork", "-e", "get"])
-            .args(options)
-            .args(objects)
-            .arg("-o")
-            .arg(image),
-        "cold cross-target link",
-    )
+    Command::new(bald_bfd_executable())
+        .env("BALD_CACHE", "0")
+        .args(["-flavor", bald_test_support_drivers::elf_flavor(personality)])
+        .args(["--no-fork", "-e", "get"])
+        .args(options)
+        .args(objects)
+        .arg("-o")
+        .arg(image)
+        .checked_as("cold cross-target link")
 }
 
 fn unrelated_library(t: &TestDir, target: &str) -> std::path::PathBuf {
     let object = clang_object(&t.path("unrelated.c"), "int unrelated = 17;", &[target]);
     let library = t.path("unrelated.so");
-    output_ok(
-        Command::new(reference_lld_path(Flavor::LdLld)).arg("-shared").arg(&object).arg("-o").arg(&library),
-        "link unrelated library to supply a dynamic runtime",
-    );
+    Command::new(reference_lld_path(Flavor::LdLld))
+        .arg("-shared")
+        .arg(&object)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link unrelated library to supply a dynamic runtime");
     library
 }
 
@@ -51,10 +52,12 @@ fn i386_runtime_weak_gd_relaxes_to_the_selected_binding() {
         &["--target=i386-linux-gnu"],
     );
     let library = t.path("resolver.so");
-    output_ok(
-        Command::new(reference_lld_path(Flavor::LdLld)).arg("-shared").arg(&resolver).arg("-o").arg(&library),
-        "link i386 resolver provider",
-    );
+    Command::new(reference_lld_path(Flavor::LdLld))
+        .arg("-shared")
+        .arg(&resolver)
+        .arg("-o")
+        .arg(&library)
+        .checked_as("link i386 resolver provider");
     for indirect in [false, true] {
         let mut flags = vec!["--target=i386-linux-gnu", "-O1", "-fPIC", "-fno-asynchronous-unwind-tables"];
         if indirect {

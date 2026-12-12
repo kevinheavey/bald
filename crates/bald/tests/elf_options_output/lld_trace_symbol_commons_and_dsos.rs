@@ -4,6 +4,7 @@
 //! shared definition a common already holds, and traces a shared library's
 //! own undefined references.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::CheckedCommand;
 
 #[test]
 fn trace_lines_follow_lld() {
@@ -25,9 +26,7 @@ fn trace_lines_follow_lld() {
     let output = std::process::Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["-flavor", "ld.lld", "-o", t.path("out").to_str().unwrap(), main.to_str().unwrap(), library])
         .args(["--allow-shlib-undefined", "-y", "cmn", "-y", "libf", "-y", "nowhere"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     let lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(|line| line.replace(&format!("{}/", t.path("").display()), "").replace(t.path("").to_str().unwrap(), ""))

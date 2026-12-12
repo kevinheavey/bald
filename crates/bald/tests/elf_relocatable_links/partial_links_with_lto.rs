@@ -1,9 +1,10 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;
-use bald_test_support_macho::macho::{Md, assert_success};
+use bald_test_support_macho::macho::Md;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -244,16 +245,14 @@ fn macho_u_option_makes_a_weak_import_strong() {
     );
     let load_kinds = |linker: &Path, out: &str| {
         let out = t.path(out);
-        let status = Command::new(linker)
+        Command::new(linker)
             .env("BALD_CACHE", "0")
             .args(["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-syslibroot"])
             .arg(&root)
             .arg(&main)
             .args(["-lhook", "-lSystem", "-u", "_hook", "-o"])
             .arg(&out)
-            .output()
-            .unwrap();
-        assert_success(&status, "ld64.lld link");
+            .checked_output();
         dylib_commands(&std::fs::read(&out).unwrap())
             .into_iter()
             .filter(|command| command.name == "/usr/lib/libhook.dylib")

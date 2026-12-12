@@ -1,5 +1,7 @@
 use bald_test_support_base::elf_tools::{bald_ok, clang_object, read_at_va, readelf_stdout, sym_addr, sym_addr_opt};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::aarch64::{A, tools};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
@@ -31,8 +33,7 @@ int use(int x){ return call_a(x)+call_b(x)+call_c(x)+leaf_a(x)+leaf_b(x)+leaf_d(
     bald_ok(&so, &["-shared", "--icf=all"], &[&o]);
 
     // Valid AArch64 ELF that llvm-objdump fully parses.
-    let dis = Command::new("llvm-objdump").arg("-d").arg(&so).output().unwrap();
-    assert!(dis.status.success(), "folded aarch64 .so did not disassemble");
+    Command::new("llvm-objdump").arg("-d").arg(&so).checked_output();
 
     // Folded copies keep their names at the kept copy's address (Mold
     // #1762), and functions that stay distinct keep different addresses.
@@ -62,9 +63,8 @@ fn got_page_relative_loads_are_supported() {
         return;
     }
     let t = A::new();
-    let src = t.path("gotpage.c");
-    std::fs::write(
-        &src,
+    let src = write_fixture(
+        t.path("gotpage.c"),
         "#include <pthread.h>\n\
          __thread int t1 = 3, t2 = 4;\n\
          extern int helper(void);\n\
@@ -73,8 +73,7 @@ fn got_page_relative_loads_are_supported() {
          int main(void) { pthread_t th; void *r;\n\
            pthread_create(&th, 0, w, (void *)1L); pthread_join(th, &r);\n\
            return (long)r == 19 ? 0 : 1; }\n",
-    )
-    .unwrap();
+    );
     let helper = t.path("helper.c");
     std::fs::write(&helper, "int helper(void) { return 10; }\n").unwrap();
     let obj = t.path("gotpage.o");
@@ -89,16 +88,14 @@ fn got_page_relative_loads_are_supported() {
     std::fs::create_dir_all(&driver).unwrap();
     bald_test_support_base::stage_bfd_linker(bald_test_support_base::bald_bfd_executable(), driver.join("ld")).unwrap();
     let exe = t.path("gotpage.elf");
-    let out = Command::new(cc)
+    Command::new(cc)
         .arg(format!("-B{}", driver.display()))
         .args(["-O1", "-fpie", "-pie", "-o"])
         .arg(&exe)
         .arg(&src)
         .arg(&helper)
         .arg("-lpthread")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "an ordinary GOT-page load must link:\n{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 }
 
 /// `--execute-only`: on aarch64 the hardware honours a segment that is
@@ -139,8 +136,7 @@ void _start(void) { __asm__ volatile("mov x8, #93\n mov x0, #0\n svc #0"); __bui
 fn execute_only_is_refused_where_nothing_enforces_it() {
     skip_unless!(tools(), "skipping: no clang/llvm tools");
     let a = A::new();
-    let src = a.path("xo2.c");
-    std::fs::write(&src, "void _start(void){}\n").unwrap();
+    let src = write_fixture(a.path("xo2.c"), "void _start(void){}\n");
     let obj = src.with_extension("o");
     let cc = Command::new("clang")
         .args(["-target", "x86_64-linux-gnu", "-ffreestanding", "-c"])

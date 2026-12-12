@@ -5,6 +5,7 @@ use bald_par::Once;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::fmt::Write as _;
@@ -91,7 +92,7 @@ int main(void) {
     let object = t.obj("models.c", source, &[pic]);
     let flags = if mode == "-static" { &["-static", "-no-pie"][..] } else { &[mode][..] };
     let exe = link(&t, "tls-models", &[&object], flags);
-    let res = output_ok(&mut Command::new(exe), "run TLS model check");
+    let res = Command::new(exe).checked_as("run TLS model check");
     assert_eq!(res.stdout, b"1 2 1 2 1 2\n1 1 1 1 1 1\n");
 }
 
@@ -362,7 +363,7 @@ int main(void) {
         &["-fPIE"],
     );
     let exe = link(&t, "tls-tuples", &[&main, &lib2, &lib1], &["-pie", "-Wl,-rpath,$ORIGIN"]);
-    let out = output_ok(&mut Command::new(exe), "run TLS tuple interposition");
+    let out = Command::new(exe).checked_as("run TLS tuple interposition");
     assert_eq!(
         out.stdout,
         b"1 1 1 1 1 1\n1 2 3\n4 5 6\n22 23 24\n10 11 12\n25 26 27\n16 17 18\n19 20 21\n28 29 30\n31 32 33\n"
@@ -567,7 +568,7 @@ int main(void) {
     );
     let main = t.obj("main.c", &source, &["-fPIE", dialect]);
     let exe = link(&t, "tls-threads", &[&main, &dsos[0], &dsos[1]], &["-pie", "-pthread", "-Wl,-rpath,$ORIGIN"]);
-    output_ok(&mut Command::new(exe), "run TLS alignment and isolation across modules and threads");
+    Command::new(exe).checked_as("run TLS alignment and isolation across modules and threads");
 }
 
 #[test]
@@ -720,7 +721,7 @@ int main(void) {
         &["-fPIE"],
     );
     let exe = link(&t, "gnu2", &[&main, &dso], &["-pie", "-Wl,-rpath,$ORIGIN"]);
-    output_ok(&mut Command::new(exe), "verify GNU2 TLS reads and writes");
+    Command::new(exe).checked_as("verify GNU2 TLS reads and writes");
 }
 
 macro_rules! tls_first_access {
@@ -886,7 +887,7 @@ int main(void) {
         &["-fPIE"],
     );
     let exe = link(&t, "surplus", &[&source], &["-pie", "-ldl"]);
-    output_ok(Command::new(exe).env_remove("GLIBC_TUNABLES"), "allocate at least 1664 bytes of surplus static TLS");
+    Command::new(exe).env_remove("GLIBC_TUNABLES").checked_as("allocate at least 1664 bytes of surplus static TLS");
 }
 
 #[test]
@@ -1062,18 +1063,17 @@ int main(void) {
     let reference = t.path("reference");
     std::fs::create_dir_all(&reference).unwrap();
     let module = t.path("dynamic0.so.o");
-    output_ok(
-        Command::new("cc")
-            .arg(&module)
-            .args(["-shared", "-Wl,--no-as-needed", "-Wl,-soname,dynamic0.so", "-lc", "-o"])
-            .arg(reference.join("dynamic0.so")),
-        "reference link of dynamic0.so",
-    );
+    Command::new("cc")
+        .arg(&module)
+        .args(["-shared", "-Wl,--no-as-needed", "-Wl,-soname,dynamic0.so", "-lc", "-o"])
+        .arg(reference.join("dynamic0.so"))
+        .checked_as("reference link of dynamic0.so");
     let reference_image = reference.join("amx");
-    output_ok(
-        Command::new("cc").arg(&main).args(["-pie", "-rdynamic", "-ldl", "-o"]).arg(&reference_image),
-        "reference link of amx",
-    );
+    Command::new("cc")
+        .arg(&main)
+        .args(["-pie", "-rdynamic", "-ldl", "-o"])
+        .arg(&reference_image)
+        .checked_as("reference link of amx");
     let expected = run(&reference_image);
     if !expected.status.success() {
         eprintln!("this loader does not preserve AMX tiles in TLS descriptors: {:?}", expected.status);

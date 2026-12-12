@@ -1,5 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_tools::{AARCH64_PIC, bald_ok, clang_object, readelf_stdout, sym_addr};
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_elf::aarch64::{A, objdump, tools, without_segment};
 use bald_test_support_host_tools::skip_unless;
 use std::{path::Path, process::Command};
@@ -230,9 +232,10 @@ __attribute__((section(".code.start"),used)) int _start(void){ int r=target(10);
 "#;
     let t = A::new();
     let o = t.cc("custom.c", src);
-    let script = t.path("custom.ld");
-    std::fs::write(&script, "SECTIONS { . = 0x400000; .code : { *(.code.target) *(.code.padding) *(.code.start) } }\n")
-        .unwrap();
+    let script = write_fixture(
+        t.path("custom.ld"),
+        "SECTIONS { . = 0x400000; .code : { *(.code.target) *(.code.padding) *(.code.start) } }\n",
+    );
 
     let base = t.path("custom.base");
     let script = script.to_str().unwrap();
@@ -240,14 +243,12 @@ __attribute__((section(".code.start"),used)) int _start(void){ int r=target(10);
     let range = sym_addr(&base, "_start") - sym_addr(&base, "target") - 4;
 
     let exe = t.path("custom.elf");
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-e", "_start", "-T", script, "-o"])
         .arg(&exe)
         .arg(&o)
         .env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", range.to_string())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "custom-section veneer link failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
 
     let vs = veneers(&exe);
     let target = sym_addr(&exe, "target");
@@ -441,13 +442,11 @@ fn veneer_after_the_last_input_ends_before_etext() {
          int _start(void){ return fast(2); }\n",
         &["--target=aarch64-none-elf", "-O2", "-ffreestanding", "-mgeneral-regs-only"],
     );
-    let script = t.path("far.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("far.ld"),
         "SECTIONS { .text 0x10000 : { *(.text*) . = ALIGN(8); _etext = .; }\n\
          .ramfunc 0x40000000 : { *(.ramfunc) } }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("far.elf");
     bald_ok(&exe, &["-e", "_start", "-T", script.to_str().unwrap()], &[&o]);
     let fast = sym_addr(&exe, "fast");
@@ -473,23 +472,19 @@ fn trailing_alignment_absorbs_veneers() {
          far3: mov x0, #42\n ret\n",
         &["--target=aarch64-linux-gnu"],
     );
-    let script = t.path("nb.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("nb.ld"),
         "SECTIONS { .text 0x400000 : { *(.text.start) *(.text.fill) *(.text.far)\n\
          . = ALIGN(0x1000); _etext = .; } .rodata : { LONG(0xabcdabcd) } }\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("nb.elf");
     let script = script.to_str().unwrap();
-    let out = Command::new(bald_test_support_base::bald_bfd_executable())
+    Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-static", "-e", "_start", "-T", script, "-o"])
         .arg(&exe)
         .arg(&o)
         .env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", "1048576")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .checked_output();
     assert_eq!(veneers(&exe).len(), 3, "{}", objdump(&exe, "_start"));
     let etext = sym_addr(&exe, "_etext");
     assert_eq!(etext, 0x60_1000);
@@ -548,14 +543,12 @@ far2: add x0, x0, #12
     ret
 "#;
     let o = clang_object(&t.path("ov.s"), src, &["-target", "aarch64-linux-gnu"]);
-    let script = t.path("ov.ld");
-    std::fs::write(
-        &script,
+    let script = write_fixture(
+        t.path("ov.ld"),
         "SECTIONS {\n  .text 0x100000 : { *(.text.start) }\n  \
          OVERLAY 0x200000 : AT(0x300000) {\n    .ov1 { *(.ov1.a) *(.ov1.b) }\n    \
          .ov2 { *(.ov2.a) }\n  }\n  .far 0x40000000 : { *(.text.far) }\n}\n",
-    )
-    .unwrap();
+    );
     let exe = t.path("ov.elf");
     bald_ok(&exe, &["-e", "_start", "-T", script.to_str().unwrap()], &[&o]);
     let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"]

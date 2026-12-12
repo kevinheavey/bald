@@ -5,6 +5,8 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
 use bald_test_support_wasm_reader::{leb, name, section};
@@ -17,25 +19,21 @@ use std::process::Output;
 /// Archives `members` into `dir/name`.
 pub(crate) fn archive(dir: &Path, name: &str, members: &[PathBuf]) -> PathBuf {
     let path = dir.join(name);
-    let output = Command::new("llvm-ar").arg("rcs").arg(&path).args(members).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    Command::new("llvm-ar").arg("rcs").arg(&path).args(members).checked_output();
     path
 }
 
 /// Compiles C `source` for wasm32 with `flags` into `dir/name.o`.
 pub(crate) fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-c"])
         .args(flags)
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
@@ -133,35 +131,29 @@ pub(crate) fn limits(bytes: &[u8], at: &mut usize) {
 
 /// Compiles C `source` at -O2 for wasm32 with `flags` into `dir/name.o`.
 pub(crate) fn wasm_compile_o2(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O2", "-c"])
         .args(flags)
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
 /// Compiles C `source` at -O1 for wasm32 with `flags` into `dir/name.o`.
 pub(crate) fn wasm_compile_o1(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-    let c = dir.join(format!("{name}.c"));
-    std::fs::write(&c, source).unwrap();
+    let c = write_fixture(dir.join(format!("{name}.c")), source);
     let object = dir.join(format!("{name}.o"));
-    let output = Command::new("clang")
+    Command::new("clang")
         .args(["--target=wasm32-unknown-unknown", "-O1", "-c"])
         .args(flags)
         .arg(&c)
         .arg("-o")
         .arg(&object)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .checked_output();
     object
 }
 
