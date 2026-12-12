@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-layout-script-groups.workspace = true
+bald-layout-script-relro.workspace = true
 bald-arithmetic.workspace = true
 bald-script-empty-policy.workspace = true
 bald-layout-script-phdr-members.workspace = true

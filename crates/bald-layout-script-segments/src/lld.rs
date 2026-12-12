@@ -92,8 +92,8 @@ pub fn header_loads_prepared(
     let mut count = 1;
     let mut flags = bald_elf_types::PF_R;
     let mut previous = None;
-    let mut relro = crate::relro::Run::default();
-    let got_host = lld.relro.and_then(|_| crate::relro::got_host(outputs, script));
+    let mut relro = bald_layout_script_relro::Run::default();
+    let got_host = lld.relro.and_then(|_| bald_layout_script_relro::got_host(outputs, script));
     let script_relro = script.relro_commands();
     for &id in order {
         let sec = &outputs[id];

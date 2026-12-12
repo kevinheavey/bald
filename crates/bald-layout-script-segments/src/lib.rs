@@ -7,13 +7,12 @@
 //! meets non-code under `-z separate-code` or a writable section follows
 //! read-only ones. Run as ld.lld, a segment also ends — off a shared page —
 //! where the permissions change, as lld's `createPhdrs` ends one, and where
-//! the RELRO sections end ([`relro`]). Under
+//! the RELRO sections end ([`bald_layout_script_relro`]). Under
 //! `-N`/`-n` (not demand paged) neither code nor writability ends one, nor
 //! (run as ld.lld) a skipped page, nor permissions under `-N`, where lld
 //! makes every section RWX.
 
 pub mod lld;
-mod relro;
 
 use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
@@ -74,8 +73,8 @@ pub fn insert_relro(
     now: bool,
     page: u64,
 ) -> Option<bald_layout_script_state::RelroBounds> {
-    let mut run = relro::Run::default();
-    let got = relro::got_host(outputs, script);
+    let mut run = bald_layout_script_relro::Run::default();
+    let got = bald_layout_script_relro::got_host(outputs, script);
     let commands = script.relro_commands();
     for &id in order {
         let section = &outputs[id];
@@ -154,8 +153,8 @@ fn layout_retained(
     let (mut writable, mut executable, mut lead_perm) = (false, false, 0);
     let mut last: Option<(u64, u64, u64, bool)> = None; // (lma, vma, size, loaded)
     let lld_relro = policy.rules.lld.and_then(|lld| lld.relro);
-    let mut relro = relro::Run::default();
-    let got_host = lld_relro.and_then(|_| relro::got_host(outsecs, policy.script));
+    let mut relro = bald_layout_script_relro::Run::default();
+    let got_host = lld_relro.and_then(|_| bald_layout_script_relro::got_host(outsecs, policy.script));
     let script_relro = policy.script.relro_commands();
     let mut padding = policy.relro_padding.filter(|&(from, to)| from < to);
     let mut last_region = None;

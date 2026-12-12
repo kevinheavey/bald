@@ -605,6 +605,7 @@ bald-layout-script-phdr-members = { path = "crates/bald-layout-script-phdr-membe
 bald-layout-script-regions = { path = "crates/bald-layout-script-regions", version = "1.0.0" }
 bald-layout-script-relocatable = { path = "crates/bald-layout-script-relocatable", version = "1.0.0" }
 bald-layout-script-replay = { path = "crates/bald-layout-script-replay", version = "3.0.0" }
+bald-layout-script-relro = { path = "crates/bald-layout-script-relro", version = "1.0.0" }
 bald-layout-script-segments = { path = "crates/bald-layout-script-segments", version = "1.0.0" }
 bald-layout-script-state = { path = "crates/bald-layout-script-state", version = "5.0.0" }
 bald-layout-script-types = { path = "crates/bald-layout-script-types", version = "8.0.0" }
