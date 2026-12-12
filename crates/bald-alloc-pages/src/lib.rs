@@ -231,12 +231,30 @@ pub fn large_page_minimum() -> usize {
     })
 }
 
+/// Whether one large-page request of `size` bytes, at the rate this
+/// process's large pages have come so far, would take over 16 ms. Windows
+/// zeroes and gathers them on the asking thread alone, while a buffer of
+/// 64 MiB or more is one the workers fill together, faulting ordinary pages
+/// in parallel: a Chromium link at 70 µs/MiB spent 300 and 100 ms on one
+/// CPU acquiring its PDB index's two such buffers while the workers waited.
+#[cfg(windows)]
+fn predicted_slow(size: usize) -> bool {
+    let mib = LARGE_PAGE_MIB.load(Ordering::Relaxed);
+    let nanos = LARGE_PAGE_NANOS.load(Ordering::Relaxed);
+    size >= 64 << 20 && mib >= 64 && u128::from(nanos) * (size >> 20) as u128 / u128::from(mib) > 16_000_000
+}
+
 #[cfg(windows)]
 pub fn try_large_pages(size: usize, minimum: usize) -> *mut u8 {
     // Match the magazine cutoff. Leaving 2–8 MiB buffers on ordinary pages
     // faults large temporary arrays page by page during parallel PE/PDB work.
     let rounded = size.checked_add(minimum.wrapping_sub(1)).map(|n| n & !(minimum.wrapping_sub(1)));
     match rounded {
+        Some(rounded) if size >= SYS_BIG && minimum != 0 && predicted_slow(rounded) => {
+            // Ordinary pages this once (see [`busy`]).
+            unsafe { windows_sys::Win32::Foundation::SetLastError(windows_sys::Win32::Foundation::ERROR_BUSY) };
+            std::ptr::null_mut()
+        }
         Some(rounded) if size >= SYS_BIG && minimum != 0 => allocate_large_pages(0, rounded).cast(),
         _ => {
             // Never [`busy`]: these sizes never get large pages.
