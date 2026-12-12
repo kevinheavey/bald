@@ -111,8 +111,23 @@ impl JobSlots {
         // one, Windows sizing is unchanged: it has no load average to read.
         #[cfg(windows)]
         {
-            let slots = windows::Slots::join_build(!is_giant(sizes))?;
-            if is_short(sizes) {
+            let mut slots = windows::Slots::join_build(!is_giant(sizes))?;
+            let short = is_short(sizes);
+            // No token free as the link starts: the build has every CPU.
+            // Beside 16 rustc jobs (ruff's tests at -j16 on a Ryzen 7700X),
+            // a link's large pages and its idle workers slowed the compilers
+            // more than they sped the link: rustc took 291 G cycles beside
+            // Bald, 243 G with one worker and ordinary pages (LLD: 207 G),
+            // and the build 21.96 s against 21.38 (medians of 5). A short link
+            // stays narrow; a longer one still widens as the build frees tokens.
+            if slots.saturated() {
+                bald_alloc_pages::prefer_ordinary_pages();
+                if short {
+                    bald_execution::cap_workers(1);
+                }
+                slots.lean = true;
+            }
+            if short {
                 bald_execution::size_pools_to_capacity();
             }
             Some(Self { slots })
@@ -175,6 +190,10 @@ impl JobSlots {
     /// link's completion releases the recipe. Reports them under `--stats`.
     pub fn release(slots: Option<Self>, stats: bool) {
         if let Some(slots) = slots.filter(|_| stats) {
+            #[cfg(windows)]
+            if slots.slots.lean {
+                eprintln!("bald: jobserver: {} jobs, none free at start: ordinary pages", slots.slots.limit);
+            }
             eprintln!("bald: jobserver: held {} tokens", slots.held());
         }
     }

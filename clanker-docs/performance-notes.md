@@ -1942,6 +1942,30 @@ job object that waits for the forked worker. Totals:
   The remaining wall gap is about the extra CPU spread over 16 threads, so
   only less work per link, and fewer misses per instruction, closes it.
 
+**Lean links in a saturated build.** `bald_jobserver::JobSlots::join_build`
+on Windows now reads the build's semaphore as the link joins it, without
+taking a token. When none is free and the job limit is at least the link's
+allowed CPUs, the link takes ordinary pages for the rest of its large-page
+requests, as once large pages prove too slow, so freed large buffers are
+reused too (`bald_alloc_pages::prefer_ordinary_pages`). It starts no
+prefault helper, and a short link (under 256 MiB of inputs) keeps one
+worker. `--stats` says `jobserver: 16 jobs, none free at start: ordinary
+pages`.
+- Busy build (ruff's 87 test links, `-j 16`), 8 paired rounds against the
+  same commit: 20.69 s median against 21.84. Every round was faster (ratios
+  0.879-0.997, median 0.954). Machine CPU was 253-263 s against 264-282, and
+  rustc 274 against 295 G cycles. 677 of 696 links went lean.
+- `-j 1`: no free token ever, but the machine is mostly idle. Without the
+  job-limit condition the build was 8.5% slower (82.4-83.1 s against
+  75.9-76.3); with it no link goes lean. Cargo's semaphore maximum is the
+  `-j` value (16 for `-j 16`).
+- ruff's dev edit loop: its links hold 15 tokens, so none goes lean, and each
+  edit patched in about 96 ms. Only build scripts and proc macros linked
+  during the initial full build did.
+- The earlier variant that also set `BALD_CACHE=0` cut the busy build 7%,
+  but turning off the cache also drops the patching layout of the build's
+  binaries. Part of the remaining gap is that cache's background work.
+
 **Module streams converted in place: not landed.** An experiment (local
 branch `b91-inplace`, cc983230d0) collected each module's symbol subsections
 into one buffer, reserved from its `.debug$S` subsection headers, and

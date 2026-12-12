@@ -31,6 +31,8 @@ const LEAD_MAX: usize = 256 << 20;
 /// The region's first carve, or 0 before it.
 static FIRST: AtomicUsize = AtomicUsize::new(0);
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// Set by [`disable`]: no helper starts.
+static DISABLED: AtomicBool = AtomicBool::new(false);
 static TOP: AtomicPtr<AtomicUsize> = AtomicPtr::new(std::ptr::null_mut());
 static END: AtomicPtr<AtomicUsize> = AtomicPtr::new(std::ptr::null_mut());
 /// Bumped by carves while the helper sleeps on it.
@@ -58,6 +60,11 @@ pub fn commit(
         claimed(base, top, end);
     }
     address
+}
+
+/// Start no helper from now on (one already running carries on).
+pub fn disable() {
+    DISABLED.store(true, Ordering::Relaxed);
 }
 
 #[inline]
@@ -90,7 +97,7 @@ fn wake() {
 
 #[cold]
 fn start(top: &'static AtomicUsize, end: &'static AtomicUsize) {
-    if STARTED.swap(true, Ordering::AcqRel) || bald_env::prefault_disabled() {
+    if STARTED.swap(true, Ordering::AcqRel) || DISABLED.load(Ordering::Relaxed) || bald_env::prefault_disabled() {
         return;
     }
     TOP.store(std::ptr::from_ref(top).cast_mut(), Ordering::Release);

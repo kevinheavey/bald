@@ -74,7 +74,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-alloc-pages"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-env",
  "bald-memory-advice",
@@ -2824,6 +2824,7 @@ dependencies = [
 name = "bald-jobserver"
 version = "3.0.0"
 dependencies = [
+ "bald-alloc-pages",
  "bald-cache-placement",
  "bald-env",
  "bald-execution",
