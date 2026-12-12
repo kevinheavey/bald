@@ -34,7 +34,7 @@
 #   wild       Wild's integration tests with bald standing in for wild, on
 #              the same architectures; fails when a test in
 #              scripts/expectations/wild-testsuite/bald-passes.txt stops passing
-#   fuzz       every scripts/fuzz-*.py for $BALD_FUZZ_SECONDS (default 300)
+#   fuzz       every Rust example and scripts/fuzz-*.py for $BALD_FUZZ_SECONDS (default 300)
 #              each, seed $BALD_FUZZ_SEED (default the day of the year);
 #              fuzz-relocations only with BALD_FUZZ_CONTROL, a baseline bald
 #
@@ -220,11 +220,19 @@ stage_wild() {
 }
 
 stage_fuzz() {
-  local failed=0 lld
+  local failed=0 lld fuzzer name
+  local -a runner arguments
+  source scripts/fuzz-runners.sh
+  build_fuzz_runners || return 1
   lld=$(python3 scripts/reference_lld.py ld.lld)
-  for fuzzer in scripts/fuzz-*.py; do
-    local name arguments=()
-    name=$(basename "$fuzzer" .py)
+  for fuzzer in scripts/fuzz-*.py crates/bald-test-support-fuzz/examples/fuzz-*.rs crates/bald-test-support-fuzz/examples/fuzz-*/main.rs; do
+    [ -f "$fuzzer" ] || continue
+    name=${fuzzer%/main.rs}
+    name=${name##*/}
+    name=${name%.rs}
+    name=${name%.py}
+    fuzz_command "$name"
+    arguments=()
     case $name in
       fuzz-link-inputs)
         arguments=(target/release/bald "$out/$name" --seconds "$fuzz_seconds") ;;
@@ -243,7 +251,7 @@ stage_fuzz() {
         if [ "$name" = fuzz-script-synthetic ]; then
           # Its verifier runs through a test hook, which only ci-test reads.
           arguments+=(--bald target/ci-test/bald)
-        elif grep -q -- '--bald' "$fuzzer"; then
+        elif [[ $fuzzer == *.rs ]] || grep -q -- '--bald' "$fuzzer"; then
           arguments+=(--bald target/release/bald)
         fi
         if [ "$name" = fuzz-script-synthetic ]; then
@@ -251,7 +259,7 @@ stage_fuzz() {
         fi ;;
     esac
     echo "== $name"
-    if ! timeout $((fuzz_seconds * 3 + 600)) uv run --script "$fuzzer" \
+    if ! timeout $((fuzz_seconds * 3 + 600)) "${runner[@]}" \
         "${arguments[@]}" > "$out/$name.log" 2>&1; then
       echo "   FAILED: see $out/$name.log"
       failed=1
