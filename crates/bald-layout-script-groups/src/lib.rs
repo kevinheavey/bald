@@ -110,3 +110,22 @@ pub fn original_lmas(group: &[(usize, usize)], outputs: &[OutputSection], diagno
         }
     }
 }
+
+/// A LOAD with nothing in the file that starts on the previous LOAD's last
+/// page breaks the image: Linux maps zero pages over a `p_filesz == 0` LOAD
+/// from its address rounded down to a page, wiping the previous LOAD's bytes
+/// there (`.dynamic`, `.got`). Such a group (`shares_page`: it began on the
+/// previous LOAD's page) joins the previous LOAD, empty sections with it, as
+/// GNU ld and `-z norelro` lay them out.
+pub fn join_fileless_shared_pages(
+    groups: &mut Vec<Vec<(usize, usize)>>,
+    shares_page: &[bool],
+    outputs: &[OutputSection],
+) {
+    for index in (1..groups.len()).rev() {
+        if shares_page[index] && groups[index].iter().all(|&(_, s)| outputs[s].is_nobits() || outputs[s].size == 0) {
+            let group = groups.remove(index);
+            groups[index - 1].extend(group);
+        }
+    }
+}

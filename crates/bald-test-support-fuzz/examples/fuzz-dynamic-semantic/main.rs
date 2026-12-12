@@ -154,11 +154,19 @@ fn case(c: &Case, rng: &mut Rng) -> Result<()> {
         let model = &p.program;
         ensure!(model == &reference, "reference {reference:?}, model {model:?}");
     }
-    let expected = &reference;
+    // A program Bald links gives canonical PLT entries only where pointer
+    // equality needs them; GNU ld's RISC-V backend gives every imported
+    // function one ([`model`]'s RISC-V note).
+    let bald_program = if c.target.name == "riscv64" && c.mode == "gnu" {
+        Program { canonical_plts: p.pointer_equality_plts.clone(), ..reference.clone() }
+    } else {
+        reference.clone()
+    };
     for (producer, linker) in [("ref", "bald"), ("bald", "ref"), ("bald", "bald")] {
         let output = format!("{producer}-{linker}");
         link(c, &p, linker, &output, Some(producer))?;
         let observed = observe(c, &output, producer, true).map_err(finding)?;
+        let expected = if linker == "bald" { &bald_program } else { &reference };
         if &observed != expected {
             return Err(finding(format!("{output}: {observed:?}, expected {:?}", expected)));
         }

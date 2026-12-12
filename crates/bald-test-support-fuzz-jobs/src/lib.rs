@@ -21,7 +21,13 @@ pub struct Verdict {
 
 /// Run `jobs` copies of `program`, each as `program SECONDS SEED FLAGS...` on
 /// its own [`job_seed`], and print each one's output, prefixed, in job order.
-pub fn run(program: &std::path::Path, seconds: f64, seed: u64, flags: &[String], jobs: usize) -> std::io::Result<Verdict> {
+pub fn run(
+    program: &std::path::Path,
+    seconds: f64,
+    seed: u64,
+    flags: &[String],
+    jobs: usize,
+) -> std::io::Result<Verdict> {
     let children = (0..jobs)
         .map(|job| {
             let mut cmd = Command::new(program);

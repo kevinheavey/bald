@@ -291,7 +291,11 @@ fn case(args: &Options, seed: u64) -> Result<Vec<Value>> {
             let (sa, ya) = match layout(&dir.join("r.out")) {
                 Ok(tables) => tables,
                 Err(error) => {
-                    found.push(json!([driver, "reference-unreadable", format!("{error:#}").chars().take(200).collect::<String>()]));
+                    found.push(json!([
+                        driver,
+                        "reference-unreadable",
+                        format!("{error:#}").chars().take(200).collect::<String>()
+                    ]));
                     continue;
                 }
             };
