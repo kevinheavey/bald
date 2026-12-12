@@ -264,3 +264,6 @@ mod tests {
         assert!(recorder.runs().is_empty());
     }
 }
+
+#[cfg(kani)]
+mod proofs;
