@@ -16,6 +16,8 @@ FAMILIES = {
     "PUB": 8, "MEM": 10, "RES": 9, "LAY": 7, "ELF": 10, "PE": 8, "PDB": 5,
     "MAC": 6, "WAS": 7, "DRV": 7, "INIT": 28, "OPT": 6, "ALT": 6,
 }
+# Keep stable IDs when upstream removes a production path.
+RETIRED = {"PUB7"}  # PE graph cache removed in 99d9fe471e.
 
 
 def check_source(link, proof):
@@ -44,6 +46,7 @@ def check_source(link, proof):
 
 def audit():
     expected = {f"{prefix}{i}" for prefix, size in FAMILIES.items() for i in range(1, size + 1)}
+    expected -= RETIRED
     rows = {}
     text = DOC.read_text()
     for number, line in enumerate(text.splitlines(), 1):
@@ -94,6 +97,7 @@ def main():
     core = [(key, *row) for key, row in rows.items() if row[0] in {"S", "A"}]
     done = sum(state == "Sufficient" for _, _, state, _ in core)
     print(f"Core {done}/{len(core)} sufficient, {len(core) - done} outstanding")
+    print("Retired " + ", ".join(sorted(RETIRED)))
     if args.open:
         for key, tier, state, target in core:
             if state != "Sufficient":
