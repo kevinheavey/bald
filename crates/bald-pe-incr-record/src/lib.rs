@@ -344,6 +344,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     );
     if weak.is_none()
         && let Some(order) = bald_pe_incr_selection_order::record(
+            par,
             inputs,
             &objects,
             &mut names,

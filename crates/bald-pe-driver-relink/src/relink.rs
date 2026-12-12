@@ -690,11 +690,13 @@ fn patch(
         // checked; the copy below is read and checked again before use.
         .and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok())
     {
-        let proof = if preserve_geometry {
-            incremental::prepare_fixed_geometry(encoded, &changed, &mapped)
-        } else {
-            incremental::prepare(encoded, &changed, &mapped)
-        };
+        let proof = bald_par::temp_root(|par| {
+            if preserve_geometry {
+                incremental::prepare_fixed_geometry(par, encoded, &changed, &mapped)
+            } else {
+                incremental::prepare(par, encoded, &changed, &mapped)
+            }
+        });
         proof.map_err(both)?;
     }
     let (mut image, _) = request
@@ -703,11 +705,13 @@ fn patch(
         .and_then(|path| read_stable_patch_candidate(path, identity, 4u64 << 30))
         .ok_or_else(|| both(unreadable.into()))?;
     timer.phase("pe-patch-load");
-    let mut plan = if preserve_geometry {
-        incremental::prepare_fixed_geometry(encoded, &changed, &image)
-    } else {
-        incremental::prepare(encoded, &changed, &image)
-    }
+    let mut plan = bald_par::temp_root(|par| {
+        if preserve_geometry {
+            incremental::prepare_fixed_geometry(par, encoded, &changed, &image)
+        } else {
+            incremental::prepare(par, encoded, &changed, &image)
+        }
+    })
     .map_err(both)?;
     timer.phase("pe-patch-image");
     let pdb = if let Some(path) = &request.options.pdb {
@@ -716,9 +720,12 @@ fn patch(
         let (bytes, _) =
             path.to_str().and_then(|path| read_stable_patch_candidate(path, id, 4u64 << 30)).ok_or(unreadable)?;
         timer.phase("pe-patch-pdb-load");
-        let writes =
-            incremental::prepare_pdb(&mut plan, &bytes, request.options.pdb_page_size, &mut |name| timer.phase(name))
-                .map_err(|why| both(why.into()))?;
+        let writes = bald_par::temp_root(|par| {
+            incremental::prepare_pdb(par, &mut plan, &bytes, request.options.pdb_page_size, &mut |name| {
+                timer.phase(name)
+            })
+        })
+        .map_err(|why| both(why.into()))?;
         timer.phase("pe-patch-pdb-prepare");
         Some((path, id, writes))
     } else {
@@ -743,7 +750,7 @@ fn patch(
     let revision = bald_cache_generation::fresh();
     let mut snapshot = plan.snapshot;
     incremental::bind_revision(&mut snapshot, revision).ok_or("cannot commit the patch snapshot revision")?;
-    let snapshot = incremental::finish_snapshot(snapshot, &image);
+    let snapshot = bald_par::temp_root(|par| incremental::finish_snapshot(par, snapshot, &image));
     commit(
         &Commit {
             absolute: None,

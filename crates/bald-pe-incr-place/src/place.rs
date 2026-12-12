@@ -124,17 +124,6 @@ pub type Unwinds<'a> = &'a dyn Fn(u64, u64) -> Option<Vec<Unwind>>;
 pub type ImageBytes<'a> = &'a dyn Fn(usize, usize) -> Option<std::borrow::Cow<'a, [u8]>>;
 
 pub fn place(
-    state: &mut State,
-    oi: usize,
-    object: &CoffObject<'_>,
-    invariants: Option<u64>,
-    unwinds: Unwinds<'_>,
-    image: ImageBytes<'_>,
-) -> Result<Layout, crate::refusal::Refusal> {
-    bald_par::temp_root(|par| place_in(par, state, oi, object, invariants, unwinds, image))
-}
-
-fn place_in(
     par: &bald_par::Par,
     state: &mut State,
     oi: usize,

@@ -53,6 +53,7 @@ fn decode(bytes: &[u8], state: &State<'_>) -> Option<Vec<u32>> {
 }
 #[inline]
 pub fn record(
+    par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
@@ -62,13 +63,14 @@ pub fn record(
     if inputs.archives.is_empty() {
         return None;
     }
-    record_present(inputs, states, names, (only_user, inert))
+    record_present(par, inputs, states, names, (only_user, inert))
 }
 /// Whether a name is an object's alone (`only_user`), or selects nothing
 /// (`inert`): its definitions are then no selection dependency.
 type Privacy<'a> = (&'a (dyn Fn(&[u8], u32) -> bool + Sync), &'a (dyn Fn(&[u8]) -> bool + Sync));
 #[inline(never)]
 fn record_present(
+    par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
@@ -135,7 +137,7 @@ fn record_present(
         };
         (namespace::native_order_independent(object), namespace::dependencies(par, object, &settled, &private), parsed)
     };
-    let facts: Vec<_> = bald_par::temp_root(|par| par.iter(&semantic_objects).map_par(fact).collect());
+    let facts: Vec<_> = par.iter(&semantic_objects).map_par(fact).collect();
     for (&oi, (native, dependencies, parsed)) in semantic_objects.iter().zip(facts) {
         native_order_independent &= native;
         let scope = match (parsed, &mut shared) {
@@ -366,6 +368,7 @@ fn begin_present(
 /// owner's selection is not native-order-independent. The members a patch
 /// pulls are dirty owners too, which can make independence no likelier.
 pub fn stale(
+    par: &bald_par::Par,
     state: &State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     cache: CacheRead<'_>,
@@ -394,7 +397,7 @@ pub fn stale(
         recorded.is_some_and(|row| {
             row.len() == 48
                 && row[..16] == state.objects[*oi].digest
-                && !same_dependencies(state, *oi, object, &row[32..], guid_order)
+                && !same_dependencies(par, state, *oi, object, &row[32..], guid_order)
         })
     })
 }
@@ -408,18 +411,31 @@ fn imports(state: &State<'_>, key: u128) -> bool {
 }
 /// Whether `object`, `state.objects[oi]`'s new bytes, has the selection
 /// dependencies its owner row `recorded` holds.
-fn same_dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, recorded: &[u8], guid_order: bool) -> bool {
-    dependencies(state, oi, object, guid_order) == recorded
-        || without_additions(state, oi, object, guid_order) == recorded
+fn same_dependencies(
+    par: &bald_par::Par,
+    state: &State<'_>,
+    oi: usize,
+    object: &CoffObject<'_>,
+    recorded: &[u8],
+    guid_order: bool,
+) -> bool {
+    dependencies(par, state, oi, object, guid_order) == recorded
+        || without_additions(par, state, oi, object, guid_order) == recorded
 }
 /// `namespace::dependencies` as a patch sees them: import references, and
 /// definitions of names the object owns and alone uses, as the full link
 /// recorded users and patches since record them (`bald_pe_incr_live_users`).
-fn dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
-    state.selection_dependencies.get(oi, object.data, || work_out(state, oi, object, guid_order))
+fn dependencies(
+    par: &bald_par::Par,
+    state: &State<'_>,
+    oi: usize,
+    object: &CoffObject<'_>,
+    guid_order: bool,
+) -> [u8; 16] {
+    state.selection_dependencies.get(oi, object.data, || work_out(par, state, oi, object, guid_order))
 }
-fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
-    work_out_skipping(state, oi, object, guid_order, &|_| false)
+fn work_out(par: &bald_par::Par, state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
+    work_out_skipping(par, state, oi, object, guid_order, &|_| false)
 }
 /// The dependencies `oi` had before an edit that only added references
 /// which select as they did: to a name the image lacks, which `pull` takes
@@ -428,7 +444,13 @@ fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: b
 /// defines. A new reference to a member loaded after it would load that
 /// member sooner, ahead of others whose COMDAT copies and initializers it
 /// then precedes; it, and any reference or definition that went, stay.
-fn without_additions(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
+fn without_additions(
+    par: &bald_par::Par,
+    state: &State<'_>,
+    oi: usize,
+    object: &CoffObject<'_>,
+    guid_order: bool,
+) -> [u8; 16] {
     let member = |o: usize| state.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
     let added = |symbol: &bald_coff_types::Symbol| {
         if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
@@ -448,9 +470,10 @@ fn without_additions(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid
             Some(_) => false,
         }
     };
-    work_out_skipping(state, oi, object, guid_order, &added)
+    work_out_skipping(par, state, oi, object, guid_order, &added)
 }
 fn work_out_skipping(
+    par: &bald_par::Par,
     state: &State<'_>,
     oi: usize,
     object: &CoffObject<'_>,
@@ -512,7 +535,7 @@ fn work_out_skipping(
         (state.referencer_objects.get(from..to))
             .is_some_and(|users| users.iter().all(|&user| user as usize == oi || patched(user)))
     };
-    bald_par::temp_root(|par| namespace::dependencies_without(par, object, &imported, &private, skip))
+    namespace::dependencies_without(par, object, &imported, &private, skip)
 }
 /// Whether no reference fetches a member for the name (at `at` in `State::names`):
 /// the full link found none refer to it undefined nor root it (`State::any_comdats`'
@@ -527,6 +550,7 @@ fn inert(state: &State<'_>, key: u128, at: Result<usize, usize>) -> bool {
 /// Validate only dirty namespaces. Shared Pending preserves COMMON source facts.
 #[inline(always)]
 pub fn prepare(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     cache: CacheRead<'_>,
@@ -546,17 +570,19 @@ pub fn prepare(
         return Ok(());
     }
     if active(state) == Some(Active::Inline)
-        && small::prepare(state, objects, cache, selection_proven, needs_guid_order, pending)?
+        && small::prepare(par, state, objects, cache, selection_proven, needs_guid_order, pending)?
     {
         return Ok(());
     }
-    prepare_present(state, objects, cache, selection_proven, needs_guid_order, pending)
+    prepare_present(par, state, objects, cache, selection_proven, needs_guid_order, pending)
 }
 
 /// Validate the changed owner's namespace and encode the witness shared by
 /// inline and tree-backed order proofs.
 #[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the owner's facts")]
 fn owner_witness(
+    par: &bald_par::Par,
     (state, guid_order, oi): (&State<'_>, bool, usize),
     object: &CoffObject<'_>,
     previous: Option<&[u8; 48]>,
@@ -565,8 +591,9 @@ fn owner_witness(
     scope_guard: impl FnOnce(&namespace::Namespace) -> Option<Id>,
     has_strong: impl FnMut(&u128) -> bool,
 ) -> Result<([u8; 48], bool), Decline> {
-    let dependencies = dependencies(state, oi, object, guid_order);
-    if previous.is_some_and(|p| p[32..] != dependencies && p[32..] != without_additions(state, oi, object, guid_order))
+    let dependencies = dependencies(par, state, oi, object, guid_order);
+    if previous
+        .is_some_and(|p| p[32..] != dependencies && p[32..] != without_additions(par, state, oi, object, guid_order))
         && !selection_current
     {
         return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
@@ -588,6 +615,7 @@ fn owner_witness(
 
 #[inline(never)]
 fn prepare_present(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     cache: CacheRead<'_>,
@@ -642,6 +670,7 @@ fn prepare_present(
             valid = false;
         }
         let (row, witnessed) = owner_witness(
+            par,
             (state, needs_guid_order, *oi),
             object,
             previous,

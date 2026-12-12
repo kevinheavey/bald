@@ -20,16 +20,6 @@ use crate::defined_keys;
 /// With a `pdb`, a copy standing for another object's must have no debug
 /// records: the PDB keeps them in its owner's module.
 pub fn stand_ins(
-    state: &mut State,
-    output: &[u8],
-    objects: &[(usize, CoffObject<'_>)],
-    given_up: &[Pinned],
-    pdb: bool,
-) -> Result<(), String> {
-    bald_par::temp_root(|par| stand_ins_in(par, state, output, objects, given_up, pdb))
-}
-
-fn stand_ins_in(
     par: &bald_par::Par,
     state: &mut State,
     output: &[u8],
@@ -81,14 +71,16 @@ fn stand_ins_in(
     kept.dedup_by_key(|entry| entry.0);
     for &(key, provider) in &kept {
         if state.stand_ins.binary_search(&(key, provider)).is_err()
-            && find(state, &[provider as usize], |object| bald_pe_incr_same_copy::same_copy(state, output, object, key))
-                .is_none()
+            && find(par, state, &[provider as usize], |object| {
+                bald_pe_incr_same_copy::same_copy(state, output, object, key)
+            })
+            .is_none()
         {
             return Err("a COMDAT copy the image keeps differs from the copy of the object it would stand for".into());
         }
     }
     state.stand_ins = kept;
-    if pdb && !state.stand_ins.is_empty() && !literals_only(state) {
+    if pdb && !state.stand_ins.is_empty() && !literals_only(par, state) {
         return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());
     }
     Ok(())
@@ -129,7 +121,7 @@ fn referrers(state: &State, key: u128) -> Vec<usize> {
 /// (`State::stand_ins`) is a string literal (`??_C@`) outside code, as its
 /// provider defines it: CodeView describes none, so its owner changing
 /// moves no debug record (a version bump renames its version strings).
-pub fn literals_only(state: &State) -> bool {
+pub fn literals_only(par: &bald_par::Par, state: &State) -> bool {
     state.stand_ins.iter().all(|&(key, provider)| {
         let literal = |object: &CoffObject<'_>| {
             object.symbols.iter().any(|symbol| {
@@ -144,18 +136,23 @@ pub fn literals_only(state: &State) -> bool {
                         .is_some_and(|section| section.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0)
             })
         };
-        find(state, &[provider as usize], literal).is_some()
+        find(par, state, &[provider as usize], literal).is_some()
     })
 }
 
 /// The first of the objects that defines `key`, each archive read once. An
 /// input that cannot be read counts as not defining it.
 fn defines(par: &bald_par::Par, state: &State, indexes: &[usize], key: u128) -> Option<usize> {
-    find(state, indexes, |object| defined_keys(par, object).contains(&key))
+    find(par, state, indexes, |object| defined_keys(par, object).contains(&key))
 }
 
 /// The first of the objects `test` holds for, each archive read once.
-fn find(state: &State, indexes: &[usize], test: impl Fn(&CoffObject<'_>) -> bool) -> Option<usize> {
+fn find(
+    par: &bald_par::Par,
+    state: &State,
+    indexes: &[usize],
+    test: impl Fn(&CoffObject<'_>) -> bool,
+) -> Option<usize> {
     let has = |name: &str, data: &[u8]| CoffObject::parse(name.to_owned(), data).is_ok_and(|o| test(&o));
     let mut members: Vec<(&str, Vec<(&str, usize)>)> = Vec::new();
     for &index in indexes {
@@ -178,7 +175,7 @@ fn find(state: &State, indexes: &[usize], test: impl Fn(&CoffObject<'_>) -> bool
     }
     members.into_iter().find_map(|(path, wanted)| {
         let data = map(path)?;
-        let archive = bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, &data)).ok()?;
+        let archive = bald_coff_archive::Archive::parse(par, &data).ok()?;
         archive.members.iter().zip(&archive.names).find_map(|((_, member), name)| match member {
             bald_coff_archive::Member::Coff(body) => wanted
                 .iter()
