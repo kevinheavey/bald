@@ -10,17 +10,7 @@ cannot write (PLT32, GOT32_PCREL, TLSDESC) are assembled with llvm-mc.
 import cellkit as K
 from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, TLS, expr, is_dso, kind_of
 
-ARCH = "riscv64"
-MASK64 = (1 << 64) - 1
-magic, data_def, tls_def = K.word_defs(64, ".dword")
-
-
 WRITABLE = ["loc_d", "gs_d", "go_d", "dso_d"]
-
-finisher = K.finisher(magic, kind_of,
-                      load="    ld a0, 0(a0)\n", call="    jalr a0\n",
-                      site="    sub a0, a0, s1\n")
-
 
 # type -> (width, signed load, kind). "diff" types are ADD/SUB pairs against
 # the field's own label: S + A - P.
@@ -53,110 +43,6 @@ LOAD = {
     (1, True): "lb a0, 0(s1)",
 }
 DIRECTIVE = {8: ".dword", 4: ".word", 2: ".half", 1: ".byte"}
-
-
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t == "NONE":
-        return ["gs_d"]
-    if rk == "dtp":
-        return TLS
-    if t in ("ADD16+SUB16", "ADD8+SUB8", "SET6+SUB6"):
-        return ["site"]
-    if rk == "narrow":
-        return ["abs_sym", "wu"]  # SET of an address truncates: layout-dependent
-    if rk == "uleb":
-        return ["site", "loc_d", "loc_f", "go_f", "abs_sym"]
-    if t == "PLT32":
-        return FUNC_S + ["wu", "abs_sym", "site"]
-    if t == "GOT32_PCREL":
-        return DATA_S + FUNC_S + ["wu", "abs_sym"]
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    width, signed, rk = FIELD[t]
-    if t == "NONE":
-        return [0]
-    if rk == "six":
-        return [0, 8, 63, 64]
-    if rk == "uleb":
-        return [0, 8] if sym != "site" else [0, 8, (1 << 28) - 1, 1 << 28]
-    # SET (narrow) fields get no range ends: abs_sym's would not fit.
-    return K.field_addends(width, rk, sym, 8, bounded=("abs",))
-
-
-def relocs(t, sym, a, label):
-    return K.reloc_pair("R_RISCV_", t, sym, a, label)
-
-
-def field_cell(t, sym, a, place):
-    width, signed, rk = FIELD[t]
-    target = "site" if sym == "site" else sym
-    pre = ""
-    if rk == "dtp":
-        # Module base = &tl_loc - DTPREL(tl_loc); the reference word shares the
-        # field's section and type. &tl_loc comes from initial-exec, which
-        # every output (static ones too) supports.
-        pre = ("    la.tls.ie a0, tl_loc\n    add s2, a0, tp\n    lla s1, dtp_ref\n"
-               f"    {LOAD[(width, signed)]}\n    sub s2, s2, a0\n")
-    body = ["    lla s1, site"]
-    expected, fin = None, ""
-    if rk == "uleb":
-        # decode the (padded) ULEB128 at s1
-        body += ["    li a0, 0", "    li t1, 0", "    mv t2, s1",
-                 "1:  lbu t0, 0(t2)", "    andi t3, t0, 0x7f", "    sll t3, t3, t1",
-                 "    or a0, a0, t3", "    addi t1, t1, 7", "    addi t2, t2, 1",
-                 "    andi t0, t0, 0x80", "    bnez t0, 1b"]
-    else:
-        body.append("    " + LOAD[(width, signed)])
-    if rk == "six":
-        body.append("    andi a0, a0, 0x3f")
-    if rk not in ("none", "six"):
-        body.append(f"    li a2, {a & MASK64:#x}")
-        body.append("    sub a0, a0, a2")
-    if rk == "abs":
-        fin, expected = finisher(sym)
-    elif rk == "narrow":
-        body.append(f"    li a2, {(1 << (width * 8)) - 1:#x}")
-        body.append("    and a0, a0, a2")
-        if sym in ("abs_sym", "wu"):
-            expected = (ABS_VALUE if sym == "abs_sym" else 0) & ((1 << (width * 8)) - 1)
-    elif rk in ("pc", "uleb"):
-        body.append("    add a0, a0, s1")
-        fin, expected = finisher(sym)
-        if rk == "uleb" and sym == "abs_sym":
-            fin, expected = "", None  # wraps: layout-dependent
-    elif rk == "six":
-        expected = a & 0x3F  # SET6 of P + A, then SUB6 of P
-    elif rk == "gotpcrel":
-        body.append("    add a0, a0, s1")
-        body.append("    ld a0, 0(a0)")
-        fin, expected = finisher(sym)
-    elif rk == "dtp":
-        body.append("    add a0, a0, s2")
-        fin, expected = finisher(sym)
-        if is_dso(sym):
-            expected = None
-    elif rk == "none":
-        expected = 0x1122334455667788
-    if rk == "uleb":
-        fill = ".byte 0x80, 0x80, 0x80, 0x00"
-    elif rk == "six":
-        fill = ".byte 0x3f"
-    else:
-        fill = f"{DIRECTIVE[width]} {'0x1122334455667788' if rk == 'none' else '0'}"
-    if rk == "six":
-        rel = (f"    .reloc site, R_RISCV_SET6, {expr(target, a)}\n"
-               "    .reloc site, R_RISCV_SUB6, site\n")
-    else:
-        rel = relocs(t, target, a, "site")
-    site = f"    .balign 8\nsite:\n{rel}    {fill}\n    .balign 8\n"
-    if rk == "dtp":
-        site += f"dtp_ref:\n{relocs(t, 'tl_loc', 0, 'dtp_ref')}    {fill}\n    .balign 8\n"
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
-
 
 NOREL = ".option push\n    .option norelax\n"
 POP = ".option pop\n"
@@ -234,60 +120,135 @@ def assembler(src):
     return "llvm-mc" if any(r in src for r in LLVM_MC_RELOCS) else None
 
 
-def insn_cell(name, sym, a):
-    _, _, tmpl, how = INSN[name]
-    e = "site" if sym == "site" else sym
-    code = tmpl.replace("{E}", expr(e, a)).replace("{S}", sym)
-    if sym == "site":
-        code = "    lla s1, site\nsite:\n" + code
-    fin, expected = finisher(sym)
-    if a and how == "fin":
-        code += f"    li a2, {a}\n    sub a0, a0, a2\n"
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    elif how == "loaded":
-        fin = ""
-        expected = magic(sym)
-    elif how == "stored":
-        fin, expected = "", 0x77
-    return code + fin, expected
-
-
-def insn_addends(form, spec, sym):
-    _, _, tmpl, how = spec
-    return [0, 8] if "{E}" in tmpl and how == "fin" and sym not in ("wu", "site") else [0]
-
-
-def enumerate_cells():
-    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, insn_addends)
-
-
 PROLOGUE = ["    addi sp, sp, -32", "    sd ra, 24(sp)", "    sd s1, 16(sp)", "    sd s2, 8(sp)",
             "    sd s0, 0(sp)"]
 EPILOGUE = ["    ld s0, 0(sp)", "    ld s2, 8(sp)", "    ld s1, 16(sp)", "    ld ra, 24(sp)",
             "    addi sp, sp, 32", "    ret"]
 
-
-def cell_source(c):
-    return K.observe_source(c, field_cell, insn_cell, PROLOGUE, EPILOGUE, SAME_OBJECT_DEFS,
-                            text_site=False)
-
-
-def func_def(name, vis=None, glob=True):
-    return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, @function\n"
-            f"{name}:\n    li a0, {magic(name):#x}\n    ret\n    .size {name}, .-{name}\n")
-
-
-def ifunc_def(name, vis=None, glob=True):
-    return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}"
-            f"    .type {name}, @gnu_indirect_function\n{name}:\n    lla a0, {name}_impl\n"
-            f"    ret\n    .size {name}, .-{name}\n{name}_impl:\n    li a0, {magic(name):#x}\n"
-            "    ret\n")
-
-
-SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = K.objects(data_def, func_def, ifunc_def, tls_def)
 DYN_TYPES = {0: "NONE", 3: "RELATIVE", 4: "COPY", 5: "JUMP_SLOT", 6: "DTPMOD", 7: "DTPMOD",
              8: "DTPOFF", 9: "DTPOFF", 10: "TPOFF", 11: "TPOFF", 12: "TLSDESC",
              58: "IRELATIVE"}
+
+
+class RiscvGrid:
+    """The two ABIs share the catalogue and use different register widths."""
+
+    def __init__(self, bits, fields, forms, prologue, epilogue):
+        self.arch = f"riscv{bits}"
+        self.fields = fields
+        self.forms = forms
+        self.prologue = prologue
+        self.epilogue = epilogue
+        self.mask = (1 << bits) - 1
+        self.load = LOAD.copy()
+        if bits == 32:
+            self.load[4, False] = "lw a0, 0(s1)"
+            self.deref = "    lw a0, 0(a0)"
+            self.sentinel = 0x11223344
+            self.magic, self.data_def, self.tls_def = K.word_defs(32, ".word", tls_size=8, tls_pad="    .zero 4\n")
+        else:
+            self.deref = "    ld a0, 0(a0)"
+            self.sentinel = 0x1122334455667788
+            self.magic, self.data_def, self.tls_def = K.word_defs(64, ".dword")
+        self.objects = K.objects(self.data_def, self.func_def, self.ifunc_def, self.tls_def)
+        self.finisher = K.finisher(self.magic, kind_of, load=self.deref + "\n",
+                                   call="    jalr a0\n", site="    sub a0, a0, s1\n")
+        # SET of an address truncates, so use layout-independent targets. SET fields
+        # get no range ends: abs_sym's would not fit.
+        self.field_targets = K.targets_for(
+            self.fields, short_pc=["site"],
+            by_kind={"narrow": ["abs_sym", "wu"], "gotpcrel": ADDR_T},
+            by_type={"PLT32": FUNC_S + MISC},
+        )
+        self.field_addends = K.addends_for(self.fields, bits // 8, bounded=("abs",))
+        self.field_site = K.field_sites(self.fields, DIRECTIVE, "R_RISCV_", 8, fills={
+            "uleb": ".byte 0x80, 0x80, 0x80, 0x00", "six": ".byte 0x3f",
+        })
+        self.insn_cell = K.instruction_cells(
+            self.forms, self.finisher,
+            site="    lla s1, site\nsite:\n",
+            subtract=lambda a: f"    li a2, {a}\n    sub a0, a0, a2\n",
+            label="site",
+        )
+
+    def enumerate_cells(self):
+        return K.enumerate_cells(self.arch, self.fields, self.field_targets, self.field_addends,
+                                 self.forms, K.address_addends)
+
+    def cell_source(self, c):
+        return K.observe_source(c, self.field_cell, self.insn_cell, self.prologue, self.epilogue,
+                                self.objects[0], text_site=False)
+
+    @K.cached_cell
+    def field_cell(self, t, sym, a, place):
+        width, signed, rk = self.fields[t]
+        pre = ""
+        if rk == "dtp":
+            # Module base = &tl_loc - DTPREL(tl_loc); the reference word shares the
+            # field's section and type. &tl_loc comes from initial-exec, which
+            # every output (static ones too) supports.
+            pre = ("    la.tls.ie a0, tl_loc\n    add s2, a0, tp\n    lla s1, dtp_ref\n"
+                   f"    {self.load[(width, signed)]}\n    sub s2, s2, a0\n")
+        body = ["    lla s1, site"]
+        expected, fin = None, ""
+        if rk == "uleb":
+            # decode the (padded) ULEB128 at s1
+            body += ["    li a0, 0", "    li t1, 0", "    mv t2, s1",
+                     "1:  lbu t0, 0(t2)", "    andi t3, t0, 0x7f", "    sll t3, t3, t1",
+                     "    or a0, a0, t3", "    addi t1, t1, 7", "    addi t2, t2, 1",
+                     "    andi t0, t0, 0x80", "    bnez t0, 1b"]
+        else:
+            body.append("    " + self.load[(width, signed)])
+        if rk == "six":
+            body.append("    andi a0, a0, 0x3f")
+        if rk not in ("none", "six"):
+            body.append(f"    li a2, {a & self.mask:#x}")
+            body.append("    sub a0, a0, a2")
+        if rk == "abs":
+            fin, expected = self.finisher(sym)
+        elif rk == "narrow":
+            body.append(f"    li a2, {(1 << (width * 8)) - 1:#x}")
+            body.append("    and a0, a0, a2")
+            if sym in ("abs_sym", "wu"):
+                expected = (ABS_VALUE if sym == "abs_sym" else 0) & ((1 << (width * 8)) - 1)
+        elif rk in ("pc", "uleb"):
+            body.append("    add a0, a0, s1")
+            fin, expected = self.finisher(sym)
+            if rk == "uleb" and sym == "abs_sym":
+                fin, expected = "", None  # wraps: layout-dependent
+        elif rk == "six":
+            expected = a & 0x3F  # SET6 of P + A, then SUB6 of P
+        elif rk == "gotpcrel":
+            body.append("    add a0, a0, s1")
+            body.append(self.deref)
+            fin, expected = self.finisher(sym)
+        elif rk == "dtp":
+            body.append("    add a0, a0, s2")
+            fin, expected = self.finisher(sym)
+            if is_dso(sym):
+                expected = None
+        elif rk == "none":
+            expected = self.sentinel
+        return K.field_result(place, self.field_site(t, expr(sym, a)), pre, body, fin, expected)
+
+    def func_def(self, name, vis=None, glob=True):
+        return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}    .type {name}, @function\n"
+                f"{name}:\n    li a0, {self.magic(name):#x}\n    ret\n    .size {name}, .-{name}\n")
+
+    def ifunc_def(self, name, vis=None, glob=True):
+        return (f"    .text\n    .balign 4\n{K.head(name, vis, glob)}"
+                f"    .type {name}, @gnu_indirect_function\n{name}:\n    lla a0, {name}_impl\n"
+                f"    ret\n    .size {name}, .-{name}\n{name}_impl:\n    li a0, {self.magic(name):#x}\n"
+                "    ret\n")
+
+
+grid = RiscvGrid(64, FIELD, INSN, PROLOGUE, EPILOGUE)
+ARCH = grid.arch
+SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = grid.objects
+enumerate_cells = grid.enumerate_cells
+cell_source = grid.cell_source
+magic = grid.magic
+data_def = grid.data_def
+func_def = grid.func_def
+ifunc_def = grid.ifunc_def
+tls_def = grid.tls_def

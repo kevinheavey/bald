@@ -8,7 +8,7 @@ reaches a data site through a call/pop PC-relative `lea`.
 """
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, NARROW_T, TLS, TLS_LOCAL, expr,
+from cellkit import (ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, TLS, TLS_LOCAL, expr,
                      is_dso, kind_of)
 import relfix
 
@@ -52,48 +52,19 @@ LOAD = {
 DIRECTIVE = {4: ".long", 2: ".word", 1: ".byte"}
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t in ("16", "8", "PC16", "PC8"):
-        return NARROW_T
-    if rk in ("tp", "tpneg", "dtp"):
-        return TLS
-    if rk == "gotpc":
-        return ["_GLOBAL_OFFSET_TABLE_"]
-    if t == "NONE":
-        return ["gs_d"]
-    if t == "PLT32":
-        return FUNC + MISC
-    if rk in ("got", "gotoff", "size"):
-        return DATA_S + FUNC_S + MISC
-    return DATA + FUNC + MISC
-
-
-def field_addends(t, sym):
-    width, signed, rk = FIELD[t]
-    if t == "NONE":
-        return [0]
-    adds = [0, 8, -8]
-    bits = width * 8
-    # Extremes and exact boundaries only where S + A (or S + A - P) does not
-    # depend on layout, as on x86-64.
-    exact = (rk == "size" or (rk in ("abs", "narrow") and sym == "abs_sym")
-             or (rk == "pc" and sym == "site"))
-    if exact:
-        adds += [(1 << (bits - 1)) - 1, -(1 << (bits - 1))]
-    if rk in ("abs", "narrow") and sym == "abs_sym" and bits < 32:
-        hi, lo = (1 << bits) - 1, -(1 << (bits - 1))
-        adds += [hi - ABS_VALUE, hi + 1 - ABS_VALUE, lo - ABS_VALUE, lo - 1 - ABS_VALUE]
-    if rk == "pc" and sym == "site" and bits < 32:
-        adds += [1 << (bits - 1), -(1 << (bits - 1)) - 1]
-    # A REL field holds its own addend: drop those it cannot represent.
-    adds = [a for a in adds if -(1 << (bits - 1)) <= a < (1 << (bits - (rk == "pc")))]
-    return list(dict.fromkeys(adds))
+SHORT_T = DATA_S + FUNC_S + MISC
+field_targets = K.targets_for(
+    FIELD, DATA + FUNC + MISC, by_type={"PLT32": FUNC + MISC},
+    by_kind={"got": SHORT_T, "gotoff": SHORT_T, "size": SHORT_T},
+)
+field_addends = K.addends_for(FIELD, 4, rel=True)
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_386_", 4)
 
 
 SITE_ADDR = "    call 8f\n8:  pop %esi\n    lea site-8b(%esi), %esi\n"
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -140,14 +111,7 @@ def field_cell(t, sym, a, place):
     elif rk == "none":
         body = [SITE_ADDR.rstrip("\n"), "    mov (%esi), %eax"]
         expected = 0x11223344
-    fill = "0x11223344" if rk == "none" else "0"
-    site = (f"    .balign 4\nsite:\n    .reloc site, R_386_{t}, {expr(sym, a)}\n"
-            f"    {DIRECTIVE[width]} {fill}\n    .balign 4\n")
-    if rk == "dtp":
-        site += (f"dtp_ref:\n    .reloc dtp_ref, R_386_{t}, tl_loc\n"
-                 f"    {DIRECTIVE[width]} 0\n    .balign 4\n")
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -228,22 +192,11 @@ def insn_cell(name, sym, a):
     code = tmpl.replace("{E}", expr(sym, a)).replace("{S}", sym)
     if a:
         code += f"    sub ${a & MASK:#x}, %eax\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    elif how == "loaded":
-        fin = ""
-    return code + fin, expected
-
-
-def insn_addends(form, spec, sym):
-    return spec[4] if sym != "wu" else [0]
+    return K.finish_insn(finisher, code, how, sym, a)
 
 
 def enumerate_cells():
-    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, insn_addends)
+    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, K.nonweak_addends)
 
 
 PROLOGUE = [

@@ -16,7 +16,7 @@ picks its own displacement sizes.
 """
 
 import cellkit as K
-from cellkit import ABS_VALUE, NARROW_T, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
+from cellkit import ABS_VALUE, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
 
 ARCH = "m68k"
 MASK = (1 << 32) - 1
@@ -59,33 +59,21 @@ GOT_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
 CALL_T = FUNC_S + ["wu"]
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t == "NONE":
-        return ["gs_d"]
-    if t in ("16", "8", "PC16", "PC8"):
-        return NARROW_T
-    if rk in ("tp", "dtp", "gotie"):
-        return TLS
-    if rk in ("got", "gotslot"):
-        return GOT_T
-    if rk in ("plt", "pltoff"):
-        return CALL_T
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    width, _, rk = FIELD[t]
-    if t == "NONE" or rk in ("tp", "dtp", "gotie"):
-        return [0]
-    if rk in ("got", "gotslot", "plt", "pltoff"):
-        return [0, 8]
-    return K.field_addends(width, rk, sym, 4)
+field_targets = K.targets_for(
+    FIELD, DATA_S + FUNC_S + MISC,
+    by_kind={"got": GOT_T, "gotslot": GOT_T, "plt": CALL_T, "pltoff": CALL_T},
+)
+field_addends = K.addends_for(FIELD, 4, fixed={
+    "tp": [0], "dtp": [0], "gotie": [0],
+    "got": [0, 8], "gotslot": [0, 8], "plt": [0, 8], "pltoff": [0, 8],
+})
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_68K_", 4, zero_pad=True)
 
 
 IE_TL_LOC = "    move.l (tl_loc@TLSIE,%a5), %d0\n" + TPADD + "    move.l %d0, %a3\n"
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -129,14 +117,7 @@ def field_cell(t, sym, a, place):
         expected = 0x11223344
     if rk in ("plt", "pltoff") and sym == "wu":
         fin, expected = "", None
-    fill = "0x11223344" if rk == "none" else "0"
-    pad = f"    .zero {4 - width}\n" if width < 4 else ""
-    site = (f"    .balign 4\nsite:\n    .reloc site, R_68K_{t}, {expr(sym, a)}\n"
-            f"    {DIRECTIVE[width]} {fill}\n{pad}")
-    if rk == "dtp":
-        site += f"dtp_ref:\n    .reloc dtp_ref, R_68K_{t}, tl_loc\n    .long 0\n"
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -193,20 +174,11 @@ SHAPE_WITHOUT_LLD = True
 NO_ORACLE = set()
 
 
-def insn_cell(name, sym, a):
-    _, _, tmpl, how, _ = INSN[name]
-    e = "site0" if sym == "site" else sym
-    code = tmpl.replace("{E}", expr(e, a)).replace("{S}", sym)
-    if sym == "site":
-        code = "    lea (site0,%pc), %a2\nsite0:\n" + code
-    if a and how == "fin":
-        code += f"    sub.l #{a & MASK:#x}, %d0\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    return code + fin, expected
+insn_cell = K.instruction_cells(
+    INSN, finisher,
+    site="    lea (site0,%pc), %a2\nsite0:\n",
+    subtract=lambda a: f"    sub.l #{a & MASK:#x}, %d0\n",
+)
 
 
 def enumerate_cells():

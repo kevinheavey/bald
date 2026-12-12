@@ -13,8 +13,7 @@ the TLS marker), GD and LD (with and without the TLSGD/TLSLD markers).
 """
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, NEAR_F, TLS, TLS_LOCAL, expr,
-                     is_dso, kind_of)
+from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
 
 ARCH = "ppc32"
 MASK = (1 << 32) - 1
@@ -59,31 +58,17 @@ DIRECTIVE = {4: ".long", 2: ".short"}
 CALL_T = FUNC_S + ["wu"]
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t == "NONE":
-        return ["gs_d"]
-    if rk == "narrow":
-        return NARROW_T
-    if rk in ("tp", "dtp"):
-        return TLS
-    if rk in ("plt", "pltslot"):
-        return CALL_T
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    width, _, rk = FIELD[t]
-    if t == "NONE" or rk in ("tp", "dtp"):
-        return [0]
-    if rk in ("plt", "pltslot"):
-        return [0, 8]
-    return K.field_addends(width, rk, sym, 4)
+field_targets = K.targets_for(FIELD, by_kind={"plt": CALL_T, "pltslot": CALL_T})
+field_addends = K.addends_for(FIELD, 4, fixed={
+    "tp": [0], "dtp": [0], "plt": [0, 8], "pltslot": [0, 8],
+})
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_PPC_", 4, zero_pad=True)
 
 
 IE_TL_LOC = "    lwz 29, tl_loc@got@tprel(30)\n    add 29, 29, tl_loc@tls\n"
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -119,14 +104,7 @@ def field_cell(t, sym, a, place):
         expected = 0x11223344
     if rk in ("plt", "pltslot") and sym == "wu":
         fin, expected = "", None
-    fill = "0x11223344" if rk == "none" else "0"
-    target = expr(sym, a)
-    pad = "    .zero 2\n" if width == 2 else ""
-    site = f"    .balign 4\nsite:\n    .reloc site, R_PPC_{t}, {target}\n    {DIRECTIVE[width]} {fill}\n{pad}"
-    if rk == "dtp":
-        site += f"dtp_ref:\n    .reloc dtp_ref, R_PPC_{t}, tl_loc\n    .long 0\n"
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -191,20 +169,11 @@ LLD_ONLY = set()
 NO_ORACLE = {"PLTREL32"}
 
 
-def insn_cell(name, sym, a):
-    _, _, tmpl, how, _ = INSN[name]
-    e = "site0" if sym == "site" else sym
-    code = tmpl.replace("{E}", expr(e, a)).replace("{S}", sym)
-    if sym == "site":
-        code = pcaddr("31", "site0") + "site0:\n" + code
-    if a and how == "fin":
-        code += li32("4", a) + "    subf 3, 4, 3\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    return code + fin, expected
+insn_cell = K.instruction_cells(
+    INSN, finisher,
+    site=pcaddr("31", "site0") + "site0:\n",
+    subtract=lambda a: li32("4", a) + "    subf 3, 4, 3\n",
+)
 
 
 def enumerate_cells():

@@ -17,7 +17,7 @@ import struct
 import cellkit as K
 import elfshape
 import relfix
-from cellkit import ABS_VALUE, DATA, DATA_S, IFUNC, MISC, NARROW_T, TLS, TLS_LOCAL, expr, is_dso
+from cellkit import ABS_VALUE, DATA, DATA_S, IFUNC, MISC, TLS, TLS_LOCAL, expr, is_dso
 
 ARCH = "arm"
 MASK = (1 << 32) - 1
@@ -32,17 +32,7 @@ SIZES = {"data": 32, "func": 12, "thumb": 10, "tls": 8, "ifunc": 8}
 
 
 def kind_of(sym):
-    if sym in IFUNC:
-        return "ifunc"
-    if sym in THUMB:
-        return "thumb"
-    if sym in DATA:
-        return "data"
-    if sym in FUNC:
-        return "func"
-    if sym in TLS:
-        return "tls"
-    return sym
+    return "thumb" if sym in THUMB else K.kind_of(sym)
 
 
 # Turns r0 = address of sym into the observed value (ARM state).
@@ -87,43 +77,17 @@ GAS_NAME = {"GOT_BREL": "GOT32", "BASE_PREL": "GOTPC"}
 DIRECTIVE = {4: ".word", 2: ".hword", 1: ".byte"}
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t in ("ABS16", "ABS8"):
-        return NARROW_T
-    if rk in ("tp", "dtp"):
-        return TLS
-    if rk == "gotpc":
-        return ["_GLOBAL_OFFSET_TABLE_"]
-    if t == "NONE":
-        return ["gs_d"]
-    if t == "PREL31":
-        return FUNC_S + ["wu", "abs_sym", "site"]
-    if rk in ("got", "gotpcrel", "gotoff") or t == "TARGET1":
-        return DATA_S + FUNC_S + ["wu", "abs_sym"] + (["site"] if rk == "gotoff" else [])
-    return DATA + FUNC + MISC
+GOT_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
+field_targets = K.targets_for(
+    FIELD, DATA + FUNC + MISC,
+    by_type={"PREL31": FUNC_S + MISC, "TARGET1": GOT_T},
+    by_kind={"got": GOT_T, "gotpcrel": GOT_T, "gotoff": GOT_T + ["site"]},
+)
+field_addends = K.addends_for(FIELD, 4, rel=True)
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_ARM_", 4, names=GAS_NAME)
 
 
-def field_addends(t, sym):
-    width, signed, rk = FIELD[t]
-    if t == "NONE":
-        return [0]
-    adds = [0, 8, -8]
-    bits = 31 if rk == "pc31" else width * 8
-    exact = (rk in ("abs", "narrow") and sym == "abs_sym") or (rk in ("pc", "pc31")
-                                                               and sym == "site")
-    if exact:
-        adds += [(1 << (bits - 1)) - 1, -(1 << (bits - 1))]
-    if rk in ("abs", "narrow") and sym == "abs_sym" and bits < 32:
-        hi, lo = (1 << bits) - 1, -(1 << (bits - 1))
-        adds += [hi - ABS_VALUE, hi + 1 - ABS_VALUE, lo - ABS_VALUE, lo - 1 - ABS_VALUE]
-    if rk in ("pc", "pc31") and sym == "site" and bits < 32:
-        adds += [1 << (bits - 1), -(1 << (bits - 1)) - 1]
-    # A REL field holds its own addend: drop those it cannot represent.
-    adds = [a for a in adds if -(1 << (bits - 1)) <= a < (1 << bits)]
-    return list(dict.fromkeys(adds))
-
-
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -171,19 +135,10 @@ def field_cell(t, sym, a, place):
     elif rk == "none":
         body = [pcaddr("r6", "site").rstrip("\n"), "    ldr r0, [r6]"]
         expected = 0x11223344
-    fill = "0x11223344" if rk == "none" else "0"
-    name = GAS_NAME.get(t, t)
-    site = (f"    .balign 4\nsite:\n    .reloc site, R_ARM_{name}, {expr(sym, a)}\n"
-            f"    {DIRECTIVE[width]} {fill}\n    .balign 4\n")
-    if rk == "dtp":
-        site += (f"dtp_ref:\n    .reloc dtp_ref, R_ARM_{name}, tl_loc\n"
-                 f"    {DIRECTIVE[width]} 0\n    .balign 4\n")
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
-NOREL = DATA_S + FUNC_S + ["wu", "abs_sym"]
-ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
+NOREL = ADDR_T = GOT_T
 CALL_T = ["loc_f", "gs_f", "go_f", "dso_f", "dso_pf", "tf_l", "tf_s", "tf_o", "dso_tf", "if_l",
           "if_s", "if_o", "dso_if", "wu"]
 NEAR_T = ["gs_f", "go_f", "tf_s", "tf_o"]
@@ -314,26 +269,11 @@ def insn_cell(name, sym, a):
                 + "    pop {r4-r7, pc}\n    .arm\n    .balign 4\n72:\n")
     if a and how == "fin":
         code += const("r1", a) + "    sub r0, r0, r1\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    elif how.startswith("loaded"):
-        fin = ""
-        bits = int(how[6:] or 32)
-        expected = magic(sym) & ((1 << bits) - 1) if a == 0 else 0
-    elif how == "none":
-        fin, expected = "", None
-    return code + fin, expected
-
-
-def insn_addends(form, spec, sym):
-    return spec[4] if sym != "wu" else [0]
+    return K.finish_insn(finisher, code, how, sym, a)
 
 
 def enumerate_cells(arch=ARCH):
-    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN, insn_addends)
+    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN, K.nonweak_addends)
 
 
 HEAD = "    .syntax unified\n    .arch armv7-a\n    .eabi_attribute Tag_ABI_VFP_args, 1\n    .arm\n"

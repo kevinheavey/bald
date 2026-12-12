@@ -13,8 +13,7 @@ type at a label `rt<n>_<NAME>` and post_assemble() rewrites it
 from functools import partial
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, NEAR_F, TLS, TLS_LOCAL, expr,
-                     is_dso, kind_of)
+from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
 
 ARCH = "sparc64"
 MASK64 = (1 << 64) - 1
@@ -64,34 +63,19 @@ DIRECTIVE = {8: ".xword", 4: ".word", 2: ".half", 1: ".byte"}
 CALL_T = FUNC_S + ["wu"]
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t == "NONE":
-        return ["gs_d"]
-    if t in ("16", "8", "UA16", "DISP16", "DISP8"):
-        return NARROW_T
-    if rk == "dtp":
-        return TLS
-    if rk in ("plt", "pltabs"):
-        return CALL_T
-    if rk == "size":
-        return DATA_S + FUNC_S + ["wu"]
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    width, _, rk = FIELD[t]
-    if t == "NONE" or rk == "dtp":
-        return [0]
-    if rk in ("plt", "pltabs", "size"):
-        return [0, 8]
-    return K.field_addends(width, rk, sym, 8)
+field_targets = K.targets_for(FIELD, by_kind={
+    "plt": CALL_T, "pltabs": CALL_T, "size": DATA_S + FUNC_S + ["wu"],
+})
+field_addends = K.addends_for(FIELD, 8, fixed={
+    "dtp": [0], "plt": [0, 8], "pltabs": [0, 8], "size": [0, 8],
+})
 
 
 IE_TL_LOC = ("    sethi %tie_hi22(tl_loc), %l1\n    add %l1, %tie_lo10(tl_loc), %l1\n"
              "    ldx [%l7 + %l1], %l1, %tie_ldx(tl_loc)\n    add %g7, %l1, %l1, %tie_add(tl_loc)\n")
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place, same_image_word=False):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -134,7 +118,7 @@ def field_cell(t, sym, a, place, same_image_word=False):
         fill = ".xword 0x1122334455667788"
     else:
         fill = f"{DIRECTIVE[width]} 0"
-    target = expr("site" if sym == "site" else sym, a)
+    target = expr(sym, a)
     pad = f"    .zero {8 - width}\n" if width < 8 else ""
     if t in RTYPES:
         rel = f"rt1_{t}:\n    .reloc rt1_{t}, R_SPARC_DISP32, {target}\n"
@@ -143,8 +127,7 @@ def field_cell(t, sym, a, place, same_image_word=False):
     site = f"    .balign 8\nsite:\n{rel}    {fill}\n{pad}"
     if rk == "dtp":
         site += f"dtp_ref:\n    .reloc dtp_ref, R_SPARC_{t}, tl_loc\n    {fill}\n{pad}"
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, site, pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -236,22 +219,12 @@ def post_assemble(cell, path):
         K.retype(path, RTYPES)
 
 
-def insn_cell(name, sym, a):
-    _, _, tmpl, how, _ = INSN[name]
-    e = "site0" if sym == "site" else sym
-    code = tmpl.replace("{E}", expr(e, a)).replace("{S}", sym)
-    for k in (4, 8, 16, 20):
-        code = code.replace("{E%d}" % k, expr(e, a + k))
-    if sym == "site":
-        code = pcaddr("%l0", "site0") + "site0:\n" + code
-    if a and how == "fin":
-        code += li64("%o1", a) + "    sub %o0, %o1, %o0\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    return code + fin, expected
+insn_cell = K.instruction_cells(
+    INSN, finisher,
+    site=pcaddr("%l0", "site0") + "site0:\n",
+    subtract=lambda a: li64("%o1", a) + "    sub %o0, %o1, %o0\n",
+    offsets=(4, 8, 16, 20),
+)
 
 
 def enumerate_cells():
