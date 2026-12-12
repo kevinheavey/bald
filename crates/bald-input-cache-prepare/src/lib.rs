@@ -1,6 +1,6 @@
 use bald_input_cache_fingerprint::geometry::Placement;
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan};
-use bald_input_cache_state::Record;
+use bald_input_cache_records::Record;
 use bald_input_fingerprint::{Fingerprint, RelaRecords, fingerprint_for_cache, size_dependencies};
 
 #[derive(Clone, Copy)]

@@ -8,8 +8,9 @@ use rustc_hash::FxHasher;
 
 use bald_binary_read::nul_strings::NulStrings as MergeStringData;
 use bald_elf_types::{SHF_MERGE, SHF_STRINGS};
+use bald_input_cache_merge_scan::MERGE_SCAN_HASHED2;
 use bald_input_cache_state::CacheRead;
-use bald_input_cache_store::{MERGE_SCAN_HASHED2, mergescan};
+use bald_input_cache_store::mergescan;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_bin_merge_core::sketch::ScanSketches;

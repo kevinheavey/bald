@@ -23,6 +23,7 @@ bald-input-cache-state.workspace = true
 bald-input-cache-store.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
+bald-layout-bin-active-set.workspace = true
 bald-layout-bin-classify.workspace = true
 bald-layout-bin-merge-core.workspace = true
 bald-layout-bin-merge-scan.workspace = true

@@ -59,7 +59,8 @@ fn worker_invariant_is_reported_at_the_join_boundary() {
 
 #[test]
 fn input_only_capability_keeps_dependencies_and_vetoes_but_no_derived_records() {
-    use bald_input_cache_state::{Record, incremental_enabled, note_input, null_allowed, push_record, veto_null};
+    use bald_input_cache_records::Record;
+    use bald_input_cache_state::{incremental_enabled, note_input, null_allowed, push_record, veto_null};
     use bald_input_name::NoteTime;
     let dir = tempfile::tempdir().unwrap();
     let storage = LinkStorage::new();

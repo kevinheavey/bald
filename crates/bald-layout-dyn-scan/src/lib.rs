@@ -1,6 +1,4 @@
-mod dispatch;
 mod ifunc_binding;
-mod noload;
 use anyhow::Result;
 use bald_elf_types::{Arch, EM_ARM, EM_PPC, EM_SPARCV9, SHT_NOBITS, STT_OBJECT};
 use bald_input_origin::archive_member_is_excluded;
@@ -13,8 +11,8 @@ use bald_layout_types::GlobalSet;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan::{GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_UNDEFINED_WEAK};
 use bald_reloc_scan::{ScanCommonInputs, ScanContext, ScanInputs, ScanResult, X86ScanOptions};
+use bald_reloc_scan_dispatch::scan_file;
 use bald_resolve_types::{Definition, Global, Resolution};
-use dispatch::scan_file;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub struct ScanPre {
@@ -697,14 +695,14 @@ pub fn scan_pre(
                         .enumerate()
                         .any(|(index, section)| section.sh_type == SHT_NOBITS && !obj.relas.get(index).is_empty()))
             {
-                noload::filter_sites(
+                bald_layout_dyn_scan_noload::filter_sites(
                     &mut result,
                     noload,
                     files,
                     resolution,
                     (&gflags, &ifunc_exports),
                     FileId::from_usize_unchecked(file_idx),
-                    opts,
+                    (opts.arch, opts.pack_relative_relocs),
                 )?;
             }
             Ok(result)

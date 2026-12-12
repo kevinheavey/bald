@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 description.workspace = true
 [dependencies]
+bald-link-lto-fat.workspace = true
 bald-par.workspace = true
 bald-error.workspace = true
 bald-resolve-types.workspace = true

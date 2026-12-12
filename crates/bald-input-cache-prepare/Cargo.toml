@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-cache-fingerprint.workspace = true
-bald-input-cache-state.workspace = true
+bald-input-cache-records.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-types.workspace = true
 

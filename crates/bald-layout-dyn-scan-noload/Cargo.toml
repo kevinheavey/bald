@@ -1,0 +1,22 @@
+[package]
+name = "bald-layout-dyn-scan-noload"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-script-flags.workspace = true
+bald-reloc.workspace = true
+bald-reloc-scan.workspace = true
+bald-resolve-types.workspace = true
+bald-script-sections.workspace = true
+
+[lints]
+workspace = true

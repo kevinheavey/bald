@@ -1,4 +1,3 @@
-pub mod object_only;
 use anyhow::{Context, Result};
 use bald_dynamic::validate_elf_string_table;
 use bald_elf_abi::{Ehdr, Shdr, Sym};

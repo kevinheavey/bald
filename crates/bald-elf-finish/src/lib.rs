@@ -56,7 +56,7 @@ pub fn finish_link_expanded<'link>(
     let (storage, facts) = (input_context.storage(), (early_defined.as_deref(), prepared.script_provided.is_some()));
     let object_only_native = match &unclaimed_ir {
         Some(indices) => {
-            { bald_input_parse::object_only::native_inputs(par, storage, &files, &file_indices, indices.as_slice()) }?
+            { bald_input_parse_object_only::native_inputs(par, storage, &files, &file_indices, indices.as_slice()) }?
         }
         None => None,
     };
