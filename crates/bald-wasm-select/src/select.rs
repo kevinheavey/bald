@@ -2,7 +2,7 @@ use crate::{
     Options,
     object::{Chunk, Object, Symbol, TRAP_BODY},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
@@ -579,8 +579,13 @@ pub fn make_signature_stub<'a>(
 }
 
 pub fn align(n: u64, power: u32) -> Result<u64> {
-    let alignment = 1u64.checked_shl(power).context("alignment overflow")?;
-    bald_arithmetic::checked_align_up_pow2(n, alignment).context("linear memory overflow")
+    checked_align(n, power).map_err(anyhow::Error::msg)
+}
+
+#[inline]
+pub fn checked_align(n: u64, power: u32) -> Result<u64, &'static str> {
+    let alignment = 1u64.checked_shl(power).ok_or("alignment overflow")?;
+    bald_arithmetic::checked_align_up_pow2(n, alignment).ok_or("linear memory overflow")
 }
 
 #[cfg(test)]
