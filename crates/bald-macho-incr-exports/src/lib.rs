@@ -5,15 +5,13 @@
 
 use bald_binary_read::leb128::read_uleb128;
 use bald_macho_core::OutputMode;
-use bald_macho_dyld::Export;
+use bald_macho_dyld::{Export, ExportKind};
 use bald_macho_exports::ExportInputs;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-const KIND_THREAD_LOCAL: u64 = 0x01;
-const KIND_ABSOLUTE: u64 = 0x02;
 const WEAK_DEFINITION: u64 = 0x04;
 
 pub struct Request<'a> {
@@ -139,8 +137,11 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
             name,
             addr: *addr,
             weak: flags & WEAK_DEFINITION != 0,
-            thread_local: flags & 3 == KIND_THREAD_LOCAL,
-            absolute: flags & 3 == KIND_ABSOLUTE,
+            kind: match flags & 3 {
+                1 => ExportKind::ThreadLocal,
+                2 => ExportKind::Absolute,
+                _ => ExportKind::Regular,
+            },
             reexport: None,
         })
         .collect();
@@ -174,13 +175,7 @@ pub fn flags(trie: &[u8], name: &[u8]) -> Result<Option<u64>, String> {
 }
 
 fn terminal(export: &Export<'_>) -> Terminal {
-    let kind = if export.thread_local {
-        KIND_THREAD_LOCAL
-    } else if export.absolute {
-        KIND_ABSOLUTE
-    } else {
-        0
-    };
+    let kind = export.kind as u64;
     let weak = if export.weak { WEAK_DEFINITION } else { 0 };
     (kind | weak, export.addr)
 }
@@ -198,12 +193,30 @@ fn node(trie: &[u8], at: usize) -> Option<(Option<Terminal>, usize)> {
     if size == 0 {
         return Some((None, edges));
     }
-    let flags = uleb(trie, &mut cursor)?;
-    if flags & !(3 | WEAK_DEFINITION) != 0 {
-        return None;
+    let terminal = TerminalBytes(trie.get(cursor..edges)?);
+    Some((Some(terminal.decode()?), edges))
+}
+
+struct TerminalBytes<'a>(&'a [u8]);
+
+impl TerminalBytes<'_> {
+    fn decode(self) -> Option<Terminal> {
+        let mut cursor = 0;
+        let flags = uleb(self.0, &mut cursor)?;
+        if flags & !(3 | WEAK_DEFINITION) != 0 || flags & 3 == 3 {
+            return None;
+        }
+        let value = uleb(self.0, &mut cursor)?;
+        (cursor == self.0.len()).then_some((flags, value))
     }
-    let value = uleb(trie, &mut cursor)?;
-    Some((Some((flags, value)), edges))
+}
+
+#[test]
+fn terminal_is_bounded_and_has_a_known_kind() {
+    assert_eq!(node(&[2, 3, 0, 0], 0), None);
+    assert_eq!(node(&[1, 0, 0], 0), None);
+    assert_eq!(node(&[2, 0, 128, 0], 0), None);
+    assert_eq!(node(&[2, 6, 7, 0], 0), Some((Some((6, 7)), 3)));
 }
 
 /// Each edge of the node whose edges start at `at`: its label and child.
