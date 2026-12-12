@@ -301,13 +301,43 @@ pub fn finish<'link>(
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     let mut opts = PeOptions {
+        image: bald_pe_write_plan::ImageOptions {
+            base: bald_pe_write_plan::DEFAULT_EXE_BASE,
+            entry,
+            dll,
+            dll_name,
+            subsystem,
+            machine,
+            file_alignment: pe_args.header.file_alignment,
+            section_alignment: pe_args.header.section_alignment,
+            stack_reserve,
+            stack_commit,
+            heap_reserve,
+            heap_commit,
+            os_version: header.os_version,
+            version: image_version,
+            subsystem_version: header.subsystem_version,
+            // GNU ld's --disable-reloc-section leaves a DLL's relocations.
+            fixed: pe_args.fixed && (pe_args.lld_link || ld_lld || !dll),
+            dynamic_base: if ld_lld && machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
+                true
+            } else {
+                pe_args.dynamic_base.unwrap_or(!pe_args.fixed)
+            },
+            nx_compat: pe_args.header.nx_compat,
+            // A 32-bit image has no 64-bit address space to randomize in.
+            high_entropy_va: pe_args.header.high_entropy_va && !i386,
+            file_characteristics: lld_options::file_characteristics(pe_args) | header.characteristics,
+            dll_characteristics: lld_options::dll_characteristics(pe_args, dll, ld_lld),
+            large_address_aware: pe_args.large_address_aware.unwrap_or(!i386),
+        },
         script_sections: bald_pe_driver_types::with_implicit_assignments(request.script_sections, implicit_assignments),
         section_starts: request.section_starts.to_vec(),
         command_absolute_values: bald_pe_command_symbols::absolute::wide_values(request.defsyms),
         replan: bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Pe),
         auto_import,
         ignore_local_imports: pe_args.ignore_local_imports(),
-        runtime_pseudo_reloc: !pe_args.disable_runtime_pseudo_reloc,
+        disable_runtime_pseudo_reloc: pe_args.disable_runtime_pseudo_reloc,
         runtime_relocator_known,
         auto_import_symbols: auto_import_names,
         incremental,
@@ -333,22 +363,8 @@ pub fn finish<'link>(
         }),
         incremental_archives: archive_receiver.map(bald_par::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
-        entry,
         gnu_dll_only: pe_args.gnu_dll_only,
         entry_fallback: (!pe_args.lld_link && !ld_lld).then_some(request.entry_explicit || requested_entry != "_start"),
-        dll,
-        dll_name,
-        subsystem,
-        machine,
-        file_alignment: pe_args.header.file_alignment,
-        section_alignment: pe_args.header.section_alignment,
-        stack_reserve,
-        stack_commit,
-        heap_reserve,
-        heap_commit,
-        os_version: header.os_version,
-        image_version,
-        subsystem_version: header.subsystem_version,
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
         ifcs: bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects)?,
@@ -386,18 +402,6 @@ pub fn finish<'link>(
         timestamp: pe_args.timestamp,
         cet_compat: pe_args.cet_compat,
         ex_dll_characteristics: pe_args.ex_dll_characteristics,
-        // GNU ld's --disable-reloc-section leaves a DLL's relocations.
-        fixed: pe_args.fixed && (pe_args.lld_link || ld_lld || !dll),
-        dynamic_base: if ld_lld && machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
-            true
-        } else {
-            pe_args.dynamic_base.unwrap_or(!pe_args.fixed)
-        },
-        nx_compat: pe_args.header.nx_compat,
-        // A 32-bit image has no 64-bit address space to randomize in.
-        high_entropy_va: pe_args.header.high_entropy_va && !i386,
-        file_characteristics: lld_options::file_characteristics(pe_args) | header.characteristics,
-        dll_characteristics: lld_options::dll_characteristics(pe_args, dll, ld_lld),
         checksum: release,
         repro: pe_args.repro,
         function_pad_min,
@@ -417,7 +421,7 @@ pub fn finish<'link>(
         debug_record: (ld_lld && (!strip_all && !strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
             || (pe_args.lld_link && pe_args.debug_directory),
         require_entry: (pe_args.lld_link || ld_lld) && !pe_args.entry.omitted(),
-        call_graph_profile_sort: !pe_args.no_call_graph_profile_sort,
+        no_call_graph_profile_sort: pe_args.no_call_graph_profile_sort,
         call_graph_order: pe_args.call_graph_order.clone(),
         call_graph_order_file: pe_args.call_graph_order_file,
         guard_cf: pe_args.guard_cf,
@@ -427,7 +431,7 @@ pub fn finish<'link>(
         gnu_dll: pe_args.gnu_dll,
         gnu_ld: !pe_args.lld_link && !ld_lld,
         leading_underscore: pe_args.leading_underscore,
-        mingw_driver: !pe_args.lld_link,
+        lld_link: pe_args.lld_link,
         // MinGW's PDB replaces the COFF symtab unless -S requests it too.
         // GNU ld's unless `-s`; lld-link's with /DEBUG:DWARF or SYMTAB.
         coff_symbols: if pe_args.lld_link {
@@ -465,7 +469,7 @@ pub fn finish<'link>(
         guard_ehcont: pe_args.guard_ehcont,
         delay_load: pe_args.delay_load.clone(),
         delay_unload: pe_args.delay_unload,
-        collect_export_metadata: out_implib.is_some() || pe_args.output_def.is_some(),
+        skip_export_metadata: out_implib.is_none() && pe_args.output_def.is_none(),
         base_file: pe_args.base_file.is_some(),
         // GNU ld's --exclude-all-symbols wins in either order; lld-link's does not.
         export_all_symbols: pe_args.export_all_symbols && (ld_lld || pe_args.lld_link || !pe_args.exclude_all_symbols),
@@ -490,7 +494,6 @@ pub fn finish<'link>(
         version_script: request.version_script.cloned(),
         no_default_excludes: pe_args.no_default_excludes,
         exports: explicit_exports,
-        large_address_aware: pe_args.large_address_aware.unwrap_or(!i386),
         allow_multiple_definition,
         // GNU PE keeps the requested liveness with incremental layout.
         // Those patches must prove the recorded reachability still holds.
@@ -501,7 +504,7 @@ pub fn finish<'link>(
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
         }),
-        map_demangle: !pe_args.no_demangle,
+        no_map_demangle: pe_args.no_demangle,
         lld_map: request.print_map || !lld_map_files.is_empty(),
         msvc_map: !msvc_map_files.is_empty(),
         map_exports: pe_args.map_exports,
@@ -509,9 +512,9 @@ pub fn finish<'link>(
     };
     if let Some(image_base) = image_base {
         ensure!(!i386 || image_base <= u64::from(u32::MAX), "image base {image_base:#x} does not fit a 32-bit image");
-        opts.image_base = image_base;
+        opts.image.base = image_base;
     } else if command_dll && pe_args.auto_image_base && !pe_args.lld_link {
-        opts.image_base = bald_pe_write_plan::image_base::auto_image_base(
+        opts.image.base = bald_pe_write_plan::image_base::auto_image_base(
             &name.to_string_lossy(),
             i386,
             pe_args.auto_image_base_start,
@@ -519,11 +522,11 @@ pub fn finish<'link>(
     } else if command_dll {
         // The DLL defaults of lld-link and GNU ld; EXEs keep 0x140000000,
         // or 0x400000 for i386.
-        opts.image_base = if i386 { 0x1000_0000 } else { 0x1_8000_0000 };
-    } else if i386 || machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64 && !opts.large_address_aware {
+        opts.image.base = if i386 { 0x1000_0000 } else { 0x1_8000_0000 };
+    } else if i386 || machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64 && !opts.image.large_address_aware {
         // An x64 EXE restricted to the low 2 GiB needs a usable preferred
         // base even when /FIXED prevents the loader from rebasing it.
-        opts.image_base = 0x40_0000;
+        opts.image.base = 0x40_0000;
     }
     for name in
         bald_pe_section_order::order_file::missing_order_symbols(&objects, &pe_args.order, i386, pe_args.lld_mingw)
@@ -744,10 +747,10 @@ pub fn finish<'link>(
             } else {
                 let mut file = driver_definition_file(
                     definition_name,
-                    dll.then_some(opts.dll_name.as_slice()),
+                    dll.then_some(opts.image.dll_name.as_slice()),
                     &linked.exports,
                     (!ld_lld && !pe_args.lld_link).then_some(pe_args.leading_underscore.unwrap_or(i386)),
-                    opts.image_base,
+                    opts.image.base,
                 );
                 // GNU repeats the input .def's other statements after LIBRARY.
                 if let Some(definition) = module_definition.as_ref().filter(|_| !pe_args.lld_link) {
@@ -769,7 +772,7 @@ pub fn finish<'link>(
     {
         let bytes = if pe_args.lld_link || ld_lld {
             let mingw = pe_args.stdcall.mingw || ld_lld;
-            lld_link_import_library(opts.machine, &import_name, &linked.exports, mingw)?
+            lld_link_import_library(opts.image.machine, &import_name, &linked.exports, mingw)?
         } else {
             let modules = bald_pe_option_files::implib_modules(objects, &pe_args.excluded_modules);
             let extras = bald_pe_implib::GnuExtras {
@@ -777,7 +780,7 @@ pub fn finish<'link>(
                 compat: pe_args.compat_implib,
                 leading_underscore: pe_args.leading_underscore.unwrap_or(i386),
             };
-            bald_pe_implib::gnu_import_library(opts.machine, &opts.dll_name, &linked.exports, extras)?
+            bald_pe_implib::gnu_import_library(opts.image.machine, &opts.image.dll_name, &linked.exports, extras)?
         };
         if !(incremental || pe_args.debug) || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
             bald_output_io::write_artifact(par, path, &bytes, output_transaction)

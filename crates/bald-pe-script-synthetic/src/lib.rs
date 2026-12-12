@@ -75,7 +75,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
     let mut claimed: Vec<Vec<bool>> = objects.iter().map(|o| vec![false; o.sections.len()]).collect();
     let mut values = FxHashMap::default();
     values.insert(b"__section_alignment__".as_slice(), p.sect_align);
-    values.insert(b"__image_base__".as_slice(), opts.image_base);
+    values.insert(b"__image_base__".as_slice(), opts.image.base);
     let ids = p.script_outputs.iter().copied();
     for (command, id) in script.commands().iter().zip(ids) {
         let Command::Output(output) = command else {
@@ -237,7 +237,7 @@ fn p_chars(kind: usize) -> u32 {
     if kind == 2 { 0x42000040 } else { 0x40000040 }
 }
 pub fn reloc_needed(opts: &PeOptions) -> bool {
-    !opts.fixed
+    !opts.image.fixed
         && opts.script_sections.as_ref().is_some_and(|script| {
             script.commands().iter().filter_map(Command::output).any(|o| {
                 o.body.iter().any(|b| {

@@ -206,7 +206,8 @@ where
         }
     };
     anyhow::ensure!(
-        !(opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 && (opts.fixed || !opts.dynamic_base)),
+        !(opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64
+            && (opts.image.fixed || !opts.image.dynamic_base)),
         "/FIXED and /DYNAMICBASE:NO are not compatible with ARM64"
     );
     let section_overrides = section_attributes::Overrides::collect(objects)?;
@@ -215,24 +216,24 @@ where
     let prepare_options = PrepareOptions {
         gnu_default_layout,
         script_sections: opts.script_sections.as_ref(),
-        image_base: opts.image_base,
+        image_base: opts.image.base,
         command_absolute_values: &opts.command_absolute_values,
         reuse: opts.replan.as_deref(),
         one_hop_alternates: !opts.gnu_ld,
         gnu_ld: opts.gnu_ld,
-        fixed: opts.fixed,
-        demangle: opts.map_demangle,
-        mingw_driver: opts.mingw_driver,
+        fixed: opts.image.fixed,
+        demangle: !opts.no_map_demangle,
+        mingw_driver: !opts.lld_link,
         safe_seh: opts.safe_seh,
         duplicate_weak: opts.duplicate_weak,
         msvc_weak: opts.msvc_weak,
         strict_msvc_absolutes: opts.strict_msvc_absolutes,
-        entry: &opts.entry,
+        entry: &opts.image.entry,
         slotted: opts.incremental.then_some(opts.incremental_inputs.as_ref()).flatten(),
-        gc_entry: opts.gc_sections.then_some(opts.entry.as_str()),
+        gc_entry: opts.gc_sections.then_some(opts.image.entry.as_str()),
         icf: opts.icf,
         call_graph: bald_pe_section_plan::CallGraphOptions {
-            enabled: opts.call_graph_profile_sort,
+            enabled: !opts.no_call_graph_profile_sort,
             named: &opts.call_graph_order,
             named_file: opts.call_graph_order_file,
             order: &opts.order,
@@ -249,13 +250,13 @@ where
         },
         delay_load: (&opts.delay_load, opts.delay_unload),
         validation: bald_pe_write_validate::ValidationOptions {
-            machine: opts.machine,
-            file_alignment: opts.file_alignment,
-            section_alignment: opts.section_alignment,
-            stack_reserve: opts.stack_reserve,
-            stack_commit: opts.stack_commit,
-            heap_reserve: opts.heap_reserve,
-            heap_commit: opts.heap_commit,
+            machine: opts.image.machine,
+            file_alignment: opts.image.file_alignment,
+            section_alignment: opts.image.section_alignment,
+            stack_reserve: opts.image.stack_reserve,
+            stack_commit: opts.image.stack_commit,
+            heap_reserve: opts.image.heap_reserve,
+            heap_commit: opts.image.heap_commit,
         },
         exports: ExportOptions {
             requests: &opts.exports,
@@ -276,13 +277,13 @@ where
                 modules: &opts.excluded_modules,
                 version_script: opts.version_script.as_ref(),
                 i386: if opts.gnu_ld {
-                    opts.leading_underscore.unwrap_or(opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386)
+                    opts.leading_underscore.unwrap_or(opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386)
                 } else {
-                    opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
+                    opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
                 },
                 no_default_excludes: opts.no_default_excludes,
             },
-            dll_name: &opts.dll_name,
+            dll_name: &opts.image.dll_name,
             stdcall: opts.stdcall,
         },
         synthetics: SyntheticOptions {
@@ -295,8 +296,8 @@ where
             guard_cf: opts.guard_cf,
             function_pad_min: opts.function_pad_min,
             timestamp: if opts.gnu_ld { 0 } else { opts.timestamp },
-            machine: opts.machine,
-            section_alignment: opts.section_alignment,
+            machine: opts.image.machine,
+            section_alignment: opts.image.section_alignment,
             pdb_path: opts.pdb_path.as_deref(),
             repro: opts.repro,
             force_unresolved: opts.force_unresolved,
@@ -473,7 +474,7 @@ where
     let forced_roots: &'a [_] = Box::leak(
         bald_pe_unresolved::roots(
             &prepared,
-            (!opts.dll || opts.require_entry).then_some(opts.entry.as_str()),
+            (!opts.image.dll || opts.require_entry).then_some(opts.image.entry.as_str()),
             opts.force_unresolved,
         )
         .into_boxed_slice(),
@@ -509,7 +510,7 @@ where
         }
     }
     phase("pe-symbols");
-    let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
+    let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
     if let Some((object, symbol)) = entry_definition.and_then(|definition| definition.source()) {
         let object = &objects[object];
         let symbol = &object.symbols[symbol];
@@ -519,7 +520,7 @@ where
             offset < section.size_of_raw_data.max(section.virtual_size),
             bald_error::resolution(format!(
                 "{}: entry symbol `{}` is outside its defining section",
-                object.name, opts.entry
+                object.name, opts.image.entry
             ))
         );
     }
@@ -547,15 +548,15 @@ where
     let record = record_candidate
         && (prepared.merged.is_empty()
             || bald_pe_incr_ordered_merges::ordered_renames(par, &prepared, objects, opts.gnu_ld))
-        && (entry_definition.is_some() || opts.dll);
+        && (entry_definition.is_some() || opts.image.dll);
     let interiors = record.then(|| bald_pe_incr_refs::InteriorTargets::new(objects.len()));
     let data_crcs = bald_pe_write_prepare::data_crcs::DataCrcs::for_debug(&prepared, objects);
     let relocation_options = bald_pe_incr_refs::RelocationOptions {
-        machine: opts.machine,
+        machine: opts.image.machine,
         mingw: !opts.stdcall.msvc || opts.stdcall.mingw,
         gnu: opts.gnu_ld,
-        fixed: opts.fixed,
-        image_base: opts.image_base,
+        fixed: opts.image.fixed,
+        image_base: opts.image.base,
         data_crcs: data_crcs.as_ref(),
         interiors: interiors.as_ref(),
     };
@@ -572,17 +573,17 @@ where
     )?;
     let mut base_relocations = std::mem::take(&mut relocated.base_relocations);
     phase("pe-image-relocate");
-    let i386 = opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    let i386_base = i386.then_some(opts.image_base);
+    let i386 = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    let i386_base = i386.then_some(opts.image.base);
     base_relocations.extend(image::write_imports(&mut file, &prepared, &import_addresses, i386_base)?);
     base_relocations.extend(metadata::write_delay_imports(
         &mut file,
         &prepared,
         &symbols,
         &import_addresses,
-        opts.image_base,
+        opts.image.base,
     )?);
-    base_relocations.extend(local_imports.write(&mut file, &prepared, &symbols, &import_addresses, opts.image_base)?);
+    base_relocations.extend(local_imports.write(&mut file, &prepared, &symbols, &import_addresses, opts.image.base)?);
     if scripted_reloc {
         let actual = bald_pe_write_reloc::build_reloc(par, &base_relocations)?.len() as u64;
         if actual != pass.size {
@@ -600,7 +601,7 @@ where
         &mut prepared,
         &mut symbols,
         &mut section_numbers,
-        if opts.fixed { &[] } else { &base_relocations },
+        if opts.image.fixed { &[] } else { &base_relocations },
         &mut relocated,
         bald_pe_debug_layout::Contexts {
             objects,
@@ -625,7 +626,7 @@ where
         &prepared,
         &symbols,
         &import_addresses,
-        opts.image_base,
+        opts.image.base,
         opts.gnu_ld.then_some(opts.timestamp),
         opts.replan.as_deref(),
     )?;
@@ -641,23 +642,27 @@ where
     let exception_directory = metadata::exception_directory(par, &mut file, &prepared, opts.replan.as_deref())?;
     section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(par, &mut file, objects, &prepared, &symbols, i386, record)?;
-    let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
+    let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
     let entry_rva = match entry_definition
         .map(|definition| definition.rva)
-        .or_else(|| relocations::entry_rva(&opts.entry, opts.image_base, &prepared, &symbols, &import_addresses))
+        .or_else(|| relocations::entry_rva(&opts.image.entry, opts.image.base, &prepared, &symbols, &import_addresses))
     {
         Some(rva) => rva,
-        None if opts.dll && opts.gnu_dll_only => bald_pe_image_entry::fallback_entry(&prepared, opts, &mut warnings)?,
-        None if opts.dll && !opts.require_entry => bald_pe_image_entry::numeric_entry(opts).unwrap_or(0),
+        None if opts.image.dll && opts.gnu_dll_only => {
+            bald_pe_image_entry::fallback_entry(&prepared, opts, &mut warnings)?
+        }
+        None if opts.image.dll && !opts.require_entry => bald_pe_image_entry::numeric_entry(opts).unwrap_or(0),
         // An entry `/force:unresolved` leaves undefined is address 0, as
         // lld-link writes it: the RVA of 0, wrapping in 32 bits.
         None if opts.force_unresolved && opts.entry_fallback.is_none() => {
-            opts.image_base.wrapping_neg() & u64::from(u32::MAX)
+            opts.image.base.wrapping_neg() & u64::from(u32::MAX)
         }
-        None if opts.dll => return Err(bald_error::resolution(format!("undefined symbol: {}", opts.entry))),
+        None if opts.image.dll => {
+            return Err(bald_error::resolution(format!("undefined symbol: {}", opts.image.entry)));
+        }
         None => bald_pe_image_entry::fallback_entry(&prepared, opts, &mut warnings)?,
     };
-    let exports = if opts.collect_export_metadata {
+    let exports = if !opts.skip_export_metadata {
         metadata::exported_symbols(&prepared, &symbols, opts.gnu_ld)
     } else {
         Vec::new()

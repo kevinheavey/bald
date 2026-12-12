@@ -42,7 +42,7 @@ pub(crate) fn write(
     (symbols, import_addresses): (&Symbols<'_>, &ImportAddresses),
     opts: &PeOptions,
 ) -> Vec<u8> {
-    let image_base = opts.image_base;
+    let image_base = opts.image.base;
     let mut number = vec![0; prepared.outsecs.len()];
     for (at, out) in prepared.order.iter().enumerate() {
         number[out.index()] = at + 1;
@@ -159,7 +159,7 @@ pub(crate) fn write(
     statics.sort_by_key(|entry| entry.va);
 
     let mut text = String::new();
-    let display_name = opts.dll_name.to_string();
+    let display_name = opts.image.dll_name.to_string();
     let app = stem(file_name(&display_name));
     let _ = write!(text, " {app}\n\n Timestamp is {:08x} (", opts.timestamp);
     if opts.repro {
@@ -177,8 +177,8 @@ pub(crate) fn write(
     for entry in &publics {
         line(&mut text, entry);
     }
-    let entry = (!opts.entry.is_empty())
-        .then(|| symbols.definitions.get(opts.entry.as_bytes()))
+    let entry = (!opts.image.entry.is_empty())
+        .then(|| symbols.definitions.get(opts.image.entry.as_bytes()))
         .flatten()
         .map_or((0, 0), |entry| section_of(entry.out.index(), entry.rva));
     let _ = write!(text, "\n entry point at         {:04x}:{:08x}\n\n Static symbols\n\n", entry.0, entry.1);

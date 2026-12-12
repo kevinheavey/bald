@@ -98,7 +98,8 @@ pub fn maps(
     let Some(names) = &opts.map_names else {
         return (None, None);
     };
-    let lld = (opts.lld_map).then(|| write(par, objects, names, prepared, symbols, opts.guard_cf, opts.map_demangle));
+    let lld =
+        (opts.lld_map).then(|| write(par, objects, names, prepared, symbols, opts.guard_cf, !opts.no_map_demangle));
     let msvc = (opts.msvc_map).then(|| {
         let symbols = (symbols, import_addresses);
         msvc::write(objects, imports, names, prepared, symbols, opts)

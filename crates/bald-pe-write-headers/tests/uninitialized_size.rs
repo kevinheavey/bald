@@ -8,7 +8,8 @@ fn section(name: &[u8], chars: u32, rva: u64, size: u64, file_off: u64, has_raw:
 }
 
 fn uninitialized_size(gnu_ld: bool) -> u32 {
-    let options = header_options(&bald_pe_write_plan::PeOptions { gnu_ld, ..Default::default() }, false);
+    let opts = bald_pe_write_plan::PeOptions { gnu_ld, ..Default::default() };
+    let options = header_options(&opts, false);
     let sections = [
         section(b".text", 0x6000_0020, 0x1000, 1, 0x400, true),
         section(b".zz", 0xC000_0080, 0x2000, 0x10, 0, false),

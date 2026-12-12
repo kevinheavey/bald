@@ -13,7 +13,8 @@ fn section(name: &[u8], chars: u32, rva: u64, size: u64, file_off: u64) -> OutSe
 /// `(SizeOfCode, SizeOfInitializedData)` of an lld-link image of `sections`
 /// (the first one is `.text`).
 fn code_and_initialized_sizes(sections: &[OutSec]) -> (u32, u32) {
-    let options = header_options(&bald_pe_write_plan::PeOptions::default(), false);
+    let opts = bald_pe_write_plan::PeOptions::default();
+    let options = header_options(&opts, false);
     let order: Vec<_> = (0..sections.len()).map(OutputSectionId::from_usize_unchecked).collect();
     let mut file = vec![0u8; 0x400 + 0x200 * sections.len()];
     let inputs = HeaderInputs {

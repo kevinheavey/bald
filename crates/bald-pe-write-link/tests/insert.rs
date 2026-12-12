@@ -32,7 +32,6 @@ fn options(script: &str) -> PeOptions {
     PeOptions {
         gnu_ld: true,
         gnu_symbols: true,
-        entry: "mainCRTStartup".into(),
         script_sections: bald_script_parse::parse(script).unwrap().sections,
         ..PeOptions::default()
     }
@@ -82,7 +81,7 @@ fn insert_places_real_data_and_resolves_boundary_relocations() {
         assert_eq!(&image[file..file + 8], &[11, 0, 0, 0, 22, 0, 0, 0]);
         for (i, delta) in [(0, 0), (8, 8)] {
             let pointer = Le::get_at::<u64>(&image, data + i);
-            assert_eq!(pointer, opts.image_base + rva + delta);
+            assert_eq!(pointer, opts.image.base + rva + delta);
         }
     }
 }
@@ -112,7 +111,7 @@ fn real_insert_agrees_with_gnu_pe_reference() {
     let tool = std::env::var_os("GNU_PE_LD").unwrap_or_else(|| "ld".into());
     let result = Command::new(tool)
         .args(["-m", "i386pep", "-e", "mainCRTStartup", "--image-base"])
-        .arg(format!("{}", opts.image_base))
+        .arg(format!("{}", opts.image.base))
         .arg("-T")
         .arg(&script)
         .arg(&input)
@@ -130,7 +129,7 @@ fn real_insert_agrees_with_gnu_pe_reference() {
         assert_eq!(&image[file..file + 8], &[11, 0, 0, 0, 22, 0, 0, 0]);
         for (offset, delta) in [(0, 0), (8, 8)] {
             let value = Le::get_at::<u64>(image, data + offset);
-            assert_eq!(value, opts.image_base + rva + delta);
+            assert_eq!(value, opts.image.base + rva + delta);
         }
     }
 }
@@ -156,8 +155,8 @@ fn gnu_default_replacement_script_generates_tables_and_bounds() {
     let (rva, file, _) = section(&image, b".mydata");
     let (_, data, _) = section(&image, b".data");
     assert_eq!(&image[file..file + 8], &[11, 0, 0, 0, 22, 0, 0, 0]);
-    assert_eq!(Le::get_at::<u64>(&image, data), opts.image_base + rva);
-    assert_eq!(Le::get_at::<u64>(&image, data + 8), opts.image_base + rva + 8);
+    assert_eq!(Le::get_at::<u64>(&image, data), opts.image.base + rva);
+    assert_eq!(Le::get_at::<u64>(&image, data + 8), opts.image.base + rva + 8);
     // The constructor list, then the destructor list, each empty.
     let lists = [[255; 8], [0; 8], [255; 8], [0; 8]].concat();
     let (_, contents) = raw(&image, ctor_section(default));
@@ -214,7 +213,7 @@ fn replacement_renames_inputs_and_generates_aligned_expression_data() {
     );
     let opts = options(text);
     let candidate = link(&bytes, &opts).unwrap();
-    let reference = reference_image(&bytes, text, opts.image_base);
+    let reference = reference_image(&bytes, text, opts.image.base);
     assert_eq!(base_relocations(&candidate), base_relocations(&reference));
     for image in [&reference, &candidate] {
         let (rva, file, _) = section(image, b".packed");
@@ -222,11 +221,11 @@ fn replacement_renames_inputs_and_generates_aligned_expression_data() {
         assert_eq!(&image[file..file + 4], &[0x44, 0x33, 0x22, 0x11]);
         assert_eq!(&image[file + 16..file + 24], &[11, 0, 0, 0, 22, 0, 0, 0]);
         assert_eq!(Le::get_at::<u64>(image, file + 24), 24);
-        assert_eq!(Le::get_at::<u64>(image, data), opts.image_base + rva);
-        assert_eq!(Le::get_at::<u64>(image, data + 8), opts.image_base + rva + 24);
+        assert_eq!(Le::get_at::<u64>(image, data), opts.image.base + rva);
+        assert_eq!(Le::get_at::<u64>(image, data + 8), opts.image.base + rva + 24);
         assert_eq!(section(image, b".text").0, 0x2000);
         assert_eq!(&image[file + 40..file + 43], &[0x66, 0x55, 0x77]);
-        assert_eq!(Le::get_at::<u64>(image, file + 32), opts.image_base + rva);
+        assert_eq!(Le::get_at::<u64>(image, file + 32), opts.image.base + rva);
     }
 }
 #[test]
@@ -240,7 +239,7 @@ fn default_script_preserves_native_import_directory_and_iat() {
     let script = text.split("==================================================").nth(1).unwrap();
     let opts = options(script);
     let candidate = link(&bytes, &opts).unwrap();
-    let reference = reference_image(&bytes, script, opts.image_base);
+    let reference = reference_image(&bytes, script, opts.image.base);
     for (label, image) in [("reference", &reference), ("candidate", &candidate)] {
         let pe = Le::get_at::<u32>(image, 60) as usize;
         let directories = pe + 24 + 112;
@@ -269,17 +268,17 @@ fn default_script_bounds_include_common_storage_and_runtime_lists() {
     let script = text.split("==================================================").nth(1).unwrap();
     let opts = options(script);
     let candidate = link(&bytes, &opts).unwrap();
-    let reference = reference_image(&bytes, script, opts.image_base);
+    let reference = reference_image(&bytes, script, opts.image.base);
     for image in [&reference, &candidate] {
         let (bss, _, _) = section(image, b".bss");
         let (lists, contents) = raw(image, ctor_section(script));
         let (_, data, _) = section(image, b".data");
         let pointers: Vec<_> = (0..4).map(|i| Le::get_at::<u64>(image, data + i * 8)).collect();
-        assert_eq!(pointers[0], opts.image_base + bss);
-        assert_eq!(pointers[1], opts.image_base + bss + 12);
-        assert_eq!(pointers[2], opts.image_base + bss);
+        assert_eq!(pointers[0], opts.image.base + bss);
+        assert_eq!(pointers[1], opts.image.base + bss + 12);
+        assert_eq!(pointers[2], opts.image.base + bss);
         // `__CTOR_LIST__` addresses the list's -1 sentinel.
-        let ctor = usize::try_from(pointers[3] - opts.image_base - lists).unwrap();
+        let ctor = usize::try_from(pointers[3] - opts.image.base - lists).unwrap();
         assert_eq!(&contents[ctor..ctor + 8], &[255; 8]);
     }
 }
@@ -322,13 +321,13 @@ fn replacement_can_select_common_into_a_named_output() {
     let text = "SECTIONS { . = __image_base__ + 0x1000; .text : { *(.text) } .data ALIGN(0x1000) : { *(.data) } .arena ALIGN(0x1000) : { begin = .; *(COMMON) end = .; } }";
     let opts = options(text);
     let candidate = link(&bytes, &opts).unwrap();
-    let reference = reference_image(&bytes, text, opts.image_base);
+    let reference = reference_image(&bytes, text, opts.image.base);
     for image in [&reference, &candidate] {
         let (rva, _, _) = section(image, b".arena");
         let (_, file, _) = section(image, b".data");
         let expected = [rva, rva + 12, rva];
         for (i, value) in expected.iter().enumerate() {
-            assert_eq!(Le::get_at::<u64>(image, file + i * 8), opts.image_base + value);
+            assert_eq!(Le::get_at::<u64>(image, file + i * 8), opts.image.base + value);
         }
     }
 }
@@ -343,7 +342,7 @@ fn script_code_alignment_uses_executable_nop_padding() {
     let (_, file, _) = section(&image, b".text");
     assert_eq!(&image[file..file + 8], &[0x90; 8]);
     assert_eq!(image[file + 8], 0xc3);
-    let reference = reference_image(&bytes, text, opts.image_base);
+    let reference = reference_image(&bytes, text, opts.image.base);
     let (_, ref_file, _) = section(&reference, b".text");
     assert_eq!(reference[ref_file + 8], 0xc3);
 }
@@ -375,8 +374,8 @@ fn gnu_output_section_start_stop() {
         let (rva, _, _) = section(&image, b"myset");
         let (_, off, _) = section(&image, b".data");
         let end = if script.is_empty() { 8 } else { 12 };
-        assert_eq!(Le::get_at::<u64>(&image, off), opts.image_base + rva);
-        assert_eq!(Le::get_at::<u64>(&image, off + 8), opts.image_base + rva + end);
+        assert_eq!(Le::get_at::<u64>(&image, off), opts.image.base + rva);
+        assert_eq!(Le::get_at::<u64>(&image, off + 8), opts.image.base + rva + end);
     }
 }
 
@@ -394,7 +393,7 @@ fn generated_reloc_obeys_script_addresses_and_bounds() {
     let size = Le::get_at::<u32>(&image, after) as u64;
     assert!(size >= 12);
     for (i, delta) in [(0, 0), (8, size), (16, size)] {
-        assert_eq!(Le::get_at::<u64>(&image, data + i), opts.image_base + rva + delta);
+        assert_eq!(Le::get_at::<u64>(&image, data + i), opts.image.base + rva + delta);
     }
 }
 
@@ -404,17 +403,17 @@ fn generated_exports_precede_script_data_and_define_bounds() {
     let mut opts = options(
         "SECTIONS { .text : { *(.text) } .data : { *(.data) } .exports ALIGN(0x10000) : { es = .; *(.edata) ee = .; LONG(0x12345678) } .check : { LONG(SIZEOF(.exports)) } }",
     );
-    opts.dll = true;
+    opts.image.dll = true;
     opts.export_all_symbols = true;
     let image = link(&bytes, &opts).unwrap();
     let (rva, off, _) = section(&image, b".exports");
     assert_eq!(rva, 0x10000);
     let (_, data, _) = section(&image, b".data");
     let end = Le::get_at::<u64>(&image, data + 8);
-    let size = (end - opts.image_base - rva) as usize;
+    let size = (end - opts.image.base - rva) as usize;
     assert!(size > 40);
     assert_eq!(&image[off + size..off + size + 4], &0x12345678u32.to_le_bytes());
-    assert_eq!(Le::get_at::<u64>(&image, data), opts.image_base + rva);
+    assert_eq!(Le::get_at::<u64>(&image, data), opts.image.base + rva);
 }
 
 #[test]
@@ -426,7 +425,7 @@ fn pseudo_reloc_input_brackets_table_and_precedes_following_inputs() {
         "SECTIONS { .text : { *(.text) } .rdata : { *(.rdata) ps = .; KEEP(*(.rdata_runtime_pseudo_reloc)) pe = .; *(.tail) LONG(pe - ps) } }",
     );
     opts.auto_import = true;
-    opts.runtime_pseudo_reloc = true;
+    opts.disable_runtime_pseudo_reloc = false;
     opts.auto_import_symbols.push("dv".into());
     let imports = [bald_coff_archive::ShortImport {
         direct_dll: false,
@@ -451,7 +450,7 @@ fn pseudo_reloc_input_brackets_table_and_precedes_following_inputs() {
     let (rva, off, _) = section(&image, b".rdata");
     let start = Le::get_at::<u64>(&image, off);
     let end = Le::get_at::<u64>(&image, off + 8);
-    assert_eq!(start, opts.image_base + rva + 16);
+    assert_eq!(start, opts.image.base + rva + 16);
     assert_eq!(end - start, 24);
     assert_eq!(&image[off + 40..off + 44], &0x12345678u32.to_le_bytes());
     assert_eq!(&image[off + 44..off + 48], &24u32.to_le_bytes());
@@ -466,9 +465,9 @@ fn i386_generated_reloc_and_identifier_bounds() {
     let mut opts = options(
         "SECTIONS { .text : { *(.text) } .data : { *(.data) } myset : { *(myset) } .reloc ALIGN(0x10000) : { rs = .; *(.reloc) re = .; } .check : { LONG(SIZEOF(.reloc)) } }",
     );
-    opts.machine = 0x14c;
-    opts.image_base = 0x400000;
-    opts.entry = "_mainCRTStartup".into();
+    opts.image.machine = 0x14c;
+    opts.image.base = 0x400000;
+    opts.image.entry = "_mainCRTStartup".into();
     opts.gc_sections = true;
     let image = link(&bytes, &opts).unwrap();
     let (set, _, _) = section(&image, b"myset");
@@ -477,7 +476,7 @@ fn i386_generated_reloc_and_identifier_bounds() {
     let (_, check, _) = section(&image, b".check");
     let size = Le::get_at::<u32>(&image, check) as u64;
     for (i, rva) in [(0, set), (4, set + 8), (8, reloc), (12, reloc + size)] {
-        assert_eq!(Le::get_at::<u32>(&image, off + i) as u64, opts.image_base + rva);
+        assert_eq!(Le::get_at::<u32>(&image, off + i) as u64, opts.image.base + rva);
     }
 }
 
@@ -489,9 +488,9 @@ fn insert_accepts_empty_default_descriptions_for_both_pe_emulations() {
             for anchor in [".eh_frame", ".debug_gdb_scripts", ".zdebug_info", ".zdebug_gdb_scripts"] {
                 for side in ["BEFORE", "AFTER"] {
                     let mut opts = options(&format!("SECTIONS {{ .extra : {{ LONG(1) }} }} INSERT {side} {anchor};"));
-                    opts.machine = machine;
-                    opts.image_base = 0x400000;
-                    opts.dll = dll;
+                    opts.image.machine = machine;
+                    opts.image.base = 0x400000;
+                    opts.image.dll = dll;
                     let image =
                         link(&bytes, &opts).unwrap_or_else(|e| panic!("{triple} dll={dll} {side} {anchor}: {e:#}"));
                     let (_, file, _) = section(&image, b".extra");

@@ -198,7 +198,7 @@ pub fn reserve(
         }
     }
     if opts.guard_cf {
-        tables[0].entries.push(Target::Named(opts.entry.as_bytes().to_vec()));
+        tables[0].entries.push(Target::Named(opts.image.entry.as_bytes().to_vec()));
         for export in &prepared.export_requests {
             if !export.forwarder {
                 tables[0].entries.push(Target::Named(export.target.as_slice().to_vec()));
@@ -257,7 +257,7 @@ pub fn reserve(
         safe_seh: opts.safe_seh,
         cf_owners,
         recording: opts.incremental && opts.incremental_record,
-        force_no_seh: opts.no_seh || opts.dll_characteristics & 0x400 != 0,
+        force_no_seh: opts.no_seh || opts.image.dll_characteristics & 0x400 != 0,
         pending: Vec::new(),
         origins: [None; 5],
         tables,
@@ -664,7 +664,7 @@ pub fn config_warning(
     // A linker table is at its RVA from the image base; a count or flags word is absolute.
     let table = |offset, base: &str| {
         let rva = symbols.definitions.get(name(base).as_bytes()).filter(|def| def.source().is_none())?.rva;
-        Some(read(offset, word)? != opts.image_base + rva)
+        Some(read(offset, word)? != opts.image.base + rva)
     };
     let absolute = |offset, width, base: &str| {
         let value = *symbols.absolutes.get(name(base).as_bytes())?;

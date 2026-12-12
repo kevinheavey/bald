@@ -13,12 +13,15 @@ fn record(extra: &str, i386: bool) -> bool {
     let bytes = std::fs::read(output).unwrap();
     let objects = [CoffObject::parse("input.o", &bytes).unwrap()];
     let options = PeOptions {
-        entry: "start".into(),
+        image: bald_pe_write_plan::ImageOptions {
+            entry: "start".into(),
+            machine: if i386 { 0x14c } else { 0x8664 },
+            base: if i386 { 0x400000 } else { 0x140000000 },
+            ..Default::default()
+        },
         incremental: true,
         incremental_record: true,
         mingw_section_names: true,
-        machine: if i386 { 0x14c } else { 0x8664 },
-        image_base: if i386 { 0x400000 } else { 0x140000000 },
         stdcall: StdcallExports { msvc: true, mingw: true, ..StdcallExports::default() },
         ..PeOptions::default()
     };

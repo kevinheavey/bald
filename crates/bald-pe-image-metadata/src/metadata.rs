@@ -326,7 +326,7 @@ pub fn pdb<'a>(
         ModuleMetadata {
             record_patches,
             relocation_target: &debug_target,
-            image_base: options.image_base,
+            image_base: options.image.base,
             patch_inputs: options.incremental_inputs.as_ref(),
             comdats: Some(&prepared.comdats),
             public_sources: symbols.public_sources.as_deref(),
@@ -507,7 +507,7 @@ pub fn pdb<'a>(
         pdb::write_pdb_with_prepared_types_timed(
             par,
             debug.guid,
-            options.machine,
+            options.image.machine,
             &mut modules,
             image,
             &contributions,

@@ -56,13 +56,13 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
             let at = if let Some(at) = prepared.order.iter().position(|id| Some(*id) == anchor) {
                 at + usize::from(insert.after())
             } else {
-                let rank = bald_pe_section_plan::rank(insert.anchor_bytes(), opts.machine)
+                let rank = bald_pe_section_plan::rank(insert.anchor_bytes(), opts.image.machine)
                     .context("PE INSERT anchor section does not exist")?;
                 prepared
                     .order
                     .iter()
                     .position(|id| {
-                        bald_pe_section_plan::rank(&prepared.outsecs[id.index()].name, opts.machine)
+                        bald_pe_section_plan::rank(&prepared.outsecs[id.index()].name, opts.image.machine)
                             .is_some_and(|next| next > rank)
                     })
                     .unwrap_or(prepared.order.len())
@@ -83,7 +83,7 @@ pub fn layout<'a>(
     opts: &PeOptions,
     objects: &'a [CoffObject<'a>],
 ) -> Result<layout::ImageLayout> {
-    let mut result = layout::place_sections_at(prepared, pe_offset, reuse, &opts.section_starts, &[], opts.image_base)?;
+    let mut result = layout::place_sections_at(prepared, pe_offset, reuse, &opts.section_starts, &[], opts.image.base)?;
     if opts.script_sections.is_none() {
         return Ok(result);
     }
@@ -129,7 +129,7 @@ pub fn layout<'a>(
         let starts_by_id = program.starts;
         let before: Vec<_> = prepared.outsecs.iter().map(|s| s.rva).collect();
         result =
-            layout::place_sections_at(prepared, pe_offset, None, &opts.section_starts, &starts_by_id, opts.image_base)?;
+            layout::place_sections_at(prepared, pe_offset, None, &opts.section_starts, &starts_by_id, opts.image.base)?;
         if !changed && prepared.outsecs.iter().map(|s| s.rva).eq(before) {
             return Ok(result);
         }
@@ -166,8 +166,8 @@ pub fn define<'a>(
         }
         symbols.absolutes.remove(assignment.name);
         symbols.unresolved.remove(assignment.name);
-        if let Some(out) = assignment.out.filter(|_| assignment.value >= opts.image_base) {
-            symbols.replace_definition(assignment.name, Def::synthetic(assignment.value - opts.image_base, out));
+        if let Some(out) = assignment.out.filter(|_| assignment.value >= opts.image.base) {
+            symbols.replace_definition(assignment.name, Def::synthetic(assignment.value - opts.image.base, out));
         } else {
             symbols.definitions.remove(assignment.name);
             symbols.absolutes.insert(assignment.name, assignment.value);

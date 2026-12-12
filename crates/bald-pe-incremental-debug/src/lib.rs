@@ -330,7 +330,7 @@ pub fn record(
         defs: Vec::new(),
         publics: Vec::new(),
         code_publics: opts.gnu_symbols,
-        image_base: opts.image_base,
+        image_base: opts.image.base,
         state: state.to_vec(),
         source_path: opts.pdb_source_path.clone().unwrap_or_default(),
         proof: [0; 16],
@@ -384,8 +384,8 @@ pub fn record(
                 // fixups; the ordinary target-only patch format cannot encode
                 // that policy. Replan these rare edits instead of recording a
                 // COMDAT twin which the full writer deliberately does not use.
-                if opts.mingw_driver
-                    && opts.machine == IMAGE_FILE_MACHINE_I386
+                if !opts.lld_link
+                    && opts.image.machine == IMAGE_FILE_MACHINE_I386
                     && bald_pe_resolve_target::ignored_local(symbol, &p.placements[oi])
                 {
                     return None;

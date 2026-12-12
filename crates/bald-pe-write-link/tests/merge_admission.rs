@@ -15,9 +15,12 @@ fn recorded(extra: &str, merge: Option<&str>, target: &str, machine: u16) -> boo
     let data = std::fs::read(&object).unwrap();
     let objects = [CoffObject::parse("input.obj", &data).unwrap()];
     let options = PeOptions {
-        entry: name.into(),
-        machine,
-        image_base: if machine == 0x14c { 0x400000 } else { 0x140000000 },
+        image: bald_pe_write_plan::ImageOptions {
+            entry: name.into(),
+            machine,
+            base: if machine == 0x14c { 0x400000 } else { 0x140000000 },
+            ..Default::default()
+        },
         incremental: true,
         incremental_record: true,
         incremental_generation: [7; 16],

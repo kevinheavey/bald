@@ -19,6 +19,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub const SUBSYSTEM_CONSOLE: u16 = 3;
 pub const SUBSYSTEM_GUI: u16 = 2;
 
+pub const DEFAULT_EXE_BASE: u64 = 0x1_4000_0000;
 const DEFAULT_FILE_ALIGN: u32 = 0x200;
 const DEFAULT_SECT_ALIGN: u32 = 0x1000;
 
@@ -103,7 +104,68 @@ pub struct ArchiveRecord {
 /// once under the lock.
 type ArchiveReceiver = bald_par::Mutex<std::sync::mpsc::Receiver<ArchiveRecord>>;
 
+/// Image identity, characteristics and optional header values after driver defaults.
+pub struct ImageOptions {
+    pub machine: u16,
+    pub base: u64,
+    pub subsystem: u16,
+    pub entry: String,
+    /// Build a DLL (`-shared` / `/dll`): IMAGE_FILE_DLL, an export table, and
+    /// an optional (possibly empty) entry point.
+    pub dll: bool,
+    pub dll_name: BString,
+    pub fixed: bool,
+    pub dynamic_base: bool,
+    pub nx_compat: bool,
+    pub high_entropy_va: bool,
+    pub large_address_aware: bool,
+    /// COFF and optional-header characteristics the options add (swap-run,
+    /// driver, binding, isolation, Terminal Server and similar bits).
+    pub file_characteristics: u16,
+    pub dll_characteristics: u16,
+    pub file_alignment: u32,
+    pub section_alignment: u32,
+    pub stack_reserve: u64,
+    pub stack_commit: u64,
+    pub heap_reserve: u64,
+    pub heap_commit: u64,
+    pub os_version: (u16, u16),
+    pub version: (u16, u16),
+    pub subsystem_version: (u16, u16),
+}
+
+impl Default for ImageOptions {
+    fn default() -> Self {
+        Self {
+            machine: IMAGE_FILE_MACHINE_AMD64,
+            base: DEFAULT_EXE_BASE,
+            subsystem: SUBSYSTEM_CONSOLE,
+            entry: "mainCRTStartup".into(),
+            dll: false,
+            dll_name: "a.dll".into(),
+            fixed: false,
+            dynamic_base: true,
+            nx_compat: true,
+            high_entropy_va: true,
+            large_address_aware: true,
+            file_characteristics: 0,
+            dll_characteristics: 0,
+            file_alignment: DEFAULT_FILE_ALIGN,
+            section_alignment: DEFAULT_SECT_ALIGN,
+            stack_reserve: 0x10_0000,
+            stack_commit: 0x1000,
+            heap_reserve: 0x10_0000,
+            heap_commit: 0x1000,
+            os_version: (6, 0),
+            version: (0, 0),
+            subsystem_version: (6, 0),
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct PeOptions {
+    pub image: ImageOptions,
     pub script_sections: Option<bald_script_sections::Sections>,
     /// Full command-line absolute values, in the synthetic object's symbol order.
     /// Empty when every value fits its ordinary COFF record.
@@ -112,7 +174,7 @@ pub struct PeOptions {
     pub auto_import: bool,
     /// `/IGNORE:4217`: no LNK4217 warning for a locally defined import.
     pub ignore_local_imports: bool,
-    pub runtime_pseudo_reloc: bool,
+    pub disable_runtime_pseudo_reloc: bool,
     /// LLD permits a lazy or undefined symbol-table entry for its relocator.
     pub runtime_relocator_known: bool,
     pub auto_import_symbols: Vec<Vec<u8>>,
@@ -135,14 +197,6 @@ pub struct PeOptions {
     /// Extended DLL characteristics besides CET_COMPAT (`/CETCOMPATSTRICT`,
     /// `/HOTPATCHCOMPATIBLE`, ...), written in the debug directory.
     pub ex_dll_characteristics: bald_pe_write_types::characteristics::ExtendedCharacteristics,
-    pub fixed: bool,
-    pub dynamic_base: bool,
-    pub nx_compat: bool,
-    pub high_entropy_va: bool,
-    /// COFF and optional-header characteristics the options add (swap-run,
-    /// driver, binding, isolation, Terminal Server and similar bits).
-    pub file_characteristics: u16,
-    pub dll_characteristics: u16,
     /// `/RELEASE`: write the PE checksum.
     pub checksum: bool,
     /// `/Brepro`: the timestamps are a hash of the image.
@@ -170,7 +224,7 @@ pub struct PeOptions {
     /// lld-link: a DLL's entry point (`_DllMainCRTStartup` by default) must
     /// be defined unless `/NOENTRY`.
     pub require_entry: bool,
-    pub call_graph_profile_sort: bool,
+    pub no_call_graph_profile_sort: bool,
     pub call_graph_order_file: bool,
     pub call_graph_order: Vec<bald_call_graph_types::NamedCallGraphEdge>,
     pub guard_cf: bool,
@@ -210,8 +264,8 @@ pub struct PeOptions {
     /// BFD's relocation overflow checks and absolute SECREL and SECTION.
     pub gnu_ld: bool,
     pub leading_underscore: Option<bool>,
-    /// GNU ld or ld.lld MinGW frontend, which defines `__image_base__`.
-    pub mingw_driver: bool,
+    /// The lld-link frontend omits the GNU `__image_base__` symbol.
+    pub lld_link: bool,
     /// x86 `/noseh`.
     pub no_seh: bool,
     pub guard_longjmp: bool,
@@ -233,23 +287,10 @@ pub struct PeOptions {
     pub gc_sections: bool,
     /// Fold identical code and compatible COMDAT metadata.
     pub icf: IcfMode,
-    pub image_base: u64,
-    pub subsystem: u16,
-    pub entry: String,
     /// GNU ld's: an executable without its entry symbol starts at `.text`,
     /// with a warning (`true`) when `-e` named the symbol.
     pub entry_fallback: Option<bool>,
     pub gnu_dll_only: bool,
-    pub machine: u16,
-    pub file_alignment: u32,
-    pub section_alignment: u32,
-    pub stack_reserve: u64,
-    pub stack_commit: u64,
-    pub heap_reserve: u64,
-    pub heap_commit: u64,
-    pub os_version: (u16, u16),
-    pub image_version: (u16, u16),
-    pub subsystem_version: (u16, u16),
     /// UTF-8 path stored in the CodeView RSDS record. `None` omits the PE
     /// debug directory entirely.
     pub pdb_path: Option<String>,
@@ -257,9 +298,9 @@ pub struct PeOptions {
     pub type_server_dir: Option<std::path::PathBuf>,
     pub type_server_inputs: Vec<([u8; 16], std::path::PathBuf)>,
     pub ifcs: Option<std::sync::Arc<bald_pdb_type_server::ifc::Inputs>>,
-    /// Populate `LinkOutput::exports` for import-library/definition writers.
+    /// Skip collecting `LinkOutput::exports` when no import library or definition file needs it.
     /// The PE image export directory is emitted regardless of this setting.
-    pub collect_export_metadata: bool,
+    pub skip_export_metadata: bool,
     /// GNU ld's `--base-file`: return the base relocations' RVAs.
     pub base_file: bool,
     pub export_all_symbols: bool,
@@ -280,12 +321,7 @@ pub struct PeOptions {
     pub no_default_excludes: bool,
     /// Explicit `/EXPORT:` specifications supplied by the command line.
     pub exports: Vec<bald_pe_export_request::ExportRequest>,
-    pub large_address_aware: bool,
     pub allow_multiple_definition: bool,
-    /// Build a DLL (`-shared` / `/dll`): IMAGE_FILE_DLL, an export table, and
-    /// an optional (possibly empty) entry point.
-    pub dll: bool,
-    pub dll_name: BString,
     /// Each object's name as the link map shows it; `Some` requests a map:
     /// lld-link's `/LLDMAP` (`lld_map`), its link.exe-style `/MAP`
     /// (`msvc_map`), or both.
@@ -297,132 +333,8 @@ pub struct PeOptions {
     /// Each object's PDB module and object file names, as lld-link's: the
     /// absolute object path, or an archive member and the absolute archive.
     pub pdb_names: Option<Vec<(String, String)>>,
-    /// `/DEMANGLE` (the default) or `/DEMANGLE:NO`, for the map's names.
-    pub map_demangle: bool,
-}
-
-impl Default for PeOptions {
-    fn default() -> Self {
-        PeOptions {
-            script_sections: None,
-            command_absolute_values: Vec::new(),
-            replan: None,
-            auto_import: false,
-            ignore_local_imports: false,
-            runtime_pseudo_reloc: true,
-            runtime_relocator_known: false,
-            auto_import_symbols: Vec::new(),
-            incremental: false,
-            incremental_record: false,
-            defer_incremental_record: false,
-            incremental_generation: [0; 16],
-            incremental_inputs: None,
-            incremental_archives: None,
-            incremental_reserve_scales: Vec::new(),
-            cet_compat: false,
-            ex_dll_characteristics: Default::default(),
-            fixed: false,
-            dynamic_base: true,
-            nx_compat: true,
-            high_entropy_va: true,
-            file_characteristics: 0,
-            dll_characteristics: 0,
-            checksum: false,
-            repro: false,
-            function_pad_min: 0,
-            dependent_load_flags: None,
-            force_unresolved: false,
-            force_multiple: false,
-            order: Vec::new(),
-            separate_debug_directory: false,
-            build_id: false,
-            build_id_guid: None,
-            gnu_debug_directory: false,
-            debug_record: false,
-            require_entry: false,
-            call_graph_profile_sort: true,
-            call_graph_order_file: false,
-            call_graph_order: Vec::new(),
-            safe_seh: false,
-            coff_symbols: false,
-            warn_long_section_names: false,
-            mingw_section_names: false,
-            short_section_names: None,
-            dos_stub: None,
-            section_layout: Vec::new(),
-            section_starts: Vec::new(),
-            duplicate_weak: None,
-            msvc_weak: false,
-            strict_msvc_absolutes: false,
-            discard_local_symbols: false,
-            retain_symbols: None,
-            writable_text: false,
-            gnu_symbols: false,
-            gnu_dll: false,
-            gnu_ld: false,
-            leading_underscore: None,
-            mingw_driver: true,
-            no_seh: false,
-            guard_cf: false,
-            guard_longjmp: false,
-            guard_ehcont: false,
-            delay_load: Vec::new(),
-            delay_unload: false,
-            timestamp: 0,
-            pdb_page_size: None,
-            pdb_environment: None,
-            pdb_source_path: None,
-            natvis: Vec::new(),
-            pdb_streams: Vec::new(),
-            print_symbol_order: None,
-            gc_sections: false,
-            icf: IcfMode::None,
-            image_base: 0x1_4000_0000,
-            subsystem: SUBSYSTEM_CONSOLE,
-            entry: "mainCRTStartup".into(),
-            entry_fallback: None,
-            gnu_dll_only: false,
-            machine: IMAGE_FILE_MACHINE_AMD64,
-            file_alignment: DEFAULT_FILE_ALIGN,
-            section_alignment: DEFAULT_SECT_ALIGN,
-            stack_reserve: 0x10_0000,
-            stack_commit: 0x1000,
-            heap_reserve: 0x10_0000,
-            heap_commit: 0x1000,
-            os_version: (6, 0),
-            image_version: (0, 0),
-            subsystem_version: (6, 0),
-            pdb_path: None,
-            type_server_dir: None,
-            type_server_inputs: Vec::new(),
-            ifcs: None,
-            collect_export_metadata: true,
-            base_file: false,
-            export_all_symbols: false,
-            auto_export_all: false,
-            stdcall: bald_pe_write_types::StdcallExports::default(),
-            auto_export_eager_members: FxHashSet::default(),
-            excluded_symbols: Vec::new(),
-            excluded_symbol_set: None,
-            excluded_bytes: Vec::new(),
-            excluded_raw_symbols: FxHashSet::default(),
-            excluded_libraries: Vec::new(),
-            excluded_modules: Vec::new(),
-            version_script: None,
-            no_default_excludes: false,
-            exports: Vec::new(),
-            large_address_aware: true,
-            allow_multiple_definition: false,
-            dll: false,
-            dll_name: "a.dll".into(),
-            map_names: None,
-            lld_map: false,
-            msvc_map: false,
-            map_exports: false,
-            pdb_names: None,
-            map_demangle: true,
-        }
-    }
+    /// `/DEMANGLE:NO` leaves names in the map mangled.
+    pub no_map_demangle: bool,
 }
 
 /// What a link registers its ahead-of-time identity under.

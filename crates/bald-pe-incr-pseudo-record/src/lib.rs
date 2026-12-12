@@ -53,7 +53,7 @@ pub fn record(
             )
             // An alternate-name declaration supplies a fallback, not demand.
             // Include, export and entry requests remain roots without sites.
-            .chain(std::iter::once(symbol_key(opts.entry.as_bytes()))),
+            .chain(std::iter::once(symbol_key(opts.image.entry.as_bytes()))),
         active.iter().map(|(key, name)| (*key, name.as_slice())),
     )?;
     let view = bald_pe_incr_pseudo_state::View::parse(&bytes)?;

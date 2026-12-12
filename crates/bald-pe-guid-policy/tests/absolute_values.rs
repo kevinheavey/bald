@@ -39,3 +39,21 @@ fn gnu_identity_ignores_pdb_module_paths_but_keeps_the_recorded_pdb_path() {
     opts.pdb_names = None;
     assert_ne!(before, bald_pe_guid_policy::fingerprint(&opts));
 }
+
+#[test]
+fn image_flags_affect_identity_but_side_outputs_do_not() {
+    let mut opts = PeOptions::default();
+    let default = fingerprint(&opts);
+    opts.no_map_demangle = true;
+    opts.skip_export_metadata = true;
+    assert_eq!(default, fingerprint(&opts));
+
+    opts.disable_runtime_pseudo_reloc = true;
+    assert_ne!(default, fingerprint(&opts));
+    opts.disable_runtime_pseudo_reloc = false;
+    opts.no_call_graph_profile_sort = true;
+    assert_ne!(default, fingerprint(&opts));
+    opts.no_call_graph_profile_sort = false;
+    opts.image.large_address_aware = false;
+    assert_ne!(default, fingerprint(&opts));
+}

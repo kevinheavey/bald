@@ -17,7 +17,7 @@ pub fn inputs(
     replacing: bool,
 ) -> Option<FxHashSet<String>> {
     if !replacing
-        || opts.machine != IMAGE_FILE_MACHINE_I386
+        || opts.image.machine != IMAGE_FILE_MACHINE_I386
         || !bald_env::pe_replace()
         || opts.map_names.is_some()
         || opts.base_file
