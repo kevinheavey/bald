@@ -106,16 +106,31 @@ pub fn pdata_output(state: &State) -> Option<u32> {
 /// A weak alias of the object's for a name another object's archive member
 /// defines. A full link pulls no member for a name a loose object already
 /// aliases, so the alias may now win over the member the image holds. An
-/// alias the full link saw lose to the member stands.
+/// alias the full link saw lose to the member stands, as does one the name
+/// resolved through (MSVC's `??_E` aliasing a `??_G` whose COMDAT copy was
+/// another member's: taken for a member's definition, it refused every
+/// re-placing patch of CMake's MSVC Debug build), and every alias of an
+/// object unchanged since the full link (a recorded user a patch replays).
 fn alias_over_member<'o>(state: &State, oi: usize, object: &'o CoffObject<'_>) -> Option<&'o [u8]> {
     let key = bald_pe_incr_state::state::name_key;
+    let unchanged = std::cell::OnceCell::new();
+    let unchanged = || {
+        *unchanged.get_or_init(|| bald_pe_write_plan::coff_bytes_digest(object.data) == Some(state.objects[oi].digest))
+    };
     (0..object.symbols.len()).find_map(|index| {
-        object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
+        let target = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
         let name = object.symbol_name(&object.symbols[index]);
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve(name) else {
             return None;
         };
         if (state.kept_aliases).binary_search(&(oi as u32, key(name))).is_ok() {
+            return None;
+        }
+        let target = object.symbols.get(target.index()).map(|symbol| object.symbol_name(symbol));
+        if target.and_then(|target| state.resolve(target)).is_some_and(
+            |resolved| matches!(resolved, bald_pe_incr_model::Resolved::Defined { rva: at, .. } if at == rva),
+        ) || unchanged()
+        {
             return None;
         }
         let definer = state.owner_of(rva)?;
@@ -453,6 +468,14 @@ pub fn place(
     let mut sections = Vec::new();
     let mut cursors: Vec<u64> = state.outputs.iter().map(|o| o.cursor).collect();
     let mut gaps = bald_pe_incr_gaps::Gaps::new(&detail.sections, &detail.pinned, &state.outputs);
+    // This object's ordered-table rows by key, the first kept: scanning them
+    // all per section took 49 s of a patch replaying 844 MSVC Debug objects.
+    let mut projected_rows: FxHashMap<&[u8], &_> = FxHashMap::default();
+    for row in state.ordered.as_ref().into_iter().flat_map(|g| &g.projected) {
+        if row.owner as usize == oi {
+            projected_rows.entry(row.key.as_slice()).or_insert(row);
+        }
+    }
     for si in 0..object.sections.len() {
         if keep[si] != Some(true) {
             continue;
@@ -520,10 +543,7 @@ pub fn place(
             let start = state.outputs[out as usize].rva + off;
             (!code && !fixed && fits && clear(start, capacity) && in_file(off)).then_some((off, capacity))
         });
-        let projected = state
-            .ordered
-            .as_ref()
-            .and_then(|g| g.projected.iter().find(|r| r.owner as usize == oi && r.key == keys[si]));
+        let projected = projected_rows.get(keys[si].as_slice()).copied();
         let (off, capacity) = match previous {
             _ if projected.is_some() => {
                 let row = projected.unwrap();
