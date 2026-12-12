@@ -5,6 +5,7 @@ assembly (FIELD, INSN, field_cell, insn_cell, the definitions) and calls
 these.
 """
 
+from functools import lru_cache
 import zlib
 
 ABS_VALUE = 0x1234
@@ -20,6 +21,7 @@ FUNC_S = ["loc_f", "gs_f", "go_f", "dso_f", "dso_pf", "if_l", "if_s", "if_o", "d
 NARROW_T = ["abs_sym", "wu", "site", "loc_d", "go_d", "dso_d"]
 NEAR_F = ["loc_f", "gs_f", "go_f"]
 OUTPUTS = ["static", "nopie", "pie", "shared", "r"]
+DSO_OUTPUTS = [out for out in OUTPUTS if out != "static"]
 
 
 def magic(name, bits):
@@ -42,6 +44,7 @@ def kind_of(sym):
 
 def finisher(magic, kind_of, *, load, call, site, functions=("func", "ifunc")):
     """Turn the target address into the value returned by observe()."""
+    @lru_cache(maxsize=64)
     def finish(sym):
         kind = kind_of(sym)
         if kind in ("data", "tls"):
@@ -69,24 +72,75 @@ def expr(sym, a):
     return f"{sym}+{a}" if a > 0 else f"{sym}-{-a}"
 
 
-def field_addends(width, rk, sym, word, bounded=("abs", "narrow")):
-    """0 and +-8, plus the exact field boundaries where they do not depend
-    on layout (an absolute field of abs_sym, a PC-relative one of site, any
-    field as wide as the address). `word` is the address width in bytes;
-    `bounded`: the kinds whose abs_sym fields also get the unsigned and
-    signed range ends."""
-    bits = width * 8
+def targets_for(fields, default=DATA_S + FUNC_S + MISC, *, by_type=None, by_kind=None,
+                short_pc=NARROW_T):
+    """Choose symbols by reconstruction kind, with exceptions for individual relocations."""
+    kinds = {
+        "none": ["gs_d"], "gotpc": ["_GLOBAL_OFFSET_TABLE_"],
+        "tp": TLS, "tpneg": TLS, "dtp": TLS, "gotie": TLS, "ieabs": TLS,
+        "narrow": NARROW_T, "six": ["site"],
+        "uleb": ["site", "loc_d", "loc_f", "go_f", "abs_sym"],
+    }
+    if by_kind:
+        kinds.update(by_kind)
+    targets = {}
+    for t, spec in fields.items():
+        rk = spec[-1]
+        if rk == "pc" and spec[0] in (1, 2):
+            targets[t] = short_pc
+        else:
+            targets[t] = kinds.get(rk, default)
+    if by_type:
+        targets.update(by_type)
+    return targets.__getitem__
+
+
+def field_addends(width, rk, sym, word, bounded=("abs", "narrow"), *, signed=False, rel=False):
+    """Field extremes only where S + A or S + A - P is layout-independent:
+    absolute and site-relative targets, fixed st_size, and full address
+    widths that wrap. REL encodes A in the field itself, unlike RELA.
+    `word` is the address width in bytes; `bounded` selects which absolute
+    fields also get addends that put S + A exactly at the range ends.
+    """
+    bits = 31 if rk == "pc31" else width * 8
     adds = [0, 8, -8]
-    absk = rk in ("abs", "narrow")
-    exact = width == word or (absk and sym == "abs_sym") or (rk == "pc" and sym == "site")
-    if exact:
+    absolute = rk in ("abs", "narrow") and sym == "abs_sym"
+    relative = rk in ("pc", "pc31") and sym == "site"
+    if absolute or relative or rk == "size" or (not rel and width == word):
         adds += [(1 << (bits - 1)) - 1, -(1 << (bits - 1))]
     if rk in bounded and sym == "abs_sym" and width < word:
-        hi, lo = (1 << bits) - 1, -(1 << (bits - 1))
+        hi = (1 << (bits - 1 if signed else bits)) - 1
+        lo = -(1 << (bits - 1))
         adds += [hi - ABS_VALUE, hi + 1 - ABS_VALUE, lo - ABS_VALUE, lo - 1 - ABS_VALUE]
-    if rk == "pc" and sym == "site" and width < word:
+    if relative and bits < word * 8:
         adds += [1 << (bits - 1), -(1 << (bits - 1)) - 1]
+    if rk == "size" and width < word and kind_of(sym) == "data":
+        adds.append((1 << bits) - 1 - 32)
+    if rel:
+        # i386 PC fields require a signed addend; ARM allows all bit patterns.
+        limit = 1 << (bits - 1 if signed else bits)
+        adds = [a for a in adds if -(1 << (bits - 1)) <= a < limit]
     return list(dict.fromkeys(adds))
+
+
+def addends_for(fields, word, *, fixed=None, rel=False, bounded=("abs", "narrow")):
+    """Use field boundaries unless the target specifies a fixed list for this kind."""
+    special = {"none": [0], "six": [0, 8, 63, 64]}
+    if fixed:
+        special.update(fixed)
+
+    def addends(t, sym):
+        spec = fields[t]
+        rk = spec[-1]
+        if rk in special:
+            return special[rk]
+        if rk == "uleb":
+            return [0, 8] if sym != "site" else [0, 8, (1 << 28) - 1, 1 << 28]
+        # SH4 supplies an expression instead of a load width; all are words.
+        width, signed = spec[:2] if len(spec) == 3 else (word, False)
+        return field_addends(width, rk, sym, word, bounded, signed=signed, rel=rel)
+
+    return addends
 
 
 def insn_addends(form, spec, sym):
@@ -95,50 +149,138 @@ def insn_addends(form, spec, sym):
     return spec[4] if sym not in ("wu", "site") else [0]
 
 
-def enumerate_cells(arch, field, field_targets, addends, insn, insn_addends=insn_addends):
-    """field: {type: ...}; field_targets(t) -> syms; addends(t, sym) -> list;
-    insn: {form: (rtype, targets, ...)}; insn_addends(form, spec, sym) ->
-    list (default: spec[4], the form's addends)."""
+def nonweak_addends(form, spec, sym):
+    return spec[4] if sym != "wu" else [0]
+
+
+def address_addends(form, spec, sym):
+    """Exercise a nonzero addend only when the template forms S + A."""
+    tmpl, how = spec[2:4]
+    return [0, 8] if "{E}" in tmpl and how == "fin" and sym not in ("wu", "site") else [0]
+
+
+def finish_insn(finisher, code, how, sym, a):
+    """Calls and loads already produced a value; other forms still hold an address."""
+    if how == "none":
+        return code, None
+    if how == "stored":
+        return code, 0x77  # RISC-V store followed by readback
+    fin, expected = finisher(sym)
+    if how == "call":
+        return code, None if sym == "wu" else expected
+    if how.startswith("loaded"):
+        # The word at S + A: the magic, or the zero padding after it.
+        if how[6:]:
+            expected &= (1 << int(how[6:])) - 1
+        return code, 0 if a else expected
+    return code + fin, expected
+
+
+def cached_cell(generate):
+    """Adjacent output variants share the same immutable code and expected value.
+
+    Keep just the last few cells; output-specific checks stay in cell_source.
+    """
+    return lru_cache(maxsize=4)(generate)
+
+
+def instruction_cells(forms, finisher, *, site, subtract, label="site0", offsets=()):
+    """Expand {E} as symbol plus addend, saving the site for relative targets.
+
+    The target supplies the instruction sequences that save the site's
+    address and undo the addend. SPARC also references later instructions
+    in a sequence via {E4}, {E8}, etc.
+    """
+    @cached_cell
+    def insn_cell(name, sym, a):
+        tmpl, how = forms[name][2:4]
+        target = label if sym == "site" else sym
+        code = tmpl.replace("{E}", expr(target, a)).replace("{S}", sym)
+        for k in offsets:
+            code = code.replace("{E%d}" % k, expr(target, a + k))
+        if sym == "site":
+            code = site + code
+        if a and how == "fin":
+            code += subtract(a)
+        return finish_insn(finisher, code, how, sym, a)
+
+    return insn_cell
+
+
+def enumerate_cells(arch, field, field_targets, addends, insn, insn_addends=insn_addends,
+                    *, apx=None):
+    """Field and instruction cases in catalogue order, followed by any x86 APX forms."""
     cells = []
     for t in field:
         for sym in field_targets(t):
+            outputs = DSO_OUTPUTS if is_dso(sym) else OUTPUTS
             for a in addends(t, sym):
                 for place in ("text", "data"):
-                    for out in OUTPUTS:
-                        if out == "static" and is_dso(sym):
-                            continue
+                    prefix = id_prefix(arch, "field", t, sym, a, place)
+                    for out in outputs:
                         cells.append(dict(arch=arch, fam="field", rtype=t, sym=sym, addend=a,
-                                          place=place, out=out))
-    for name, spec in insn.items():
-        rtype, targets = spec[0], spec[1]
-        for sym in targets:
-            for a in insn_addends(name, spec, sym):
-                for out in OUTPUTS:
-                    if out == "static" and is_dso(sym):
-                        continue
-                    cells.append(dict(arch=arch, fam="insn", rtype=rtype, form=name, sym=sym,
-                                      addend=a, place="text", out=out))
-    for c in cells:
-        c["id"] = cell_id(arch, c)
+                                          place=place, out=out, id=prefix + out))
+    for family, forms in (("insn", insn), ("apx", apx or {})):
+        for name, spec in forms.items():
+            rtype, targets = spec[:2]
+            for sym in targets:
+                outputs = DSO_OUTPUTS if is_dso(sym) else OUTPUTS
+                for a in insn_addends(name, spec, sym):
+                    prefix = id_prefix(arch, family, name, sym, a, "text")
+                    for out in outputs:
+                        cells.append(dict(arch=arch, fam=family, rtype=rtype, form=name, sym=sym,
+                                          addend=a, place="text", out=out, id=prefix + out))
     return cells
 
 
-def cell_id(arch, c):
-    a = c["addend"]
+def id_prefix(arch, family, form, sym, a, place):
     a = f"p{a:x}" if a >= 0 else f"m{-a:x}"
-    form = c.get("form", c["rtype"]).replace("+", "_")
-    return f"{arch}-{c['fam']}-{form}-{c['sym']}-{a}-{c['place']}-{c['out']}"
+    return f"{arch}-{family}-{form.replace('+', '_')}-{sym}-{a}-{place}-"
 
 
-def reloc_pair(prefix, t, sym, a, label):
-    """`.reloc`s at label for field type t: one (prefix + t, sym + a), or
-    for an ADD/SUB-style pair "X+Y" X of sym + a and Y of label itself."""
-    names = t.split("+")
-    e = expr(sym, a)
-    if len(names) == 1:
-        return f"    .reloc {label}, {prefix}{names[0]}, {e}\n"
-    return (f"    .reloc {label}, {prefix}{names[0]}, {e}\n"
-            f"    .reloc {label}, {prefix}{names[1]}, {label}\n")
+def cell_id(arch, c):
+    return id_prefix(arch, c["fam"], c.get("form", c["rtype"]), c["sym"], c["addend"],
+                     c["place"]) + c["out"]
+
+
+def field_sites(fields, directives, prefix, align, *, zero_pad=False, names=None, fills=None):
+    """Prepare each .reloc site once. Only the target expression changes across cells.
+
+    An ADD/SUB pair X+Y relocates X against the expression and Y against
+    the site itself. DTP fields carry a matching reference to local TLS.
+    """
+    sites = {}
+    for t, (width, _, rk) in fields.items():
+        first, _, second = (names.get(t, t) if names else t).partition("+")
+        before = f"    .balign {align}\nsite:\n    .reloc site, {prefix}{first}, "
+        if fills and rk in fills:
+            fill = fills[rk]
+        else:
+            value = "0"
+            if rk == "none":
+                value = "0x1122334455667788" if width == 8 else "0x11223344"
+            fill = f"{directives[width]} {value}"
+        if zero_pad:
+            pad = f"    .zero {align - width}\n" if width < align else ""
+        else:
+            pad = f"    .balign {align}\n"
+        after = f"\n    {fill}\n{pad}"
+        if second:
+            after = f"\n    .reloc site, {prefix}{second}, site" + after
+        if rk == "dtp":
+            after += f"dtp_ref:\n    .reloc dtp_ref, {prefix}{first}, tl_loc\n    {fill}\n{pad}"
+        sites[t] = before, after
+
+    def site(t, target):
+        before, after = sites[t]
+        return before + target + after
+
+    return site
+
+
+def field_result(place, site, pre, body, fin, expected):
+    code = pre + "\n".join(body) + "\n" + fin
+    return code, site if place == "text" else None, site if place == "data" else None, expected
 
 
 def observe_source(c, field_cell, insn_cell, prologue, epilogue, same_defs, at="@",

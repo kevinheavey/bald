@@ -10,8 +10,7 @@ from the site for the site-relative target, or st_size for SIZE types.
 import struct
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, NARROW_T, TLS, expr, is_dso,
-                     kind_of)
+from cellkit import ABS_VALUE, DATA, DATA_S, FUNC, FUNC_S, MISC, TLS, expr, is_dso, kind_of
 
 ARCH = "x86_64"
 MASK64 = (1 << 64) - 1
@@ -71,57 +70,17 @@ LOAD = {
 DIRECTIVE = {8: ".quad", 4: ".long", 2: ".word", 1: ".byte"}
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t in ("16", "8", "PC16", "PC8"):
-        return NARROW_T
-    if rk in ("tp", "dtp"):
-        return TLS
-    if rk == "gotpc":
-        return ["_GLOBAL_OFFSET_TABLE_"]
-    if t == "NONE":
-        return ["gs_d"]
-    if t in ("PLT32", "PLTOFF64"):
-        return FUNC + MISC
-    if rk in ("got", "gotpcrel", "gotoff", "size"):
-        return DATA_S + FUNC_S + MISC
-    return DATA + FUNC + MISC
+SHORT_T = DATA_S + FUNC_S + MISC
+field_targets = K.targets_for(
+    FIELD, DATA + FUNC + MISC,
+    by_type={"PLT32": FUNC + MISC, "PLTOFF64": FUNC + MISC},
+    by_kind={"got": SHORT_T, "gotpcrel": SHORT_T, "gotoff": SHORT_T, "size": SHORT_T},
+)
+field_addends = K.addends_for(FIELD, 8)
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_X86_64_", 8)
 
 
-def field_addends(t, sym):
-    width, signed, rk = FIELD[t]
-    if t == "NONE":
-        return [0]
-    adds = [0, 8, -8]
-    bits = width * 8
-    # Field extremes and exact boundaries only where S + A (or S + A - P) does
-    # not depend on layout: 64-bit fields (which wrap), absolute and
-    # site-relative targets, and SIZE (st_size is fixed). Elsewhere whether an
-    # extreme addend overflows depends on where each linker puts things.
-    exact = (bits == 64 or rk == "size" or (rk in ("abs", "narrow") and sym == "abs_sym")
-             or (rk == "pc" and sym == "site"))
-    if exact and bits == 64:
-        adds += [(1 << 63) - 1, -(1 << 63)]
-    elif exact:
-        adds += [(1 << (bits - 1)) - 1, -(1 << (bits - 1))]
-    # Boundaries where S + A (absolute) or S + A - P (site-relative) hits the
-    # edge of the field.
-    if rk in ("abs", "narrow") and sym == "abs_sym" and bits < 64:
-        hi = (1 << bits) - 1 if not signed else (1 << (bits - 1)) - 1
-        lo = -(1 << (bits - 1))
-        adds += [hi - ABS_VALUE, hi + 1 - ABS_VALUE, lo - ABS_VALUE, lo - 1 - ABS_VALUE]
-    if rk == "pc" and sym == "site" and bits < 64:
-        hi, lo = (1 << (bits - 1)) - 1, -(1 << (bits - 1))
-        adds += [hi + 1, lo - 1]
-    if rk == "size" and bits < 64 and kind_of(sym) == "data":
-        adds += [(1 << 32) - 1 - 32]
-    out = []
-    for a in adds:
-        if a not in out:
-            out.append(a)
-    return out
-
-
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     load = LOAD[(width, signed)]
@@ -192,17 +151,7 @@ def field_cell(t, sym, a, place):
     elif rk == "none":
         body = ["    lea site(%rip), %rsi", "    mov (%rsi), %rax"]
         expected = 0x1122334455667788
-    target = "site" if sym == "site" else sym
-    fill = "0x1122334455667788" if rk == "none" else "0"
-    site = (
-        f"    .balign 8\nsite:\n    .reloc site, R_X86_64_{t}, {expr(target, a)}\n"
-        f"    {DIRECTIVE[width]} {fill}\n    .balign 8\n"
-    )
-    if rk == "dtp":
-        site += (f"dtp_ref:\n    .reloc dtp_ref, R_X86_64_{t}, tl_loc\n"
-                 f"    {DIRECTIVE[width]} 0\n    .balign 8\n")
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
 # name -> (reloc label for reports, targets, body template, finish by target?)
@@ -412,46 +361,13 @@ def apx_cell(name, sym):
 NO_ORACLE = {"apx5_mov_gotpcrelx", "apx5_ie_mov", "apx5_desc", "apx6_add_gotpcrelx_ndd",
              "apx6_desc"}
 
-OUTPUTS = ["static", "nopie", "pie", "shared", "r"]
-
-
 def enumerate_cells():
-    cells = []
-    for t in FIELD:
-        for sym in field_targets(t):
-            for a in field_addends(t, sym):
-                for place in ("text", "data"):
-                    for out in OUTPUTS:
-                        if out == "static" and is_dso(sym):
-                            continue
-                        cells.append(
-                            dict(arch=ARCH, fam="field", rtype=t, sym=sym, addend=a,
-                                 place=place, out=out)
-                        )
-    for name, (rtype, targets, _, _) in INSN.items():
-        for sym in targets:
-            for out in OUTPUTS:
-                if out == "static" and is_dso(sym):
-                    continue
-                cells.append(dict(arch=ARCH, fam="insn", rtype=rtype, form=name, sym=sym, addend=0,
-                                  place="text", out=out))
-    for name, (rtype, targets, _, _, _) in APX.items():
-        for sym in targets:
-            for out in OUTPUTS:
-                if out == "static" and is_dso(sym):
-                    continue
-                cells.append(dict(arch=ARCH, fam="apx", rtype=rtype, form=name, sym=sym, addend=0,
-                                  place="text", out=out))
-    for i, c in enumerate(cells):
-        c["id"] = cell_id(c)
-    return cells
+    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN,
+                             lambda form, spec, sym: (0,), apx=APX)
 
 
 def cell_id(c):
-    a = c["addend"]
-    a = f"p{a:x}" if a >= 0 else f"m{-a:x}"
-    form = c.get("form", c["rtype"])
-    return f"{ARCH}-{c['fam']}-{form}-{c['sym']}-{a}-{c['place']}-{c['out']}"
+    return K.cell_id(ARCH, c)
 
 
 def cell_source(c):

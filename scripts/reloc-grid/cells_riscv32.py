@@ -1,42 +1,39 @@
-"""riscv32 (ilp32d) grid: the cells of cells_riscv64.py rewritten for RV32
-(`-m elf32lriscv`). The module is cells_riscv64.py's source with the
-64-bit pieces replaced (REWRITES below): 32-bit magic words, loads and
-stores (`lw`/`sw`), `.word` data, no R_RISCV_64/ADD64/SUB64/TLS_DTPREL64
-fields, and the field-width extremes taken at 32 bits.
+"""riscv32 (ilp32d) grid: RV32 forms of the riscv64 cells (`-m elf32lriscv`).
+Use word loads and stores, 32-bit magic words and field extremes, and omit
+the 64-bit fields. Keep the same stack layout and TLS object sizes.
 
 No riscv32 glibc is at hand, so only the static outputs run
 (qemu-riscv32); the other outputs are linked without libc and compared by
 outcome (RUN:LINKED) and dynamic shape.
 """
 
-import os
+import cells_riscv64 as base
 
-_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cells_riscv64.py")
-REWRITES = [
-    ('ARCH = "riscv64"', 'ARCH = "riscv32"'),
-    ("MASK64 = (1 << 64) - 1", "MASK64 = (1 << 32) - 1"),
-    ('K.word_defs(64, ".dword")', 'K.word_defs(32, ".word", tls_size=8, tls_pad="    .zero 4\\n")'),
-    ('    "64": (8, False, "abs"),\n', ""),
-    ('    "ADD64+SUB64": (8, False, "pc"),\n', ""),
-    ('    "TLS_DTPREL64": (8, False, "dtp"),\n', ""),
-    ('    "NONE": (8, False, "none"),', '    "NONE": (4, False, "none"),'),
-    ("0x1122334455667788", "0x11223344"),
-    ('(4, False): "lwu a0, 0(s1)"', '(4, False): "lw a0, 0(s1)"'),
-    ("K.field_addends(width, rk, sym, 8, ", "K.field_addends(width, rk, sym, 4, "),
-    ("    ld ", "    lw "),
-    ("    sd ", "    sw "),
-]
+GNU_ONLY = base.GNU_ONLY
+NO_ORACLE = base.NO_ORACLE
+DYN_TYPES = base.DYN_TYPES
+assembler = base.assembler
+kind_of = base.kind_of
 
 
-def _load():
-    src = open(_SRC).read()
-    for old, new in REWRITES:
-        if old not in src:
-            raise SystemExit(f"cells_riscv32: {old!r} no longer in cells_riscv64.py")
-        src = src.replace(old, new)
-    ns = {"__name__": "cells_riscv32", "__file__": __file__}
-    exec(compile(src, _SRC + " (riscv32)", "exec"), ns)
-    return ns
+def word_ops(asm):
+    return asm.replace("    ld ", "    lw ").replace("    sd ", "    sw ")
 
 
-globals().update({k: v for k, v in _load().items() if not k.startswith("__")})
+FIELD = {t: spec for t, spec in base.FIELD.items() if spec[0] <= 4}
+FIELD["NONE"] = (4, False, "none")
+INSN = {name: (rtype, targets, word_ops(asm), how)
+        for name, (rtype, targets, asm, how) in base.INSN.items()}
+PROLOGUE = [word_ops(line) for line in base.PROLOGUE]
+EPILOGUE = [word_ops(line) for line in base.EPILOGUE]
+
+grid = base.RiscvGrid(32, FIELD, INSN, PROLOGUE, EPILOGUE)
+ARCH = grid.arch
+SAME_OBJECT_DEFS, OTHER_OBJECT, LIBDEF = grid.objects
+enumerate_cells = grid.enumerate_cells
+cell_source = grid.cell_source
+magic = grid.magic
+data_def = grid.data_def
+func_def = grid.func_def
+ifunc_def = grid.ifunc_def
+tls_def = grid.tls_def

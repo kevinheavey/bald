@@ -9,7 +9,7 @@ instruction.
 
 import cellkit as K
 import elfshape
-from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, TLS, TLS_LOCAL, expr, kind_of
+from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "aarch64"
 MASK64 = (1 << 64) - 1
@@ -55,24 +55,12 @@ LOAD = {
 DIRECTIVE = {8: ".xword", 4: ".word", 2: ".hword"}
 
 
-def field_targets(t):
-    if t in ("ABS16", "PREL16"):
-        return NARROW_T
-    if t == "NONE":
-        return ["gs_d"]
-    if t == "PLT32":
-        return FUNC_S + ["wu", "abs_sym", "site"]
-    if t == "GOTPCREL32":
-        return DATA_S + FUNC_S + ["wu", "abs_sym"]
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    width, signed, rk = FIELD[t]
-    if t == "NONE":
-        return [0]
-    # GNU and LLD check ABS32/16 as -2^(n-1) .. 2^n-1, PREL as signed.
-    return K.field_addends(width, rk, sym, 8)
+field_targets = K.targets_for(FIELD, by_type={
+    "PLT32": FUNC_S + MISC,
+    "GOTPCREL32": DATA_S + FUNC_S + ["wu", "abs_sym"],
+})
+field_addends = K.addends_for(FIELD, 8)
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_AARCH64_", 8)
 
 
 def check_run_value(cell, linker, value, path):
@@ -106,6 +94,7 @@ def check_run_value(cell, linker, value, path):
     return f"BAD_WEAK_PREL:{linker}:{value}"
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     body = ["    adrp x19, site", "    add x19, x19, :lo12:site", "    " + LOAD[(width, signed)]]
@@ -132,11 +121,7 @@ def field_cell(t, sym, a, place):
     elif rk == "none":
         body = ["    adrp x19, site", "    add x19, x19, :lo12:site", "    ldr x0, [x19]"]
         expected = 0x1122334455667788
-    fill = "0x1122334455667788" if rk == "none" else "0"
-    site = (f"    .balign 8\nsite:\n    .reloc site, R_AARCH64_{t}, {expr(sym, a)}\n"
-            f"    {DIRECTIVE[width]} {fill}\n    .balign 8\n")
-    return "\n".join(body) + "\n" + fin, site if place == "text" else None, \
-        site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), "", body, fin, expected)
 
 
 GOTBASE = "    adrp x2, _GLOBAL_OFFSET_TABLE_\n    add x2, x2, :lo12:_GLOBAL_OFFSET_TABLE_\n"
@@ -370,30 +355,16 @@ def insn_cell(name, sym, a):
         code = "    adr x19, prel0\n" + code
     if a and not how.startswith("loaded"):
         code += mov64("x2", a) + "    sub x0, x0, x2\n"
-    fin, expected = finisher(sym)
     if sym == "wu" and name in ("adrp_add", "adrp_nc_add", "adr"):
         # Measure ADR from its own address and ADRP from its page base.
         page = "    and x1, x1, #~0xfff\n" if name.startswith("adrp") else ""
         code = "wu0:\n" + code
-        fin, expected = "    adr x1, wu0\n" + page + "    sub x0, x0, x1\n", 0
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    elif how.startswith("loaded"):
-        fin = ""
-        bits = int(how[6:] or 64)
-        # the word at S + A: the magic, or the zero padding after it
-        expected = magic(sym) & ((1 << bits) - 1) if a == 0 else 0
-    return code + fin, expected
-
-
-def insn_addends(form, spec, sym):
-    return spec[4] if sym != "wu" else [0]
+        return code + "    adr x1, wu0\n" + page + "    sub x0, x0, x1\n", 0
+    return K.finish_insn(finisher, code, how, sym, a)
 
 
 def enumerate_cells(arch=ARCH):
-    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN, insn_addends)
+    return K.enumerate_cells(arch, FIELD, field_targets, field_addends, INSN, K.nonweak_addends)
 
 
 PROLOGUE = [

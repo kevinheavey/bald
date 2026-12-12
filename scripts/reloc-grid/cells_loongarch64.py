@@ -12,8 +12,7 @@ large and absolute), GD, LD and descriptor sequences, including the
 """
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA_S, FUNC_S, MISC, NEAR_F, TLS, TLS_LOCAL, expr, is_dso,
-                     kind_of)
+from cellkit import DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
 
 ARCH = "loongarch64"
 MASK64 = (1 << 64) - 1
@@ -56,36 +55,17 @@ LOAD = {(8, False): "ld.d $a0, $s0, 0", (4, False): "ld.wu $a0, $s0, 0",
 DIRECTIVE = {8: ".dword", 4: ".word", 2: ".half", 1: ".byte"}
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t == "NONE":
-        return ["gs_d"]
-    if rk == "dtp":
-        return TLS
-    if t in ("ADD16+SUB16", "ADD8+SUB8", "ADD6+SUB6"):
-        return ["site"]
-    if rk == "uleb":
-        return ["site", "loc_d", "loc_f", "go_f", "abs_sym"]
-    if t == "32":
-        return ["abs_sym", "wu"]  # images sit above 4 GiB (0x120000000)
-    return DATA_S + FUNC_S + MISC
+# Images sit above 4 GiB (0x120000000); only absolute and null targets fit 32.
+field_targets = K.targets_for(FIELD, short_pc=["site"], by_type={"32": ["abs_sym", "wu"]})
+field_addends = K.addends_for(FIELD, 8)
+# Padded with .zero, not .balign: in relaxed text an alignment is an
+# R_LARCH_ALIGN the linker must honour in whole instructions.
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_LARCH_", 8, zero_pad=True, fills={
+    "uleb": ".byte 0x80, 0x80, 0x80, 0x00", "six": ".byte 0",
+})
 
 
-def field_addends(t, sym):
-    width, signed, rk = FIELD[t]
-    if t == "NONE":
-        return [0]
-    if rk == "six":
-        return [0, 8, 63, 64]
-    if rk == "uleb":
-        return [0, 8] if sym != "site" else [0, 8, (1 << 28) - 1, 1 << 28]
-    return K.field_addends(width, rk, sym, 8)
-
-
-def relocs(t, sym, a, label):
-    return K.reloc_pair("R_LARCH_", t, sym, a, label)
-
-
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -125,23 +105,8 @@ def field_cell(t, sym, a, place):
             expected = None
     elif rk == "none":
         expected = 0x1122334455667788
-    if rk == "uleb":
-        fill = ".byte 0x80, 0x80, 0x80, 0x00"
-    elif rk == "six":
-        fill = ".byte 0"
-    else:
-        fill = f"{DIRECTIVE[width]} {'0x1122334455667788' if rk == 'none' else '0'}"
-    target = "site" if sym == "site" else sym
-    # Padded with .zero, not .balign: in relaxed text an alignment is an
-    # R_LARCH_ALIGN the linker must honour in whole instructions.
-    nbytes = 4 if rk == "uleb" else width
-    pad = f"    .zero {8 - nbytes}\n" if nbytes < 8 else ""
-    site = (f"{NOREL}    .balign 8\nsite:\n{relocs(t, target, a, 'site')}    {fill}\n{pad}")
-    if rk == "dtp":
-        site += f"dtp_ref:\n{relocs(t, 'tl_loc', 0, 'dtp_ref')}    {fill}\n{pad}"
-    site += POP
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    site = NOREL + field_site(t, expr(sym, a)) + POP
+    return K.field_result(place, site, pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -219,29 +184,15 @@ LLD_ONLY = {"gd_pcrel20", "ld_pcrel20", "desc_pcrel20"}
 NO_ORACLE = set()
 
 
-def insn_cell(name, sym, a):
-    _, _, tmpl, how, _ = INSN[name]
-    e = "site0" if sym == "site" else sym
-    code = tmpl.replace("{E}", expr(e, a)).replace("{S}", sym)
-    if sym == "site":
-        code = pcaddr("$s0", "site0") + "site0:\n" + code
-    if a and how == "fin":
-        code += f"    li.d $a2, {a}\n    sub.d $a0, $a0, $a2\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    return code + fin, expected
-
-
-def insn_addends(form, spec, sym):
-    _, _, tmpl, how, _ = spec
-    return [0, 8] if "{E}" in tmpl and how == "fin" and sym not in ("wu", "site") else [0]
+insn_cell = K.instruction_cells(
+    INSN, finisher,
+    site=pcaddr("$s0", "site0") + "site0:\n",
+    subtract=lambda a: f"    li.d $a2, {a}\n    sub.d $a0, $a0, $a2\n",
+)
 
 
 def enumerate_cells():
-    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, insn_addends)
+    return K.enumerate_cells(ARCH, FIELD, field_targets, field_addends, INSN, K.address_addends)
 
 
 PROLOGUE = ["    addi.d $sp, $sp, -32", "    st.d $ra, $sp, 24", "    st.d $s0, $sp, 16",

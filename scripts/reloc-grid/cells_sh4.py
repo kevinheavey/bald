@@ -15,7 +15,7 @@ relaxes by pattern). No IFUNC: those targets are left out.
 """
 
 import cellkit as K
-from cellkit import ABS_VALUE, TLS, TLS_LOCAL, is_dso, kind_of
+from cellkit import TLS, TLS_LOCAL, is_dso, kind_of
 
 ARCH = "sh4"
 MASK = (1 << 32) - 1
@@ -66,32 +66,14 @@ GOT_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
 CALL_T = FUNC_S + ["wu"]
 
 
-def field_targets(t):
-    rk = FIELD[t][1]
-    if t == "NONE":
-        return ["gs_d"]
-    if rk == "gotpc":
-        return ["_GLOBAL_OFFSET_TABLE_"]
-    if rk in ("tp", "dtp", "gotie"):
-        return TLS
-    if rk == "got":
-        return GOT_T
-    if rk == "plt":
-        return CALL_T
-    if rk == "gotoff":
-        return DATA_S + FUNC_S + ["abs_sym"]
-    if rk == "pc":
-        return DATA_S + FUNC_S + ["wu", "abs_sym"]  # `site-.` would not be relocated
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    rk = FIELD[t][1]
-    if t == "NONE" or rk in ("tp", "dtp", "gotie", "got", "plt"):
-        return [0]
-    if rk in ("gotoff", "gotpc"):
-        return [0, 8, -8]
-    return K.field_addends(4, rk, sym, 4)
+field_targets = K.targets_for(FIELD, DATA_S + FUNC_S + MISC, by_kind={
+    "got": GOT_T, "plt": CALL_T, "gotoff": DATA_S + FUNC_S + ["abs_sym"],
+    "pc": GOT_T,  # `site-.` would not be relocated
+})
+field_addends = K.addends_for(FIELD, 4, fixed={
+    "tp": [0], "dtp": [0], "gotie": [0], "got": [0], "plt": [0],
+    "gotoff": [0, 8, -8], "gotpc": [0, 8, -8],
+})
 
 
 IE_TL_LOC = ("    mov.l 95f, r0\n    stc gbr, r9\n    mov.l @(r0,r12), r0\n    bra 96f\n"
@@ -104,6 +86,7 @@ def word(t, sym, a):
     return tmpl.replace("{E}", aexpr(sym, a)).replace("{S}", sym).replace("{A}", a_s)
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place):
     rk = FIELD[t][1]
     pre = ""
@@ -149,8 +132,7 @@ def field_cell(t, sym, a, place):
     site = f"    .balign 4\nsite:\n{w}"
     if rk == "dtp":
         site += "dtp_ref:\n    .long tl_loc@DTPOFF\n"
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, site, pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -198,12 +180,7 @@ def insn_cell(name, sym, a):
     code = tmpl.replace("{S}", sym).replace("{A}", a_s)
     if a and how == "fin":
         code += literal("r2", f"{a & MASK:#x}") + "    sub r2, r0\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    return code + fin, expected
+    return K.finish_insn(finisher, code, how, sym, a)
 
 
 def enumerate_cells():

@@ -13,8 +13,7 @@ their call markers).
 """
 
 import cellkit as K
-from cellkit import (ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, NEAR_F, TLS, TLS_LOCAL, expr,
-                     is_dso, kind_of)
+from cellkit import ABS_VALUE, DATA_S, FUNC_S, NEAR_F, TLS, TLS_LOCAL, expr, is_dso, kind_of
 
 ARCH = "s390x"
 MASK64 = (1 << 64) - 1
@@ -73,39 +72,20 @@ GOT_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
 CALL_T = FUNC_S + ["wu"]
 
 
-def field_targets(t):
-    rk = FIELD[t][2]
-    if t == "NONE":
-        return ["gs_d"]
-    if t in ("16", "8", "PC16"):
-        return NARROW_T
-    if rk == "gotpc":
-        return ["_GLOBAL_OFFSET_TABLE_"]
-    if rk in ("tp", "dtp", "ieabs", "gotie"):
-        return TLS
-    if rk == "got":
-        return GOT_T
-    if rk in ("plt", "pltoff"):
-        return CALL_T
-    if rk == "gotoff":
-        return DATA_S + FUNC_S + ["abs_sym"]
-    return DATA_S + FUNC_S + MISC
-
-
-def field_addends(t, sym):
-    width, _, rk = FIELD[t]
-    if t == "NONE" or rk in ("tp", "dtp", "ieabs", "gotie"):
-        return [0]
-    if rk in ("got", "plt", "pltoff", "gotoff"):
-        return [0, 8]
-    if rk == "gotpc":
-        return [0, 8, -8]
-    return K.field_addends(width, rk, sym, 8)
+field_targets = K.targets_for(FIELD, by_kind={
+    "got": GOT_T, "plt": CALL_T, "pltoff": CALL_T, "gotoff": DATA_S + FUNC_S + ["abs_sym"],
+})
+field_addends = K.addends_for(FIELD, 8, fixed={
+    "tp": [0], "dtp": [0], "ieabs": [0], "gotie": [0],
+    "got": [0, 8], "plt": [0, 8], "pltoff": [0, 8], "gotoff": [0, 8], "gotpc": [0, 8, -8],
+})
+field_site = K.field_sites(FIELD, DIRECTIVE, "R_390_", 8, zero_pad=True)
 
 
 IE_TL_LOC = "    lgrl %r10, tl_loc@INDNTPOFF\n" + TP + "    agr %r10, %r1\n"
 
 
+@K.cached_cell
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     pre = ""
@@ -161,18 +141,7 @@ def field_cell(t, sym, a, place):
         fin, expected = finisher(sym)
     elif rk == "none":
         expected = 0x1122334455667788
-    fill = "0x1122334455667788" if rk == "none" else "0"
-    if rk == "none":
-        fill_d = ".quad"
-    else:
-        fill_d = DIRECTIVE[width]
-    target = expr("site" if sym == "site" else sym, a)
-    pad = f"    .zero {8 - width}\n" if width < 8 else ""
-    site = f"    .balign 8\nsite:\n    .reloc site, R_390_{t}, {target}\n    {fill_d} {fill}\n{pad}"
-    if rk == "dtp":
-        site += f"dtp_ref:\n    .reloc dtp_ref, R_390_{t}, tl_loc\n    {fill_d} 0\n{pad}"
-    code = pre + "\n".join(body) + "\n" + fin
-    return code, site if place == "text" else None, site if place == "data" else None, expected
+    return K.field_result(place, field_site(t, expr(sym, a)), pre, body, fin, expected)
 
 
 ADDR_T = DATA_S + FUNC_S + ["wu", "abs_sym"]
@@ -227,23 +196,11 @@ LLD_ONLY = set()
 NO_ORACLE = set()
 
 
-def insn_cell(name, sym, a):
-    _, _, tmpl, how, _ = INSN[name]
-    e = "site0" if sym == "site" else sym
-    code = tmpl.replace("{E}", expr(e, a)).replace("{S}", sym)
-    if sym == "site":
-        code = "    larl %r11, site0\n    .balign 2\nsite0:\n" + code
-    if a and how == "fin":
-        code += li64("%r3", a) + "    sgr %r2, %r3\n"
-    fin, expected = finisher(sym)
-    if how == "call":
-        fin = ""
-        if sym == "wu":
-            expected = None
-    elif how == "loaded":
-        fin = ""
-        expected = magic(sym) if a == 0 else 0
-    return code + fin, expected
+insn_cell = K.instruction_cells(
+    INSN, finisher,
+    site="    larl %r11, site0\n    .balign 2\nsite0:\n",
+    subtract=lambda a: li64("%r3", a) + "    sgr %r2, %r3\n",
+)
 
 
 def enumerate_cells():
