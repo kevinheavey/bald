@@ -7,7 +7,8 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
 use bald_pe_incr_model::{SectionState, keys::section_keys};
 use bald_pe_incr_ordered_state::{
-    ActiveGroups, CALLBACKS, MovableOwners, OrderedGroup, Owner, Row, TLS, group, namespace, tracked_group,
+    ActiveGroups, CALLBACKS, MovableOwners, OrderedGroup, Owner, PendingRow, Row, TLS, TableExtent, group, namespace,
+    tracked_group,
 };
 use bald_pe_incr_state::state::State;
 use bald_relink_reason::{Decline, Kind};
@@ -15,11 +16,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 fn geometry(oi: usize, object: &CoffObject<'_>, keys: &[Vec<u8>], registries: &[Vec<u8>]) -> Owner {
     let mut bytes: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
-    let mut groups = 0;
+    let mut groups = ActiveGroups::default();
     for (si, header) in object.sections.iter().enumerate() {
         let name = object.section_name_at(si);
         if let Some(id) = tracked_group(name, registries) {
-            groups |= id.bit();
+            groups.insert(id);
             bald_cache_codec::write_blob(&mut bytes[id.index()], name);
             bald_cache_codec::write_blob(&mut bytes[id.index()], &keys[si]);
             for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
@@ -111,7 +112,7 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
         return Ok(Vec::new());
     }
     let participants =
-        groups.participants(active.mask(), state.objects.len()).ok_or("ordered participant proof is unreadable")?;
+        groups.participants(active, state.objects.len()).ok_or("ordered participant proof is unreadable")?;
     let mut missing: Vec<_> = participants.into_iter().filter(|oi| !state.in_patch.contains(&(*oi as usize))).collect();
     if !missing.is_empty() && !active.callbacks_only() {
         missing.sort_unstable();
@@ -131,7 +132,7 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
             rows
         };
         rows.retain(|row| !groups.updates.contains_key(&row.owner));
-        for rows_by_group in groups.changed_rows.values() {
+        for rows_by_group in groups.updates.values().map(|update| &update.rows) {
             rows.extend(rows_by_group[id.index()].iter().cloned());
         }
         if rows.iter().any(|r| r.owner as usize >= state.objects.len() || r.output as usize >= state.outputs.len()) {
@@ -183,7 +184,7 @@ pub fn project(
         return Ok(None);
     };
     let active = groups.active;
-    let mut rows: [Vec<Row>; 2] = std::array::from_fn(|_| Vec::new());
+    let mut rows: [Vec<PendingRow>; 2] = std::array::from_fn(|_| Vec::new());
     let mut shapes = Vec::new();
     for (oi, object) in objects {
         let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
@@ -193,7 +194,7 @@ pub fn project(
         let own: FxHashSet<_> = detail.pinned.iter().map(|p| p.key).collect();
         let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state, None)?;
         let shape = geometry(*oi, object, &keys, &state.groups);
-        if shape.groups != 0 || groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?.is_some() {
+        if !shape.groups.is_empty() || groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?.is_some() {
             shapes.push(shape);
         }
         let mut targets = vec![None; object.sections.len()];
@@ -243,12 +244,9 @@ pub fn project(
             }
         }
     }
+    let mut rows: [Vec<Row>; 2] = rows.map(|block| block.into_iter().map(PendingRow::finish).collect());
     let moved = |row: &&Row| groups.moved.contains(row.owner);
     rows[CALLBACKS.index()].extend(groups.previous.iter().filter(moved).cloned());
-    for row in rows.iter_mut().flatten() {
-        row.definitions.sort_unstable_by_key(|d| d.0);
-        row.definitions.dedup_by_key(|d| d.0);
-    }
     let mut extents = groups.extents;
     let mut named_extents = groups.named_extents.clone();
     let mut updated = None;
@@ -285,7 +283,7 @@ pub fn project(
             }
             let out = &mut state.outputs[output as usize];
             let (start, old_end) = match extent {
-                Some((saved_output, start, capacity)) if saved_output == output => (start, start + capacity),
+                Some(saved) if saved.output() == output => saved.bounds(),
                 Some(_) => return Err("ordered storage changed output section".into()),
                 None => (
                     old.iter().map(|r| r.offset).min().unwrap_or(0),
@@ -375,7 +373,7 @@ pub fn project(
                         ));
                     }
                     out.cursor = at + capacity;
-                    extent = Some((output, at, capacity));
+                    extent = Some(TableExtent::new(output, at, capacity).ok_or("invalid ordered extent")?);
                 } else {
                     let (number, header) = current_headers
                         .sections
@@ -401,14 +399,14 @@ pub fn project(
                             "ordered callbacks exceed their mapped output capacity",
                         ));
                     }
-                    extent = Some((output, at, capacity - at));
+                    extent = Some(TableExtent::new(output, at, capacity - at).ok_or("invalid ordered extent")?);
                     out.size = end;
                     image.write(header.at + 8, &(end as u32).to_le_bytes())?;
                     let next = updated.get_or_insert_with(|| headers.clone());
                     next.sections[number].virtual_size = end as u32;
                 }
             } else if id != TLS && old_end > start {
-                extent = Some((output, start, old_end - start));
+                extent = Some(TableExtent::new(output, start, old_end - start).ok_or("invalid ordered extent")?);
             }
             if id != TLS && end > out.size {
                 let (number, header) = headers
@@ -437,12 +435,11 @@ pub fn project(
     for shape in shapes {
         let old = groups.owner(shape.id).ok_or("ordered owner proof is unreadable")?;
         if old != Some(shape) {
-            groups.note(shape).ok_or("ordered owner proof is unreadable")?;
-            if groups.updates.contains_key(&shape.id) {
-                let owner_rows =
-                    std::array::from_fn(|id| rows[id].iter().filter(|r| r.owner == shape.id).cloned().collect());
-                groups.changed_rows.insert(shape.id, owner_rows);
-            }
+            groups
+                .note(shape, || {
+                    std::array::from_fn(|id| rows[id].iter().filter(|r| r.owner == shape.id).cloned().collect())
+                })
+                .ok_or("ordered owner proof is unreadable")?;
         }
     }
     groups.extents = extents;

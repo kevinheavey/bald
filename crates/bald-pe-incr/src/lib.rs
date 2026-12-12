@@ -119,7 +119,11 @@ fn once<'d, D: AsRef<[u8]>>(
             && !state.objects.iter().any(|o| &o.name == name)
             && !state.archives.iter().any(|(path, _)| path == name)
         {
-            state.objects.push(pull::fresh_owner(name.clone(), ObjectState::UNRECORDED));
+            state.objects.push(pull::fresh_owner(
+                name.clone(),
+                ObjectState::UNRECORDED,
+                bald_pe_incr_model::ObjectOrigin::Loose,
+            ));
         }
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
@@ -664,8 +668,9 @@ fn finish(
     for layout in &layouts {
         emit::jumps(&state, layout, &mut image)?;
     }
+    let any_moved = moved.any();
     moved.write(&state, &mut image, &mut bases)?;
-    if moved.any() {
+    if any_moved {
         phase("pe-replace-moved");
     }
     if let Some(plan) = pseudo {

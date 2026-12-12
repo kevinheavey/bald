@@ -225,7 +225,7 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
     let mut ordered_owners = FxHashMap::default();
     if let Some(groups) = &state.ordered {
         for row in &groups.previous {
-            for &(key, _) in &row.definitions {
+            for &(key, _) in row.definitions.iter() {
                 if ordered_owners.insert(key, row.owner as usize).is_some_and(|old| old != row.owner as usize) {
                     return Err("ordered definition has ambiguous ownership".into());
                 }

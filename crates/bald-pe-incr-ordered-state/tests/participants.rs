@@ -1,8 +1,10 @@
 use bald_cache_codec::Cursor;
+use bald_pe_incr_ordered_state::ActiveGroups;
+use bald_pe_incr_ordered_state::OwnerUpdate;
 use bald_pe_incr_ordered_state::{Groups, Owner, Proof};
 use std::collections::BTreeMap;
 fn owner(id: u32, groups: u8) -> Owner {
-    Owner { id, groups, shapes: [[id as u8; 16], [0xa5; 16]] }
+    Owner { id, groups: ActiveGroups::from_mask(groups).unwrap(), shapes: [[id as u8; 16], [0xa5; 16]] }
 }
 // The original tree-based algorithm, retained as a malformed-input oracle too.
 fn reference(groups: &Groups<'_>, mask: u8, count: usize) -> Option<Vec<u32>> {
@@ -17,23 +19,24 @@ fn reference(groups: &Groups<'_>, mask: u8, count: usize) -> Option<Vec<u32>> {
             owners.insert(id, groups.proof.owner(id)??);
         }
     }
-    owners.extend(groups.updates.iter().map(|(&id, &o)| (id, o)));
-    Some(owners.into_values().filter(|o| o.groups & mask != 0).map(|o| o.id).collect())
+    owners.extend(groups.updates.iter().map(|(&id, update)| (id, update.owner)));
+    Some(owners.into_values().filter(|o| o.groups.mask() & mask != 0).map(|o| o.id).collect())
 }
 #[test]
 fn replacements_retirements_and_new_owners_preserve_sorted_selection() {
-    let proof = Proof::record([&[], &[]], &[owner(0, 1), owner(2, 2), owner(4, 3), owner(6, 1)]);
+    let proof =
+        Proof::record([&[], &[]], &[owner(0, 1), owner(2, 2), owner(4, 3), owner(6, 1)].map(|o| o.base().unwrap()));
     let mut groups = Groups::new(proof);
     for o in [owner(0, 0), owner(1, 2), owner(2, 1), owner(4, 0), owner(5, 3), owner(6, 2), owner(9, 1)] {
-        groups.updates.insert(o.id, o);
+        groups.updates.insert(o.id, OwnerUpdate { owner: o, rows: Default::default() });
     }
     for (mask, expected) in [(0, vec![]), (1, vec![2, 5, 9]), (2, vec![1, 5, 6]), (3, vec![1, 2, 5, 6, 9]), (4, vec![])]
     {
-        assert_eq!(groups.participants(mask, 10), Some(expected));
+        assert_eq!(groups.participants(ActiveGroups::from_mask(mask & 3).unwrap(), 10), Some(expected));
     }
     // Updates are a public map: merge by map key, return the stored Owner.id.
-    groups.updates.insert(7, owner(70, 2));
-    assert_eq!(groups.participants(3, 10), Some(vec![1, 2, 5, 6, 70, 9]));
+    groups.updates.insert(7, OwnerUpdate { owner: owner(70, 2), rows: Default::default() });
+    assert_eq!(groups.participants(ActiveGroups::from_mask(3).unwrap(), 10), Some(vec![1, 2, 5, 6, 70, 9]));
 }
 #[test]
 fn participant_merge_matches_original_across_sparse_and_dense_histories() {
@@ -44,13 +47,23 @@ fn participant_merge_matches_original_across_sparse_and_dense_histories() {
     };
     for n in 0..64u32 {
         let owners: Vec<_> = (0..n).map(|i| owner(i * 3 + 1, 1 + (next() % 3) as u8)).collect();
-        let mut groups = Groups::new(Proof::record([&[], &[]], &owners));
+        let mut groups =
+            Groups::new(Proof::record([&[], &[]], &owners.into_iter().map(|o| o.base().unwrap()).collect::<Vec<_>>()));
         for _ in 0..128 {
             let id = next() % 200;
-            groups.updates.insert(id, owner(if next() % 7 == 0 { id + 1000 } else { id }, (next() % 4) as u8));
+            groups.updates.insert(
+                id,
+                OwnerUpdate {
+                    owner: owner(if next() % 7 == 0 { id + 1000 } else { id }, (next() % 4) as u8),
+                    rows: Default::default(),
+                },
+            );
             for mask in [0, 1, 2, 3, 4, 255] {
                 for count in [0, n as usize, n as usize * 3 + 3] {
-                    assert_eq!(groups.participants(mask, count), reference(&groups, mask, count));
+                    assert_eq!(
+                        groups.participants(ActiveGroups::from_mask(mask & 3).unwrap(), count),
+                        reference(&groups, mask, count)
+                    );
                 }
             }
         }
@@ -58,7 +71,7 @@ fn participant_merge_matches_original_across_sparse_and_dense_histories() {
 }
 #[test]
 fn corrupt_seed_rows_are_rejected_even_when_replaced_or_filtered_out() {
-    let original = Proof::record([&[], &[]], &[owner(1, 1), owner(5, 3)]);
+    let original = Proof::record([&[], &[]], &[owner(1, 1), owner(5, 3)].map(|o| o.base().unwrap()));
     let mut variants = Vec::new();
     for (offset, bytes) in [
         (16, u32::MAX.to_le_bytes().to_vec()),
@@ -82,13 +95,13 @@ fn corrupt_seed_rows_are_rejected_even_when_replaced_or_filtered_out() {
     for bytes in variants {
         let mut groups = Groups::new(Proof::borrowed(&bytes).unwrap());
         for id in [1, 5, u32::MAX] {
-            groups.updates.insert(id, owner(id, 0));
+            groups.updates.insert(id, OwnerUpdate { owner: owner(id, 0), rows: Default::default() });
         }
         for mask in [0, 1, 2, 3, 4, 255] {
             assert_eq!(reference(&groups, mask, 10), None);
-            assert_eq!(groups.participants(mask, 10), None);
+            assert_eq!(groups.participants(ActiveGroups::from_mask(mask & 3).unwrap(), 10), None);
         }
     }
     let groups = Groups::new(original);
-    assert_eq!(groups.participants(0, 5), None);
+    assert_eq!(groups.participants(ActiveGroups::default(), 5), None);
 }

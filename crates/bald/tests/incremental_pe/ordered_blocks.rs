@@ -61,7 +61,7 @@ fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
             if let Some(seed) = &seed {
                 assert_eq!(groups.proof.bytes(), seed);
                 assert!(!groups.updates.is_empty(), "owner shape delta was persisted");
-                assert!(!groups.changed_rows.is_empty());
+                assert!(groups.updates.values().any(|update| update.rows.iter().any(|rows| !rows.is_empty())));
             } else {
                 seed = Some(groups.proof.bytes().to_vec());
             }
