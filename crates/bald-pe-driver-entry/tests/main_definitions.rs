@@ -7,7 +7,7 @@ fn archive(names: &[&'static [u8]]) -> CachedArchive<'static> {
         lazy_object: false,
         index: std::sync::Arc::new(names.iter().map(|&name| (name, 0)).collect()),
         index_ids: Default::default(),
-        sorted_index: false,
+        sorted_index: Default::default(),
     }
 }
 

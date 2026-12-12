@@ -41,16 +41,18 @@ fn main() {
         .map(|(i, ((m, o), s))| DbiModule {
             module_name: m,
             obj_name: o,
-            stream: Some((i + 10) as u16),
-            symbols_size: i as u32 * 17,
-            c13_size: i as u32 * 19,
+            stream: Some(bald_pdb_dbi::ModuleStream {
+                index: (i + 10) as u16,
+                symbols_size: i as u32 * 17,
+                c13_size: i as u32 * 19,
+            }),
             sources: s,
             first: Some([0xa5; 28]),
             ec_name: 0,
         })
         .collect();
     let extra = DbiExtra {
-        global_index: 4,
+        indexes: bald_pdb_dbi::IndexStreams::new(4).unwrap(),
         section_contributions: &[0x3c; 128],
         section_map: &[0x5a; 128],
         linker_pdb: None,

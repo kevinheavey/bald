@@ -41,8 +41,6 @@ fn fixture(linker: bool, late_wins: bool, invalid_utf8: bool) -> (Vec<u8>, Vec<u
         module_name: "old.obj",
         obj_name: "old.obj",
         stream: None,
-        symbols_size: 0,
-        c13_size: 0,
         sources: &sources,
         first: None,
         ec_name: 0,
@@ -52,15 +50,13 @@ fn fixture(linker: bool, late_wins: bool, invalid_utf8: bool) -> (Vec<u8>, Vec<u
             module_name: "* Linker *",
             obj_name: "",
             stream: None,
-            symbols_size: 0,
-            c13_size: 0,
             sources: &[],
             first: None,
             ec_name: 0,
         });
     }
     let extra = DbiExtra {
-        global_index: 4,
+        indexes: bald_pdb_dbi::IndexStreams::new(4).unwrap(),
         section_contributions: &[0x3c; 28],
         section_map: &[0x5a; 24],
         linker_pdb: Some("out.pdb"),

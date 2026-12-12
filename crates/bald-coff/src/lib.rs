@@ -11,6 +11,12 @@ use bald_coff_types::{
 use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
 use std::collections::HashMap;
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+enum SymbolFormat {
+    Regular = SYMBOL_SIZE,
+    BigObj = 20,
+}
 #[derive(Clone)]
 pub struct CoffObject<'a> {
     pub name: String,
@@ -29,7 +35,7 @@ pub struct CoffObject<'a> {
     pub lto_summary: bool,
     pub symbols: Vec<Symbol>,
     symbol_records: &'a [u8],
-    symbol_size: usize,
+    symbol_format: SymbolFormat,
     defined_external_count: usize,
     string_table_off: usize,
     section_names: Vec<SectionName>,
@@ -53,7 +59,6 @@ pub struct CoffObject<'a> {
 use bald_coff_directive_sources::SourceDirective as Directive;
 use raw_sections::RawSectionsCache;
 mod raw_sections;
-
 #[derive(Clone, Copy)]
 struct SectionName {
     start: usize,
@@ -90,7 +95,7 @@ impl<'a> CoffObject<'a> {
     ) -> bald_error_core::Result<CoffObject<'a>> {
         let name = name.into();
         let replayed = || -> Result<CoffObject<'a>> {
-            let (header, symbol_size) = object_header(&name, data)?;
+            let (header, symbol_format) = object_header(&name, data)?;
             let mut directives = Vec::new();
             let mut raw_directives = RawSectionsCache::default();
             if let Some((index, at, size)) = drectve {
@@ -115,7 +120,7 @@ impl<'a> CoffObject<'a> {
                 lto_generated: false,
                 lto_summary: false,
                 symbol_records: &[],
-                symbol_size,
+                symbol_format,
                 defined_external_count: 0,
                 string_table_off: 0,
                 section_names: Vec::new(),
@@ -139,7 +144,6 @@ impl<'a> CoffObject<'a> {
         self.symbols.is_empty() && self.header.number_of_symbols != 0
     }
 }
-
 /// Validated ranges shared by full parsing and the directive-only path.
 struct ParsedHeaders<'a> {
     name: String,
@@ -148,15 +152,14 @@ struct ParsedHeaders<'a> {
     sections: Vec<SectionHeader>,
     relocations: Vec<RelocationTable<'a>>,
     symbol_records: &'a [u8],
-    symbol_size: usize,
+    symbol_format: SymbolFormat,
     string_table_off: usize,
     string_table_end: usize,
     last_string_nul: Option<usize>,
 }
-
 impl<'a> ParsedHeaders<'a> {
     fn read(name: String, data: &'a [u8]) -> Result<Self> {
-        let (header, sec_off, symbol_size) = object_header_at(&name, data)?;
+        let (header, sec_off, symbol_format) = object_header_at(&name, data)?;
         // Section headers follow the (optional-header-less for objects) file
         // header immediately.
         let nsec = header.number_of_sections as usize;
@@ -223,7 +226,7 @@ impl<'a> ParsedHeaders<'a> {
         if nsym != 0 && (symtab == 0 || symtab < section_headers_end) {
             bail!("{name}: invalid COFF symbol-table offset {symtab:#x}");
         }
-        let Some(symbol_end) = bald_binary_read::array_end(data, symtab, nsym, symbol_size) else {
+        let Some(symbol_end) = bald_binary_read::array_end(data, symtab, nsym, symbol_format as usize) else {
             bail!("{name}: symbol table is out of bounds in the {:#x}-byte object", data.len());
         };
         let symbol_records = &data[symtab..symbol_end];
@@ -257,20 +260,19 @@ impl<'a> ParsedHeaders<'a> {
             sections,
             relocations,
             symbol_records,
-            symbol_size,
+            symbol_format,
             string_table_off,
             string_table_end,
             last_string_nul,
         })
     }
-
     fn decode_symbols(&mut self) -> Result<(Vec<Symbol>, usize)> {
         let Self {
             ref name,
             data,
             ref header,
             symbol_records,
-            symbol_size,
+            symbol_format,
             string_table_off,
             string_table_end,
             last_string_nul,
@@ -278,13 +280,14 @@ impl<'a> ParsedHeaders<'a> {
         } = *self;
         let nsec = self.sections.len();
         let nsym = header.number_of_symbols as usize;
-        let bigobj = symbol_size != SYMBOL_SIZE;
+        let bigobj = symbol_format == SymbolFormat::BigObj;
         let mut symbols = vec![Symbol::placeholder(); nsym];
         let mut defined_external_count = 0usize;
         let mut i = 0;
         while i < nsym {
             let mut sym = if bigobj {
-                let r = FixedRecord::<20>::at(symbol_records, i * symbol_size).context("truncated bigobj symbol")?;
+                let r = FixedRecord::<20>::at(symbol_records, i * symbol_format as usize)
+                    .context("truncated bigobj symbol")?;
                 let mut name_raw = [0; 8];
                 name_raw.copy_from_slice(&r.bytes()[..8]);
                 Symbol {
@@ -298,7 +301,8 @@ impl<'a> ParsedHeaders<'a> {
                 }
             } else {
                 SymbolRecord(
-                    FixedRecord::<SYMBOL_SIZE>::at(symbol_records, i * symbol_size).context("truncated COFF symbol")?,
+                    FixedRecord::<SYMBOL_SIZE>::at(symbol_records, i * symbol_format as usize)
+                        .context("truncated COFF symbol")?,
                 )
                 .decode()
             };
@@ -336,7 +340,6 @@ impl<'a> ParsedHeaders<'a> {
         }
         Ok((symbols, defined_external_count))
     }
-
     fn finish(self, (symbols, defined_external_count): (Vec<Symbol>, usize)) -> Result<CoffObject<'a>> {
         let Self {
             name,
@@ -345,7 +348,7 @@ impl<'a> ParsedHeaders<'a> {
             sections,
             relocations,
             symbol_records,
-            symbol_size,
+            symbol_format,
             string_table_off,
             string_table_end,
             last_string_nul,
@@ -416,7 +419,7 @@ impl<'a> ParsedHeaders<'a> {
             lto_generated: false,
             lto_summary: false,
             symbol_records,
-            symbol_size,
+            symbol_format,
             defined_external_count,
             string_table_off,
             section_names,
@@ -434,7 +437,6 @@ impl<'a> ParsedHeaders<'a> {
         })
     }
 }
-
 #[cold]
 fn declare_section(
     sections: &mut Vec<SectionHeader>,
@@ -449,7 +451,6 @@ fn declare_section(
     symbol.value = 0;
     Ok(())
 }
-
 impl<'a> CoffObject<'a> {
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
     /// Whether an external symbol's name contains `BYTE`. One search of the
@@ -496,7 +497,7 @@ impl<'a> CoffObject<'a> {
         let at = if let Some(off) = sym.long_name_offset() {
             self.string_table_off + off
         } else {
-            self.header.pointer_to_symbol_table as usize + index.index() * self.symbol_size
+            self.header.pointer_to_symbol_table as usize + index.index() * self.symbol_format as usize
         };
         &self.data[at..at + sym.name_len as usize]
     }
@@ -530,8 +531,8 @@ impl<'a> CoffObject<'a> {
         if symbol.aux_count == 0 {
             return None;
         }
-        let start = index.checked_add(1)?.checked_mul(self.symbol_size)?;
-        self.symbol_records.get(start..start.checked_add(self.symbol_size)?)
+        let start = index.checked_add(1)?.checked_mul(self.symbol_format as usize)?;
+        self.symbol_records.get(start..start.checked_add(self.symbol_format as usize)?)
     }
     /// Concrete codegen fallback used to classify an LTO weak auto-export.
     /// An alias of another external is not a source weak definition.
@@ -593,17 +594,14 @@ impl<'a> CoffObject<'a> {
     pub fn discard_section(&mut self, index: usize) {
         self.droppable_sections[index] = 1;
     }
-
     fn string_at(&self, off: usize) -> &'a [u8] {
         let s = &self.data[off.min(self.data.len())..];
         let end = memchr::memchr(0, s).unwrap_or(s.len());
         &s[..end]
     }
-
     pub fn section_data(&self, sh: &SectionHeader) -> &'a [u8] {
         section_bytes(self.data, sh)
     }
-
     /// The flags of the first CodeView `S_COMPILE3` record in `.debug$S`:
     /// the source language in the low byte, HotPatch at bit 14. `None` when
     /// no compiler or assembler recorded one.
@@ -639,7 +637,6 @@ impl<'a> CoffObject<'a> {
         }
         None
     }
-
     /// Whether a C, C++ or Rust compiler says it wrote the object: its code
     /// takes an address with a relocation or a RIP-relative `lea`, and calls
     /// only to call. An assembler (MASM's language, or no record) may read
@@ -648,7 +645,6 @@ impl<'a> CoffObject<'a> {
         // CV_CFL_C, CV_CFL_CXX, CV_CFL_RUST.
         self.compile_flags().is_some_and(|flags| matches!(flags & 0xff, 0x00 | 0x01 | 0x15))
     }
-
     /// Select one CodeView type source for full links, cache probes and relinks.
     pub fn codeview_types(&self) -> Result<&'a [u8]> {
         let mut types = CodeViewTypeSections::default();
@@ -658,7 +654,6 @@ impl<'a> CoffObject<'a> {
         }
         Ok(types.selected())
     }
-
     /// COFF linker options in input order, with Windows quoting undone.
     pub fn directives(&self) -> impl ExactSizeIterator<Item = (&[u8], Option<&[u8]>)> + '_ {
         (self.directives[self.directive_start..].iter()).map(|directive| (directive.name(), directive.value()))
@@ -691,14 +686,12 @@ impl<'a> CoffObject<'a> {
     pub fn directive_values(&self, option: DirectiveOption) -> impl Iterator<Item = &[u8]> + '_ {
         self.directive_arguments(option).flatten()
     }
-
     /// Occurrences of an option, including directives missing a required value.
     pub fn directive_arguments(&self, option: DirectiveOption) -> impl Iterator<Item = Option<&[u8]>> + '_ {
         let start =
             if self.directive_options & option.mask() != 0 { self.directive_start } else { self.directives.len() };
         (self.directives[start..].iter()).filter_map(move |d| option.is(d.name()).then_some(d.value()))
     }
-
     /// Iterate a section's already-validated relocation records without
     /// allocating or repeating its bounds proof.
     #[inline(always)]
@@ -706,10 +699,9 @@ impl<'a> CoffObject<'a> {
         self.relocations[section_index].iter()
     }
 }
-
 /// An object's file header, where its section headers start, and its
 /// symbol record size (bigobj's are 20 bytes).
-fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, usize)> {
+fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, SymbolFormat)> {
     if data.len() < std::mem::size_of::<FileHeader>() {
         bail!("{name}: too small for a COFF header");
     }
@@ -720,7 +712,7 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, usi
             "{name}: not a native COFF object (an MSVC /GL object?); recompile without /GL"
         )));
     }
-    let (header, sec_off, symbol_size) = if bigobj {
+    let (header, sec_off, symbol_format) = if bigobj {
         let h = FixedRecord::<56>::at(data, 0).context("truncated bigobj header")?;
         if h.u16_le::<4>() != 2 {
             bail!("{name}: unsupported bigobj version {}", h.u16_le::<4>());
@@ -736,14 +728,14 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, usi
                 characteristics: 0,
             },
             56,
-            20,
+            SymbolFormat::BigObj,
         )
     } else {
         let h: FileHeader =
             bald_binary_read::pod(data, 0).with_context(|| format!("{name}: too small for a COFF header"))?;
         let off =
             20usize.checked_add(h.size_of_optional_header as usize).context("COFF section-header offset overflow")?;
-        (ObjectHeader::from(h), off, SYMBOL_SIZE)
+        (ObjectHeader::from(h), off, SymbolFormat::Regular)
     };
     if !matches!(
         header.machine,
@@ -751,13 +743,11 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, usi
     ) {
         return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
     }
-    Ok((header, sec_off, symbol_size))
+    Ok((header, sec_off, symbol_format))
 }
-
-fn object_header(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize)> {
-    object_header_at(name, data).map(|(header, _, symbol_size)| (header, symbol_size))
+fn object_header(name: &str, data: &[u8]) -> Result<(ObjectHeader, SymbolFormat)> {
+    object_header_at(name, data).map(|(header, _, symbol_format)| (header, symbol_format))
 }
-
 /// IMAGE_SCN_LNK_INFO alone keeps a section, as lld-link and GNU ld do.
 fn section_is_droppable(section: &SectionHeader, name: &[u8]) -> bool {
     section.characteristics & IMAGE_SCN_LNK_REMOVE != 0

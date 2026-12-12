@@ -64,10 +64,16 @@ pub struct CachedArchive<'a> {
     pub index: std::sync::Arc<Vec<(&'a [u8], u64)>>,
     /// Each `index` entry's interned name.
     pub index_ids: std::sync::Arc<Vec<usize>>,
-    pub sorted_index: bool,
+    pub sorted_index: coff_archive::Traversal,
 }
 
 impl<'a> CachedArchive<'a> {
+    pub fn name_at_rank(&self, rank: usize) -> Option<&'a [u8]> {
+        if !self.sorted_index.by_name() {
+            return None;
+        }
+        self.index.get(rank).map(|entry| entry.0)
+    }
     pub fn member(&self, offset: u64) -> Option<coff_archive::Member<'a>> {
         self.members.get(offset).map(|(member, _)| member)
     }

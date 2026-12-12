@@ -20,7 +20,7 @@ pub(super) fn dbi(machine: u16, dbi_modules: &[DbiModule<'_>], extra: DbiExtra<'
         machine,
         dbi_modules,
         &DbiExtra {
-            global_index: GLOBALS,
+            indexes: bald_pdb_dbi::IndexStreams::new(GLOBALS)?,
             linker_pdb: None,
             new_fpo: extra.new_fpo.map(|_| FPO),
             old_fpo: extra.old_fpo.map(|_| FPO + u16::from(extra.new_fpo.is_some())),

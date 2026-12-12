@@ -22,7 +22,7 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
             index_ids: vec![indirect].into(),
             members: Default::default(),
             lazy_object: false,
-            sorted_index: false,
+            sorted_index: Default::default(),
         },
     )]
     .into_iter()
@@ -93,7 +93,7 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
                     index: index.into(),
                     members: Default::default(),
                     lazy_object: false,
-                    sorted_index: false,
+                    sorted_index: Default::default(),
                 },
             )
         })

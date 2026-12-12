@@ -331,7 +331,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     let indexes = index::build(par, modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
     drop(module_globals);
     if let Some(hint) = options.size_hint {
-        let index_bytes = indexes.globals.len() + indexes.publics.len() + indexes.records.len();
+        let index_bytes = indexes.globals.len() + indexes.publics.len() + indexes.records.bytes().len();
         hint(par, types_size + module_streams.iter().map(Vec::len).sum::<usize>() + index_bytes);
     }
     // Each module stream's global references, appended in parallel.
@@ -394,10 +394,10 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     }
     streams.push(type_hashes);
     streams.push(id_hashes);
-    let global_index = u16::try_from(streams.len())?;
+    let group = bald_pdb_dbi::IndexStreams::new(u16::try_from(streams.len())?)?;
     streams.push(indexes.globals);
     streams.push(indexes.publics);
-    streams.push(indexes.records);
+    let installed = indexes.records.install(&mut streams);
     streams.push(section_headers);
     // x86 frame data, as lld-link's New FPO stream: by RVA, each frame
     // program a /names ID.
@@ -459,13 +459,15 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
             } else {
                 (bald_pdb_linker::NAME, "", &[])
             };
-            let streamless = stream_indexes[i].is_none();
+
             bald_pdb_dbi::DbiModule {
                 module_name,
                 obj_name,
-                stream: stream_indexes[i],
-                symbols_size: if streamless { 0 } else { sym_sizes[i] },
-                c13_size: if streamless { 0 } else { c13_sizes[i] },
+                stream: stream_indexes[i].map(|index| bald_pdb_dbi::ModuleStream {
+                    index,
+                    symbols_size: sym_sizes[i],
+                    c13_size: c13_sizes[i],
+                }),
                 sources,
                 first: firsts[i],
                 ec_name: u32::from(linker.is_some() && i + 1 == module_count),
@@ -473,7 +475,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         })
         .collect();
     let dbi_extra = bald_pdb_dbi::DbiExtra {
-        global_index,
+        indexes: group,
         section_contributions: &section_contributions,
         section_map: &section_map,
         linker_pdb: options.linker.map(|environment| environment.pdb),
@@ -510,16 +512,15 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     bald_pdb_msf_write::write::write_msf(par, &streams, page_size, writer)?;
     phase("pe-pdb-msf");
     if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
-        let global = usize::from(global_index);
         stripped::write(
             par,
             guid,
             modules,
             &dbi,
             stripped::PublicStreams {
-                records: &streams[global + 2][..indexes.public_record_bytes],
-                index: &streams[global + 1],
-                sections: &streams[global + 3],
+                records: installed.publics(&streams),
+                index: &streams[usize::from(group.publics())],
+                sections: &streams[usize::from(group.headers())],
                 new_fpo: new_fpo.map(|i| streams[usize::from(i)].as_slice()),
                 old_fpo: old_fpo_index.map(|i| streams[usize::from(i)].as_slice()),
             },

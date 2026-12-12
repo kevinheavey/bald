@@ -9,7 +9,11 @@ fn archive(index: Vec<(&'static [u8], u64)>, index_ids: Vec<usize>, sorted_index
         index_ids: index_ids.into(),
         members: Default::default(),
         lazy_object: false,
-        sorted_index,
+        sorted_index: if sorted_index {
+            bald_coff_archive::Traversal::NameOrder
+        } else {
+            bald_coff_archive::Traversal::MemberOrder
+        },
     }
 }
 

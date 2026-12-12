@@ -21,9 +21,9 @@ fn expected(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Ve
         if let Some(first) = module.first {
             record[4..32].copy_from_slice(&first);
         }
-        put16(&mut record, 34, module.stream.unwrap_or(u16::MAX));
-        put32(&mut record, 36, module.symbols_size);
-        put32(&mut record, 44, module.c13_size);
+        put16(&mut record, 34, module.stream.as_ref().map_or(u16::MAX, |s| s.index));
+        put32(&mut record, 36, module.stream.as_ref().map_or(0, |s| s.symbols_size));
+        put32(&mut record, 44, module.stream.as_ref().map_or(0, |s| s.c13_size));
         put16(&mut record, 48, module.sources.len() as u16);
         put32(&mut record, 60, module.ec_name);
         let end = 64 + module.module_name.len();
@@ -72,10 +72,10 @@ fn expected(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Ve
         put32(&mut output, at, value);
     }
     for (at, value) in [
-        (12, extra.global_index),
+        (12, extra.indexes.globals()),
         (14, 0x8e0b),
-        (16, extra.global_index + 1),
-        (20, extra.global_index + 2),
+        (16, extra.indexes.globals() + 1),
+        (20, extra.indexes.globals() + 2),
         (58, machine),
     ] {
         put16(&mut output, at, value);
@@ -88,7 +88,7 @@ fn expected(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Ve
     for index in 0..11 {
         let value = match index {
             0 => extra.old_fpo.unwrap_or(u16::MAX),
-            5 if !extra.section_map.is_empty() => extra.global_index + 3,
+            5 if !extra.section_map.is_empty() => extra.indexes.globals() + 3,
             9 => extra.new_fpo.unwrap_or(u16::MAX),
             _ => u16::MAX,
         };
@@ -121,15 +121,17 @@ fn full_dbi_stream_preserves_module_alignment_headers_and_substreams() {
                     module_name: m,
                     obj_name: o,
                     sources: s,
-                    stream: (i % 2 == 0).then_some(i as u16),
-                    symbols_size: i as u32 * 17,
-                    c13_size: i as u32 * 19,
+                    stream: (i % 2 == 0).then_some(bald_pdb_dbi::ModuleStream {
+                        index: i as u16,
+                        symbols_size: i as u32 * 17,
+                        c13_size: i as u32 * 19,
+                    }),
                     first: (i % 2 == 0).then_some([i as u8; 28]),
                     ec_name: (i % 2) as u32,
                 })
                 .collect();
             let extra = DbiExtra {
-                global_index: 4,
+                indexes: bald_pdb_dbi::IndexStreams::new(4).unwrap(),
                 section_contributions: &[0x3c; 28],
                 section_map: if padding % 2 == 0 { &[] } else { &[0x5a; 24] },
                 linker_pdb: if padding % 2 == 0 { None } else { Some("目录/out.pdb") },
@@ -166,19 +168,10 @@ fn source_names_preserve_first_offsets_and_saturate_the_unique_count() {
         .collect();
     let modules: Vec<_> = sources
         .iter()
-        .map(|sources| DbiModule {
-            module_name: "m",
-            obj_name: "o",
-            stream: None,
-            symbols_size: 0,
-            c13_size: 0,
-            sources,
-            first: None,
-            ec_name: 0,
-        })
+        .map(|sources| DbiModule { module_name: "m", obj_name: "o", stream: None, sources, first: None, ec_name: 0 })
         .collect();
     let extra = DbiExtra {
-        global_index: 4,
+        indexes: bald_pdb_dbi::IndexStreams::new(4).unwrap(),
         section_contributions: &[],
         section_map: &[],
         linker_pdb: None,

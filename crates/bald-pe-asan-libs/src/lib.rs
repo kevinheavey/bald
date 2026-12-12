@@ -14,12 +14,18 @@ use rustc_hash::FxHashSet;
 /// The requester `/INFERASANLIBS` libraries report.
 pub const SOURCE: &str = "/INFERASANLIBS";
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum InferenceRequest {
+    #[default]
+    Unrequested,
+    Requested(u16),
+    Disabled,
+}
 /// What the directive stream says about AddressSanitizer runtimes.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Inference {
     /// The machine of the first object that asks.
-    requested: Option<u16>,
-    disabled: bool,
+    request: InferenceRequest,
     /// The first C runtime a `/DEFAULTLIB` names, as `crt_kind` reports it.
     crt: Option<bool>,
 }
@@ -101,16 +107,18 @@ pub enum Request {
 impl Inference {
     /// Whether an object or the command line has asked, without `:NO`.
     pub fn requested(&self) -> bool {
-        self.requested.is_some() && !self.disabled
+        matches!(self.request, InferenceRequest::Requested(_))
     }
 
     /// Note one directive of an object for `machine` (or of the command line).
     pub fn observe(&mut self, option: &[u8], value: Option<&[u8]>, command_line: bool, machine: u16) {
         if DirectiveOption::InferAsanLibs.is(option) {
             if value.is_some_and(|value| value.eq_ignore_ascii_case(b"no")) {
-                self.disabled |= command_line;
-            } else if self.requested.is_none() {
-                self.requested = Some(machine);
+                if command_line {
+                    self.request = InferenceRequest::Disabled;
+                }
+            } else if self.request == InferenceRequest::Unrequested {
+                self.request = InferenceRequest::Requested(machine);
             }
         } else if self.crt.is_none() && DirectiveOption::DefaultLib.is(option) {
             self.crt = value.and_then(crt_kind);
@@ -120,7 +128,9 @@ impl Inference {
     /// The runtime import library and the CRT-specific thunk to link whole.
     /// A command-line request defaults to x64 unless an i386 object asks.
     fn libraries(&self, loaded: &FxHashSet<Vec<u8>>) -> Option<[Library; 2]> {
-        let machine = self.requested.filter(|_| !self.disabled)?;
+        let InferenceRequest::Requested(machine) = self.request else {
+            return None;
+        };
         let arch = match machine {
             IMAGE_FILE_MACHINE_I386 => "i386",
             IMAGE_FILE_MACHINE_AMD64 | 0 => "x86_64",

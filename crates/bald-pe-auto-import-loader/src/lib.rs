@@ -11,7 +11,11 @@ use bald_pe_write_types::OutputSectionId;
 #[derive(Default)]
 pub struct Plan<'a> {
     entries: Vec<(&'a [u8], OutputSectionId, u64)>,
-    table: Option<(OutputSectionId, u64, u64)>,
+}
+pub struct Reserved<'a> {
+    entries: Vec<(&'a [u8], OutputSectionId, u64)>,
+    section: OutputSectionId,
+    offset: u64,
 }
 
 impl<'a> Plan<'a> {
@@ -23,21 +27,9 @@ impl<'a> Plan<'a> {
         !self.entries.is_empty()
     }
 
-    /// The Windows loader writes these singleton IATs outside the ordinary
-    /// IAT directory. Apply their permissions after GNU's canonical section
-    /// flags, and protect the final destination of any explicit section merge.
-    pub fn writable_sections(&self, prepared: &mut Prepared<'_>) {
-        for &(_, mut section, _) in &self.entries {
-            while let Some(Some(merged)) = prepared.merged.get(section.index()) {
-                section = merged.target;
-            }
-            prepared.outsecs[section.index()].chars |= 0x8000_0000;
-        }
-    }
-
-    pub fn reserve(&mut self, prepared: &mut Prepared<'_>) -> Result<()> {
+    pub fn reserve(self, prepared: &mut Prepared<'_>) -> Result<Option<Reserved<'a>>> {
         if !self.used() {
-            return Ok(());
+            return Ok(None);
         }
         let original = prepared.traditional_import.map_or(prepared.idata_plan.dir_size, |i| i.dir_size);
         ensure!(original >= 20, "invalid auto-import directory size");
@@ -57,8 +49,20 @@ impl<'a> Plan<'a> {
         let (out, offset) = bald_pe_write_prepare::reserve_rdata(prepared, size)?;
         let offset = offset.checked_add(width - 1).context("auto-import alignment overflow")? & !(width - 1);
         prepared.outsecs[out.index()].align = prepared.outsecs[out.index()].align.max(width);
-        self.table = Some((out, offset, size));
-        Ok(())
+        Ok(Some(Reserved { entries: self.entries, section: out, offset }))
+    }
+}
+impl Reserved<'_> {
+    /// The Windows loader writes these singleton IATs outside the ordinary
+    /// IAT directory. Apply their permissions after GNU's canonical section
+    /// flags, and protect the final destination of any explicit section merge.
+    pub fn writable_sections(&self, prepared: &mut Prepared<'_>) {
+        for &(_, mut section, _) in &self.entries {
+            while let Some(Some(merged)) = prepared.merged.get(section.index()) {
+                section = merged.target;
+            }
+            prepared.outsecs[section.index()].chars |= 0x8000_0000;
+        }
     }
 
     pub fn write(
@@ -69,9 +73,7 @@ impl<'a> Plan<'a> {
         imports: &ImportAddresses,
         original: [u64; 4],
     ) -> Result<[u64; 4]> {
-        let Some((section, offset, _)) = self.table else {
-            return Ok(original);
-        };
+        let (section, offset) = (self.section, self.offset);
         let width = if prepared.i386 { 4usize } else { 8 };
         let file_offset = |rva: u64| -> Result<usize> {
             let section = prepared

@@ -33,7 +33,7 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
             index_ids: vec![value].into(),
             members: Default::default(),
             lazy_object: false,
-            sorted_index: false,
+            sorted_index: Default::default(),
         },
     )]
     .into_iter()
