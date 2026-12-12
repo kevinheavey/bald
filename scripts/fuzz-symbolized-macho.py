@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fuzz_probes import require_tools, resolve_seed, common_arguments, compare, default_bald, driver_dir, failure, new_case, reference_lld, seeds, shell  # noqa: E402
+from fuzz_probes import build_archive, require_tools, resolve_seed, common_arguments, compare, default_bald, driver_dir, failure, new_case, reference_lld, seeds, shell  # noqa: E402
 
 def gen(rng, nobj):
     names_g = [f"_g{i}" for i in range(rng.randint(3, 15))]
@@ -138,14 +138,13 @@ def run_case(seed, args, bald, reference):
     (case / "order.txt").write_text("\n".join(rng.sample([f"_q{o}_0_0" for o in range(nobj)] + ["_g0", "_g1", "_probe0"], 3)) + "\n")
     objects = " ".join(f"{name}.o" for name in objs)
     found = []
+    build_archive(case, "llvm-ar", "members.a", [f"{name}.o" for name in list(objs)[1:]])
     for mode in MODES:
         outputs = {}
         for who, linker in (("ref", reference), ("bald", "./ld64.lld")):
             base = f"BALD_CACHE=0 {linker} -arch {args.arch} -platform_version macos 11.0 11.0 -dylib -no_fixup_chains"
             if "LIB" in mode:
-                members = " ".join(f"{name}.o" for name in list(objs)[1:])
-                shell(f"rm -f l.{who}.a; llvm-ar rcs l.{who}.a {members}", case)
-                result = shell(f"{base} {mode.replace('LIB', '')} o0.o l.{who}.a -o {who}.dylib", case)
+                result = shell(f"{base} {mode.replace('LIB', '')} o0.o members.a -o {who}.dylib", case)
             else:
                 result = shell(f"{base} {mode} {objects} -o {who}.dylib", case)
             outputs[who] = failure(result) if result.returncode else probes(case / f"{who}.dylib", nobj)

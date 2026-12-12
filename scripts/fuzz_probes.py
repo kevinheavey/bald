@@ -54,16 +54,29 @@ def driver_dir(case, bald, names):
             link.symlink_to(bald)
 
 
+def build_archive(case, tool, name, members):
+    """Each case has a fresh directory. Both linkers read the same archive."""
+    subprocess.run([tool, "rcs", name, *members], cwd=case, check=True)
+
+
+def abnormal(outcome):
+    return isinstance(outcome, str) and outcome.startswith("ABNORMAL:")
+
+
 def failure(result):
     """A link failure as one comparable line (warnings dropped)."""
     lines = [line for line in result.stderr.strip().split("\n") if "warning" not in line]
-    return "FAIL:" + " ".join(lines)[:200]
+    code = result.returncode
+    # shell=True can encode a signal as 128 + its number.
+    unexpected = code < 0 or code >= 128 or code in (101, 124, 126, 127) or "panicked" in result.stderr
+    prefix = f"ABNORMAL:{code}:" if unexpected else "FAIL:"
+    return prefix + " ".join(lines)[:200]
 
 
 def compare(reference, candidate, keys, ignore=lambda _key, _ref, _cand: False):
     """Per-probe-table differences between two `probes()` results."""
     if isinstance(reference, str) or isinstance(candidate, str):
-        if isinstance(reference, str) != isinstance(candidate, str):
+        if abnormal(reference) or abnormal(candidate) or isinstance(reference, str) != isinstance(candidate, str):
             return [("rc", reference if isinstance(reference, str) else "ok",
                      candidate if isinstance(candidate, str) else "ok")]
         return []
@@ -73,6 +86,9 @@ def compare(reference, candidate, keys, ignore=lambda _key, _ref, _cand: False):
         if a == b:
             continue
         if isinstance(a, list) and isinstance(b, list):
+            if len(a) != len(b):
+                found.append((key, [("length", len(a), len(b))]))
+                continue
             diffs = [(i, x, y) for i, (x, y) in enumerate(zip(a, b)) if x != y and not ignore(key, x, y)]
         else:
             diffs = [(a, b)]
