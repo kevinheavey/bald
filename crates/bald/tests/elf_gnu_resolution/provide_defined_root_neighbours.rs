@@ -12,7 +12,6 @@ impl Case {
     }
 
     fn lto(&self) -> bool {
-        self.dir.write("probe.c", "int probe(void) { return 0; }\n");
         crate::support::gcc_probe(&self.dir, &[])
     }
 

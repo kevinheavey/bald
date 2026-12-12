@@ -94,22 +94,51 @@ pub(crate) fn assert_clean(failures: &[String]) {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// Drive `bin/ld` and run the resulting program with libraries from the fixture.
+pub(crate) fn run_with_bald(dir: &Path, flags: &[&str], args: &[&str]) -> String {
+    uncached_in("gcc", dir)
+        .arg(format!("-B{}", dir.join("bin").display()))
+        .args(flags)
+        .args(args)
+        .args(["-o", "prog"])
+        .checked_output();
+    Command::new(dir.join("prog")).env("LD_LIBRARY_PATH", dir).checked_stdout()
+}
+
+/// Link with `gcc -B<dir>/<linker>` into `<linker>.out`.
+pub(crate) fn gcc_link(dir: &Path, linker: &str, args: &[&str]) -> Command {
+    let mut command = uncached_in("gcc", dir);
+    command.arg(format!("-B{}", dir.join(linker).display())).args(args).args(["-o", &format!("{linker}.out")]);
+    command
+}
+
+/// Matching DT_NEEDED names in the order printed by readelf.
+pub(crate) fn needed_matching(dir: &Path, file: &str, keep: impl Fn(&str) -> bool) -> Vec<String> {
+    let out = run_ok(Command::new("readelf").args(["-dW", file]).current_dir(dir), "readelf -d");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| line.contains("(NEEDED)"))
+        .filter_map(|line| line.split('[').nth(1))
+        .map(|name| name.trim_end_matches(']'))
+        .filter(|name| keep(name))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(crate) fn run_linked(dir: &Path, linker: &str) -> String {
+    let run = Command::new(dir.join(format!("{linker}.out"))).env("LD_LIBRARY_PATH", dir).output().unwrap();
+    assert!(run.status.success(), "{linker} program failed: {}", String::from_utf8_lossy(&run.stderr));
+    String::from_utf8_lossy(&run.stdout).into_owned()
+}
+
 /// Link `args` with `gcc -B<dir>/<linker>` into `<linker>.out`; on success
 /// return the program's output.
 pub(crate) fn gcc_link_and_run(dir: &Path, linker: &str, args: &[&str]) -> Result<String, String> {
-    let out = format!("{linker}.out");
-    let link = uncached_in("gcc", dir)
-        .arg(format!("-B{}", dir.join(linker).display()))
-        .args(args)
-        .args(["-o", &out])
-        .output()
-        .unwrap();
+    let link = gcc_link(dir, linker, args).output().unwrap();
     if !link.status.success() {
         return Err(String::from_utf8_lossy(&link.stderr).into_owned());
     }
-    let run = Command::new(dir.join(&out)).env("LD_LIBRARY_PATH", dir).output().unwrap();
-    assert!(run.status.success(), "{linker} program failed: {}", String::from_utf8_lossy(&run.stderr));
-    Ok(String::from_utf8_lossy(&run.stdout).into_owned())
+    Ok(run_linked(dir, linker))
 }
 
 /// GCC's LTO plugin, which `gcc -flto` hands to the linker.
@@ -252,17 +281,26 @@ pub(crate) fn default_script_with(reference: &Path, statement: &str) -> String {
     default.replacen("\nSECTIONS\n{\n", &format!("\n{statement}\nSECTIONS\n{{\n"), 1)
 }
 
-/// A scratch directory `<temp>/<name>-<pid>` with `bald/ld` (bald's GNU
-/// personality) and `ref/ld` (GNU ld 2.44, when installed), for `gcc -B`.
-pub(crate) fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+/// Stage bald as bin/ld for gcc -B, and as bin/ld.bfd for clang -fuse-ld=bfd when requested.
+pub(crate) fn driver_dir(names: &[&str]) -> ScratchDir {
+    let dir = scratch_dir();
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in names {
+        bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), bin.join(name)).unwrap();
+    }
+    dir
+}
+
+/// Stage bald's GNU personality and, when installed, the suite's GNU ld 2.44.
+pub(crate) fn scratch(reference: &Path) -> ScratchDir {
+    let dir = scratch_dir();
     for sub in ["bald", "ref"] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bald/ld")).unwrap();
-    if gnu_ld().is_file() {
-        bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref/ld")).unwrap();
+    if reference.is_file() {
+        bald_test_support_lld::stage_elf_linker(reference, dir.join("ref/ld")).unwrap();
     }
     dir
 }
@@ -306,8 +344,7 @@ pub(crate) struct Style {
 
 /// A scratch directory with `bald/ld` and `gnu/ld` driver directories.
 pub(crate) struct LtoCase {
-    _tmp: tempfile::TempDir,
-    pub(crate) dir: PathBuf,
+    pub(crate) dir: ScratchDir,
     style: Style,
 }
 
@@ -347,8 +384,7 @@ impl LtoCase {
     }
 
     pub(crate) fn unchecked(style: Style, reference: &Path) -> Self {
-        let tmp = tempfile::tempdir().expect("temp dir");
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for (name, linker) in [("bald", bald_bfd_executable()), ("gnu", reference.to_path_buf())] {
             let bin = dir.join(name);
             std::fs::create_dir(&bin).unwrap();
@@ -360,7 +396,7 @@ impl LtoCase {
                 }
             }
         }
-        Self { _tmp: tmp, dir, style }
+        Self { dir, style }
     }
 
     /// Report all driver mismatches together, after checking each available plugin.
@@ -475,7 +511,7 @@ impl LtoCase {
     }
 }
 
-fn compile_lto_probe(dir: &Path, driver: &str, flags: &[&str], output: &str) -> bool {
+pub(crate) fn compile_lto_probe(dir: &Path, driver: &str, flags: &[&str], output: &str) -> bool {
     command_in(driver, dir)
         .args(flags)
         .args(["-flto", "-c", "probe.c", "-o", output])
@@ -484,6 +520,7 @@ fn compile_lto_probe(dir: &Path, driver: &str, flags: &[&str], output: &str) -> 
 }
 
 pub(crate) fn gcc_probe(dir: &Path, flags: &[&str]) -> bool {
+    std::fs::write(dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
     let ok = compile_lto_probe(dir, "gcc", flags, "probe.o");
     if !ok {
         eprintln!("skipping: gcc -flto unavailable");
@@ -499,14 +536,12 @@ fn llvm_gold() -> bool {
 /// and `ref/` (GNU ld 2.44 as `ld`/`ld.bfd` when installed, LLD 23 as
 /// `ld.lld`).
 pub(crate) struct ProvideCase {
-    _tmp: tempfile::TempDir,
-    pub(crate) dir: PathBuf,
+    pub(crate) dir: ScratchDir,
 }
 
 impl ProvideCase {
     pub(crate) fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().to_path_buf();
+        let dir = scratch_dir();
         for sub in ["bald", "ref"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
@@ -519,7 +554,7 @@ impl ProvideCase {
         }
         bald_test_support_lld::stage_elf_linker(reference_lld_path(Flavor::LdLld), dir.join("ref").join("ld.lld"))
             .unwrap();
-        Self { _tmp: tmp, dir }
+        Self { dir }
     }
 
     pub(crate) fn write(&self, name: &str, text: &str) {
@@ -556,7 +591,6 @@ impl ProvideCase {
     }
 
     pub(crate) fn gcc_lto(&self, flags: &[&str]) -> bool {
-        self.write("probe.c", "int probe(void) { return 0; }\n");
         gcc_probe(&self.dir, flags)
     }
 
@@ -583,8 +617,8 @@ impl ProvideCase {
 }
 
 pub(crate) fn archive(dir: &Path, archive: &str, members: &[&str]) {
-    let members: Vec<String> = members.iter().map(|member| format!("{member}.o")).collect();
-    Command::new("ar").arg("rcs").arg(archive).args(&members).current_dir(dir).checked_output();
+    let objects = members.iter().map(|member| format!("{member}.o"));
+    Command::new("ar").arg("rcs").arg(archive).args(objects).current_dir(dir).checked_output();
 }
 
 pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
@@ -592,16 +626,15 @@ pub(crate) fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
 }
 
 pub(crate) fn cc_with(dir: &Path, stem: &str, defaults: &[&str], flags: &[&str], source: &str) {
+    run_ok(&mut compile_gcc(dir, stem, defaults, flags, source), "gcc -c");
+}
+
+/// Build a GCC compile command without changing the caller's cache or diagnostic policy.
+pub(crate) fn compile_gcc(dir: &Path, stem: &str, defaults: &[&str], flags: &[&str], source: &str) -> Command {
     std::fs::write(dir.join(format!("{stem}.c")), source).unwrap();
-    run_ok(
-        command_in("gcc", dir).args(defaults).args(flags).args([
-            "-c",
-            &format!("{stem}.c"),
-            "-o",
-            &format!("{stem}.o"),
-        ]),
-        "gcc -c",
-    );
+    let mut command = command_in("gcc", dir);
+    command.args(defaults).args(flags).args(["-c", &format!("{stem}.c"), "-o", &format!("{stem}.o")]);
+    command
 }
 
 /// GNU ld 2.44's own default PIE script (`ld --verbose -pie`) with

@@ -1,45 +1,29 @@
 #![cfg(target_os = "linux")]
 
 use crate::support::run_ok;
-use bald_test_support_drivers::{command_in, uncached_in};
+use crate::support::scratch;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-
-fn scratch(name: &str) -> PathBuf {
-    crate::support::scratch(&format!("bald-audit20-gnudemand-{name}"))
-}
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     crate::support::cc_with(dir, stem, &["-O1", "-fPIC"], flags, source);
 }
 
 fn gcc_link(dir: &Path, linker: &str, args: &[&str]) -> Output {
-    uncached_in("gcc", dir)
-        .arg(format!("-B{}", dir.join(linker).display()))
-        .args(args)
-        .args(["-o", &format!("{linker}.out")])
-        .output()
-        .unwrap()
+    crate::support::gcc_link(dir, linker, args).output().unwrap()
 }
 
 fn link_and_run(dir: &Path, linker: &str, args: &[&str]) -> String {
     let link = gcc_link(dir, linker, args);
     assert!(link.status.success(), "{linker} link failed: {}", String::from_utf8_lossy(&link.stderr));
-    let run = Command::new(dir.join(format!("{linker}.out"))).env("LD_LIBRARY_PATH", dir).output().unwrap();
-    assert!(run.status.success(), "{linker} program failed: {}", String::from_utf8_lossy(&run.stderr));
-    String::from_utf8_lossy(&run.stdout).into_owned()
+    crate::support::run_linked(dir, linker)
 }
 
 fn needed(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
-    let out = run_ok(Command::new("readelf").args(["-dW", file]).current_dir(dir), "readelf -d");
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|line| line.contains("(NEEDED)"))
-        .filter_map(|line| line.split('[').nth(1).map(|name| name.trim_end_matches(']').to_owned()))
-        .filter(|name| name.starts_with(prefix))
-        .collect()
+    crate::support::needed_matching(dir, file, |name| name.starts_with(prefix))
 }
 
 /// GNU ld keeps an `--as-needed` library that satisfies an undefined reference
@@ -51,7 +35,7 @@ fn needed(dir: &Path, file: &str, prefix: &str) -> Vec<String> {
 #[test]
 fn as_needed_library_answering_a_versioned_reference_stays_needed_after_a_later_definition() {
     skip_unless!(have(&["gcc", "readelf"]));
-    let dir = scratch("versioned-first-read");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -91,7 +75,6 @@ fn as_needed_library_answering_a_versioned_reference_stays_needed_after_a_later_
         ("ctor L1\na0\n", &["libL1.so".to_owned()][..]),
         "libL1.so answered `f4@L1_1` when it was read"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A reference to `name@VER` binds only to a definition of that version.
@@ -105,7 +88,7 @@ fn as_needed_library_answering_a_versioned_reference_stays_needed_after_a_later_
 #[test]
 fn versioned_reference_binds_the_named_version_beside_a_later_plain_reference() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("versioned-plain-merge");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -139,7 +122,6 @@ fn versioned_reference_binds_the_named_version_beside_a_later_plain_reference() 
         ("L0 L0\n", &["libL0.so".to_owned()][..]),
         "`f0@L0_1` binds to libL0.so's f0@@L0_1"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Write `dir/<stem>.c`, compile it, and link `lib<stem>.so` with
@@ -169,7 +151,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 #[test]
 fn group_rescan_extracts_an_earlier_archive_member_before_keeping_an_as_needed_library() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("group-archive-before-library");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "main", &[], "int main(void) { return 0; }\n");
     cc(
         &dir,
@@ -242,7 +224,6 @@ fn group_rescan_extracts_an_earlier_archive_member_before_keeping_an_as_needed_l
         ("ctor a0\na0 a0\n", &["libL4.so".to_owned()][..]),
         "libB.a(b0.o) defined `f4` in the first pass, so the rescan leaves libL5.so out"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld scans an archive only at its position, and `--no-undefined` (`-z
@@ -261,7 +242,7 @@ fn group_rescan_extracts_an_earlier_archive_member_before_keeping_an_as_needed_l
 #[test]
 fn no_undefined_shared_library_does_not_extract_an_earlier_member_for_a_dso_reference() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("no-undefined-backward-dso");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "main", &[], "int run_main(void) { return 0; }\n");
     cc(
         &dir,
@@ -288,7 +269,6 @@ fn no_undefined_shared_library_does_not_extract_an_earlier_member_for_a_dso_refe
         String::from_utf8_lossy(&bald.stderr)
     );
     assert_eq!(needed(&dir, "bald.out", "libL"), ["libL1.so"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld does not keep an `--as-needed` library for a needed library's
@@ -306,7 +286,7 @@ fn no_undefined_shared_library_does_not_extract_an_earlier_member_for_a_dso_refe
 #[test]
 fn dropped_as_needed_dependency_does_not_shadow_a_later_archive_member() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("dropped-dependency-shadow");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -346,7 +326,6 @@ fn dropped_as_needed_dependency_does_not_shadow_a_later_archive_member() {
         "ctor a0\nctor a1\na0 a1\n",
         "the dropped libL0.so leaves `f2` undefined for libA.a, which extracts a0.o"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld places an `--as-needed` library's `DT_NEEDED` entry at the listing that
@@ -359,7 +338,7 @@ fn dropped_as_needed_dependency_does_not_shadow_a_later_archive_member() {
 #[test]
 fn lto_repeated_as_needed_library_is_needed_at_the_listing_that_kept_it() {
     skip_unless!(have(&["gcc", "readelf"]));
-    let dir = scratch("lto-repeated-listing");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -391,7 +370,6 @@ fn lto_repeated_as_needed_library_is_needed_at_the_listing_that_kept_it() {
         ("L3 L1f3\n", &["libL3.so".to_owned(), "libL1.so".to_owned()][..]),
         "libL1.so is needed at its second listing, after libL3.so"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An IR reference to a symbol a later `--as-needed` shared library defines
@@ -403,7 +381,7 @@ fn lto_repeated_as_needed_library_is_needed_at_the_listing_that_kept_it() {
 #[test]
 fn lto_reference_binds_a_versioned_as_needed_library() {
     skip_unless!(have(&["gcc", "readelf"]));
-    let dir = scratch("lto-versioned-library");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -439,5 +417,4 @@ fn lto_reference_binds_a_versioned_as_needed_library() {
     );
     assert_eq!(link_and_run(&dir, "bald", &args), "L2\n");
     assert_eq!(needed(&dir, "bald.out", "libL"), ["libL2.so"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }

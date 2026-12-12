@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
+use crate::support::scratch;
 use crate::support::{MAIN_CALLS_HOOK_ALIAS, cc, gcc_link_and_run, have_gcc_lto, run_ok};
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::command_in;
+use bald_test_support_drivers::{ScratchDir, command_in};
 use bald_test_support_host_tools::have;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -31,21 +32,6 @@ fn gnu_ld() -> &'static Path {
     })
 }
 
-/// A scratch directory with `bald/ld` (bald's GNU personality) and, when
-/// GNU ld 2.44 is installed, `ref/ld`, for `gcc -B`.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bald-audit17-gnusweep-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    for sub in ["bald", "ref"] {
-        std::fs::create_dir_all(dir.join(sub)).unwrap();
-    }
-    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join("bald/ld")).unwrap();
-    if gnu_ld().is_file() {
-        bald_test_support_lld::stage_elf_linker(gnu_ld(), dir.join("ref/ld")).unwrap();
-    }
-    dir
-}
-
 /// GNU ld reads `hook` for the expression when it opens the `--defsym`, so
 /// `hook` is undefined when `libhook.so` is loaded; the expression is not a
 /// regular reference, so `--as-needed` drops `libhook.so` again and its
@@ -57,7 +43,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn expression_read_does_not_settle_on_a_dropped_as_needed_library() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("expr-asneeded");
+    let dir = scratch(gnu_ld());
     cc(&dir, "main", &[], MAIN_CALLS_HOOK_ALIAS);
     cc(&dir, "shared", &["-fPIC"], "const char *hook(void) { return \"shared\"; }\n");
     cc(&dir, "member", &[], "const char *hook(void) { return \"archive\"; }\n");
@@ -76,7 +62,6 @@ fn expression_read_does_not_settle_on_a_dropped_as_needed_library() {
             "bald with {alias}: the dropped libhook.so must not settle `hook`"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// In a relocatable link GNU ld writes an undefined symbol with the binding
@@ -88,7 +73,7 @@ fn expression_read_does_not_settle_on_a_dropped_as_needed_library() {
 #[test]
 fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("r-u-weak");
+    let dir = scratch(gnu_ld());
     cc(&dir, "part", &[], "extern int f2(void) __attribute__((weak));\nint f1(void) { return f2 ? f2() : 41; }\n");
     cc(&dir, "main", &[], "#include <stdio.h>\nint f1(void);\nint main(void) { printf(\"%d\\n\", f1()); return 0; }\n");
     run_ok(Command::new("ar").args(["rcs", "libpart.a", "part.o"]).current_dir(&dir), "ar");
@@ -114,7 +99,6 @@ fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
     );
     let bound = binding("bald.o");
     let linked = gcc_link_and_run(&dir, "bald", &["main.o", "bald.o"]);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bound, "WEAK", "-u must not strengthen the weak reference in the partial object");
     assert_eq!(linked.as_deref(), Ok("41\n"));
 }
@@ -131,7 +115,7 @@ fn partial_link_keeps_weak_binding_of_a_forced_undefined() {
 #[test]
 fn post_plugin_rescan_loads_a_fat_lto_member() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("fat-rescan");
+    let dir = scratch(gnu_ld());
     cc(&dir, "main", &["-flto"], MAIN_CALLS_USE);
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], "int f3(void) { return 1; }\n");
     cc(&dir, "use", &["-flto"], "int f3(void);\nint use(void) { return f3(); }\n");
@@ -141,12 +125,11 @@ fn post_plugin_rescan_loads_a_fat_lto_member() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("1\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("1\n"), "the rescan must load libfat.a(fat.o) from its machine code");
 }
 
-fn fat_rescan_fixture(label: &str, source: &str) -> PathBuf {
-    let dir = scratch(label);
+fn fat_rescan_fixture(source: &str) -> ScratchDir {
+    let dir = scratch(gnu_ld());
     cc(&dir, "main", &["-flto"], MAIN_CALLS_USE);
     cc(&dir, "use", &["-flto"], "int f3(void);\nint use(void) { return f3(); }\n");
     cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], source);
@@ -159,7 +142,6 @@ fn check_fat_rescan(dir: &Path, message: &str) {
         assert_eq!(gcc_link_and_run(dir, "ref", &args).as_deref(), Ok("1\n"), "GNU ld 2.44: {message}");
     }
     let bald = gcc_link_and_run(dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(dir);
     assert_eq!(bald.as_deref(), Ok("1\n"), "{message}");
 }
 
@@ -168,10 +150,8 @@ fn check_fat_rescan(dir: &Path, message: &str) {
 #[test]
 fn post_plugin_rescan_keeps_native_only_fat_exports() {
     skip_unless!(have(&["gcc", "llvm-ar"]) && have_gcc_lto());
-    let dir = fat_rescan_fixture(
-        "fat-native-export",
-        "int placeholder(void) { return 1; }\n__asm__(\".globl f3\\n.set f3,placeholder\\n\");\n",
-    );
+    let dir =
+        fat_rescan_fixture("int placeholder(void) { return 1; }\n__asm__(\".globl f3\\n.set f3,placeholder\\n\");\n");
     run_ok(Command::new("llvm-ar").args(["rcs", "libfat.a", "fat.o"]).current_dir(&dir), "llvm-ar");
     check_fat_rescan(&dir, "the native-only assembly export must survive deferred fat-member scanning");
 }
@@ -181,7 +161,7 @@ fn post_plugin_rescan_keeps_native_only_fat_exports() {
 #[test]
 fn post_plugin_rescan_prefers_an_earlier_weak_fat_member() {
     skip_unless!(have(&["gcc", "llvm-ar"]) && have_gcc_lto());
-    let dir = fat_rescan_fixture("fat-weak-first", "__attribute__((weak)) int f3(void) { return 1; }\n");
+    let dir = fat_rescan_fixture("__attribute__((weak)) int f3(void) { return 1; }\n");
     cc(&dir, "later", &[], "int f3(void) { return 2; }\n");
     run_ok(Command::new("llvm-ar").args(["rcs", "libfat.a", "fat.o", "later.o"]).current_dir(&dir), "llvm-ar");
     check_fat_rescan(&dir, "the earlier weak fat definition must load before the later native definition");
@@ -192,10 +172,8 @@ fn post_plugin_rescan_prefers_an_earlier_weak_fat_member() {
 #[test]
 fn unclaimed_fat_native_export_satisfies_a_forced_root() {
     skip_unless!(have(&["gcc", "llvm-ar", "readelf"]) && have_gcc_lto());
-    let dir = fat_rescan_fixture(
-        "fat-forced-native-export",
-        "int placeholder(void) { return 1; }\n__asm__(\".globl f3\\n.set f3,placeholder\\n\");\n",
-    );
+    let dir =
+        fat_rescan_fixture("int placeholder(void) { return 1; }\n__asm__(\".globl f3\\n.set f3,placeholder\\n\");\n");
     cc(&dir, "main", &[], "int main(void) { return 0; }\n");
     run_ok(Command::new("llvm-ar").args(["rcs", "libfat.a", "fat.o"]).current_dir(&dir), "llvm-ar");
     let defined = |linker: &str| {
@@ -212,7 +190,6 @@ fn unclaimed_fat_native_export_satisfies_a_forced_root() {
     }
     assert_eq!(gcc_link_and_run(&dir, "bald", &args).as_deref(), Ok(""));
     let retained = defined("bald");
-    let _ = std::fs::remove_dir_all(&dir);
     assert!(retained, "the no-codegen return must retain the native-only forced export");
 }
 
@@ -229,7 +206,7 @@ fn unclaimed_fat_native_export_satisfies_a_forced_root() {
 #[test]
 fn ir_common_extraction_continues_the_archive_walk() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("ir-common-walk");
+    let dir = scratch(gnu_ld());
     cc(
         &dir,
         "main",
@@ -250,7 +227,6 @@ fn ir_common_extraction_continues_the_archive_walk() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("ctor a02\n2\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("ctor a02\n2\n"), "lib.a(a02.o) must be extracted for v1 in the same walk");
 }
 
@@ -268,7 +244,7 @@ fn ir_common_extraction_continues_the_archive_walk() {
 #[test]
 fn post_plugin_rescan_counts_references_of_a_claimed_member() {
     skip_unless!(have(&["gcc", "ar"]) && have_gcc_lto());
-    let dir = scratch("rescan-ir-refs");
+    let dir = scratch(gnu_ld());
     cc(
         &dir,
         "main",
@@ -290,6 +266,5 @@ fn post_plugin_rescan_counts_references_of_a_claimed_member() {
         assert_eq!(gcc_link_and_run(&dir, "ref", &args).as_deref(), Ok("ctor native\nv0=193\n"), "GNU ld 2.44");
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(bald.as_deref(), Ok("ctor native\nv0=193\n"), "the rescan must extract libnative.a(native.o)");
 }

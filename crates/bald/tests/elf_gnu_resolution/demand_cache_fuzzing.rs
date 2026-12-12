@@ -1,18 +1,15 @@
 #![cfg(target_os = "linux")]
 
+use crate::support::scratch;
 use crate::support::{gcc_link_and_run, run_ok};
 use bald_test_support_drivers::{command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 const MAIN_WEAK_F: &str = "#include <stdio.h>\nextern int a(void);\nextern int f(void) __attribute__((weak));\n\
     int main(void) { printf(\"%d %d\\n\", a(), f ? f() : -1); return 0; }\n";
-
-fn scratch(name: &str) -> PathBuf {
-    crate::support::scratch(&format!("bald-audit19-caches-{name}"))
-}
 
 fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
     crate::support::cc_with(dir, stem, &["-O2"], flags, source);
@@ -28,7 +25,7 @@ fn cc(dir: &Path, stem: &str, flags: &[&str], source: &str) {
 #[test]
 fn gcc_ir_common_member_does_not_bring_duplicate_definitions() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("ir-common-dup");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -45,7 +42,6 @@ fn gcc_ir_common_member_does_not_bring_duplicate_definitions() {
     }
     let bald = gcc_link_and_run(&dir, "bald", &args);
     assert_eq!(bald.as_deref(), Ok("1\n"), "a COMMON-only IR member must not add its definitions");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn shared(dir: &Path, stem: &str, source: &str) {
@@ -59,13 +55,7 @@ fn shared(dir: &Path, stem: &str, source: &str) {
 }
 
 fn needed(dir: &Path, file: &str) -> Vec<String> {
-    let out = run_ok(Command::new("readelf").args(["-dW", file]).current_dir(dir), "readelf -d");
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|line| line.contains("(NEEDED)"))
-        .filter_map(|line| line.split('[').nth(1).map(|name| name.trim_end_matches(']').to_owned()))
-        .filter(|name| name.starts_with("libs"))
-        .collect()
+    crate::support::needed_matching(dir, file, |name| name.starts_with("libs"))
 }
 
 /// GNU ld decides an `--as-needed` library when it reads it, and on a group
@@ -80,7 +70,7 @@ fn needed(dir: &Path, file: &str) -> Vec<String> {
 #[test]
 fn group_rescan_does_not_keep_a_library_whose_symbol_an_earlier_pass_resolved() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("group-rescan-shared-export");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -105,7 +95,6 @@ fn group_rescan_does_not_keep_a_library_whose_symbol_an_earlier_pass_resolved() 
         (Ok("1 5\n"), &["libs1.so".to_owned()][..]),
         "`s` was resolved by libs1.so before the group rescan reached libs2.so"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld rescans a group until no member is extracted, and an
@@ -119,7 +108,7 @@ fn group_rescan_does_not_keep_a_library_whose_symbol_an_earlier_pass_resolved() 
 #[test]
 fn group_rescan_extracts_members_an_as_needed_library_references() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("group-asneeded-callback");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "main", &[], MAIN_WEAK_F);
     cc(&dir, "a", &["-fPIC"], "extern int f(void);\nint a(void) { return f(); }\n");
     cc(
@@ -141,7 +130,6 @@ fn group_rescan_extracts_members_an_as_needed_library_references() {
     let bald = gcc_link_and_run(&dir, "bald", &args);
     assert_eq!(bald.as_deref(), Ok("ctor g\n107 107\n"), "the group rescan must extract g.o for libs.so");
     assert_eq!(needed(&dir, "bald.out"), ["libs.so"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// After the LTO plugin has produced its objects GNU ld rescans the input
@@ -157,7 +145,7 @@ fn group_rescan_extracts_members_an_as_needed_library_references() {
 #[test]
 fn post_plugin_rescan_keeps_an_as_needed_library_a_needed_library_references() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("lto-rescan-dso-reference");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -185,7 +173,6 @@ fn post_plugin_rescan_keeps_an_as_needed_library_a_needed_library_references() {
     let bald = gcc_link_and_run(&dir, "bald", &args);
     assert_eq!(bald.as_deref(), Ok("105\n"), "the post-plugin rescan must keep libu.so for libs.so's `h`");
     assert_eq!(needed_all("bald.out"), 2);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld decides an `--as-needed` library when it is read: with `main.o
@@ -198,7 +185,7 @@ fn post_plugin_rescan_keeps_an_as_needed_library_a_needed_library_references() {
 #[test]
 fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
     skip_unless!(have(&["gcc", "ar"]));
-    let dir = scratch("lto-dropped-asneeded");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "main", &["-flto"], MAIN_WEAK_F);
     cc(&dir, "a", &["-flto", "-fPIC"], "extern int f(void);\nint a(void) { return f(); }\n");
     run_ok(Command::new("ar").args(["rcs", "libA.a", "a.o"]).current_dir(&dir), "ar");
@@ -225,7 +212,6 @@ fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
         let run = Command::new(dir.join("bald.out")).env("LD_LIBRARY_PATH", &dir).output().unwrap();
         panic!("bald linked a program with `f` unresolved (no NEEDED libs.so); it exits with {:?}", run.status);
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld keeps an `--as-needed` library that satisfies an undefined
@@ -239,7 +225,7 @@ fn lto_reference_to_a_dropped_as_needed_library_is_still_undefined() {
 #[test]
 fn group_first_read_need_survives_a_later_overriding_member() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("group-first-read-override");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -271,7 +257,6 @@ fn group_first_read_need_survives_a_later_overriding_member() {
         (Ok("ctor s0\na10 194\n"), &["libs0.so".to_owned()][..]),
         "libs0.so satisfied `f3` when it was read"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld places an `--as-needed` library's `DT_NEEDED` entry at the input
@@ -289,7 +274,7 @@ fn group_first_read_need_survives_a_later_overriding_member() {
 #[test]
 fn repeated_group_library_is_needed_at_the_listing_that_kept_it() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
-    let dir = scratch("group-repeated-library");
+    let dir = scratch(&gnu_ld());
     cc(
         &dir,
         "main",
@@ -303,15 +288,7 @@ fn repeated_group_library_is_needed_at_the_listing_that_kept_it() {
     shared(&dir, "q", "int s(void) { return 2; }\nconst char *who(void) { return \"q\"; }\n");
     let args =
         ["-L.", "main.o", "-Wl,--as-needed", "-Wl,--start-group", "-lp", "-lq", "libA.a", "-lp", "-Wl,--end-group"];
-    let order = |file: &str| {
-        let out = run_ok(Command::new("readelf").args(["-dW", file]).current_dir(&dir), "readelf -d");
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter(|line| line.contains("(NEEDED)"))
-            .filter_map(|line| line.split('[').nth(1).map(|name| name.trim_end_matches(']').to_owned()))
-            .filter(|name| name == "libp.so" || name == "libq.so")
-            .collect::<Vec<_>>()
-    };
+    let order = |file: &str| crate::support::needed_matching(&dir, file, |name| name == "libp.so" || name == "libq.so");
     if gnu_ld().is_file() {
         let reference = gcc_link_and_run(&dir, "ref", &args);
         assert_eq!(reference.as_deref(), Ok("3 q\n"), "GNU ld 2.44 reference changed");
@@ -324,5 +301,4 @@ fn repeated_group_library_is_needed_at_the_listing_that_kept_it() {
         (Ok("3 q\n"), &["libq.so".to_owned(), "libp.so".to_owned()][..]),
         "libp.so is needed at its second listing, after libq.so"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

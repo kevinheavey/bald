@@ -1,6 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_drivers::{command_in, uncached_in};
+use bald_test_support_drivers::uncached_in;
 use std::path::Path;
 use std::process::Command;
 
@@ -18,10 +18,7 @@ fn new_case() -> Option<LtoCase> {
 fn case_with_gnu(reference: &Path) -> Option<LtoCase> {
     let case = LtoCase::unchecked(STYLE, reference);
     std::fs::write(case.dir.join("probe.c"), "int probe(void) { return 0; }\n").unwrap();
-    let lto = command_in("gcc", &case.dir)
-        .args(["-flto", "-c", "probe.c", "-o", "probe.o"])
-        .output()
-        .is_ok_and(|out| out.status.success());
+    let lto = crate::support::compile_lto_probe(&case.dir, "gcc", &[], "probe.o");
     if !works("gcc", &["--version"]) || !lto {
         eprintln!("skipping: gcc -flto unavailable");
         return None;

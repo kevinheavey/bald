@@ -3,13 +3,11 @@
 //! listed before its referrers could satisfy, not just the first.
 
 use bald_test_support_base::bald_bfd_executable;
-use bald_test_support_drivers::{command_in, uncached_in};
+use bald_test_support_drivers::{command_in, scratch_dir, uncached_in};
 
 #[test]
 fn gnu_dropped_as_needed_undefined_lists_every_symbol() {
-    let dir = std::env::temp_dir().join(format!("bald-asneeded-undef-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch_dir();
     let assemble = |name: &str, source: &str| {
         std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
         let status = command_in("as", &dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status().unwrap();

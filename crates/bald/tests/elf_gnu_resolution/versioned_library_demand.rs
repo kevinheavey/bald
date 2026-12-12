@@ -1,31 +1,17 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::cc;
 use crate::support::run_ok;
+use crate::support::scratch;
+use crate::support::{cc, run_linked as run};
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_host_tools::{gnu_ld, have};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn scratch(name: &str) -> PathBuf {
-    crate::support::scratch(&format!("bald-audit21-gnudemand-{name}"))
-}
-
 fn gcc_link(dir: &Path, linker: &str, args: &[&str]) {
-    run_ok(
-        command_in("gcc", dir)
-            .arg(format!("-B{}", dir.join(linker).display()))
-            .args(args)
-            .args(["-o", &format!("{linker}.out")]),
-        &format!("{linker} link"),
-    );
-}
-
-fn run(dir: &Path, linker: &str) -> String {
-    let run = Command::new(dir.join(format!("{linker}.out"))).env("LD_LIBRARY_PATH", dir).output().unwrap();
-    assert!(run.status.success(), "{linker} program failed: {}", String::from_utf8_lossy(&run.stderr));
-    String::from_utf8_lossy(&run.stdout).into_owned()
+    crate::support::gcc_link(dir, linker, args).checked_as(&format!("{linker} link"));
 }
 
 fn dynsym(dir: &Path, file: &str, base: &str) -> Vec<String> {
@@ -49,7 +35,7 @@ fn dynsym(dir: &Path, file: &str, base: &str) -> Vec<String> {
 #[test]
 fn plain_and_pinned_default_version_references_share_one_import() {
     skip_unless!(have(&["gcc", "readelf"]));
-    let dir = scratch("pinned-default");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "l", &["-fPIC"], "const char *f(void) { return \"L\"; }\n");
     std::fs::write(dir.join("l.map"), "V1 { global: f; };\n").unwrap();
     run_ok(
@@ -87,7 +73,6 @@ fn plain_and_pinned_default_version_references_share_one_import() {
     let output = run(&dir, "bald");
     assert_eq!(output, "L same\n", "imports: {imports:?}");
     assert_eq!(imports, ["f@V1"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// GNU ld adds the libraries a `--copy-dt-needed-entries` DSO needs to the
@@ -101,7 +86,7 @@ fn plain_and_pinned_default_version_references_share_one_import() {
 #[test]
 fn copy_dt_needed_library_imports_stay_unversioned() {
     skip_unless!(have(&["gcc", "readelf"]));
-    let dir = scratch("copy-dt-needed");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "c", &["-fPIC"], "int opt(void) { return 7; }\n");
     std::fs::write(dir.join("c.map"), "VC1 { global: *; };\n").unwrap();
     run_ok(
@@ -152,7 +137,6 @@ fn copy_dt_needed_library_imports_stay_unversioned() {
     assert_eq!(run(&dir, "bald"), "7 1\n");
     assert_eq!(dynsym(&dir, "bald.out", "opt"), ["opt"]);
     assert!(!verneed("bald"), "bald requires a libC.so version");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An IR object's non-weak reference to a default-version definition
@@ -166,7 +150,7 @@ fn copy_dt_needed_library_imports_stay_unversioned() {
 #[test]
 fn ir_reference_to_a_default_version_is_first_pass_as_needed_demand() {
     skip_unless!(have(&["gcc", "readelf", "ar"]));
-    let dir = scratch("ir-default-version");
+    let dir = scratch(&gnu_ld());
     cc(&dir, "l", &["-fPIC"], "const char *f(void) { return \"L\"; }\n");
     std::fs::write(dir.join("l.map"), "V1 { global: f; };\n").unwrap();
     for (lib, script) in [("Lv", Some("-Wl,--version-script=l.map")), ("Lu", None)] {
@@ -214,5 +198,4 @@ fn ir_reference_to_a_default_version_is_first_pass_as_needed_demand() {
         gcc_link(&dir, "bald", &args);
         assert_eq!((run(&dir, "bald").as_str(), needed("bald")), (output, want.to_vec()), "{inputs:?}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
