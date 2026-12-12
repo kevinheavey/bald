@@ -671,13 +671,16 @@ fn prepare_base<'link>(
     let mut scan_options = options.scan;
     scan_options.prepare.diagnostics = Some(diagnostics);
     let dynamic_options = options.dynamic;
-    bald_layout_dyn_inputs::weak::settle_dropped(
-        files,
-        dsos,
-        resolution,
-        dynamic_options.selection,
-        scan_options.prepare.dynamic_undefined_weak,
-    )?;
+    bald_par::temp_root(|par| {
+        bald_layout_dyn_inputs::weak::settle_dropped(
+            par,
+            files,
+            dsos,
+            resolution,
+            dynamic_options.selection,
+            scan_options.prepare.dynamic_undefined_weak,
+        )
+    })?;
     let bin_inputs = bald_layout_bin::BinInputs {
         storage,
         output_transaction,

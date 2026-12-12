@@ -25,6 +25,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// or excluded definition alive for a shared library's reference, which
 /// stays the library's to resolve.
 pub fn check_excluded_references(
+    par: &bald_par::Par,
     files: &[FileRef],
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution,
@@ -63,13 +64,11 @@ pub fn check_excluded_references(
         kept.iter().any(|other| other.defs.contains_key(name))
             || compatible
                 .get_or_init(|| {
-                    bald_par::temp_root(|par| {
-                        kept.iter()
-                            .flat_map(|dso| dso.defs.iter(par))
-                            .filter(|(_, symbol)| symbol.first_version)
-                            .map(|(&name, _)| name.split(|&byte| byte == b'@').next().unwrap_or(name))
-                            .collect::<FxHashSet<_>>()
-                    })
+                    kept.iter()
+                        .flat_map(|dso| dso.defs.iter(par))
+                        .filter(|(_, symbol)| symbol.first_version)
+                        .map(|(&name, _)| name.split(|&byte| byte == b'@').next().unwrap_or(name))
+                        .collect::<FxHashSet<_>>()
                 })
                 .contains(name)
     };

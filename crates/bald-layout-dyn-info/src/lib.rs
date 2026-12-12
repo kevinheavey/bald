@@ -56,7 +56,7 @@ pub struct DynInfoRequest<'a> {
     pub relr_provider: Option<DsoId>,
     pub mark_plt: bool,
 }
-pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
+pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     let DynInfoRequest {
         mut direct_sites,
         files,
@@ -107,28 +107,26 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     if !options.lld {
         base::gnu_common_overrides(files, resolution, &exports, &mut dynsym_undef_overrides);
     }
-    let mut imports = bald_par::temp_root(|par| {
-        bald_layout_dyn_imports::classify(
-            par,
-            files,
-            dsos,
-            resolution,
-            bald_layout_dyn_imports::ImportPolicy {
-                retained_dsos: &retained_dsos,
-                ignore_data_address_equality: options.ignore_data_address_equality,
-                ignore_function_address_equality: options.ignore_function_address_equality,
-                arch: options.arch,
-                shared: options.shared,
-                pie: options.pie,
-                lld: options.lld,
-                noinhibit_exec: options.noinhibit_exec,
-                diagnostics: options.diagnostics,
-            },
-            import_flags,
-            import_order,
-            &effective_dynamic,
-        )
-    })?;
+    let mut imports = bald_layout_dyn_imports::classify(
+        par,
+        files,
+        dsos,
+        resolution,
+        bald_layout_dyn_imports::ImportPolicy {
+            retained_dsos: &retained_dsos,
+            ignore_data_address_equality: options.ignore_data_address_equality,
+            ignore_function_address_equality: options.ignore_function_address_equality,
+            arch: options.arch,
+            shared: options.shared,
+            pie: options.pie,
+            lld: options.lld,
+            noinhibit_exec: options.noinhibit_exec,
+            diagnostics: options.diagnostics,
+        },
+        import_flags,
+        import_order,
+        &effective_dynamic,
+    )?;
     if let Some(sites) = &mut direct_sites {
         let recovered: rustc_hash::FxHashSet<_> = imports.recovered_direct.iter().copied().collect();
         sites.retain(|site| recovered.contains(&site.global));
@@ -163,6 +161,7 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
         );
     }
     let mut symbols = dynsym::build(
+        par,
         dynstr,
         resolution,
         dsos,
@@ -202,6 +201,7 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     )?;
     let displaced = bald_layout_dyn_copies::displaced_commons(&imports.copies, resolution);
     let aliases = aliases::build_copy_aliases(
+        par,
         &imports.copies,
         aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: &mut symbols.hashes },
         dsos,
@@ -244,44 +244,40 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     );
     let gnu_hash_nexports = u32::try_from(gnu_hash_nexports)
         .map_err(|error| integer_context(error, "GNU hash export count exceeds u32"))?;
-    let mut requirements = bald_par::temp_root(|par| {
-        versions::build_requirements(
-            par,
-            &mut symbols.dynstr,
-            dsos,
-            resolution,
-            &effective_dynamic,
-            versions::RequirementInputs {
-                lld: options.lld,
-                needed_names: if options.lld { &loader.needed } else { &[] },
-                dynsyms: &symbols.dynsyms,
-                verdefs: &definitions.records,
-                definitions: &definitions,
-                export_node: &export_node,
-                alias_versions: aliases.versions,
-                relr_provider,
-                mark_plt,
-            },
-        )
-    })?;
+    let mut requirements = versions::build_requirements(
+        par,
+        &mut symbols.dynstr,
+        dsos,
+        resolution,
+        &effective_dynamic,
+        versions::RequirementInputs {
+            lld: options.lld,
+            needed_names: if options.lld { &loader.needed } else { &[] },
+            dynsyms: &symbols.dynsyms,
+            verdefs: &definitions.records,
+            definitions: &definitions,
+            export_node: &export_node,
+            alias_versions: aliases.versions,
+            relr_provider,
+            mark_plt,
+        },
+    )?;
     let mut copy_aliases = aliases.records;
-    bald_par::temp_root(|par| {
-        bald_layout_dyn_gnu_order::order(
-            par,
-            bald_layout_dyn_gnu_order::DynsymTables {
-                dynstr: &symbols.dynstr,
-                dynsyms: &mut symbols.dynsyms,
-                name_offsets: &mut symbols.name_offsets,
-                hashes: &mut symbols.hashes,
-                map: &mut symbols.map,
-                aliases: &mut copy_aliases,
-                versym: &mut requirements.symbols,
-                symoffset: gnu_hash_symoffset,
-            },
-            options.hash_style != bald_args_elf::HashStyle::Sysv,
-            options.hash_style != bald_args_elf::HashStyle::Gnu,
-        )
-    });
+    bald_layout_dyn_gnu_order::order(
+        par,
+        bald_layout_dyn_gnu_order::DynsymTables {
+            dynstr: &symbols.dynstr,
+            dynsyms: &mut symbols.dynsyms,
+            name_offsets: &mut symbols.name_offsets,
+            hashes: &mut symbols.hashes,
+            map: &mut symbols.map,
+            aliases: &mut copy_aliases,
+            versym: &mut requirements.symbols,
+            symoffset: gnu_hash_symoffset,
+        },
+        options.hash_style != bald_args_elf::HashStyle::Sysv,
+        options.hash_style != bald_args_elf::HashStyle::Gnu,
+    );
     bald_layout_dyn_copies::allocate(
         (&mut imports.copies, &mut copy_aliases),
         &displaced,

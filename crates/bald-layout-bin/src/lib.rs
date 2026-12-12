@@ -229,24 +229,27 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
     }
     if !opts.balanced_order.orders_code() {
-        ordering::apply_call_graph_order(
-            diagnostics,
-            output_transaction,
-            files,
-            resolution,
-            relocatable,
-            ordering_scripted,
-            if opts.lld { &mut script_plans } else { &mut [] },
-            opts.call_graph_profile_sort,
-            opts.call_graph_order,
-            &folded,
-            opts.print_symbol_order.filter(|_| !opts.balanced_order.enabled()),
-            prefix,
-            deletions,
-            &mut outsecs,
-            &mut placements,
-            incremental,
-        )?;
+        bald_par::temp_root(|par| {
+            ordering::apply_call_graph_order(
+                par,
+                diagnostics,
+                output_transaction,
+                files,
+                resolution,
+                relocatable,
+                ordering_scripted,
+                if opts.lld { &mut script_plans } else { &mut [] },
+                opts.call_graph_profile_sort,
+                opts.call_graph_order,
+                &folded,
+                opts.print_symbol_order.filter(|_| !opts.balanced_order.enabled()),
+                prefix,
+                deletions,
+                &mut outsecs,
+                &mut placements,
+                incremental,
+            )
+        })?;
     }
     if symbol_order_after_graph && !opts.balanced_order.enabled() && !combine_prefix {
         symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
@@ -333,7 +336,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 let scanned = bald_par::temp_root(|par| {
                     scan_merge_sections_dispatch(par, storage, cache.read(), files, &merge_inputs, relocatable)
                 })?;
-                record_and_dedup(storage, cache, files, &merge_inputs, scanned, core_options.naming())?
+                bald_par::temp_root(|par| {
+                    record_and_dedup(par, storage, cache, files, &merge_inputs, scanned, core_options.naming())
+                })?
             }
         };
         let context = MergeDedupContext {

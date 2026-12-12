@@ -251,50 +251,53 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
                             },
                         )
                     },
-                    |_| {
-                        plan_dyld(DyldInput {
-                            context: DyldContext {
-                                objects: context.link.objects,
-                                placements: context.link.placements,
-                                names: context.link.names,
-                                object_names: context.link.object_names,
-                                globals: context.link.globals,
-                                import_ordinals: context.dynamic.import_ordinal,
-                                weak_imports: context.dynamic.weak_imports,
-                                imported_weak_defs,
-                                weak_defs: context.dynamic.weak_defs,
-                                strong_overrides: &strong_overrides,
-                                interposable: context.dynamic.interposable,
+                    |par| {
+                        plan_dyld(
+                            par,
+                            DyldInput {
+                                context: DyldContext {
+                                    objects: context.link.objects,
+                                    placements: context.link.placements,
+                                    names: context.link.names,
+                                    object_names: context.link.object_names,
+                                    globals: context.link.globals,
+                                    import_ordinals: context.dynamic.import_ordinal,
+                                    weak_imports: context.dynamic.weak_imports,
+                                    imported_weak_defs,
+                                    weak_defs: context.dynamic.weak_defs,
+                                    strong_overrides: &strong_overrides,
+                                    interposable: context.dynamic.interposable,
+                                },
+                                image: DyldImage {
+                                    sections: &image.out_secs,
+                                    data_segments: &image.data_segs,
+                                    base,
+                                    page: config.page,
+                                    text_vmsize: image.text_vmsize,
+                                    data_fileoff: image.data_fileoff,
+                                    data_vmaddr: image.data_vmaddr,
+                                    data_vmsize: image.data_vmsize,
+                                },
+                                fixups: DyldFixups {
+                                    imports: &fixups.imports,
+                                    local_got_rebases: &fixups.local_got_rebases,
+                                    tlvp_rebases: &fixups.tlvp_rebases,
+                                    tlvp_imports: &fixups.tlvp_imports,
+                                    got_names: context.dynamic.got_names,
+                                    got_addr: fixups.got_addr,
+                                    tlvp_addr: fixups.tlvp_addr,
+                                },
+                                mode: DyldMode {
+                                    output: config.mode,
+                                    chained: config.chained,
+                                    arm64e: config.arm64e,
+                                    legacy_chained: !bald_macho_core::offset_chained_pointers(
+                                        context.policies.emit.commands.platform_version,
+                                    ),
+                                    no_pie: context.policies.emit.commands.header.no_pie,
+                                },
                             },
-                            image: DyldImage {
-                                sections: &image.out_secs,
-                                data_segments: &image.data_segs,
-                                base,
-                                page: config.page,
-                                text_vmsize: image.text_vmsize,
-                                data_fileoff: image.data_fileoff,
-                                data_vmaddr: image.data_vmaddr,
-                                data_vmsize: image.data_vmsize,
-                            },
-                            fixups: DyldFixups {
-                                imports: &fixups.imports,
-                                local_got_rebases: &fixups.local_got_rebases,
-                                tlvp_rebases: &fixups.tlvp_rebases,
-                                tlvp_imports: &fixups.tlvp_imports,
-                                got_names: context.dynamic.got_names,
-                                got_addr: fixups.got_addr,
-                                tlvp_addr: fixups.tlvp_addr,
-                            },
-                            mode: DyldMode {
-                                output: config.mode,
-                                chained: config.chained,
-                                arm64e: config.arm64e,
-                                legacy_chained: !bald_macho_core::offset_chained_pointers(
-                                    context.policies.emit.commands.platform_version,
-                                ),
-                                no_pie: context.policies.emit.commands.header.no_pie,
-                            },
-                        })
+                        )
                     },
                 );
                 written?;

@@ -86,7 +86,17 @@ fn later_native_definition_and_strong_use_retain_only_a_reloadable_library() {
             Place::at(3),
             true,
         );
-        preserve(&mut inputs, &[1, definition_at, 3], &[claimed(LDPK_DEF, first_ir)], &[], &mut native, &mut None);
+        bald_test_support_par::par(|par| {
+            preserve(
+                par,
+                &mut inputs,
+                &[1, definition_at, 3],
+                &[claimed(LDPK_DEF, first_ir)],
+                &[],
+                &mut native,
+                &mut None,
+            )
+        });
         let RawInput::Dso(dso) = &inputs[0] else { unreachable!() };
         assert_eq!(!dso.as_needed, expected);
         assert!(native.defines(b"target", false), "regular binding is unchanged");
@@ -109,14 +119,17 @@ fn only_libraries_after_the_first_claim_reload_over_native_common() {
                 let symbol = if strong { LazySym::StrongDef(b"target") } else { LazySym::Common(b"target") };
                 native.record(symbol, "native.o", Place::at(4), true);
                 let mut facts = None;
-                preserve(
-                    &mut inputs,
-                    &[if before { 0 } else { 2 }],
-                    &[claimed(LDPK_DEF, 1)],
-                    &[],
-                    &mut native,
-                    &mut facts,
-                );
+                bald_test_support_par::par(|par| {
+                    preserve(
+                        par,
+                        &mut inputs,
+                        &[if before { 0 } else { 2 }],
+                        &[claimed(LDPK_DEF, 1)],
+                        &[],
+                        &mut native,
+                        &mut facts,
+                    )
+                });
                 let reloads = !before && !strong;
                 assert_eq!(native.common_bindings.len(), usize::from(reloads));
                 if reloads {
@@ -135,7 +148,9 @@ fn only_libraries_after_the_first_claim_reload_over_native_common() {
 fn weak_ir_definition_remains_settled_without_a_shared_library() {
     let mut native = NativeSymbols::default();
     let mut facts = None;
-    preserve(&mut [], &[], &[claimed(LDPK_WEAKDEF, 1)], &[], &mut native, &mut facts);
+    bald_test_support_par::par(|par| {
+        preserve(par, &mut [], &[], &[claimed(LDPK_WEAKDEF, 1)], &[], &mut native, &mut facts)
+    });
     assert_eq!(facts.unwrap().definitions, [(b"ir_hook".to_vec(), 0)]);
 }
 
@@ -166,7 +181,9 @@ fn needed_duplicate_is_skipped_only_when_it_is_the_original_ir_provider() {
             };
             let mut native = NativeSymbols::default();
             let mut facts = None;
-            preserve(&mut inputs, &[2, 3], &[claimed(LDPK_DEF, 1)], &[b"target"], &mut native, &mut facts);
+            bald_test_support_par::par(|par| {
+                preserve(par, &mut inputs, &[2, 3], &[claimed(LDPK_DEF, 1)], &[b"target"], &mut native, &mut facts)
+            });
             let reopened = facts.as_ref().map_or(&[][..], |facts| facts.reload_undefined.as_slice());
             assert_eq!(reopened.len(), usize::from(dependency && !reverse));
             if !reopened.is_empty() {
@@ -210,7 +227,9 @@ fn only_retained_conditional_libraries_acquired_a_dependency_before_reload() {
             ..Default::default()
         }));
         let references: &[&[u8]] = if ir_demand { &[b"target", b"parent_hook"] } else { &[b"target"] };
-        preserve(&mut inputs, &[2, 3], &[claimed(LDPK_DEF, 1)], references, &mut native, &mut facts);
+        bald_test_support_par::par(|par| {
+            preserve(par, &mut inputs, &[2, 3], &[claimed(LDPK_DEF, 1)], references, &mut native, &mut facts)
+        });
         assert_eq!(facts.as_ref().map_or(0, |facts| facts.reload_undefined.len()), expected, "{label}");
         let shared = &facts.as_ref().unwrap().shared_definitions;
         assert_eq!(shared.iter().any(|name| name == b"target"), expected == 0, "{label}");
@@ -239,7 +258,7 @@ fn common_reopens_an_earlier_library_only_after_an_ordinary_ir_weak_definition()
         let mut common = claimed(LDPK_COMMON, common_at);
         common.symbols[0].name = b"target".to_vec();
         let mut native = NativeSymbols::default();
-        reopen_commons(&mut inputs, &[1], &[weak, common], &mut native);
+        bald_test_support_par::par(|par| reopen_commons(par, &mut inputs, &[1], &[weak, common], &mut native));
         let RawInput::Dso(dso) = &inputs[0] else { unreachable!() };
         assert_eq!(!dso.as_needed, expected);
         assert_eq!(native.dynamic_commons.contains(b"target".as_slice()), expected);
@@ -266,7 +285,9 @@ fn needed_dependency_releases_provisional_ir_retention() {
     let mut inputs = [RawInput::Dso(Box::new(parent)), RawInput::Dso(Box::new(child))];
     let mut native = NativeSymbols::default();
     let mut facts = None;
-    preserve(&mut inputs, &[2, 3], &[claimed(LDPK_DEF, 1)], &[b"target"], &mut native, &mut facts);
+    bald_test_support_par::par(|par| {
+        preserve(par, &mut inputs, &[2, 3], &[claimed(LDPK_DEF, 1)], &[b"target"], &mut native, &mut facts)
+    });
     let RawInput::Dso(child) = &inputs[1] else { unreachable!() };
     assert!(child.as_needed, "surviving generated or native references decide retention again");
     assert!(child.defs.contains_key(b"target".as_slice()), "runtime definitions remain available");
@@ -283,7 +304,7 @@ fn an_already_needed_library_reloads_over_common_after_an_ir_weak_definition() {
         })
         .unwrap();
         let mut native = NativeSymbols::default();
-        record_shared(&mut native, &dso);
+        bald_test_support_par::par(|par| record_shared(par, &mut native, &dso));
         native.common_history.entry(b"target").or_default();
         native
             .common_bindings
@@ -295,7 +316,9 @@ fn an_already_needed_library_reloads_over_common_after_an_ir_weak_definition() {
         }
         let mut common = claimed(LDPK_COMMON, 4);
         common.symbols[0].name = b"target".to_vec();
-        reopen_commons(&mut inputs, &[library_at], &[first, common], &mut native);
+        bald_test_support_par::par(|par| {
+            reopen_commons(par, &mut inputs, &[library_at], &[first, common], &mut native)
+        });
         assert_eq!(native.common_winners.get(b"target".as_slice()), reloaded.then_some(&Winner::Dynamic));
         let [binding] = native.common_bindings.as_slice() else { panic!("one authoritative binding") };
         assert_eq!(matches!(binding.provider, CommonProvider::Dynamic { .. }), reloaded);
@@ -321,7 +344,9 @@ fn an_explicit_root_preserves_the_shared_provider_after_its_ir_common_disappears
             let claims = [claimed(LDPK_DEF, 0), common];
             let roots: &[&[u8]] = if forced { &[b"target"] } else { &[] };
             let mut native = NativeSymbols::default();
-            preserve_with_roots(&mut inputs, &[2], &claims, &[], roots.iter().copied(), &mut native, &mut None);
+            bald_test_support_par::par(|par| {
+                preserve_with_roots(par, &mut inputs, &[2], &claims, &[], roots.iter().copied(), &mut native, &mut None)
+            });
             let RawInput::Dso(dso) = &inputs[0] else { unreachable!() };
             let retained = forced && !weak;
             assert_eq!(!dso.as_needed, retained);
@@ -360,7 +385,9 @@ fn only_an_original_weak_ir_reference_before_the_library_reopens_a_later_common(
         let mut common = claimed(LDPK_COMMON, common_at);
         common.symbols[0].name = b"target".to_vec();
         let mut native = NativeSymbols::default();
-        preserve(&mut inputs, &[library_at], &[reference, common], &[], &mut native, &mut None);
+        bald_test_support_par::par(|par| {
+            preserve(par, &mut inputs, &[library_at], &[reference, common], &[], &mut native, &mut None)
+        });
         let RawInput::Dso(dso) = &inputs[0] else { unreachable!() };
         assert_eq!(
             !dso.as_needed, retained,
@@ -400,7 +427,9 @@ fn relocated_strong_ir_demand_reopens_only_its_later_retained_shared_binding() {
                             shared_definitions: vec![b"target".to_vec()],
                             ..Default::default()
                         }));
-                        preserve(&mut inputs, &[provider], &claims, &[b"target"], &mut native, &mut facts);
+                        bald_test_support_par::par(|par| {
+                            preserve(par, &mut inputs, &[provider], &claims, &[b"target"], &mut native, &mut facts)
+                        });
                         let reopened = first == 0 && provider == 3 && !conditional && !weak && visibility == 0;
                         assert_eq!(
                             !facts.as_ref().unwrap().replayed_shared.is_empty(),

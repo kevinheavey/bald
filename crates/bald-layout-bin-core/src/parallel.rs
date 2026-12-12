@@ -198,7 +198,7 @@ pub(super) fn bin<'link>(
             // reads neither the fold's sections nor its offsets: run it
             // beside the serial fold.
             let (folded, reconciled) =
-                par.join(|_| fold(), |_| ps.reconcile(storage, cache, files, &merge_inputs, opts.naming()));
+                par.join(|_| fold(), |par| ps.reconcile(par, storage, cache, files, &merge_inputs, opts.naming()));
             folded?;
             Some(reconciled?)
         }
@@ -208,9 +208,9 @@ pub(super) fn bin<'link>(
             // the fold instead of after it.
             let (folded, deduplicated) = par.join(
                 |_| fold(),
-                |_| {
+                |par| {
                     let scanned = match pipeline {
-                        Some(MergePreparation::Pipeline { loaded_indices, scans }) => bald_par::temp_root(|par| {
+                        Some(MergePreparation::Pipeline { loaded_indices, scans }) => {
                             scan_merge_sections_dispatch_pipelined(
                                 par,
                                 storage,
@@ -221,19 +221,17 @@ pub(super) fn bin<'link>(
                                 loaded_indices,
                                 scans,
                             )
-                        }),
-                        _ => bald_par::temp_root(|par| {
-                            scan_merge_sections_dispatch(
-                                par,
-                                storage,
-                                cache.read(),
-                                files,
-                                &merge_inputs,
-                                opts.mode.relocatable(),
-                            )
-                        }),
+                        }
+                        _ => scan_merge_sections_dispatch(
+                            par,
+                            storage,
+                            cache.read(),
+                            files,
+                            &merge_inputs,
+                            opts.mode.relocatable(),
+                        ),
                     };
-                    record_and_dedup(storage, cache, files, &merge_inputs, scanned?, opts.naming())
+                    record_and_dedup(par, storage, cache, files, &merge_inputs, scanned?, opts.naming())
                 },
             );
             folded?;

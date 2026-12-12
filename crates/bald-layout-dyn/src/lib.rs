@@ -159,7 +159,9 @@ pub fn build_dynamic_shape(
         has_pc_relative_imports,
         notoc_plt,
         toc_base,
-    } = inputs::collect(files, dsos, access.get(), outsecs, (placements, folds), opts.scan, pre)?;
+    } = bald_par::temp_root(|par| {
+        inputs::collect(par, files, dsos, access.get(), outsecs, (placements, folds), opts.scan, pre)
+    })?;
     let auth_records = if let Some(sites) = auth_data_sites.as_deref() {
         bald_pauth_data::count(
             bald_pauth_data::Binding {
@@ -231,13 +233,16 @@ pub fn build_dynamic_shape(
             opts.info.diagnostics,
             opts.info.replay_warning,
         );
-        bald_layout_dyn_refs::check_excluded_references(
-            files,
-            dsos,
-            access.get(),
-            &opts.scan.prepare,
-            (&selection.used_dsos, placements),
-        )?;
+        bald_par::temp_root(|par| {
+            bald_layout_dyn_refs::check_excluded_references(
+                par,
+                files,
+                dsos,
+                access.get(),
+                &opts.scan.prepare,
+                (&selection.used_dsos, placements),
+            )
+        })?;
         bald_par::temp_root(|par| {
             bald_layout_dyn_scan::drop_unneeded_exports(
                 par,
@@ -261,23 +266,28 @@ pub fn build_dynamic_shape(
                 import_order: &mut import_order,
             },
         )?;
-        let mut metadata = bald_layout_dyn_info::build_dyn_info(bald_layout_dyn_info::DynInfoRequest {
-            direct_sites,
-            files,
-            dsos,
-            resolution: access.get(),
-            dso_name_globals: &dso_name_globals,
-            outsecs,
-            options: opts.info,
-            import_flags: &import_flags,
-            import_order: &import_order,
-            exports,
-            export_node,
-            explicit_ver,
-            preemptible,
-            selection,
-            relr_provider: relr.provider,
-            mark_plt: opts.output.mark_plt && opts.output.arch == bald_elf_types::Arch::X86_64,
+        let mut metadata = bald_par::temp_root(|par| {
+            bald_layout_dyn_info::build_dyn_info(
+                par,
+                bald_layout_dyn_info::DynInfoRequest {
+                    direct_sites,
+                    files,
+                    dsos,
+                    resolution: access.get(),
+                    dso_name_globals: &dso_name_globals,
+                    outsecs,
+                    options: opts.info,
+                    import_flags: &import_flags,
+                    import_order: &import_order,
+                    exports,
+                    export_node,
+                    explicit_ver,
+                    preemptible,
+                    selection,
+                    relr_provider: relr.provider,
+                    mark_plt: opts.output.mark_plt && opts.output.arch == bald_elf_types::Arch::X86_64,
+                },
+            )
         })?;
         objects::bind(files, access.get(), &mut got, &mut metadata, !opts.output.pie, gnu_relaxed_got.as_deref());
         metadata.ppc64_multi_toc = notoc_plt;
@@ -348,21 +358,24 @@ pub fn build_dynamic_shape(
         (false, true) => count_abs64_dynamic_relocations::<false, true>,
         (false, false) => count_abs64_dynamic_relocations::<false, false>,
     };
-    let mut counts = count_absolute(
-        files,
-        access.get(),
-        dynamic.metadata().is_some(),
-        dynamic.preemptible(),
-        (&global_flags, &iplt),
-        &abs64_sites,
-        pic,
-        relr.enabled.then(|| opts.output.arch.word_size()),
-        (&outsecs.secs, placements),
-        (opts.output.arch, opts.output.lld),
-        deletions,
-        &tags,
-        absolute_hint,
-    )?;
+    let mut counts = bald_par::temp_root(|par| {
+        count_absolute(
+            par,
+            files,
+            access.get(),
+            dynamic.metadata().is_some(),
+            dynamic.preemptible(),
+            (&global_flags, &iplt),
+            &abs64_sites,
+            pic,
+            relr.enabled.then(|| opts.output.arch.word_size()),
+            (&outsecs.secs, placements),
+            (opts.output.arch, opts.output.lld),
+            deletions,
+            &tags,
+            absolute_hint,
+        )
+    })?;
     if let Some(sites) = auth_data_sites.as_deref() {
         let authenticated = bald_pauth_data::count(
             bald_pauth_data::Binding {
@@ -389,18 +402,21 @@ pub fn build_dynamic_shape(
             error,
         )?;
         if opts.output.lld && opts.output.arch == bald_elf_types::Arch::X86_64 {
-            counts = relocations::without_textrel(
-                files,
-                access.get(),
-                dynamic.preemptible(),
-                (&global_flags, &iplt),
-                &mut abs64_sites,
-                pic,
-                relr.enabled.then(|| opts.output.arch.word_size()),
-                (&outsecs.secs, placements),
-                deletions,
-                opts.script.is_some(),
-            )?;
+            counts = bald_par::temp_root(|par| {
+                relocations::without_textrel(
+                    par,
+                    files,
+                    access.get(),
+                    dynamic.preemptible(),
+                    (&global_flags, &iplt),
+                    &mut abs64_sites,
+                    pic,
+                    relr.enabled.then(|| opts.output.arch.word_size()),
+                    (&outsecs.secs, placements),
+                    deletions,
+                    opts.script.is_some(),
+                )
+            })?;
         }
     }
     let got_imports = dynamic.metadata().map(|metadata| metadata.glob_dat.as_slice());

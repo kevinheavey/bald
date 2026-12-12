@@ -255,9 +255,12 @@ pub fn patch(
             &roots.required().chain(entry_target).chain(init_target).collect::<Vec<_>>(),
         )
     })?;
-    let pulled = bald_macho_incr_pull::dropped_definers(&changed, &parsed, &state, &removed);
+    let pulled =
+        bald_par::temp_root(|par| bald_macho_incr_pull::dropped_definers(par, &changed, &parsed, &state, &removed));
     if !pulled.is_empty() {
-        let loaded = bald_macho_incr_pull::load_objects(request.context, &state, &pulled, &renamed)?;
+        let loaded = bald_par::temp_root(|par| {
+            bald_macho_incr_pull::load_objects(par, request.context, &state, &pulled, &renamed)
+        })?;
         parsed.extend(parse(&loaded)?);
         changed.extend(loaded);
     }
@@ -284,19 +287,22 @@ pub fn patch(
             Some(objects) => objects,
             None => parse(&changed)?,
         };
-        match bald_macho_incr_place::place::prepare(
-            image.arch,
-            &changed,
-            objects,
-            &state,
-            split,
-            &old_bytes,
-            &new_imports,
-            &removed,
-            &|name| entry_target == Some(name) || init_target == Some(name),
-            &|name| roots.requires(name),
-            (request.symbols.exported, request.symbols.unexported),
-        ) {
+        match bald_par::temp_root(|par| {
+            bald_macho_incr_place::place::prepare(
+                par,
+                image.arch,
+                &changed,
+                objects,
+                &state,
+                split,
+                &old_bytes,
+                &new_imports,
+                &removed,
+                &|name| entry_target == Some(name) || init_target == Some(name),
+                &|name| roots.requires(name),
+                (request.symbols.exported, request.symbols.unexported),
+            )
+        }) {
             Ok(mini) => break mini,
             Err(bald_macho_incr_place::place::Refusal::Fail(reason)) => return Err(reason),
             Err(bald_macho_incr_place::place::Refusal::More { pull, mut imports }) => {
@@ -354,7 +360,9 @@ pub fn patch(
                 let mut present: rustc_hash::FxHashSet<usize> =
                     (changed.iter()).map(|object| object.index).chain(removed.iter().copied()).collect();
                 let pull = bald_macho_incr_pull::dependency_closure(&state, pull, &mut present);
-                changed.extend(bald_macho_incr_pull::load_objects(request.context, &state, &pull, &renamed)?);
+                changed.extend(bald_par::temp_root(|par| {
+                    bald_macho_incr_pull::load_objects(par, request.context, &state, &pull, &renamed)
+                })?);
                 if (changed.len(), new_imports.len()) == before {
                     return Err("the dependency closure made no progress".into());
                 }

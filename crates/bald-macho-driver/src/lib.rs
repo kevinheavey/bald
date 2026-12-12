@@ -494,27 +494,30 @@ fn link_inner(
         lto_emitted,
         missing_autolinks,
         foreign_objects,
-    } = load(
-        input_context,
-        LoadRequest {
-            output,
-            inputs,
-            lib_dirs,
-            entry,
-            shared,
-            relocatable,
-            incremental,
-            init,
-            trace,
-            why_load,
-            llvm_options,
-            options: macho_args,
-            undefined,
-            reexports: &reexports,
-        },
-        diagnostics,
-        &mut |phase| timer.phase(phase),
-    )?;
+    } = bald_par::temp_root(|par| {
+        load(
+            par,
+            input_context,
+            LoadRequest {
+                output,
+                inputs,
+                lib_dirs,
+                entry,
+                shared,
+                relocatable,
+                incremental,
+                init,
+                trace,
+                why_load,
+                llvm_options,
+                options: macho_args,
+                undefined,
+                reexports: &reexports,
+            },
+            diagnostics,
+            &mut |phase| timer.phase(phase),
+        )
+    })?;
     // As ld64.lld: the index files, or the bitcode, are the output.
     if index_only {
         return Ok(());

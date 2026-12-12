@@ -42,7 +42,7 @@ pub type Shadowed<'a> = dyn Fn(usize, &[u8]) -> bool + Sync + 'a;
 /// the start of extraction, which does not consult the check until every
 /// member's definitions are numbered.
 pub struct Shadow<'a> {
-    pub prepare: &'a (dyn Fn() -> Result<()> + Sync + 'a),
+    pub prepare: &'a (dyn Fn(&bald_par::Par) -> Result<()> + Sync + 'a),
     pub shadowed: &'a Shadowed<'a>,
 }
 type ArchiveOrder = FxHashMap<usize, (usize, usize)>;
@@ -174,7 +174,7 @@ fn extract_archive_members_in<'link>(
             (names, definers, member_ids, object_ids, roots)
         };
         let ((names, mut definers, mut member_ids, object_ids, roots), prepared) =
-            par.join(number, |_| shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)()));
+            par.join(number, |par| shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)(par)));
         prepared?;
         // A name whose first definer comes after a dylib exporting it is
         // the dylib's: no member is loaded for it.
@@ -365,12 +365,10 @@ pub fn load_archive<'link>(
         && !rlib
         && bald_performance_policy::macho::PRODUCTION.lazy_archive_symbols(macho.len())
     {
-        return Ok(LoadedInput::Archive({
-            par_collect_ok(
-                par,
-                par.into_iter(macho).map(|member| ArchiveMember::scan(member.name.to_string(), member.data)),
-            )
-        }?));
+        return Ok(LoadedInput::Archive(par_collect_ok(
+            par,
+            par.into_iter(macho).map(|member| ArchiveMember::scan(member.name.to_string(), member.data)),
+        )?));
     }
     // Retain the eager fast path for valid dense archives. Failed members
     // can still supply lazy names, but demanded/forced providers must parse.

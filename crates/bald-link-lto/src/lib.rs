@@ -138,7 +138,7 @@ fn claim_inputs<'link: 'names, 'names>(
     );
     if symbol_options.extraction.ld_lld {
         for dso in symbol_options.needed {
-            record_shared(&mut native, dso);
+            bald_par::temp_root(|par| record_shared(par, &mut native, dso));
             native.references.extend(dso_references(dso));
         }
     }
@@ -266,7 +266,7 @@ fn claim_inputs<'link: 'names, 'names>(
             }
             RawInput::Dso(dso) => {
                 if symbol_options.extraction.ld_lld || !dso.as_needed {
-                    record_shared(&mut native, &dso);
+                    bald_par::temp_root(|par| record_shared(par, &mut native, &dso));
                     native.references.extend(dso_references(&dso));
                 } else {
                     for name in dso_references(&dso) {
@@ -560,7 +560,9 @@ pub fn run<'link: 'options, 'options>(
             wrapping::strong_definitions(claimed.iter().flat_map(|file| &file.symbols), options.symbols.wrap);
     }
     if !options.symbols.extraction.ld_lld {
-        bald_lto_rescan::reload::reopen_commons(&mut kept, &kept_positions, &claimed, &mut native);
+        bald_par::temp_root(|par| {
+            bald_lto_rescan::reload::reopen_commons(par, &mut kept, &kept_positions, &claimed, &mut native)
+        });
         bald_lto_symbols::initial_bindings::preserve_with_native_history(
             &mut kept,
             &lto_references,
@@ -599,16 +601,19 @@ pub fn run<'link: 'options, 'options>(
             &claimed,
             &mut native,
         );
-        bald_lto_rescan::reload::preserve_with_plan(
-            &mut kept,
-            &kept_positions,
-            &claimed,
-            &lto_references,
-            options.symbols.undefined.iter().map(|name| name.as_bytes()),
-            options.symbols.extraction.expressions,
-            &mut native,
-            &mut ir,
-        );
+        bald_par::temp_root(|par| {
+            bald_lto_rescan::reload::preserve_with_plan(
+                par,
+                &mut kept,
+                &kept_positions,
+                &claimed,
+                &lto_references,
+                options.symbols.undefined.iter().map(|name| name.as_bytes()),
+                options.symbols.extraction.expressions,
+                &mut native,
+                &mut ir,
+            )
+        });
         if !native.common_bindings.is_empty() {
             ir.get_or_insert_with(Default::default).common_bindings = std::mem::take(&mut native.common_bindings);
         }

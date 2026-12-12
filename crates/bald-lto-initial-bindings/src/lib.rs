@@ -7,46 +7,50 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub type InitialOrder<'a, 'link> = (&'a [usize], Option<&'a [usize]>, &'a [ClaimedFile<'link>]);
 
 #[cold]
-pub fn preserve(inputs: &mut [RawInput<'_>], references: &[&[u8]]) {
-    preserve_at(inputs, references, None);
+pub fn preserve(par: &bald_par::Par, inputs: &mut [RawInput<'_>], references: &[&[u8]]) {
+    preserve_at(par, inputs, references, None);
 }
 
 /// Input positions distinguish a pending default alias read after IR from
 /// an earlier DSO that codegen must not reopen retroactively.
 #[cold]
 pub fn preserve_at<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
 ) {
-    preserve_with_history(inputs, references, order, &[]);
+    preserve_with_history(par, inputs, references, order, &[]);
 }
 
 /// Retention after a DSO's original read does not restore its displaced aliases.
 #[cold]
 pub fn preserve_with_history<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
     deferred: &[usize],
 ) {
-    preserve_bindings(inputs, references, order, deferred, None);
+    preserve_bindings(par, inputs, references, order, deferred, None);
 }
 
 /// Original regular references may already bind a retained versioned DSO
 /// even when an unrelated IR file starts an earlier library rescan.
 #[cold]
 pub fn preserve_with_native_history<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
     deferred: &[usize],
     native: &NativeSymbols<'_>,
 ) {
-    preserve_bindings(inputs, references, order, deferred, Some(native));
+    preserve_bindings(par, inputs, references, order, deferred, Some(native));
 }
 
 fn preserve_bindings<'link>(
+    par: &bald_par::Par,
     inputs: &mut [RawInput<'link>],
     references: &[&[u8]],
     order: Option<InitialOrder<'_, 'link>>,
@@ -154,7 +158,7 @@ fn preserve_bindings<'link>(
                 }
             }
         } else {
-            for (&name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
+            for (&name, symbol) in dso.defs.iter(par) {
                 if references.contains(name) {
                     bound.entry(name).or_insert(symbol.version);
                 }
