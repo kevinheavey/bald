@@ -649,7 +649,7 @@ bald-llvm-lto-output = { path = "crates/bald-llvm-lto-output", version = "4.0.0"
 bald-llvm-lto-policy = { path = "crates/bald-llvm-lto-policy", version = "4.0.0" }
 bald-llvm-lto-types = { path = "crates/bald-llvm-lto-types", version = "4.0.0" }
 bald-llvm-wasm-metadata = { path = "crates/bald-llvm-wasm-metadata", version = "4.0.0" }
-bald-llvm-yaml = { path = "crates/bald-llvm-yaml", version = "1.0.1" }
+bald-llvm-yaml = { path = "crates/bald-llvm-yaml", version = "1.1.0" }
 bald-llvm-yaml-scanner = { path = "crates/bald-llvm-yaml-scanner", version = "2.0.0" }
 bald-loader-host = { path = "crates/bald-loader-host", version = "3.0.0" }
 bald-locale-fnmatch = { path = "crates/bald-locale-fnmatch", version = "2.0.0" }

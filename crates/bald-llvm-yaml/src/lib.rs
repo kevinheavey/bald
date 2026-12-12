@@ -141,9 +141,14 @@ impl<'a> Stream<'a> {
     }
 
     /// Fail, with a diagnostic, at a collection nested deeper than `depth`.
-    pub fn with_max_depth<const DEPTH: usize>(mut self) -> Self {
-        self.max_depth = DEPTH;
+    pub fn with_max_depth(mut self, depth: usize) -> Self {
+        self.max_depth = depth;
         self
+    }
+
+    /// `with_max_depth` with the depth fixed at compile time.
+    pub fn with_max_depth_of<const DEPTH: usize>(self) -> Self {
+        self.with_max_depth(DEPTH)
     }
 
     /// Whether the scanner recorded a failure, including one without a diagnostic.
