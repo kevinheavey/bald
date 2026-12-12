@@ -21,8 +21,8 @@ fn macho_links(source: &str, check: impl Fn(&Path, bool)) {
     for threads in ["--threads=1", "--threads=4"] {
         for folded in [false, true] {
             let image = t.path("out.dylib");
-            for revision in [1, 2] {
-                // Change an independent object to exercise retained ICF analysis.
+            for revision in [1u64, 2] {
+                // Change an independent object without moving any exports.
                 let version = t.cc_for(
                     "x86_64-apple-macos11",
                     "version.s",
@@ -39,16 +39,15 @@ fn macho_links(source: &str, check: impl Fn(&Path, bool)) {
                     .arg(&image)
                     .env("BALD_CACHE", t.path("cache"))
                     .checked_as("link Mach-O relocation identities");
+                let bytes = std::fs::read(&image).unwrap();
+                let address = macho_symbol(&image, "_revision");
+                assert_eq!(read_at_vmaddr(&bytes, address, 8).unwrap(), revision.to_le_bytes());
                 if folded && revision == 2 {
+                    // Mach-O recomputes layout and folds. The unchanged export
+                    // trie still exercises reuse while we check the new image.
                     let stats = String::from_utf8_lossy(&linked.stderr);
                     assert!(
-                        stats.contains("incremental replan: reused 2 chunks")
-                            || stats.contains("incremental icf: reused 1")
-                            || stats.lines().any(|line| line
-                                .strip_prefix("bald: incremental icf-candidates: reused ")
-                                .and_then(|rest| rest.split_whitespace().next())
-                                .and_then(|count| count.parse::<usize>().ok())
-                                .is_some_and(|count| count > 0)),
+                        stats.contains("incremental export-metadata: reused 1 groups, rebuilt 0 groups"),
                         "{stats}"
                     );
                 }
