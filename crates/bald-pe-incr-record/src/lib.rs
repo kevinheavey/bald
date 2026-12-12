@@ -1,6 +1,7 @@
 pub mod fallback;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_par::ParIteratorExt;
 use bald_pe_incr_model::{ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_state::state::{State, name_key};
@@ -260,7 +261,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         .iter(inputs.objects)
         .zip(par.iter_mut(&mut ranges))
         .enumerate()
-        .map(|(oi, (object, ranges))| {
+        .map_par(|par, (oi, (object, ranges))| {
             let invariants = &invariants[oi];
             ObjectState {
                 name: object.name.clone(),
@@ -268,12 +269,13 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
                 discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
+                    par,
                     object,
                     &p.comdats[oi],
                     |si| p.placements[oi][si].discarded(),
                     |name| inputs.definitions.contains_key(name),
                 ),
-                contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(object, &p.comdats[oi]),
+                contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(par, object, &p.comdats[oi]),
                 has_directives: (0..object.sections.len()).any(|si| object.section_name_at(si) == b".drectve"),
                 section_flags: bald_pe_incr_refs::policy::section_flags(
                     object

@@ -327,7 +327,7 @@ fn place_in(
     let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state, Some(&leader_keys))?;
     // A COMDAT kept by comparing contents might now select another copy,
     // unless the object's copies are as they were (`comdat_selection_digest`).
-    let comdats = bald_pe_incr_refs::policy::comdat_digests(object, &roles, |si| keep[si] == Some(false));
+    let comdats = bald_pe_incr_refs::policy::comdat_digests(par, object, &roles, |si| keep[si] == Some(false));
     if comdats.0 != state.objects[oi].discarded_comdats {
         let contents = roles.iter().any(|role| {
             matches!(role, Some(Comdat::Leader { selection, .. })

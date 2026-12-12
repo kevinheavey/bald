@@ -54,7 +54,8 @@ fn native_merge_preserves_traditional_directory_coordinates_and_reserved_null() 
             iat_off: 96,
             iat_size: 16,
         });
-        bald_pe_directory_merge::apply_objects(&mut p, &[], &objects, 32).unwrap();
+        bald_test_support_par::par(|par| bald_pe_directory_merge::apply_objects(par, &mut p, &[], &objects, 32))
+            .unwrap();
         if !reserved {
             // Plain native chunks still use their individual alignments.
             assert_eq!(p.merged[0].unwrap().offset, 0);
@@ -93,7 +94,7 @@ type Merged = (Vec<(usize, u64, bool)>, Vec<usize>, Vec<u64>, Vec<Option<(usize,
 
 fn merged(shape: MergeShape) -> Merged {
     let mut p = fixture(7, shape);
-    bald_pe_directory_merge::apply(&mut p, &[]).unwrap();
+    bald_test_support_par::par(|par| bald_pe_directory_merge::apply(par, &mut p, &[])).unwrap();
     (
         p.placements.iter().flatten().map(|place| (place.out.index(), place.off, place.dropped)).collect(),
         p.order.iter().map(|id| id.index()).collect(),
@@ -156,6 +157,6 @@ fn missing_sources_leave_placements_and_a_self_merge_is_cyclic() {
     assert_eq!(merges, [None; 4]);
     let mut p = fixture(32, MergeShape::None);
     p.deferred_merges = vec![(b".pdata", b".pdata")];
-    let error = bald_pe_directory_merge::apply(&mut p, &[]).unwrap_err();
+    let error = bald_test_support_par::par(|par| bald_pe_directory_merge::apply(par, &mut p, &[])).unwrap_err();
     assert_eq!(error.to_string(), "cyclic PE directory merge");
 }

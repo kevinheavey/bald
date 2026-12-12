@@ -25,6 +25,7 @@ bald-pe-write-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-pe-prepared = { path = "../bald-test-support-pe-prepared" }
 
