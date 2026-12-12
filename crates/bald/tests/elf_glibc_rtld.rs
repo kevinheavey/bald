@@ -5,6 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::{link_image, loader_module, loader_program, program_interpreter};
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,37 +13,23 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
-    let target = t.path(name);
-    with_bald("cc", t)
-        .arg("-Wl,--no-as-needed")
-        .args(objects)
-        .args(flags)
-        .output_file(&target)
-        .checked_as(&format!("link loader fixture {name}"));
-    target
+fn finish(t: &TestDir, name: &str, mut command: Command) -> PathBuf {
+    link_image(t, name, &mut command, &format!("link loader fixture {name}"))
 }
 
 fn program(t: &mut TestDir, source: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
     let main = t.obj("main.c", source, &["-fPIE"]);
-    let objects = std::iter::once(main.as_path()).chain(inputs.iter().copied()).collect::<Vec<_>>();
-    let args = ["-pie", "-ldl"].into_iter().chain(flags.iter().copied()).collect::<Vec<_>>();
-    link(t, "program", &objects, &args)
+    finish(t, "program", loader_program(t, &main, inputs, flags))
 }
 
 fn library(t: &mut TestDir, file: &str, soname: &str, source: &str, inputs: &[&Path]) -> PathBuf {
     let obj = t.obj(&format!("{soname}.c"), source, &["-fPIC"]);
-    let objects = std::iter::once(obj.as_path()).chain(inputs.iter().copied()).collect::<Vec<_>>();
-    link(t, file, &objects, &["-shared", &format!("-Wl,-soname,{soname}")])
+    finish(t, file, loader_module(t, &obj, inputs, soname, &[]))
 }
 
 fn interpreter(image: &Path) -> PathBuf {
     let headers = readelf_stdout(&["-Wl"], image);
-    headers
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("PT_INTERP missing: {headers}"))
+    program_interpreter(&headers).unwrap_or_else(|| panic!("PT_INTERP missing: {headers}"))
 }
 
 fn loader(t: &mut TestDir) -> PathBuf {
@@ -399,7 +386,9 @@ int main(int argc, char **argv) {
 "#,
         &["-fno-pie"],
     );
-    let exe = link(&t, "static-tool", &[&object], &["-static", "-no-pie"]);
+    let mut driver = with_bald("cc", &t);
+    driver.arg("-Wl,--no-as-needed").arg(&object).args(["-static", "-no-pie"]);
+    let exe = finish(&t, "static-tool", driver);
     let normal = command(&loader).arg(&exe).arg("--help").checked_as("run static tool under the loader");
     assert_eq!(normal.stdout, b"Usage: static-tool [OPTION...]\n");
     let override_name = command(&loader)

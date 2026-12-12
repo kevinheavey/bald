@@ -4,6 +4,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::link_image;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -23,14 +24,9 @@ fn compile(t: &TestDir, file: &str, configs: &[&str]) -> PathBuf {
 }
 
 fn link(t: &TestDir, file: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(file);
-    with_bald("cc", t)
-        .args(flags)
-        .args(["-Wl,--no-as-needed", "-Wl,-rpath,$ORIGIN"])
-        .args(objects)
-        .output_file(&image)
-        .checked_as("link init/fini fixture");
-    image
+    let mut command = with_bald("cc", t);
+    command.args(flags).args(["-Wl,--no-as-needed", "-Wl,-rpath,$ORIGIN"]).args(objects);
+    link_image(t, file, &mut command, "link init/fini fixture")
 }
 
 fn library(t: &TestDir, configs: &[&str]) -> PathBuf {

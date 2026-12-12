@@ -4,20 +4,16 @@
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_drivers::glibc::link_image;
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(file);
-    with_bald("cc", t)
-        .current_dir(t.dir.path())
-        .args(inputs)
-        .args(flags)
-        .output_file(&image)
-        .checked_as(&format!("link ELF metadata fixture {file}"));
-    image
+    let mut command = with_bald("cc", t);
+    command.current_dir(t.dir.path()).args(inputs).args(flags);
+    link_image(t, file, &mut command, &format!("link ELF metadata fixture {file}"))
 }
 
 const PIC_SOURCE: &str = r#"

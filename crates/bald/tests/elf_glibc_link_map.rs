@@ -4,18 +4,12 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_drivers::glibc::cc_image;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t)
-        .args(objects)
-        .args(flags)
-        .output_file(&image)
-        .checked_as(&format!("link object lookup fixture {name}"));
-    image
+    cc_image(t, name, objects, flags, &format!("link object lookup fixture {name}"))
 }
 
 fn library(t: &mut TestDir, name: &str, nodelete: bool) {

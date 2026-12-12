@@ -5,20 +5,16 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::glibc::link_image;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, objects: &[&Path], args: &[&str]) -> PathBuf {
-    let image = t.path(name);
-    with_bald("cc", t)
-        .current_dir(t.dir.path())
-        .args(objects)
-        .args(args)
-        .output_file(&image)
-        .checked_as("link glibc loader fixture");
-    image
+    let mut command = with_bald("cc", t);
+    command.current_dir(t.dir.path()).args(objects).args(args);
+    link_image(t, name, &mut command, "link glibc loader fixture")
 }
 
 #[test]

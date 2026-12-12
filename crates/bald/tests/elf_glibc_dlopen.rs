@@ -3,42 +3,33 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_drivers::glibc::{link_image, loader_module, loader_program};
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_dynamic::driver::with_bald;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+fn finish(t: &TestDir, file: &str, mut command: Command) -> PathBuf {
+    command.args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"]).current_dir(t.dir.path());
+    link_image(t, file, &mut command, &format!("link {file}"))
+}
+
 fn link(t: &TestDir, file: &str, objects: &[&Path], flags: &[&str]) -> PathBuf {
-    let image = t.path(file);
-    with_bald("cc", t)
-        .arg("-Wl,--no-as-needed")
-        .args(objects)
-        .args(flags)
-        .args(["-Wl,-rpath,$ORIGIN", "-Wl,-z,lazy"])
-        .current_dir(t.dir.path())
-        .output_file(&image)
-        .checked_as(&format!("link {file}"));
-    image
+    let mut command = with_bald("cc", t);
+    command.arg("-Wl,--no-as-needed").args(objects).args(flags);
+    finish(t, file, command)
 }
 
 fn module(t: &mut TestDir, file: &str, source: &str, deps: &[&Path], flags: &[&str]) -> PathBuf {
     let object = t.obj(&format!("{file}.c"), source, &["-fPIC"]);
-    let mut inputs = vec![object.as_path()];
-    inputs.extend_from_slice(deps);
-    let mut args = vec!["-shared"];
-    let soname = format!("-Wl,-soname,{file}");
-    args.push(&soname);
-    args.extend_from_slice(flags);
-    link(t, file, &inputs, &args)
+    finish(t, file, loader_module(t, &object, deps, file, flags))
 }
 
 fn build_program(t: &mut TestDir, source: &str, deps: &[&Path]) -> PathBuf {
     let source = format!("#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\n{source}");
     let object = t.obj("program.c", &source, &["-fPIE"]);
-    let mut inputs = vec![object.as_path()];
-    inputs.extend_from_slice(deps);
-    link(t, "program", &inputs, &["-pie", "-ldl", "-rdynamic"])
+    finish(t, "program", loader_program(t, &object, deps, &["-rdynamic"]))
 }
 
 fn check(image: &Path, expected: &str) {

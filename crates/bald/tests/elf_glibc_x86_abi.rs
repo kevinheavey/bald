@@ -4,14 +4,12 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_dynamic::driver::with_bald;
+use bald_test_support_drivers::glibc::cc_image;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    with_bald("cc", t).args(inputs).args(flags).output_file(&path).checked_as(&format!("link x86 ABI fixture {name}"));
-    path
+    cc_image(t, name, inputs, flags, &format!("link x86 ABI fixture {name}"))
 }
 
 fn quad(pie: bool, exported: bool, addend: i64) {
