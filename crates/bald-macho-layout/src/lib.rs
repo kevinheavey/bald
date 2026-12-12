@@ -152,7 +152,11 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
             if opts.bounded.contains(&OutputSectionId::from_usize_unchecked(index)) {
                 continue;
             }
-            os.size += bald_macho_core::incremental_reserve(os);
+            let reserve = bald_macho_core::incremental_reserve(os);
+            if bald_macho_core::exact_data(&os.segname, &os.sectname, os.flags) {
+                os.private_tail = reserve;
+            }
+            os.size += reserve;
             if os.segname == "__DATA" && os.sectname == "__data" {
                 os.align_pow2 = os.align_pow2.max(selector_align);
                 os.size = checked_align_up(
@@ -492,6 +496,7 @@ mod tests {
 
     fn text_section(size: u64) -> OutSec {
         OutSec {
+            private_tail: 0,
             segname: "__TEXT".into(),
             sectname: "__text".into(),
             flags: S_ATTR_PURE_INSTRUCTIONS,

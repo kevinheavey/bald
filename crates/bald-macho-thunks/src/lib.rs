@@ -338,6 +338,7 @@ mod tests {
         thunks.sites.insert((atom, 0), Slot { out_sec: section, offset: 8, writes: true });
         thunks.sites.insert((atom, 2), Slot { out_sec: section, offset: 8, writes: false });
         let sections = vec![OutSec {
+            private_tail: 0,
             segname: "__TEXT".into(),
             sectname: "__text".into(),
             flags: 0,
@@ -377,6 +378,7 @@ mod tests {
     fn routed_thunk(at: u64, target: u64) -> Result<[u8; 12]> {
         let atom = AtomId::from_indices_unchecked(0, 0);
         let section = OutSec {
+            private_tail: 0,
             segname: "__TEXT".into(),
             sectname: "__text".into(),
             flags: 0,

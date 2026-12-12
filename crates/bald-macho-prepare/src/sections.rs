@@ -156,6 +156,7 @@ fn merge_impl<const ROUTED: bool>(
         let index = *output_of_key[key].get_or_insert_with(|| {
             let section = &objects[atom.object().index()].sections[atom.section().index()];
             output.push(OutSec {
+                private_tail: 0,
                 segname: section_names::<ROUTED>(section, separate_cstring_literals, routing).0.to_owned(),
                 sectname: section_names::<ROUTED>(section, separate_cstring_literals, routing).1.to_owned(),
                 flags: section.flags,

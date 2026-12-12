@@ -54,6 +54,7 @@ pub fn run() {
             let tls = i % 4 != 0 && i % 11 == 0;
             let zerofill = i % 4 != 0 && i % 7 == 0;
             OutSec {
+                private_tail: 0,
                 segname: segment.into(),
                 sectname: name,
                 flags: if i % 4 == 0 {

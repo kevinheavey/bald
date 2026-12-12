@@ -60,6 +60,7 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
                         Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset: 0 }),
                     );
                     OutSec {
+                        private_tail: 0,
                         segname: section.segname.to_string(),
                         sectname: section.sectname.to_string(),
                         flags: section.flags,

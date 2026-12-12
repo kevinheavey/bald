@@ -40,7 +40,10 @@ pub fn extend_tails(
             by_key.entry(before.key).and_modify(|seen| *seen = usize::MAX).or_insert(index);
         }
         for (ai, atom) in object.sections.iter().enumerate() {
-            if !live[oi][ai] || atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0 {
+            if !live[oi][ai]
+                || atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0
+                    && !bald_macho_core::exact_data(&atom.segname, &atom.sectname, atom.flags)
+            {
                 continue;
             }
             let Some(&index) = by_key.get(&keys[oi][ai]).filter(|&&index| index != usize::MAX) else {
@@ -188,7 +191,9 @@ pub fn frees_fixed_entry(old: &[Vec<AtomState>], taken: &[Vec<bool>], sections: 
     old.iter().zip(taken).any(|(atoms, taken)| {
         atoms.iter().zip(taken).any(|(atom, &taken)| {
             let out = &sections[atom.out_sec as usize];
-            !taken && !bald_macho_core::incremental_section(&out.segname, &out.sectname, out.flags)
+            !taken
+                && (!bald_macho_core::incremental_section(&out.segname, &out.sectname, out.flags)
+                    || bald_macho_core::exact_data(&out.segname, &out.sectname, out.flags))
         })
     })
 }
