@@ -1,0 +1,19 @@
+[package]
+name = "bald-arm-exidx-walk"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-arm.workspace = true
+bald-par.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

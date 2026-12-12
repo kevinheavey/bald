@@ -1,0 +1,28 @@
+[package]
+name = "bald-elf-replace-tables"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace-arch.workspace = true
+bald-elf-replace-dynsym.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-headers.workspace = true
+bald-elf-replace-image.workspace = true
+bald-elf-replace-object.workspace = true
+bald-elf-replace-plan.workspace = true
+bald-elf-replace-relr.workspace = true
+bald-elf-replace-state.workspace = true
+bald-elf-replace-tls.workspace = true
+bald-elf-replace-unwind.workspace = true
+bald-elf-types.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

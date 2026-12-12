@@ -30,15 +30,14 @@ bald-elf-replace-debug.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-room.workspace = true
-bald-elf-replace-relr.workspace = true
 bald-elf-replace-reloc.workspace = true
 bald-elf-replace-arch.workspace = true
-bald-elf-replace-unwind.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-riscv.workspace = true
 bald-elf-replace-first.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
+bald-elf-replace-tables.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

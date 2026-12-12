@@ -23,6 +23,7 @@
 mod tests;
 
 use anyhow::Result;
+use bald_arm_exidx_walk::{Description, Entries, Entry, NO_INPUT, Walk, room, table_references, unwind_kind, walk};
 use bald_elf_arm::{EXIDX_CANTUNWIND, SHT_ARM_EXIDX};
 use bald_elf_types::{EM_ARM, SHF_ALLOC, SHF_EXECINSTR};
 use bald_folded_sections::FoldedSections;
@@ -152,41 +153,6 @@ fn uncovered(
         .collect()
 }
 
-/// What an entry's second word says, as ld's merging walk compares it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Description {
-    CantUnwind,
-    Inline(u32),
-    Table,
-}
-
-fn unwind_kind(word: u32, table_reference: bool) -> Description {
-    match word {
-        _ if table_reference => Description::Table,
-        EXIDX_CANTUNWIND => Description::CantUnwind,
-        inline if inline & 0x8000_0000 != 0 => Description::Inline(inline),
-        _ => Description::Table,
-    }
-}
-
-/// GNU ld's elision (`elf32_arm_fix_exidx_coverage`), one entry at a time.
-struct Walk {
-    last: Option<Description>,
-    merge: bool,
-}
-
-impl Walk {
-    fn keeps(&mut self, unwind: Description) -> bool {
-        let elide = match unwind {
-            Description::CantUnwind => self.last == Some(Description::CantUnwind),
-            Description::Inline(_) => self.merge && self.last == Some(unwind),
-            Description::Table => false,
-        };
-        self.last = Some(unwind);
-        !elide
-    }
-}
-
 /// Grow `table` by `bytes` of entries the link adds. A script body lays the
 /// table out afresh at its final address, so the room goes there too,
 /// after its last unwind input: what the body assigns after those inputs,
@@ -210,17 +176,6 @@ fn grow(files: &[FileRef], plans: &mut [ScriptSecPlan], outsecs: &mut [OutputSec
         *advance += bytes;
     }
 }
-
-/// Per table: (output section, offset, entry order, what it says, the
-/// input (file, section) it comes from or [`NO_INPUT`]) for every entry
-/// the table will hold, in no order. Synthetic coverage has order zero;
-/// inputs and used thunks have one-based order.
-type Entries = Vec<Entry>;
-type Entry = (u32, u64, u32, Description, (u32, u32));
-/// Input entries a walk drops, as (file, section, entry).
-type Dropped = Vec<(usize, usize, usize)>;
-
-const NO_INPUT: (u32, u32) = (u32::MAX, u32::MAX);
 
 /// Each table's entries, with how many its inputs bring less those
 /// `deleted`, and which table takes the entries the link adds; none when
@@ -303,63 +258,6 @@ fn table_entries(
         }
     }
     Some((exidx, tables))
-}
-
-// Whether each entry's unwind word has an extab relocation. Offsets may be
-// unsorted, duplicated, or refer to a different field.
-fn table_references(count: usize, offsets: impl Iterator<Item = u64>) -> Vec<bool> {
-    let mut references = vec![false; count];
-    for offset in offsets {
-        if offset % 8 == 4
-            && let Ok(entry) = usize::try_from(offset / 8)
-            && let Some(referenced) = references.get_mut(entry)
-        {
-            *referenced = true;
-        }
-    }
-    references
-}
-
-/// The entries a table needs room for: those ld's walk keeps within each
-/// output section of code, and the terminating CANTUNWIND in the table
-/// that takes it, but never less than the inputs' own entries layout
-/// keeps (`copied`), which are placed in the table at their offsets.
-fn room(par: &Par, entries: &mut Entries, copied: u64, terminated: bool, merge: bool) -> u64 {
-    walk(par, entries, terminated, merge, false).0.0.max(copied)
-}
-
-/// How many entries ld's walk keeps, and, when `dropping`, the input
-/// entries it drops, as (file, section, entry), for layout to delete those
-/// it can. Before the first input or used thunk the unwinder already has
-/// no program, so synthetic prefix coverage needs no room.
-/// Also says whether every output section's last entry is a CANTUNWIND.
-fn walk(par: &Par, entries: &mut Entries, terminated: bool, merge: bool, dropping: bool) -> ((u64, bool), Dropped) {
-    // Stable, so an entry listed first stays first at its offset.
-    par.sort_by_key(entries, |&(output, offset, entry, ..)| (output, offset, entry));
-    let mut kept = u64::from(terminated);
-    let mut walk = Walk { last: None, merge };
-    let mut run = None;
-    let mut described = false;
-    let mut dropped = Vec::new();
-    let mut runs_end_unwinding = false;
-    for &(output, _, order, kind, input) in entries.iter() {
-        if run != Some(output) {
-            runs_end_unwinding |= walk.last.is_some_and(|last| last != Description::CantUnwind);
-            run = Some(output);
-            walk.last = None;
-        }
-        described |= order != 0;
-        if !described {
-            continue;
-        }
-        if walk.keeps(kind) {
-            kept += 1;
-        } else if dropping && input != NO_INPUT {
-            dropped.push((input.0 as usize, input.1 as usize, order as usize - 1));
-        }
-    }
-    runs_end_unwinding |= walk.last != Some(Description::CantUnwind);
-    ((kept, !runs_end_unwinding), dropped)
 }
 
 /// Size each table for the entries ld's walk keeps within each output

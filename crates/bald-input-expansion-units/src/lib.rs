@@ -63,7 +63,7 @@ fn lazy_indexed_unit_at<'link>(
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<usize>,
-    indexed: Option<(&bald_input_archive::index::Index<'link>, usize)>,
+    indexed: Option<(&bald_input_archive_index::Index<'link>, usize)>,
 ) -> Result<RawInput<'link>> {
     let scan = scan_member_retained(par, storage, name, data)?;
     Ok(lazy_scanned_unit_at(par, storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
@@ -75,7 +75,7 @@ fn lazy_scanned_unit_at<'link>(
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<usize>,
-    (indexed, mut scan): (Option<(&bald_input_archive::index::Index<'link>, usize)>, MemberScan<'link>),
+    (indexed, mut scan): (Option<(&bald_input_archive_index::Index<'link>, usize)>, MemberScan<'link>),
 ) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
         let names = index.names(par, offset);

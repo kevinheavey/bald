@@ -2,8 +2,9 @@
 //! replacement. Section reachability and extraction can change independently.
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
-use bald_elf_replace_moves::population::{self, Population, selection::Selection};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
+use bald_elf_replace_population::{self as population, Population, selection::Selection};
 use bald_elf_replace_state::State;
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;

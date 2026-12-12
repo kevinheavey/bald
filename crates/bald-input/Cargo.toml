@@ -9,8 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-errors.workspace = true
+bald-input-largest-first.workspace = true
 bald-par.workspace = true
-bald-args-diagnostics.workspace = true
 bald-error-core.workspace = true
 bald-input-shared.workspace = true
 bald-input-dedup.workspace = true
@@ -29,7 +30,6 @@ bald-input-scan.workspace = true
 bald-input-types.workspace = true
 bald-input-rank.workspace = true
 bald-input-libsearch.workspace = true
-bald-input-io.workspace = true
 bald-input-load.workspace = true
 bald-input-prefetch.workspace = true
 
@@ -38,6 +38,7 @@ workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
+bald-args-diagnostics.workspace = true
 bald-input-storage.workspace = true
 bald-input-name = { path = "../bald-input-name" }
 bald-args = { path = "../bald-args" }

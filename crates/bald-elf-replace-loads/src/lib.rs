@@ -2,7 +2,8 @@
 //! export, from a dynamic image, each definition some live code loads so.
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::{from_cache, stable};
 use bald_elf_replace_state::State;

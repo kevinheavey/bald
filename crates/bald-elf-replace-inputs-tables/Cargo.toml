@@ -1,0 +1,28 @@
+[package]
+name = "bald-elf-replace-inputs-tables"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-index.workspace = true
+bald-elf-replace-old.workspace = true
+bald-elf-replace-state.workspace = true
+bald-elf-types.workspace = true
+bald-input-cache-fingerprint.workspace = true
+bald-input-cache-format.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

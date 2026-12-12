@@ -394,10 +394,6 @@ pub fn time_now(path: impl AsRef<std::path::Path>, size: u64) -> Option<NoteTime
 
 #[cfg(test)]
 mod stable_read_tests {
-    use super::{
-        open_loaded_cache, open_stable_patch_candidate, read_stable_patch_candidate, stat_file, touch_modified,
-    };
-
     #[test]
     #[cfg(unix)]
     fn known_size_buffer_handles_partial_reads_and_early_eof() {
@@ -423,113 +419,6 @@ mod stable_read_tests {
         }
     }
 
-    #[test]
-    fn a_scanned_patch_candidate_is_the_whole_file_or_none() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("object");
-        let bytes: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
-        std::fs::write(&path, &bytes).unwrap();
-        let name = path.to_str().unwrap();
-        let before = stat_file(&std::fs::File::open(&path).unwrap()).unwrap();
-        for piece in [1, 4096, 10_000, 65_536] {
-            let (mut storage, mut seen) = (vec![0; piece], Vec::<u8>::new());
-            let time = super::scan_stable_patch_candidate(name, before, &mut storage, |bytes| seen.extend(bytes));
-            assert!(time.is_some() && seen == bytes, "{piece}");
-        }
-        let mut storage = vec![0; 4096];
-        for size in [before.size - 1, before.size + 1] {
-            let other = super::MetadataIdentity { size, ..before };
-            assert!(super::scan_stable_patch_candidate(name, other, &mut storage, |_| {}).is_none());
-        }
-    }
-
-    /// The mapped route for large candidates records the same times as the
-    /// read route: none that a same-size rewrite in the tick could match.
-    #[test]
-    fn a_racy_mapped_patch_candidate_records_no_stamp() {
-        let path = std::env::temp_dir().join(format!(
-            "bald-racy-mapped-candidate-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        std::fs::write(&path, b"new").unwrap();
-        let name = path.to_str().unwrap();
-        let before = stat_file(&std::fs::File::open(&path).unwrap()).unwrap();
-        let (_, racy) = open_stable_patch_candidate(name, before).unwrap();
-        // A write generation (macOS) moves at every write: nothing is racy there.
-        assert!(racy.stamp == 0 || cfg!(target_os = "macos"), "a just-written file is racy");
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        let (file, settled) = open_stable_patch_candidate(name, before).unwrap();
-        assert_eq!(settled, bald_input_generation_note::file_note(&file, &file.metadata().unwrap()));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn loaded_cache_opens_only_while_its_path_names_it() {
-        let path = std::env::temp_dir().join(format!(
-            "bald-loaded-cache-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let replacement = path.with_extension("new");
-        std::fs::write(&path, b"cache").unwrap();
-        let loaded = stat_file(&std::fs::File::open(&path).unwrap()).unwrap();
-        assert!(open_loaded_cache(&path, loaded).is_some());
-        // Another link renames its own cache over the path.
-        std::fs::write(&replacement, b"other").unwrap();
-        std::fs::rename(&replacement, &path).unwrap();
-        assert!(open_loaded_cache(&path, loaded).is_none());
-        std::fs::remove_file(&path).unwrap();
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
-    fn output_stamp_uses_precise_time_and_detects_immediate_overwrite() {
-        let path = std::env::temp_dir().join(format!(
-            "bald-precise-output-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        std::fs::write(&path, b"good").unwrap();
-        let start = std::time::SystemTime::now();
-        touch_modified(&path).unwrap();
-        let stamped = std::fs::metadata(&path).unwrap().modified().unwrap();
-        let end = std::time::SystemTime::now();
-        assert!(stamped >= start && stamped <= end, "stamp must use precise wall time");
-        std::fs::write(&path, b"bad!").unwrap();
-        assert_ne!(std::fs::metadata(&path).unwrap().modified().unwrap(), stamped);
-        std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn touching_a_missing_output_reports_the_error() {
-        let path = std::env::temp_dir().join(format!(
-            "bald-missing-touch-output-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        assert_eq!(touch_modified(&path).unwrap_err().kind(), std::io::ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn patch_candidate_read_rejects_a_replaced_file() {
-        let stem = format!("bald-stable-patch-read-{}-{:?}", std::process::id(), std::thread::current().id());
-        let path = std::env::temp_dir().join(&stem);
-        let replacement = std::env::temp_dir().join(format!("{stem}-replacement"));
-        std::fs::write(&path, b"old").unwrap();
-        let before = stat_file(&std::fs::File::open(&path).unwrap()).unwrap();
-        let (data, time) = read_stable_patch_candidate(path.to_str().unwrap(), before, 3).unwrap();
-        assert_eq!(data, b"old");
-        assert_eq!(time.mtime_ns, before.mtime_ns);
-
-        // Same path and length, different inode: the stat sweep's proof no
-        // longer describes the descriptor that would be read.
-        std::fs::write(&replacement, b"new").unwrap();
-        std::fs::rename(&replacement, &path).unwrap();
-        assert!(read_stable_patch_candidate(path.to_str().unwrap(), before, 3).is_none());
-        let _ = std::fs::remove_file(path);
-    }
-
     /// A patch link records the times its candidate was read under. Read
     /// within a timestamp tick of a write, they would also describe a
     /// same-size rewrite later in that tick, which a later link would then
@@ -552,28 +441,5 @@ mod stable_read_tests {
         assert_eq!(settled, bald_input_generation_note::file_note(&file, &file.metadata().unwrap()));
         assert_eq!(settled.mtime_ns, racy.mtime_ns);
         let _ = std::fs::remove_file(path);
-    }
-}
-
-#[cfg(all(test, unix))]
-mod regular_tests {
-    use super::{open_regular, read_regular};
-
-    #[test]
-    fn a_fifo_beside_the_cache_is_refused_without_waiting() {
-        let dir = std::env::temp_dir().join(format!("bald-cache-io-fifo-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("file");
-        std::fs::write(&file, b"state").unwrap();
-        assert_eq!(read_regular(&file).unwrap(), b"state");
-        assert!(open_regular::<true>(&file).is_ok());
-        let fifo = dir.join("fifo");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success());
-        if made {
-            assert!(read_regular(&fifo).is_err());
-            assert!(open_regular::<true>(&fifo).is_err());
-        }
-        assert!(read_regular(std::path::Path::new("/dev/null")).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

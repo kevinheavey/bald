@@ -1,6 +1,7 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;

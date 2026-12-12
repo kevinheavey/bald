@@ -28,7 +28,7 @@ bald-input-types.workspace = true
 bald-input-script.workspace = true
 bald-gnu-properties.workspace = true
 bald-layout-bin-attrs.workspace = true
-bald-elf-needed.workspace = true
+bald-elf-needed-paths.workspace = true
 
 [lints]
 workspace = true

@@ -14,6 +14,7 @@ bald-elf-abi.workspace = true
 bald-elf-ctf.workspace = true
 bald-relink-lazy-patch.workspace = true
 bald-elf-replace-relink.workspace = true
+bald-elf-replace-verified.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-replace-old.workspace = true
 bald-relink-state-map.workspace = true

@@ -10,22 +10,19 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-ar.workspace = true
 bald-args-common.workspace = true
 bald-binary-read.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
-bald-elf-replace-kept-loaded.workspace = true
+bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-types.workspace = true
 bald-fast-relink-plan.workspace = true
-bald-input-cache-fingerprint.workspace = true
-bald-input-cache-format.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true

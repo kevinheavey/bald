@@ -1,15 +1,15 @@
 use anyhow::{Context, Result};
 use bald_args_elf::LinkArgs;
 use bald_dso_selection_policy::required::RequiredSymbols;
-use bald_elf_diagnostics::{SharedObjectOptions, partial_warnings};
+use bald_elf_diagnostics::SharedObjectOptions;
 use bald_elf_driver_state::PreparedLink;
-use bald_elf_finish_resolution::{post_resolution, resolution};
+use bald_elf_finish_post_resolution as post_resolution;
+use bald_elf_finish_resolution::resolution;
 use bald_elf_link_options::{LinkOptionsInputs, build as build_link_options};
 use bald_elf_post::post_process_debug;
 use bald_error::implementation::integer_context as int_context;
 use bald_layout_common_storage::requires_all_storage;
 use bald_layout_dyn_common::binding::BindingPolicy;
-use bald_layout_orphan_diagnostics::report_relocatable as report_orphans;
 use bald_output_policy::memory::PRODUCTION;
 use bald_process_lifetime::{LinkLifetime, ProcessLifetime};
 use {bald_elf_memory as memory, bald_output as output};
@@ -476,205 +476,27 @@ pub fn finish_link_expanded<'link>(
     };
     opts.symbols.parsed_version_classes = input_context.storage().name_classes_current();
     if args.elf.output_kind.is_relocatable() {
-        if !dsos.is_empty()
-            && (dsos.iter().any(|dso| dso.archive_mode.is_none()) || {
-                bald_elf_common_policy::gc_exports::has_needed_libraries(par, &opts, &files, &dsos, &resolution)
-            }?)
-        {
-            return Err(bald_error::invalid_invocation("shared libraries cannot appear in a relocatable (-r) link"));
-        }
-        let mut deletions = if args.elf.layout.gc_sections || !args.elf.linking.ld_lld {
-            bald_output_rel_metadata::unwind::deletions(&files, &resolution, &discarded)?
-        } else {
-            Default::default()
-        };
-        if !args.elf.linking.ld_lld {
-            bald_eh_frame_policy::partial_deletions(&files, &mut deletions)?;
-        }
-        let mut bin = bald_layout_bin::bin_sections(
-            par,
-            bald_layout_bin::BinInputs {
-                storage,
-                output_transaction,
-                diagnostics,
-                cache: input_context.cache_recorder(),
-                objects: (&files, &dsos),
-                resolution: &resolution,
-                core_options: bald_layout_build_options::bin_options(&opts),
-                finish_options: bald_layout_build_options::bin_finish_options(&opts),
-                folds: &icf_folds,
-                deletions: &deletions,
-            },
-            &discarded,
-        )?;
-        let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
-        let script = args.elf.script.script_sections.as_deref();
-        let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());
-        let policy = (arch, args.elf.linking.ld_lld, args.elf.linking.orphan_handling);
-        script.map(|sc| report_orphans(diagnostics, sc, &bin.outsecs.secs, &bin.placements, policy)).transpose()?;
-        let script_symbols = match script {
-            Some(sc) => Some(bald_layout_script_relocatable::assign_reusing(
-                sc,
-                &mut bin,
-                &resolution,
-                &files,
-                arch,
-                script_reuse.as_deref(),
-                early_defined.as_deref(),
-            )?),
-            None => None,
-        };
-        bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
-        if let Some(symbols) = &script_symbols {
-            symbols.apply_types(script, &files, &mut resolution);
-            for message in &symbols.warnings {
-                diagnostics.warn(format_args!("{message}"));
-            }
-        }
-        if let Some(session) = script_reuse {
-            session.save();
-            if args.common.stats {
-                session.report_plans();
-            }
-        }
-        bald_elf_cross_refs::partial(
-            par,
-            &files,
-            &mut resolution,
-            &bin,
-            script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
-            bald_elf_cross_refs::PartialPolicy {
-                script,
-                lld: args.elf.linking.ld_lld,
-                page: opts.target.page_size,
-                groups: &args.elf.linking.no_cross_refs,
-                from: cross_ref_from,
-            },
-        )?;
-        timer.phase("layout");
-        bald_elf_gc_report::merge_sections(args, &files, &discarded, &bin.merge_inputs, &bin.merge)?;
-        let scheme =
-            bald_elf_partial_policy::compression(args.elf.layout.compress_debug, &args.elf.layout.compress_rules);
-        let compress = args.elf.layout.compress_debug != bald_args_elf::DebugCompress::None
-            || !args.elf.layout.compress_rules.is_empty();
-        let mut script_data = if let Some(sc) = script.filter(|_| !bin.script_data.is_empty()) {
-            let mut objects = bald_script_object_values::object_symbols(
-                Some(sc),
-                &resolution,
-                &files,
-                &bin.placements,
-                &bin.merge,
-                &bin.script_merge,
-            );
-            bald_layout_script_state::add_common_symbols(
-                Some(sc),
-                &resolution,
-                bin.common_sec,
-                &bin.common_offsets,
-                &mut objects,
-            );
-            bald_layout_script_output::relocatable_data_writes(
-                sc,
-                &bin.outsecs.secs,
-                (script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view), &objects),
-                &bin.script_data,
-                (arch.default_max_page_size(), script_symbols.as_ref().map_or(0, |symbols| symbols.memory_cursor)),
-            )?
-        } else {
-            Vec::new()
-        };
-        script_warnings.flush();
-        let stack = (opts.image.execstack, opts.image.missing_stack_note);
-        bald_elf_diagnostics::check_partial_stack(args, &files, stack, diagnostics)?;
-        partial_warnings(par, args, &files, &bin.link_warnings, &resolution, diagnostics)?;
-        if let Some(native) = object_only_native {
-            bald_elf_partial_policy::object_only::append(
-                args,
-                native,
-                &files,
-                &mut bin,
-                &mut script_data,
-                |args, files| native_object_only(par, input_context, args, layout_tuning, files),
-            )?;
-        }
-        args.common.map_file.as_deref().map(|path| output_transaction.check_artifact(par, path)).transpose()?;
-        bald_output_rel::write(
-            par,
-            storage,
-            bald_output_rel::RelocatableOutput {
-                alignment_padding: &alignment_padding,
-                entry: (args.common.entry.requested())
-                    .then_some((args.common.entry.as_bytes(), args.common.thumb_entry)),
-                diagnostics,
-                script_data: &script_data,
-                output_machine: opts.target.output_machine,
-                osabi: opts.target.osabi,
-                cache: input_context.cache_recorder(),
-                stats: args.common.stats,
-                compression_reuse: args.elf.linking.incremental,
-                path: &args.common.output,
-                compress: compress.then_some(&scheme as &bald_output_rel_compress::Scheme<'_>),
-                transaction: output_transaction,
-                stack_note: args.elf.linking.ld_lld || opts.image.gnu_stack.is_some(),
-                deletions: &deletions,
-                symbols: bald_elf_partial_policy::symbols(args, arch.is_32bit()),
-                script_symbols: script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),
-                note_offsets: script_symbols.as_ref().map_or(&[][..], |symbols| symbols.note_offsets.as_slice()),
-            },
-            &files,
-            &resolution,
-            &bin,
+        let link = bald_elf_finish_relocatable::RelocatableLink {
+            input_context,
+            diagnostics,
+            output_transaction,
+            args,
+            files: &files,
+            dsos: &dsos,
+            opts: &opts,
+            discarded: &discarded,
+            icf_folds: &icf_folds,
             arch,
             e_flags,
-        )?;
-        if args.common.map_file.is_some() || args.elf.diagnostics.print_map {
-            let order: Vec<_> = (0..bin.outsecs.secs.len())
-                .map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked)
-                .collect();
-            let mut map = archive_members.clone().unwrap_or_default();
-            map.extend(bald_elf_map::render_map(
-                &files,
-                &resolution,
-                bald_elf_map::MapLayout {
-                    full: None,
-                    order: &order,
-                    outsecs: &bin.outsecs.secs,
-                    placements: &bin.placements,
-                    deletions: None,
-                    regions: &[],
-                    script: args.elf.script.script_sections.as_deref(),
-                },
-                (args.elf.linking.ld_lld, diagnostics.demangles()),
-            ));
-            if let Some(path) = args.common.map_file.as_deref() {
-                bald_output_io::write_artifact(par, path, &map, output_transaction)
-                    .with_context(|| format!("cannot write map file {}", path.display()))?;
-            }
-            if args.elf.diagnostics.print_map {
-                std::io::Write::write_all(&mut std::io::stdout().lock(), &map)?;
-            }
-        }
-        timer.phase("write");
-        if bald_elf_post::requested(args.elf) {
-            post_process_debug(
-                par,
-                diagnostics,
-                &args.common.output,
-                args.elf,
-                output_transaction,
-                None,
-                None,
-                (input_context.cache_read(), args.common.stats, storage),
-            )?;
-            timer.phase("debug-split");
-        }
-        if let Some(plugin) = &mut lto {
-            if !args.elf.diagnostics.save_temps {
-                plugin.cleanup()?;
-            }
-            timer.phase("lto-cleanup");
-        }
-        return Ok(());
+            early_defined: early_defined.as_deref(),
+            cross_ref_from,
+            script_warnings: &script_warnings,
+            archive_members: archive_members.as_ref(),
+            object_only_native,
+        };
+        let write_native =
+            |args: &LinkArgs<'_, '_>, files| native_object_only(par, input_context, args, layout_tuning, files);
+        return bald_elf_finish_relocatable::finish(par, link, &mut resolution, timer, &mut lto, write_native);
     }
     if let Some(prepared) = &layout_prepopulate {
         if let Some(bound) = early_bound {

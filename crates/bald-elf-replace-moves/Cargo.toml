@@ -9,29 +9,22 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-budget.workspace = true
 bald-par.workspace = true
-bald-elf-replace-reach.workspace = true
-bald-ar.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
+bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-refused.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
-bald-gc-edges.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-fingerprint.workspace = true
-bald-input-name.workspace = true
-bald-input-types.workspace = true
 bald-performance-policy.workspace = true
 rustc-hash.workspace = true
-
-[dev-dependencies]
-bald-elf-replace-elf.workspace = true
-bald-elf-replace-reloc.workspace = true
 
 [lints]
 workspace = true

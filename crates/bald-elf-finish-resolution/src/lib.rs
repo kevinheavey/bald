@@ -1,2 +1,1 @@
-pub mod post_resolution;
 pub mod resolution;

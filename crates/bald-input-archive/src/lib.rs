@@ -4,9 +4,6 @@
 //! Extraction ignores the armap, which lacks binding information. LLD
 //! preserves its name order separately for PLT and dynamic-symbol numbering.
 
-pub mod index;
-mod index_offsets;
-mod insertion;
 pub mod lto;
 use anyhow::{Context, Result, anyhow};
 use bald_error::implementation::message as msg;
@@ -31,7 +28,7 @@ pub struct ExpandedArchive<'link> {
     pub member_bytes: u64,
     /// Reuse the parser's spans until expansion can identify cold IR members.
     pub member_spans: Vec<(usize, usize)>,
-    pub index: Option<index::Index<'link>>,
+    pub index: Option<bald_input_archive_index::Index<'link>>,
 }
 
 pub fn parse_archive<'link, const THIN: bool>(
@@ -212,7 +209,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
             // the same name. Their first member is the GNU-compatible index.
             if gnu_index && index.is_none() {
                 index = Some(
-                    index::Index::deferred(
+                    bald_input_archive_index::Index::deferred(
                         member_body(data, body_start, size, archive_name)?,
                         name_field.starts_with(b"/SYM64/"),
                     )
@@ -222,7 +219,12 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
             if context.storage().lld_input_validation() {
                 let (body, wide) =
                     (member_body(data, body_start, size, archive_name)?, name_field.starts_with(b"/SYM64/"));
-                context.storage().note_archive_index(archive_name, body, wide, insertion::gnu);
+                context.storage().note_archive_index(
+                    archive_name,
+                    body,
+                    wide,
+                    bald_input_archive_index::insertion::gnu,
+                );
             }
             pos = next_inline_member(data, body_start, size, archive_name)?;
             continue;
@@ -238,7 +240,9 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
                 has_index = true;
                 if context.storage().lld_input_validation() {
                     let body = member_body(data, body_start, size, archive_name)?;
-                    if let Some(names) = insertion::bsd(body.get(bsd_name_len..).unwrap_or(&[])) {
+                    if let Some(names) =
+                        bald_input_archive_index::insertion::bsd(body.get(bsd_name_len..).unwrap_or(&[]))
+                    {
                         context.storage().note_archive_symbols(archive_name, names);
                     }
                 }

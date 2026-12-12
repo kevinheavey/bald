@@ -2,7 +2,8 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_dynsym::imports::NewImport;
 use bald_elf_replace_image::Image;
-use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
@@ -14,7 +15,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub mod gc;
 pub mod sooner;
 pub mod template;
-mod weak;
 use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
@@ -414,7 +414,9 @@ pub fn transitions<'s>(
     }
     named.extend(undefined.iter().cloned());
     let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)?;
-    weak::copies_still_read(par, image, changed, &|key, name| previously_named(par, shelf, key, name))?;
+    bald_elf_replace_weak::copies_still_read(par, image, changed, &|key, name| {
+        previously_named(par, shelf, key, name)
+    })?;
     let known = if new.is_empty() {
         FxHashMap::default()
     } else {
@@ -426,7 +428,7 @@ pub fn transitions<'s>(
     let before: FxHashSet<&[u8]> = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     new.retain(|name| !known.contains_key(name) && !before.contains(name.as_slice()));
     if localizes {
-        weak::shadowed(par, image, changed, &new)?;
+        bald_elf_replace_weak::shadowed(par, image, changed, &new)?;
     }
     visible.retain(|name| new.contains(name));
     if let gc::Collection::Archive(selection) = gc {
@@ -587,7 +589,7 @@ pub fn transitions<'s>(
             |symbol: &bald_elf_replace_elf::Symbol| elf.symbol_name(table, *symbol).filter(|n| unbound.contains(n));
         let named: FxHashSet<&[u8]> = par.iter(&symbols).filter_map(has).collect();
         unbound.retain(|name| !named.contains(name));
-        if !unbound.is_empty() && weak::published(par, image, table, &symbols, changed, &unbound)? {
+        if !unbound.is_empty() && bald_elf_replace_weak::published(par, image, table, &symbols, changed, &unbound)? {
             let weak = |name: &[u8]| NewImport {
                 name: name.to_vec(),
                 version: None,

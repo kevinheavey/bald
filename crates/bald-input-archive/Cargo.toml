@@ -9,11 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-archive-index.workspace = true
 bald-par.workspace = true
-bald-binary-read.workspace = true
 bald-input-cache-state.workspace = true
-rustc-hash.workspace = true
-bald-byte-search.workspace = true
 bald-error.workspace = true
 bald-input-origin.workspace = true
 bald-input-file-name.workspace = true
@@ -22,7 +20,6 @@ bald-memory-advice.workspace = true
 bald-ar.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
-memchr.workspace = true
 bald-input-load.workspace = true
 bald-performance-policy.workspace = true
 bald-input-storage.workspace = true
