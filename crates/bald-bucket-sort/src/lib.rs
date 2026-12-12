@@ -121,47 +121,13 @@ fn distribute<T: Copy + Send + Sync>(
         let at = position(item);
         splitters.partition_point(|&splitter| splitter <= at)
     };
-    let chunk = n.div_ceil(rayon::current_num_threads() * 4);
-    let mut counts: Vec<Vec<usize>> = items
-        .par_chunks(chunk)
-        .map(|chunk| {
-            let mut counts = vec![0; buckets];
-            for item in chunk {
-                counts[bucket(item)] += 1;
-            }
-            counts
-        })
-        .collect();
-    // Turn counts into each chunk's first destination in every bucket.
-    let mut starts = Vec::with_capacity(buckets + 1);
-    let mut at = 0;
-    for b in 0..buckets {
-        starts.push(at);
-        for counts in &mut counts {
-            let count = counts[b];
-            counts[b] = at;
-            at += count;
-        }
-    }
-    starts.push(n);
-    let mut sorted: Vec<MaybeUninit<T>> = Vec::with_capacity(n);
-    // SAFETY: MaybeUninit needs no initialization; the scatter below writes
-    // every index exactly once before `sorted` is read.
-    unsafe { sorted.set_len(n) };
-    let destination = sorted.as_mut_ptr() as usize;
-    items.par_chunks(chunk).zip(counts.par_iter_mut()).for_each(|(chunk, next)| {
-        for item in chunk {
-            let slot = &mut next[bucket(item)];
-            // SAFETY: the prefix sums give each chunk a disjoint run of
-            // indices in every bucket, all below `n`.
-            unsafe { (destination as *mut MaybeUninit<T>).add(*slot).write(MaybeUninit::new(*item)) };
-            *slot += 1;
-        }
-    });
-    let mut sorted = std::mem::ManuallyDrop::new(sorted);
-    // SAFETY: every index of `sorted` was written once above, and
-    // MaybeUninit<T> has T's layout.
-    let mut sorted = unsafe { Vec::from_raw_parts(sorted.as_mut_ptr().cast::<T>(), n, sorted.capacity()) };
+    // Cache the bucket decision, not the key. A safe callback can change
+    // its answer, and repeating the splitter search also costs more.
+    let (mut sorted, starts) = if u16::try_from(buckets - 1).is_ok() {
+        scatter(items, buckets, |item| bucket(item) as u16)
+    } else {
+        scatter(items, buckets, bucket)
+    };
     let mut ranges = Vec::with_capacity(buckets);
     let mut rest = sorted.as_mut_slice();
     for b in 0..buckets {
@@ -180,6 +146,119 @@ fn distribute<T: Copy + Send + Sync>(
         }
     });
     sorted
+}
+
+/// # Safety
+/// A saved ID must always convert to the same index. Scatter relies
+/// on this when it replays the decisions made by the counting pass.
+unsafe trait BucketId: Copy + Into<usize> + Send + Sync {}
+
+// SAFETY: both integer conversions are lossless and deterministic.
+unsafe impl BucketId for u16 {}
+// SAFETY: the identity conversion preserves the index.
+unsafe impl BucketId for usize {}
+
+struct Plan<B> {
+    cursors: Vec<usize>,
+    ids: Vec<B>,
+}
+
+impl<B: BucketId> Plan<B> {
+    fn count<T>(items: &[T], buckets: usize, bucket: impl Fn(&T) -> B) -> Self {
+        let mut cursors = vec![0; buckets];
+        let ids = items
+            .iter()
+            .map(|item| {
+                let id = bucket(item);
+                cursors[id.into()] += 1;
+                id
+            })
+            .collect();
+        Self { cursors, ids }
+    }
+
+    #[inline]
+    fn destinations(&mut self) -> impl Iterator<Item = usize> + '_ {
+        self.ids.iter().map(|&id| {
+            let slot = &mut self.cursors[id.into()];
+            let at = *slot;
+            *slot += 1;
+            at
+        })
+    }
+}
+
+fn scatter<T: Copy + Send + Sync, B: BucketId>(
+    items: &[T],
+    buckets: usize,
+    bucket: impl Fn(&T) -> B + Sync,
+) -> (Vec<T>, Vec<usize>) {
+    let n = items.len();
+    let chunk = n.div_ceil(rayon::current_num_threads() * 4);
+    let mut plans: Vec<_> = items.par_chunks(chunk).map(|part| Plan::count(part, buckets, &bucket)).collect();
+    let starts = prefixes(&mut plans, buckets);
+    let mut sorted = Vec::<T>::with_capacity(n);
+    let destination = sorted.as_mut_ptr() as usize;
+    items.par_chunks(chunk).zip(plans.par_iter_mut()).for_each(|(part, plan)| {
+        for (item, at) in part.iter().zip(plan.destinations()) {
+            // SAFETY: the prefix sums partition 0..n by bucket and chunk.
+            // The saved integer IDs advance each cursor exactly as many
+            // times as counted, so no two writes can share a slot.
+            unsafe { (destination as *mut T).add(at).write(*item) };
+        }
+    });
+    // SAFETY: each input contributed one ID and one disjoint write.
+    unsafe { sorted.set_len(n) };
+    (sorted, starts)
+}
+
+#[inline(always)]
+fn prefixes<B>(plans: &mut [Plan<B>], buckets: usize) -> Vec<usize> {
+    let mut starts = Vec::with_capacity(buckets + 1);
+    let mut at = 0;
+    for b in 0..buckets {
+        starts.push(at);
+        for plan in plans.iter_mut() {
+            let count = plan.cursors[b];
+            plan.cursors[b] = at;
+            at += count;
+        }
+    }
+    starts.push(at);
+    starts
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn scatter_regions() {
+    let [a, b, c, d]: [usize; 4] = kani::any();
+    let total = a as u128 + b as u128 + c as u128 + d as u128;
+    kani::assume(total <= usize::MAX as u128);
+    let mut counts = [[a, b], [c, d]].map(|row| Plan { cursors: row.to_vec(), ids: Vec::<u16>::new() });
+    let starts = prefixes(&mut counts, 2);
+    let [x, y, z, w] = [counts[0].cursors[0], counts[1].cursors[0], counts[0].cursors[1], counts[1].cursors[1]];
+    assert!(x == 0 && x + a == y && y + c == z && z + b == w && w + d == total as usize);
+    assert!(starts[0] == 0 && starts[1] == z && starts[2] == total as usize);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn scatter_visits_every_slot_once() {
+    let ids: [bool; 4] = kani::any();
+    let plan = |part: &[bool]| Plan::count(part, 2, |&right| u16::from(right));
+    let mut plans = [plan(&ids[..2]), plan(&ids[2..])];
+    let starts = prefixes(&mut plans, 2);
+    let mut written = [false; 4];
+    for (worker, plan) in plans.iter_mut().enumerate() {
+        for (i, at) in plan.destinations().enumerate() {
+            assert!(!written[at]);
+            assert!((at >= starts[1]) == ids[worker * 2 + i]);
+            written[at] = true;
+        }
+    }
+    assert!(written == [true; 4]);
 }
 
 #[cfg(test)]
@@ -227,6 +306,22 @@ mod tests {
         });
         assert_eq!(items, expected);
         assert!(reads.load(Ordering::Relaxed) >= 3 * count);
+    }
+
+    #[test]
+    fn parallel_scatter_reuses_counted_buckets() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        let mut items: Vec<_> = (0..DIRECT as u64).rev().collect();
+        let reads = AtomicUsize::new(0);
+        let expected = DIRECT + (DIRECT >> 10) * 8;
+        pool.install(|| {
+            sort_by_position(&mut items, |&value| {
+                assert!(reads.fetch_add(1, Ordering::Relaxed) < expected);
+                value
+            })
+        });
+        assert!(items.into_iter().eq(0..DIRECT as u64));
     }
 
     #[test]
