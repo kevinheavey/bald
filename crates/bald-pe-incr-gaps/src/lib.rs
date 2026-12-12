@@ -8,6 +8,8 @@
 //! object's old footprint, which an edit that moves everything fills again.
 //! The rest stays a gap for the next (a resource directory and its data
 //! share one), which aligns its own start.
+pub mod reuse;
+
 use bald_pe_incr_model::{OutputState, Pinned, SectionState};
 
 /// A gap's key: one no section's matches.
