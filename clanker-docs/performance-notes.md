@@ -1891,6 +1891,57 @@ that slows its neighbours.
   links in busy builds did not shorten them either (22.3 against 21.7 s).
   Closing the gap means less memory traffic across PDB generation.
 
+**Bald's own cost, link by link.** All 87 test links captured (rustc
+`-C save-temps`, response files kept) and replayed quietly, each through a
+job object that waits for the forked worker. Totals:
+
+| 87 test links, quiet | Wall | CPU | Page faults |
+|---|---:|---:|---:|
+| Bald 73f8e2f9e6 | 33 s | 199 s | 14.3 M |
+| Bald, `--threads=1` | 84 s | 86 s | 14.2 M |
+| LLD 22.1.8 | 58 s | 161 s | 23.0 M |
+
+- **Parallel overhead.** One-thread Bald does the work for about half of
+  LLD's CPU. Its default parallelism costs 2.3 times the cycles for a 2.3
+  times faster link. `ruff_python_semantic` (401 MB of inputs), per link,
+  sampled:
+  - Bald: 3.9 G cycles, 3.5 G instructions, 63 M L1 data misses, 19 M cache
+    misses.
+  - One-thread Bald: 1.7 G cycles, 3.0 G instructions, 43 M and 11 M.
+  - LLD: 3.6 G cycles, 5.3 G instructions, 34 M and 13 M.
+- **Contention.** Busy or quiet, one-thread Bald runs the same instructions
+  (673 G against 695 G over the 87 links), but busy it takes 2.3 times the
+  cycles: 1,040 G against 456 G, instructions per cycle 1.52 down to 0.65.
+  LLD's fell from about 1.5 to 1.22. Bald's code has more than twice LLD's
+  L1 data misses per instruction (14 against 6), which makes it the more
+  latency-bound beside other work. At `-j 8` rustc still took 31% more
+  cycles beside Bald (`-j 16`: 38%), so SMT siblings are part of it but not
+  all.
+- **Large pages track peak commit; they are not churn.**
+  `ruff_python_semantic` took 448 MiB of large pages for a 433 MiB peak.
+  Letting the large-buffer reuse cache keep large-page buffers too cut 87
+  quiet links' large pages from 100.2 to 92.7 GiB and CPU from 206 to 200 s.
+- **Peak memory.** Bald's peak commit is 1.5-2.2 times LLD's: 433 against
+  288 MiB for `ruff_python_semantic`, 1,889 against 862 MiB for `ty_test`.
+  Per phase, `ty_test` on one thread (private commit):
+  - `pe-pdb-collect-modules` +390 MB: each object's relocated `.debug$S`,
+    split into per-subsection vectors.
+  - `pe-pdb-modules` +399 MB: the module streams. The collected inputs are
+    released as each stream is built, but their memory is not reused (other
+    size classes), so the streams take fresh pages.
+  - Archive extraction +199 MB, type merge +187 MB, global records and scan
+    +214 MB.
+  The symbols are copied four times: the section into a scratch buffer to
+  relocate it, then into the per-subsection vectors, then into the module
+  stream, then into the PDB.
+- **The best setting is not enough.** One thread, ordinary pages and no
+  prefault in the busy build, 5 rounds:
+  - Bald 21.96 s median (21.54-22.64), 271 s machine CPU, rustc 291 G cycles.
+  - That setting: 21.38 s (20.96-21.87), 255 s, 243 G.
+  - LLD: 18.36 s, 218 s, 207 G.
+  The remaining wall gap is about the extra CPU spread over 16 threads, so
+  only less work per link, and fewer misses per instruction, closes it.
+
 **Measuring.** Linker-tree CPU needs a job object that the linker is
 started into suspended. Bald's forked worker outlives the link, so only an
 enclosing job, for example around Cargo, sees all of its CPU. Machine-wide
