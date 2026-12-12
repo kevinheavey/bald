@@ -51,3 +51,19 @@ fn equal_ir_weak_defaults_follow_input_position_before_module_order() {
     let equal_positions = bindings(modules.iter().map(Ok), &[2, 2, 2], std::iter::empty()).unwrap();
     assert_eq!(equal_positions.weak_winners.get(b"hook".as_slice()), Some(&2));
 }
+
+#[test]
+fn weak_and_strong_passes_require_the_same_module_positions() {
+    let modules = [0x300, 0x100].map(|flags| ModuleMetadata {
+        adapter_symbols_ordered: true,
+        triple: Vec::new(),
+        linker_options: Vec::new(),
+        symbols: vec![(b"hook".to_vec(), flags)],
+    });
+    for positions in [&[4][..], &[4, 7, 8]] {
+        assert!(bindings(modules.iter().map(Ok), positions, std::iter::empty()).is_err());
+    }
+    let complete = bindings(modules.iter().map(Ok), &[4, 7], std::iter::empty()).unwrap();
+    assert_eq!(complete.weak.len(), 2);
+    assert!(complete.strong.contains(b"hook".as_slice()));
+}

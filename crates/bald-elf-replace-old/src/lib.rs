@@ -533,19 +533,17 @@ pub fn edited_member(
     changed(par, old, image, loaded, key)
 }
 
-fn candidate(input: &ChangedInput) -> PatchCandidate<'_> {
-    PatchCandidate {
+fn candidate(input: &ChangedInput) -> Option<PatchCandidate<'_>> {
+    Some(PatchCandidate {
         cache_path: &input.cache_path,
         path: &input.path,
         renamed: input.path != input.cache_path,
         size: input.data.len() as u64,
         mtime_ns: 0,
         chash: input.content_hash,
-        size_field_off: input.note_size_off,
-        mtime_field_off: input.note_mtime_off,
-        chash_field_off: input.note_chash_off,
+        fields: input.fields?,
         path_field_off: 0,
-    }
+    })
 }
 
 /// Fail if `inputs`, the objects an edit changed, are more than a patch
@@ -676,9 +674,9 @@ pub fn changed_objects<'a, 'l>(
             let key = stable(&now);
             let recorded = all?.get(&now).filter(|_| !records.contains_key(key.as_str()))?;
             let same = known(key.as_str()) == Some(hash(member));
-            (!same).then(|| {
-                (extent(member), member_unchanged(par, loaded, image.elf.data, &candidate(input), &recorded, member))
-            })
+            let candidate = candidate(input)?;
+            (!same)
+                .then(|| (extent(member), member_unchanged(par, loaded, image.elf.data, &candidate, &recorded, member)))
         })
         .collect();
     // A member not proved to be what it was changed: an edit of more than
@@ -794,7 +792,11 @@ pub fn changed_objects<'a, 'l>(
                 if known(key.as_str()) == Some(digest) {
                     return Verdict::Same;
                 }
-                let proof = || member_unchanged(par, loaded, image.elf.data, &candidate, &recorded, member);
+                let proof = || {
+                    candidate.as_ref().is_some_and(|candidate| {
+                        member_unchanged(par, loaded, image.elf.data, candidate, &recorded, member)
+                    })
+                };
                 if proved.get(&extent(member)).copied().unwrap_or_else(proof) {
                     return Verdict::Unchanged(key, digest);
                 }

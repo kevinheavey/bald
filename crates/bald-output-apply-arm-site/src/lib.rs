@@ -215,8 +215,19 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
     )
 }
 
-#[inline(never)]
+#[inline(always)]
 pub fn apply_arm_static_base<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
+    let kind = bald_output_apply_arm::StaticBaseKind::new(input.rtype)
+        .ok_or_else(|| reloc_err(input.obj, input.rtype, input.sym_idx, "does not use the ARM static base"))?;
+    apply_static::<BE>(dst, input, kind)
+}
+
+#[inline(never)]
+fn apply_static<const BE: bool>(
+    dst: &mut [u8],
+    input: ApplyInput<'_, '_>,
+    kind: bald_output_apply_arm::StaticBaseKind,
+) -> Result<()> {
     let ApplyInput { job, obj, resolution, layout, rtype, sym_idx, symbol, addend, off, .. } = input;
     let base = layout.arm_static_base(rtype, symbol);
     let thumb = symbol & 1 != 0
@@ -228,9 +239,7 @@ pub fn apply_arm_static_base<const BE: bool>(dst: &mut [u8], input: ApplyInput<'
             sym_idx,
         )
         .is_none();
-    bald_output_apply_arm::apply::<BE>(
-        dst,
-        bald_output_apply_arm::ApplyInput::for_static_base(off, rtype, base, symbol, addend, thumb),
-        &|what| reloc_err(obj, rtype, sym_idx, what),
-    )
+    bald_output_apply_arm::apply::<BE>(dst, kind.input(off, base, symbol, addend, thumb), &|what| {
+        reloc_err(obj, rtype, sym_idx, what)
+    })
 }

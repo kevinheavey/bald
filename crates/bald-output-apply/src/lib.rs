@@ -152,7 +152,7 @@ fn split_parts(job: &Job, len: usize, obj: &ObjectFile<'_>, layout: &RelocationL
         || obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC != 0
         || !layout.deletions.is_empty()
         || layout.x86_jump_flips.contains_key(&job.section)
-        || obj.lazy_relas.binary_search_by_key(&(shndx as u32), |table| table.target).is_ok()
+        || obj.lazy_relas.binary_search_by_key(&(shndx as u32), |table| table.target()).is_ok()
         || rayon::current_num_threads() < 2
     {
         return None;

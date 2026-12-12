@@ -16,3 +16,14 @@ fn dense_and_sparse_function_ids_keep_encounter_order() {
         assert_eq!(slots.relocation(0, 1), None);
     }
 }
+
+#[test]
+fn partial_table_minimum_is_bounded_by_the_output_width() {
+    let narrow = u64::from(u32::MAX);
+    for (wide, last) in [(false, narrow), (true, u64::MAX)] {
+        let slots = FunctionSlots::new(&[0], last - 1, wide).unwrap();
+        assert_eq!(slots.extent().minimum(), last);
+        assert!(FunctionSlots::new(&[0], last, wide).is_err());
+    }
+    assert_eq!(FunctionSlots::new(&[0], narrow, true).unwrap().extent().minimum(), narrow + 1);
+}

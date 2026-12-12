@@ -15,41 +15,52 @@ pub fn count(got: &GotTable, arch: Arch, lld: bool, shared: bool) -> u64 {
     u64::from(got.tlsdesc_count)
 }
 
+/// PLT allocation resolves lazy binding before descriptor layout starts.
+pub enum Binding {
+    Absent,
+    Eager(std::num::NonZeroU64),
+    Lazy(std::num::NonZeroU64, PltSections),
+}
+
+impl Binding {
+    pub fn from_plt(count: u64, now: bool, plt: Option<PltSections>) -> anyhow::Result<Self> {
+        let Some(count) = std::num::NonZeroU64::new(count) else {
+            return Ok(Self::Absent);
+        };
+        if now {
+            return Ok(Self::Eager(count));
+        }
+        let plt = plt.ok_or_else(|| anyhow::anyhow!("lazy TLS descriptors require a PLT header"))?;
+        Ok(Self::Lazy(count, plt))
+    }
+}
+
 #[cold]
-pub fn configure(
-    got: &mut GotTable,
-    outsecs: &mut OutSecs,
-    plt: Option<PltSections>,
-    count: u64,
-    arch: Arch,
-    now: bool,
-) -> Option<Box<Layout>> {
-    if count == 0 {
-        return None;
-    }
-    let mut result = Layout { count, lazy: None };
-    if !now {
-        let plt = plt.expect("lazy TLS descriptors have a PLT header");
-        let code = plt.lazy.unwrap_or(plt.code);
-        let code_offset = outsecs.secs[code].size;
-        let pads = arch.is_aarch64() && plt.header_ibt;
-        outsecs.secs[code].size += if arch == Arch::X86_64 { 16 } else { 32 };
-        let descriptors = outsecs.secs[plt.got].size;
-        outsecs.secs[plt.got].size += count * got.word * 2;
-        let resolver = got.size - count * got.word * 2;
-        let mut ordinary = got.entries.first().map_or(0, |entry| entry.1);
-        let mut descriptor = resolver + got.word;
-        let word = got.word;
-        got.remap_offsets(|entry, _| {
-            let cursor = if matches!(entry, GotEntry::TlsDesc(_)) { &mut descriptor } else { &mut ordinary };
-            let offset = *cursor;
-            *cursor += entry.size(word);
-            offset
-        });
-        got.size = resolver + got.word;
-        result.lazy = Some(Lazy { code, code_offset, got_plt: plt.got, descriptors, resolver, pads });
-    }
-    Some(Box::new(result))
+pub fn configure(got: &mut GotTable, outsecs: &mut OutSecs, binding: Binding, arch: Arch) -> Option<Box<Layout>> {
+    let (count, plt) = match binding {
+        Binding::Absent => return None,
+        Binding::Eager(count) => return Some(Box::new(Layout { count: count.get(), lazy: None })),
+        Binding::Lazy(count, plt) => (count.get(), plt),
+    };
+    let code = plt.lazy.unwrap_or(plt.code);
+    let code_offset = outsecs.secs[code].size;
+    let pads = arch.is_aarch64() && plt.header_ibt;
+    outsecs.secs[code].size += if arch == Arch::X86_64 { 16 } else { 32 };
+    let descriptors = outsecs.secs[plt.got].size;
+    outsecs.secs[plt.got].size += count * got.word * 2;
+    let resolver = got.size - count * got.word * 2;
+    let mut ordinary = got.entries.first().map_or(0, |entry| entry.1);
+    let mut descriptor = resolver + got.word;
+    let word = got.word;
+    got.remap_offsets(|entry, _| {
+        let cursor = if matches!(entry, GotEntry::TlsDesc(_)) { &mut descriptor } else { &mut ordinary };
+        let offset = *cursor;
+        *cursor += entry.size(word);
+        offset
+    });
+    got.size = resolver + got.word;
+    let lazy = Lazy { code, code_offset, got_plt: plt.got, descriptors, resolver, pads };
+    Some(Box::new(Layout { count, lazy: Some(lazy) }))
 }
 
 #[cold]
@@ -201,7 +212,9 @@ mod tests {
         got.add(normal);
         got.add(descriptor);
         got.add(later);
-        let plan = configure(&mut got, &mut sections, Some(plt), 1, Arch::X86_64, false).unwrap();
+        let plan =
+            configure(&mut got, &mut sections, super::Binding::from_plt(1, false, Some(plt)).unwrap(), Arch::X86_64)
+                .unwrap();
         assert_eq!(got.offset_of(normal).unwrap(), 0);
         assert_eq!(got.offset_of(later).unwrap(), 8);
         assert_eq!(got.size, 24); // Two ordinary words and the lazy resolver.

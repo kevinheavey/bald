@@ -4,15 +4,33 @@ use bald_archive_providers::IdMemberOrder;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_inputs::inputs::{ArchivePool, PARSE_MIN_BYTES};
 use bald_wasm_names::names::Names;
-pub struct Providers<'a> {
+pub struct Providers<'a, 'rows> {
     pub names: Names<'a>,
-    pub ids: Vec<usize>,
-    pub lengths: Vec<usize>,
-    pub count: usize,
+    pub members: Vec<&'rows [usize]>,
+    pub order: IdMemberOrder,
 }
-pub fn intern<'a>(par: &bald_par::Par, lazy: &[Lazy<'a>], archive_pool: Option<&ArchivePool>) -> Providers<'a> {
+
+fn rows(mut ids: &[usize], lengths: Vec<usize>) -> Vec<&[usize]> {
+    let rows = lengths
+        .into_iter()
+        .map(|len| {
+            let (member, rest) = ids.split_at(len);
+            ids = rest;
+            member
+        })
+        .collect();
+    assert!(ids.is_empty(), "archive provider rows must cover every emitted ID");
+    rows
+}
+
+pub fn intern<'a, 'rows>(
+    par: &bald_par::Par,
+    lazy: &[Lazy<'a>],
+    archive_pool: Option<&ArchivePool>,
+    ids: &'rows mut Vec<usize>,
+) -> Result<Providers<'a, 'rows>> {
     let mut names = Names::default();
-    // Native provider metadata already supplies a checked upper bound. Avoid
+    // Native provider metadata estimates capacity, excluding bitcode. Avoid
     // growing and copying both interner arrays repeatedly on large archives.
     let provider_names: usize = lazy.iter().map(|member| member.definitions.len()).sum();
     let parallel_names = archive_pool.map(|pool| &**pool).filter(|pool| {
@@ -26,7 +44,7 @@ pub fn intern<'a>(par: &bald_par::Par, lazy: &[Lazy<'a>], archive_pool: Option<&
             && lazy.iter().all(|member| member.bitcode_metadata.is_none())
     });
     let mut member_lengths = Vec::with_capacity(lazy.len());
-    let member_ids = if let Some(pool) = parallel_names {
+    *ids = if let Some(pool) = parallel_names {
         let inputs = lazy.iter().flat_map(|member| member.definitions.iter().copied());
         let (built, ids) = Names::parallel_inputs(par, inputs, provider_names, pool);
         names = built;
@@ -48,17 +66,22 @@ pub fn intern<'a>(par: &bald_par::Par, lazy: &[Lazy<'a>], archive_pool: Option<&
         }
         ids
     };
-    Providers { names, ids: member_ids, lengths: member_lengths, count: provider_names }
-}
-pub fn order(
-    names: &Names<'_>,
-    provider_names: usize,
-    lazy: &[Lazy<'_>],
-    member_definitions: &[&[usize]],
-) -> Result<IdMemberOrder> {
-    if provider_names == names.symbol_count() && lazy.iter().all(|member| member.bitcode_metadata.is_none()) {
-        IdMemberOrder::new_unique(names.symbol_count(), member_definitions)
+    let members = rows(ids, member_lengths);
+    let order = if provider_names == names.symbol_count() && lazy.iter().all(|member| member.bitcode_metadata.is_none())
+    {
+        IdMemberOrder::new_unique(names.symbol_count(), &members)
     } else {
-        IdMemberOrder::new(names.symbol_count(), member_definitions)
+        IdMemberOrder::new(names.symbol_count(), &members)
+    }?;
+    Ok(Providers { names, members, order })
+}
+
+#[test]
+fn provider_rows_include_empty_members_and_repeated_names() {
+    for count in [0, 4095, 4096, 32767, 32768] {
+        let mut ids = vec![0; count];
+        ids.extend([1, 1]);
+        let members = rows(&ids, vec![count, 0, 2]);
+        assert_eq!(members, [&ids[..count], &[], &[1, 1]]);
     }
 }

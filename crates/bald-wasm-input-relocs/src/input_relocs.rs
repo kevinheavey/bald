@@ -2,6 +2,57 @@ use crate::discarded;
 use crate::object::{Chunk, Object, Reloc, relocations};
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::binary::Reader;
+/// A complete wire operand, validated against the owning target namespace.
+/// Never stored in a chunk or the compact relocation array.
+struct ValidatedOperand {
+    kind: u8,
+    offset: usize,
+    index: usize,
+    addend: i64,
+}
+
+impl ValidatedOperand {
+    #[inline(always)]
+    fn read(
+        s: &mut Reader<'_>,
+        symbols: &[crate::Symbol<'_>],
+        types: usize,
+        section: u8,
+        custom_type_relocs: &mut bool,
+    ) -> Result<Self> {
+        let kind = s.byte()?;
+        ensure!(kind <= 27, "unsupported WebAssembly relocation {kind}");
+        let offset = s.u32()? as usize;
+        let index = s.u32()? as usize;
+        let addend = if matches!(kind, 3..=5 | 8 | 9 | 11 | 21 | 23) {
+            i64::from(s.i32()?)
+        } else if matches!(kind, 14..=17 | 22 | 25 | 27) {
+            s.i64()?
+        } else {
+            0
+        };
+        if kind == 6 {
+            ensure!(index < types, "invalid relocation type index");
+            *custom_type_relocs |= section == 0;
+        } else {
+            let sym = symbols.get(index).context("invalid relocation symbol index")?;
+            let expected = match kind {
+                0..=2 | 8 | 12 | 18 | 19 | 22 | 24 | 26 => 0,
+                3..=5 | 11 | 14..=17 | 21 | 23 | 25 | 27 => 1,
+                7 | 13 => 2,
+                20 => 5,
+                10 => 4,
+                9 => 3,
+                _ => unreachable!(),
+            };
+            ensure!(
+                sym.kind == expected || (matches!(kind, 7 | 13) && matches!(sym.kind, 0 | 1)),
+                "relocation/symbol kind mismatch"
+            );
+        }
+        Ok(Self { kind, offset, index, addend })
+    }
+}
 pub fn parse_relocations(
     object: &mut Object<'_>,
     sections: &[u8],
@@ -81,36 +132,8 @@ fn decode_relocations<R: relocations::Representation>(
         // let an unchecked declared count request an enormous allocation.
         decoded.reserve(count.min((s.bytes.len() - s.pos) / 3));
         for _ in 0..count {
-            let kind = s.byte()?;
-            ensure!(kind <= 27, "unsupported WebAssembly relocation {kind}");
-            let offset = s.u32()? as usize;
-            let index = s.u32()? as usize;
-            let addend = if matches!(kind, 3..=5 | 8 | 9 | 11 | 21 | 23) {
-                i64::from(s.i32()?)
-            } else if matches!(kind, 14..=17 | 22 | 25 | 27) {
-                s.i64()?
-            } else {
-                0
-            };
-            if kind == 6 {
-                ensure!(index < o.type_info.len(), "invalid relocation type index");
-                o.custom_type_relocs |= section == 0;
-            } else {
-                let sym = o.symbols.get(index).context("invalid relocation symbol index")?;
-                let expected = match kind {
-                    0..=2 | 8 | 12 | 18 | 19 | 22 | 24 | 26 => 0,
-                    3..=5 | 11 | 14..=17 | 21 | 23 | 25 | 27 => 1,
-                    7 | 13 => 2,
-                    20 => 5,
-                    10 => 4,
-                    9 => 3,
-                    _ => unreachable!(),
-                };
-                ensure!(
-                    sym.kind == expected || (matches!(kind, 7 | 13) && matches!(sym.kind, 0 | 1)),
-                    "relocation/symbol kind mismatch"
-                );
-            }
+            let ValidatedOperand { kind, offset, index, addend } =
+                ValidatedOperand::read(&mut s, &o.symbols, o.type_info.len(), section, &mut o.custom_type_relocs)?;
             let width = Reloc::width_for(kind);
             let end = offset.checked_add(width).context("relocation offset overflow")?;
             disjoint &= previous_end <= offset;
@@ -254,4 +277,48 @@ fn decode_relocations<R: relocations::Representation>(
         ensure!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0), "overlapping relocations");
     }
     Ok(true)
+}
+
+#[test]
+fn all_operand_classes_preserve_addend_and_target_error_order() {
+    for kind in 0..=27u8 {
+        let mut record = vec![0, 1, kind, 0, 0];
+        let parse = |bytes: &[u8], symbol| {
+            let mut object = Object::default();
+            if let Some(kind) = symbol {
+                object.symbols.push(crate::Symbol {
+                    kind,
+                    flags: 0,
+                    index: 0,
+                    offset: 0,
+                    size: 0,
+                    alignment: 0,
+                    name: "s",
+                });
+            }
+            parse_relocations(&mut object, &[10], vec![bytes], false).unwrap_err().to_string()
+        };
+        if matches!(kind, 3..=5 | 8 | 9 | 11 | 14..=17 | 21..=23 | 25 | 27) {
+            assert!(!parse(&record, None).contains("index"));
+            record.push(0);
+        }
+        if kind == 6 {
+            assert_eq!(parse(&record, None), "invalid relocation type index");
+            continue;
+        }
+        assert_eq!(parse(&record, None), "invalid relocation symbol index");
+        for symbol in 0..=5 {
+            let valid = match symbol {
+                0 => matches!(kind, 0..=2 | 7 | 8 | 12 | 13 | 18 | 19 | 22 | 24 | 26),
+                1 => matches!(kind, 3..=5 | 7 | 11 | 13..=17 | 21 | 23 | 25 | 27),
+                2 => matches!(kind, 7 | 13),
+                3 => kind == 9,
+                4 => kind == 10,
+                _ => kind == 20,
+            };
+            let expected =
+                if valid { "relocation outside function/data body" } else { "relocation/symbol kind mismatch" };
+            assert_eq!(parse(&record, Some(symbol)), expected, "kind {kind}, symbol {symbol}");
+        }
+    }
 }

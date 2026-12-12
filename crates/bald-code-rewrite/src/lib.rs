@@ -19,11 +19,24 @@ impl Kind {
 }
 pub struct LandingPads {
     /// Output coordinates; false means the source no longer contains a full pad.
-    pub sites: Vec<(u64, bool)>,
-    pub kind: Kind,
-    pub observed: bald_par::Once<Vec<[u8; 4]>>,
+    sites: Vec<(u64, bool)>,
+    kind: Kind,
+    observed: bald_par::Once<Vec<[u8; 4]>>,
 }
 impl LandingPads {
+    pub fn new(kind: Kind, sites: Vec<(u64, bool)>) -> Self {
+        Self { sites, kind, observed: bald_par::Once::new() }
+    }
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+    pub fn sites(&self) -> &[(u64, bool)] {
+        &self.sites
+    }
+    pub fn observed(&self) -> Option<&[[u8; 4]]> {
+        self.observed.get().map(Vec::as_slice)
+    }
+
     /// Observe every group before any group transforms its overlapping aliases.
     pub fn observe(&self, image: &[u8]) -> Option<()> {
         if self.observed.get().is_some() {
@@ -39,9 +52,6 @@ impl LandingPads {
     /// The caller validates code ownership and stages the image first.
     pub fn apply_observed(&self, image: &mut [u8]) -> Option<()> {
         let observed = self.observed.get()?;
-        if observed.len() != self.sites.len() {
-            return None;
-        }
         for (&(offset, enabled), raw) in self.sites.iter().zip(observed) {
             if enabled && *raw == self.kind.pad() {
                 let at = usize::try_from(offset).ok()?;

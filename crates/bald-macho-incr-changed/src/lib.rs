@@ -3,7 +3,7 @@ use bald_input_load::InputContext;
 use bald_macho_incr_state::StateView;
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::providers::Providers;
-use bald_macho_patch_snapshot::record::{member_name, selection_symbols};
+use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{MemberKind, Snapshot};
 
 mod churn;
@@ -317,7 +317,8 @@ pub fn changed_objects(
                     member: now_members.len(),
                 });
                 let mut providers = Providers::default();
-                let symbols = selection_symbols(member.name, member.data, Some(&mut providers));
+                let symbols = selection_digest(member.name, member.data, Some(&mut providers))
+                    .ok_or("an archive member the link left out cannot be read")?;
                 now_members.push(ArchiveMember {
                     name: now,
                     content: hash,
@@ -353,7 +354,11 @@ pub fn changed_objects(
                     // Selection reads only external names: the member stays
                     // out while it defines nothing the image still lacks.
                     let mut providers = Providers::default();
-                    let now = selection_symbols(member.name, member.data, Some(&mut providers));
+                    if *symbols == u64::MAX {
+                        return Err("an unlinked archive member has no recorded selection evidence".into());
+                    }
+                    let now = selection_digest(member.name, member.data, Some(&mut providers))
+                        .ok_or("an archive member the link left out cannot be read")?;
                     let current = now_members.last_mut().unwrap();
                     current.providers = providers;
                     current.unlinked = Some(now);

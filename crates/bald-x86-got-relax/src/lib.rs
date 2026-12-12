@@ -71,6 +71,46 @@ pub fn gotpcrel_reach<const MARGIN: i64>(
     }
 }
 
+/// Final relaxation decision, after layout has settled the addresses.
+pub enum GotWrite {
+    PcRelative,
+    Immediate(Immediate),
+    Slot,
+}
+
+/// The instruction family, prefix and value approved by the same reach check.
+pub struct Immediate {
+    kind: GotUse,
+    rtype: u32,
+    value: u32,
+}
+
+impl Immediate {
+    /// Rewrite the classified instruction and return its immediate field.
+    #[inline]
+    #[must_use]
+    pub fn rewrite(self, dst: &mut [u8], off: usize) -> u32 {
+        rewrite_immediate(dst, off, self.kind, self.rtype);
+        self.value
+    }
+}
+
+impl GotWrite {
+    /// Decide the final write for a classified MOV or ALU site. Only forms
+    /// with an immediate encoding can produce an Immediate.
+    #[inline]
+    pub fn decide(kind: GotUse, rtype: u32, pic: bool, absolute: bool, address: (i64, i64, i64)) -> Self {
+        if kind == GotUse::Slot {
+            return Self::Slot;
+        }
+        match gotpcrel_reach::<0>(kind, pic, absolute, address) {
+            GotReach::PcRelative => Self::PcRelative,
+            GotReach::Immediate => Self::Immediate(Immediate { kind, rtype, value: address.0 as u32 }),
+            GotReach::Slot => Self::Slot,
+        }
+    }
+}
+
 /// Apply dialect policy before classifying assembler-approved relaxations.
 #[inline]
 pub fn classify_gotpcrel_for(rtype: u32, sec: &[u8], offset: u64, addend: i64, executable: bool, lld: bool) -> GotUse {

@@ -192,3 +192,39 @@ fn window_queries_match_native_execution_at_dense_and_empty_boundaries() {
         }
     }
 }
+
+#[test]
+fn invalid_patch_does_not_stage_or_mutate_the_selected_image() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("out");
+    let peer = directory.path().join("peer");
+    let original = image(false, false);
+    let other = image(true, true);
+    assert_eq!(original.len(), other.len());
+    std::fs::write(&path, &original).unwrap();
+    std::fs::write(&peer, &other).unwrap();
+    let mut plan = PatchPlan {
+        lld: false,
+        repairs: Vec::new(),
+        originals: Vec::new(),
+        code_rewrites: Vec::new(),
+        metadata: None,
+        files: vec![file(PatchMode::Window { windows: Vec::new().into(), zero_to: 0 }, 12)],
+        build_id: None,
+    };
+    plan.files[0].secs[0].output.as_mut().unwrap().out_off = Some(original.len() as u64 - 1);
+    let transaction = OutputTransaction::default();
+    let result = bald_test_support_par::par(|par| {
+        bald_output_patch::patch_output_mode(par, &path, &plan, &transaction, OutputMode::Regular)
+    });
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    plan.files[0].secs[0].output.as_mut().unwrap().out_off = Some(0x200);
+    bald_test_support_par::par(|par| {
+        bald_output_patch::patch_output_mode(par, &path, &plan, &transaction, OutputMode::Regular)
+    })
+    .unwrap();
+    bald_test_support_par::par(|par| transaction.commit(par)).unwrap();
+    assert_ne!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(std::fs::read(&peer).unwrap(), other);
+}

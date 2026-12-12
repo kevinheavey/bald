@@ -348,7 +348,12 @@ impl<'a> Reader<'a> {
         (count <= self.0.len() / 8).then_some(count)
     }
     fn area(&mut self) -> Option<Area> {
-        Some(Area { vaddr: self.u64()?, offset: self.u64()?, used: self.u64()?, capacity: self.u64()? })
+        let area = Area { vaddr: self.u64()?, offset: self.u64()?, used: self.u64()?, capacity: self.u64()? };
+        // Re-establish the first placement's bounds before a cursor or
+        // Area::end uses the restored reservation.
+        area.vaddr.checked_add(area.capacity)?;
+        area.offset.checked_add(area.capacity)?;
+        (area.used <= area.capacity).then_some(area)
     }
 }
 

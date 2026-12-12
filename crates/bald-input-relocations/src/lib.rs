@@ -30,7 +30,7 @@ pub struct RelaTables<'link> {
     tables: &'link [Relocations<'link>],
     /// Allocated targets' tables are not proved in range yet: section GC's
     /// precompute reads every one of them anyway and proves them there (see
-    /// [`check_deferred`]) before any scan or applier indexes by them.
+    /// [`Walked::check_deferred`]) before any scan or applier indexes by them.
     deferred: bool,
 }
 impl<'link> RelaTables<'link> {
@@ -68,7 +68,7 @@ impl<'link> RelaTables<'link> {
         tables.push(Relocations::Full(rows));
         tables
     }
-    /// Whether allocated targets' tables still need [`check_deferred`].
+    /// Whether allocated targets' tables still need [`Walked::check_deferred`].
     #[inline]
     pub fn deferred_checks(self) -> bool {
         self.deferred
@@ -339,7 +339,7 @@ fn parse_impl<'link, const LLD: bool>(
                     allocated_ordered = ordered;
                     check_allocated(name, nsyms, secrelas, symbols_checked, size, (symbol, offset))?;
                 } else {
-                    check_allocated(name, nsyms, secrelas, symbols_checked, size, maxima(secrelas))?;
+                    check_allocated(name, nsyms, secrelas, symbols_checked, size, Walked::scan(&secrelas, |_| {}).1)?;
                 }
             }
             if graph_source {
@@ -352,7 +352,7 @@ fn parse_impl<'link, const LLD: bool>(
     let pass = if relocation_tables != 0 { header_pass() } else { Ok(()) };
     let total: usize = deferred.iter().map(|(table, _, _)| table.len()).sum();
     let check = |&(table, checked, size): &(Relocations<'link>, bool, u64)| {
-        check_allocated(name, nsyms, table, checked, size, maxima(table))
+        check_allocated(name, nsyms, table, checked, size, Walked::scan(&table, |_| {}).1)
     };
     let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
         par.iter(&deferred).with_min_len(64).position_first(|table| check(table).is_err())
@@ -363,7 +363,7 @@ fn parse_impl<'link, const LLD: bool>(
         check(&deferred[index])?;
     }
     pass?;
-    lazy.sort_unstable_by_key(|table| table.target);
+    lazy.sort_unstable_by_key(|table| table.target());
     let lazy: &'link [LazyRelocations<'link>] = if lazy.is_empty() {
         &[]
     } else {
@@ -375,18 +375,22 @@ fn parse_impl<'link, const LLD: bool>(
     Ok(Parsed { relas, alloc_rela_count, lazy, allocated_ordered })
 }
 
-/// Prove a table whose check [`RelaTables::deferred_checks`] left to the
-/// reader: `maxima` as that reader found them while walking it, or None to
-/// find them here. The error is the parse's.
-pub fn check_deferred(
-    name: &str,
-    nsyms: usize,
-    table: Relocations<'_>,
-    size: u64,
-    maxima: Option<(u32, u64)>,
-) -> Result<()> {
-    let nsyms = u32::try_from(nsyms).unwrap_or(u32::MAX);
-    check_allocated(name, nsyms, table, false, size, maxima.unwrap_or_else(|| self::maxima(table)))
+/// The maxima and the original table used for an exact error on failure.
+pub struct Walked<'a>(&'a Relocations<'a>, (u32, u64));
+
+impl<'a> Walked<'a> {
+    #[inline]
+    pub fn scan(table: &'a Relocations<'a>, mut visit: impl FnMut(Rela)) -> Self {
+        let maxima = table
+            .iter()
+            .inspect(|&r| visit(r))
+            .fold((0, 0), |(symbol, offset), r| (r.sym().max(symbol), offset.max(r.r_offset)));
+        Self(table, maxima)
+    }
+
+    pub fn check_deferred(self, name: &str, nsyms: usize, size: u64) -> Result<()> {
+        check_allocated(name, u32::try_from(nsyms).unwrap_or(u32::MAX), *self.0, false, size, self.1)
+    }
 }
 
 /// Prove every deferred allocated table of an object, for readers that do
@@ -398,16 +402,10 @@ pub fn check_all_deferred(name: &str, nsyms: usize, sections: &[Shdr], relas: Re
     for (index, header) in sections.iter().enumerate() {
         let table = *relas.get(index);
         if header.sh_flags & SHF_ALLOC != 0 && !table.is_empty() {
-            check_deferred(name, nsyms, table, header.sh_size, None)?;
+            Walked::scan(&table, |_| {}).check_deferred(name, nsyms, header.sh_size)?;
         }
     }
     Ok(())
-}
-
-/// The largest symbol index and offset in `table`: a branch-free pass that
-/// vectorizes.
-fn maxima(table: Relocations<'_>) -> (u32, u64) {
-    table.iter().fold((0, 0), |(symbol, offset), r| (r.sym().max(symbol), offset.max(r.r_offset)))
 }
 
 /// Prove an allocated target's offsets (and, unless already checked, its

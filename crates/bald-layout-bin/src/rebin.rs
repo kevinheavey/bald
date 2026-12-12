@@ -47,6 +47,24 @@ impl<'a, 'link> CodeRebin<'a, 'link> {
             && *finish.section_order == bald_args_elf::SectionOrder::Input;
         exact.then_some(Self { storage, cache, files, discarded, options })
     }
+    /// Reuse the scan only if its per-file rows remain valid for the exact
+    /// input order and deletions that will be used to re-bin. A declined
+    /// reuse leaves the original merge write plan untouched.
+    #[inline]
+    pub fn rebin_if(
+        self,
+        par: &bald_par::Par,
+        deletions: &Deletions,
+        bin: Bin<'link>,
+        writes: &mut MergeWritePlan<'link>,
+        can_reuse: impl FnOnce(&[FileRef<'link>], &Deletions) -> Result<bool>,
+    ) -> Result<Option<Bin<'link>>> {
+        if !can_reuse(self.files, deletions)? {
+            return Ok(None);
+        }
+        self.rebin(par, deletions, bin, writes)
+    }
+
     /// `bin`, a copy of the unrelaxed layout's binning, with its code laid
     /// out under `deletions`, carrying the merge write plan out of `writes`
     /// (the plan only travels with the final layout); `None`, with `writes`

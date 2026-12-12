@@ -12,7 +12,6 @@ pub struct Population<'l, 'c, 'link> {
     pub context: &'c InputContext<'link>,
 }
 use bald_elf_replace::Changed;
-use bald_input_cache_notes::DecodedCacheNotes;
 
 impl Population<'_, '_, '_> {
     pub(super) fn sources<'a>(
@@ -28,8 +27,7 @@ impl Population<'_, '_, '_> {
         {
             return Err("selected archive properties need a full link".into());
         }
-        let notes = DecodedCacheNotes::decode(self.loaded.notes, self.loaded.notes_off)
-            .ok_or("property input manifest is unreadable")?;
+        let notes = self.loaded.decode_notes().ok_or("property input manifest is unreadable")?;
         let mut sources = Vec::new();
         for note in notes.into_notes().filter(|note| note.size != bald_input_cache_notes::directory::SIZE) {
             if donors.iter().any(|p| p == note.path)

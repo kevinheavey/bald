@@ -6,7 +6,7 @@ use bald_input_types::FileId;
 use bald_par::ParIteratorExt;
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_chosen::{Chosen, DrainOrder};
-use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
+use bald_resolve_extract_queue::{Cause, QueueEntry, QueueWriter, ReadDefinition};
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::WhyReferrer;
@@ -145,6 +145,7 @@ pub fn seed_command_line<'link>(
     want_why: bool,
     worklist: &mut Worklist<'link, '_>,
 ) {
+    let mut queue = QueueWriter::new(&mut worklist.queue, want_why.then_some(&mut worklist.causes));
     // GNU does not apply --wrap to option-level -u names.
     for name in undefined {
         let name: &'link [u8] = storage.retain(name.clone().into_bytes());
@@ -153,10 +154,7 @@ pub fn seed_command_line<'link>(
         };
         let mut queued = QueueEntry::new::<false>(worklist.lazy, entry);
         queued.early = forced.iter().any(|forced| forced.as_bytes() == name);
-        worklist.queue.push(queued);
-        if want_why {
-            worklist.causes.push((name, WhyReferrer::CommandLine));
-        }
+        queue.push(queued, || (name, WhyReferrer::CommandLine));
     }
 }
 
@@ -183,18 +181,9 @@ pub fn drop_defined_command_line_seeds(
     if keep.iter().all(|&kept| kept) {
         return;
     }
-    let mut index = 0;
-    worklist.queue.retain(|_| {
-        index += 1;
-        keep.get(index - 1).copied().unwrap_or(true)
-    });
-    if want_why {
-        let mut index = 0;
-        worklist.causes.retain(|_| {
-            index += 1;
-            keep.get(index - 1).copied().unwrap_or(true)
-        });
-    }
+    let mut keep = keep.into_iter();
+    QueueWriter::new(&mut worklist.queue, want_why.then_some(&mut worklist.causes))
+        .retain(|_| keep.next().unwrap_or(true));
 }
 
 fn seed_merge_is_parallel(file_seeds: &[FileSeed<'_, '_>]) -> bool {
@@ -245,6 +234,7 @@ pub fn queue_file_seeds<'link, 'table>(
         let referrer = WhyReferrer::File(FileId::from_usize_unchecked(file_index));
         let mut entries = Vec::new();
         let mut file_causes = Vec::new();
+        let mut kept = QueueWriter::new(&mut entries, want_why.then_some(&mut file_causes));
         for (symbol_index, entry) in file.queue.iter().enumerate() {
             // Script reads attached to this input boundary outlive a dropped DSO.
             let keep = (!held_library || entry.expression)
@@ -258,12 +248,8 @@ pub fn queue_file_seeds<'link, 'table>(
                     && !order.is_lld()
                     && !shadows.conditional_for(entry, file_index, order).is_empty());
             if keep {
-                entries.push(*entry);
-                if want_why {
-                    // Internal replay needs the file ID; names are retained
-                    // only when --why-extract will actually report them.
-                    file_causes.push((file.names.get(symbol_index).copied().unwrap_or_default(), referrer));
-                }
+                // Ordered replay can require a file ID without a report name.
+                kept.push(*entry, || (file.names.get(symbol_index).copied().unwrap_or_default(), referrer));
             }
         }
         (entries, file_causes)

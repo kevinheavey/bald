@@ -28,22 +28,8 @@ pub fn record(
             .zip(positions)
             .flat_map(|(command, &position)| {
                 let position = input_positions.get(position).map_or(usize::MAX, |&p| p as usize);
-                let assignments: Vec<_> = match command {
-                    bald_script_sections::Command::Assign(assign) => vec![assign],
-                    bald_script_sections::Command::Output(output) => output
-                        .body
-                        .iter()
-                        .filter_map(|item| {
-                            if let bald_script_sections::SecCommand::Assign(assign) = item {
-                                Some(assign)
-                            } else {
-                                None
-                            }
-                        })
-                        .collect(),
-                    bald_script_sections::Command::Discard(_) | bald_script_sections::Command::Assert(..) => Vec::new(),
-                };
-                assignments.into_iter().map(move |assign| (assign.name.as_bytes().to_vec(), position, assign.provide))
+                super::positional::assignments(command)
+                    .map(move |assign| (assign.name.as_bytes().to_vec(), position, assign.provide))
             })
             .collect()
     });
@@ -96,16 +82,17 @@ pub fn record(
             if !a.provide {
                 continue;
             }
+            let first_reference = first.get(a.name.as_bytes()).copied();
             facts.push(bald_script_early::Defined {
                 kind: bald_script_early::FactKind::Reference,
                 // Reference facts retain forced roots and first object position,
                 // including inputs after the opening walk's boundary.
-                boundary: first.get(a.name.as_bytes()).copied().unwrap_or(usize::MAX),
+                boundary: first_reference.unwrap_or(usize::MAX),
                 assignment: Some(a.id),
                 name: a.name.as_bytes().to_vec(),
                 value: ir_references.contains(&a.id)
                     || forced.contains(a.name.as_bytes())
-                    || first.get(a.name.as_bytes()).is_some_and(|&at| at < boundary),
+                    || first_reference.is_some_and(|at| at < boundary),
             });
         }
     }

@@ -114,3 +114,18 @@ fn the_selected_static_proof_is_scoped_to_the_input_bytes_that_were_remerged() {
     assert!(image.check_metadata(&object.elf, had).is_ok());
     assert!(image.check_metadata(&other.elf, had).is_err());
 }
+
+#[test]
+fn equal_note_positions_do_not_share_policy_or_verification() {
+    let kind = 0xc000_0002;
+    let clear = property_image(kind, 0);
+    let enabled = property_image(kind, 1);
+    assert_eq!(clear.len(), enabled.len());
+    let mut first = Image::parse_with_rewrites(&clear, |_| true).unwrap();
+    let other = Image::parse(&enabled).unwrap();
+    assert!(first.pads.required());
+    assert!(!Image::parse(&clear).unwrap().pads.required());
+    first.verify_properties(&[(kind, 0u32.to_le_bytes().to_vec())]).unwrap();
+    assert!(first.properties_verified());
+    assert!(!other.properties_verified());
+}

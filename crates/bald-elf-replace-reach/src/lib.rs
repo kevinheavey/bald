@@ -21,6 +21,13 @@ use bald_gc_edges::parent::{Parent, ParentWord};
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct CacheOwner(u32);
+impl CacheOwner {
+    // New objects and synthetic files have no entry in the original
+    // symbol table. They must never share an owner or a rescue route.
+    fn recorded(word: u32) -> Option<Self> {
+        (word != u32::MAX).then_some(Self(word))
+    }
+}
 #[derive(Copy, Clone)]
 struct FileSlot(usize);
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -91,8 +98,9 @@ impl Reach {
         })?;
         for file in (0..files).rev() {
             let file = FileSlot(file);
-            let owner = reach.owner(file)?;
-            reach.by_owner.insert(owner, file);
+            if let Some(owner) = CacheOwner::recorded(reach.word(file.0)?) {
+                reach.by_owner.insert(owner, file);
+            }
         }
         Some(reach)
     }
@@ -103,7 +111,7 @@ impl Reach {
     }
 
     fn owner(&self, file: FileSlot) -> Option<CacheOwner> {
-        (file.0 < self.files).then(|| self.word(file.0))?.map(CacheOwner)
+        (file.0 < self.files).then(|| self.word(file.0))?.and_then(CacheOwner::recorded)
     }
     fn base(&self, file: FileSlot) -> Option<FlatSection> {
         self.word(self.files + file.0).filter(|_| file.0 <= self.files).map(FlatSection)
@@ -127,7 +135,7 @@ impl Reach {
     /// through no object `changed` holds of (by that entry too), the
     /// section's own aside.
     pub fn holds(&self, owner: u32, section: usize, changed: &dyn Fn(u32) -> bool) -> bool {
-        self.walk(CacheOwner(owner), SectionInFile(section), (changed, None), None)
+        CacheOwner::recorded(owner).is_some_and(|owner| self.walk(owner, SectionInFile(section), (changed, None), None))
     }
 
     #[cfg(test)]
@@ -151,10 +159,11 @@ impl Reach {
         (changed, rescued): (Changed<'_>, Rescued<'_>),
         noted: &mut Vec<u8>,
     ) -> bool {
+        let Some(owner) = CacheOwner::recorded(owner) else { return false };
         if noted.is_empty() {
             noted.resize(self.map.len() / 4, 0);
         }
-        self.walk(CacheOwner(owner), SectionInFile(section), (changed, Some(rescued)), Some(noted))
+        self.walk(owner, SectionInFile(section), (changed, Some(rescued)), Some(noted))
     }
 
     /// The owner of the object that has section `at`, and its index in it.
@@ -170,7 +179,7 @@ impl Reach {
         (changed, rescued): (Changed<'_>, Option<Rescued<'_>>),
         mut noted: Option<&mut Vec<u8>>,
     ) -> bool {
-        let file = self.by_owner.get(&owner).copied().filter(|_| owner.0 != u32::MAX);
+        let file = self.by_owner.get(&owner).copied();
         let start = file.and_then(|file| {
             let (first, next) = (self.base(file)?, self.base(FileSlot(file.0 + 1))?);
             first.0.checked_add(u32::try_from(section.0).ok()?).map(FlatSection).filter(|&at| at < next)
@@ -178,9 +187,9 @@ impl Reach {
         // A section the record does not have, as one kept for a reason not
         // on record.
         let Some(mut at) = start else {
-            return owner.0 != u32::MAX && rescued.is_some_and(|rescued| rescued(owner.0, section.0));
+            return rescued.is_some_and(|rescued| rescued(owner.0, section.0));
         };
-        let unchanged = |file: FileSlot| self.owner(file).is_some_and(|owner| owner.0 != u32::MAX && !changed(owner.0));
+        let unchanged = |file: FileSlot| self.owner(file).is_some_and(|owner| !changed(owner.0));
         let mut chain = Vec::new();
         let mut held = false;
         // Each step is to a section marked earlier: a chain ends.
@@ -224,6 +233,21 @@ impl Reach {
 #[cfg(test)]
 mod tests {
     use super::{ParentWord, Reach, write};
+
+    #[test]
+    fn synthetic_owners_never_join_rescue_chains() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = directory.path().join("out.bald-cache");
+        let owners = [u32::MAX, 0, u32::MAX, u32::MAX - 1];
+        write(&cache, [1; 16], &owners, &[0, 1, 2, 3, 4], &[ParentWord::from_raw(1); 4]);
+        let reach = Reach::read(&cache, &[1; 16]).unwrap();
+        assert_eq!(reach.by_owner.len(), 2);
+        let mut noted = Vec::new();
+        assert!(!reach.holds_rescued(u32::MAX, 0, (&|_| false, &|_, _| true), &mut noted));
+        assert_eq!(noted.capacity(), 0);
+        assert!(reach.holds(0, 0, &|_| false));
+        assert!(reach.holds(u32::MAX - 1, 0, &|_| false));
+    }
 
     #[test]
     fn chains_hold_while_no_object_on_them_changes() {

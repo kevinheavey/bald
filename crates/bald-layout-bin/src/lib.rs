@@ -50,8 +50,7 @@ pub struct BinFinishOptions<'a> {
     pub cet: bald_args_elf::CetOptions,
     pub property_stack_size: u64,
     pub memory_seal: Option<bool>,
-    pub x86: bool,
-    pub aarch64: bool,
+    pub arch: bald_elf_types::Arch,
     pub just_symbols: &'a [String],
     pub sframe_relocation: Option<u32>,
     pub elf32: bool,
@@ -509,7 +508,7 @@ pub fn bin_finish<'link>(
         &property_inputs,
         opts.just_symbols,
         opts.cet,
-        bald_gnu_properties::Target::new(opts.x86, opts.aarch64, opts.lld),
+        bald_gnu_properties::Target::new(opts.arch, opts.lld),
     )?;
     if !opts.lld
         && let Some(seal) = opts.memory_seal
@@ -521,7 +520,7 @@ pub fn bin_finish<'link>(
             &mut gnu_properties,
             opts.property_stack_size,
             opts.elf32,
-            opts.aarch64 || !property_inputs.is_empty(),
+            opts.arch.is_aarch64() || !property_inputs.is_empty(),
         );
     }
     let mut arm_attributes = None;
@@ -644,27 +643,28 @@ pub fn bin_finish<'link>(
             Ok(MetadataSection::new(s, json))
         })
         .transpose()?;
-    let memtag =
-        opts.memtag.note_bits(opts.aarch64 && !relocatable).filter(|_| !discarded(b".note.android.memtag")).map(
-            |bits| {
-                let s = outsecs.get_sec(b".note.android.memtag", SHF_ALLOC, SHT_NOTE);
-                let osec = &mut outsecs.secs[s];
-                osec.set_metadata_alignment(4);
-                osec.size = 12 + 8 + 4;
-                MetadataSection::new(s, bits)
-            },
-        );
+    let memtag = opts
+        .memtag
+        .note_bits(opts.arch.is_aarch64() && !relocatable)
+        .filter(|_| !discarded(b".note.android.memtag"))
+        .map(|bits| {
+            let s = outsecs.get_sec(b".note.android.memtag", SHF_ALLOC, SHT_NOTE);
+            let osec = &mut outsecs.secs[s];
+            osec.set_metadata_alignment(4);
+            osec.size = 12 + 8 + 4;
+            MetadataSection::new(s, bits)
+        });
     let metadata = MetadataLayout {
         build_id,
         package,
         memtag,
         landing_pads: gnu_property.as_ref().is_some_and(|note| {
-            let (kind, bit) = if opts.aarch64 {
+            let (kind, bit) = if opts.arch.is_aarch64() {
                 (
                     bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_AND,
                     bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_BTI,
                 )
-            } else if opts.x86 {
+            } else if matches!(opts.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) {
                 (bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND, bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_IBT)
             } else {
                 return false;

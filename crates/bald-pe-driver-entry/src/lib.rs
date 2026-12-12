@@ -1,6 +1,7 @@
 pub mod import_only;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_par::{Par, ParIteratorExt};
+use bald_pe_extract_types::direct_object_key;
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
 use rayon::iter::ParallelIterator as _;
 /// lld-link's findMangle() of an undefined entry, among the symbols defined
@@ -13,7 +14,7 @@ pub fn mangled_entry(
     cache: &bald_pe_extract_types::ExtractionCache<'_>,
 ) -> Option<String> {
     let eager = cache.object_slots.iter().flat_map(|&slot| {
-        let object = &cache.objects[&(slot, u64::MAX)];
+        let object = &cache.objects[&direct_object_key(slot)];
         object
             .symbols
             .iter()
@@ -27,7 +28,7 @@ pub fn mangled_entry(
     // parallel, otherwise (each extraction round asks again).
     let defined_eagerly = || {
         par.iter(&cache.object_slots).any(|&slot| {
-            let object = &cache.objects[&(slot, u64::MAX)];
+            let object = &cache.objects[&direct_object_key(slot)];
             object.symbols.iter().enumerate().any(|(index, symbol)| {
                 let strong = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0;
                 let weak = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
@@ -60,7 +61,7 @@ pub fn mangled_entry(
             || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
     };
     let found = par.iter(&cache.object_slots).find_map_first(|&slot| {
-        let object = &cache.objects[&(slot, u64::MAX)];
+        let object = &cache.objects[&direct_object_key(slot)];
         object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(symbol)).find(|&name| mangled(name))
     });
     let found = found.or_else(|| {
@@ -284,7 +285,7 @@ pub fn main_definitions(
     let eager = eager.get_or_insert_with(|| {
         par.iter(&cache.object_slots)
             .map(|&slot| {
-                let object = &cache.objects[&(slot, u64::MAX)];
+                let object = &cache.objects[&direct_object_key(slot)];
                 let mut found = [false; 4];
                 for symbol in &object.symbols {
                     if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0

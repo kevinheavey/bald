@@ -4940,6 +4940,7 @@ dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-format",
  "bald-input-cache-io",
+ "bald-input-cache-notes",
  "bald-input-cache-patch",
  "bald-input-fingerprint",
  "bald-input-generation-note",
@@ -5681,6 +5682,7 @@ dependencies = [
  "bald-incremental-slots",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
+ "bald-input-cache-notes",
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-input-patch-bytes",
@@ -11137,6 +11139,7 @@ version = "1.0.0"
 dependencies = [
  "bald-icf-partition",
  "bald-macho-atoms",
+ "bald-macho-icf-candidates",
  "bald-macho-icf-types",
  "bald-macho-input",
  "bald-par",
@@ -14582,6 +14585,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-state",
+ "bald-input-cache-store",
  "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
@@ -23342,6 +23346,7 @@ name = "bald-wasm-replace-check"
 version = "6.0.0"
 dependencies = [
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-replace-state",
  "bald-wasm-types",
  "hashbrown 0.15.5",

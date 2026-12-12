@@ -148,6 +148,21 @@ impl<'link> CacheRead<'link> {
     }
 }
 
+/// The committed repair-state identity. Only PE uses the full recording's
+/// generation as its state identity.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub struct CodeRoot([u8; 16]);
+
+impl CodeRoot {
+    pub fn state_map(root: [u8; 16]) -> Self {
+        Self(root)
+    }
+    pub fn pe_generation(generation: [u8; 16]) -> Self {
+        Self(generation)
+    }
+}
+
 impl<'link> CacheRecorder<'link> {
     pub fn enable_copy_hash(self) {
         if let Some(s) = self.0.filter(|_| self.is_enabled()) {
@@ -166,11 +181,11 @@ impl<'link> CacheRecorder<'link> {
         self.0.map(CacheSession::name_hash_keys)
     }
 
-    pub fn record_code_root(self, root: [u8; 16]) {
+    pub fn record_code_root(self, root: CodeRoot) {
         if let Some(session) = self.0 {
             if session.recording.finished.load(Ordering::Acquire) {
                 session.record_invariant(CacheInvariantError::RecordingAlreadyFinished);
-            } else if session.recording.code_root.set(root).is_err() {
+            } else if session.recording.code_root.set(root.0).is_err() {
                 session.record_invariant(CacheInvariantError::DuplicateCodeRoot);
             }
         }

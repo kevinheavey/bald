@@ -17,6 +17,7 @@ pub fn offset(image: &[u8], headers: &Headers) -> Option<usize> {
 /// (`codeview_guid_and_digests`), when the image's GUID is such a hash.
 pub fn hashed(state: &State) -> Option<[u8; 16]> {
     let (imports, policy) = bald_pe_guid::codec::split_policy(state.guid_imports.as_ref()?)?;
+    let policy = policy.map(bald_pe_guid::codec::PolicyDigest);
     let mut hash = bald_pe_guid::GuidHash::new();
     if let Some(order) = state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).filter(|o| o.active()) {
         let owners = order.owners.as_deref()?;
@@ -55,5 +56,5 @@ pub fn hashed(state: &State) -> Option<[u8; 16]> {
     }
     import_hash.mix_into(&mut hash);
     let guid = hash.finish();
-    Some(policy.map_or(guid, |policy| bald_pe_guid::codec::mix_policy(guid, policy)))
+    Some(policy.map_or(guid, |policy| policy.mix_into(guid)))
 }

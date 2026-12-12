@@ -68,3 +68,20 @@ fn combined_and_separate_queries_preserve_body_current_previous_and_self_assignm
     env.objsyms = &empty_objects;
     assert_eq!(env.symbol_provenance(b"priority"), (Some(SectionRef::Output(4)), SymbolOrigin::Dot));
 }
+
+#[test]
+fn replay_distinguishes_unblocked_symbols_from_the_last_possible_block() {
+    let merged = |block| ObjSym::Merged { sec: OutputSectionId::from_u32(1), off: 11, block, base: 8 };
+    let mut symbols = FxHashMap::from_iter([
+        (b"outside".to_vec(), merged(None)),
+        (b"first".to_vec(), merged(Some(0))),
+        (b"last".to_vec(), merged(Some(u32::MAX))),
+    ]);
+    for step in [20, 40] {
+        bald_layout_script_state::refresh_merged_symbols(&mut symbols, &[(0, step), (u32::MAX, step + 10)]);
+        for (name, expected) in [(b"outside".as_slice(), 8), (b"first", step), (b"last", step + 10)] {
+            let ObjSym::Merged { off, base, .. } = symbols[name] else { unreachable!() };
+            assert_eq!((off, base), (expected + 3, expected));
+        }
+    }
+}

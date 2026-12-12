@@ -219,3 +219,71 @@ fn indexed_address_proof_keeps_manual_and_mixed_tables_conservative() {
         assert!(!manual.only_indexed_addresses());
     }
 }
+
+#[test]
+fn invalid_m68k_width_leaves_the_entire_table_untouched() {
+    let keys = sample();
+    for dense in [false, true] {
+        let mut table = GotTable::new(Arch::M68k);
+        if dense {
+            table.reserve(&keys, keys.len());
+        }
+        for &key in &keys {
+            table.add(key);
+        }
+        let before = table.entries.clone();
+        let invalid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            table.arrange_m68k(|key| {
+                if key == keys[0] {
+                    4
+                } else if key == keys[63] {
+                    3
+                } else {
+                    1
+                }
+            });
+        }));
+        assert!(invalid.is_err());
+        assert!(table.entries == before);
+        for (key, offset) in before {
+            assert_eq!(table.get(&key), Some(&offset));
+        }
+    }
+}
+
+#[test]
+fn global_target_reservation_matches_entry_samples_and_scalar_fallback() {
+    assert!(size_of::<GlobalId>() < size_of::<GotEntry>());
+    for count in [63, 64, 65] {
+        for globals in [count, 4 * count, 4 * count + 1] {
+            for populated in [false, true] {
+                let ids: Vec<_> = (0..count).map(|i| GlobalId::from_usize_unchecked(i % 61)).collect();
+                let entry = |id| GotEntry::Addr(GotTarget::Global(id));
+                let keys: Vec<_> = ids.iter().copied().map(entry).collect();
+                let mut scalar = GotTable::new(Arch::X86_64);
+                if populated {
+                    scalar.add(keys[1]);
+                }
+                let mut batch = scalar.clone();
+                if count >= 64 {
+                    scalar.reserve(&keys, globals);
+                }
+                batch.reserve_global_targets(&ids, globals);
+                assert_eq!(batch.has_dense_global_addresses(globals), scalar.has_dense_global_addresses(globals));
+                if !batch.extend_global_targets(ids.iter().copied(), |_| true) {
+                    for &id in &ids {
+                        batch.add(entry(id));
+                    }
+                }
+                for &key in &keys {
+                    scalar.add(key);
+                }
+                assert!(batch.entries == scalar.entries);
+                assert_eq!(batch.size, scalar.size);
+                for key in keys {
+                    assert_eq!(batch.get(&key), scalar.get(&key));
+                }
+            }
+        }
+    }
+}

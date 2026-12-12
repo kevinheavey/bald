@@ -21,7 +21,7 @@ fn independent_plugin_abi_descriptors_and_failure_cleanup() {
     let bytes = b"BC\xc0\xdearbitrary mapped member bytes";
     let fd_count = || std::fs::read_dir("/proc/self/fd").unwrap().count();
     let before = fd_count();
-    for mode in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
+    for mode in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0] {
         let options = vec![format!("mode={mode}"), "generated.o".to_owned()];
         let result = LtoPlugin::load(
             library.to_str().unwrap(),
@@ -37,6 +37,15 @@ fn independent_plugin_abi_descriptors_and_failure_cleanup() {
             continue;
         }
         let mut plugin = result.unwrap();
+        if mode == 10 {
+            let failure = plugin.claim("a.o", bytes).unwrap_err();
+            assert!(failure.to_string().contains("failed during claim"));
+            assert!(plugin.claim("b.o", bytes).unwrap().is_none());
+            plugin.cleanup().unwrap();
+            drop(plugin);
+            assert_eq!(fd_count(), before);
+            continue;
+        }
         let mut resolutions = Vec::new();
         if matches!(mode, 7 | 8) {
             let handle = plugin.claim_with_used("archive.a(member0.o)", bytes, false).unwrap().unwrap();

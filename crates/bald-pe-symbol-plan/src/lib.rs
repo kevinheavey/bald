@@ -56,10 +56,12 @@ impl<'a> SymbolPlan<'a> {
                 .is_some(),
             exports: !gnu && o.export_directives_in::<false>().next().is_some(),
         };
-        let mut push = |name: Cow<'a, [u8]>, defined: bool, symbol: usize| {
+        // A COFF symbol count is a u32, leaving MAX outside every valid index.
+        assert!(u32::try_from(o.symbols.len()).is_ok());
+        let mut push = |name: Cow<'a, [u8]>, defined: bool, symbol: Option<SymbolId>| {
             plan.names.push(name);
             plan.defined.push(defined);
-            plan.symbols.push(u32::try_from(symbol).unwrap_or(u32::MAX));
+            plan.symbols.push(symbol.map_or(u32::MAX, SymbolId::get));
         };
         for (index, s) in o.symbols.iter().enumerate() {
             let id = SymbolId::from_usize_unchecked(index);
@@ -75,15 +77,15 @@ impl<'a> SymbolPlan<'a> {
                     // alias-root order.
                     plan.weak_indices.push(index);
                     if o.symbols.get(fallback.index()).is_some() {
-                        push(Cow::Borrowed(o.symbol_name_at(fallback)), false, usize::MAX);
+                        push(Cow::Borrowed(o.symbol_name_at(fallback)), false, None);
                     }
                 }
                 continue;
             }
             if s.section_number > 0 || s.section_number == IMAGE_SYM_ABSOLUTE || s.common_size().is_some() {
-                push(Cow::Borrowed(o.symbol_name_at(id)), true, index);
+                push(Cow::Borrowed(o.symbol_name_at(id)), true, Some(id));
             } else if s.section_number == IMAGE_SYM_UNDEFINED {
-                push(Cow::Borrowed(o.symbol_name_at(id)), false, index);
+                push(Cow::Borrowed(o.symbol_name_at(id)), false, Some(id));
             }
         }
         // `/INCLUDE:name` in `.drectve` is an artificial undefined reference;
@@ -91,7 +93,7 @@ impl<'a> SymbolPlan<'a> {
         for name in
             o.directive_values(bald_coff_directive_option::DirectiveOption::Include).filter(|name| !name.is_empty())
         {
-            push(Cow::Owned(name.to_vec()), false, usize::MAX);
+            push(Cow::Owned(name.to_vec()), false, None);
         }
         if !gnu {
             for name in
@@ -102,7 +104,7 @@ impl<'a> SymbolPlan<'a> {
                 } else {
                     name.to_vec()
                 };
-                push(Cow::Owned(name), false, usize::MAX);
+                push(Cow::Owned(name), false, None);
             }
         }
         // A local `/EXPORT:public=target` is a reachability root: link.exe/LLD
@@ -111,7 +113,7 @@ impl<'a> SymbolPlan<'a> {
         // archive extraction.
         if gnu {
             for name in o.export_directives_in::<true>().filter_map(coff_local_export_target) {
-                push(Cow::Owned(name.to_vec()), false, usize::MAX);
+                push(Cow::Owned(name.to_vec()), false, None);
             }
         }
         plan

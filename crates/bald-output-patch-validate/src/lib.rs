@@ -253,7 +253,7 @@ pub fn validate_patch_plan<'a>(
         .code_rewrites
         .iter()
         .flat_map(|rewrite| {
-            rewrite.sites.iter().map(|&(offset, _)| bald_input_cache_patch::FieldWrite {
+            rewrite.sites().iter().map(|&(offset, _)| bald_input_cache_patch::FieldWrite {
                 target: bald_input_cache_patch::FieldTarget::Section,
                 output_offset: offset,
                 width: 4,
@@ -267,7 +267,7 @@ pub fn validate_patch_plan<'a>(
         for rewrite in &plan.code_rewrites {
             anyhow::ensure!(
                 matches!(
-                    (rewrite.kind, arch),
+                    (rewrite.kind(), arch),
                     (bald_code_rewrite::Kind::X64, Arch::X86_64)
                         | (bald_code_rewrite::Kind::Arm64, Arch::Aarch64 | Arch::Aarch64Be)
                 ),

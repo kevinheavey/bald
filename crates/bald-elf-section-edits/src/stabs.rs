@@ -152,7 +152,7 @@ pub fn discard<'link>(
             // SAFETY: the map and object borrow only this link's storage.
             edited.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
             edited.relas = original.relas.replaced(storage, original.sections.len(), si, &rows);
-            let lazy: Vec<_> = original.lazy_relas.iter().filter(|r| r.target as usize != si).cloned().collect();
+            let lazy: Vec<_> = original.lazy_relas.iter().filter(|r| r.target() as usize != si).cloned().collect();
             edited.lazy_relas = unsafe { storage.retain_borrowed(lazy) }.as_slice();
             files[fi] = unsafe { storage.retain_borrowed(edited) };
             changed = true;

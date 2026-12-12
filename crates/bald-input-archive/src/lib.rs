@@ -482,10 +482,9 @@ pub fn lto_module_name(name: &str, macho: bool) -> Cow<'_, str> {
     if suffix.is_empty() {
         if name.ends_with(')')
             && let Some(value) = bald_input_origin::native::get(name)
-            && let Some((archive_len, offset)) = value.lto_member
+            && let Some(bald_input_origin::native::LtoMember { archive, member, physical_offset: offset }) =
+                value.lto_parts(name)
         {
-            let (archive, member) = name.split_at(archive_len);
-            let member = &member[1..member.len() - 1];
             return Cow::Owned(if macho {
                 format!("{archive}({member}){offset}")
             } else {

@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_archive as coff_archive;
 use bald_pe_extract_scan::providers::{Providers, State};
+use bald_pe_extract_types::direct_object_key;
 use bald_pe_extract_types::{ArchiveSymbols, ExtractionCache, ParsedCoff, cached_archive_symbols};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{path::PathBuf, sync::Arc};
@@ -153,7 +154,7 @@ pub fn resume<'a>(
         return Ok(Resumed::Restart(eager));
     };
     let object = eager.pop().expect("the auto-import object");
-    let symbols = cached_archive_symbols(&object, (slot, u64::MAX), &mut cache.names, &mut cache.symbols, true);
+    let symbols = cached_archive_symbols(&object, direct_object_key(slot), &mut cache.names, &mut cache.symbols, true);
     let Some(mut providers) = snapshot.providers.take().map(Providers::from_state) else {
         eager.push(object);
         return Ok(Resumed::Restart(eager));

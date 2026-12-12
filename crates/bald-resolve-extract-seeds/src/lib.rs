@@ -140,15 +140,12 @@ where
                                 {
                                     continue;
                                 }
-                                seed.queue.push(dso_reference(lazy, target, file_index));
+                                seed.enqueue(dso_reference(lazy, target, file_index), name, want_why);
                                 if lld {
                                     seed.ordered_dso.push(
                                         DefinitionSeed::new(target.as_match(lazy), Definition::None)
                                             .ordered::<true>(symbol_index),
                                     );
-                                }
-                                if want_why {
-                                    seed.names.push(name);
                                 }
                             }
                         }
@@ -178,10 +175,7 @@ where
                                     {
                                         continue;
                                     }
-                                    seed.queue.push(dso_reference(lazy, target, file_index));
-                                    if want_why {
-                                        seed.names.push(name);
-                                    }
+                                    seed.enqueue(dso_reference(lazy, target, file_index), name, want_why);
                                 }
                             }
                         }
@@ -200,9 +194,9 @@ where
         for (file, seed) in seeds.iter_mut().enumerate().filter(|(_, seed)| seed.dso) {
             let mut references = (!shared_weak.is_empty())
                 .then(|| seed.ordered_dso.iter().filter(|event| event.reference && event.state == Definition::None));
-            let mut index = 0;
-            let mut kept = 0;
-            seed.queue.retain(|entry| {
+            let mut queue =
+                bald_resolve_extract_queue::QueueWriter::new(&mut seed.queue, want_why.then_some(&mut seed.names));
+            queue.retain(|entry| {
                 let shared = references
                     .as_mut()
                     .and_then(|events| events.next())
@@ -217,18 +211,8 @@ where
                         })
                     })
                     .unwrap_or(false);
-                let keep =
-                    lazy.order().precedes(entry.target(), file) || (!shared && !weak.contains(&entry.entry.key()));
-                if keep && want_why {
-                    seed.names[kept] = seed.names[index];
-                }
-                index += 1;
-                kept += usize::from(keep);
-                keep
+                lazy.order().precedes(entry.target(), file) || (!shared && !weak.contains(&entry.entry.key()))
             });
-            if want_why {
-                seed.names.truncate(kept);
-            }
         }
     }
     if lld && track_weak {

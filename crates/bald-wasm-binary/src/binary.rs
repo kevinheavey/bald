@@ -223,14 +223,29 @@ mod uint_header_tests {
 pub fn sint(out: &mut Vec<u8>, n: i32) {
     bald_binary_write::write_sleb128(out, i64::from(n));
 }
-pub fn pointer(out: &mut Vec<u8>, n: u64, memory64: bool) {
-    if memory64 {
-        out.push(0x42);
-        bald_binary_write::write_sleb128(out, n as i64);
-        out.push(0x0b);
-    } else {
-        constant(out, n.try_into().expect("checked wasm32 address"));
+pub enum Pointer {
+    Narrow(u32),
+    Wide(u64),
+}
+impl Pointer {
+    pub fn checked(value: u64, memory64: bool) -> Result<Self, std::num::TryFromIntError> {
+        Ok(if memory64 { Self::Wide(value) } else { Self::Narrow(value.try_into()?) })
     }
+    pub fn instruction(self, out: &mut Vec<u8>) {
+        let (opcode, value) = match self {
+            Self::Narrow(n) => (0x41, i64::from(n as i32)),
+            Self::Wide(n) => (0x42, n as i64),
+        };
+        out.push(opcode);
+        bald_binary_write::write_sleb128(out, value);
+    }
+    pub fn expression(self, out: &mut Vec<u8>) {
+        self.instruction(out);
+        out.push(0x0b);
+    }
+}
+pub fn pointer(out: &mut Vec<u8>, n: u64, memory64: bool) {
+    Pointer::checked(n, memory64).expect("checked wasm32 address").expression(out);
 }
 pub fn blob(out: &mut Vec<u8>, bytes: &[u8]) {
     uint(out, bytes.len().try_into().expect("wasm32 output length"));
@@ -243,12 +258,6 @@ pub fn section(out: &mut Vec<u8>, id: u8, bytes: &[u8]) {
     out.push(id);
     blob(out, bytes);
 }
-fn constant(out: &mut Vec<u8>, n: u32) {
-    out.push(0x41);
-    sint(out, n as i32);
-    out.push(0x0b);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

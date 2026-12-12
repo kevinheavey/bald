@@ -38,7 +38,8 @@ fn lazy_descriptors_move_without_holes_or_changing_other_got_lookups() {
         tlsdesc: false,
     };
     let count = bald_tlsdesc::count(&got, Arch::X86_64, false, true);
-    let plan = bald_tlsdesc::configure(&mut got, &mut sections, Some(plt), count, Arch::X86_64, false).unwrap();
+    let binding = bald_tlsdesc::Binding::from_plt(count, false, Some(plt)).unwrap();
+    let plan = bald_tlsdesc::configure(&mut got, &mut sections, binding, Arch::X86_64).unwrap();
     assert_eq!(got.size, 24, "two ordinary words plus the protected resolver word");
     assert_eq!(got.tlsdesc_count, 2);
     assert_eq!(got.offset_of(entries[0]).unwrap(), 0);
@@ -61,4 +62,23 @@ fn lazy_descriptors_move_without_holes_or_changing_other_got_lookups() {
         assert!(got.entries.iter().any(|&(key, offset)| key == entry && offset == got.offset_of(entry).unwrap()));
     }
     assert_eq!(got.offset_of(entries[2]).unwrap(), 8);
+}
+
+#[test]
+fn only_nonempty_lazy_plans_require_plt_sections() {
+    use bald_tlsdesc::{Binding, configure};
+    let mut got = GotTable::new(Arch::X86_64);
+    let mut sections = OutSecs::default();
+    for now in [true, false] {
+        let absent = Binding::from_plt(0, now, None).unwrap();
+        assert!(configure(&mut got, &mut sections, absent, Arch::X86_64).is_none());
+    }
+    assert!(Binding::from_plt(1, false, None).is_err());
+    let eager = Binding::from_plt(1, true, None).unwrap();
+    let plan = configure(&mut got, &mut sections, eager, Arch::X86_64).unwrap();
+    assert_eq!(plan.count, 1);
+    assert!(plan.lazy.is_none());
+    let mut bytes = [7u8; 16];
+    bald_tlsdesc::write_code(&mut bytes, &plan, &sections.secs, Arch::X86_64, 0).unwrap();
+    assert_eq!(bytes, [7; 16]);
 }

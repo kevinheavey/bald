@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use bald_elf_section_table::{parse, write_shdr};
+use bald_elf_section_table::{WireShdr, parse};
 use std::path::Path;
 
 pub(crate) fn write(output: &Path, path: &Path) -> Result<()> {
@@ -53,10 +53,23 @@ pub(crate) fn write(output: &Path, path: &Path) -> Result<()> {
         out.push(0);
     }
     let shoff = out.len();
-    write_shdr(f, &mut out, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)?;
-    write_shdr(f, &mut out, 1, 2, 0, 0, symoff as u64, symbols.len() as u64, 2, 1, f.word_size() as u64, size as u64)?;
-    write_shdr(f, &mut out, 9, 3, 0, 0, stroff as u64, strings.len() as u64, 0, 0, 1, 0)?;
-    write_shdr(f, &mut out, 17, 3, 0, 0, nameoff as u64, names.len() as u64, 0, 0, 1, 0)?;
+    WireShdr::default().append(f, &mut out)?;
+    WireShdr {
+        name: 1,
+        sh_type: 2,
+        offset: symoff as u64,
+        size: symbols.len() as u64,
+        link: 2,
+        info: 1,
+        align: f.word_size() as u64,
+        entsize: size as u64,
+        ..WireShdr::default()
+    }
+    .append(f, &mut out)?;
+    for (name, offset, len) in [(9, stroff, strings.len()), (17, nameoff, names.len())] {
+        WireShdr { name, sh_type: 3, offset: offset as u64, size: len as u64, align: 1, ..WireShdr::default() }
+            .append(f, &mut out)?;
+    }
     f.patch_header(&mut out, shoff as u64, 4, 3)?;
     std::fs::write(path, out)?;
     Ok(())

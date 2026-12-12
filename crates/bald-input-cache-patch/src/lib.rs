@@ -254,6 +254,40 @@ pub struct CachedPatch<'a> {
     pub incremental: bool,
 }
 
+/// Absolute locations of the fields updated together for one cached input.
+/// A path rename is a separate operation.
+#[derive(Clone, Copy)]
+pub struct NoteFields(std::num::NonZeroUsize);
+impl TryFrom<&bald_input_cache_notes::CacheNoteView<'_>> for NoteFields {
+    type Error = &'static str;
+    fn try_from(note: &bald_input_cache_notes::CacheNoteView<'_>) -> Result<Self, Self::Error> {
+        // A note starts with the path length and stamp, then three u64s.
+        // Check the geometry even for caller-constructed views. In particular
+        // the stamp is addressed relative to mtime, twelve bytes before it.
+        let size = note.size_field_offset;
+        if size < 8
+            || size.checked_add(24) != Some(note.path_field_offset)
+            || note.mtime_field_offset != size + 8
+            || note.content_hash_field_offset != size + 16
+        {
+            return Err("invalid note field offsets");
+        }
+        // Keep only the base. The checked record end bounds both derived offsets.
+        Ok(Self(std::num::NonZeroUsize::new(size).ok_or("invalid note size offset")?))
+    }
+}
+impl NoteFields {
+    pub fn size(self) -> usize {
+        self.0.get()
+    }
+    pub fn mtime(self) -> usize {
+        self.size() + 8
+    }
+    pub fn hash(self) -> usize {
+        self.size() + 16
+    }
+}
+
 pub struct PatchCandidate<'a> {
     /// Path stored in the cache, used to locate its patch fingerprint.
     pub cache_path: &'a str,
@@ -263,9 +297,7 @@ pub struct PatchCandidate<'a> {
     pub size: u64,
     pub mtime_ns: u64,
     pub chash: u64,
-    pub size_field_off: usize,
-    pub mtime_field_off: usize,
-    pub chash_field_off: usize,
+    pub fields: NoteFields,
     pub path_field_off: usize,
 }
 
@@ -888,9 +920,9 @@ pub fn build_patch_file(
         secs,
         drifted,
         symsize_commits,
-        note_size_off: c.size_field_off,
-        note_mtime_off: c.mtime_field_off,
-        note_chash_off: c.chash_field_off,
+        note_size_off: c.fields.size(),
+        note_mtime_off: c.fields.mtime(),
+        note_chash_off: c.fields.hash(),
         entry_mtime_off: cached.entry_mtime_off,
         new_chash,
         verified_time,

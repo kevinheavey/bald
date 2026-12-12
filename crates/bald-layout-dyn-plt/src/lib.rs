@@ -139,8 +139,11 @@ pub fn configure_plt_relocations(
         16
     } else if aarch64 && (entry_pads || protection.pac) {
         24
-    } else if arch.is_arm() && protection.arm_long && !protection.arm_thumb {
-        20
+    } else if arch.is_arm() {
+        use bald_layout_types::ArmPlt;
+        let form =
+            if protection.arm_thumb { ArmPlt::Thumb } else { ArmPlt::Interworking { long: protection.arm_long } };
+        form.entry_size()
     } else {
         plt_entry_size(arch)
     };

@@ -25,9 +25,7 @@ pub struct FileCheck<'link> {
     pub mtime_ns: u64,
     pub stamp: u32,
     pub chash: u64,
-    pub size_field_off: usize,
-    pub mtime_field_off: usize,
-    pub chash_field_off: usize,
+    pub fields: bald_input_cache_patch::NoteFields,
     pub path_field_off: usize,
 }
 

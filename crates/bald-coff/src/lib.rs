@@ -153,9 +153,7 @@ struct ParsedHeaders<'a> {
     relocations: Vec<RelocationTable<'a>>,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
-    string_table_off: usize,
-    string_table_end: usize,
-    last_string_nul: Option<usize>,
+    strings: StringTable<'a>,
 }
 impl<'a> ParsedHeaders<'a> {
     fn read(name: String, data: &'a [u8]) -> Result<Self> {
@@ -247,37 +245,11 @@ impl<'a> ParsedHeaders<'a> {
         } else {
             string_table_off
         };
-        let last_string_nul = if string_table_end > string_table_off {
-            let payload_start = string_table_off + 4;
-            memchr::memrchr(0, &data[payload_start..string_table_end]).map(|relative| payload_start + relative)
-        } else {
-            None
-        };
-        Ok(Self {
-            name,
-            data,
-            header,
-            sections,
-            relocations,
-            symbol_records,
-            symbol_format,
-            string_table_off,
-            string_table_end,
-            last_string_nul,
-        })
+        let strings = StringTable::new(string_table_off, &data[string_table_off..string_table_end]);
+        Ok(Self { name, data, header, sections, relocations, symbol_records, symbol_format, strings })
     }
     fn decode_symbols(&mut self) -> Result<(Vec<Symbol>, usize)> {
-        let Self {
-            ref name,
-            data,
-            ref header,
-            symbol_records,
-            symbol_format,
-            string_table_off,
-            string_table_end,
-            last_string_nul,
-            ..
-        } = *self;
+        let Self { ref name, ref header, symbol_records, symbol_format, strings, .. } = *self;
         let nsec = self.sections.len();
         let nsym = header.number_of_symbols as usize;
         let bigobj = symbol_format == SymbolFormat::BigObj;
@@ -318,12 +290,8 @@ impl<'a> ParsedHeaders<'a> {
                 );
             }
             if let Some(offset) = sym.long_name_offset() {
-                validate_string_offset(name, string_table_off, string_table_end, last_string_nul, offset, "symbol", i)?;
-                sym.name_len = u32::try_from(
-                    memchr::memchr(0, &data[string_table_off + offset..string_table_end])
-                        .expect("validated string terminator"),
-                )
-                .map_err(|e| int_context(e, "COFF symbol name exceeds u32"))?;
+                sym.name_len = u32::try_from(strings.name(name, offset, "symbol", i)?.len())
+                    .map_err(|e| int_context(e, "COFF symbol name exceeds u32"))?;
             } else {
                 sym.name_len = sym.name_raw.iter().position(|&byte| byte == 0).unwrap_or(8) as u32;
             }
@@ -331,7 +299,7 @@ impl<'a> ParsedHeaders<'a> {
                 defined_external_count += 1;
             }
             if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
-                declare_section(&mut self.sections, &mut self.relocations, &mut sym, &data[string_table_off..])?;
+                declare_section(&mut self.sections, &mut self.relocations, &mut sym, strings.bytes)?;
             }
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
@@ -341,18 +309,7 @@ impl<'a> ParsedHeaders<'a> {
         Ok((symbols, defined_external_count))
     }
     fn finish(self, (symbols, defined_external_count): (Vec<Symbol>, usize)) -> Result<CoffObject<'a>> {
-        let Self {
-            name,
-            data,
-            header,
-            sections,
-            relocations,
-            symbol_records,
-            symbol_format,
-            string_table_off,
-            string_table_end,
-            last_string_nul,
-        } = self;
+        let Self { name, data, header, sections, relocations, symbol_records, symbol_format, strings } = self;
         let mut section_names = Vec::with_capacity(sections.len());
         let mut droppable_sections = Vec::with_capacity(sections.len());
         let mut gnu_lto_sections = false;
@@ -372,20 +329,9 @@ impl<'a> ParsedHeaders<'a> {
                     .with_context(|| format!("{name}: section {i} has a non-ASCII long-name offset"))?;
                 let offset = long_name_offset(text)
                     .with_context(|| format!("{name}: section {i} has invalid long-name offset `{text}`"))?;
-                validate_string_offset(
-                    &name,
-                    string_table_off,
-                    string_table_end,
-                    last_string_nul,
-                    offset,
-                    "section",
-                    i,
-                )?;
-                let start = string_table_off + offset;
-                let string = &data[start..string_table_end];
-                let end = memchr::memchr(0, string).expect("validated COFF section name");
-                let cached = SectionName { start, end: start + end };
-                (&string[..end], cached)
+                let string = strings.name(&name, offset, "section", i)?;
+                let start = strings.start + offset;
+                (string, SectionName { start, end: start + string.len() })
             };
             if section_name == b".drectve" {
                 let raw = section_bytes(data, section);
@@ -421,7 +367,7 @@ impl<'a> ParsedHeaders<'a> {
             symbol_records,
             symbol_format,
             defined_external_count,
-            string_table_off,
+            string_table_off: strings.start,
             section_names,
             droppable_sections,
             gnu_lto_sections,
@@ -833,44 +779,39 @@ fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) -> R
     }
 }
 
-#[inline]
-fn validate_string_offset(
-    object: &str,
-    table_start: usize,
-    table_end: usize,
+/// Only the declared table bytes, with offsets relative to its size word.
+#[derive(Clone, Copy)]
+struct StringTable<'a> {
+    start: usize,
+    bytes: &'a [u8],
     last_nul: Option<usize>,
-    offset: usize,
-    kind: &str,
-    index: usize,
-) -> Result<()> {
-    let start = table_start.checked_add(offset);
-    if offset >= 4 && start.is_some_and(|start| start <= table_end && last_nul.is_some_and(|nul| nul >= start)) {
-        return Ok(());
-    }
-    string_offset_error(object, (table_start, table_end, last_nul), offset, kind, index)
 }
+impl<'a> StringTable<'a> {
+    fn new(start: usize, bytes: &'a [u8]) -> Self {
+        let last_nul = bytes.get(4..).and_then(|payload| memchr::memrchr(0, payload)).map(|at| at + 4);
+        Self { start, bytes, last_nul }
+    }
+    #[inline]
+    fn name(&self, object: &str, offset: usize, kind: &str, index: usize) -> Result<&'a [u8]> {
+        if offset < 4 || self.last_nul.is_none_or(|nul| offset > nul) {
+            return self.error(object, offset, kind, index);
+        }
+        let tail = &self.bytes[offset..];
+        Ok(&tail[..memchr::memchr(0, tail).expect("validated string terminator")])
+    }
 
-/// [`validate_string_offset`]'s error, out of the per-symbol path.
-#[cold]
-#[inline(never)]
-fn string_offset_error(
-    object: &str,
-    (table_start, table_end, last_nul): (usize, usize, Option<usize>),
-    offset: usize,
-    kind: &str,
-    index: usize,
-) -> Result<()> {
-    if offset < 4 {
-        bail!("{object}: {kind} {index} has invalid string-table offset {offset}");
+    #[cold]
+    #[inline(never)]
+    fn error(&self, object: &str, offset: usize, kind: &str, index: usize) -> Result<&'a [u8]> {
+        if offset < 4 {
+            bail!("{object}: {kind} {index} has invalid string-table offset {offset}");
+        }
+        self.start.checked_add(offset).context("COFF string offset overflow")?;
+        if offset > self.bytes.len() {
+            bail!("{object}: {kind} {index} string-table offset {offset} is out of bounds");
+        }
+        bail!("{object}: {kind} {index} string is not NUL-terminated")
     }
-    let start = table_start.checked_add(offset).context("COFF string offset overflow")?;
-    if start > table_end {
-        bail!("{object}: {kind} {index} string-table offset {offset} is out of bounds");
-    }
-    if !matches!(last_nul, Some(position) if position >= start) {
-        bail!("{object}: {kind} {index} string is not NUL-terminated");
-    }
-    Ok(())
 }
 
 /// Windows resource streams start with a null resource header. Build systems

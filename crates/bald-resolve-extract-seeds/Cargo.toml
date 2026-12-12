@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-extract-queue.workspace = true
 bald-resolve-extract-seed-inputs.workspace = true
 bald-resolve-extract-shadows.workspace = true
 rustc-hash.workspace = true
@@ -25,7 +26,6 @@ bald-par.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-bald-resolve-extract-queue.workspace = true
 bald-binary-read.workspace = true
 bald-resolve-demand-state = { path = "../bald-resolve-demand-state" }
 bald-input-parse = { path = "../bald-input-parse" }

@@ -27,7 +27,7 @@ fn capture_provides<'a, 'link: 'a>(
         return None;
     }
     let mut blocked = FxHashSet::default();
-    let mut work = inputs.script_reads.always.clone();
+    let mut work = inputs.script_reads.always().to_vec();
     work.extend(inputs.undefined.iter().map(|name| name.as_bytes()));
     let provided_names: FxHashSet<_> = inputs.script_reads.provides.iter().map(|(name, _)| *name).collect();
     let lazy: FxHashSet<_> =
@@ -181,7 +181,7 @@ pub fn inject<'link>(
 ) -> Injected<'link> {
     if inputs.defsyms.is_empty()
         && inputs.aliases.is_empty()
-        && inputs.script_reads.always.is_empty()
+        && inputs.script_reads.always().is_empty()
         && inputs.just_symbols.0.is_empty()
         && inputs.script_symbols.is_empty()
         && inputs.script_reads.provides.is_empty()
@@ -332,7 +332,7 @@ pub fn inject<'link>(
         } else {
             // Take up PROVIDEs transitively read by the script.
             let reads = inputs.script_reads;
-            let mut work: Vec<&[u8]> = reads.always.clone();
+            let mut work: Vec<&[u8]> = reads.always().to_vec();
             for (name, read) in &reads.provides {
                 if taken.contains(name) {
                     work.extend(read);
@@ -366,7 +366,7 @@ pub fn inject<'link>(
         if inputs.lld && !inputs.dsos.is_empty() {
             let reads = inputs
                 .script_reads
-                .always
+                .always()
                 .iter()
                 .copied()
                 .chain(

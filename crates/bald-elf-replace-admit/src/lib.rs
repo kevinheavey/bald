@@ -51,25 +51,42 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     None
 }
 
+/// How a full link reserves space for updates to its output.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Incremental {
+    Off,
+    Replace,
+    Slots,
+}
+
 /// Whether an `--incremental` link of `files` for `arch` gives each
 /// `.text` section a slot: where its edits cannot be re-placed. A patch
 /// re-places only in an image with unwind tables, which no input without
 /// an `.eh_frame` makes. Slots double the code of a debug build, and edits
 /// to one were never seen to patch.
 pub fn slots(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool {
+    incremental(args, arch, files) == Incremental::Slots
+}
+
+pub fn incremental(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> Incremental {
     let elf = args.elf;
+    if !elf.linking.incremental || elf.output_kind.is_relocatable() || elf.optimization.oformat.is_some() {
+        return Incremental::Off;
+    }
     let unwinds = |file: &FileRef<'_>| {
         file.sections.iter().any(|section| {
             section.sh_type == SHT_X86_64_UNWIND && arch == Arch::X86_64 || file.section_name(section) == b".eh_frame"
         })
     };
-    elf.linking.incremental
-        && !elf.output_kind.is_relocatable()
-        && elf.optimization.oformat.is_none()
-        && (refusal(args).is_some()
-            || !matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64)
-            || !elf.layout.eh_frame_hdr
-            || !files.iter().any(unwinds))
+    if refusal(args).is_some()
+        || !matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64)
+        || !elf.layout.eh_frame_hdr
+        || !files.iter().any(unwinds)
+    {
+        Incremental::Slots
+    } else {
+        Incremental::Replace
+    }
 }
 
 /// Eligible options for ordinary section GC. The population also validates

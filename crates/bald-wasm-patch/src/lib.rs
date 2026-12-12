@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_compress::compress::locations::Locations;
-use bald_wasm_object::object::Chunk;
+use bald_wasm_object::object::{Chunk, RelocIndex};
 type Ref = (usize, usize);
 /// Data fields whose function offsets must follow the finalized synthetic prefix.
 pub type FunctionOffsets = Vec<(usize, usize, bald_wasm_object::object::Reloc)>;
@@ -110,7 +110,8 @@ impl Patcher<'_, '_> {
         let debug = tombstone.is_some();
         let opts = self.opts;
         let objects = self.objects;
-        let type_maps = self.type_maps;
+        // An object-local projection. A symbol-only chunk need not touch the type map.
+        let map_type = |index: bald_wasm_object::object::TypeIndex| u64::from(self.type_maps[oi][index.0 as usize]);
         let custom_offsets = self.custom_offsets;
         let values = self.values;
         let dynamic_got = self.dynamic_got;
@@ -151,55 +152,58 @@ impl Patcher<'_, '_> {
                     continue;
                 }
             }
-            let target = r.symbol_index().map(|index| resolve((oi, index.0 as usize)));
-            ensure!(
-                !matches!(r.kind, 21 | 25) || !target.is_some_and(|t| objects[t.0].symbols[t.1].undefined()),
-                "relocation R_WASM_MEMORY_ADDR_TLS_SLEB{} cannot be used against an undefined symbol",
-                if r.kind == 25 { "64" } else { "" }
-            );
-            // As in wasm-ld, non-PIC data takes an imported data or function
-            // address at load time, from __wasm_apply_data_relocs.
-            if !dynamic_got.is_empty()
-                && !debug
-                && data_index.is_some()
-                && matches!(r.kind, 2 | 5 | 16 | 19)
-                && target.is_some_and(|t| dynamic_got.contains_key(&t))
-            {
-                bytes[r.offset..r.offset + r.width()].fill(0);
-                continue;
-            }
-            let field = &mut bytes[r.offset..r.offset + r.width()];
-            // `None` marks a symbol without an output value: a collected
-            // function or data symbol, or (for offsets) an imported function.
-            let value = if let Some(index) = r.type_index() {
-                Some(u64::from(type_maps[oi][index.0 as usize]))
-            } else if matches!(r.kind, 8 | 22) {
-                let target = target.expect("function-offset relocation target");
-                let obj = &objects[target.0];
-                let value = obj.symbols[target.1]
-                    .index
-                    .checked_sub(obj.imports.len() as u32)
-                    .and_then(|ci| code_offsets.get((target.0, ci as usize)))
-                    .map(|location| location.relocation_address(r.addend))
-                    .transpose()?;
-                if value.is_some()
-                    && let Some(offsets) = offsets.as_mut()
-                    && let Some(di) = data_index
-                {
-                    offsets.push((oi, di, r.clone()));
+            let (target, value) = match r.target() {
+                RelocIndex::Type(index) => (None, Some(map_type(index))),
+                RelocIndex::Symbol(index) => {
+                    let target = resolve((oi, index.0 as usize));
+                    ensure!(
+                        !matches!(r.kind, 21 | 25) || !objects[target.0].symbols[target.1].undefined(),
+                        "relocation R_WASM_MEMORY_ADDR_TLS_SLEB{} cannot be used against an undefined symbol",
+                        if r.kind == 25 { "64" } else { "" }
+                    );
+                    // As in wasm-ld, non-PIC data takes an imported data or function
+                    // address at load time, from __wasm_apply_data_relocs.
+                    if !dynamic_got.is_empty()
+                        && !debug
+                        && data_index.is_some()
+                        && matches!(r.kind, 2 | 5 | 16 | 19)
+                        && dynamic_got.contains_key(&target)
+                    {
+                        bytes[r.offset..r.offset + r.width()].fill(0);
+                        continue;
+                    }
+                    // `None` marks a symbol without an output value: a collected
+                    // function or data symbol, or (for offsets) an imported function.
+                    let value = if matches!(r.kind, 8 | 22) {
+                        let obj = &objects[target.0];
+                        let value = obj.symbols[target.1]
+                            .index
+                            .checked_sub(obj.imports.len() as u32)
+                            .and_then(|ci| code_offsets.get((target.0, ci as usize)))
+                            .map(|location| location.relocation_address(r.addend))
+                            .transpose()?;
+                        if value.is_some()
+                            && let Some(offsets) = offsets.as_mut()
+                            && let Some(di) = data_index
+                        {
+                            offsets.push((oi, di, r.clone()));
+                        }
+                        value
+                    } else if r.kind == 0
+                        && let Some(&index) = self.call_imports.get(&target)
+                    {
+                        Some(u64::from(index))
+                    } else if r.kind == 9 {
+                        let offset = custom_offsets.get(&(oi, objects[oi].symbols[r.index()].index as usize));
+                        ensure!(debug || offset.is_some(), "relocation to missing custom section");
+                        offset.map(|&offset| u64::from(offset))
+                    } else {
+                        values.get(&target).copied()
+                    };
+                    (Some(target), value)
                 }
-                value
-            } else if r.kind == 0
-                && let Some(&index) = target.and_then(|t| self.call_imports.get(&t))
-            {
-                Some(u64::from(index))
-            } else if r.kind == 9 {
-                let offset = custom_offsets.get(&(oi, objects[oi].symbols[r.index()].index as usize));
-                ensure!(debug || offset.is_some(), "relocation to missing custom section");
-                offset.map(|&offset| u64::from(offset))
-            } else {
-                values.get(&target.expect("symbol relocation target")).copied()
             };
+            let field = &mut bytes[r.offset..r.offset + r.width()];
             // As in wasm-ld, a symbol is live in a custom section when its
             // function or segment is emitted, though nothing references it.
             let value = match (value, target) {

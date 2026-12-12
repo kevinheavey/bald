@@ -20,7 +20,10 @@ fn matching_unreadable_states_require_a_full_link() {
     assert_eq!(load(), Ok(Some(state.clone())));
     let mut trailing = current.clone();
     trailing.push(0);
-    for bytes in [current[..32].to_vec(), trailing] {
+    // A valid checksum does not establish the restored area's bounds.
+    let mut overfull = state.clone();
+    overfull.dynamic[4].used = 1;
+    for bytes in [current[..32].to_vec(), trailing, overfull.encode()] {
         std::fs::write(&path, &bytes).unwrap();
         assert!(blocked());
         assert!(load().is_err());

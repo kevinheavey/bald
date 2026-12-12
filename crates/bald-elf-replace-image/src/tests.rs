@@ -105,7 +105,7 @@ fn repeated_queries_keep_hidden_duplicate_tls_and_extended_symbols() {
         Some(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 70_001]),
     );
     let mut image = Image::parse(&bytes).unwrap();
-    image.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
+    image.parsed.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
     let names = names();
     let globals = bald_test_support_par::par(|par| image.globals(par, &names));
     for name in [b"local".as_slice(), b"undefined", b"glob"] {
@@ -146,7 +146,7 @@ fn malformed_extended_indices_never_expose_partial_query_results() {
     for extended in [None, Some([0u32].as_slice())] {
         let bytes = fixture(&entries, extended);
         let mut image = Image::parse(&bytes).unwrap();
-        image.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
+        image.parsed.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
         assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
         assert!(bald_test_support_par::par(|par| image.thread_locals(par, &names())).is_empty());
         assert_eq!(image.symbols.get(), Some(&None));

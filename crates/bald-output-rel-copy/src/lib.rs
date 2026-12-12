@@ -133,7 +133,7 @@ pub fn copy(
         }
     }
     if bin.merge_writes.is_empty() {
-        for (&input, map) in bin.merge_inputs.iter().zip(&bin.merge) {
+        for (input, map) in bin.merge_rows().context("partial merge input/map counts differ")? {
             if !map.owns_fragments() {
                 continue;
             }

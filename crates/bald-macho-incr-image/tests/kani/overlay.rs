@@ -36,7 +36,7 @@ impl<'i> Pages<'i> {
     }
 }
 
-struct Overlay<'f, 'i> {
+struct Overlay<'f, 'i, const LINKEDIT: bool> {
     file: &'f (),
     limit: u64,
     file_len: u64,
@@ -80,7 +80,7 @@ include!("../../src/access.rs");
 #[kani::unwind(3)]
 fn dirty_pages_observe_overlapping_writes_and_reject_overruns() {
     let original: [u8; 8] = kani::any();
-    let mut image = Overlay {
+    let mut image = Overlay::<false> {
         file: &(),
         limit: 8,
         file_len: 8,

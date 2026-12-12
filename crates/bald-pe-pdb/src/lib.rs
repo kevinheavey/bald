@@ -707,8 +707,13 @@ pub fn fuzz_decoders(par: &bald_par::Par, data: &[u8]) {
         let _ = reader.info_guid_offset();
         let _ = reader.unaliased();
         for stream in 0..16 {
-            let _ = reader.stream(par, stream);
-            let _ = reader.ranges_from_end(stream, 0, bytes.len().min(32));
+            if let Ok(Some(data)) = reader.stream(par, stream) {
+                let len = data.len().min(32);
+                let ranges = reader.ranges_from_end(stream, len, len).unwrap();
+                let suffix = ranges.iter().flat_map(|&(offset, size)| &bytes[offset..offset + size]);
+                assert!(suffix.eq(&data[data.len() - len..]));
+                assert!(reader.ranges_from_end(stream, 0, 1).is_none());
+            }
         }
     }
 

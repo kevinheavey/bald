@@ -36,3 +36,15 @@ fn proved_unions_keep_every_boundary_and_reuse_their_buffer() {
         }
     }
 }
+
+#[test]
+fn reject_bad_geometry_before_exposing_a_copy() {
+    let window = |start, end| PatchWindow { start, end };
+    assert!(gap_copies(&[window(8, 9)], &[], 4).is_none());
+    assert!(gap_copies(&[window(3, 2)], &[], 4).is_none());
+    assert!(gap_copies(&[window(1, 3), window(2, 4)], &[], 4).is_none());
+    let windows = [window(0, 4)];
+    assert!(gap_copies(&windows, &[(1, 1), (1, 1)], 8).is_none());
+    assert!(gap_copies(&windows, &[(1, 2), (2, 1)], 8).is_none());
+    assert_eq!(spans(&gap_copies(&windows, &[(1, 1), (2, 2)], 8).unwrap()), [(4, 8, 1)]);
+}

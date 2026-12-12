@@ -140,8 +140,14 @@ fn cfi_records_equal<const IS_FDE: bool>(
     let (left_start, right_start) = (left.0 as usize, right.0 as usize);
     let left_end = (left_start + left.1 as usize).min(left_bytes.len());
     let right_end = (right_start + right.1 as usize).min(right_bytes.len());
-    let mut left_fields = within(left_fde.record_relocations(&left_relas, !IS_FDE), left_start, left_end);
-    let mut right_fields = within(right_fde.record_relocations(&right_relas, !IS_FDE), right_start, right_end);
+    let (Some(left_fields), Some(right_fields)) = (
+        left_fde.checked_record_relocations(&left_relas, !IS_FDE),
+        right_fde.checked_record_relocations(&right_relas, !IS_FDE),
+    ) else {
+        return false;
+    };
+    let mut left_fields = within(left_fields, left_start, left_end);
+    let mut right_fields = within(right_fields, right_start, right_end);
     // Offsets from each record's start; relocated fields sit at the same
     // offsets in equal records, so the bytes between them line up.
     let mut position = if IS_FDE { 8 } else { 0 };
@@ -227,8 +233,11 @@ fn candidates_equal(
     else {
         return false;
     };
-    let left_fdes = left_index.records(&left.fdes);
-    let right_fdes = right_index.records(&right.fdes);
+    let (Some(left_fdes), Some(right_fdes)) =
+        (left_index.checked_records(&left.fdes), right_index.checked_records(&right.fdes))
+    else {
+        return false;
+    };
     if left_fdes.len() != right_fdes.len() {
         return false;
     }

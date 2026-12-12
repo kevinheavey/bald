@@ -94,8 +94,7 @@ impl<'a> DylibSearch<'a> {
             let Some(loaded) = context.cache_read().loaded() else {
                 return RecordedPaths { target, paths };
             };
-            let Some(mut notes) = bald_input_cache_notes::DecodedCacheNotes::decode(loaded.notes, loaded.notes_off)
-            else {
+            let Some(mut notes) = loaded.decode_notes() else {
                 return RecordedPaths { target, paths };
             };
             for _ in 0..notes.counts.notes {
@@ -288,7 +287,7 @@ fn loader_weak_exports(
         return Ok(Vec::new());
     };
     let bytes = bald_input_load::mmap_input(par, context, loader).map_err(|error| error.to_string())?;
-    let (arch, subtype) = target(image);
+    let (arch, subtype) = image.head.target();
     let library = bald_macho_dylib::parse_loader_bytes("bundle loader", bytes, arch.cputype(), Some(subtype))
         .map_err(|error| error.to_string())?;
     Ok(library.weak_exports)
@@ -308,7 +307,7 @@ pub fn weak_exports(
         if !seen.insert(install.clone()) {
             continue;
         }
-        let dylib = parse(par, target(image), context, search, &install, None)
+        let dylib = parse(par, image.head.target(), context, search, &install, None)
             .ok_or_else(|| format!("{install} cannot be read"))?;
         weak.extend(dylib.weak_exports);
         queue.extend(dylib.reexported);
@@ -345,7 +344,7 @@ pub fn imported_weak(
         if !imports.iter().any(|&(_, ordinal)| ordinal < 0 || ordinal == index as i64 + 1) {
             continue;
         }
-        let library = exports(par, target(image), context, search, install, &needed)
+        let library = exports(par, image.head.target(), context, search, install, &needed)
             .ok_or_else(|| format!("{install} cannot be read"))?;
         for (name, ordinal) in &mut imports {
             if *ordinal == i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP) {
@@ -389,7 +388,7 @@ pub fn unexported(
     let names: FxHashSet<&[u8]> =
         (defines.iter()).filter(|name| needed.contains(name)).map(|name| name.as_bytes()).collect();
     for install in &image.dylibs {
-        let library = exports(par, target(image), context, search, install, &names)
+        let library = exports(par, image.head.target(), context, search, install, &names)
             .ok_or_else(|| format!("{install} cannot be read"))?;
         let exported =
             |name: &&&[u8]| [&library.own, &library.public, &library.reexported].iter().any(|set| set.contains(**name));
@@ -428,7 +427,7 @@ fn find_providers(
         .collect();
     let libraries: Vec<Exports> = (image.dylibs.iter())
         .map(|install| {
-            exports(par, target(image), context, search, install, &needed)
+            exports(par, image.head.target(), context, search, install, &needed)
                 .ok_or_else(|| format!("{install} cannot be read"))
         })
         .collect::<Result<_, String>>()?;
@@ -547,8 +546,8 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
             NewSlots::Import(import) => {
                 let got = import.got.at;
                 if let bald_macho_incr_slots::Cell::Regular { stub: Some(stub) } = import.kind {
-                    let mut code = vec![0; image.arch.stub_size()];
-                    bald_macho_core::write_stub(&mut code, image.arch, 0, stub, got);
+                    let mut code = vec![0; image.head.arch().stub_size()];
+                    bald_macho_core::write_stub(&mut code, image.head.arch(), 0, stub, got);
                     writes.push((image.file_offset(stub).ok_or("a stub lies outside the file")?, code));
                 }
                 if !import.got.new {
@@ -637,7 +636,7 @@ pub fn validate_types(
             continue;
         };
         if let std::collections::hash_map::Entry::Vacant(entry) = libraries.entry(*ordinal) {
-            let library = exports(par, target(image), context, search, install, &needed)
+            let library = exports(par, image.head.target(), context, search, install, &needed)
                 .ok_or_else(|| format!("{install} cannot be read"))?;
             entry.insert(library);
         }
@@ -649,10 +648,6 @@ pub fn validate_types(
         }
     }
     Ok(())
-}
-
-fn target(image: &OutputImage) -> (bald_macho_core::Arch, i32) {
-    (image.arch, i32::from_le_bytes(image.head[8..12].try_into().expect("validated Mach-O header")))
 }
 
 #[cfg(test)]

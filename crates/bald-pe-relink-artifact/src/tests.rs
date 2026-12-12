@@ -102,6 +102,16 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         let handles = CacheHandles::new(Some(&session));
         note_input::<false>(handles.recorder(), "input.o", b"input generation", NoteTime { mtime_ns: 10, stamp: 1 });
         let cache = handles.recorder().read();
+        let mut pending = super::PendingPayload {
+            cache: cache_path.clone(),
+            output: output.clone(),
+            generation: cache.loaded().map(|loaded| loaded.generation),
+            payload: vec![],
+        };
+        assert!(pending.belongs_to(cache));
+        assert!(!pending.belongs_to(CacheHandles::new(Some(&initial)).recorder().read()));
+        pending.cache = dir.path().join("different-cache");
+        assert!(!pending.belongs_to(cache));
         let paths = vec![pdb.clone()];
         let proof_file = proof_path(cache).unwrap();
         let old_proof = output_proof(&paths).unwrap();

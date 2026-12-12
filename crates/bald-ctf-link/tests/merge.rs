@@ -556,3 +556,18 @@ fn standalone_cu_names_are_preserved_when_types_require_children() {
     assert_eq!(output.entries[1].dictionary.cu_name, b"first.c");
     assert_eq!(output.entries[2].dictionary.cu_name, b"second.c");
 }
+
+#[test]
+fn same_name_enum_is_not_a_nominal_pointer_target() {
+    let node = ty(b"node", Kind::Enum { size: 4, values: vec![Enumerator { name: b"ZERO".to_vec(), value: 0 }] });
+    let pointer = ty(b"", Kind::Pointer(TypeId(1)));
+    let output = run(vec![
+        input(b"a", vec![node, pointer.clone()]),
+        input(b"b", vec![structure(4, 0), pointer.clone()]),
+        input(b"c", vec![structure(8, 0), pointer]),
+    ]);
+    let types = &output.entries[0].dictionary.types;
+    let enum_id = types.iter().position(|ty| matches!(ty.kind, Kind::Enum { .. })).unwrap();
+    assert!(types.iter().any(|ty| matches!(ty.kind, Kind::Pointer(id) if id.0 as usize == enum_id + 1)));
+    assert!(types.iter().any(|ty| matches!(ty.kind, Kind::Forward { kind: 6 })));
+}

@@ -55,3 +55,13 @@ fn a_walked_archive_still_leaves_shared_names_empty() {
     assert_eq!(names, ["", "", "", "solo.o"]);
     assert_eq!(archive.members.iter().map(|(at, _)| *at).skip(1).collect::<Vec<_>>(), offsets);
 }
+
+#[test]
+fn missing_walked_name_is_distinct_from_a_shared_name() {
+    let (bytes, offsets) = archive();
+    let mut archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    archive.names.pop();
+    let members = bald_coff_archive::Members::walked(archive.members, archive.names);
+    assert_eq!(members.get(offsets[1]).unwrap().1, "");
+    assert!(members.get(offsets[2]).is_none());
+}

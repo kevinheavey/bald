@@ -49,3 +49,21 @@ fn records_remap_both_sides_and_allow_only_primitive_edits() {
     assert_eq!(stable(&old[1..], &old, &map), Err("unsupported incremental type signature".into()));
     assert!(stable(&old, &new[..new.len() - 1], &map).is_err());
 }
+
+#[test]
+fn an_unreferenced_type_cannot_be_redirected_to_the_item_stream() {
+    let bytes = stream(&[arglist(&[])]);
+    let map = Map::embedded(vec![Index { space: Space::Id, value: FIRST }]);
+    assert_eq!(stable(&bytes, &bytes, &map), Err("type graph map namespace mismatch".into()));
+}
+
+#[test]
+fn the_first_record_survives_hash_collisions() {
+    let mut table = bald_codeview_types::Table::default();
+    let records = [arglist(&[]), arglist(&[0x74]), arglist(&[0x75])];
+    for (i, bytes) in records.iter().enumerate() {
+        assert_eq!(table.insert_hashed(bytes, 42).unwrap(), FIRST + i as u32);
+    }
+    assert_eq!(table.insert_hashed(&records[0], 42).unwrap(), FIRST);
+    assert_eq!(table.records.len(), 3);
+}

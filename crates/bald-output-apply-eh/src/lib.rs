@@ -21,12 +21,17 @@ use bald_reloc_scan::GF_DYNAMIC;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 #[derive(Clone, Copy)]
+struct FrameSections {
+    frame: OutputSectionId,
+    header: Option<OutputSectionId>,
+}
+
+#[derive(Clone, Copy)]
 pub struct EhLayout<'a, 'link> {
     arch: Arch,
     lld: bool,
     outsecs: &'a [OutputSection],
-    eh_sec: Option<OutputSectionId>,
-    eh_hdr_sec: Option<OutputSectionId>,
+    sections: Option<FrameSections>,
     eh: &'a EhFrames,
     deletions: &'a bald_layout_placement::Deletions,
     values: &'a [&'link [SymbolValue]],
@@ -49,8 +54,7 @@ impl<'a, 'link> EhLayout<'a, 'link> {
             arch: layout.target.arch,
             lld: layout.target.lld,
             outsecs: &layout.sections.outsecs,
-            eh_sec: layout.synthetic.eh_sec,
-            eh_hdr_sec: layout.synthetic.eh_hdr_sec,
+            sections: layout.synthetic.eh_sec.map(|frame| FrameSections { frame, header: layout.synthetic.eh_hdr_sec }),
             eh: &layout.synthetic.eh,
             values: &layout.symbols.values,
             symbol_flags: &layout.symbols.symbol_flags,
@@ -192,7 +196,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
 ) -> Result<WrittenRun> {
     let (write32, write64) = (Order::<BE>::put_at::<u32>, Order::<BE>::put_at::<u64>);
     let FragContext { files, layout, osec, recording } = *context;
-    let collect_fdes = REPLAY || layout.eh_hdr_sec.is_some();
+    let collect_fdes = REPLAY || layout.sections.is_some_and(|sections| sections.header.is_some());
     let capacity = frags.len().min(layout.eh.fde_count);
     let mut written = WrittenRun {
         fdes: Vec::with_capacity(if collect_fdes { capacity } else { 0 }),
@@ -586,7 +590,7 @@ pub fn fde_ranges<'link>(
     layout: EhLayout<'_, 'link>,
     mut visit: impl FnMut(u64, u64, u64) -> Result<()>,
 ) -> Result<()> {
-    let Some(section) = layout.eh_sec else {
+    let Some(FrameSections { frame: section, .. }) = layout.sections else {
         return Ok(());
     };
     let osec = &layout.outsecs[section];
@@ -640,7 +644,7 @@ pub fn write_eh_frame<'link>(
     files: &[FileRef<'link>],
     layout: EhLayout<'_, 'link>,
 ) -> Result<()> {
-    let Some(eh_sec) = layout.eh_sec else {
+    let Some(FrameSections { frame: eh_sec, header: eh_hdr_sec }) = layout.sections else {
         return Ok(());
     };
     let osec = &layout.outsecs[eh_sec];
@@ -725,7 +729,7 @@ pub fn write_eh_frame<'link>(
             render(run)
         })
         .collect::<Vec<_>>();
-    let header = layout.eh_hdr_sec.is_some();
+    let header = eh_hdr_sec.is_some();
     let mut fde_table = Vec::with_capacity(if header { layout.eh.fde_count } else { 0 });
     let mut fde_slots: Vec<Vec<FdeOutputSlot>> = if recording { vec![Vec::new(); files.len()] } else { Vec::new() };
     for result in results {
@@ -746,7 +750,7 @@ pub fn write_eh_frame<'link>(
     }
     bald_plt_unwind::write(out, layout.eh, osec, layout.outsecs, &mut fde_table)?;
     // Header v1: frame pointer, count, PC/FDE pairs; wide pointers use sdata8.
-    let Some(hdr_sec) = layout.eh_hdr_sec else {
+    let Some(hdr_sec) = eh_hdr_sec else {
         return Ok(());
     };
     let hdr = &layout.outsecs[hdr_sec];

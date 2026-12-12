@@ -4,7 +4,7 @@ use bald_elf_types::SHF_EXECINSTR;
 use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_util::{check_i32, write32_at_off, write64_at_off};
 use bald_reloc_scan::{absolute_global, gotpcrel_relaxable};
-use bald_x86_got_relax::{GotReach, GotUse, classify_gotpcrel_for, gotpcrel_reach, rewrite_immediate};
+use bald_x86_got_relax::{GotUse, GotWrite, classify_gotpcrel_for};
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     GotPc32,
@@ -129,11 +129,12 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                     }
                     GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => {
                         let absolute = global.map_or_else(|| symbol.is_abs(), absolute_global);
-                        if gotpcrel_reach::<0>(use_kind, pic, absolute, (s, a, p)) != GotReach::Immediate {
+                        let GotWrite::Immediate(plan) = GotWrite::decide(use_kind, rtype, pic, absolute, (s, a, p))
+                        else {
                             break 'relaxed true;
-                        }
-                        rewrite_immediate(dst, off, use_kind, rtype);
-                        unsafe { write32_at_off(dst, off, s as u32) };
+                        };
+                        let value = plan.rewrite(dst, off);
+                        unsafe { write32_at_off(dst, off, value) };
                     }
                     GotUse::RelaxCallToDirect => {
                         let nop = layout.x86_call_nop;
@@ -184,17 +185,17 @@ fn rewrite_out_of_reach(
     (pic, absolute): (bool, bool),
     (s, a, p): (i64, i64, i64),
 ) -> bool {
-    match gotpcrel_reach::<0>(kind, pic, absolute, (s, a, p)) {
-        GotReach::Immediate => {
-            rewrite_immediate(dst, off, kind, rtype);
-            unsafe { write32_at_off(dst, off, s as u32) };
+    match GotWrite::decide(kind, rtype, pic, absolute, (s, a, p)) {
+        GotWrite::Immediate(plan) => {
+            let value = plan.rewrite(dst, off);
+            unsafe { write32_at_off(dst, off, value) };
             true
         }
-        GotReach::PcRelative => {
+        GotWrite::PcRelative => {
             unsafe { write32_at_off(dst, off, sap(s, a, p) as u32) };
             true
         }
-        GotReach::Slot => {
+        GotWrite::Slot => {
             dst[off - 2] = 0x8b;
             false
         }

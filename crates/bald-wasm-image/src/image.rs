@@ -438,13 +438,19 @@ pub fn image(
     }
     // With cooperative threading, the TLS base is set through
     // __wasm_set_tls_base: an import, or an input's definition.
-    let set_tls_base = opts.cooperative_threading().then(|| {
+    let set_tls_base = if opts.cooperative_threading() {
         let name = "__wasm_set_tls_base";
-        (imports.iter().position(|(import, _)| import.module == "env" && import.name == name))
-            .map(|index| index as u32)
-            .or_else(|| (defs.get(name).and_then(|r| values.get(r))).map(|&value| value as u32))
-            .expect("cooperative TLS base setter")
-    });
+        Some(
+            imports
+                .iter()
+                .position(|(import, _)| import.module == "env" && import.name == name)
+                .map(|index| index as u32)
+                .or_else(|| (defs.get(name).and_then(|r| values.get(r))).map(|&value| value as u32))
+                .context("missing cooperative TLS base setter")?,
+        )
+    } else {
+        None
+    };
     let tls = bald_wasm_runtime::runtime::Tls {
         base: tls_base,
         size: tls_size,
@@ -506,9 +512,13 @@ pub fn image(
                 Initialization::Shared { flag } => {
                     bald_wasm_runtime::runtime::init_memory(&segments, flag, &tls, memory64, base)
                 }
-                Initialization::Cooperative { clear_bss } => {
-                    bald_wasm_runtime::runtime::init_memory_cooperative(&segments, &tls, clear_bss, memory64, base)
-                }
+                Initialization::Cooperative { clear_bss } => bald_wasm_runtime::runtime::init_memory_cooperative(
+                    &segments,
+                    tls.cooperative().context("missing cooperative TLS recipe")?,
+                    clear_bss,
+                    memory64,
+                    base,
+                ),
                 Initialization::ImportedBss => bald_wasm_runtime::runtime::init_bss(&segments, memory64, base),
             }?;
             blob(tail, &body);
@@ -826,7 +836,7 @@ pub fn image(
         par,
         bald_wasm_finish::finish::Finish {
             function_layout,
-            active,
+            active: active.into_mask(),
             archive_pool,
             data_end,
             features,

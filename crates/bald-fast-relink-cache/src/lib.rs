@@ -283,9 +283,7 @@ fn foreign_input(
         data: data.leak(),
         content_hash: hash,
         verified_time: mtime,
-        note_size_off: check.size_field_off,
-        note_mtime_off: check.mtime_field_off,
-        note_chash_off: check.chash_field_off,
+        fields: Some(check.fields),
     })
 }
 
@@ -352,10 +350,8 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     }
     // rustc deletes its output before each link: the copy kept beside the
     // cache, if it is the cached output, takes its place.
-    let output_restored = bald_output_retain::restored(cache, output)
-        || cache.cache_path().is_some_and(|cache_path| {
-            bald_output_retain::restore_in_link(par, cache, output, cache_path, loaded.output())
-        });
+    let output_restored =
+        bald_output_retain::restored(cache, output) || bald_output_retain::restore_in_link(par, cache, output);
     if !output_restored && !output_is_current(loaded, output, cache.cache_path()) {
         return Err(if output_times_moved(loaded, output) {
             FastRelinkMiss::OutputTimesChanged

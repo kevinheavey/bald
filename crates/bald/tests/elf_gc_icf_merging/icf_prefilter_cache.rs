@@ -16,6 +16,12 @@ fn cached_candidates_keep_folding_when_the_prefilter_switches_on_and_off() {
             .push_str(&format!(".section .text.unique{i},\"ax\",@progbits\n.byte 0xc3\n.long {i}\n.fill 59,1,0x90\n"));
     }
     source.push_str(".data\n.globl probes\nprobes:.quad f,h,d\n.section .note.GNU-stack,\"\",@progbits\n");
+    // This file loses every candidate when the large input turns on the
+    // prefilter. Later candidates must still use their retained ordinals.
+    let unique = t.object(
+        "unique.s",
+        ".section .text.unpriced_gap,\"ax\",@progbits\n.fill 64,1,0x91\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
     let large = t.object("large.s", &source);
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (flavor, linker) in [bald_bfd_executable(), lld].into_iter().enumerate() {
@@ -26,7 +32,7 @@ fn cached_candidates_keep_folding_when_the_prefilter_switches_on_and_off() {
                 for cached in [true, false] {
                     let image = t.path(if cached { "cached" } else { "scratch" });
                     let mut command = Command::new(&linker);
-                    command.args(["--no-fork", "--icf=all", "--build-id=uuid", threads]).arg(&small);
+                    command.args(["--no-fork", "--icf=all", "--build-id=uuid", threads]).arg(&small).arg(&unique);
                     if expanded {
                         command.arg(&large);
                     }

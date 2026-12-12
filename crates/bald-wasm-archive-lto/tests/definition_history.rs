@@ -54,3 +54,25 @@ fn only_declarations_after_the_original_ir_definition_drop_import_constraints() 
     defined_before_constraints(&mut objects, &[true], &lto, &order);
     assert!(objects[0].redirected_imports.is_empty(), "retired IR cannot leave binding history");
 }
+
+#[test]
+fn duplicate_names_return_to_their_own_ordinals_and_can_be_selected_again() {
+    let mut lazy: Vec<_> = [0x100, 0x200, 0x300]
+        .into_iter()
+        .map(|flags| bald_wasm_archive::archive::Lazy::bitcode("same.bc", b"", input(flags)).unwrap())
+        .collect();
+    let opts = Options::default();
+    let mut lto = Lto::new();
+    let mut selected = bald_wasm_archive_lto::SelectedBitcode::new(lazy.len());
+    for index in [2, 1, 0] {
+        selected.admit(index, &mut lazy, &mut lto, &opts).unwrap();
+    }
+    let mut returned = Vec::new();
+    assert!(selected.return_unreached(&[2, 0], &mut lazy, &mut lto, |index| returned.push(index)));
+    assert_eq!(returned, [0, 2]);
+    assert_eq!(selected.positions(), &[None, Some(0), None]);
+    assert_eq!(lazy[2].bitcode_metadata.as_ref().unwrap().symbols[0].1, 0x300);
+    selected.admit(0, &mut lazy, &mut lto, &opts).unwrap();
+    assert_eq!(selected.positions(), &[Some(1), Some(0), None]);
+    assert_eq!(lto.input_symbols().map(|symbols| symbols[0].1).collect::<Vec<_>>(), [0x200, 0x100]);
+}

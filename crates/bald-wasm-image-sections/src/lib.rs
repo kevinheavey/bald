@@ -10,7 +10,7 @@ mod export_order;
 
 pub struct Input<'ctx, 'a> {
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
-    pub active: &'ctx Vec<bool>,
+    pub active: &'ctx [bool],
     pub features: &'ctx BTreeSet<String>,
     pub synthetic_globals: Vec<(SyntheticGlobal, bool)>,
     pub stack_top: u64,
@@ -77,9 +77,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let values = patcher.values;
     let got = patcher.got;
     let dynamic_got = patcher.dynamic_got;
-    let table_ids = patcher.table_ids;
     let resolve = |r| patcher.resolve(r);
-    let is_stub = |v| patcher.is_stub(v);
     let mut export_rows = Vec::new();
     if let Some(name) = opts.memory_interface.export() {
         ensure!(!exports.contains_key(name) && !runtime_exports.contains(name), "conflicting export name: {name}");
@@ -157,14 +155,12 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let mut got_rows: Vec<_> = got.iter().filter(|(r, _)| !dynamic_got.contains_key(r)).collect();
     got_rows.sort_unstable_by_key(|(_, index)| **index);
     for (&r, _) in got_rows {
-        let mut value = values[&r];
-        if objects[r.0].symbols[r.1].kind == 0 {
-            value = if is_stub(value) {
-                0
-            } else {
-                *table_ids.for_symbol(Some(r), value).expect("missing function table index")
-            };
-        }
+        let value = values[&r];
+        let value = if objects[r.0].symbols[r.1].kind == 0 {
+            direct_function_address(patcher.is_stub(value), || patcher.table_ids.for_symbol(Some(r), value).copied())?
+        } else {
+            value
+        };
         let mut init = Vec::new();
         pointer(&mut init, value, memory64);
         globals.push((
@@ -464,4 +460,17 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         section(output, 9, p);
     }
     Ok((output_global_count, abi_exports))
+}
+
+/// A direct function GOT word is null for a stub, otherwise it must have
+/// an assigned slot. Dynamic imports never enter this path.
+fn direct_function_address(stub: bool, slot: impl FnOnce() -> Option<u64>) -> Result<u64> {
+    if stub { Ok(0) } else { slot().context("missing function table index") }
+}
+
+#[test]
+fn direct_got_only_requires_slots_for_non_stubs() {
+    assert_eq!(direct_function_address(true, || panic!("unexpected table lookup")).unwrap(), 0);
+    assert_eq!(direct_function_address(false, || Some(u64::MAX)).unwrap(), u64::MAX);
+    assert!(direct_function_address(false, || None).is_err());
 }

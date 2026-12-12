@@ -21,12 +21,22 @@ pub fn split_policy(imports: &[Vec<u8>]) -> Option<PolicyRecords<'_>> {
     }
 }
 
+/// The image policy fingerprint. Its position in the hash is significant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyDigest(pub [u8; 16]);
+
+impl PolicyDigest {
+    pub fn mix_into(self, guid: [u8; 16]) -> [u8; 16] {
+        let mut hash = crate::GuidHash::new();
+        hash.mix(POLICY);
+        hash.mix(&guid);
+        hash.mix(&self.0);
+        hash.finish()
+    }
+}
+
 pub fn mix_policy(guid: [u8; 16], policy: [u8; 16]) -> [u8; 16] {
-    let mut hash = crate::GuidHash::new();
-    hash.mix(POLICY);
-    hash.mix(&guid);
-    hash.mix(&policy);
-    hash.finish()
+    PolicyDigest(policy).mix_into(guid)
 }
 
 pub fn refresh(imports: &mut Vec<Vec<u8>>, current: &[Vec<u8>]) -> bool {

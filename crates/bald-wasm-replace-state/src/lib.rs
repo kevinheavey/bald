@@ -175,8 +175,9 @@ impl State {
 /// a stack of `stack_first` bytes, or at 1024, and ends at `data_end`
 /// (`bald_wasm_room::memory_end`).
 fn memory_room(global_base: Option<u64>, stack_first: Option<u64>, data_end: u64) -> (u64, u64) {
-    let start = global_base.unwrap_or(stack_first.unwrap_or(1024));
-    (data_end, bald_wasm_room::memory_end(start, data_end))
+    let start = bald_wasm_room::data_start(global_base, stack_first);
+    let extent = bald_wasm_room::DataExtent::new(start, data_end);
+    (extent.occupied, extent.reserved)
 }
 
 pub fn record(

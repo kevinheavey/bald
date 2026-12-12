@@ -25,7 +25,10 @@ pub fn bounded(name: &str) -> bool {
 
 /// A new archive member must not introduce exports or retained symbols.
 /// The patch only places chunks reached through changed code and data.
-pub fn adds_exports(object: &Object<'_>, all: bool, dynamic: bool, optional: &[String]) -> bool {
+pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> bool {
+    let all = opts.export_all;
+    let dynamic = opts.export_dynamic;
+    let optional = &opts.export_if_defined;
     !object.exports.is_empty()
         || object.symbols.iter().filter(|s| !s.undefined()).any(|s| {
             s.flags & 0xa0 != 0
@@ -491,4 +494,28 @@ fn moved_targets_exclude_the_import_prefix() {
     assert_eq!(m[&FunctionIndex(4)], BodyIndex(8));
     assert!(run([4].into_iter().collect(), HashMap::new()).is_err());
     assert!(run(HashSet::new(), [(FunctionIndex(4), TableSlot(0))].into_iter().collect()).is_err());
+}
+
+#[test]
+fn pulled_exports_respect_visibility_and_retention() {
+    let mut object = Object {
+        symbols: vec![bald_wasm_object::object::Symbol {
+            kind: 0,
+            name: "f",
+            flags: 4,
+            index: 0,
+            offset: 0,
+            size: 0,
+            alignment: 0,
+        }],
+        ..Object::default()
+    };
+    let mut opts = bald_wasm_options::Options { export_dynamic: true, ..Default::default() };
+    assert!(!adds_exports(&object, &opts));
+    opts.export_if_defined.push("f".into());
+    assert!(adds_exports(&object, &opts));
+    for (flags, result) in [(2, false), (0x82, true), (0x22, true), (0x10, false)] {
+        object.symbols[0].flags = flags;
+        assert_eq!(adds_exports(&object, &opts), result);
+    }
 }

@@ -387,13 +387,11 @@ where
     let mut security = security::reserve(par, objects, &mut prepared, opts)?;
     // A patch can introduce new output sections, which would have to consult
     // the original directives. Exact relinks still reuse the output.
-    let record_candidate = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
-    let pseudo_relocs = pseudo_reloc::reserve(par, objects, &mut prepared, opts, record_candidate)?;
-    // Recorded state names objects; members read lazily may share a name.
-    let record_candidate = record_candidate && !pseudo_relocs.loader() && {
-        let mut seen = rustc_hash::FxHashSet::default();
-        objects.iter().all(|object| seen.insert(object.name.as_str()))
-    };
+    let reserve = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
+    let pseudo_relocs = pseudo_reloc::reserve(par, objects, &mut prepared, opts, reserve)?;
+    let candidate = reserve
+        .then(|| RecordCandidate::check(pseudo_relocs.loader(), objects.iter().map(|o| o.name.as_str())))
+        .flatten();
     let local_imports = bald_pe_local_imports::reserve(par, objects, &mut prepared, imports, !opts.gnu_symbols)?;
     if opts.incremental
         && let Some(slotted) = &opts.incremental_inputs
@@ -546,10 +544,12 @@ where
     phase("pe-image-copy");
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
-    let record = record_candidate
-        && (prepared.merged.is_empty()
-            || bald_pe_incr_ordered_merges::ordered_renames(par, &prepared, objects, opts.gnu_ld))
-        && (entry_definition.is_some() || opts.image.dll);
+    let record = candidate.is_some_and(|candidate| {
+        candidate.admit(entry_definition.is_some(), opts.image.dll, || {
+            prepared.merged.is_empty()
+                || bald_pe_incr_ordered_merges::ordered_renames(par, &prepared, objects, opts.gnu_ld)
+        })
+    });
     let interiors = record.then(|| bald_pe_incr_refs::InteriorTargets::new(objects.len()));
     let data_crcs = bald_pe_write_prepare::data_crcs::DataCrcs::for_debug(&prepared, objects);
     let relocation_options = bald_pe_incr_refs::RelocationOptions {
@@ -853,4 +853,27 @@ where
         base_relocations: base_file,
         warnings: [warnings, pdb.warnings].concat(),
     })
+}
+
+/// Only a loader-free image with distinct object names can reach the
+/// post-layout checks. Lazy archive members may share the same name.
+struct RecordCandidate;
+impl RecordCandidate {
+    fn check<'a>(loader: bool, mut names: impl Iterator<Item = &'a str>) -> Option<Self> {
+        let mut seen = rustc_hash::FxHashSet::default();
+        (!loader && names.all(|name| seen.insert(name))).then_some(Self)
+    }
+    fn admit(self, entry: bool, dll: bool, ordered_merges: impl FnOnce() -> bool) -> bool {
+        (entry || dll) && ordered_merges()
+    }
+}
+
+#[test]
+fn recording_waits_for_the_loader_names_merges_and_entry() {
+    assert!(RecordCandidate::check(true, ["main"].into_iter()).is_none());
+    assert!(RecordCandidate::check(false, ["dup", "dup"].into_iter()).is_none());
+    let candidate = || RecordCandidate::check(false, ["a", "b"].into_iter()).unwrap();
+    assert!(!candidate().admit(false, false, || panic!("veto already known")));
+    assert!(!candidate().admit(true, false, || false));
+    assert!(candidate().admit(false, true, || true));
 }

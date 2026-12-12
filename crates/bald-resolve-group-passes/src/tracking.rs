@@ -68,6 +68,23 @@ impl<'link> GroupTracking<'link> {
             Mode::Growing(growing) => growing.allows(visit),
         }
     }
+    /// A held library has no archive member or prepared member actions.
+    pub fn released_library<R: Fn(&[u8]) -> Option<&'link [u8]>>(
+        &mut self,
+        lazy: &LazyTable,
+        visit: Visit,
+        symbols: &[LazySym<'link>],
+        entries: &[Option<EntryRef<'_>>],
+        rename: &R,
+    ) {
+        match &mut self.0 {
+            Mode::Inactive => {}
+            Mode::All(base) => base.extracted(lazy, visit, symbols, entries, rename),
+            Mode::Dense(dense) => dense.extracted(lazy, visit, symbols, &[], entries, rename),
+            Mode::Growing(growing) => growing.extracted(lazy, visit, symbols, &[], entries, rename),
+        }
+    }
+
     #[inline(always)]
     pub fn extracted<R: Fn(&[u8]) -> Option<&'link [u8]>>(
         &mut self,

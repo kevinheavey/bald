@@ -229,7 +229,7 @@ pub fn patch(
     let split = bald_macho_incr_place::place::Split {
         weak_exports: header_flags & 0x8000 != 0,
         binds_to_weak: header_flags & 0x1_0000 != 0,
-        data_const: (request.data_const)(image.arch),
+        data_const: (request.data_const)(image.head.arch()),
         ..request.split
     };
     let parse = |changed: &[Changed]| {
@@ -251,11 +251,20 @@ pub fn patch(
         parsed.extend(parse(&loaded)?);
         changed.extend(loaded);
     }
-    let mut parsed = Some(parsed);
+    // A retry consumes the previous parse. Newly selected archive members
+    // and transitive pulls are costed before parsing the full new closure.
+    enum Round<T> {
+        Ready(Vec<Changed>, T),
+        Retry(Vec<Changed>),
+    }
+    let mut round = Round::Ready(changed, parsed);
 
     let mut flat_providers = rustc_hash::FxHashMap::default();
     let mut new_imports = rustc_hash::FxHashMap::default();
-    let mut mini = loop {
+    let (mut mini, changed) = loop {
+        let changed = match &round {
+            Round::Ready(changed, _) | Round::Retry(changed) => changed,
+        };
         if changed.len() != costed_objects {
             let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
             if !bald_performance_policy::macho::PRODUCTION.incremental_patch_pays(changed_bytes, state.object_bytes) {
@@ -270,13 +279,16 @@ pub fn patch(
             costed_objects = changed.len();
         }
         let before = (changed.len(), new_imports.len());
-        let objects = match parsed.take() {
-            Some(objects) => objects,
-            None => parse(&changed)?,
+        let (mut changed, objects) = match round {
+            Round::Ready(changed, objects) => (changed, objects),
+            Round::Retry(changed) => {
+                let objects = parse(&changed)?;
+                (changed, objects)
+            }
         };
         match bald_macho_incr_place::place::prepare(
             par,
-            image.arch,
+            image.head.arch(),
             &changed,
             objects,
             &state,
@@ -288,7 +300,7 @@ pub fn patch(
             &|name| roots.requires(name),
             (request.symbols.exported, request.symbols.unexported),
         ) {
-            Ok(mini) => break mini,
+            Ok(mini) => break (mini, changed),
             Err(bald_macho_incr_place::place::Refusal::Fail(reason)) => return Err(reason),
             Err(bald_macho_incr_place::place::Refusal::More { pull, mut imports }) => {
                 // A member an archive gained is selected by what it defines.
@@ -348,6 +360,7 @@ pub fn patch(
                 if (changed.len(), new_imports.len()) == before {
                     return Err("the dependency closure made no progress".into());
                 }
+                round = Round::Retry(changed);
             }
         }
     };
@@ -716,6 +729,7 @@ pub fn patch(
         &added_optional,
     )?;
     phase("patch-tables");
+    let mut overlay = overlay.into_linkedit().ok_or("the image's link-edit data does not start a page")?;
     let tail = bald_macho_incr_linkedit::linkedit::rebuild(
         par,
         &file,

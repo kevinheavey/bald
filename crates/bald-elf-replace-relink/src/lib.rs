@@ -268,12 +268,13 @@ fn place(
     let load_hidden_calls =
         || hidden_call_proof.get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation));
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|proof| !proof.is_empty());
-    let mut parsed = bald_elf_replace_image::Image::parse(image)?;
     // A full link can rewrite individual landing pads even when another
     // input cleared the image-wide feature bit. Restore them on address
     // takes and keep them on forwarding jumps. GNU ignores this option
     // outside x86-64, while LLD also supports AArch64.
-    parsed.pads.include_rewrites(attempt.code.restores_pads(parsed.elf.header.machine, attempt.lld));
+    let mut parsed = bald_elf_replace_image::Image::parse_with_rewrites(image, |machine| {
+        attempt.code.restores_pads(machine, attempt.lld)
+    })?;
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
@@ -297,12 +298,12 @@ fn place(
             return quiet.apply(par, state.unwrap_or_default(), destination, (cache, &attempt.changes), false, timer);
         }
     }
-    let (room, empty) = bald_elf_replace_room::read_with_tables(cache_path, &loaded.generation);
-    bald_elf_replace_zeroed::load_with_empty(cache_path, &loaded.generation, empty.zeroed);
+    let (room, snapshot) = bald_elf_replace_room::snapshot(cache_path, &loaded.generation);
+    bald_elf_replace_zeroed::load_with_empty(cache_path, &loaded.generation, snapshot.zeroed());
     let eager = bald_elf_replace_demand_order::positions(attempt.inputs);
     bald_elf_replace_demand::archive::note_order(attempt.inputs);
     let reach = if attempt.gc.enabled() {
-        parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(cache_path, &loaded.generation, empty.kept)
+        parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(cache_path, &loaded.generation, snapshot.kept())
             .map(std::sync::Arc::new);
         bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation)
     } else {
@@ -391,13 +392,7 @@ fn place(
         attempt.code.forward_branches,
         state.as_ref(),
     )?;
-    let generation = &loaded.generation;
-    let routes = bald_elf_replace_routes::ValidatedBranchRoutes::for_patch(
-        cache_path,
-        generation,
-        empty.routes,
-        attempt.code.forward_branches,
-    )?;
+    let routes = bald_elf_replace_routes::ValidatedBranchRoutes::for_patch(snapshot, attempt.code.forward_branches)?;
     let mut changed = Vec::with_capacity(inputs.len());
     let mut visibility = bald_elf_replace_imports::Visibility::default();
     for input in inputs {
@@ -434,7 +429,7 @@ fn place(
     parsed.pinned =
         state.iter().flat_map(|state| &state.objects).flat_map(|o| o.names.iter().filter_map(moved)).collect();
     if attempt.localizes {
-        parsed.localized = bald_elf_replace_localized::resolver(&parsed, loaded, state.as_ref(), keys);
+        parsed.set_localized(bald_elf_replace_localized::resolver(&parsed, loaded, state.as_ref(), keys));
     }
     // Each thread's block is as large as the order of its variables makes
     // it, with the padding between them: the loader reads that size.

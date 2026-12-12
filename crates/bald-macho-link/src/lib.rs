@@ -465,6 +465,7 @@ pub fn link<'link>(
         segments.push(("__PAGEZERO", 0, base));
     }
     segments.extend((data_segs.iter()).map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
+    let tlvp = bald_macho_link_image::addresses::TlvpSlots::new(&tlvp_names, &tlvp_local, &tlvp_owner)?;
     let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
         options: AddressOptions { mode, entry: opts.entry, demangle: opts.demangle, stub_size },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
@@ -472,10 +473,8 @@ pub fn link<'link>(
             stub_names: &stub_names,
             objc_stub_names: &objc_stub_names,
             got_names: &got_names,
-            local_got_names: local_got.names(),
-            local_got_owner: local_got.owners(),
-            tlvp_names: &tlvp_names,
-            tlvp_owner: &tlvp_owner,
+            local_got: &local_got,
+            tlvp,
             all: import_all,
         },
         symbols: AddressSymbols {
@@ -525,9 +524,7 @@ pub fn link<'link>(
                 objc_msg_send,
                 got_names: &got_names,
                 local_got: &local_got,
-                tlvp_names: &tlvp_names,
-                tlvp_local: &tlvp_local,
-                tlvp_owner: &tlvp_owner,
+                tlvp,
             },
             out_secs,
             addresses,

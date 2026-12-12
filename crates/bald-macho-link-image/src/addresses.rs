@@ -36,11 +36,8 @@ pub struct AddressImports<'a> {
     pub stub_names: &'a [NameId],
     pub objc_stub_names: &'a [NameId],
     pub got_names: &'a [NameId],
-    pub local_got_names: &'a [NameId],
-    /// The non-external symbol each local GOT slot is for.
-    pub local_got_owner: &'a [Option<InputSymbolId>],
-    pub tlvp_names: &'a [NameId],
-    pub tlvp_owner: &'a [Option<InputSymbolId>],
+    pub local_got: &'a bald_macho_link_synthetics::LocalGot,
+    pub tlvp: TlvpSlots<'a>,
     pub all: rustc_hash::FxHashSet<NameId>,
 }
 
@@ -77,10 +74,8 @@ pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
                 stub_names,
                 objc_stub_names,
                 got_names,
-                local_got_names,
-                local_got_owner,
-                tlvp_names,
-                tlvp_owner,
+                local_got: local_slots,
+                tlvp: tlvp_slots,
                 all: import_all,
             },
         symbols: AddressSymbols { names, alias_common_targets, section_boundaries, segments, globals },
@@ -106,19 +101,19 @@ pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
         imports.got.insert(*name, got + (index * 8) as u64);
     }
     let local_got = got + (got_names.len() * 8) as u64;
-    for (index, (name, owner)) in local_got_names.iter().zip(local_got_owner).enumerate() {
+    for (index, (name, _, owner)) in local_slots.slots().enumerate() {
         let slot = local_got + (index * 8) as u64;
         match owner {
-            Some(symbol) => imports.local_got_symbol.insert(*symbol, slot),
-            None => imports.local_got.insert(*name, slot),
+            Some(symbol) => imports.local_got_symbol.insert(symbol, slot),
+            None => imports.local_got.insert(name, slot),
         };
     }
     let tlvp = section_addr(out_secs, synthetic.tlvp);
-    for (index, (name, owner)) in tlvp_names.iter().zip(tlvp_owner).enumerate() {
+    for (index, (name, _, owner)) in tlvp_slots.slots().enumerate() {
         let slot = tlvp + (index * 8) as u64;
         match owner {
-            Some(symbol) => imports.tlv_symbol.insert(*symbol, slot),
-            None => imports.tlv.insert(*name, slot),
+            Some(symbol) => imports.tlv_symbol.insert(symbol, slot),
+            None => imports.tlv.insert(name, slot),
         };
     }
     imports.names = import_all;
@@ -162,4 +157,42 @@ pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
             })?
     };
     Ok(ResolvedAddresses { imports, common_symbols, section_order, entry, stubs, local_got, tlvp })
+}
+
+/// The same slot order is used for address lookup and pointer emission.
+#[derive(Clone, Copy)]
+pub struct TlvpSlots<'a> {
+    names: &'a [NameId],
+    local: &'a [Option<Def>],
+    owners: &'a [Option<InputSymbolId>],
+}
+
+impl<'a> TlvpSlots<'a> {
+    pub fn new(names: &'a [NameId], local: &'a [Option<Def>], owners: &'a [Option<InputSymbolId>]) -> Result<Self> {
+        anyhow::ensure!(
+            names.len() == local.len() && names.len() == owners.len(),
+            "inconsistent Mach-O TLV slot counts"
+        );
+        Ok(Self { names, local, owners })
+    }
+
+    pub(crate) fn slots(self) -> impl Iterator<Item = (NameId, Option<Def>, Option<InputSymbolId>)> + 'a {
+        self.names.iter().copied().zip(self.local).zip(self.owners).map(|((name, &local), &owner)| (name, local, owner))
+    }
+}
+
+#[test]
+fn tlv_slots_preserve_local_identity_and_check_both_columns() {
+    use bald_macho_ids::{ObjectId, SymbolId};
+    let name = NameTable::default().intern_unchecked(b"tls");
+    let names = [name; 3];
+    let owners = [
+        Some(InputSymbolId::new(ObjectId::from_u32(0), SymbolId::from_raw(1))),
+        Some(InputSymbolId::new(ObjectId::from_u32(1), SymbolId::from_raw(1))),
+        None,
+    ];
+    assert!(TlvpSlots::new(&names, &[None; 2], &owners).is_err());
+    assert!(TlvpSlots::new(&names, &[None; 3], &owners[..2]).is_err());
+    let slots = TlvpSlots::new(&names, &[None; 3], &owners).unwrap();
+    assert!(slots.slots().map(|(_, _, owner)| owner).eq(owners));
 }

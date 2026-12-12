@@ -802,15 +802,7 @@ pub fn merge_with_servers(
                     // A server a module rejects stays available to later modules.
                     dependency.validate(server.guid, server.age)?;
                     let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
-                    facts.insert(
-                        sources.len(),
-                        Arc::new(ServerFacts {
-                            path: path.to_string_lossy().into_owned(),
-                            guid: server.guid,
-                            counts: server.facts.counts,
-                            digest: server.facts.digest,
-                        }),
-                    );
+                    facts.insert(sources.len(), Arc::new(server.recorded_facts(&path)));
                     sources.push(Source { name: module.name, input: Input::Server(server) });
                     servers.insert(path, sources.len() - 1);
                     Ok(sources.len() - 1)

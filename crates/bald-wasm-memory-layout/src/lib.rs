@@ -74,7 +74,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let mut strings = bald_wasm_strings::strings::Strings::new(opts, objects, &data)?;
     let mut data_addrs = RaggedTable::filled(objects.iter().map(|object| object.data.len()), None);
     let data_start =
-        opts.module.global_base.unwrap_or(if opts.module.stack_first { opts.module.stack_size } else { 1024 });
+        bald_wasm_room::data_start(opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size));
     ensure!(
         !opts.module.stack_first || data_start >= opts.module.stack_size,
         "--global-base cannot be less than stack size when --stack-first is used"
@@ -193,7 +193,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // An `--incremental` image leaves room after its data for a re-placing
     // patch (`bald_wasm_room::memory_end`).
-    let room = opts.reserves_memory_room().then(|| bald_wasm_room::memory_end(data_start, data_end));
+    let room = opts.reserves_memory_room().then(|| bald_wasm_room::DataExtent::new(data_start, data_end).reserved);
     let heap_end = stack_top.max(room.unwrap_or(data_end));
     let heap_base = if heap_referenced || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base") {
         AlignmentPower(4).align(heap_end)?

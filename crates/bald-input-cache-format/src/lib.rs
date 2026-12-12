@@ -635,6 +635,13 @@ pub struct EntryView<'link> {
     pub validated: AtomicBool,
 }
 
+impl<'link> std::ops::Deref for Loaded<'link> {
+    type Target = bald_input_cache_notes::NotesRegion<'link>;
+    fn deref(&self) -> &Self::Target {
+        &self.note_region
+    }
+}
+
 pub struct Loaded<'link> {
     entries: &'link [u8],
     pub generation: [u8; 16],
@@ -653,9 +660,7 @@ pub struct Loaded<'link> {
     pub out_dev: u64,
     pub out_ctime_ns: u64,
     pub out_digest: Option<OutputDigest>,
-    pub notes: &'link [u8],
-    /// Absolute file offset of `notes`, for in-place field repairs.
-    pub notes_off: usize,
+    note_region: bald_input_cache_notes::NotesRegion<'link>,
     /// Base address of the cache mapping, for slice -> file-offset math.
     pub base: usize,
     /// The mapped file's identity. In-place updates write only to this file:
@@ -669,7 +674,7 @@ pub struct Loaded<'link> {
     pub size_relocations: bool,
 }
 
-impl Loaded<'_> {
+impl<'link> Loaded<'link> {
     pub fn recorded_command(&self) -> recorded::RecordedCommand {
         recorded::RecordedCommand::decode(self.args_hash, self.rename_args_hash)
     }
@@ -717,9 +722,8 @@ impl EntryView<'_> {
 #[derive(Clone, Copy)]
 pub struct MergeScanSec<'link> {
     pub shndx: SectionId,
-    pub nfrags: u32,
     pub offsets: &'link [u8],
-    pub frags: &'link [u8],
+    pub frags: &'link [[u8; 28]],
     /// The fragment records carry their second hash.
     pub hashed2: bool,
 }
@@ -735,10 +739,7 @@ pub fn exe_identity() -> u64 {
             return built;
         }
         // `current_exe`, not /proc/self/exe, which macOS lacks.
-        let Ok(exe) = std::env::current_exe() else {
-            return 0;
-        };
-        let Ok(file) = std::fs::File::open(exe) else {
+        let Ok(file) = std::env::current_exe().and_then(std::fs::File::open) else {
             return 0;
         };
         let Ok(m) = file.metadata() else {
@@ -856,8 +857,7 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         out_dev: header.output.device,
         out_ctime_ns: header.output.ctime_ns,
         out_digest: header.output.digest,
-        notes,
-        notes_off,
+        note_region: bald_input_cache_notes::NotesRegion { notes, notes_off },
         base: data.as_ptr() as usize,
         bid_off: header.build_id_offset,
         bid_len: header.build_id_len,

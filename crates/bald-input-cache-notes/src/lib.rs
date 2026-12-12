@@ -169,6 +169,19 @@ pub struct CacheNotesCursor<'a> {
     position: usize,
 }
 
+/// Raw note coordinates read from one checked cache header. Loaded caches
+/// expose these for borrowing only, so they cannot be reassigned separately.
+pub struct NotesRegion<'link> {
+    pub notes: &'link [u8],
+    pub notes_off: usize,
+}
+
+impl<'link> NotesRegion<'link> {
+    pub fn decode_notes(&self) -> Option<DecodedCacheNotes<'link>> {
+        DecodedCacheNotes::decode(self.notes, self.notes_off)
+    }
+}
+
 pub struct DecodedCacheNotes<'a> {
     pub cursor: CacheNotesCursor<'a>,
     pub counts: CacheNotesCounts,

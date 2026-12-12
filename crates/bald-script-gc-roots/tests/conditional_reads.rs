@@ -47,7 +47,7 @@ fn script(output: OutputSection, body_first: bool) -> Sections {
 }
 
 fn demands_unused(sections: &Sections) -> bool {
-    script_reads(sections).always.contains(&b"unused".as_slice())
+    script_reads(sections).always().contains(&b"unused".as_slice())
 }
 
 #[test]
@@ -157,19 +157,24 @@ fn nested_absent_guard() -> Sections {
 fn resolved_absence_prunes_only_the_dead_nested_value_read() {
     let sections = nested_absent_guard();
     let before = script_reads(&sections);
-    assert!(before.always.contains(&b"unused".as_slice()));
-    let after = bald_script_gc_roots::without_absent(&sections, &before, &|name| name == b"nosuch").unwrap();
-    assert!(!after.always.contains(&b"unused".as_slice()));
-    assert!(bald_script_gc_roots::without_absent(&sections, &before, &|_| false).is_none());
+    assert!(before.always().contains(&b"unused".as_slice()));
+    let after = before.without_absent(&|name| name == b"nosuch").unwrap();
+    assert!(!after.always().contains(&b"unused".as_slice()));
+    assert!(before.without_absent(&|_| false).is_none());
 }
 
 #[test]
 fn input_demand_added_by_the_caller_survives_guard_refinement() {
     let sections = nested_absent_guard();
     let mut before = script_reads(&sections);
-    before.always.push(b"unused");
-    let after = bald_script_gc_roots::without_absent(&sections, &before, &|name| name == b"nosuch").unwrap();
-    assert!(after.always.contains(&b"unused".as_slice()));
+    before.extend_always([b"unused".as_slice()]);
+    let after = before.without_absent(&|name| name == b"nosuch").unwrap();
+    assert!(after.always().contains(&b"unused".as_slice()));
+    let mut after = after;
+    after.extend_always([b"later".as_slice()]);
+    let twice = after.without_absent(&|name| name == b"nosuch").unwrap();
+    assert_eq!(twice.always().iter().filter(|&&name| name == b"unused").count(), 1);
+    assert_eq!(twice.always().last(), Some(&b"later".as_slice()));
 }
 
 #[test]
@@ -179,7 +184,7 @@ fn a_later_script_definition_or_provide_is_not_an_absent_input_name() {
         sections.edit_commands(|commands| {
             commands.push(Command::Assign(assignment(3, "nosuch", Expr::Num(1), provide)));
         });
-        assert!(bald_script_gc_roots::without_absent(&sections, &script_reads(&sections), &|_| true).is_none());
+        assert!(script_reads(&sections).without_absent(&|_| true).is_none());
     }
 }
 
@@ -189,7 +194,7 @@ fn lld_and_replayed_order_do_not_use_the_gnu_absence_proof() {
         let mut sections = nested_absent_guard();
         sections.lld = lld;
         sections.match_source_order = !lld;
-        assert!(bald_script_gc_roots::without_absent(&sections, &script_reads(&sections), &|_| true).is_none());
+        assert!(script_reads(&sections).without_absent(&|_| true).is_none());
     }
 }
 
@@ -201,7 +206,7 @@ fn a_provider_rhs_can_drop_an_absent_guard_without_dropping_its_demand() {
         assignment.provide = true;
     });
     let before = script_reads(&sections);
-    let after = bald_script_gc_roots::without_absent(&sections, &before, &|name| name == b"nosuch").unwrap();
+    let after = before.without_absent(&|name| name == b"nosuch").unwrap();
     let old = before.provides.iter().find(|(name, _)| *name == b"result").unwrap();
     let new = after.provides.iter().find(|(name, _)| *name == b"result").unwrap();
     assert!(old.1.contains(&b"unused".as_slice()));
@@ -228,9 +233,9 @@ fn numeric_cli_definitions_follow_the_recorded_command_order() {
     for before in [false, true] {
         let sections = numeric_cli_guard(before);
         let reads = script_reads(&sections);
-        let refined = bald_script_gc_roots::without_absent(&sections, &reads, &|name| name == b"nosuch");
+        let refined = reads.without_absent(&|name| name == b"nosuch");
         let after = refined.as_ref().unwrap_or(&reads);
-        assert_eq!(after.always.contains(&b"unused".as_slice()), before);
+        assert_eq!(after.always().contains(&b"unused".as_slice()), before);
     }
 }
 
@@ -238,8 +243,8 @@ fn numeric_cli_definitions_follow_the_recorded_command_order() {
 fn a_real_input_definition_still_blocks_the_late_cli_absence_proof() {
     let sections = numeric_cli_guard(false);
     let reads = script_reads(&sections);
-    assert!(reads.always.contains(&b"unused".as_slice()));
-    assert!(bald_script_gc_roots::without_absent(&sections, &reads, &|_| false).is_none());
+    assert!(reads.always().contains(&b"unused".as_slice()));
+    assert!(reads.without_absent(&|_| false).is_none());
 }
 
 #[test]
@@ -263,9 +268,6 @@ fn incomplete_cli_coordinates_and_nonnumeric_writes_remain_uncertain() {
             }
             _ => unreachable!(),
         }
-        assert!(
-            bald_script_gc_roots::without_absent(&sections, &script_reads(&sections), &|_| true).is_none(),
-            "{case}"
-        );
+        assert!(script_reads(&sections).without_absent(&|_| true).is_none(), "{case}");
     }
 }

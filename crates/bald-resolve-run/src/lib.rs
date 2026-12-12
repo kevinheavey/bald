@@ -463,7 +463,7 @@ pub fn resolve_finish<'link>(
                 && !phys_start_stop
         })
         .and_then(|script| {
-            bald_script_gc_roots::without_absent(script, script_reads, &|name| {
+            script_reads.without_absent(&|name| {
                 // Reserved families can be synthesized after this table probe.
                 !name.starts_with(b"_")
                     && !bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)

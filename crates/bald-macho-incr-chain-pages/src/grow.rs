@@ -4,7 +4,6 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u16_le, read_u32_le};
 use bald_macho_chain_encoding::{
     DYLD_CHAINED_PTR_64_OFFSET, DYLD_CHAINED_PTR_ARM64E_USERLAND, DYLD_CHAINED_PTR_START_MULTI,
-    DYLD_CHAINED_PTR_START_NONE,
 };
 
 struct OverflowIndex(u16);
@@ -12,8 +11,8 @@ impl OverflowIndex {
     // The last 15-bit index (0x7fff) would encode as the empty page
     // sentinel when tagged, so the largest usable index is 0x7ffe.
     #[inline]
-    fn shifted(word: u16, added: u16) -> Option<Self> {
-        let index = (word & !DYLD_CHAINED_PTR_START_MULTI).checked_add(added)?;
+    fn shifted(index: u16, added: u16) -> Option<Self> {
+        let index = index.checked_add(added)?;
         (index < DYLD_CHAINED_PTR_START_MULTI - 1).then_some(Self(index))
     }
     fn encode(self) -> u16 {
@@ -22,10 +21,10 @@ impl OverflowIndex {
 }
 #[inline(always)]
 fn shifted_start(start: u16, added: u16) -> Option<u16> {
-    if start == DYLD_CHAINED_PTR_START_NONE || start & DYLD_CHAINED_PTR_START_MULTI == 0 {
-        return Some(start);
+    match super::PageStart::decode(start) {
+        super::PageStart::Empty | super::PageStart::Single(_) => Some(start),
+        super::PageStart::Overflow(index) => Some(OverflowIndex::shifted(index, added)?.encode()),
     }
-    Some(OverflowIndex::shifted(start, added)?.encode())
 }
 
 pub(super) fn grow(
@@ -136,3 +135,11 @@ pub(super) fn grow(
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn growth_keeps_the_last_direct_and_overflow_starts_distinct() {
+    assert_eq!(shifted_start(0x7fff, 9), Some(0x7fff));
+    assert_eq!(shifted_start(0xfffd, 1), Some(0xfffe));
+    assert_eq!(shifted_start(0xfffe, 1), None);
+    assert_eq!(shifted_start(0xffff, 1), Some(0xffff));
+}

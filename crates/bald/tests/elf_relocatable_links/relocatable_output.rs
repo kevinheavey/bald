@@ -171,6 +171,20 @@ fn lld_partial_link_keeps_crel_relocation_tables() {
     let headers = String::from_utf8(out.stdout).unwrap();
     assert!(!headers.contains(" RELA "), "{headers}");
     assert!(headers.contains(".crel.text"), "{headers}");
+
+    // An ordinary contribution in another section keeps RELA even when
+    // neighbouring sections have nonempty CREL encodings.
+    case.assemble("x86_64", "ordinary", ".section .other,\"aw\"\n.quad f\n");
+    case.link("ld.lld", &["-r", "c.o", "ordinary.o", "-o", "mixed.o"]);
+    let headers = case.readelf("-SW", "mixed.o");
+    assert!(headers.contains(".crel.text"), "{headers}");
+    assert!(
+        headers.lines().any(|line| {
+            let mut fields = line.split_whitespace().skip_while(|&field| field != ".rela.other");
+            fields.nth(1) == Some("RELA")
+        }),
+        "{headers}"
+    );
 }
 
 /// GNU ld 2.42 and LLD 23 fill the gap a script `. = ALIGN(N)` (or `. += N`)

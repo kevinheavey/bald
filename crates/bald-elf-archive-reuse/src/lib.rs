@@ -7,7 +7,6 @@ use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
 use rayon::prelude::ParallelIterator as _;
 use std::sync::Arc;
 mod record;
-pub type Proofs<'a> = (Option<&'a [u32]>, Option<&'a [bald_script_name::Name]>, Option<&'a [(Vec<u8>, usize)]>);
 pub struct Selection<'link> {
     pub script_provided: Option<Vec<(Vec<u8>, usize)>>,
     pub script_undefined: Option<Vec<bald_script_name::Name>>,
@@ -73,22 +72,10 @@ impl Plan {
         self.session.accept_plan(bald_relink_reuse::PlanPhase::ArchiveClosure, self.key, bytes);
         Some(Selection { live, order, load_order, load_at, script_undefined, script_provided, why })
     }
-    pub fn finish(
-        &self,
-        live: &[bool],
-        order: &[usize],
-        load_at: &[(usize, usize)],
-        proofs: Proofs<'_>,
-        why: &[WhyExtract<'_>],
-        stats: bool,
-    ) {
-        let (load_order, script_undefined, script_provided) = proofs;
+    pub fn finish(&self, selection: &bald_resolve_extract_types::Selection, why: &[WhyExtract<'_>], stats: bool) {
         // A retained plan was accepted as is; re-encoding it changes nothing.
         if self.session.recorded(self.key).is_none() {
-            self.session.record(
-                self.key,
-                &record::encode(live, order, load_order, load_at, script_undefined, script_provided, why),
-            );
+            self.session.record(self.key, &record::encode_selection(selection, why));
         }
         self.session.save();
         if stats {

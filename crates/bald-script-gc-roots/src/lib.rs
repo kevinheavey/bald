@@ -214,12 +214,12 @@ pub fn discarded_alias_values(
 #[derive(Default)]
 pub struct ScriptReads<'a> {
     /// Read wherever the script stands: an assignment, a data command, an address.
-    pub always: Vec<&'a [u8]>,
+    always: Vec<&'a [u8]>,
     /// Read by a `PROVIDE(name = ...)`, which only counts once that
     /// `PROVIDE` is itself taken up.
     pub provides: Vec<(&'a [u8], Vec<&'a [u8]>)>,
     source_always: usize,
-    refinable: bool,
+    refinable: Option<&'a Sections>,
 }
 
 /// The names a script's expressions read, apart by whether a `PROVIDE`'s
@@ -228,28 +228,36 @@ pub fn script_reads(sections: &Sections) -> ScriptReads<'_> {
     collect_reads(sections, None)
 }
 
-/// Refine only definitely absent input names, preserving caller-added roots.
-/// The caller must exclude names a later linker phase could still define.
-pub fn without_absent<'a>(
-    sections: &'a Sections,
-    before: &ScriptReads<'a>,
-    absent: &dyn Fn(&[u8]) -> bool,
-) -> Option<ScriptReads<'a>> {
-    if sections.lld || before.provides.is_empty() || !before.refinable {
-        return None;
+impl<'a> ScriptReads<'a> {
+    pub fn always(&self) -> &[&'a [u8]] {
+        &self.always
     }
-    let changed = std::cell::Cell::new(false);
-    let observe = |name: &[u8]| {
-        let absent = absent(name);
-        changed.set(changed.get() || absent);
-        absent
-    };
-    let mut reads = collect_reads(sections, Some(&observe));
-    if !changed.get() {
-        return None;
+    pub fn into_always(self) -> Vec<&'a [u8]> {
+        self.always
     }
-    reads.always.extend_from_slice(before.always.get(before.source_always..)?);
-    Some(reads)
+    pub fn extend_always(&mut self, names: impl IntoIterator<Item = &'a [u8]>) {
+        self.always.extend(names);
+    }
+    /// Refine only definitely absent input names, preserving caller-added roots.
+    /// The caller must exclude names a later linker phase could still define.
+    pub fn without_absent(&self, absent: &dyn Fn(&[u8]) -> bool) -> Option<Self> {
+        let sections = self.refinable?;
+        if self.provides.is_empty() {
+            return None;
+        }
+        let changed = std::cell::Cell::new(false);
+        let observe = |name: &[u8]| {
+            let absent = absent(name);
+            changed.set(changed.get() || absent);
+            absent
+        };
+        let mut reads = collect_reads(sections, Some(&observe));
+        if !changed.get() {
+            return None;
+        }
+        reads.always.extend_from_slice(&self.always[self.source_always..]);
+        Some(reads)
+    }
 }
 
 fn collect_reads<'a>(sections: &'a Sections, absent: conditional::Absent<'_>) -> ScriptReads<'a> {
@@ -324,7 +332,7 @@ fn collect_reads<'a>(sections: &'a Sections, absent: conditional::Absent<'_>) ->
             Command::Discard(_) => {}
         }
     }
-    reads.refinable = selected.as_ref().is_some_and(|selected| selected.unknown_defined.get());
+    reads.refinable = selected.as_ref().is_some_and(|selected| selected.unknown_defined.get()).then_some(sections);
     reads.source_always = reads.always.len();
     reads
 }

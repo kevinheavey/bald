@@ -44,6 +44,12 @@ pub struct ShortImport {
 }
 
 impl ShortImport {
+    /// The union word is a hint for every named import, including EXPORTAS.
+    /// In particular, zero is a valid ordinal and a valid hint.
+    pub fn ordinal(&self) -> Option<u16> {
+        (u16::from(self.name_type) == IMPORT_NAME_ORDINAL).then_some(self.ordinal_or_hint)
+    }
+
     /// Stable cache/GUID identity, including the provider's ordering policy.
     /// Ordinary import records retain their original two-byte encoding.
     pub fn identity_name_type(&self) -> u16 {
@@ -250,7 +256,7 @@ impl<'a> Members<'a> {
             Storage::Indexed { data, thin, long_names } => (*data, *thin, *long_names),
             Storage::Walked(members, names) => {
                 let at = members.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
-                return Some((members[at].1, names[at].clone()));
+                return Some((members[at].1, names.get(at)?.clone()));
             }
         };
         let at = usize::try_from(offset).ok().filter(|&at| at >= ARCHIVE_MAGIC.len() && at < data.len())?;

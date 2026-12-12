@@ -5,6 +5,18 @@ use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, PlacementTarget};
 use bald_layout_types::{IPLT_ENTRY_SIZE, IpltSlotId, PLT_ENTRY_SIZE, PltSlotId};
 
 #[test]
+fn arm_entry_geometry_keeps_thumb_and_iplt_short() {
+    use bald_layout_types::ArmPlt;
+    for (form, stride) in
+        [(ArmPlt::Thumb, 16), (ArmPlt::Interworking { long: false }, 16), (ArmPlt::Interworking { long: true }, 20)]
+    {
+        assert_eq!(form.entry_size(), stride);
+        assert_eq!(PltSlotId::from_u32(3).byte_offset(form.entry_size()), 3 * stride);
+    }
+    assert_eq!(IPLT_ENTRY_SIZE, 16);
+}
+
+#[test]
 fn only_real_targets_expose_output_section_ids() {
     let section = OutputSectionId::from_u32(17);
     let target = PlacementTarget::from(section);

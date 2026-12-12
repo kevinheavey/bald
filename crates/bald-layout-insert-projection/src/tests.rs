@@ -74,3 +74,21 @@ fn a_page_gap_is_not_padding_from_the_body_align() {
     projection.restore(&mut outputs);
     assert_eq!(outputs[1].size, 0x30);
 }
+
+#[test]
+fn failed_layout_restores_geometry_before_retry() {
+    let (script, mut outputs, plan) = image(8);
+    let order = [0, 1, 2].map(OutputSectionId::from_u32);
+    let mut projection = Projection::new(&script, &[plan], &outputs, (4096, true, false, Arch::X86_64));
+    projection.alignments.push((order[0], 8, 64));
+    for result in [Err("layout"), Ok(())] {
+        let actual = projection.with_projection(&mut outputs, &order, |sections| {
+            assert_eq!((sections[0].align, sections[1].size), (64, 0x38));
+            sections[0].addr = 0x1000;
+            result
+        });
+        assert_eq!(actual, result);
+        assert_eq!((outputs[0].align, outputs[1].size), (8, 0x30));
+        assert_eq!(outputs[0].addr, 0x1000);
+    }
+}

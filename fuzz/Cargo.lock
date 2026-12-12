@@ -2099,6 +2099,7 @@ dependencies = [
  "bald-incremental-slots",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
+ "bald-input-cache-notes",
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-input-patch-bytes",
@@ -6244,6 +6245,7 @@ name = "bald-wasm-replace-check"
 version = "6.0.0"
 dependencies = [
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-replace-state",
  "bald-wasm-types",
  "hashbrown 0.15.5",

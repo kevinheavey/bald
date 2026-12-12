@@ -10,7 +10,7 @@ use bald_fast_relink_commit::transaction::Transaction;
 use bald_fast_relink_plan::input::{FileCheck, InputManifest};
 use bald_fast_relink_plan::{CacheRenamePlan, ChangedInput, Churn, ForeignChanges};
 use bald_input_cache_format::CacheEntryRecord;
-use bald_input_cache_notes::{DecodedCacheNotes, note_stamp_field_offset};
+use bald_input_cache_notes::note_stamp_field_offset;
 use bald_input_cache_state::{CacheCommit, CacheRead, args_identity};
 use bald_input_name::{NoteTime, stable_input_name};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -119,7 +119,7 @@ pub fn churned_paths(
     if cache.chroot().is_some() {
         return Err("a link under a root does not re-place codegen units".into());
     }
-    let decoded = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).ok_or(CACHE)?;
+    let decoded = loaded.decode_notes().ok_or(CACHE)?;
     let mut cursor = decoded.cursor;
     let mut files = Vec::with_capacity(decoded.counts.notes);
     for _ in 0..decoded.counts.notes {
@@ -133,9 +133,7 @@ pub fn churned_paths(
             mtime_ns: note.mtime_ns,
             stamp: note.stamp,
             chash: note.content_hash,
-            size_field_off: note.size_field_offset,
-            mtime_field_off: note.mtime_field_offset,
-            chash_field_off: note.content_hash_field_offset,
+            fields: (&note).try_into()?,
             path_field_off: note.path_field_offset,
         });
     }
@@ -234,9 +232,7 @@ pub fn churned_paths(
             content_hash,
             verified_time: Some(time),
             read_time: Some(time),
-            note_size_off: 0,
-            note_mtime_off: 0,
-            note_chash_off: 0,
+            fields: None,
         })
     };
     let came: Vec<ChangedInput> = if added.len() > 1 && rayon::current_thread_index().is_some() {
@@ -350,10 +346,11 @@ fn commit_state(
             });
             continue;
         }
-        notes.push((input.note_size_off, size.to_le_bytes().to_vec()));
-        notes.push((input.note_chash_off, input.content_hash.to_le_bytes().to_vec()));
+        let Some(fields) = input.fields else { return };
+        notes.push((fields.size(), size.to_le_bytes().to_vec()));
+        notes.push((fields.hash(), input.content_hash.to_le_bytes().to_vec()));
         if let Some(verified) = input.verified_time {
-            notes.extend(time(input.note_mtime_off, verified));
+            notes.extend(time(fields.mtime(), verified));
         }
     }
     let mut entries = Vec::new();

@@ -230,11 +230,27 @@ impl GotTable {
     #[cold]
     #[expect(clippy::wildcard_enum_match_arm, reason = "only the two indexed GOT namespaces bypass hashing")]
     pub fn arrange_m68k(&mut self, width: impl Fn(GotEntry) -> u8) {
-        debug_assert!(self.word == 4 && self.addends.is_none() && self.authenticated.is_none());
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Width {
+            Byte,
+            Word,
+            Long,
+        }
+        assert!(self.word == 4 && self.addends.is_none() && self.authenticated.is_none());
         let Some(&(_, mut next)) = self.entries.first() else { return };
-        let widths: Vec<_> = self.entries.iter().map(|(entry, _)| width(*entry)).collect();
+        // Validate every answer before mutating either offset directory.
+        let widths: Vec<_> = self
+            .entries
+            .iter()
+            .map(|(entry, _)| match width(*entry) {
+                1 => Width::Byte,
+                2 => Width::Word,
+                4 => Width::Long,
+                other => panic!("invalid m68k GOT width {other}"),
+            })
+            .collect();
         let mut ordered = Vec::with_capacity(self.entries.len());
-        for bucket in [1, 2, 4] {
+        for bucket in [Width::Byte, Width::Word, Width::Long] {
             for (&(entry, _), &width) in self.entries.iter().zip(&widths) {
                 if width != bucket {
                     continue;
@@ -294,6 +310,27 @@ impl GotTable {
     pub fn reserve(&mut self, sample: &[GotEntry], num_globals: usize) {
         self.reserve_with_hint(sample, num_globals, (sample.len(), sample.len()), sample.len());
     }
+    /// Reserve for ordinary global addresses without expanding the target
+    /// IDs to GOT entries solely to classify the reservation sample.
+    pub fn reserve_global_targets(&mut self, targets: &[GlobalId], num_globals: usize) {
+        let count = targets.len();
+        if self.has_dense_global_addresses(num_globals) {
+            self.entries.reserve(count);
+        } else if count >= 64 {
+            if self.entries.is_empty() && num_globals <= count.saturating_mul(4) {
+                self.reserve_dense_globals(num_globals, count);
+            } else {
+                self.entries.reserve(count);
+                self.offsets.reserve(count);
+            }
+        }
+    }
+
+    fn reserve_dense_globals(&mut self, num_globals: usize, hint: usize) {
+        self.global_addr = Some(Box::new(local::Addresses::Global(vec![AddressSlot::EMPTY; num_globals])));
+        self.entries.reserve(hint.min(num_globals));
+    }
+
     /// As [`Self::reserve`], sized for `total` slots across every file's table:
     /// the merge otherwise regrows the map. The total also decides the dense
     /// table: Rust code reaches every other crate's function through the GOT,
@@ -322,8 +359,7 @@ impl GotTable {
         {
             // Four 8-byte cells use the same per-demand bound as two
             // 16-byte Option<u64> cells; sparse global spaces keep hashing.
-            self.global_addr = Some(Box::new(local::Addresses::Global(vec![AddressSlot::EMPTY; num_globals])));
-            self.entries.reserve(hint.min(num_globals));
+            self.reserve_dense_globals(num_globals, hint);
         } else if self.entries.is_empty()
             && sample.len() >= 64
             && let Some(slots) = local::Slots::new(sample)

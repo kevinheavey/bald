@@ -527,6 +527,8 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
     let mut demanded = demanded.into_iter();
     worklist.queue.clear();
     worklist.causes.clear();
+    let mut queue =
+        bald_resolve_extract_queue::QueueWriter::new(&mut worklist.queue, want_why.then_some(&mut worklist.causes));
     held.retain(|library| {
         if demanded.next() != Some(true) {
             return true;
@@ -540,7 +542,7 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
             // there, not at its first read.
             let visit = chosen.visits().map_or_else(|| order.read(library.library), |visits| visits[library.library]);
             chosen.group_passes.allows(visit);
-            chosen.group_passes.extracted(lazy, (usize::MAX, visit), &symbols, &[], &entries, rename);
+            chosen.group_passes.released_library(lazy, visit, &symbols, &entries, rename);
         }
         let referrer = WhyReferrer::File(FileId::from_usize_unchecked(library.library));
         for (index, entry) in library.seed.queue.iter().enumerate() {
@@ -548,10 +550,7 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
                 && !shadows.hides(entry, library.library, worklist.lazy.order(), false)
                 && shadows.conditional_for(entry, library.library, order).is_empty()
             {
-                worklist.queue.push(*entry);
-                if want_why {
-                    worklist.causes.push((library.seed.names.get(index).copied().unwrap_or_default(), referrer));
-                }
+                queue.push(*entry, || (library.seed.names.get(index).copied().unwrap_or_default(), referrer));
             }
         }
         false

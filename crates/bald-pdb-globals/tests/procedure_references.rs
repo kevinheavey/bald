@@ -59,3 +59,14 @@ fn procedure_references_patch_by_name_or_stay() {
     assert_eq!(u32_at(&global, 8).unwrap(), moved);
     assert_eq!(u32_at(&global, first.len() + 8).unwrap(), 4);
 }
+
+#[test]
+fn procedure_sizes_can_grow_and_shrink_inside_identical_padded_buffers() {
+    let (mut small, mut large) = (module(b"hook", false), module(b"hook", true));
+    let (a, b) = (small.len() as u32, large.len() as u32);
+    small.resize(128, 0xff);
+    large.resize(128, 0xff);
+    assert!(procedure_patches(&small, a, &large, b).is_ok());
+    assert!(procedure_patches(&large, b, &small, a).is_ok());
+    assert!(procedure_patches(&small, b, &large, a).is_err());
+}

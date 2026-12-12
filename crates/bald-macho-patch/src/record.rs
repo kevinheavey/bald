@@ -1,5 +1,5 @@
 use bald_input_load::InputContext;
-use bald_macho_patch_snapshot::record::{InputFile, PatchSource, record};
+use bald_macho_patch_snapshot::record::{CacheGeneration, ImageUuid, InputFile, PatchSource, record};
 use bald_macho_patch_snapshot::{image_uuid, path_beside};
 use std::path::{Path, PathBuf};
 
@@ -117,7 +117,14 @@ fn snapshot<'link>(
         .iter()
         .map(|position| Some(positions.get(inputs.get((*position)?)?.to_str()?).copied()))
         .collect::<Option<Vec<_>>>()?;
-    Some({ record(par, uuid, context.cache_recorder().next_generation(), direct_files, &files, source) })
+    Some(record(
+        par,
+        ImageUuid(uuid),
+        CacheGeneration(context.cache_recorder().next_generation()),
+        direct_files,
+        &files,
+        source,
+    ))
 }
 
 /// Parse original loose-object or archive bytes without reopening the path.

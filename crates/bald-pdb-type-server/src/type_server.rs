@@ -109,6 +109,17 @@ pub struct Facts {
     pub digest: [u8; 16],
 }
 
+impl Facts {
+    fn record(self, path: &Path, guid: [u8; 16]) -> crate::types::ServerFacts {
+        crate::types::ServerFacts {
+            path: path.to_string_lossy().into_owned(),
+            guid,
+            counts: self.counts,
+            digest: self.digest,
+        }
+    }
+}
+
 fn digest(parts: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(parts).to_le_bytes()
 }
@@ -192,6 +203,11 @@ pub struct ServerStreams {
 }
 
 impl ServerStreams {
+    /// Record the validated server identity together with its own prefix digest.
+    pub fn recorded_facts(&self, path: &Path) -> crate::types::ServerFacts {
+        self.facts.record(path, self.guid)
+    }
+
     pub fn load(par: &bald_par::Par, path: &Path) -> Result<Self> {
         let context = || format!("reading type-server `{}`", path.display());
         let file = std::fs::File::open(path).with_context(context)?;
@@ -347,6 +363,11 @@ fn parse_records<'a>(
 }
 
 impl Server {
+    /// Record the validated server identity together with its own prefix digest.
+    pub fn recorded_facts(&self, path: &Path) -> crate::types::ServerFacts {
+        self.facts.record(path, self.guid)
+    }
+
     pub fn load(par: &bald_par::Par, path: &Path) -> Result<Self> {
         Ok(Self::from_streams(ServerStreams::load(par, path)?))
     }

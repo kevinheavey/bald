@@ -183,6 +183,15 @@ pub struct CandidateLocations<'link> {
     pub eh_frames: Vec<Vec<SectionId>>,
 }
 
+impl CandidateLocations<'_> {
+    /// Only retained candidate ordinals index prices. The prefilter leaves
+    /// this column empty when the population is too small to price.
+    #[inline]
+    pub fn fingerprint(&self, candidate: CandidateId) -> u64 {
+        self.fingerprints.get(candidate.index()).copied().unwrap_or(0)
+    }
+}
+
 /// Candidates and unwind sections from one header walk. Files without
 /// candidates skip their exception and unwind tables.
 struct FileScan<'link> {
@@ -334,6 +343,8 @@ pub fn collect_candidates<'link>(
             })
             .collect(),
     );
+    debug_assert_eq!(order.len(), candidates);
+    debug_assert!(fingerprints.is_empty() || fingerprints.len() == candidates);
     CandidateLocations { ids: CandidateIds { starts, ids }, order, counts, fingerprints, lsda_indexes, eh_frames }
 }
 
@@ -757,7 +768,7 @@ fn hash_cfi(
                 }
                 Some(0)
             };
-            let relas = fde.record_relocations(&relas, cie);
+            let relas = fde.checked_record_relocations(&relas, cie)?;
             hash_cfi_record(seed, bytes, &relas, context.arch, offset, len, !cie, visit)?;
         }
     }
@@ -784,6 +795,7 @@ pub fn build_candidate(
     };
     let fde_index = context.fde_indexes[file.index()].as_ref()?;
     let fdes = fde_index.span(input);
+    let records = fde_index.records(&fdes);
     let mut seed = h(0xB0_1D, 0);
     // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
     seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
@@ -793,7 +805,7 @@ pub fn build_candidate(
     let lsda = if relocations.binding.lld {
         // LLD excludes an FDE whose CIE advertises an LSDA, regardless of
         // the exception section's spelling.
-        for fde in fde_index.records(&fdes) {
+        for fde in records {
             let bytes = obj.section_bytes(fde.eh_shndx.index()).ok()?;
             let cie = bytes.get(fde.cie_off as usize..(fde.cie_off + fde.cie_len) as usize)?;
             let augmentation = cie.get(9..)?.split(|&byte| byte == 0).next()?;
@@ -805,9 +817,9 @@ pub fn build_candidate(
         // differently (a cold part in another frame of its hot part), which
         // breaks unwinding through the survivor (gold PR 23482). The FDEs
         // must match, as under GNU rules; with no LSDA they name none.
-        hash_cfi(relocations, section, None, false, (fde_index, fde_index.records(&fdes)), &mut seed, &mut targets)?
+        hash_cfi(relocations, section, None, false, (fde_index, records), &mut seed, &mut targets)?
     } else {
-        hash_cfi(relocations, section, lsda, find_lsda, (fde_index, fde_index.records(&fdes)), &mut seed, &mut targets)?
+        hash_cfi(relocations, section, lsda, find_lsda, (fde_index, records), &mut seed, &mut targets)?
     };
     if let Some(lsda) = lsda {
         hash_relocation_stream(relocations, file, obj, lsda, 0, &mut seed, &mut targets)?;

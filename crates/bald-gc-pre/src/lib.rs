@@ -302,11 +302,13 @@ impl<'a> OffsetWriter<'a> {
         self.next += 1;
     }
 
-    fn finish(self, edge_count: usize) {
+    fn finish(self, edge_count: usize) -> Result<()> {
+        // The final count bounds all earlier starts, including chunk-local
+        // starts. Check it once before publishing the directory.
+        let end = u32::try_from(edge_count).context("GC edge count exceeds u32")?;
         debug_assert_eq!(self.next + 1, self.offsets.len());
-        // SAFETY: the sequential section walk consumed every non-sentinel
-        // slot, leaving exactly `next` for the terminal edge count.
-        unsafe { *self.offsets.get_unchecked_mut(self.next) = edge_count as u32 };
+        self.offsets[self.next] = end;
+        Ok(())
     }
 }
 
@@ -621,7 +623,7 @@ fn file_pre<'link>(
                 }
             }
             let n = edge_writer.len();
-            offset_writer.finish(n);
+            offset_writer.finish(n)?;
             n
         };
         group_companions(obj, collectable);
@@ -793,8 +795,22 @@ mod tests {
         edge_writer.push(GcEdge::local(SectionId::from_u32(1)));
         offset_writer.begin_section(edge_writer.len());
         edge_writer.push(GcEdge::local(SectionId::from_u32(0)));
-        offset_writer.finish(edge_writer.len());
+        offset_writer.finish(edge_writer.len()).unwrap();
         assert_eq!(offsets, [0, 1, 2]);
+    }
+
+    #[test]
+    fn edge_end_is_checked_before_offsets_are_published() {
+        let mut offsets = [0; 2];
+        let mut finish = |count| {
+            let mut writer = OffsetWriter::new(&mut offsets, 1);
+            writer.begin_section(0);
+            writer.finish(count)
+        };
+        finish(u32::MAX as usize).unwrap();
+        #[cfg(target_pointer_width = "64")]
+        assert!(finish(u32::MAX as usize + 1).is_err());
+        assert_eq!(offsets, [0, u32::MAX]);
     }
 
     #[test]

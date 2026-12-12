@@ -134,10 +134,10 @@ pub fn run<'link>(
     script_symbols.extend(layout_control.order_symbols().map(|name| (name.as_bytes(), false, false)));
     let mut script_reads = resolve.script.map(bald_script_gc_roots::script_reads).unwrap_or_default();
     if !script_reads.provides.is_empty() {
-        script_reads.always.extend(undefined.iter().map(|name| name.as_bytes()));
-        script_reads.always.extend(require_defined.names.iter().map(String::as_bytes));
+        script_reads.extend_always(undefined.iter().map(|name| name.as_bytes()));
+        script_reads.extend_always(require_defined.names.iter().map(String::as_bytes));
         if !resolve.symbols.ld_lld && !gc.entry.is_empty() {
-            script_reads.always.push(gc.entry);
+            script_reads.extend_always([gc.entry]);
         }
     }
     if !resolve.symbols.ld_lld

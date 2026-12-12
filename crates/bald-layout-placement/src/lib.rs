@@ -113,6 +113,16 @@ pub struct Placement {
 unsafe impl bytemuck::Zeroable for Placement {}
 
 impl Placement {
+    /// Inspect a placement without assuming its target or offset width.
+    #[inline]
+    pub const fn checked_merge_map(self) -> Option<MergeMapId> {
+        if self.out_sec.0 == PlacementTarget::MERGE.0 && self.offset <= u32::MAX as u64 {
+            Some(self.merge_map())
+        } else {
+            None
+        }
+    }
+
     /// Decode `offset` as a merge-map ID after `out_sec == MERGE_SEC` has
     /// established this placement's representation.
     #[inline(always)]

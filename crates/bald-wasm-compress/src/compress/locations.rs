@@ -31,13 +31,17 @@ impl Locations {
             return Some(());
         }
         for &(oi, ci) in keys {
-            let start = match self {
-                Self::Simple(starts) => &mut starts[oi][ci],
-                Self::Adjusted(entries) => &mut entries[oi][ci].as_mut().expect("missing code layout").start,
-            };
+            let start = self.start_mut((oi, ci))?;
             *start = start.checked_add(delta)?;
         }
         Some(())
+    }
+    #[inline]
+    fn start_mut(&mut self, (oi, ci): Ref) -> Option<&mut u32> {
+        match self {
+            Self::Simple(starts) => starts.get_mut(oi)?.get_mut(ci).filter(|start| **start != 0),
+            Self::Adjusted(entries) => Some(&mut entries.get_mut(oi)?.get_mut(ci)?.as_mut()?.start),
+        }
     }
     pub fn new(lengths: impl IntoIterator<Item = usize>) -> Self {
         Self::Simple(RaggedTable::filled(lengths, 0))
@@ -85,6 +89,17 @@ impl Locations {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    #[test]
+    fn shifts_reject_holes_in_both_representations() {
+        let mut locations = Locations::new([2]);
+        assert!(locations.shift(&[(0, 1)], 0).is_ok());
+        assert!(locations.shift(&[(0, 1)], 1).is_err());
+        assert!(locations.get((0, 1)).is_none());
+        locations.insert((0, 0), Location::default());
+        assert!(locations.shift(&[(0, 1)], 1).is_err());
+        locations.shift(&[(0, 0)], 2).unwrap();
+        assert_eq!(locations.get((0, 0)).unwrap().start, 2);
+    }
     #[test]
     fn unchanged_rows_preserve_holes_and_promote_with_adjustments() {
         let mut locations = Locations::new([0, 3, 1]);

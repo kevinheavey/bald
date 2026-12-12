@@ -195,6 +195,16 @@ impl<'r, 'a, 'b> StagedArtifacts<'r, 'a, 'b> {
     }
 }
 impl PublishedArtifacts<'_, '_, '_> {
+    /// Finish and schedule the manifest on the same link's input ledger.
+    pub fn finish_deferred(self, context: &bald_input_load::InputContext<'_>, update: Update) -> bool {
+        let cache = context.cache_read();
+        let (finished, payload) = self.finish(cache, update);
+        if let Some(payload) = payload {
+            context.defer_before_cache(move |par, _| payload.save(par, cache));
+        }
+        finished
+    }
+
     /// Certify only outputs this fast link deliberately restored or patched;
     /// with the replay payload to save once the build is released.
     pub fn finish(self, cache: CacheRead<'_>, update: Update) -> (bool, Option<PendingPayload>) {
@@ -243,6 +253,7 @@ impl PublishedArtifacts<'_, '_, '_> {
             .then(|| {
                 Some(PendingPayload {
                     cache: cache.cache_path()?.to_path_buf(),
+                    generation: cache.loaded().map(|loaded| loaded.generation),
                     output: request.output.to_path_buf(),
                     payload: encode(&proof.maps, proof.args_hash)?,
                 })
@@ -257,12 +268,20 @@ impl PublishedArtifacts<'_, '_, '_> {
 /// clang): save it once the build is released, with the link's notes.
 pub struct PendingPayload {
     cache: PathBuf,
+    generation: Option<[u8; 16]>,
     output: PathBuf,
     payload: Vec<u8>,
 }
 impl PendingPayload {
+    fn belongs_to(&self, cache: CacheRead<'_>) -> bool {
+        cache.cache_path() == Some(self.cache.as_path())
+            && cache.output_path() == Some(self.output.as_path())
+            && cache.loaded().map(|loaded| loaded.generation) == self.generation
+    }
     pub fn save(self, par: &bald_par::Par, cache: CacheRead<'_>) {
-        if let Some(manifest) = bald_relink_artifact::input_manifest(cache) {
+        if self.belongs_to(cache)
+            && let Some(manifest) = bald_relink_artifact::input_manifest(cache)
+        {
             let _ = bald_relink_artifact::save_payload(par, &self.cache, &self.output, &self.payload, manifest);
         }
     }

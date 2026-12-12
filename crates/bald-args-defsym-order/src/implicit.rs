@@ -333,10 +333,8 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
             if !ordered.lld {
                 ordered.cli_defined.commands(ordered.commands.len()..ordered.commands.len() + script.assignments.len());
             }
-            if let Some(positions) = &mut ordered.positions {
-                positions.extend(std::iter::repeat_n(script.position.0, script.assignments.len()));
-            }
-            ordered.commands.extend(script.assignments.iter().cloned().map(Command::Assign));
+
+            ordered.append(script.position.0, None, script.assignments.iter().cloned().map(Command::Assign));
         }
     }
     for (position, event) in events {
@@ -362,14 +360,20 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
 
 impl OrderedCommands {
     fn extend(&mut self, commands: &[Command], source: bool, start: usize, position: usize) {
+        self.append(position, source.then_some(Source(start)), commands.iter().cloned());
+    }
+
+    fn append(&mut self, position: usize, source: Option<Source>, commands: impl ExactSizeIterator<Item = Command>) {
         if let Some(positions) = &mut self.positions {
             positions.extend(std::iter::repeat_n(position, commands.len()));
         }
-        for (index, command) in commands.iter().enumerate() {
-            if source {
-                self.boundaries.record(Source(start + index), Emitted(self.commands.len()));
+        if let Some(start) = source {
+            for (index, command) in commands.enumerate() {
+                self.boundaries.record(Source(start.0 + index), Emitted(self.commands.len()));
+                self.commands.push(command);
             }
-            self.commands.push(command.clone());
+        } else {
+            self.commands.extend(commands);
         }
     }
 
@@ -381,26 +385,19 @@ impl OrderedCommands {
         start: &mut usize,
         position: usize,
     ) -> Result<()> {
-        if let Some(positions) = &mut self.positions
-            && matches!(event, CliScriptEvent::Absolute(_) | CliScriptEvent::Frozen(_) | CliScriptEvent::Defsym(_))
-        {
-            positions.push(position);
-        }
-        if matches!(event, CliScriptEvent::Absolute(_) | CliScriptEvent::Frozen(_) | CliScriptEvent::Defsym(_)) {
-            self.cli_defined.command(self.commands.len());
-        }
-        match event {
+        let assign = match event {
             CliScriptEvent::Script(end) => {
                 self.extend(&original[*start..end], SOURCE, *start, position);
                 *start = end;
+                return Ok(());
             }
-            CliScriptEvent::DeferredScript(end) => *start = end,
+            CliScriptEvent::DeferredScript(end) => {
+                *start = end;
+                return Ok(());
+            }
             CliScriptEvent::Absolute(index) => {
                 let (name, value) = &numbers[index];
-                if self.lld {
-                    self.cli_defined.insert(name.as_bytes());
-                }
-                self.commands.push(Command::Assign(Assign {
+                Assign {
                     wrapped_name: None,
                     id: AssignId::from_u32(0),
                     name: name.clone().into(),
@@ -408,19 +405,11 @@ impl OrderedCommands {
                     overlay_boundary: false,
                     provide: false,
                     hidden: false,
-                }));
-            }
-            CliScriptEvent::Frozen(assign) => {
-                if self.lld {
-                    self.cli_defined.insert(assign.name.as_bytes());
                 }
-                self.commands.push(Command::Assign(*assign));
             }
+            CliScriptEvent::Frozen(assign) => *assign,
             CliScriptEvent::Defsym(text) => {
                 let (name, rhs) = bald_args_values::parse_defsym(&text, self.lld)?;
-                if self.lld {
-                    self.cli_defined.insert(name.as_bytes());
-                }
                 let expr = match rhs {
                     DefsymRhs::Abs(value) => Expr::Num(value),
                     DefsymRhs::Alias(target) => Expr::Sym(target.into()),
@@ -428,7 +417,7 @@ impl OrderedCommands {
                         .with_context(|| format!("--defsym {name}={text}"))?,
                 };
                 let expr = bald_args_defsym_lex::command_line(expr, self.lld);
-                self.commands.push(Command::Assign(Assign {
+                Assign {
                     wrapped_name: None,
                     id: AssignId::from_u32(0),
                     name: name.into(),
@@ -436,9 +425,14 @@ impl OrderedCommands {
                     overlay_boundary: false,
                     provide: false,
                     hidden: false,
-                }));
+                }
             }
+        };
+        self.cli_defined.command(self.commands.len());
+        if self.lld {
+            self.cli_defined.insert(assign.name.as_bytes());
         }
+        self.append(position, None, std::iter::once(Command::Assign(assign)));
         Ok(())
     }
 }
@@ -549,4 +543,26 @@ fn queries(sections: &Sections) -> bool {
     sections
         .effective_assignments()
         .any(|assign| !matches!(assign.expr, Expr::Num(_)) && assign.expr.any(&|expr| matches!(expr, Expr::Defined(_))))
+}
+
+#[test]
+fn publish_positions_only_for_completed_commands() {
+    for lld in [false, true] {
+        let mut ordered = OrderedCommands {
+            source_layout: false,
+            commands: Vec::new(),
+            positions: Some(Vec::new()),
+            cli_defined: Default::default(),
+            boundaries: Boundaries(Vec::new()),
+            lld,
+            gnu_bounds: Vec::new(),
+        };
+        let mut start = 0;
+        assert!(ordered.event::<false>(CliScriptEvent::Defsym("bad=(".into()), &[], &[], &mut start, 9).is_err());
+        ordered.event::<false>(CliScriptEvent::Absolute(0), &[], &[("x".into(), 1)], &mut start, 11).unwrap();
+        let original = [ordered.commands[0].clone(), ordered.commands[0].clone()];
+        ordered.event::<false>(CliScriptEvent::Script(2), &original, &[], &mut start, 17).unwrap();
+        assert_eq!(ordered.commands.len(), 3);
+        assert_eq!(ordered.positions.unwrap(), [11, 17, 17]);
+    }
 }

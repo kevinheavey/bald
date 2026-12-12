@@ -8,7 +8,7 @@ use bald_resolve_extract_chosen::{Chosen, DrainOrder, forget_attempt};
 use bald_resolve_extract_demand::DemandScan;
 use bald_resolve_extract_expressions as expressions;
 use bald_resolve_extract_held as held;
-use bald_resolve_extract_members::metadata::{self, collect_lazy_metadata};
+use bald_resolve_extract_members::metadata::{self, try_collect_lazy_metadata};
 use bald_resolve_extract_members::{MemberResolver, ResolvedMembers, resolve_lazy_members};
 use bald_resolve_extract_pipeline::{Pipeline, drain_with_pipeline};
 use bald_resolve_extract_queue::QueueEntry;
@@ -95,7 +95,8 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let rename = |name: &[u8]| wrap_rename.get(name).copied();
     let wrap_queries = expressions::query_names(ld_lld, wrap, undefined, expressions);
     let query_undefined = if wrap_queries.is_empty() { undefined } else { &wrap_queries };
-    let lazy_metadata = collect_lazy_metadata(par, files, pre);
+    let lazy_metadata = try_collect_lazy_metadata(par, files, pre)
+        .map_err(|index| anyhow::anyhow!("input {index} has inconsistent lazy symbol metadata"))?;
     let filter_queries = ld_lld || (definitions.is_empty() && forced.is_empty() && lto.count == 0);
     let mut lazy = build_lazy_table_query_for_driver(
         par,
@@ -198,7 +199,6 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         scan.absorb(hits, &live, !group_libraries.passes.is_empty());
     }
     held::rooted_ir_libraries(par, (name_hash_keys, files, Some(&lazy)), roots, &[], &live, &mut scan);
-    let active = activation::initial(&file_seeds);
     DemandScan::force_archive_roots(&mut scan, files, undefined, forced, (name_hash_keys, &lazy));
     let mut shadows = dso_shadows(
         name_hash_keys,
@@ -414,7 +414,8 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         chosen = ordered_gnu(&group_libraries);
         selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
-    let pending_activation = !ld_lld && activation::pending(&file_seeds, &active);
+    let activation = if ld_lld { None } else { activation::Activation::new(files, &file_seeds) };
+    let pending_activation = activation.is_some();
     let conditional = pending_activation && metadata::conditional_definitions(&selected.live, &shadows);
     let later_reference = pending_activation
         && metadata::later_conditional_reference(
@@ -425,8 +426,9 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             &shadows,
         );
     let mut retention_scan = None;
-    if conditional || later_reference || pending_activation && lto.count != 0 && lto.library_rescan.is_some() {
-        let mut active = active;
+    if let Some(mut activation) = activation
+        && (conditional || later_reference || lto.count != 0 && lto.library_rescan.is_some())
+    {
         let mut activated = shadows.clone();
         // What the selection was last extracted with; only shadows added since can change it.
         let mut replayed = activated.clone();
@@ -437,16 +439,15 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
         if !selected.load_at.is_empty() {
-            activation::eager(par, name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan);
+            activation.eager(par, name_hash_keys, &selected.live, &mut activation_scan);
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
-        while activation::update(
+        while activation.update(
             par,
             name_hash_keys,
-            files,
-            &file_seeds,
             &selected.live,
-            (&mut active, &mut activated, &mut activation_scan),
+            &mut activated,
+            &mut activation_scan,
             (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
         ) {
             if !newly_shadowed(

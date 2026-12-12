@@ -390,7 +390,7 @@ impl OutSecs {
             Some(previous) => previous,
             None => self.get_sec(name, flags, sh_type),
         };
-        self.secs[index].script_command = std::num::NonZeroU32::new(command as u32 + 1);
+        self.secs[index].set_script_index(command);
         self.by_command.insert(command, index);
         index
     }

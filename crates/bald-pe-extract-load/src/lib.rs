@@ -4,6 +4,7 @@ use bald_coff as coff;
 use bald_coff_archive as coff_archive;
 use bald_input_storage::par_collect_ok;
 use bald_par::ParIteratorExt as _;
+use bald_pe_extract_types::direct_object_key;
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -41,6 +42,8 @@ pub fn prepare<'a>(
         provider_entries: (entries, last_entry, provider_repeats),
         ..
     } = cache;
+    anyhow::ensure!(paths.len() == datas.len(), "PE extraction needs one path per input");
+    anyhow::ensure!(*indexed_inputs <= datas.len(), "PE extraction lost previously indexed inputs");
     // Every existing definer stays first in the append-only archive index.
     // Only a previously failed lookup can change the old traversal. Include
     // misses later satisfied by another member, not just final undefineds:
@@ -135,8 +138,7 @@ pub fn prepare<'a>(
         .flat_map(|((_, (index, ..), _), _)| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
     let mut ids = names.intern_all(par, batch).into_iter();
-    ar_index.resize(ar_index.len().max(names.symbol_count()), None);
-    definer_ranks.resize(ar_index.len(), 0);
+    let mut providers = FirstProviders::new(ar_index, definer_ranks, names.symbol_count())?;
     let mut ids_of: Vec<Arc<Vec<usize>>> = Vec::with_capacity(parsed.len());
     for ((_, (index, ..), _), repeat) in parsed.iter().zip(&repeat_of) {
         let index_ids = match repeat {
@@ -145,7 +147,7 @@ pub fn prepare<'a>(
         };
         ids_of.push(index_ids);
     }
-    last_entry.resize(ar_index.len(), usize::MAX);
+    last_entry.resize(providers.members.len(), usize::MAX);
     let firsts: Vec<usize> = parsed.iter().map(|&(i, ..)| i).collect();
     for (((i, (index, sorted_index, members), lazy_object), index_ids), repeat) in
         parsed.into_iter().zip(ids_of).zip(&repeat_of)
@@ -156,14 +158,12 @@ pub fn prepare<'a>(
             provider_repeats.entry(firsts[*at]).or_default().push(i);
         }
         for (rank, (&(_, off), &id)) in index.iter().zip(index_ids.iter()).enumerate() {
-            if ar_index[id].is_none() {
+            if providers.insert(id, (i, off), rank) {
                 unchanged = unchanged && !missing_definers.contains(&id);
-                ar_index[id] = Some((i, off));
-                definer_ranks[id] = u32::try_from(rank).unwrap_or(u32::MAX);
             } else if lto.gnu_ld() {
                 // A later provider can replace a GNU backward-reference fallback.
                 unchanged = false;
-                if repeat.is_none() && ar_index[id].is_some_and(|first| first.0 != i) && last_entry[id] != i {
+                if repeat.is_none() && providers.members[id].is_some_and(|first| first.0 != i) && last_entry[id] != i {
                     last_entry[id] = i;
                     entries.push((id, (i, off)));
                 }
@@ -186,7 +186,7 @@ pub fn prepare<'a>(
 
     // libLTO's global context is serial; keep native COFF parsing parallel.
     for &i in bitcode_slots.iter() {
-        if let std::collections::hash_map::Entry::Vacant(slot) = cached_objects.entry((i, u64::MAX)) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cached_objects.entry(direct_object_key(i)) {
             slot.insert(lto.parse(par, bald_input_file_name::of_path(&paths[i]).into_owned(), datas[i])?);
         }
     }
@@ -198,7 +198,7 @@ pub fn prepare<'a>(
     let mut objects: Vec<ParsedCoff> = par_collect_ok(
         par,
         par.iter(object_slots).map(|&i| {
-            if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
+            if let Some(object) = cached_objects.get(&direct_object_key(i)) {
                 return Ok(object.clone());
             }
             // rustc's per-link symbols object keeps one name (and PDB module).
@@ -218,7 +218,7 @@ pub fn prepare<'a>(
     if let Some(aliases) = lto.wrapped_aliases() {
         for (&slot, object) in object_slots.iter().zip(&mut objects) {
             if aliases.restore(object) {
-                cached_objects.insert((slot, u64::MAX), object.clone());
+                cached_objects.insert(direct_object_key(slot), object.clone());
             }
         }
     }
@@ -239,7 +239,7 @@ pub fn prepare<'a>(
         if gnu && object.has_non_gnu_directives() {
             Arc::make_mut(object).retain_gnu_directives();
         }
-        cached_objects.entry((slot, u64::MAX)).or_insert_with(|| object.clone());
+        cached_objects.entry(direct_object_key(slot)).or_insert_with(|| object.clone());
     }
     phase("pe-coff-objects");
     // Pure object links have no lazy members to discover. Avoid walking and
@@ -273,4 +273,42 @@ fn index_archive<'a>(par: &bald_par::Par, data: &'a [u8], rewrite: Option<&Membe
         }
     }
     Ok((archive.index, archive.sorted_index, coff_archive::Members::walked(archive.members, archive.names)))
+}
+
+/// The first provider and its rank are installed together. Keep split storage
+/// so ordinary lookups never read the ranks used only by selection replay.
+struct FirstProviders<'a> {
+    members: &'a mut [Option<(usize, u64)>],
+    ranks: &'a mut [u32],
+}
+
+impl<'a> FirstProviders<'a> {
+    fn new(members: &'a mut Vec<Option<(usize, u64)>>, ranks: &'a mut Vec<u32>, count: usize) -> Result<Self> {
+        anyhow::ensure!(members.len() == ranks.len(), "PE archive provider ranks are inconsistent");
+        members.resize(members.len().max(count), None);
+        ranks.resize(members.len(), 0);
+        Ok(Self { members, ranks })
+    }
+    fn insert(&mut self, id: usize, member: (usize, u64), rank: usize) -> bool {
+        if self.members[id].is_some() {
+            return false;
+        }
+        self.members[id] = Some(member);
+        self.ranks[id] = u32::try_from(rank).unwrap_or(u32::MAX);
+        true
+    }
+}
+
+#[test]
+fn first_provider_keeps_its_rank_across_restarts() {
+    let (mut members, mut ranks) = (Vec::new(), Vec::new());
+    let mut first = FirstProviders::new(&mut members, &mut ranks, 2).unwrap();
+    assert!(first.insert(1, (0, 8), 0));
+    let mut next = FirstProviders::new(&mut members, &mut ranks, 3).unwrap();
+    assert!(!next.insert(1, (3, 16), 4));
+    assert!(next.insert(2, (3, 32), usize::MAX));
+    assert_eq!(members, [None, Some((0, 8)), Some((3, 32))]);
+    assert_eq!(ranks, [0, 0, u32::MAX]);
+    ranks.pop();
+    assert!(FirstProviders::new(&mut members, &mut ranks, 3).is_err());
 }

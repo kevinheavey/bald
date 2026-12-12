@@ -74,6 +74,20 @@ impl Projection {
         projection
     }
 
+    /// Return the operation's result only after undoing temporary sizes and
+    /// alignments, including when the caller propagates a layout error.
+    pub fn with_projection<T>(
+        &mut self,
+        outputs: &mut [OutputSection],
+        order: &[OutputSectionId],
+        operation: impl FnOnce(&mut [OutputSection]) -> T,
+    ) -> T {
+        self.apply(outputs, order);
+        let result = operation(outputs);
+        self.restore(outputs);
+        result
+    }
+
     pub fn apply(&mut self, outputs: &mut [OutputSection], order: &[OutputSectionId]) {
         self.saved_sizes.clear();
         for &(id, alignment) in &self.padding_bodies {

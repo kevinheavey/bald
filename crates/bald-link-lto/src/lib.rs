@@ -54,9 +54,29 @@ pub struct RunOptions<'a> {
 }
 use bald_link_lto_select::{reports, select_archive_ir, wrapping};
 
+struct Retained<T> {
+    units: Vec<T>,
+    positions: Vec<usize>,
+}
+
+impl<T> Retained<T> {
+    fn with_capacity(size: usize) -> Self {
+        Self { units: Vec::with_capacity(size), positions: Vec::with_capacity(size) }
+    }
+    fn push(&mut self, position: usize, unit: T) {
+        self.units.push(unit);
+        self.positions.push(position);
+    }
+    fn physical_order(self) -> Self {
+        let mut physical: Vec<_> = self.units.into_iter().zip(self.positions).collect();
+        physical.sort_by_key(|&(_, position)| position);
+        let (units, positions) = physical.into_iter().unzip();
+        Self { units, positions }
+    }
+}
+
 struct ClaimedInputs<'link, 'names> {
-    kept: Vec<RawInput<'link>>,
-    kept_positions: Vec<usize>,
+    retained: Retained<RawInput<'link>>,
     claimed: Vec<ClaimedFile<'link>>,
     insertion_symbols:
         Vec<(&'link str, &'link [bald_input_types::LazySym<'link>], &'link [bald_input_types::GsymMeta])>,
@@ -107,8 +127,7 @@ fn claim_inputs<'link: 'names, 'names>(
     let mut claimed_member = None;
     let mut excluded_symbols = ExcludedLtoSymbols::default();
     let mut claimed_bytes = 0usize;
-    let mut kept = Vec::with_capacity(raw_count - lto_count);
-    let mut kept_positions = Vec::with_capacity(raw_count - lto_count);
+    let mut retained = Retained::with_capacity(raw_count - lto_count);
     let mut native = NativeSymbols::default();
     let mut dso_only = Vec::new();
     native.lld = symbol_options.extraction.ld_lld;
@@ -222,8 +241,7 @@ fn claim_inputs<'link: 'names, 'names>(
                             (unit.archive_name_len, unit.rank),
                         )?;
                         for object in objects {
-                            kept_positions.push(index);
-                            kept.push(RawInput::Object(object));
+                            retained.push(index, RawInput::Object(object));
                         }
                     }
                     let excluded = archive_member_is_excluded(
@@ -252,18 +270,19 @@ fn claim_inputs<'link: 'names, 'names>(
                         excluded,
                     });
                 } else {
-                    kept_positions.push(index);
-                    kept.push(bald_link_lto_fat::selected_native(
-                        par,
-                        storage,
-                        unit,
-                        selection.map_or(0, |s| s.extracted[index]),
-                    )?);
+                    retained.push(
+                        index,
+                        bald_link_lto_fat::selected_native(
+                            par,
+                            storage,
+                            unit,
+                            selection.map_or(0, |s| s.extracted[index]),
+                        )?,
+                    );
                 }
             }
             unit @ (RawInput::Member(_) | RawInput::Object(_)) => {
-                kept_positions.push(index);
-                kept.push(unit);
+                retained.push(index, unit);
             }
             RawInput::Dso(dso) => {
                 if symbol_options.extraction.ld_lld {
@@ -278,8 +297,7 @@ fn claim_inputs<'link: 'names, 'names>(
                         *at = (*at).max(index);
                     }
                 }
-                kept_positions.push(index);
-                kept.push(RawInput::Dso(dso));
+                retained.push(index, RawInput::Dso(dso));
             }
         }
     }
@@ -289,9 +307,9 @@ fn claim_inputs<'link: 'names, 'names>(
     let comdats = bald_lto_symbols::groups::select(
         par,
         storage,
-        &kept,
+        &retained.units,
         (
-            &kept_positions,
+            &retained.positions,
             selection.map(|s| s.live.as_slice()),
             selection.map(|s| s.extracted.as_slice()),
             index_order.filter(|_| symbol_options.extraction.ld_lld),
@@ -333,13 +351,10 @@ fn claim_inputs<'link: 'names, 'names>(
         }
     }
     if index_order.is_some() && !symbol_options.extraction.ld_lld {
-        let mut physical: Vec<_> = kept.into_iter().zip(kept_positions).collect();
-        physical.sort_by_key(|&(_, position)| position);
-        (kept, kept_positions) = physical.into_iter().unzip();
+        retained = retained.physical_order();
     }
     Ok(ClaimedInputs {
-        kept,
-        kept_positions,
+        retained,
         claimed,
         insertion_symbols,
         claimed_member: claimed_member.unwrap_or(false),
@@ -534,8 +549,7 @@ pub fn run<'link: 'options, 'options>(
         )
     });
     let ClaimedInputs {
-        mut kept,
-        kept_positions,
+        retained: Retained { units: mut kept, positions: kept_positions },
         claimed,
         insertion_symbols,
         claimed_member,
@@ -942,4 +956,15 @@ fn forget_hidden_dso_references<'a>(
             native.references.remove(name);
         }
     }
+}
+
+#[test]
+fn physical_order_preserves_repeated_fat_input_positions() {
+    let mut inputs = Retained::with_capacity(3);
+    inputs.push(3, "shared");
+    inputs.push(0, "native");
+    inputs.push(0, "extra");
+    let inputs = inputs.physical_order();
+    assert_eq!(inputs.units, ["native", "extra", "shared"]);
+    assert_eq!(inputs.positions, [0, 0, 3]);
 }

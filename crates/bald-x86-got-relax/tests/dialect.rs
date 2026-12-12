@@ -18,9 +18,27 @@ fn both_dialects_relax_only_complete_legacy_load_and_call_instructions() {
 }
 
 #[test]
+fn only_reachable_absolute_values_get_immediate_encodings() {
+    use bald_x86_got_relax::GotWrite;
+    let immediate = |kind, pic, symbol| {
+        matches!(GotWrite::decide(kind, R_X86_64_REX_GOTPCRELX, pic, true, (symbol, -4, 0)), GotWrite::Immediate(_))
+    };
+    for kind in [GotUse::RelaxCallToDirect, GotUse::RelaxJumpToDirect, GotUse::Slot] {
+        assert!(!immediate(kind, false, 0));
+    }
+    for kind in [GotUse::RelaxMovToLea, GotUse::RelaxAluToImmediate] {
+        for limit in [i64::from(i32::MIN), i64::from(i32::MAX)] {
+            assert!(immediate(kind, false, limit));
+            assert!(!immediate(kind, true, limit));
+            assert!(!immediate(kind, false, limit + limit.signum()));
+        }
+    }
+}
+
+#[test]
 fn immediate_rewrites_preserve_rex_width_and_extended_destination() {
     use bald_elf_types::{R_X86_64_CODE_4_GOTPCRELX, R_X86_64_GOTPCRELX};
-    use bald_x86_got_relax::rewrite_immediate;
+    use bald_x86_got_relax::GotWrite;
     // GNU/LLD immediate encodings: movl $imm,%r9d; subl $imm,%r11d;
     // testl $imm,%r10d; APX movl $imm,%r25d.
     for (rtype, input, expected) in [
@@ -42,7 +60,10 @@ fn immediate_rewrites_preserve_rex_width_and_extended_destination() {
             classify_gotpcrel_for(rtype, &bytes, offset as u64, -4, true, false)
         };
         assert!(kind != GotUse::Slot);
-        rewrite_immediate(&mut bytes, offset, kind, rtype);
+        let GotWrite::Immediate(plan) = GotWrite::decide(kind, rtype, false, true, (42, -4, 0)) else {
+            panic!("expected an immediate encoding");
+        };
+        assert_eq!(plan.rewrite(&mut bytes, offset), 42);
         assert_eq!(&bytes[..offset], expected);
     }
 }

@@ -17,7 +17,7 @@ impl Origin {
         if self.extraction_order & 0x8000_0000 != 0 { self.load_order() } else { 0 }
     }
     pub fn with_extraction_order(self, extraction_order: u32) -> Self {
-        Self { extraction_order: extraction_order | if extraction_order != 0 { 0x8000_0000 } else { 0 }, ..self }
+        self.with_load_order(extraction_order, extraction_order != 0)
     }
 
     /// Exact native load rank when the extraction shape needs it.
@@ -26,8 +26,16 @@ impl Origin {
         self.extraction_order & 0x7fff_ffff
     }
     pub fn with_load_order(self, order: u32, extracted: bool) -> Self {
-        debug_assert!(order < 0x8000_0000);
-        Self { extraction_order: order | if extracted { 0x8000_0000 } else { 0 }, ..self }
+        self.try_with_load_order(order as usize, extracted).expect("native load order exceeds 31 bits")
+    }
+
+    /// Validate before narrowing a native rank or setting the extraction bit.
+    #[inline]
+    pub fn try_with_load_order(self, order: usize, extracted: bool) -> Option<Self> {
+        if order >= 0x8000_0000 {
+            return None;
+        }
+        Some(Self { extraction_order: order as u32 | if extracted { 0x8000_0000 } else { 0 }, ..self })
     }
     pub fn loaded_before(self, other: Self) -> bool {
         self.load_order() != 0 && other.load_order() != 0 && self.load_order() < other.load_order()

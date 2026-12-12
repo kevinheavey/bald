@@ -466,7 +466,7 @@ pub fn prepare_timed<'a>(
         file_align,
         sect_align,
         arm64,
-        i386: opts.validation.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386,
+        i386,
         fixed: opts.fixed,
         thunk_size,
         thunk_offsets,

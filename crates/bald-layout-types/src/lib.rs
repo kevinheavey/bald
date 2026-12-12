@@ -141,6 +141,22 @@ impl IpltTable {
 
 pub const IPLT_ENTRY_SIZE: u64 = 16;
 pub const PLT_ENTRY_SIZE: u64 = 16;
+
+/// Thumb-only PLTs have no long interworking form.
+#[derive(Clone, Copy)]
+pub enum ArmPlt {
+    Thumb,
+    Interworking { long: bool },
+}
+impl ArmPlt {
+    pub const fn entry_size(self) -> u64 {
+        match self {
+            Self::Thumb | Self::Interworking { long: false } => PLT_ENTRY_SIZE,
+            Self::Interworking { long: true } => 20,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct PltSections {
     /// Separate x86 IBT lazy resolver section; callable entries are in `.plt.sec`.

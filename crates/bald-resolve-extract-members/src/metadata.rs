@@ -8,15 +8,31 @@ pub fn collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
     files: &[T],
     pre: Option<&PreParsed<'link>>,
 ) -> Vec<(&'link [GsymMeta], usize)> {
+    try_collect_lazy_metadata(par, files, pre).expect("lazy summary and metadata lengths agree")
+}
+
+/// Return the first mismatched lazy input before building a table that
+/// would silently truncate one column. Eager summaries need no metadata.
+pub fn try_collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
+    files: &[T],
+    pre: Option<&PreParsed<'link>>,
+) -> Result<Vec<(&'link [GsymMeta], usize)>, usize> {
+    // Keep the indexed parallel collect. Only malformed inputs touch the atomic.
+    let mismatch = std::sync::atomic::AtomicUsize::new(usize::MAX);
     // Counting each member's definitions walks every lazy symbol,
     // so count them in parallel.
-    par.iter(files)
+    let collected = par
+        .iter(files)
         .enumerate()
         .map(|(index, file)| {
             let ExtractionView::Summary { syms, meta, lazy: true, .. } = file.extraction_view() else {
                 return (&[][..], 0);
             };
-            debug_assert_eq!(syms.len(), meta.len());
+            if syms.len() != meta.len() {
+                mismatch.fetch_min(index, std::sync::atomic::Ordering::Relaxed);
+                return (&[][..], 0);
+            }
             // Classify rows as the table build does, or its slots run short.
             let kind = |row| bald_input_types::LazyKind::of(syms, meta, row);
             let definition_count = (0..syms.len()).filter(|&row| kind(row).is_some_and(|k| k.is_definition())).count();
@@ -25,7 +41,11 @@ pub fn collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
             }
             (meta, definition_count)
         })
-        .collect()
+        .collect();
+    match mismatch.into_inner() {
+        usize::MAX => Ok(collected),
+        index => Err(index),
+    }
 }
 
 /// Ambiguous compact providers retain the conservative replay path.

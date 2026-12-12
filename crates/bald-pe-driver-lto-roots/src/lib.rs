@@ -48,10 +48,8 @@ impl Roots<'_> {
             })
         };
         let mut export = |export: bald_pe_export_request::ExportRequest, directive: bool| -> Result<()> {
-            if export.forwarder {
-                return Ok(());
-            }
-            let target = std::str::from_utf8(&export.target).context("non-UTF-8 LTO export target is unsupported")?;
+            let Some(local) = export.local_target() else { return Ok(()) };
+            let target = std::str::from_utf8(local).context("non-UTF-8 LTO export target is unsupported")?;
             // MSVC directives already name their COFF symbols. The writer
             // decorates command-line/.def names and MinGW i386 directives.
             if directive && self.stdcall.msvc && (!self.i386 || !self.stdcall.mingw) {

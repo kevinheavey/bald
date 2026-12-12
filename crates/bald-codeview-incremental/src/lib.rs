@@ -25,7 +25,7 @@ pub fn cycles(records: &Records, members: &[usize]) -> Result<Vec<(usize, usize)
     let mut forward = false;
     let mut scratch = Vec::new();
     for &i in members {
-        let bytes = &records[i];
+        let bytes = records.get(i).context("invalid type record range")?;
         scratch.clear();
         // Records the merger cannot parse (LF_UDT_MOD_SRC_LINE) reference
         // no other record in their stream.
@@ -146,11 +146,16 @@ pub fn indexed<const UNIQUE: bool>(records: Records, seeds: impl IntoIterator<It
 
 /// The first `len` records, in a new stream.
 fn prefix(records: &Records, len: usize) -> Result<Records> {
-    let mut prefix = Records::default();
-    for record in records.iter().take(len) {
-        prefix.push(record)?;
-    }
-    Ok(prefix)
+    // Offsets are relative to the whole stream, including the reserved
+    // header. The next record bounds the last retained record.
+    let offsets = records.offsets.get(..len).context("invalid type prefix")?;
+    ensure!(records.offsets.first().map_or(records.bytes.len(), |&at| at as usize) == 56, "invalid type header");
+    let end = records.offsets.get(len).map_or(records.bytes.len(), |&at| at as usize);
+    let bytes = records.bytes.get(..end).context("truncated type prefix")?;
+    ensure!(bytes.len() >= 56 && bytes.len() <= u32::MAX as usize, "invalid type prefix size");
+    let mut bytes = bytes.to_vec();
+    bytes[..56].fill(0);
+    Ok(Records { bytes, offsets: offsets.to_vec() })
 }
 
 pub struct PrefixMerge {
@@ -160,7 +165,6 @@ pub struct PrefixMerge {
 /// Run the production DFS/interner against exactly the types preceding a module.
 pub fn merge_prefix(raw: &[u8], old: &[Records; 2], before: [usize; 2]) -> Result<PrefixMerge> {
     let table = |space: usize| -> Result<Table> {
-        ensure!(before[space] <= old[space].len(), "invalid type prefix");
         indexed::<true>(prefix(&old[space], before[space])?, 0..before[space]).context("duplicate prefix type")
     };
     let (mut tpi, mut ipi) = (table(0)?, table(1)?);

@@ -78,3 +78,20 @@ fn retained_dso_definitions_are_visible_before_and_after_their_input() {
         assert!(with_dso_definitions(Some(&facts), &[(b"unrelated".to_vec(), 4)]).is_none());
     }
 }
+
+#[test]
+fn pending_observations_stay_out_of_prefix_searches() {
+    use bald_script_early::Observations;
+    let (id, facts) = assignment_facts(b"chosen", true);
+    let mut pending = Observations::new(Some(Box::new(facts)));
+    for kind in [FactKind::Assignment, FactKind::Defined, FactKind::Reference] {
+        pending.push(Defined { kind, assignment: Some(id), boundary: 0, name: b"another".to_vec(), value: true });
+    }
+    assert_eq!(pending.recorded(id, b"chosen"), Some(false));
+    assert_eq!(pending.recorded(id, b"another"), None);
+    let complete = pending.finish().unwrap();
+    assert_eq!(bald_script_early::observed_defined(&complete, id, b"another"), Some(true));
+    assert_eq!(bald_script_early::observed_defined(&complete, id, b"chosen"), Some(false));
+    assert!(input_provided(Some(&complete), id));
+    assert!(Observations::new(None).finish().is_none());
+}

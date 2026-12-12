@@ -9,7 +9,8 @@ use bald_macho_types::{
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-use bald_macho_icf_types::{Candidates, RefinementTarget, hash, hash_bytes};
+use bald_macho_icf_types::metadata::ObjectUnwind;
+use bald_macho_icf_types::{RefinementTarget, hash, hash_bytes};
 
 mod addrsig;
 mod unwind;
@@ -124,6 +125,36 @@ fn shape(obj: &MachoObject, sec: &MachoSection, targets: &[RefinementTarget]) ->
         }
     }
     h
+}
+
+/// Frozen output of candidate discovery. The two candidate columns have
+/// the same order, while unwind records are indexed by input object.
+///
+/// ```compile_fail
+/// use bald_macho_icf_candidates::Candidates;
+/// fn mix(a: Candidates, b: Candidates) -> Candidates {
+///     Candidates { atoms: a.atoms, prepared: b.prepared, unwind: b.unwind }
+/// }
+/// ```
+pub struct Candidates {
+    atoms: Vec<AtomId>,
+    prepared: Vec<(u64, Vec<RefinementTarget>)>,
+    unwind: Vec<ObjectUnwind>,
+}
+
+impl Candidates {
+    #[inline]
+    pub fn atoms(&self) -> &[AtomId] {
+        &self.atoms
+    }
+    #[inline]
+    pub fn prepared(&self) -> &[(u64, Vec<RefinementTarget>)] {
+        &self.prepared
+    }
+    #[inline]
+    pub fn unwind_by_object(&self) -> &[ObjectUnwind] {
+        &self.unwind
+    }
 }
 
 /// Which code atoms `mode` may fold. `All` folds any. `Deduplicate` folds

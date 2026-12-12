@@ -420,8 +420,12 @@ impl<'a> Evaluator<'a> {
             Expr::Defined(name) => self.plain(env.defined(name).into()),
             Expr::Constant(ConstantKind::MaxPageSize) => self.plain(env.max_page_size()),
             Expr::Constant(ConstantKind::CommonPageSize) => self.plain(env.common_page_size()),
-            Expr::DataSegmentAlign(..) | Expr::DataSegmentRelroEnd(..) => {
-                Val { value: crate::eval_segment(e, env)?, base: Base::Absolute }
+            Expr::DataSegmentAlign(max, common) => {
+                Val { value: crate::segment_align(max, common, env)?, base: Base::Absolute }
+            }
+            Expr::DataSegmentRelroEnd(off, exp) => {
+                let (off, exp) = (eval_absolute(off, env)?, eval_absolute(exp, env)?);
+                Val { value: bald_script_env::values::relro_end(env, off, exp), base: Base::Absolute }
             }
             _ => unreachable!("not a leaf: {e:?}"),
         })
@@ -431,24 +435,13 @@ impl<'a> Evaluator<'a> {
     }
     fn eval_pending(&mut self, e: &Expr, discard_alignment: bool) -> Result<Val, Error> {
         let env = self.env;
-        if !self.lld
-            && self.section.is_some()
-            && matches!(e, Expr::DataSegmentAlign(..) | Expr::DataSegmentRelroEnd(..) | Expr::DataSegmentEnd(..))
-        {
-            match e {
-                Expr::DataSegmentAlign(a, b) | Expr::DataSegmentRelroEnd(a, b) => {
-                    self.eval(a)?;
-                    self.eval(b)?;
-                }
-                Expr::DataSegmentEnd(a) => {
-                    self.eval(a)?;
-                }
-                _ => unreachable!(),
-            }
-            self.invalid = true;
-            return Ok(self.number(0));
-        }
         Ok(match e {
+            Expr::DataSegmentAlign(a, b) | Expr::DataSegmentRelroEnd(a, b) if !self.lld && self.section.is_some() => {
+                self.eval(a)?;
+                self.eval(b)?;
+                self.invalid = true;
+                self.number(0)
+            }
             Expr::Neg(a) => {
                 let v = self.eval(a)?;
                 let v = if self.lld { self.make_abs(v) } else { located(v) };
@@ -543,12 +536,13 @@ impl<'a> Evaluator<'a> {
             }
             Expr::DataSegmentEnd(_) if self.lld => self.number(env.dot()),
             Expr::DataSegmentEnd(e) => {
-                let mut v = self.eval(e)?;
+                let value = self.eval(e)?;
                 if self.section.is_some() {
-                    v = self.make_abs(v);
-                    v.value = 0;
+                    self.invalid = true;
+                    self.number(0)
+                } else {
+                    value
                 }
-                v
             }
             Expr::Assert(cond, msg) => {
                 let v = self.eval(cond)?;

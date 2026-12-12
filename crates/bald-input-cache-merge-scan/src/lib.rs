@@ -26,14 +26,23 @@ impl<'records, 'link> MergeScanEncodePlan<'records, 'link> {
         let section_count = u32::try_from(sections.len()).ok()?;
         let offsets_len = sections.first()?.offsets.len();
         let offsets_bytes = u32::try_from(offsets_len).ok()?;
-        if sections.iter().any(|section| section.offsets.len() != offsets_len) {
+        if offsets_bytes & MERGE_SCAN_HASHED2 != 0 {
             return None;
         }
         let mut encoded_len = 8usize;
         for section in sections {
+            let count = u32::try_from(section.frags.len()).ok()?;
+            let (offsets, tail) = section.offsets.as_chunks::<4>();
+            if section.offsets.len() != offsets_len
+                || !tail.is_empty()
+                || offsets.first() != Some(&[0; 4])
+                || offsets.last() != Some(&count.to_ne_bytes())
+            {
+                return None;
+            }
             encoded_len = encoded_len.checked_add(8)?.checked_add(offsets_len)?;
             encoded_len = encoded_len.checked_next_multiple_of(8)?;
-            encoded_len = encoded_len.checked_add(section.frags.len())?;
+            encoded_len = encoded_len.checked_add(section.frags.as_flattened().len())?;
         }
         Some(Self { sections, section_count, offsets_bytes, encoded_len })
     }
@@ -63,12 +72,12 @@ impl<'records, 'link> MergeScanEncodePlan<'records, 'link> {
         let mut offset = 8usize;
         for section in self.sections {
             write(buf, offset, &section.shndx.get().to_le_bytes())?;
-            write(buf, offset.checked_add(4)?, &section.nfrags.to_le_bytes())?;
+            write(buf, offset.checked_add(4)?, &(section.frags.len() as u32).to_le_bytes())?;
             offset = offset.checked_add(8)?;
             write(buf, offset, section.offsets)?;
             offset = offset.checked_add(section.offsets.len())?.checked_next_multiple_of(8)?;
-            write(buf, offset, section.frags)?;
-            offset = offset.checked_add(section.frags.len())?;
+            write(buf, offset, section.frags.as_flattened())?;
+            offset = offset.checked_add(section.frags.as_flattened().len())?;
         }
         (offset == self.encoded_len).then_some(())
     }

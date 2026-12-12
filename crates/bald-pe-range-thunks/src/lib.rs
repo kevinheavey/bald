@@ -21,7 +21,7 @@ use bald_pe_write_reloc::{
     arm64_branch_addend, arm64_branch_bits, arm64_branch_offset_fits, fits_signed, write_arm64_absolute_thunk,
     write_arm64_range_thunk,
 };
-use bald_pe_write_types::{OutputSectionId, RangeThunk, RelocationSite};
+use bald_pe_write_types::{BranchAddend, OutputSectionId, RangeThunk, RelocationSite};
 
 pub type RangeThunks = FxHashMap<RelocationSite, RangeThunk>;
 
@@ -65,13 +65,16 @@ pub struct Site<'a> {
     offset: u64,
     bits: u32,
     #[cfg(target_pointer_width = "64")]
-    addend: i32,
+    addend: BranchAddend,
     target: Target<'a>,
 }
 #[cfg(target_pointer_width = "64")]
 const _: [(); 64] = [(); std::mem::size_of::<Site<'static>>()];
 impl Site<'_> {
     fn addend(&self) -> i32 {
+        self.branch_addend().bytes()
+    }
+    fn branch_addend(&self) -> BranchAddend {
         #[cfg(target_pointer_width = "64")]
         {
             self.addend
@@ -79,8 +82,8 @@ impl Site<'_> {
         #[cfg(not(target_pointer_width = "64"))]
         {
             match self.target {
-                Target::Name(_, addend) | Target::Local(_, _, addend) | Target::Absolute(_, addend) => addend as i32,
-                Target::Unique(_) => 0,
+                Target::Name(_, addend) | Target::Local(_, _, addend) | Target::Absolute(_, addend) => addend,
+                Target::Unique(_) => BranchAddend::default(),
             }
         }
     }
@@ -90,9 +93,9 @@ impl Site<'_> {
 /// and the branch's own immediate (its addend).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Target<'a> {
-    Name(&'a [u8], u32),
-    Absolute(u32, u32),
-    Local(usize, usize, u32),
+    Name(&'a [u8], BranchAddend),
+    Absolute(u32, BranchAddend),
+    Local(usize, usize, BranchAddend),
     /// A symbol index past the table: its own thunk.
     Unique(RelocationSite),
 }
@@ -126,7 +129,8 @@ pub fn sites<'a>(
                 };
                 let at = relocation.virtual_address as usize;
                 let instruction = data.get(at..at + 4).map_or(0, |bytes| u32::from_le_bytes(bytes.try_into().unwrap()));
-                let immediate = arm64_branch_addend(instruction, bits) as u32;
+                let immediate = BranchAddend::new(arm64_branch_addend(instruction, bits) as i32)
+                    .context("unaligned ARM64 branch addend")?;
                 let site = RelocationSite::from_indices_unchecked(object_index, section_index, relocation_index);
                 let index = relocation.symbol.index();
                 let target = match object.symbols.get(index) {
@@ -151,7 +155,7 @@ pub fn sites<'a>(
                     offset: u64::from(relocation.virtual_address),
                     bits,
                     #[cfg(target_pointer_width = "64")]
-                    addend: immediate as i32,
+                    addend: immediate,
                     target,
                 });
             }
@@ -330,12 +334,12 @@ fn place_reserved(
                 && at - slot < reach
                 && !slots.contains_key(&site.target)
             {
-                thunks.insert(key, RangeThunk::new(text, slot, site.addend(), false));
+                thunks.insert(key, RangeThunk::from_addend(text, slot, site.branch_addend(), false));
                 continue;
             }
             let next = island + slots.len() as u64 * THUNK_SIZE;
             let slot = *slots.entry(site.target).or_insert(next);
-            thunks.insert(key, RangeThunk::new(text, slot, site.addend(), slot == next));
+            thunks.insert(key, RangeThunk::from_addend(text, slot, site.branch_addend(), slot == next));
         }
         if slots.is_empty() {
             continue;
@@ -553,8 +557,8 @@ mod tests {
                 offset: 0,
                 bits: 28,
                 #[cfg(target_pointer_width = "64")]
-                addend: 0,
-                target: Target::Absolute(0, 0),
+                addend: BranchAddend::default(),
+                target: Target::Absolute(0, BranchAddend::default()),
             })
             .collect();
         let mut tail = 8;

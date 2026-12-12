@@ -27,9 +27,7 @@ fn apply(par: &bald_par::Par, cache_path: &Path, path: &Path, data: Vec<u8>) -> 
             size: note.size,
             mtime_ns: note.mtime_ns,
             chash: note.content_hash,
-            size_field_off: note.size_field_offset,
-            mtime_field_off: note.mtime_field_offset,
-            chash_field_off: note.content_hash_field_offset,
+            fields: (&note).try_into().unwrap(),
             path_field_off: note.path_field_offset,
         };
         let Some(file) = bald_test_support_par::par(|par| {

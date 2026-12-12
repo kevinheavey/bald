@@ -58,6 +58,11 @@ pub fn record_modules(
     // PCH maps include imported prefixes and an unmapped LF_ENDPRECOMP slot.
     // The incremental allocation proof currently requires independent streams.
     use rayon::prelude::*;
+    // A missing or surplus map invalidates ownership for the whole merge.
+    // Server metadata, in contrast, can be absent for embedded types.
+    if modules.len() != all.len() {
+        return vec![Vec::new(); modules.len()];
+    }
     // Modules naming one compiler PDB share its map, of up to millions of
     // indices: each is scanned once, for its first module.
     let mut firsts = rustc_hash::FxHashMap::default();

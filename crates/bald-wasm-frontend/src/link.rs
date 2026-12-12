@@ -418,7 +418,8 @@ fn link_impl<'a>(
     let bald_wasm_memory_types::Memory { memory, provisional } =
         bald_wasm_memory_values::assign(bald_wasm_memory_layout::layout(bald_wasm_memory_types::MemoryInputs {
             resolved: bald_wasm_memory_types::ResolvedInputs {
-                active,
+                active: bald_wasm_memory_types::Activity::for_objects(&objects, active)
+                    .ok_or_else(|| anyhow::anyhow!("incomplete WebAssembly object activity mask"))?,
                 address_limit,
                 archive_pool,
                 defs,

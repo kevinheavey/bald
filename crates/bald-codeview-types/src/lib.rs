@@ -332,7 +332,7 @@ impl Records {
     pub fn get(&self, index: usize) -> Option<&[u8]> {
         let &start = self.offsets.get(index)?;
         let end = self.offsets.get(index + 1).map_or(self.bytes.len(), |&n| n as usize);
-        Some(&self.bytes[start as usize..end])
+        self.bytes.get(start as usize..end)
     }
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &[u8]> {
         (0..self.len()).map(|i| self.get(i).unwrap())
@@ -945,6 +945,7 @@ pub fn stable_graph_records(old: &[u8], new: &[u8], map: &Map) -> Result<Vec<Sta
         let ra = parse_record(old, &mut a)?;
         let rb = parse_record(new, &mut b)?;
         ensure!(ra.space == rb.space && a.len() == b.len(), "type graph shape changed");
+        ensure!(map.records[i].space == ra.space, "type graph map namespace mismatch");
         for (a, b) in a.iter().zip(&b) {
             ensure!(
                 a.at == b.at

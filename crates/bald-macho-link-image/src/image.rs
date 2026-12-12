@@ -49,9 +49,7 @@ pub struct ImageSynthetics<'a> {
     pub objc_msg_send: Option<NameId>,
     pub got_names: &'a [NameId],
     pub local_got: &'a bald_macho_link_synthetics::LocalGot,
-    pub tlvp_names: &'a [NameId],
-    pub tlvp_local: &'a [Option<Def>],
-    pub tlvp_owner: &'a [Option<InputSymbolId>],
+    pub tlvp: crate::addresses::TlvpSlots<'a>,
 }
 
 pub struct BuiltImage {
@@ -98,17 +96,7 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         options: ImageOptions { arch, page, init, demangle, sectcreate, stub_size, linkedit_fileoff, flat_ok },
         link: ImageLink { objects, placements, names, globals, import_ordinal },
         synthetics:
-            ImageSynthetics {
-                synthetic,
-                stub_names,
-                objc_stub_names,
-                objc_msg_send,
-                got_names,
-                local_got,
-                tlvp_names,
-                tlvp_local,
-                tlvp_owner,
-            },
+            ImageSynthetics { synthetic, stub_names, objc_stub_names, objc_msg_send, got_names, local_got, tlvp },
         out_secs,
         addresses,
     } = request;
@@ -141,7 +129,7 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         stub_names,
         &addresses.imports,
         &out_secs,
-    );
+    )?;
     let mut local_got_rebases = write_objc(
         &mut output,
         synthetic,
@@ -161,13 +149,8 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         &linked,
         &mut local_got_rebases,
     );
-    let TlvpFixups { rebases: tlvp_rebases, imports: tlvp_imports } = write_tlvp(
-        &mut output,
-        (synthetic.tlvp, addresses.tlvp),
-        (tlvp_names, tlvp_local, tlvp_owner),
-        (import_ordinal, flat_ok, demangle),
-        &linked,
-    )?;
+    let TlvpFixups { rebases: tlvp_rebases, imports: tlvp_imports } =
+        write_tlvp(&mut output, (synthetic.tlvp, addresses.tlvp), tlvp, (import_ordinal, flat_ok, demangle), &linked)?;
     Ok(BuiltImage {
         output,
         out_secs,
@@ -261,25 +244,24 @@ fn write_stubs(
     names: &[NameId],
     imports: &Imports,
     out_secs: &[OutSec],
-) {
+) -> Result<()> {
     let (section, stubs_address) = section_and_address;
     let Some(section) = section else {
-        return;
+        return Ok(());
     };
     let base_offset = out_secs[section.index()].offset as u64;
     for (index, name) in names.iter().enumerate() {
         let stub_address = stubs_address + (index * stub_size) as u64;
-        // A call to a weak definition of this image indirects through its
-        // local slot, which dyld re-points at the winning copy.
-        let slot = imports
-            .got
-            .get(name)
-            .or_else(|| imports.local_got.get(name))
-            .copied()
-            .expect("every Mach-O stub has a GOT slot");
+        let slot = stub_slot(imports, name)?;
         let field = (base_offset + (index * stub_size) as u64) as usize;
         write_stub(output, arch, field, stub_address, slot);
     }
+    Ok(())
+}
+
+fn stub_slot(imports: &Imports, name: &NameId) -> Result<u64> {
+    // A weak definition can indirect through a local slot rebound by dyld.
+    imports.got.get(name).or_else(|| imports.local_got.get(name)).copied().context("Mach-O stub has no GOT slot")
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -436,12 +418,11 @@ struct TlvpFixups {
 fn write_tlvp(
     output: &mut [u8],
     section_and_address: (Option<OutputSectionId>, u64),
-    names_and_definitions: (&[NameId], &[Option<Def>], &[Option<InputSymbolId>]),
+    tlvp: crate::addresses::TlvpSlots<'_>,
     imports_and_mode: (&FxHashMap<NameId, DylibOrdinal>, bool, bool),
     linked: &LinkView<'_>,
 ) -> Result<TlvpFixups> {
     let (section, section_address) = section_and_address;
-    let (names, local_definitions, owners) = names_and_definitions;
     let (import_ordinal, flat_ok, demangle) = imports_and_mode;
     let Some(section) = section else {
         return Ok(TlvpFixups { rebases: Vec::new(), imports: Vec::new() });
@@ -449,23 +430,34 @@ fn write_tlvp(
     let base_offset = linked.out_secs[section.index()].offset as u64;
     let mut rebases = Vec::new();
     let mut imports = Vec::new();
-    for (index, name) in names.iter().enumerate() {
+    for (index, (name, local, owner)) in tlvp.slots().enumerate() {
         let field = (base_offset + (index * 8) as u64) as usize;
-        if let Some(definition) = linked.definition(*name, local_definitions[index], owners[index]) {
+        if let Some(definition) = linked.definition(name, local, owner) {
             let address = linked.address(definition);
             Le::put_at::<u64>(output, field, address);
             rebases.push((field as u64, section_address + (index * 8) as u64));
-        } else if import_ordinal.contains_key(name) || flat_ok {
-            imports.push((TlvpSlotId::from_usize_unchecked(index), *name));
+        } else if import_ordinal.contains_key(&name) || flat_ok {
+            imports.push((TlvpSlotId::from_usize_unchecked(index), name));
         } else {
             // Neither defined nor imported: the slot would stay null and the
             // access would call through a null descriptor. ld64 and ld64.lld
             // report the name.
             return Err(bald_error::resolution(format!(
                 "undefined symbol {}, referenced from a thread-local variable access",
-                diagnostic_symbol(&linked.names[*name], demangle)
+                diagnostic_symbol(&linked.names[name], demangle)
             )));
         }
     }
     Ok(TlvpFixups { rebases, imports })
+}
+
+#[test]
+fn stubs_prefer_imports_then_weak_local_slots() {
+    let mut imports = Imports::default();
+    let name = NameTable::default().intern_unchecked(b"_weak");
+    assert!(stub_slot(&imports, &name).is_err());
+    imports.local_got.insert(name, 5);
+    assert_eq!(stub_slot(&imports, &name).unwrap(), 5);
+    imports.got.insert(name, 7);
+    assert_eq!(stub_slot(&imports, &name).unwrap(), 7);
 }

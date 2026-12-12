@@ -15,11 +15,10 @@ use std::path::{Path, PathBuf};
 pub struct Redirect {
     target: PathBuf,
     temporary: PathBuf,
-    sink: Sink,
+    sink: Option<Sink>,
 }
 
 /// Where `finish` delivers the temporary file's bytes.
-#[derive(Clone, Copy)]
 enum Sink {
     /// The target is `/dev/null`, which discards whatever is written to it.
     Null,
@@ -78,7 +77,7 @@ pub fn redirect(output: &mut PathBuf, follow: bool) -> Result<Option<Redirect>> 
     } else {
         Sink::Target
     };
-    Ok(Some(Redirect { target, temporary, sink }))
+    Ok(Some(Redirect { target, temporary, sink: Some(sink) }))
 }
 
 /// `/dev/null` itself, under whatever name: the same device node.
@@ -268,13 +267,18 @@ impl Redirect {
     /// An `executable` image that reaches a regular file (`/dev/fd/3` of a
     /// shell's `3>f`) makes it executable as GNU ld does: the execute bits
     /// the umask allows are added to its mode.
-    pub fn finish(&self, executable: bool) -> Result<()> {
-        match self.sink {
+    /// Delivery is attempted once. A failed copy can already have written
+    /// bytes to a pipe, so retrying could duplicate a prefix of the output.
+    pub fn finish(&mut self, executable: bool) -> Result<()> {
+        self.finish_with(executable, || std::io::stdout().lock())
+    }
+
+    fn finish_with<W: std::io::Write>(&mut self, executable: bool, stdout: impl FnOnce() -> W) -> Result<()> {
+        match self.sink.take().context("output delivery already attempted")? {
             Sink::Null => return Ok(()),
             Sink::Stdout => {
                 let mut source = std::fs::File::open(&self.temporary).context("cannot read linked stdout output")?;
-                std::io::copy(&mut source, &mut std::io::stdout().lock())
-                    .context("cannot write linked output to stdout")?;
+                std::io::copy(&mut source, &mut stdout()).context("cannot write linked output to stdout")?;
                 return Ok(());
             }
             Sink::Target => {}
@@ -356,4 +360,37 @@ pub fn input_is_output(mut error: &(dyn std::error::Error + 'static)) -> bool {
             None => return false,
         }
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn failed_delivery_cannot_be_replayed_and_cleanup_keeps_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let temporary = dir.path().join("image");
+    std::fs::write(&temporary, b"image").unwrap();
+    let mut output = Redirect { target: "-".into(), temporary: temporary.clone(), sink: Some(Sink::Stdout) };
+    let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(read);
+    let error = output.finish_with(false, || write).unwrap_err();
+    assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::BrokenPipe);
+    let mut retry = Vec::new();
+    assert!(output.finish_with(false, || &mut retry).is_err());
+    assert!(retry.is_empty());
+    assert_eq!(std::fs::read(&temporary).unwrap(), b"image");
+    output.discard();
+    assert!(!temporary.exists());
+}
+
+#[cfg(test)]
+#[test]
+fn successful_delivery_cannot_be_replayed() {
+    let dir = tempfile::tempdir().unwrap();
+    let temporary = dir.path().join("image");
+    std::fs::write(&temporary, b"image").unwrap();
+    let mut output = Redirect { target: "-".into(), temporary, sink: Some(Sink::Stdout) };
+    let mut received = Vec::new();
+    output.finish_with(false, || &mut received).unwrap();
+    assert!(output.finish_with(false, || &mut received).is_err());
+    assert_eq!(received, b"image");
+    output.discard();
 }

@@ -269,6 +269,33 @@ pub struct MemberScan<'link> {
 const _: [(); std::mem::size_of::<(LazyRows<'static>, &'static [GsymMeta], bool, bool, bool, bool)>()] =
     [(); std::mem::size_of::<MemberScan<'static>>()];
 
+/// Only an LTO input can lack a summary. An opaque fat object may still
+/// have proxy symbols. A known summary can legitimately be empty.
+enum Summary {
+    Native,
+    KnownLto,
+    OpaqueLto,
+}
+
+impl<'link> MemberScan<'link> {
+    fn new(
+        kind: Summary,
+        symbols: LazyRows<'link>,
+        metadata: &'link [GsymMeta],
+        has_deplibs: bool,
+        has_object_only: bool,
+    ) -> Self {
+        Self {
+            symbols,
+            metadata,
+            is_lto: !matches!(kind, Summary::Native),
+            summary_known: !matches!(kind, Summary::OpaqueLto),
+            has_deplibs,
+            has_object_only,
+        }
+    }
+}
+
 /// Compact IDs name table entries and string lengths, not physical file offsets.
 #[inline]
 pub fn validate_compact_object(name: &str, data: &[u8]) -> Result<()> {
@@ -425,13 +452,9 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     let data = if !native { elf32::transcode_summary(par, storage, name, data)? } else { data };
     if is_bitcode(data) {
         let summary = scan_bitcode_symbols(storage, name_hash_keys, data);
-        return Ok(MemberScan {
-            symbols: summary.map_or(LazyRows::EMPTY, |summary| LazyRows::Ready(summary.0)),
-            metadata: summary.map_or(&[], |summary| summary.1),
-            has_deplibs: false,
-            has_object_only: false,
-            is_lto: true,
-            summary_known: summary.is_some(),
+        return Ok(match summary {
+            Some((rows, metadata)) => MemberScan::new(Summary::KnownLto, LazyRows::Ready(rows), metadata, false, false),
+            None => MemberScan::new(Summary::OpaqueLto, LazyRows::EMPTY, &[], false, false),
         });
     }
     let view = checked_elf64_view(name, data)?;
@@ -519,14 +542,13 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
         && !lto_symtabs.is_empty()
         && let Some(summary) = scan_gcc_lto_symbols(storage, name_hash_keys, &lto_symtabs)
     {
-        return Ok(MemberScan {
+        return Ok(MemberScan::new(
+            Summary::KnownLto,
+            LazyRows::Ready(summary.0),
+            summary.1,
             has_deplibs,
             has_object_only,
-            symbols: LazyRows::Ready(summary.0),
-            metadata: summary.1,
-            is_lto: true,
-            summary_known: true,
-        });
+        ));
     }
 
     let (symbols, metadata) = scan_native_symbols(
@@ -538,14 +560,14 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
         extended_indices,
         plain && !lto && !has_deplibs,
     )?;
-    Ok(MemberScan {
-        has_deplibs,
-        has_object_only,
-        symbols,
-        metadata,
-        is_lto: lto,
-        summary_known: !lto || !PREFER_LTO_SYMBOLS,
-    })
+    let kind = if !lto {
+        Summary::Native
+    } else if PREFER_LTO_SYMBOLS {
+        Summary::OpaqueLto
+    } else {
+        Summary::KnownLto
+    };
+    Ok(MemberScan::new(kind, symbols, metadata, has_deplibs, has_object_only))
 }
 
 fn scan_native_symbols<'link>(

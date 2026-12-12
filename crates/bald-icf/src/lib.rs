@@ -27,7 +27,7 @@ use bald_icf_candidates::{
 };
 use bald_icf_refine::refine_classes;
 use bald_icf_types::target_record::TargetContext;
-use bald_icf_types::{Cand, Folds, IcfMode};
+use bald_icf_types::{Cand, CandidateId, Folds, IcfMode};
 use bald_icf_unwind::fde_index;
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_resolve_types::Resolution;
@@ -135,7 +135,7 @@ pub fn compute(
         .iter(&locations.order)
         .enumerate()
         .map(|(index, &section)| {
-            let fingerprint = locations.fingerprints.get(index).copied().unwrap_or(0);
+            let fingerprint = locations.fingerprint(CandidateId::from_usize_unchecked(index));
             build_candidate(&context, section, fingerprint, |candidate, name| {
                 if builtin_outputs {
                     candidate.seed = bald_icf_types::h(candidate.seed, lld_output_group(name, keep_text_prefix));

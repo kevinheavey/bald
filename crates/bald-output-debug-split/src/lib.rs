@@ -15,7 +15,7 @@ use bald_binary_read::endian::Endian;
 #[cfg(test)]
 use bald_binary_read::read_u64_le;
 use bald_binary_read::slice_u64;
-use bald_elf_section_table::{Image, Numbering, Shdr, parse, write_shdr, write_trailing_shdrs};
+use bald_elf_section_table::{Image, Numbering, Shdr, WireShdr, parse, write_trailing_shdrs};
 use bald_elf_types::{SHF_ALLOC, SHT_GROUP, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA};
 use bald_error::implementation::integer_context as int_context;
 
@@ -234,20 +234,19 @@ fn rewrite(
             }
             _ => sh.sh_size,
         };
-        write_shdr(
-            format,
-            &mut out,
-            name_off[i],
+        WireShdr {
+            name: name_off[i],
             sh_type,
-            sh.sh_flags,
-            sh.sh_addr,
+            flags: sh.sh_flags,
+            addr: sh.sh_addr,
             offset,
             size,
             link,
             info,
-            sh.sh_addralign,
-            sh.sh_entsize,
-        )?;
+            align: sh.sh_addralign,
+            entsize: sh.sh_entsize,
+        }
+        .append(format, &mut out)?;
     }
     let appended = match (extra_name_off, extra_offset, extra) {
         (Some(name), Some(offset), Some((_, body))) => Some((name, offset, body.len())),
@@ -468,7 +467,7 @@ pub fn add_gdb_index_tail(data: &[u8], drop_names: &[&[u8]], body_len: usize) ->
             continue;
         }
         if dropped[index] {
-            write_shdr(format, &mut bytes, 0, SHT_NULL, 0, 0, 0, 0, 0, 0, 0, 0)?;
+            WireShdr { sh_type: SHT_NULL, ..WireShdr::default() }.append(format, &mut bytes)?;
             continue;
         }
         let link = if section.sh_link != 0
@@ -488,20 +487,19 @@ pub fn add_gdb_index_tail(data: &[u8], drop_names: &[&[u8]], body_len: usize) ->
         } else {
             section.sh_info
         };
-        write_shdr(
-            format,
-            &mut bytes,
-            name_offsets[index],
-            section.sh_type,
-            section.sh_flags,
-            section.sh_addr,
-            section.sh_offset,
-            section.sh_size,
+        WireShdr {
+            name: name_offsets[index],
+            sh_type: section.sh_type,
+            flags: section.sh_flags,
+            addr: section.sh_addr,
+            offset: section.sh_offset,
+            size: section.sh_size,
             link,
             info,
-            section.sh_addralign,
-            section.sh_entsize,
-        )?;
+            align: section.sh_addralign,
+            entsize: section.sh_entsize,
+        }
+        .append(format, &mut bytes)?;
     }
     write_trailing_shdrs(
         format,

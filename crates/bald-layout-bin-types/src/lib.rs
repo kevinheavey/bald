@@ -105,7 +105,32 @@ pub struct HostedInputs {
     pub contents: u64,
 }
 
+fn merge_slots_match(inputs: &[InputSectionId], placements: &[&mut [Placement]]) -> bool {
+    inputs.iter().enumerate().all(|(index, section)| {
+        placements
+            .get(section.file().index())
+            .and_then(|table| table.get(section.section().index()))
+            .and_then(|placement| placement.checked_merge_map())
+            .is_some_and(|id| id.index() == index)
+    })
+}
+
+fn merge_rows<'a, 'link>(
+    inputs: &'a [InputSectionId],
+    maps: &'a [FragMap<'link>],
+) -> Option<impl ExactSizeIterator<Item = (InputSectionId, &'a FragMap<'link>)>> {
+    (inputs.len() == maps.len()).then(|| inputs.iter().copied().zip(maps))
+}
+
 impl<'link> Bin<'link> {
+    /// The input and fragment map of every merge section in placement order.
+    /// Never let a short column silently truncate relocatable output.
+    pub fn merge_rows(&self) -> Option<impl ExactSizeIterator<Item = (InputSectionId, &FragMap<'link>)>> {
+        let rows = merge_rows(&self.merge_inputs, &self.merge)?;
+        debug_assert!(merge_slots_match(&self.merge_inputs, &self.placements));
+        Some(rows)
+    }
+
     /// Default-script LINKER_VERSION is nonallocated data, independent of script layout.
     pub fn append_linker_version(&mut self) {
         let section = self.outsecs.get_default_sec(b".comment", 0, bald_elf_types::SHT_PROGBITS);
@@ -124,6 +149,7 @@ impl<'link> Bin<'link> {
     /// whichever duplicate becomes final.
     pub fn duplicate(&self, par: &bald_par::Par, storage: &'link bald_input_storage::LinkStorage) -> Self {
         use rayon::prelude::*;
+        debug_assert!(self.merge_rows().is_some());
         let (placements, merge) = par.join(
             |par| par.iter(&self.placements).map(|table| storage.with_arena(|arena| arena.copy_slice(table))).collect(),
             |par| par.iter(&self.merge).map(|map| map.duplicate(storage)).collect(),
@@ -358,4 +384,16 @@ pub struct BinCore<'link> {
     /// GNU implicit text groups seen while classifying bounded input names.
     pub gnu_text_groups: u8,
     pub prescanned: Option<PreDedup<'link>>,
+}
+
+#[test]
+fn merge_columns_require_matching_lengths_and_placement_order() {
+    use bald_layout_placement::MERGE_SEC;
+    let inputs = [InputSectionId::from_u32(0, 0), InputSectionId::from_u32(0, 1)];
+    assert!(merge_rows(&inputs, &[]).is_none());
+    assert_eq!(merge_rows(&[], &[]).unwrap().len(), 0);
+    let mut row = [0, 1].map(|offset| Placement { out_sec: MERGE_SEC, offset });
+    let placements = [&mut row[..]];
+    assert!(merge_slots_match(&inputs, &placements));
+    assert!(!merge_slots_match(&[inputs[1], inputs[0]], &placements));
 }

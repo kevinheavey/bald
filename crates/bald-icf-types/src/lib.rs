@@ -131,11 +131,18 @@ impl FdeRef {
     /// The FDE's (or, with `cie`, its CIE's) relocations, from the stored
     /// range; the whole table when it is not sorted.
     pub fn record_relocations<'a>(&self, relas: &Relocations<'a>, cie: bool) -> Relocations<'a> {
+        self.checked_record_relocations(relas, cie).unwrap_or_default()
+    }
+
+    /// Distinguish an empty record from a range outside its table. A bad
+    /// range must exclude this candidate from folding.
+    #[inline]
+    pub fn checked_record_relocations<'a>(&self, relas: &Relocations<'a>, cie: bool) -> Option<Relocations<'a>> {
         if !self.relocations_sorted {
-            return *relas;
+            return Some(*relas);
         }
         let (first, count) = if cie { self.cie_relas } else { self.fde_relas };
-        relas.get_range(first as usize..(first + count) as usize).unwrap_or_default()
+        relas.get_range(first as usize..first.checked_add(count)? as usize)
     }
 }
 
@@ -173,7 +180,14 @@ mod relocation_range_tests {
         assert_eq!(offsets(fde.record_relocations(&relas, false)), [4, 4, 7]);
         assert!(fde.relocations(&relas, 4, 0).is_empty());
         assert!(fde.relocations(&relas, 21, 4).is_empty());
+        fde.cie_relas = (6, 0);
+        assert!(fde.checked_record_relocations(&relas, true).unwrap().is_empty());
+        for invalid in [(6, 1), (7, 0), (u32::MAX, 1)] {
+            fde.cie_relas = invalid;
+            assert!(fde.checked_record_relocations(&relas, true).is_none());
+        }
         fde.relocations_sorted = false;
+        assert_eq!(fde.checked_record_relocations(&relas, true).unwrap().len(), relas.len());
         assert_eq!(fde.relocations(&relas, 4, 4).len(), relas.len());
     }
 }

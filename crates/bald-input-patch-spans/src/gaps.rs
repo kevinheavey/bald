@@ -5,21 +5,27 @@ pub fn gap_copies(windows: &[PatchWindow], deletions: &[(u32, u32)], len: usize)
     let mut copies = Vec::with_capacity(windows.len() + 1);
     let (mut at, mut removed, mut next) = (0usize, 0usize, 0usize);
     for window in windows.iter().chain([&PatchWindow { start: len, end: len }]) {
+        if window.start < at || window.start > window.end || window.end > len {
+            return None;
+        }
         if window.start > at {
             copies.push(GapCopy { input_start: at, input_end: window.start, output_start: at.checked_sub(removed)? });
         }
+        let mut previous_end = window.start;
         while let Some(&(start, count)) = deletions.get(next) {
-            let (start, end) = (start as usize, start as usize + count as usize);
+            let start = start as usize;
             if start >= window.end && window.end < len {
                 break;
             }
-            if start < window.start || end > window.end {
+            let end = start.checked_add(count as usize)?;
+            if start < previous_end || end > window.end || count == 0 {
                 return None;
             }
+            previous_end = end;
             removed += count as usize;
             next += 1;
         }
-        at = at.max(window.end);
+        at = window.end;
     }
     Some(copies)
 }

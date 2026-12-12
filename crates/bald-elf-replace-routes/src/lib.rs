@@ -72,14 +72,10 @@ impl Routes {
     /// The destinations of the full link whose cache has `generation`:
     /// none when the room record knows there were none, `None` when
     /// they are unknown.
-    pub fn read_with_empty(
-        cache: &Path,
-        generation: &[u8; 16],
-        known_empty: Option<bald_elf_replace_room::NoRoutes>,
-    ) -> Option<Self> {
-        if known_empty.is_some() {
+    pub fn read_with_empty(snapshot: bald_elf_replace_room::TableSnapshot<'_>) -> Option<Self> {
+        let Some((cache, generation)) = snapshot.route_source() else {
             return Some(Self::default());
-        }
+        };
         Self::decode(&std::fs::read(path(cache)).ok()?, generation)
     }
 }
@@ -94,16 +90,11 @@ impl ValidatedBranchRoutes {
     /// What a patch of that link must respect: the destinations if it sent
     /// branches on (`coded`), a patch leaving their code or a jump to
     /// where it moves; an error when they are unknown.
-    pub fn for_patch(
-        cache: &Path,
-        generation: &[u8; 16],
-        known_empty: Option<bald_elf_replace_room::NoRoutes>,
-        coded: bool,
-    ) -> Result<Self, &'static str> {
+    pub fn for_patch(snapshot: bald_elf_replace_room::TableSnapshot<'_>, coded: bool) -> Result<Self, &'static str> {
         if !coded {
             return Ok(Self(None));
         }
-        let routes = Routes::read_with_empty(cache, generation, known_empty);
+        let routes = Routes::read_with_empty(snapshot);
         Ok(Self(Some(routes.ok_or("the link sent branches on to destinations its record does not tell")?)))
     }
 }
@@ -122,21 +113,20 @@ mod tests {
         assert!(routes.within(0x1000, 0).is_empty() && routes.within(0x3011, 100).is_empty());
         let directory = tempfile::tempdir().unwrap();
         let cache = directory.path().join("out.bald-cache");
-        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], None), None);
-        assert_eq!(
-            Routes::read_with_empty(&cache, &[1; 16], Some(bald_elf_replace_room::NoRoutes)),
-            Some(Routes::default())
-        );
         use super::ValidatedBranchRoutes;
-        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], None, true).is_err());
-        assert!(ValidatedBranchRoutes::for_patch(&cache, &[1; 16], None, false).unwrap().destinations().is_none());
-        routes.write(&cache, [1; 16]);
-        assert!(ValidatedBranchRoutes::for_patch(&cache, &[2; 16], None, true).is_err());
-        assert_eq!(
-            ValidatedBranchRoutes::for_patch(&cache, &[1; 16], None, true).unwrap().destinations(),
-            Some(&routes)
-        );
-        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], None), Some(routes));
-        assert_eq!(Routes::read_with_empty(&cache, &[2; 16], None), None);
+        use bald_elf_replace_room::{EmptyTables, NoRoutes, Room, snapshot, write_with_tables};
+        let unknown = snapshot(&cache, &[1; 16]).1;
+        assert_eq!(Routes::read_with_empty(unknown), None);
+        assert!(ValidatedBranchRoutes::for_patch(unknown, true).is_err());
+        assert!(ValidatedBranchRoutes::for_patch(unknown, false).unwrap().destinations().is_none());
+        let empty = EmptyTables { routes: Some(NoRoutes), ..EmptyTables::default() };
+        write_with_tables(&cache, [1; 16], Room::default(), empty);
+        let first = snapshot(&cache, &[1; 16]).1;
+        assert_eq!(Routes::read_with_empty(first), Some(Routes::default()));
+        routes.write(&cache, [2; 16]);
+        let second = snapshot(&cache, &[2; 16]).1;
+        assert_eq!(ValidatedBranchRoutes::for_patch(second, true).unwrap().destinations(), Some(&routes));
+        assert_eq!(Routes::read_with_empty(first), Some(Routes::default()));
+        assert!(ValidatedBranchRoutes::for_patch(snapshot(&cache, &[3; 16]).1, true).is_err());
     }
 }

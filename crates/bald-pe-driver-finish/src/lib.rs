@@ -865,7 +865,8 @@ pub fn finish<'link>(
         };
         let bald_pe_write_plan::Recorded { incremental: patch, state } = recorded;
         if state.is_some() || patch.is_some() {
-            context.cache_recorder().record_code_root(opts.incremental_generation);
+            let root = bald_input_cache_state::CodeRoot::pe_generation(opts.incremental_generation);
+            context.cache_recorder().record_code_root(root);
         }
         let saved = state.as_ref().map(|s| {
             relink_files::save_state(context, &s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())

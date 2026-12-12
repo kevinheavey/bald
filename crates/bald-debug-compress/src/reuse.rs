@@ -5,6 +5,24 @@ use bald_relink_reuse::{Key, Session};
 use rayon::prelude::*;
 use std::sync::Arc;
 
+struct Hit<'a> {
+    session: &'a Session,
+    key: [u8; 16],
+    bytes: Arc<[u8]>,
+}
+impl<'a> Hit<'a> {
+    fn direct(session: &'a Session, key: [u8; 16]) -> Option<Self> {
+        let bytes = session.probe_plan(bald_relink_reuse::PlanPhase::Compression, key)?;
+        Some(Self { session, key, bytes })
+    }
+    fn referenced(session: &'a Session, key: [u8; 16]) -> Option<Self> {
+        Some(Self { session, key, bytes: session.retained(key)? })
+    }
+    fn accept(self) {
+        self.session.accept_plan(bald_relink_reuse::PlanPhase::Compression, self.key, self.bytes);
+    }
+}
+
 enum Piece {
     Owned(Vec<u8>),
     Shared(Arc<[u8]>),
@@ -130,18 +148,20 @@ impl<'link> Cache<'link> {
         source: &[u8],
         build: impl FnOnce() -> Vec<u8>,
     ) -> Piece {
-        if let Some(bytes) = session.probe_plan(bald_relink_reuse::PlanPhase::Compression, key).filter(|bytes| {
-            bytes.len() >= MINIMUM && bytes.len() <= source.len().saturating_mul(2).saturating_add(4096)
-        }) {
-            session.accept_plan(bald_relink_reuse::PlanPhase::Compression, key, bytes.clone());
+        if let Some(hit) = Hit::direct(session, key)
+            && hit.bytes.len() >= MINIMUM
+            && hit.bytes.len() <= source.len().saturating_mul(2).saturating_add(4096)
+        {
+            let bytes = hit.bytes.clone();
+            hit.accept();
             return Piece::Shared(bytes);
         }
         let reference = session.warm.then(|| Self::reference_key(key));
         if let Some(reference) = reference
-            && let Some(stored) = session.retained(reference)
-            && let Some(bytes) = super::store::unpack(source, &stored, MINIMUM)
+            && let Some(hit) = Hit::referenced(session, reference)
+            && let Some(bytes) = super::store::unpack(source, &hit.bytes, MINIMUM)
         {
-            session.accept_plan(bald_relink_reuse::PlanPhase::Compression, reference, stored);
+            hit.accept();
             return Piece::Owned(bytes);
         }
         let bytes = build();

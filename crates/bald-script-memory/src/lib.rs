@@ -293,20 +293,16 @@ fn evaluate_observed(
         return Ok(Vec::new());
     }
     // Constant-only MEMORY is the common firmware path and needs no graph.
-    if sections
-        .regions()
-        .iter()
-        .all(|region| matches!(region.origin, Expr::Num(_)) && matches!(region.length, Expr::Num(_)))
-    {
-        return Ok(sections
-            .regions()
-            .iter()
-            .map(|region| {
-                let (Expr::Num(origin), Expr::Num(length)) = (&region.origin, &region.length) else { unreachable!() };
-                (*origin, *length)
-            })
-            .collect());
+    let mut values = Vec::with_capacity(sections.regions().len());
+    for region in sections.regions() {
+        let (Expr::Num(origin), Expr::Num(length)) = (&region.origin, &region.length) else { break };
+        values.push((*origin, *length));
     }
+    if values.len() == sections.regions().len() {
+        return Ok(values);
+    }
+    // Preserve the graph's usual memoization order for mixed inputs.
+    values.clear();
     let mut assignments = FxHashMap::default();
     for (index, command) in sections.commands().iter().enumerate() {
         match command {
@@ -343,21 +339,17 @@ fn evaluate_observed(
         cursor,
         invalid_symbols: RefCell::default(),
     };
-    sections
-        .regions()
-        .iter()
-        .enumerate()
-        .map(|(index, region)| {
-            environment.current.set(index);
-            let origin = environment.value(Node::Origin(index));
-            let length = environment.value(Node::Length(index));
-            if let Some(error) = environment.failure.borrow_mut().take() {
-                bail!("memory region `{}`: {error}", region.name);
-            }
-            Ok((
-                origin.map_err(|error| anyhow!("memory region `{}` ORIGIN: {error}", region.name))?,
-                length.map_err(|error| anyhow!("memory region `{}` LENGTH: {error}", region.name))?,
-            ))
-        })
-        .collect()
+    for (index, region) in sections.regions().iter().enumerate() {
+        environment.current.set(index);
+        let origin = environment.value(Node::Origin(index));
+        let length = environment.value(Node::Length(index));
+        if let Some(error) = environment.failure.borrow_mut().take() {
+            bail!("memory region `{}`: {error}", region.name);
+        }
+        values.push((
+            origin.map_err(|error| anyhow!("memory region `{}` ORIGIN: {error}", region.name))?,
+            length.map_err(|error| anyhow!("memory region `{}` LENGTH: {error}", region.name))?,
+        ));
+    }
+    Ok(values)
 }

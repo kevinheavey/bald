@@ -32,9 +32,28 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
     let lazy =
         bald_test_support_par::par(|par| build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 3)]));
     let entries = names.map(|name| lazy.entry_by_name(keys, name).unwrap());
+    for trace in [false, true] {
+        let mut seed = FileSeed::default();
+        for (entry, name) in entries.into_iter().zip(names) {
+            seed.enqueue(QueueEntry::new::<false>(&lazy, entry), name, trace);
+        }
+        let mut writer =
+            bald_resolve_extract_queue::QueueWriter::new(&mut seed.queue, trace.then_some(&mut seed.names));
+        writer.retain(|entry| entry.entry.key() != entries[1].key());
+        writer.push(QueueEntry::new::<false>(&lazy, entries[1]), || {
+            assert!(trace);
+            names[1]
+        });
+        assert_eq!(seed.queue.len(), 3);
+        if trace {
+            assert_eq!(seed.names, [names[0], names[2], names[1]]);
+        } else {
+            assert_eq!(seed.names.capacity(), 0);
+        }
+    }
     // The larger case crosses the production parallel-merge threshold.
     for count in [4, 32_768] {
-        let seeds: Vec<_> = (0..3)
+        let mut seeds: Vec<_> = (0..3)
             .map(|index| {
                 let count = if index == 1 { 1 } else { count };
                 FileSeed {
@@ -45,8 +64,13 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
                 }
             })
             .collect();
-        let held = [HeldReferences { library: 1, seed: &seeds[1] }];
-        for want_why in [false, true] {
+        for (want_why, report) in [(false, false), (true, true), (true, false)] {
+            if want_why && !report {
+                for seed in &mut seeds {
+                    seed.names.clear();
+                }
+            }
+            let held = [HeldReferences { library: 1, seed: &seeds[1] }];
             let mut queue = Vec::new();
             let mut causes = Vec::new();
             bald_test_support_par::par(|par| {
@@ -69,7 +93,7 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
                 assert_eq!(entry.entry.key(), entries[file].key());
                 if want_why {
                     let (name, referrer) = causes[index];
-                    assert_eq!(name, names[file]);
+                    assert_eq!(name, if report { names[file] } else { &[][..] });
                     assert!(matches!(referrer, WhyReferrer::File(id) if id.index() == file));
                 }
             }

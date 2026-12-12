@@ -20,6 +20,8 @@ pub fn bindings<'a>(
     native_weak: impl Iterator<Item = &'a [u8]>,
 ) -> anyhow::Result<Bindings> {
     let modules = modules.collect::<anyhow::Result<Vec<_>>>()?;
+    // Weak winners and strong overrides must describe the same modules.
+    anyhow::ensure!(modules.len() == positions.len(), "PE LTO needs one command position per module");
     let native_weak: FxHashSet<_> = native_weak.collect();
     let mut result = Bindings {
         weak: Vec::new(),

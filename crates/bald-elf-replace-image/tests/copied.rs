@@ -168,3 +168,23 @@ fn duplicate_decorated_definitions_remain_ambiguous() {
         None
     );
 }
+
+#[test]
+fn retry_with_a_different_local_resolver_discards_the_previous_miss() {
+    let data = fixture();
+    let names = FxHashSet::from_iter([b"local".as_slice()]);
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let mut image = Image::parse(&data).unwrap();
+    for count in 1..=2 {
+        image.set_localized(Some(Box::new(|_, _| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Vec::new()
+        })));
+        assert_eq!(image.localized_provenance(b"local"), None);
+        for _ in 0..2 {
+            assert!(bald_test_support_par::par(|par| image.globals(par, &names)).is_empty());
+        }
+        assert_eq!(image.localized_provenance(b"local"), Some(false));
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), count);
+    }
+}

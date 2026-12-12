@@ -49,7 +49,8 @@ impl<'c> Transaction<'c> {
         plan: &ForeignChanges,
         revision: Option<std::num::NonZeroU128>,
     ) -> Option<ReadyToSeal<'c>> {
-        if (plan.cache.code_root.is_some() || revision.is_some()) && !self.withdraw_identity() {
+        // Even a removal without additions requires rebuilding the manifest.
+        if plan.churn.is_some() || (plan.cache.code_root.is_some() || revision.is_some()) && !self.withdraw_identity() {
             return None;
         }
         // Match the established ELF batch policy while retaining the final
@@ -66,11 +67,12 @@ impl<'c> Transaction<'c> {
         let mut write = |offset, bytes: &[u8]| self.write(offset, bytes);
         let mut fields_valid = write_repair_fields(&plan.cache, &mut write);
         for input in &plan.files {
+            let fields = input.fields?;
             if let Some(time) = input.verified_time {
-                fields_valid &= write_note_time(&mut write, input.note_mtime_off, time);
+                fields_valid &= write_note_time(&mut write, fields.mtime(), time);
             }
-            fields_valid &= write(input.note_chash_off, &input.content_hash.to_le_bytes());
-            fields_valid &= write(input.note_size_off, &(input.data.len() as u64).to_le_bytes());
+            fields_valid &= write(fields.hash(), &input.content_hash.to_le_bytes());
+            fields_valid &= write(fields.size(), &(input.data.len() as u64).to_le_bytes());
         }
         fields_valid &= plan.cache.rename.as_ref().is_none_or(|rename| write_cache_rename_fields(&mut write, rename));
         self.unmap();

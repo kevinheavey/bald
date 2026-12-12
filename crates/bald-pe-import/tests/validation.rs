@@ -85,3 +85,27 @@ fn dll_names_are_byte_aligned_while_hint_names_remain_word_aligned() {
         }
     }
 }
+
+#[test]
+fn mixed_import_writes_check_the_actual_thunk_width_before_overlay() {
+    let imports = imports();
+    let mut plan = plan_mixed(&imports, 40, 96, 144, 8).unwrap();
+    plan.set_descriptor_offset(0, 0);
+    let mut bytes = vec![0xa5; plan.size as usize];
+    for width in [0, 1, 2, 3, 16] {
+        assert!(bald_pe_import::plan(&[], width).is_err());
+        assert!(bald_pe_import::plan_gnu(&[], width).is_err());
+        assert!(plan_mixed(&imports, 40, 96, 144, width).is_err());
+        plan.entry = width;
+        assert!(write_into(&plan, 0, &mut bytes).is_err());
+        assert!(bytes.iter().all(|&byte| byte == 0xa5));
+    }
+    plan.entry = 8;
+    write_into(&plan, 0, &mut bytes).unwrap();
+    assert_eq!(Le::get_at::<u32>(&bytes, 0), 144);
+    assert_eq!(Le::get_at::<u32>(&bytes, 16), 96);
+    assert!(bytes[20..60].iter().all(|&byte| byte == 0xa5));
+    assert_eq!(&bytes[60..80], &[0; 20]);
+    let empty = bald_pe_import::plan_gnu(&[], 8).unwrap();
+    assert_eq!((empty.dir_size, empty.iat_size), (24, 0));
+}

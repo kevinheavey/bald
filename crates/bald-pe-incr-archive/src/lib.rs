@@ -317,8 +317,8 @@ fn import_candidates(
             continue;
         }
         let spec = bald_pe_write_plan::ImportSpec {
+            name: import.ordinal().is_none().then_some(import.import_name),
             dll: import.dll,
-            name: (u16::from(import.name_type) != bald_coff_archive::IMPORT_NAME_ORDINAL).then_some(import.import_name),
             hint: import.ordinal_or_hint,
             library: library.to_owned(),
         };

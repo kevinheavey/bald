@@ -13,6 +13,14 @@ pub mod names;
 use names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
+
+/// Direct COFF inputs share their slot with no archive member. Offset zero
+/// is a real member of a /START-LIB archive, so reserve MAX for direct input.
+#[inline]
+pub const fn direct_object_key(slot: usize) -> (usize, u64) {
+    (slot, u64::MAX)
+}
+
 /// Each name ID's providers (slot, member offset) past its first definer: `members[starts[i]..starts[i + 1]]`,
 /// and those of each library's `repeats`, derived.
 #[derive(Clone, Debug, Default)]
@@ -51,7 +59,7 @@ pub const COMPACT_INPUT_ARENA_BLOCK: usize = 512 * 1024;
 
 /// A structured DEF request's byte-exact native root, excluding forwarders.
 pub fn explicit_local_export_target(request: &bald_pe_export_request::ExportRequest) -> Option<&[u8]> {
-    (!request.forwarder).then_some(request.target.as_slice())
+    request.local_target()
 }
 
 pub struct CachedArchive<'a> {
@@ -243,7 +251,7 @@ impl<'a> ExtractionCache<'a> {
         let locations: rustc_hash::FxHashMap<_, _> = self
             .objects
             .iter()
-            .filter(|(loc, o)| loc.1 != u64::MAX && selected.contains(&Arc::as_ptr(o)))
+            .filter(|(loc, o)| **loc != direct_object_key(loc.0) && selected.contains(&Arc::as_ptr(o)))
             .map(|(loc, o)| (Arc::as_ptr(o), *loc))
             .collect();
         self.retained_native_members =

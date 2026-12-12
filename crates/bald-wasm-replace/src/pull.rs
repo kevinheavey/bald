@@ -44,7 +44,7 @@ fn placing<'a>(
             bald_wasm_replace_image::unique(&mut data, (d.name.as_str(), d.local), d.address);
         }
     } else {
-        let exported = adds_exports(&object, opts.export_all, opts.export_dynamic, &opts.export_if_defined);
+        let exported = adds_exports(&object, opts);
         if exported || !object.constructors.is_empty() || !object.comdats.is_empty() {
             return Err(format!("{} would bring constructors, exports or COMDATs", pull.name));
         }

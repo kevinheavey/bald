@@ -83,38 +83,56 @@ impl ExactIndex {
     }
 }
 
-/// For a large script, which tokens are ASCII words the parse keeps as
-/// exact names, decided in parallel.
-pub struct ExactWords {
-    flags: Vec<bool>,
-    /// Where the last measured run too short to take at once ends.
+/// Classified words and their source tokens stay borrowed together.
+/// The only mutations take a word, leaving empty bytes in its place.
+pub struct ExactWords<'a> {
+    tokens: &'a mut [Tok],
+    flags: Option<Vec<bool>>,
     short_run_end: usize,
 }
 
-impl ExactWords {
-    /// Whether the word at `pos` is an exact name.
-    pub fn is_exact(&self, pos: usize) -> bool {
-        self.flags[pos]
+pub enum Word {
+    Exact(bald_symbol_pattern::text::Name),
+    Other(bald_symbol_pattern::text::Text),
+}
+
+impl<'a> ExactWords<'a> {
+    pub fn new(tokens: &'a mut [Tok], lld: bool) -> Self {
+        Self { flags: exact_flags(tokens, lld), tokens, short_run_end: 0 }
     }
-    /// A long run of exact `name;` pairs at `pos`, taken at once, and its
-    /// length in tokens.
-    pub fn take_run(&mut self, toks: &mut [Tok], pos: usize) -> Option<(Vec<Pattern>, usize)> {
-        // A short run is measured once, not again from each of its words.
+
+    #[inline]
+    pub fn get(&self, pos: usize) -> Option<&Tok> {
+        self.tokens.get(pos)
+    }
+
+    #[inline]
+    pub fn take_word(&mut self, pos: usize) -> Option<Word> {
+        let Tok::Word(word) = self.tokens.get_mut(pos)? else { return None };
+        let word = std::mem::take(word);
+        Some(if self.flags.as_ref().is_some_and(|flags| flags[pos]) {
+            // SAFETY: this token was checked as ASCII, or is now empty.
+            Word::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(word) })
+        } else {
+            Word::Other(word)
+        })
+    }
+
+    /// A long run of exact `name;` pairs at `pos`, and its length in tokens.
+    #[inline]
+    pub fn take_run(&mut self, pos: usize) -> Option<(Vec<Pattern>, usize)> {
+        let flags = self.flags.as_ref()?;
+        // Measure each short run once, rather than again from every word.
         if pos < self.short_run_end {
             return None;
         }
-        let len = exact_run_len(&toks[pos..], &self.flags[pos..]);
+        let len = exact_run_len(self.tokens.get(pos..)?, &flags[pos..]);
         if len / 2 < EXACT_RUN {
             self.short_run_end = pos + len;
             return None;
         }
-        Some((take_exact_run(&mut toks[pos..pos + len]), len))
+        Some((take_exact_run(&mut self.tokens[pos..pos + len]), len))
     }
-}
-
-/// [`ExactWords`] for a large script; `None` for a small one.
-pub fn exact_words(toks: &[Tok], lld: bool) -> Option<ExactWords> {
-    exact_flags(toks, lld).map(|flags| ExactWords { flags, short_run_end: 0 })
 }
 
 fn exact_flags(toks: &[Tok], lld: bool) -> Option<Vec<bool>> {
@@ -148,7 +166,7 @@ fn exact_run_len(toks: &[Tok], exact: &[bool]) -> usize {
 fn take_exact_run(toks: &mut [Tok]) -> Vec<Pattern> {
     let take = |pair: &mut [Tok]| {
         let Tok::Word(word) = &mut pair[0] else { unreachable!("an exact run alternates words and semicolons") };
-        // SAFETY: `exact_words` checked the word is ASCII, which is valid UTF-8.
+        // SAFETY: `exact_flags` checked the word is ASCII, which is valid UTF-8.
         Pattern::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(std::mem::take(word)) })
     };
     let count = toks.len() / 2;
@@ -171,3 +189,29 @@ fn take_exact_run(toks: &mut [Tok]) -> Vec<Pattern> {
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn exact_runs_are_bounded_by_the_original_word_pairs() {
+    for (tokens, pairs, expected) in [
+        (PARALLEL_ITEMS - 1, EXACT_RUN, false),
+        (PARALLEL_ITEMS, EXACT_RUN - 1, false),
+        (PARALLEL_ITEMS, EXACT_RUN, true),
+        (PARALLEL_ITEMS + 1, EXACT_RUN + 1, true),
+    ] {
+        let mut input = Vec::with_capacity(tokens);
+        for i in 0..pairs + 3 {
+            input.push(Tok::Word(if i == pairs { "a*" } else { "symbol" }.into()));
+            input.push(Tok::Semi);
+        }
+        input.resize_with(tokens, || Tok::Semi);
+        let mut words = ExactWords::new(&mut input, false);
+        let run = words.take_run(0);
+        assert_eq!(run.is_some(), expected);
+        if let Some((run, len)) = run {
+            assert_eq!((run.len(), len), (pairs, 2 * pairs));
+        }
+        assert!(matches!(words.take_word(2*pairs),Some(Word::Other(w)) if w=="a*"));
+        assert!(words.take_run(2 * pairs + 2).is_none());
+        assert_eq!(matches!(words.take_word(2 * pairs + 2), Some(Word::Exact(_))), tokens >= PARALLEL_ITEMS);
+    }
+}

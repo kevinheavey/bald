@@ -1,7 +1,7 @@
 //! The records of a changed type graph the tables already hold, found
 //! without changing them, so that many graphs can be searched in parallel
 //! before they are merged in turn (`merge_records_known`).
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{
     FIRST, Index, Record, Reference, Space, Table, is_precompiled_end, pad_record, parse_record, record_iter, target,
@@ -57,7 +57,12 @@ pub fn known(graph: &Parsed<'_>, tpi: &Table, ipi: &Table) -> Result<Vec<Option<
         while let Some((index, next)) = stack.last_mut() {
             let index = *index;
             let record = &records[index];
-            if let Some(&reference) = record.references(&graph.references).get(*next) {
+            let references = graph
+                .references
+                .get(record.refs_start as usize..)
+                .and_then(|tail| tail.get(..usize::from(record.refs_len)))
+                .context("invalid parsed CodeView reference range")?;
+            if let Some(&reference) = references.get(*next) {
                 *next += 1;
                 let Some(dependency) = target(records, None, record, reference)? else { continue };
                 match map[dependency] {
@@ -80,7 +85,7 @@ pub fn known(graph: &Parsed<'_>, tpi: &Table, ipi: &Table) -> Result<Vec<Option<
             bytes.clear();
             bytes.extend_from_slice(record.bytes);
             let mut found = true;
-            for reference in record.references(&graph.references) {
+            for reference in references {
                 let value = u32_at(&bytes, reference.at as usize)?;
                 if value < FIRST {
                     continue;

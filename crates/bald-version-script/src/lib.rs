@@ -3,7 +3,7 @@ mod exact;
 use bald_error::message;
 use bald_error_core::ErrorKind;
 use bald_symbol_pattern::Pattern;
-use bald_version_script_lex::{Tok, tokenize_bytes_for};
+use bald_version_script_lex::{ImplicitVersion, Tok, tokenize_bytes_for};
 use bald_version_wildcards::Wildcards;
 use bstr::{BStr, BString, ByteSlice};
 use exact::{ExactIndex, List};
@@ -242,6 +242,14 @@ impl VersionScript {
             lld,
         )
     }
+    pub fn merge_implicit(slot: &mut Option<Self>, body: ImplicitVersion, lld: bool) -> bald_error_core::Result<()> {
+        let dialect = slot.as_ref().map_or(lld, |s| s.lld);
+        let (text, tokens) = body.into_parts_for(dialect).map_err(|e| message(ErrorKind::InvalidInput, e))?;
+        match slot {
+            Some(version) => version.append_tokenized(&text, tokens),
+            None => Self::parse_tokenized(&text, tokens, dialect).map(|v| *slot = Some(v)),
+        }
+    }
     /// Reuse tokens checked before an implicit script expands its INPUTs.
     pub fn parse_tokenized(text: &[u8], tokens: Vec<Tok>, lld: bool) -> bald_error_core::Result<VersionScript> {
         Self::parse_tokens(text, tokens, false, lld).map_err(ParseError::into_error)?.finish_parse()
@@ -354,8 +362,8 @@ impl VersionScript {
         if !lld && bald_version_collating::needed_bytes(text) {
             bald_version_collating::normalize(&mut toks);
         }
-        let exact_words = bald_version_script_exact::exact_words(&toks, lld);
-        let mut p = Parser { toks: &mut toks, pos: 0, dynamic_list, lld, exact_words };
+        let toks = bald_version_script_exact::ExactWords::new(&mut toks, lld);
+        let mut p = Parser { toks, pos: 0, dynamic_list, lld };
         let mut nodes = Vec::new();
         while p.peek().is_some() {
             let mut node = p.node()?;
@@ -751,13 +759,10 @@ impl From<&str> for ParseError {
 }
 struct Parser<'a> {
     /// Owned by the parse: a word's bytes move into its pattern.
-    toks: &'a mut [Tok],
+    toks: bald_version_script_exact::ExactWords<'a>,
     pos: usize,
     dynamic_list: bool,
     lld: bool,
-    /// For a large script, which tokens are ASCII words that stay exact
-    /// names, decided in parallel before the parse.
-    exact_words: Option<bald_version_script_exact::ExactWords>,
 }
 impl Parser<'_> {
     fn peek(&self) -> Option<&Tok> {
@@ -773,20 +778,18 @@ impl Parser<'_> {
     }
     /// A long run of exact `name;` pairs at `pos`, taken at once.
     fn exact_run(&mut self) -> Option<Vec<Pattern>> {
-        let (run, len) = self.exact_words.as_mut()?.take_run(self.toks, self.pos)?;
+        let (run, len) = self.toks.take_run(self.pos)?;
         self.pos += len;
         Some(run)
     }
     /// The pattern of the word at `pos`, taking the word's bytes for it.
     fn take_word_pattern(&mut self) -> Result<Pattern, ParseError> {
-        let Some(Tok::Word(word)) = self.toks.get_mut(self.pos) else {
-            return Err("expected a version-script pattern".into());
+        use bald_version_script_exact::Word;
+        let word = match self.toks.take_word(self.pos) {
+            Some(Word::Exact(name)) => return Ok(Pattern::Exact(name)),
+            Some(Word::Other(word)) => word,
+            None => return Err("expected a version-script pattern".into()),
         };
-        let word = std::mem::take(word);
-        if self.exact_words.as_ref().is_some_and(|exact| exact.is_exact(self.pos)) {
-            // SAFETY: the classification checked the word is ASCII, which is valid UTF-8.
-            return Ok(Pattern::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(word) }));
-        }
         if !word.is_ascii() {
             return self.word_pattern(&word);
         }

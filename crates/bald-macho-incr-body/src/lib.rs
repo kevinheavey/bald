@@ -72,7 +72,7 @@ pub fn repair(
             }
             0x5 => Some((
                 at + 16
-                    + match image.arch {
+                    + match image.head.arch() {
                         Arch::X86_64 => 16,
                         Arch::Arm64 => 32,
                     } * 8,

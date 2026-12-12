@@ -29,6 +29,22 @@ fn original_ir_mentions_observe_each_provider_boundary_before_codegen_remaps_it(
 }
 
 #[test]
+fn command_zero_and_after_last_positions_keep_strict_reference_order() {
+    let providers = [0, 1, usize::MAX].map(|position| PositionalProvide {
+        name: b"hook".to_vec(),
+        position,
+        assignment: AssignId::from_u32(position as u32),
+        phase: ProvidePhase::AfterDefault,
+    });
+    let facts = [(b"hook".to_vec(), 0, true), (b"hook".to_vec(), usize::MAX, false)];
+    let active = ir_references(&providers, &facts);
+    assert!(!active.contains(&providers[0].assignment));
+    assert!(active.contains(&providers[1].assignment));
+    assert!(active.contains(&providers[2].assignment));
+    assert!(ir_references(&providers, &facts[1..]).is_empty());
+}
+
+#[test]
 fn only_layout_independent_arithmetic_can_prove_rhs_available_at_opening() {
     use bald_elf_provide_facts::positional::arithmetic_reads;
     use bald_script_expr::Expr;

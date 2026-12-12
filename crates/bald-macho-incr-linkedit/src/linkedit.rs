@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_ids::{ObjectId, OutputSectionId};
 use bald_macho_incr_image::image::OutputImage;
-use bald_macho_incr_image::overlay::Overlay;
+use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{ImportSlots, NewSlots};
 use bald_macho_incr_state::StateView;
@@ -60,7 +60,13 @@ fn resolved(resolver: &mut bald_macho_debug::OsoPathResolver, name: &str, prefix
 /// The NUL-terminated string at file offset `at`. `old` holds the old
 /// file's bytes from `old.0` on, read once: without a map, each name read
 /// from the file was a separate read (16,000 of them for one relink).
-fn string_at(file: &File, overlay: &mut Overlay<'_, '_>, old: (u64, &[u8]), limit: u64, at: u64) -> Option<Vec<u8>> {
+fn string_at(
+    file: &File,
+    overlay: &mut LinkeditOverlay<'_, '_>,
+    old: (u64, &[u8]),
+    limit: u64,
+    at: u64,
+) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut offset = at;
     loop {
@@ -114,7 +120,7 @@ pub fn rebuild(
     par: &bald_par::Par,
     file: &File,
     image: &OutputImage,
-    overlay: &mut Overlay<'_, '_>,
+    overlay: &mut LinkeditOverlay<'_, '_>,
     mini: &Mini,
     state: &StateView<'_>,
     renamed: &[(String, String)],
@@ -130,7 +136,6 @@ pub fn rebuild(
     let base = image.base();
     let symtab = image.symtab;
     let string_end = u64::from(symtab.stroff) + u64::from(symtab.strsize);
-    overlay.allow_linkedit_writes();
     let old_ranges = &mini.old_ranges;
     let freed = bald_macho_incr_image::ranges::Ranges::new(old_ranges);
     let in_old = |address: u64| freed.contains(address);
@@ -187,7 +192,7 @@ pub fn rebuild(
     };
     let dysymtab = image.dysymtab;
     let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
-    let string = |overlay: &mut Overlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
+    let string = |overlay: &mut LinkeditOverlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
         let old = (u64::from(symtab.stroff), old_strings.as_slice());
         string_at(file, overlay, old, string_end, u64::from(symtab.stroff) + u64::from(strx))
     };
@@ -233,7 +238,7 @@ pub fn rebuild(
         .map(|global| global.name.as_bytes())
         .collect();
     bald_macho_aliases::expand_names(&mut absolute, options.aliases);
-    let stale = |symbol: &Nlist64, overlay: &mut Overlay<'_, '_>| -> Result<bool, String> {
+    let stale = |symbol: &Nlist64, overlay: &mut LinkeditOverlay<'_, '_>| -> Result<bool, String> {
         Ok(match symbol.n_type & N_TYPE {
             N_SECT if in_old(symbol.n_value) => true,
             N_ABS | N_SECT
@@ -582,7 +587,7 @@ pub fn rebuild(
                     bald_macho_incr_slots::Cell::Tlv => None,
                 },
                 "__stubs",
-                image.arch.stub_size() as u64,
+                image.head.arch().stub_size() as u64,
             ),
             (slot.got.new.then_some(slot.got.at), "__got", 8),
         ] {
@@ -761,7 +766,7 @@ fn rename_path(path: &[u8], renamed: &FxHashMap<Vec<u8>, Vec<u8>>) -> Option<Vec
 
 /// Rename the raw object-name N_SO alongside its N_OSO group.
 fn rename(
-    overlay: &mut Overlay<'_, '_>,
+    overlay: &mut LinkeditOverlay<'_, '_>,
     symbol: &Nlist64,
     name: &[u8],
     raw: &FxHashMap<Vec<u8>, Vec<u8>>,
@@ -775,7 +780,11 @@ fn rename(
 
 /// Rewrite a string of the old table in place, which must keep its length:
 /// a debug-map rename that changes it is refused.
-pub fn write_string(overlay: &mut Overlay<'_, '_>, at: u64, bytes: &[u8]) -> Result<(), String> {
+pub fn write_string<const LINKEDIT: bool>(
+    overlay: &mut bald_macho_incr_image::overlay::Overlay<'_, '_, LINKEDIT>,
+    at: u64,
+    bytes: &[u8],
+) -> Result<(), String> {
     let old = (overlay.read(at, bytes.len() + 1)).ok_or("a debug-map path cannot be read")?;
     if old.iter().position(|&byte| byte == 0) != Some(bytes.len()) {
         return Err("a rename changes a debug map path's length".into());

@@ -20,15 +20,21 @@ fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
             )));
         }
         let body = if i == 31 { "mov $42,%eax".into() } else { format!("call member_{}", i + 1) };
-        let source = format!(
+        let mut source = format!(
             ".section .text.live_{i},\"ax\",@progbits\n.globl member_{i}\nmember_{i}: .cfi_startproc\n{body}\nret\n.cfi_endproc\n\
              .section .text.dead_{i},\"ax\",@progbits\n.globl dead_{i}\ndead_{i}: ret\n\
              .section .note.GNU-stack,\"\",@progbits\n"
         );
+        // One selected member crosses the pipeline threshold. Its neighbors
+        // are filled later, in live-file order rather than archive order.
+        if i == 13 {
+            source.push_str(".section .padding,\"\",@progbits\n.zero 4096\n");
+        }
         let member = t.object(&format!("member_{i}.s"), &source);
-        assert!(std::fs::metadata(&member).unwrap().len() < 4096);
+        assert_eq!(std::fs::metadata(&member).unwrap().len() >= 4096, i == 13);
         members.push(member);
     }
+    members.reverse();
     // Unselected bytes enable the large-archive pipeline without changing
     // the selected members' deliberately small parse work.
     members.push(t.object(

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use bald_coff_archive::{Archive, IMPORT_NAME_ORDINAL, Member, ShortImport, parse_short_import};
+use bald_coff_archive::{Archive, Member, ShortImport, parse_short_import};
 use bald_pe_definition_types::DefImport;
 use bstr::BString;
 use std::collections::{HashMap, HashSet};
@@ -38,7 +38,7 @@ impl Binding {
         }
     }
     fn short(import: ShortImport) -> Self {
-        let ordinal = (u16::from(import.name_type) == IMPORT_NAME_ORDINAL).then_some(import.ordinal_or_hint);
+        let ordinal = import.ordinal();
         Self {
             symbol: import.name,
             module: import.dll,

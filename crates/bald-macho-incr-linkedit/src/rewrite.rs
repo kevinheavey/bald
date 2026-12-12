@@ -2,7 +2,7 @@
 //! standard order; the overlay still writes and hashes only changed pages.
 use crate::linkedit::Tail;
 use bald_macho_incr_image::image::OutputImage;
-use bald_macho_incr_image::overlay::Overlay;
+use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_linkedit::{LinkeditLayout, LinkeditPayload};
 use std::path::Path;
 
@@ -11,7 +11,7 @@ use std::path::Path;
 /// trie is the image's own, which stays where it is if it can.
 pub(crate) fn rebuild(
     image: &OutputImage,
-    overlay: &mut Overlay<'_, '_>,
+    overlay: &mut LinkeditOverlay<'_, '_>,
     payload: &LinkeditPayload<'_>,
     (kept, appended, same_exports): (usize, &[u8], bool),
     counts: [u32; 3],

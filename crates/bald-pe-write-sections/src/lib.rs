@@ -124,7 +124,7 @@ pub fn plan_with_security_timed<'a>(
     )?;
     let mut roots = Vec::new();
     if discovery.guard_cf {
-        roots.extend(icf.exports.iter().filter(|r| !r.forwarder).map(|r| r.target.as_slice()));
+        roots.extend(icf.exports.iter().filter_map(|r| r.local_target()));
         roots.push(entry.as_bytes());
         if icf.export_all {
             for object in objects {

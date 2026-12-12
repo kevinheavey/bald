@@ -321,7 +321,7 @@ fn report_requested_symbol_uses(
         .collect();
     let kept =
         closure(dsos, |index| !dsos[index].as_needed || retained.contains(dsos[index].soname.as_slice()), needed);
-    let libraries = kept.libraries(dsos, needed);
+    let libraries = kept.libraries();
     let output = bald_elf_cross_reference::render(
         par,
         files,
@@ -658,7 +658,7 @@ fn check_shared_objects<'link>(
     } else {
         let retained = |index: usize| retained.as_ref().is_some_and(|r| r.contains(dsos[index].soname.as_slice()));
         let kept = closure(dsos, retained, needed);
-        kept.libraries(dsos, needed)
+        kept.libraries()
     };
     if let (Some(elf), Some(dynamic)) = (options.generated_imports, dynamic) {
         weak_objects::check_imports(

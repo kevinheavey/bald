@@ -1,7 +1,6 @@
 //! Complete dynamic-lookup type validation; fixtures and proof checks untimed.
 use bald_input_load::InputContext;
 use bald_input_storage::LinkStorage;
-use bald_macho_core::Arch;
 use bald_macho_incr_image::image::{Dysymtab, LinkeditData, OutputImage, Symtab};
 use bald_macho_incr_imports::{DylibSearch, validate_types};
 use bald_macho_incr_slots::{Got, ImportSlots, LocalSlot, LocalSource, NewSlots};
@@ -81,8 +80,12 @@ pub fn run() {
         });
         let state = bald_test_support_par::par(|par| StateView::parse(par, &state)).unwrap();
         let image = OutputImage {
-            head: vec![],
-            arch: Arch::X86_64,
+            head: {
+                let mut bytes = vec![0; 32];
+                bytes[..4].copy_from_slice(&bald_macho_types::MH_MAGIC_64.to_le_bytes());
+                bytes[4..8].copy_from_slice(&bald_macho_types::CPU_TYPE_X86_64.to_le_bytes());
+                bald_macho_incr_image::image::Header::parse(bytes).unwrap()
+            },
             uuid_field: 0,
             segments: vec![],
             sections: vec![],

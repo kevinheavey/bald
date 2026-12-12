@@ -514,14 +514,8 @@ fn write_inner(
     // `-s` drops the static symbol tables' headers too, as GNU ld and lld
     // do, unless --emit-relocs sections still link to `.symtab`.
     let symbol_tables = !strip || !layout.relocations.emit_relocs.is_empty();
-    let bald_output_tail::SectionNames {
-        bytes: shstrtab,
-        offsets: name_offsets,
-        symtab: symtab_name,
-        strtab: strtab_name,
-        symtab_shndx: shndx_name,
-        shstrtab: shstrtab_name,
-    } = bald_output_tail::section_names(&layout.sections.outsecs, &layout.sections.order, symbol_tables);
+    let section_names =
+        bald_output_tail::section_names(&layout.sections.outsecs, &layout.sections.order, symbol_tables);
 
     let SymtabPlan { local_chunks, global_syms, local_globals, .. } = &layout.symbols.symtab;
 
@@ -656,20 +650,19 @@ fn write_inner(
     };
     let strtab_off = symtab_off + symtab_size;
     let symbol_count = symtab_size / sym_size(layout.target.arch);
-    let shndx = bald_output_tail::ShndxTable::after(shndx_name, strtab_off + strtab_size, symbol_count);
-    let shstrtab_off = shndx.map_or(strtab_off + strtab_size, |table| table.end());
     // -z nosectionheader asked for an image with nothing after its last
     // section: no header table, and (since nothing could name them without
     // one) no `.shstrtab` either. `strip` is implied with it, so the symbol
     // tables are already gone and the file ends where the data does.
     let no_shdrs = layout.image.no_section_headers;
-    let (shoff, shnum) = if no_shdrs {
-        (0, 0)
+    let headers = section_names.headers(strtab_off + strtab_size, symbol_count, no_shdrs);
+    let shoff = headers.shoff;
+    let shnum = if no_shdrs {
+        0
     } else {
-        (
-            align_up(shstrtab_off + shstrtab.len() as u64, 8),
-            layout.sections.order.len() as u64 + if symbol_tables { 4 } else { 2 } + u64::from(shndx.is_some()),
-        )
+        layout.sections.order.len() as u64
+            + if symbol_tables { 4 } else { 2 }
+            + u64::from(headers.symtab_shndx.is_some())
     };
     let total_size = if no_shdrs { symtab_off } else { shoff + shnum * shdr_size(layout.target.arch) };
     let compare_reused = bald_output_compare_policy::enabled(total_size as usize, reused);
@@ -754,17 +747,7 @@ fn write_inner(
                             strtab_size,
                             first_global,
                         },
-                        sections: bald_output_tail::SectionHeaderPlan {
-                            shstrtab_off,
-                            shoff,
-                            no_shdrs,
-                            shstrtab: &shstrtab,
-                            name_offsets: &name_offsets,
-                            symtab_name,
-                            strtab_name,
-                            symtab_shndx: shndx,
-                            shstrtab_name,
-                        },
+                        sections: headers,
                         shnum,
                     },
                     mode: ParallelWriteMode {

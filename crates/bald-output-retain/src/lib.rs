@@ -229,13 +229,12 @@ pub fn restore(par: &bald_par::Par, output: &Path, cache: &Path, expected: bald_
 }
 
 /// Record a verified restore so subsequent proofs can reuse it.
-pub fn restore_in_link(
-    par: &bald_par::Par,
-    link: CacheRead<'_>,
-    output: &Path,
-    cache: &Path,
-    recorded: CacheOutputIdentity,
-) -> bool {
+pub fn restore_in_link(par: &bald_par::Par, link: CacheRead<'_>, output: &Path) -> bool {
+    let (Some(cache), Some(loaded)) = (link.cache_path(), link.loaded()) else { return false };
+    if link.output_path() != Some(output) {
+        return false;
+    }
+    let recorded = loaded.output();
     let digests = bald_input_cache_state::output_digests(link);
     let restored = restore(par, output, cache, recorded.identity())
         || link.rollback().is_some_and(|slot| bald_output_renamed::checked(par, slot, output, recorded, digests));

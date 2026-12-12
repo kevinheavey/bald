@@ -216,6 +216,9 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             displaced: &displaced,
         },
     )?;
+    if aliases.records.len() != aliases.versions.len() {
+        return Err(missing("COPY alias and version counts differ"));
+    }
     let defined = imports
         .copies
         .len()

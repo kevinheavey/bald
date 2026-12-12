@@ -118,3 +118,46 @@ fn growth_must_not_turn_an_overflow_start_into_an_empty_page() {
     assert_eq!(word(&blob, starts), 0xfffe);
     assert_eq!(word(&blob, starts + 2 * 0x7ffe), 0x8008);
 }
+
+#[test]
+fn prepared_pages_follow_the_directory_shift_after_growth() {
+    use bald_macho_incr_image::image::{Dysymtab, Header, OutputImage, Segment, Symtab};
+    let mut header = vec![0; 32];
+    Le::put_at(&mut header, 0, 0xfeed_facfu32);
+    Le::put_at(&mut header, 4, 0x0100_000cu32);
+    let data = |vmaddr| Segment {
+        name: "__DATA".into(),
+        command: 0,
+        vmaddr,
+        vmsize: 0xc000,
+        fileoff: vmaddr,
+        filesize: 0xc000,
+    };
+    let image = OutputImage {
+        head: Header::parse(header).unwrap(),
+        uuid_field: 0,
+        segments: vec![data(0x8000), data(0x14000)],
+        sections: vec![],
+        symtab: Symtab { command: 0, symoff: 0, nsyms: 0, stroff: 0, strsize: 0 },
+        dysymtab: Dysymtab { command: 0, nlocal: 0, ndef: 0, nundef: 0, indirect_offset: 0, indirect_count: 0 },
+        chained: Default::default(),
+        dyld_info: None,
+        exports: Default::default(),
+        function_starts: Default::default(),
+        data_in_code: Default::default(),
+        signature: Default::default(),
+        file_len: 0x20000,
+        dylibs: vec![],
+    };
+    let mut blob = layout(&[Some(&[8]), Some(&[16])]);
+    let second = 32 + field(&blob, 40);
+    Le::put_at(&mut blob, second + 8, 0x14000u64);
+    let directory = super::prepare(&mut blob, &image, std::iter::once(0x10000)).unwrap();
+    let mut page = super::lookup(&directory, image.base());
+    assert_eq!(page(0x10000).unwrap().1, 2);
+    assert_eq!(page(0x10008).unwrap().1, 2);
+    let (index, num) = page(0x14000).unwrap();
+    assert_eq!(index.index(), 1);
+    assert_eq!(directory[index.index()].chains(&blob, num).unwrap().next().unwrap().unwrap(), 16);
+    assert!(directory[index.index()].starts > second + 22);
+}

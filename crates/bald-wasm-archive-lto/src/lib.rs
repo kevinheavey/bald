@@ -310,3 +310,45 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
     }
     Ok(Action::Generated)
 }
+
+/// Selected lazy members are indexed by archive ordinal, never by display name.
+pub struct SelectedBitcode(Vec<Option<usize>>);
+
+impl SelectedBitcode {
+    pub fn new(members: usize) -> Self {
+        Self(vec![None; members])
+    }
+    pub fn positions(&self) -> &[Option<usize>] {
+        &self.0
+    }
+
+    pub fn admit<'a>(&mut self, index: usize, lazy: &mut [Lazy<'a>], lto: &mut Lto<'a>, opts: &Options) -> Result<()> {
+        let member = &mut lazy[index];
+        let metadata = member.bitcode_metadata.take().expect("unselected bitcode metadata");
+        let input = lto.input_count();
+        lto.add_lazy_metadata(member.name, member.bytes, metadata, opts)?;
+        self.0[index] = Some(input);
+        Ok(())
+    }
+
+    pub fn return_unreached<'a>(
+        &mut self,
+        unreached: &[usize],
+        lazy: &mut [Lazy<'a>],
+        lto: &mut Lto<'a>,
+        mut deselect: impl FnMut(usize),
+    ) -> bool {
+        let mut returned = unreached.iter().filter_map(|&member| Some((self.0[member]?, member))).collect::<Vec<_>>();
+        // Removing later inputs first keeps every pending position valid.
+        returned.sort_unstable_by(|a, b| b.cmp(a));
+        for &(input, member) in &returned {
+            lazy[member].bitcode_metadata = Some(lto.remove(input));
+            self.0[member] = None;
+            for later in self.0.iter_mut().flatten() {
+                *later -= usize::from(*later > input);
+            }
+            deselect(member);
+        }
+        !returned.is_empty()
+    }
+}

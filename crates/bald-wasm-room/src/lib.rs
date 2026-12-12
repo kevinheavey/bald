@@ -28,14 +28,14 @@ pub fn uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
     loop {
         let byte = *bytes.get(*at)?;
         *at += 1;
-        value |= u64::from(byte & 0x7f).checked_shl(shift)?;
+        if shift == 63 && byte > 1 {
+            return None;
+        }
+        value |= u64::from(byte & 0x7f) << shift;
         if byte & 0x80 == 0 {
             return Some(value);
         }
         shift += 7;
-        if shift > 63 {
-            return None;
-        }
     }
 }
 
@@ -71,10 +71,11 @@ pub fn sections(image: &[u8]) -> Option<Vec<Section>> {
 /// The name of custom section `section` of `image`, and where its contents
 /// after the name start.
 pub fn custom_name(image: &[u8], section: Section) -> Option<(&[u8], usize)> {
-    let mut at = section.payload;
-    let len = usize::try_from(uleb(image, &mut at)?).ok()?;
-    let name = image.get(at..at.checked_add(len)?)?;
-    Some((name, at + len))
+    let payload = image.get(section.payload..section.end)?;
+    let mut at = 0;
+    let len = usize::try_from(uleb(payload, &mut at)?).ok()?;
+    let end = at.checked_add(len)?;
+    Some((payload.get(at..end)?, section.payload + end))
 }
 
 /// How much room follows a section of `size` payload bytes: debug sections
@@ -111,9 +112,25 @@ fn code_span(len: usize) -> usize {
     (4..=8).map(|quarters| power / 4 * quarters).find(|&span| span >= wanted).unwrap_or(wanted)
 }
 
+/// Start of static data after applying the configured base and stack order.
+pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>) -> u64 {
+    global_base.or(stack_first).unwrap_or(1024)
+}
+
+pub struct DataExtent {
+    pub occupied: u64,
+    pub reserved: u64,
+}
+
+impl DataExtent {
+    pub fn new(start: u64, occupied: u64) -> Self {
+        Self { occupied, reserved: memory_end(start, occupied) }
+    }
+}
+
 /// Where the heap starts in an `--incremental` image whose data runs from
 /// `start` to `end`: past room for a re-placing patch to place new data in,
-/// a quarter of the data more and 64 KiB, in the steps of [`code_span`] and
+/// a quarter of the data more and 64 KiB, in the steps of `code_span` and
 /// 16-byte aligned. Data that grows within a step leaves the heap where a
 /// full link puts it.
 pub fn memory_end(start: u64, end: u64) -> u64 {
@@ -214,3 +231,40 @@ mod tests;
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn custom_names_cannot_consume_following_sections() {
+    for payload in [&[1][..], &[0x80][..], &[2, b'a'][..]] {
+        let image = [b"\0asm\x01\0\0\0".as_slice(), &[0, payload.len() as u8], payload, &[1, 0]].concat();
+        let section = sections(&image).unwrap()[0];
+        assert_eq!(custom_name(&image, section), None);
+    }
+    let image = b"\0asm\x01\0\0\0\0\x02\x01a\x01\0";
+    let section = sections(image).unwrap()[0];
+    assert_eq!(custom_name(image, section), Some((b"a".as_slice(), section.end)));
+}
+
+#[test]
+fn last_leb_byte_cannot_discard_significant_bits() {
+    let mut bytes = [0xff; 10];
+    bytes[9] = 1;
+    assert_eq!(uleb(&bytes, &mut 0), Some(u64::MAX));
+    bytes = [0x80; 10];
+    bytes[9] = 2;
+    let section = Section { id: 0, start: 0, payload: 0, end: 10 };
+    assert_eq!(custom_name(&bytes, section), None);
+    bytes[9] = 0;
+    assert_eq!(custom_name(&bytes, section), Some((&[][..], 10)));
+    assert_eq!(uleb(&padded(17), &mut 0), Some(17));
+}
+
+#[test]
+fn data_base_precedes_stack_and_reserved_end_includes_growth() {
+    assert_eq!(data_start(None, None), 1024);
+    assert_eq!(data_start(None, Some(8192)), 8192);
+    assert_eq!(data_start(Some(0), Some(8192)), 0);
+    let extent = DataExtent::new(1024, 1025);
+    assert_eq!(extent.occupied, 1025);
+    assert!(extent.reserved > extent.occupied);
+    assert!(extent.reserved.is_multiple_of(16));
+}
