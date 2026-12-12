@@ -1,0 +1,19 @@
+[package]
+name = "bald-reloc-scan-ppc64-calls"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-ppc64.workspace = true
+bald-ppc64-save-restore.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+bald-output-plt-ppc64 = { path = "../bald-output-plt-ppc64" }

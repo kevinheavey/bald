@@ -236,5 +236,3 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
 
 #[cfg(test)]
 mod tests;
-
-pub mod symbols;

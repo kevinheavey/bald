@@ -16,7 +16,7 @@ use std::time::Instant;
 pub type Beside<'a> = Box<dyn FnOnce(&bald_par::Par) + Send + 'a>;
 
 pub mod continuation;
-mod inputs;
+use bald_relink_strategy_inputs as inputs;
 mod previous;
 #[cfg(test)]
 mod tests;

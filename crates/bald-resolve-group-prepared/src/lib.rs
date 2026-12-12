@@ -1,24 +1,31 @@
-//! Resolve immutable lazy spellings in parallel, before the serial replay.
-use crate::dense::DensePasses;
+//! Resolve immutable lazy spellings in parallel, before the serial replay
+//! of group passes: each member's names, by their dense ids (`find`).
 use bald_input_name::{NameHashKeys, name_confirm};
 use bald_input_types::LazySym;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use rayon::prelude::*;
 
+/// What replaying one member does to the dense name states.
 #[derive(Clone)]
-pub(super) struct Actions {
-    pub(super) references: Vec<(usize, usize, bool)>,
-    pub(super) definitions: Vec<usize>,
-    pub(super) weak: Vec<usize>,
+pub struct Actions {
+    pub references: Vec<(usize, usize, bool)>,
+    pub definitions: Vec<usize>,
+    pub weak: Vec<usize>,
 }
 
-pub(super) fn collect<'link, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
+/// Each lazy member's actions; none for other inputs.
+pub fn collect<'link, T, F, R>(
     par: &bald_par::Par,
     files: &[T],
     keys: &NameHashKeys,
-    dense: &DensePasses<'link>,
+    find: &F,
     rename: &R,
-) -> Vec<Option<Actions>> {
+) -> Vec<Option<Actions>>
+where
+    T: ExtractionInput<'link>,
+    F: Fn(u64, &[u8]) -> Option<usize> + Sync,
+    R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
+{
     par.iter(files)
         .map(|file| {
             let ExtractionView::Summary { syms, meta, lazy: true, .. } = file.extraction_view() else {
@@ -40,7 +47,7 @@ pub(super) fn collect<'link, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&
                 } else {
                     meta.get(index).map_or_else(|| name_confirm(keys, name), |meta| meta.c)
                 };
-                if let Some(id) = dense.find(hash, name) {
+                if let Some(id) = find(hash, name) {
                     if matches!(symbol, LazySym::WeakUndef(_)) {
                         actions.weak.push(id);
                     } else if reference {
@@ -56,6 +63,3 @@ pub(super) fn collect<'link, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,0 +1,32 @@
+[package]
+name = "bald-resolve-extract-held"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-input-name.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-par.workspace = true
+bald-resolve-extract-chosen.workspace = true
+bald-resolve-extract-demand.workspace = true
+bald-resolve-extract-queue.workspace = true
+bald-resolve-extract-seed-inputs.workspace = true
+bald-resolve-extract-shadows.workspace = true
+bald-resolve-extract-types.workspace = true
+bald-resolve-extract-worklist.workspace = true
+bald-resolve-group-growing.workspace = true
+bald-resolve-lazy-table.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-resolve-types.workspace = true
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

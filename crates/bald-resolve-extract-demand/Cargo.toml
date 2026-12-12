@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-dso-definitions.workspace = true
 bald-resolve-demand-preparation.workspace = true
 bald-resolve-demand-state.workspace = true
+bald-resolve-extract-demand-interest.workspace = true
 bald-script-name.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

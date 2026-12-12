@@ -9,7 +9,7 @@ const HEADER_LEN: usize = 40;
 const MAX_LEN: usize = HEADER_LEN + RECORD_LEN * 65536;
 const MAGIC: &[u8; 8] = b"BALDRSIN";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Record {
+pub struct Record {
     path: u64,
     pub size: u64,
     pub time: bald_input_name::NoteTime,
@@ -25,12 +25,12 @@ impl Record {
         self.path == other.path
     }
 }
-pub(super) fn path(history: &Path) -> PathBuf {
+pub fn path(history: &Path) -> PathBuf {
     let mut name = history.as_os_str().to_os_string();
     name.push(".inputs");
     PathBuf::from(name)
 }
-pub(super) fn encode(records: &[Record], output: &Path) -> Option<Vec<u8>> {
+pub fn encode(records: &[Record], output: &Path) -> Option<Vec<u8>> {
     let identity = output_identity(output)?;
     let mut data = Vec::with_capacity(HEADER_LEN + records.len() * RECORD_LEN);
     data.extend_from_slice(MAGIC);
@@ -50,7 +50,7 @@ pub(super) fn encode(records: &[Record], output: &Path) -> Option<Vec<u8>> {
     }
     Some(data)
 }
-pub(super) fn output_identity(path: &Path) -> Option<u64> {
+pub fn output_identity(path: &Path) -> Option<u64> {
     let metadata = std::fs::metadata(path).ok()?;
     if !metadata.is_file() {
         return None;
@@ -63,12 +63,12 @@ pub(super) fn output_identity(path: &Path) -> Option<u64> {
     (metadata.len(), time.mtime_ns, time.stamp).hash(&mut hash);
     Some(hash.finish())
 }
-pub(super) fn checksum(data: &[u8]) -> u64 {
+pub fn checksum(data: &[u8]) -> u64 {
     data.iter().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3))
 }
 /// Rebind only the output timestamp of a proven null. The caller captures
 /// both identities before release and verifies the policy's original scope.
-pub(super) fn rebind(history: &Path, expected: u64, before: u64, after: u64) -> Option<Vec<u8>> {
+pub fn rebind(history: &Path, expected: u64, before: u64, after: u64) -> Option<Vec<u8>> {
     let mut data = Vec::new();
     bald_input_cache_io::open_regular::<false>(&path(history))
         .ok()?
@@ -89,7 +89,7 @@ pub(super) fn rebind(history: &Path, expected: u64, before: u64, after: u64) -> 
     Some(data)
 }
 
-pub(super) fn read(history: &Path, expected: u64, count: usize, output: &Path) -> Option<Vec<Record>> {
+pub fn read(history: &Path, expected: u64, count: usize, output: &Path) -> Option<Vec<Record>> {
     if expected == 0 || !(129..=65536).contains(&count) {
         return None;
     }

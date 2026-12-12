@@ -9,7 +9,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-pe-incr-live-users.workspace = true
 bald-coff-types.workspace = true
 bald-pe-incr-namespace.workspace = true
 bald-pe-incr-names.workspace = true
@@ -20,6 +19,7 @@ bald-pe-incr-model.workspace = true
 bald-pe-incr-record-types.workspace = true
 bald-pe-incr-roots.workspace = true
 bald-pe-incr-selection.workspace = true
+bald-pe-incr-selection-deps.workspace = true
 bald-pe-incr-source-state.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-write-plan.workspace = true

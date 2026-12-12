@@ -51,6 +51,7 @@ bald-pe-relink-warnings.workspace = true
 bald-pe-incr-archive.workspace = true
 bald-pe-pdb.workspace = true
 bald-pe-resources.workspace = true
+bald-pe-resources-read.workspace = true
 bald-pe-write-link.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true

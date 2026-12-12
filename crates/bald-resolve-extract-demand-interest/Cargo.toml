@@ -1,0 +1,23 @@
+[package]
+name = "bald-resolve-extract-demand-interest"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-dynamic.workspace = true
+bald-input-name.workspace = true
+bald-par.workspace = true
+bald-resolve-demand-preparation.workspace = true
+bald-resolve-demand-state.workspace = true
+bald-resolve-extract-types.workspace = true
+bald-resolve-types.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

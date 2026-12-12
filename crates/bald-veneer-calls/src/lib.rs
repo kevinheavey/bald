@@ -26,7 +26,7 @@ pub struct VeneerLayout<'view, 'link> {
     /// Resolution distinguishes defined address zero from a weak undefined call.
     pub resolution: Option<&'view Resolution<'link>>,
     /// A ppc64 link, whose calls may need a thunk at any distance too (see
-    /// `bald_reloc_scan_ppc64::calls`); the key says which.
+    /// `bald_reloc_scan_ppc64_calls`); the key says which.
     pub ppc64: Option<bald_ppc64_calls::Calls<'view, 'link>>,
     /// A ppc32 link, whose thunks are longer and whose calls may go through
     /// the PLT.
