@@ -116,7 +116,7 @@ enum Named {
 pub type DebugProbe = fn(&[&std::path::Path]) -> Option<bool>;
 
 pub const HELP: &str = include_str!("help.txt");
-pub type InputProbe = fn(&mut dyn Iterator<Item = &std::path::Path>) -> bool;
+pub type InputProbe = fn(&bald_par::Par, &mut dyn Iterator<Item = &std::path::Path>) -> bool;
 type Parsed = Option<(Options, bald_args_diagnostics::Diagnostics)>;
 
 pub fn parse(args: &[&str], process_lifetime: bool) -> Result<Option<(Options, bald_args_diagnostics::Diagnostics)>> {
@@ -137,7 +137,12 @@ pub fn parse_link(
 }
 
 /// Speculatively parse a command whose inputs may establish a Wasm link.
-pub fn parse_detected(args: &[&str], process_lifetime: bool, probe: InputProbe) -> Option<Result<Parsed>> {
+pub fn parse_detected(
+    par: &bald_par::Par,
+    args: &[&str],
+    process_lifetime: bool,
+    probe: InputProbe,
+) -> Option<Result<Parsed>> {
     let mut detected = false;
     let debug = |paths: &[&std::path::Path]| bald_debug_probe::sample(paths.iter().copied());
     let result = parse_with(
@@ -146,7 +151,7 @@ pub fn parse_detected(args: &[&str], process_lifetime: bool, probe: InputProbe) 
         bald_env::incremental(),
         bald_env::default_incremental(),
         Some(debug),
-        Some((probe, &mut detected)),
+        Some((probe, par, &mut detected)),
     );
     detected.then_some(result)
 }
@@ -157,7 +162,7 @@ fn parse_with(
     requested_incremental: Option<bool>,
     default_incremental: bool,
     debug_info: Option<DebugProbe>,
-    probe: Option<(InputProbe, &mut bool)>,
+    probe: Option<(InputProbe, &bald_par::Par, &mut bool)>,
 ) -> Result<Option<(Options, bald_args_diagnostics::Diagnostics)>> {
     let mut opts =
         Options { reproduce: bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from), ..Options::default() };
@@ -488,7 +493,7 @@ fn parse_with(
     if let Some(mode) = rsp_quoting.filter(|mode| !matches!(*mode, "posix" | "windows")) {
         option_error.get_or_insert_with(|| message(format!("invalid response file quoting: {mode}")));
     }
-    if let Some((probe, detected)) = probe {
+    if let Some((probe, par, detected)) = probe {
         binary_scope.finish(&mut inputs);
         let mut paths = inputs
             .iter()
@@ -498,7 +503,7 @@ fn parse_with(
             })
             .peekable();
         *detected = if paths.peek().is_some() {
-            probe(&mut paths)
+            probe(par, &mut paths)
         } else {
             let mut misses = Vec::new();
             let libraries: Vec<_> = inputs
@@ -508,7 +513,7 @@ fn parse_with(
                     library(name, &search, mode.search.static_only(output.prefer_shared_libraries()), &mut misses).ok()
                 })
                 .collect();
-            probe(&mut libraries.iter().map(PathBuf::as_path))
+            probe(par, &mut libraries.iter().map(PathBuf::as_path))
         };
         if !*detected {
             return Ok(None);

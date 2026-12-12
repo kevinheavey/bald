@@ -162,17 +162,20 @@ fn link_inner<'arg: 'link, 'link>(
     // patch when changed objects drifted only in relocation-free bytes.
     // A patch that fails midway falls through to the full link, which
     // rewrites the output from scratch.
-    if let Some(result) = complete_fast_relink(
-        input_context,
-        cache_commit,
-        cached_elf_relink(input_context, args),
-        &args.common.output,
-        args.common.map_file.as_deref(),
-        output_transaction,
-        diagnostics,
-        args.common.stats,
-        timer,
-    ) {
+    if let Some(result) = bald_par::temp_root(|par| {
+        complete_fast_relink(
+            par,
+            input_context,
+            cache_commit,
+            cached_elf_relink(par, input_context, args),
+            &args.common.output,
+            args.common.map_file.as_deref(),
+            output_transaction,
+            diagnostics,
+            args.common.stats,
+            timer,
+        )
+    }) {
         return result;
     }
     // Once fast relinking declines, the full link needs its worker pool.
@@ -521,18 +524,21 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         let Some(post_pool) = precreated_post_pool.as_ref() else {
             anyhow::bail!("deferred bootstrap requires a precreated post pool")
         };
-        let verdict = bald_par::Par::install(post_pool, |_| cached_elf_relink(input_context, args));
-        if let Some(result) = complete_fast_relink(
-            input_context,
-            cache_commit,
-            verdict,
-            &args.common.output,
-            args.common.map_file.as_deref(),
-            output_transaction,
-            diagnostics,
-            args.common.stats,
-            timer,
-        ) {
+        let verdict = bald_par::Par::install(post_pool, |par| cached_elf_relink(par, input_context, args));
+        if let Some(result) = bald_par::temp_root(|par| {
+            complete_fast_relink(
+                par,
+                input_context,
+                cache_commit,
+                verdict,
+                &args.common.output,
+                args.common.map_file.as_deref(),
+                output_transaction,
+                diagnostics,
+                args.common.stats,
+                timer,
+            )
+        }) {
             if let Some(post_pool) = precreated_post_pool.take() {
                 let _retained_pool = LinkLifetime::new(post_pool, one_shot);
             }
@@ -547,18 +553,21 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     // Keep bootstrap construction out of the expansion sample.
     timer.phase("bootstrap-pool");
     if matches!(fast_relink_check, FastRelinkCheck::BootstrapPool) {
-        let verdict = bald_par::Par::install(&bootstrap_pool, |_| cached_elf_relink(input_context, args));
-        if let Some(result) = complete_fast_relink(
-            input_context,
-            cache_commit,
-            verdict,
-            &args.common.output,
-            args.common.map_file.as_deref(),
-            output_transaction,
-            diagnostics,
-            args.common.stats,
-            timer,
-        ) {
+        let verdict = bald_par::Par::install(&bootstrap_pool, |par| cached_elf_relink(par, input_context, args));
+        if let Some(result) = bald_par::temp_root(|par| {
+            complete_fast_relink(
+                par,
+                input_context,
+                cache_commit,
+                verdict,
+                &args.common.output,
+                args.common.map_file.as_deref(),
+                output_transaction,
+                diagnostics,
+                args.common.stats,
+                timer,
+            )
+        }) {
             // A one-shot process leaves these to exit. Teardown before the main
             // process notifies its caller would put an executor implementation
             // detail back on the null/patch critical path.
