@@ -39,7 +39,7 @@ pub fn missing(
     let types = offsets(true)?;
     Ok(units::<false>(sections.info, sections.endian)?
         .into_iter()
-        .filter(|unit| unit.type_signature.is_none())
+        .filter(|unit| unit.type_unit.is_none())
         .filter(|unit| {
             !(names.contains(&unit.offset) && types.contains(&unit.offset))
                 && !assembler::label_only_assembler(sections, unit)

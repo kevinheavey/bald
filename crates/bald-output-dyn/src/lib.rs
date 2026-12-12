@@ -294,8 +294,10 @@ pub fn write_dynamic<'link>(
             tlsdesc: sections.tlsdesc.as_deref(),
             got_addr: layout.got_addr,
             sparc_registers: &metadata.sparc_registers,
-            variant_cc: matches!(layout.arch.e_machine(), bald_elf_types::EM_AARCH64 | bald_elf_types::EM_RISCV)
-                && metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc),
+            variant_cc: layout
+                .arch
+                .variant_cc()
+                .filter(|_| metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc)),
             sections: table::TableSections {
                 dynsym: sections.dynsym_sec,
                 dynstr: sections.dynstr_sec,

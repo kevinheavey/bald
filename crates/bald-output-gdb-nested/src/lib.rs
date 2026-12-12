@@ -84,7 +84,7 @@ pub fn discover(par: &bald_par::Par, sections: &DebugSections<'_>, strings: &Str
     Ok({
         par.iter(&units)
             .with_max_len(1)
-            .filter(|unit| unit.type_signature.is_none())
+            .filter(|unit| unit.type_unit.is_none())
             .filter_map(|unit| unit_names(&dwarf, unit, sections.endian).ok().flatten())
             .collect()
     })

@@ -512,9 +512,10 @@ pub fn apply_section<'link>(
                     }
                 }
             }
-            R_SPARC_TLS_GD_HI22 | R_SPARC_TLS_GD_LO10 | R_SPARC_TLS_GD_ADD | R_SPARC_TLS_GD_CALL => {
-                general_dynamic(&s, dst, rela, sym, sa, p, insn)?;
-            }
+            R_SPARC_TLS_GD_HI22 => general_dynamic(&s, dst, (rela, Gd::High), sym, sa, p, insn)?,
+            R_SPARC_TLS_GD_LO10 => general_dynamic(&s, dst, (rela, Gd::Low), sym, sa, p, insn)?,
+            R_SPARC_TLS_GD_ADD => general_dynamic(&s, dst, (rela, Gd::Add), sym, sa, p, insn)?,
+            R_SPARC_TLS_GD_CALL => general_dynamic(&s, dst, (rela, Gd::Call), sym, sa, p, insn)?,
             R_SPARC_TLS_LDM_HI22 | R_SPARC_TLS_LDM_LO10 => {
                 let v = if layout.shared {
                     (layout.got_addr + layout.got.offset_of(GotEntry::TlsLdIndex)?)
@@ -623,6 +624,12 @@ fn symbol_size(s: &Section<'_, '_>, sym: usize) -> u64 {
         Some(s.layout.deletions),
     )
 }
+enum Gd {
+    High,
+    Low,
+    Add,
+    Call,
+}
 
 /// One member of a general-dynamic sequence:
 ///
@@ -638,13 +645,12 @@ fn symbol_size(s: &Section<'_, '_>, sym: usize) -> u64 {
 fn general_dynamic(
     s: &Section<'_, '_>,
     dst: &mut [u8],
-    rela: &bald_elf_abi::Rela,
+    (rela, role): (&bald_elf_abi::Rela, Gd),
     sym: usize,
     sa: u64,
     p: u64,
     insn: u32,
 ) -> Result<()> {
-    let rtype = r_type(rela.rtype());
     let off = rela.r_offset as usize;
     let a = rela.r_addend;
     let layout = s.layout;
@@ -652,46 +658,37 @@ fn general_dynamic(
     let tpoff = sa.wrapping_sub(layout.tp_addr);
     let form = tls_form(layout.shared, s.interposable(sym));
     let slot = |kind| -> Result<u64> { Ok(s.slot(sym, kind)?.wrapping_add_signed(a).wrapping_sub(got)) };
-    match (rtype, form) {
-        (R_SPARC_TLS_GD_HI22, TlsForm::GeneralDynamic) => {
-            patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TlsIndex)?, 31))
-        }
-        (R_SPARC_TLS_GD_HI22, TlsForm::InitialExec) => {
-            patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TpOff)?, 31))
-        }
-        (R_SPARC_TLS_GD_HI22, TlsForm::LocalExec) => patch(dst, off, 0x3f_ffff, bits::<10>(!tpoff, 31)),
-        (R_SPARC_TLS_GD_LO10, TlsForm::GeneralDynamic) => {
-            patch(dst, off, 0x3ff, bits::<0>(slot(GotEntry::TlsIndex)?, 9))
-        }
+    match (role, form) {
+        (Gd::High, TlsForm::GeneralDynamic) => patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TlsIndex)?, 31)),
+        (Gd::High, TlsForm::InitialExec) => patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TpOff)?, 31)),
+        (Gd::High, TlsForm::LocalExec) => patch(dst, off, 0x3f_ffff, bits::<10>(!tpoff, 31)),
+        (Gd::Low, TlsForm::GeneralDynamic) => patch(dst, off, 0x3ff, bits::<0>(slot(GotEntry::TlsIndex)?, 9)),
         // add %rs1, %rs2, %rd  ->  or %rs1, slot, %rd
-        (R_SPARC_TLS_GD_LO10, TlsForm::InitialExec) => {
+        (Gd::Low, TlsForm::InitialExec) => {
             Be::put_at::<u32>(dst, off, 0x8010_2000 | rs1(insn) | rd(insn) | bits::<0>(slot(GotEntry::TpOff)?, 9))
         }
         // add %rs1, %rs2, %rd  ->  xor %rs1, %lox(offset), %rd
-        (R_SPARC_TLS_GD_LO10, TlsForm::LocalExec) => {
+        (Gd::Low, TlsForm::LocalExec) => {
             Be::put_at::<u32>(dst, off, 0x8018_2000 | rs1(insn) | rd(insn) | lox10_tp(tpoff))
         }
-        (R_SPARC_TLS_GD_ADD, TlsForm::GeneralDynamic) => {}
+        (Gd::Add, TlsForm::GeneralDynamic) => {}
         // add %rs1, %rs2, %rd  ->  ldx [%rs1 + %rs2], %rd
-        (R_SPARC_TLS_GD_ADD, TlsForm::InitialExec) => {
-            Be::put_at::<u32>(dst, off, 0xc058_0000 | rs1(insn) | rs2(insn) | rd(insn))
-        }
+        (Gd::Add, TlsForm::InitialExec) => Be::put_at::<u32>(dst, off, 0xc058_0000 | rs1(insn) | rs2(insn) | rd(insn)),
         // add %rs1, %rs2, %rd  ->  add %g7, %rs2, %rd
-        (R_SPARC_TLS_GD_ADD, TlsForm::LocalExec) => Be::put_at::<u32>(dst, off, 0x8001_c000 | rs2(insn) | rd(insn)),
-        (R_SPARC_TLS_GD_CALL, TlsForm::GeneralDynamic) => {
+        (Gd::Add, TlsForm::LocalExec) => Be::put_at::<u32>(dst, off, 0x8001_c000 | rs2(insn) | rd(insn)),
+        (Gd::Call, TlsForm::GeneralDynamic) => {
             let v = s.tls_get_addr()?.wrapping_add_signed(a).wrapping_sub(p);
             patch(dst, off, 0x3fff_ffff, bits::<2>(v, 31));
         }
         // The call becomes the instruction from its delay slot (the load,
         // already rewritten: relocations apply backwards), and the delay
         // slot adds TP, keeping the order the branch's delay gave them.
-        (R_SPARC_TLS_GD_CALL, TlsForm::InitialExec) => {
+        (Gd::Call, TlsForm::InitialExec) => {
             let delayed = Be::get_at::<u32>(dst, off + 4);
             Be::put_at::<u32>(dst, off, delayed);
             Be::put_at::<u32>(dst, off + 4, ADD_G7_O0_O0);
         }
-        (R_SPARC_TLS_GD_CALL, TlsForm::LocalExec) => Be::put_at::<u32>(dst, off, NOP),
-        _ => unreachable!("not a general-dynamic relocation"),
+        (Gd::Call, TlsForm::LocalExec) => Be::put_at::<u32>(dst, off, NOP),
     }
     Ok(())
 }

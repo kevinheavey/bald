@@ -1,4 +1,6 @@
-use bald_elf_incr_errata_state::{Rewrite, Section, decode_section, decode_stub, encode_section, stub_key, stub_value};
+use bald_elf_incr_errata_state::{
+    Rewrite, Section, checked_section, decode_stub, encode_section, stub_key, stub_value,
+};
 use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_patch::{FieldWrite, PatchMode};
 use bald_input_cache_state::CacheRead;
@@ -172,7 +174,7 @@ pub fn prepare(
                     .unwrap_or(slot_end.checked_sub(base)?);
                 let section = match tree.get(u128::from(base))? {
                     Some(row) => {
-                        let section = decode_section(&row)?;
+                        let section = checked_section(&row)?.into_draft();
                         if section.input != (input.index() as u32)
                             || section.offset != base
                             || section.address != address
@@ -266,7 +268,7 @@ pub fn prepare(
                 }
                 if intersects((base, body_end), (stub, stub_end)) {
                     let row = tree.get(u128::from(owner))??;
-                    let mut provider = decode_section(&row)?;
+                    let mut provider = checked_section(&row)?.into_draft();
                     let index = provider.rewrites.iter().position(|r| r.offset == site && r.stub == Some(stub))?;
                     let old = &provider.rewrites[index];
                     verify_stub(&image, &provider, old)?;

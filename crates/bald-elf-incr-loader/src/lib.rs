@@ -16,6 +16,25 @@ pub struct LoaderSite<Row> {
 /// A cached site with an absolute RELA file offset, or a packed RELR site.
 pub type Site = LoaderSite<u64>;
 
+#[derive(PartialEq, Eq)]
+struct RuntimeAddress(u64);
+struct RelaFileOffset(u64);
+struct CheckedSite {
+    address: RuntimeAddress,
+    row: Option<RelaFileOffset>,
+}
+impl Site {
+    fn checked(self) -> Option<CheckedSite> {
+        self.address.checked_add(8)?;
+        let row = if let Some(offset) = self.row {
+            offset.checked_add(24)?;
+            Some(RelaFileOffset(offset))
+        } else {
+            None
+        };
+        Some(CheckedSite { address: RuntimeAddress(self.address), row })
+    }
+}
 fn number(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().unwrap())
 }
@@ -76,10 +95,7 @@ impl<'a> View<'a> {
             if previous.is_some_and(|old| old >= current) {
                 return None;
             }
-            site.address.checked_add(8)?;
-            if let Some(row) = site.row {
-                row.checked_add(24)?;
-            }
+            site.checked()?;
             previous = Some(current);
         }
         Some(view)
@@ -120,20 +136,22 @@ impl Repair {
 /// Packed RELR owns no independent addend: its image field is repaired by
 /// the caller's authenticated last-writer byte mask instead.
 pub fn repair(site: Site, image: &[u8], address: u64, old: u64, new: u64) -> Option<Repair> {
+    repair_checked(site.checked()?, image, RuntimeAddress(address), old, new)
+}
+fn repair_checked(site: CheckedSite, image: &[u8], address: RuntimeAddress, old: u64, new: u64) -> Option<Repair> {
     if site.address != address {
         return None;
     }
-    site.address.checked_add(8)?;
-    let Some(offset) = site.row else {
+    let Some(RelaFileOffset(offset)) = site.row else {
         return Some(Repair::Unchanged);
     };
     let start = usize::try_from(offset).ok()?;
     let row = image.get(start..start.checked_add(24)?)?;
-    if number(&row[..8]) != address
+    if number(&row[..8]) != address.0
         || number(&row[8..16]) != u64::from(bald_elf_types::R_X86_64_RELATIVE)
         || number(&row[16..]) != old
     {
         return None;
     }
-    Some(if old != new { Repair::Write { offset: offset.checked_add(16)?, addend: new } } else { Repair::Unchanged })
+    Some(if old != new { Repair::Write { offset: offset + 16, addend: new } } else { Repair::Unchanged })
 }

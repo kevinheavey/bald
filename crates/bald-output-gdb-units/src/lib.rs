@@ -34,6 +34,11 @@ impl DebugSections<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct TypeUnit {
+    pub signature: u64,
+    pub offset: u64,
+}
 /// A unit header, as far as the index cares about it.
 pub struct Unit {
     pub offset: u64,
@@ -44,8 +49,7 @@ pub struct Unit {
     pub offset_size: u8,
     pub abbrev_offset: u64,
     /// DWARF 5 type units and `.debug_types` units.
-    pub type_signature: Option<u64>,
-    pub type_offset: u64,
+    pub type_unit: Option<TypeUnit>,
     /// Where the root DIE starts.
     pub die_offset: usize,
     /// Exclusive end of this unit in its containing section.
@@ -99,8 +103,8 @@ pub fn units<const DWARF4_TYPES: bool>(section: &[u8], endian: Endian) -> Result
             addr_size = r.u8()?;
             type_unit = DWARF4_TYPES;
         }
-        let (type_signature, type_offset) =
-            if type_unit { (Some(r.u64()?), r.offset(offset_size)?) } else { (None, 0) };
+        let type_unit =
+            if type_unit { Some(TypeUnit { signature: r.u64()?, offset: r.offset(offset_size)? }) } else { None };
         if r.bytes.position() > end {
             bail!("malformed DWARF: unit header exceeds its declared length");
         }
@@ -111,8 +115,7 @@ pub fn units<const DWARF4_TYPES: bool>(section: &[u8], endian: Endian) -> Result
             addr_size,
             offset_size,
             abbrev_offset,
-            type_signature,
-            type_offset,
+            type_unit,
             die_offset: r.bytes.position(),
             end_offset: end,
         });

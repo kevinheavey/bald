@@ -193,7 +193,7 @@ pub fn configure_dynamic_sections(
             + 2 * u64::from(tlsdesc.as_ref().is_some_and(|plan| plan.lazy.is_some()))
             + metadata.sparc_registers.len() as u64
             + u64::from(
-                matches!(opts.arch, Arch::Aarch64 | Arch::Aarch64Be | Arch::Riscv64 | Arch::Riscv32)
+                opts.arch.variant_cc().is_some()
                     && metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc),
             )
             + u64::from(opts.gnu_flags_1 != 0)

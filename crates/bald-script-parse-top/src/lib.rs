@@ -7,6 +7,27 @@ use bald_script_parse_expr::{AssignmentOrName, ExprParser, ProvideKind};
 use bald_script_parse_state::{Acc, InputTarget, Parser, Result, SectionsSeen};
 use bald_script_sections::{Command, OutputSection, SecCommand};
 use bald_script_types::ScriptInput;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeaderOption {
+    At,
+    Align,
+    AlignWithInput,
+    Subalign,
+    ReadOnly,
+    Writable,
+    Special,
+}
+impl HeaderOption {
+    fn stage(self, lld: bool) -> u8 {
+        match self {
+            Self::At => 1,
+            Self::Align | Self::AlignWithInput => 2,
+            Self::Subalign => 3,
+            Self::Writable if lld => 5,
+            Self::ReadOnly | Self::Writable | Self::Special => 4,
+        }
+    }
+}
 pub trait TopParser {
     fn script_into(&mut self, acc: &mut Acc) -> Result<()>;
     fn include(
@@ -556,31 +577,35 @@ impl<'a> TopParser for Parser<'a> {
                 return Err("quoted output-section header option".into());
             }
             let w = self.ident()?;
-            let stage = match (w.as_str(), self.st.lld) {
-                ("AT", _) => 1,
-                ("ALIGN", _) | ("ALIGN_WITH_INPUT", false) => 2,
-                ("SUBALIGN", _) => 3,
-                ("ONLY_IF_RO", _) | ("SPECIAL", false) | ("ONLY_IF_RW", false) => 4,
-                ("ONLY_IF_RW", true) => 5,
+            let option = match (w.as_str(), self.st.lld) {
+                ("AT", _) => HeaderOption::At,
+                ("ALIGN", _) => HeaderOption::Align,
+                ("ALIGN_WITH_INPUT", false) => HeaderOption::AlignWithInput,
+                ("SUBALIGN", _) => HeaderOption::Subalign,
+                ("ONLY_IF_RO", _) => HeaderOption::ReadOnly,
+                ("ONLY_IF_RW", _) => HeaderOption::Writable,
+                ("SPECIAL", false) => HeaderOption::Special,
                 _ => return Err(format!("unexpected `{w}` before the body of {}", sec.name).into()),
             };
+            let stage = option.stage(self.st.lld);
             if !header.advance(stage, false) {
-                if w == "ALIGN" && sec.align_with_input || w == "ALIGN_WITH_INPUT" && sec.align.is_some() {
+                if option == HeaderOption::Align && sec.align_with_input
+                    || option == HeaderOption::AlignWithInput && sec.align.is_some()
+                {
                     return Err("ALIGN_WITH_INPUT and ALIGN(...) cannot be combined".into());
                 }
                 return Err(format!("repeated or misordered output-section option `{w}`").into());
             }
-            match w.as_str() {
-                "ALIGN" => sec.align = Some(self.paren_expr()?),
-                "SUBALIGN" => sec.subalign = Some(self.paren_expr()?),
+            match option {
+                HeaderOption::Align => sec.align = Some(self.paren_expr()?),
+                HeaderOption::Subalign => sec.subalign = Some(self.paren_expr()?),
                 // `AT(expr)` is the load address; `AT>region` allocates one
                 // from a memory region (parsed in the trailer below).
-                "AT" => sec.at = Some(self.paren_expr()?),
-                "ALIGN_WITH_INPUT" => sec.align_with_input = true,
-                "ONLY_IF_RO" => sec.only_if_write = Some(false),
-                "ONLY_IF_RW" => sec.only_if_write = Some(true),
-                "SPECIAL" => sec.special = true,
-                _ => unreachable!("validated header option"),
+                HeaderOption::At => sec.at = Some(self.paren_expr()?),
+                HeaderOption::AlignWithInput => sec.align_with_input = true,
+                HeaderOption::ReadOnly => sec.only_if_write = Some(false),
+                HeaderOption::Writable => sec.only_if_write = Some(true),
+                HeaderOption::Special => sec.special = true,
             }
         }
         self.section_contents(&mut sec)?;

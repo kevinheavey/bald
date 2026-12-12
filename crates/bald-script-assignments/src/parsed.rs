@@ -4,9 +4,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::hash_map::Entry;
 
 #[derive(Default)]
-pub struct Parsed {
-    generated: Option<FxHashMap<Box<[u8]>, Option<AssignId>>>,
-    prior_user: bool,
+pub struct Parsed(State);
+#[derive(Default)]
+enum State {
+    #[default]
+    Empty,
+    Tracking(FxHashMap<Box<[u8]>, Option<AssignId>>),
+    Rebuild,
 }
 
 impl Parsed {
@@ -30,12 +34,12 @@ impl Parsed {
 
     #[cold]
     fn reserved_user(&mut self, name: &[u8]) {
-        if let Some(generated) = &mut self.generated {
+        if let State::Tracking(generated) = &mut self.0 {
             generated.insert(name.into(), None);
         } else {
             // An earlier user name may collide with a future generated name.
             // Leave that rare script to the general immutable-AST rebuild.
-            self.prior_user = true;
+            self.0 = State::Rebuild;
         }
     }
 
@@ -43,10 +47,15 @@ impl Parsed {
     pub fn generated(&mut self, assignment: &Assign) {
         let name = assignment.name.as_bytes();
         if !name.starts_with(b"__load_") {
-            self.prior_user = true;
-            self.generated = None;
-        } else if !self.prior_user {
-            match self.generated.get_or_insert_default().entry(name.into()) {
+            self.0 = State::Rebuild;
+        } else {
+            if matches!(self.0, State::Empty) {
+                self.0 = State::Tracking(FxHashMap::default());
+            }
+            let State::Tracking(generated) = &mut self.0 else {
+                return;
+            };
+            match generated.entry(name.into()) {
                 Entry::Vacant(slot) => {
                     slot.insert(Some(assignment.id));
                 }
@@ -60,6 +69,9 @@ impl Parsed {
     }
 
     pub(crate) fn finish(self) -> Option<FxHashSet<AssignId>> {
-        self.generated.map(|generated| generated.into_values().flatten().collect())
+        let State::Tracking(generated) = self.0 else {
+            return None;
+        };
+        Some(generated.into_values().flatten().collect())
     }
 }
