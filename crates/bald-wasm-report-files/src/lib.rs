@@ -1,3 +1,6 @@
+//! The files a WebAssembly link writes beside its output: checked before
+//! linking, and the dependency file and saved outputs written after.
+#![forbid(unsafe_code)]
 use anyhow::{Result, ensure};
 use bald_input_load::InputContext;
 use bald_output_io::OutputTransaction;

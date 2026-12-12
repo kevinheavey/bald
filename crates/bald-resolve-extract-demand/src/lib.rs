@@ -1,14 +1,13 @@
 //! GNU --as-needed retention with cached first-read facts and DT_NEEDED-aware DSO references.
-use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
+use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
 use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
-use bald_resolve_demand_state::catalog::Names;
 use bald_resolve_demand_state::definers;
-use bald_resolve_demand_state::hits::HitCache;
 use bald_resolve_demand_state::{FirstSeen, PluginRescan};
+use bald_resolve_extract_demand_interest::Interest;
 use bald_resolve_extract_types::demand::{Kind as DemandKind, group_limit, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
@@ -88,45 +87,6 @@ pub fn at_group_read<'link, T: ExtractionInput<'link>>(
     }
     demand.evaluate(par, &[library], Some(cache));
     demand.known.get(&library).copied().unwrap_or(false)
-}
-#[derive(Clone)]
-struct Interest {
-    names: Arc<Names>,
-    renames: FxHashMap<(u64, usize), (u64, usize)>,
-    /// Each input's matches against these names and renames.
-    hits: Arc<HitCache<(usize, DemandKind)>>,
-}
-impl Interest {
-    fn new(
-        par: &bald_par::Par,
-        keys: &NameHashKeys,
-        dsos: &[&SharedObject<'_>],
-        weak: bool,
-    ) -> (Self, Vec<Vec<usize>>) {
-        let total: usize = dsos.iter().map(|dso| dso.defs.len()).sum();
-        let largest = dsos.iter().map(|dso| dso.defs.len()).max().unwrap_or(0);
-        let parallel = preparation::selected(total, largest);
-        let mut names = Names::new(total, largest, weak);
-        let by_library = if parallel {
-            preparation::hashes(par, keys, dsos)
-                .into_iter()
-                .map(|hashes| hashes.into_iter().map(|(hash, len)| names.insert(hash, len)).collect())
-                .collect()
-        } else {
-            dsos.iter()
-                .map(|dso| match dso.defs.confirms(par, keys) {
-                    Some(confirms) => dso
-                        .defs
-                        .keys()
-                        .zip(confirms)
-                        .map(|(name, &confirm)| names.insert(confirm, name.len()))
-                        .collect(),
-                    None => dso.defs.keys().map(|name| names.insert(name_confirm(keys, name), name.len())).collect(),
-                })
-                .collect()
-        };
-        (Self { names: Arc::new(names), renames: FxHashMap::default(), hits: Arc::default() }, by_library)
-    }
 }
 /// Cached --as-needed names and facts; later queries scan only new live inputs.
 #[derive(Clone)]
@@ -459,7 +419,14 @@ impl DemandScan {
         if limit <= demand.files.len() && self.scanned == demand.live[..limit] {
             return;
         }
-        let hits = demand.hits(par, &self.interest, limit, &self.scanned);
+        let hits = self.interest.hits(
+            par,
+            demand.name_hash_keys,
+            (demand.files, demand.live),
+            demand.plugin_rescan.as_deref(),
+            limit,
+            &self.scanned,
+        );
         self.merge(hits.into_iter());
         self.scanned.copy_from_slice(&demand.live[..limit]);
     }
@@ -841,29 +808,6 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             }
         }
     }
-    fn hits(&self, par: &Par, interest: &Interest, limit: usize, scanned: &[bool]) -> Vec<Vec<(usize, DemandKind)>> {
-        par.iter(&self.files[..limit])
-            .zip(&self.live[..limit])
-            .zip(scanned)
-            .enumerate()
-            .map(|(index, ((file, &live), &scanned))| {
-                if !live || scanned {
-                    return Vec::new();
-                }
-                let plugin = file.is_plugin_input()
-                    || self.plugin_rescan.as_ref().is_some_and(|policy| policy.inputs.contains(&index));
-                let identity = match file.extraction_view() {
-                    ExtractionView::Object(object) => std::ptr::from_ref(object) as usize,
-                    ExtractionView::Summary { syms, .. } => syms.as_ptr() as usize,
-                    ExtractionView::Dso(_) => 0,
-                };
-                interest.hits.get_or_scan((self.files.len(), index), (plugin, identity), || {
-                    let names = (&*interest.names, &interest.renames);
-                    preparation::scan_input(self.name_hash_keys, file.extraction_view(), plugin, names)
-                })
-            })
-            .collect()
-    }
     fn shared_before(&self, library: usize) -> impl Iterator<Item = (usize, &'a SharedObject<'link>)> {
         bald_resolve_extract_types::demand::preceding_shared(self.files, &self.shared, library)
     }
@@ -980,7 +924,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             let backward_plugin = self.plugin_rescan.is_some() && index > library;
             self.kept(index, other)
                 && other.refs.iter().any(|reference| {
-                    self.leaves(&scan.interest, &scan.seen, library, dso, reference)
+                    scan.interest.leaves(self.name_hash_keys, &scan.seen, library, dso, reference)
                         && (!backward_plugin
                             || !(settled_shared(self.files, &self.shared, &scan.kept, reference.name)
                                 || scan.seen.settled_before_plugin(
@@ -998,20 +942,5 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             let mut cache = Some(scan.clone());
             self.evaluate(par, libraries, Some(&mut cache));
         }
-    }
-    fn leaves(
-        &self,
-        interest: &Interest,
-        seen: &FirstSeen,
-        library: usize,
-        dso: &SharedObject<'link>,
-        reference: &DsoRef<'_>,
-    ) -> bool {
-        reference.kind == DsoRefKind::Strong
-            && dso.defs.contains_key(reference.name)
-            && interest
-                .names
-                .find(name_confirm(self.name_hash_keys, reference.name), reference.name.len())
-                .is_none_or(|slot| seen.definition[slot] >= library)
     }
 }

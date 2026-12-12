@@ -1,6 +1,7 @@
 mod deferred;
 mod dense;
-mod prepared;
+#[cfg(test)]
+mod prepared_tests;
 pub mod tracking;
 use bald_input_name::NameHashKeys;
 use bald_input_types::LazySym;

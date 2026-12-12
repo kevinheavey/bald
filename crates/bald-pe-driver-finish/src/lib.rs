@@ -209,7 +209,7 @@ pub fn finish<'link>(
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
     // A patch builds the resources again from the `.res` files alone.
     if incremental && input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none() {
-        let merged = pe_args.manifest_embed || objects.iter().any(resources::tree::has_resources);
+        let merged = pe_args.manifest_embed || objects.iter().any(bald_pe_resources_read::has_resources);
         relink_files::note_resources(input_context.cache_read(), &resource_paths, merged, (machine, dll, ld_lld));
     }
     let resource_data = resources::build_inputs(

@@ -1,14 +1,14 @@
 use bald_elf_ppc64::{ThunkPolicy, thunk_parts};
-use bald_reloc_scan_ppc64::calls::{CallSite, plan_call};
+use bald_reloc_scan_ppc64_calls::{CallSite, plan_call};
 const THUNK_TOC: u64 = 0;
 const THUNK_PCREL: u64 = 1;
 const THUNK_SAVE_R2: u64 = 2;
 const THUNK_FORCED: u64 = 2;
 fn thunk_slots(at: u64, key: u64) -> u64 {
-    bald_reloc_scan_ppc64::calls::thunk_slots(at, key, ThunkPolicy { toc: 0, power10: true, save_restore: None })
+    bald_reloc_scan_ppc64_calls::thunk_slots(at, key, ThunkPolicy { toc: 0, power10: true, save_restore: None })
 }
 fn thunk_slots_bound(at: u64, key: u64) -> u64 {
-    bald_reloc_scan_ppc64::calls::thunk_slots_bound(at, key, ThunkPolicy { toc: 0, power10: true, save_restore: None })
+    bald_reloc_scan_ppc64_calls::thunk_slots_bound(at, key, ThunkPolicy { toc: 0, power10: true, save_restore: None })
 }
 
 fn site(notoc: bool, st_other: u8, stubs: Option<(u64, u64)>) -> CallSite {
@@ -84,8 +84,8 @@ fn exact_slots_cover_emitted_code_for_toc_overflow_and_both_stub_isas() {
                     let policy = ThunkPolicy { toc, power10, save_restore: None };
                     for kind in [0, 1, 2] {
                         let key = target | kind;
-                        let exact = bald_reloc_scan_ppc64::calls::thunk_slots(addr, key, policy);
-                        let bound = bald_reloc_scan_ppc64::calls::thunk_slots_bound(addr, key, policy);
+                        let exact = bald_reloc_scan_ppc64_calls::thunk_slots(addr, key, policy);
+                        let bound = bald_reloc_scan_ppc64_calls::thunk_slots_bound(addr, key, policy);
                         let (_, len) = thunk_code_with_policy_in::<V2>(addr, target, kind, policy);
                         assert_eq!(
                             exact * 16,
@@ -123,28 +123,9 @@ fn power10_bound_survives_preceding_island_growth() {
 }
 
 #[test]
-fn a_rewritten_marker_drops_only_its_own_call_once() {
-    use bald_elf_ppc64::{R_PPC64_TLSGD, R_PPC64_TLSLD};
-    use bald_reloc_scan_ppc64::RelaxedCall;
-    let mut call = RelaxedCall::default();
-    // A shared library keeps the sequence: its call stays.
-    call.marker(R_PPC64_TLSGD, 0x10, true, false, || true);
-    assert!(!call.take(0x10));
-    // An executable rewrites it; a Power10 marker sits one byte on.
-    call.marker(R_PPC64_TLSLD, 0x21, false, false, || true);
-    assert!(!call.take(0x24));
-    assert!(call.take(0x20));
-    // The mark is spent: a later call at the same place is a call.
-    assert!(!call.take(0x20));
-    // Without markers throughout the section nothing is rewritten.
-    call.marker(R_PPC64_TLSGD, 0x30, false, true, || false);
-    assert!(!call.take(0x30));
-}
-
-#[test]
 fn copied_helpers_reserve_every_instruction_without_distance_or_alignment_slack() {
     use bald_output_plt_ppc64::copied_helper_len;
-    use bald_reloc_scan_ppc64::calls::{thunk_slots, thunk_slots_bound};
+    use bald_reloc_scan_ppc64_calls::{thunk_slots, thunk_slots_bound};
     for base in [0x4000, 0xffff_ffff_ffff_f000] {
         for power10 in [false, true] {
             let policy = ThunkPolicy { toc: 0, power10, save_restore: Some(base) };

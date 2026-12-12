@@ -22,7 +22,6 @@ bald-performance-policy.workspace = true
 bald-resolve-extract-chosen.workspace = true
 bald-resolve-extract-queue.workspace = true
 bald-resolve-extract-types.workspace = true
-bald-resolve-group-growing.workspace = true
 bald-resolve-lazy-table.workspace = true
 bald-resolve-types.workspace = true
 bald-parallel-write.workspace = true

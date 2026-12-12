@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-script-name.workspace = true
 bald-resolve-group-queries.workspace = true
 bald-resolve-group-growing.workspace = true
+bald-resolve-group-prepared.workspace = true
 hashbrown.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true

@@ -5,7 +5,6 @@
 //! for relaxation.
 
 use bald_got_types::GotEntry;
-pub mod calls;
 
 use anyhow::Result;
 use bald_elf_abi::Rela;

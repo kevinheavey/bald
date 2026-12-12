@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
+use bald_error::implementation::integer_context_message as int_context_message;
 use bald_pe_guid::{GuidHash, GuidImports};
 use bstr::BString;
 
@@ -12,7 +12,7 @@ use bald_pe_write_types::{ExportSymbol, OutputSectionId};
 use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_NAME_ORDINAL, IMPORT_TYPE_CODE, ShortImport};
-use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
+use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -29,95 +29,11 @@ pub const IMAGE_REL_BASED_DIR64: u16 = 10;
 /// Empty local-symbol slot; validated PE image RVAs are at most `u32::MAX`.
 pub const NO_RVA: u64 = u64::MAX;
 
-pub fn validate_options<'a>(
-    objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
-    opts: ValidationOptions,
-) -> Result<(u64, u64, bool, u64)> {
-    let total_sections = objects.iter().try_fold(0usize, |total, object| {
-        u32::try_from(object.sections.len()).map_err(|e| int_context(e, "PE object section count exceeds u32"))?;
-        total.checked_add(object.sections.len()).context("aggregate PE section count overflows usize")
-    })?;
-    validate_id_capacities(objects.len(), total_sections)?;
-    if !matches!(
-        opts.machine,
-        IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | bald_coff_types::IMAGE_FILE_MACHINE_I386
-    ) {
-        return Err(bald_error::unsupported(format!("unsupported PE machine {:#06x}", opts.machine)));
-    }
-    if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
-        for (name, value) in [
-            ("/STACK reserve", opts.stack_reserve),
-            ("/STACK commit", opts.stack_commit),
-            ("/HEAP reserve", opts.heap_reserve),
-            ("/HEAP commit", opts.heap_commit),
-        ] {
-            if value > u64::from(u32::MAX) {
-                return Err(bald_error::invalid_invocation(format!("{name} {value:#x} does not fit a 32-bit image")));
-            }
-        }
-    }
-    for object in objects {
-        if object.header.machine != 0 && object.header.machine != opts.machine {
-            bail!(
-                "{}: COFF machine {:#06x} does not match output machine {:#06x}",
-                object.name,
-                object.header.machine,
-                opts.machine
-            );
-        }
-    }
-    for import in imports {
-        if import.machine != opts.machine {
-            bail!(
-                "import `{}` from {} has COFF machine {:#06x}, but the output machine is {:#06x}",
-                import.name,
-                import.dll,
-                import.machine,
-                opts.machine
-            );
-        }
-    }
-    let file_align = opts.file_alignment as u64;
-    let sect_align = opts.section_alignment as u64;
-    // Both frontends serialize these independent powers of two, even when
-    // the resulting image requires a specialized loader.
-    if !opts.file_alignment.is_power_of_two() {
-        bail!("PE file alignment must be a power of two");
-    }
-    if !opts.section_alignment.is_power_of_two() {
-        bail!("PE section alignment must be a power of two");
-    }
-    // A commit above its reserve is written as given, as lld-link and GNU ld
-    // write it: the loader rounds the reserve up to cover the commit.
-    let arm64 = opts.machine == IMAGE_FILE_MACHINE_ARM64;
-    let thunk_size = if arm64 { 12 } else { 6 };
-    Ok((file_align, sect_align, arm64, thunk_size))
-}
-
-fn validate_id_capacities(objects: usize, input_sections: usize) -> Result<()> {
-    u32::try_from(objects).map_err(|e| int_context(e, "PE object count exceeds u32"))?;
-    // Preparation can add at most the ctor/dtor/common sections plus five
-    // import/export/debug/thunk sections. Reserve all eight up front so every
-    // subsequent ID construction is a branch-free cast.
-    let output_section_bound = input_sections.checked_add(8).context("PE output-section bound overflows usize")?;
-    u32::try_from(output_section_bound).map_err(|e| int_context(e, "PE output-section count exceeds u32"))?;
-    Ok(())
-}
-
 #[cfg(test)]
-mod capacity_tests {
+mod def_tests {
     use bald_pe_write_types::OutputSectionId;
 
-    use super::{Def, validate_id_capacities};
-
-    #[test]
-    fn compact_id_bounds_are_fallible() {
-        validate_id_capacities(10, 20).unwrap();
-        let overflow = u32::MAX as usize + 1;
-        assert!(validate_id_capacities(overflow, 0).is_err());
-        assert!(validate_id_capacities(0, overflow).is_err());
-    }
+    use super::Def;
 
     #[test]
     fn definition_sources_distinguish_inputs_from_synthetics() {
@@ -131,17 +47,6 @@ mod capacity_tests {
         assert!(!synthetic.is_source(3, 4));
         assert_eq!(synthetic.source_object(), None);
     }
-}
-
-#[derive(Clone, Copy)]
-pub struct ValidationOptions {
-    pub machine: u16,
-    pub file_alignment: u32,
-    pub section_alignment: u32,
-    pub stack_reserve: u64,
-    pub stack_commit: u64,
-    pub heap_reserve: u64,
-    pub heap_commit: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

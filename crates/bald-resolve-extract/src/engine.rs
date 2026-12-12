@@ -6,10 +6,11 @@ use bald_input_types::{FileId, LazySym};
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_chosen::{Chosen, DrainOrder, forget_attempt};
 use bald_resolve_extract_demand::DemandScan;
-use bald_resolve_extract_drain::DrainState;
 use bald_resolve_extract_expressions as expressions;
+use bald_resolve_extract_held as held;
 use bald_resolve_extract_members::metadata::{self, collect_lazy_metadata};
 use bald_resolve_extract_members::{MemberResolver, ResolvedMembers, resolve_lazy_members};
+use bald_resolve_extract_pipeline::{Pipeline, drain_with_pipeline};
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_seeds::{activation, collect_eager_seeds, shadows::dso_shadows};
@@ -17,24 +18,13 @@ use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::expressions::Provide;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract, WhyReferrer, eager_inputs};
 use bald_resolve_extract_worklist::{
-    CodegenSeeds, Worklist, apply_definitions, drop_defined_command_line_seeds, held, hold_as_needed_libraries,
+    CodegenSeeds, Worklist, apply_definitions, drop_defined_command_line_seeds, hold_as_needed_libraries,
     initial_choice, keeps_seed, queue_file_seeds, read_definitions, seed_command_line,
 };
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
 use bald_wrap_rename::build_wrap_rename;
 use rayon::iter::ParallelIterator;
-use std::{
-    cell::Cell,
-    sync::atomic::{AtomicBool, Ordering},
-};
-struct Pipeline<'a, 'link> {
-    pre: Option<&'a PreParsed<'link>>,
-    parsed_scheduled: &'a [AtomicBool],
-    archive_bytes: usize,
-    on_parsed: Option<&'a crate::OnParsed<'a, 'link>>,
-    why: Option<&'a mut Vec<WhyExtract<'link>>>,
-    chosen: &'a mut Chosen<'link>,
-}
+use std::sync::atomic::AtomicBool;
 #[expect(clippy::too_many_arguments)]
 pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     par: &bald_par::Par,
@@ -803,140 +793,6 @@ where
             });
         }
     }
-}
-#[expect(clippy::too_many_arguments, reason = "the drain's inputs, and the Par its parses run in")]
-fn drain_with_pipeline<'link, 'table, T, R>(
-    par: &bald_par::Par,
-    storage: &'link bald_input_storage::LinkStorage,
-    files: &[T],
-    resolved: &ResolvedMembers<'_, 'link, 'table>,
-    rename: &R,
-    want_why: bool,
-    pipeline: Pipeline<'_, 'link>,
-    worklist: &mut Worklist<'link, 'table>,
-) -> Result<()>
-where
-    T: ExtractionInput<'link>,
-    R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
-{
-    let Pipeline { pre, parsed_scheduled, archive_bytes, on_parsed, why, chosen } = pipeline;
-    match pre {
-        Some(parsed) => par.scope(|par, scope| {
-            let spawned = Cell::new(false);
-            let schedule = |member: usize, name: &'link str, data: &'link [u8]| {
-                if EXTRACTION.spawn_parsed_member(archive_bytes, data.len())
-                    && parsed_scheduled[member]
-                        .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
-                        .is_ok()
-                {
-                    spawned.set(true);
-                    scope.spawn(move |par, _| {
-                        if let Some(object) = parsed.fill(
-                            par,
-                            storage,
-                            member,
-                            name,
-                            data,
-                            (files[member].archive_name_len(), files[member].rank()),
-                        ) && let Some(analyze) = on_parsed
-                        {
-                            analyze(par, member, object);
-                        }
-                    });
-                }
-            };
-            if chosen.lld_order() && worklist.lazy.is_partitioned() {
-                for entry in &worklist.queue {
-                    let Some(member) = entry.member.map(|member| member.index()) else {
-                        continue;
-                    };
-                    if let ExtractionView::Summary { name, data, lazy: true, .. } = files[member].extraction_view() {
-                        schedule(member, name, data);
-                    }
-                }
-            }
-            drain(par, files, resolved, rename, want_why, (why, chosen), worklist, &spawned, schedule)
-        }),
-        None => drain(par, files, resolved, rename, want_why, (why, chosen), worklist, &Cell::new(false), |_, _, _| {}),
-    }
-}
-#[expect(clippy::too_many_arguments, reason = "the drain keeps its tables, reporting and pool choice explicit")]
-fn drain<'link, 'table, T, R, S>(
-    par: &bald_par::Par,
-    files: &[T],
-    resolved: &ResolvedMembers<'_, 'link, 'table>,
-    rename: &R,
-    want_why: bool,
-    (mut why, chosen): (Option<&mut Vec<WhyExtract<'link>>>, &mut Chosen<'link>),
-    worklist: &mut Worklist<'link, 'table>,
-    own_pool: &Cell<bool>,
-    spawn: S,
-) -> Result<()>
-where
-    T: ExtractionInput<'link>,
-    R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
-    S: FnMut(usize, &'link str, &'link [u8]),
-{
-    // Scheduling a parse is idempotent: early starts and extraction share it.
-    let spawn = std::cell::RefCell::new(spawn);
-    let schedule = |member: usize| {
-        if let ExtractionView::Summary { name, data, lazy: true, .. } = files[member].extraction_view() {
-            (spawn.borrow_mut())(member, name, data);
-        }
-    };
-    let members = |index: usize| match files[index].extraction_view() {
-        ExtractionView::Summary { syms, meta, lazy: true, .. } => Some((syms.rows(), meta, resolved.member(index))),
-        ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
-    };
-    let mut on_extract = |member: usize, cause: Option<bald_resolve_extract_queue::Cause<'link>>| {
-        worklist.order.push(member);
-        if let Some(records) = why.as_deref_mut()
-            && let Some((symbol, referrer)) = cause
-        {
-            records.push(WhyExtract { member: FileId::from_usize_unchecked(member), referrer, symbol });
-        }
-        schedule(member);
-    };
-    // lld's member set without lld's order, when that can be proved.
-    let summaries = |index: usize| match files[index].extraction_view() {
-        ExtractionView::Summary { syms, lazy: true, .. } => Some(syms),
-        ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
-    };
-    if {
-        bald_resolve_extract_unordered::drain(
-            par,
-            worklist.lazy,
-            chosen,
-            (&members, &summaries),
-            rename,
-            want_why,
-            (&worklist.queue, &worklist.causes),
-            &mut worklist.live,
-            (&worklist.read_definitions, Some(&mut |member| schedule(member))),
-            &mut on_extract,
-        )
-    }? {
-        return Ok(());
-    }
-    let drained = bald_resolve_extract_drain::drain(
-        par,
-        &members,
-        rename,
-        want_why,
-        DrainState {
-            lazy: worklist.lazy,
-            queue: &mut worklist.queue,
-            causes: &mut worklist.causes,
-            live: &mut worklist.live,
-            chosen,
-            own_pool,
-            read_definitions: &worklist.read_definitions,
-        },
-        on_extract,
-    );
-    // A verified plan must match what the ordered drain loaded.
-    bald_resolve_extract_unordered::check_plan(&worklist.live);
-    drained
 }
 /// Whether a selected member may lose its extraction to shadows added since
 /// the selection was extracted. Activation only adds shadows, and a member
