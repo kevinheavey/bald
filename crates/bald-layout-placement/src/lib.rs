@@ -868,3 +868,8 @@ fn wide_offsets_do_not_alias_edits() {
 
 #[cfg(kani)]
 mod proofs;
+
+#[cfg(kani)]
+mod boundary_proof {
+    include!("../tests/kani/boundary.rs");
+}

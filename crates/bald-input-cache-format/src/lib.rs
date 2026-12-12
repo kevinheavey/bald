@@ -876,3 +876,5 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
 
 #[cfg(test)]
 mod wire_format_tests;
+#[cfg(kani)]
+include!("../tests/kani/entries.rs");

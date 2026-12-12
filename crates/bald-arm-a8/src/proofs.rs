@@ -62,3 +62,55 @@ fn only_real_page_edge_branches() {
     assert_eq!(hits, i32::from(base == 0xffa && first == 0xe800 && branch && end == 8));
     kani::cover!(hits == 1, "complete branch after wide nonbranch");
 }
+
+// Walk five arbitrary halfwords independently of the byte decoder. Thumb-2
+// prefixes 11101, 11110, 11111 consume two halfwords. Only a complete
+// 11110 instruction with a branch suffix can trigger the erratum.
+#[kani::proof]
+#[kani::unwind(6)]
+fn page_edge_hits_follow_instruction_boundaries() {
+    let halves: [u16; 5] = kani::any();
+    let big: bool = kani::any();
+    let base = u64::from(kani::any::<u16>() & 4094);
+    let end = kani::any_where(|n: &usize| *n <= 10);
+    let mut bytes = [0; 10];
+    for (i, h) in halves.into_iter().enumerate() {
+        let pair = if big { h.to_be_bytes() } else { h.to_le_bytes() };
+        bytes[2 * i] = pair[0];
+        bytes[2 * i + 1] = pair[1];
+    }
+    let mut actual = None;
+    super::scan(&bytes, base, (0, end), big, |at| {
+        assert!(actual.replace(at).is_none());
+    });
+
+    let mut expected = None;
+    let mut skip = false;
+    let mut previous_wide_nonbranch = false;
+    let mut false_prefix = false;
+    for i in 0..5 {
+        let edge = base + 2 * i as u64 == 4094;
+        if skip {
+            false_prefix |= edge && halves[i] >> 11 == 30 && i + 1 < end / 2 && halves[i + 1] >> 12 == 9;
+            skip = false;
+            continue;
+        }
+        if i + 1 >= end / 2 {
+            break;
+        }
+        let suffix = halves[i + 1] >> 12;
+        let cond = (halves[i] >> 6) & 15;
+        let branch =
+            halves[i] >> 11 == 30 && (matches!(suffix, 9 | 11 | 12..=15) || (matches!(suffix, 8 | 10) && cond < 14));
+        if edge && branch && previous_wide_nonbranch {
+            expected = Some(2 * i);
+        }
+        skip = halves[i] >> 11 >= 29;
+        previous_wide_nonbranch = skip && !branch;
+    }
+    assert!(actual == expected);
+    kani::cover!(false_prefix && actual.is_none(), "wide instruction tail resembles a branch");
+    kani::cover!(expected == Some(4) && big, "big endian wide predecessor");
+    kani::cover!(expected == Some(6) && !big, "narrow then wide in little endian");
+    kani::cover!(end == 9 && base == 4088 && halves[3] >> 11 == 30 && actual.is_none(), "truncated final halfword");
+}
