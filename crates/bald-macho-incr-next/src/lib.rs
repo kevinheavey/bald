@@ -243,6 +243,42 @@ fn selectors(mini: &Mini, object: usize) -> bald_macho_incr_slots_state::selecto
         object,
     )
 }
+#[inline(always)]
+fn selector_edits<'a>(
+    previous: impl Iterator<Item = Option<usize>>,
+    removed: &[usize],
+    recorded: impl Fn(usize) -> &'a [u8],
+    selectors: impl Fn(usize) -> bald_macho_incr_slots_state::selector_refs::SelectorRefs,
+    mut emit: impl FnMut(u64, i64),
+) {
+    use bald_macho_incr_slots_state::selector_refs::values;
+    for (oi, old) in previous.enumerate() {
+        let next = selectors(oi);
+        if let Some(old) = old {
+            let bytes = recorded(old);
+            if same_selectors(next.encoded(), bytes) {
+                continue;
+            }
+            for stub in values(bytes) {
+                emit(stub, -1);
+            }
+        }
+        for stub in next.values() {
+            emit(stub, 1);
+        }
+    }
+    for &old in removed {
+        for stub in values(recorded(old)) {
+            emit(stub, -1);
+        }
+    }
+}
+
+#[inline(always)]
+fn same_selectors(a: &[u8], b: &[u8]) -> bool {
+    a == b
+}
+
 pub fn selector_deltas(mini: &Mini, state: &StateView<'_>) -> rustc_hash::FxHashMap<u64, i64> {
     let mut delta = rustc_hash::FxHashMap::default();
     if mini.imports.objc_stub.is_empty()
@@ -250,25 +286,13 @@ pub fn selector_deltas(mini: &Mini, state: &StateView<'_>) -> rustc_hash::FxHash
     {
         return delta;
     }
-    for (oi, old) in mini.old.previous().enumerate() {
-        let next = selectors(mini, oi);
-        if let Some(old) = old {
-            if next.encoded() == state.encoded_selector_refs(old) {
-                continue;
-            }
-            for stub in state.selector_refs(old) {
-                *delta.entry(stub).or_default() -= 1;
-            }
-        }
-        for stub in next.values() {
-            *delta.entry(stub).or_default() += 1;
-        }
-    }
-    for &old in &mini.removed {
-        for stub in state.selector_refs(old) {
-            *delta.entry(stub).or_default() -= 1;
-        }
-    }
+    selector_edits(
+        mini.old.previous(),
+        &mini.removed,
+        |old| state.encoded_selector_refs(old),
+        |oi| selectors(mini, oi),
+        |stub, change| *delta.entry(stub).or_default() += change,
+    );
     delta.retain(|_, value| *value != 0);
     delta
 }
@@ -488,3 +512,6 @@ pub fn replace_placed_records(snapshot: &mut Snapshot, mini: &Mini) {
         };
     }
 }
+
+#[cfg(kani)]
+mod proofs;

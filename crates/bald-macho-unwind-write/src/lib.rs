@@ -209,14 +209,23 @@ fn merge(kept: Vec<UnwindEntry>, mut added: Vec<UnwindEntry>) -> Vec<UnwindEntry
     sort_entries(&mut added);
     let mut entries = Vec::with_capacity(kept.len() + added.len());
     let mut added = added.into_iter().peekable();
-    for entry in kept {
-        while let Some(next) = added.next_if(|next| entry_key(next) < entry_key(&entry)) {
-            entries.push(next);
-        }
-        entries.push(entry);
-    }
+    merge_prefix(kept, &mut added, |entry| entries.push(entry));
     entries.extend(added);
     entries
+}
+
+#[inline(always)]
+fn merge_prefix(
+    kept: impl IntoIterator<Item = UnwindEntry>,
+    added: &mut std::iter::Peekable<impl Iterator<Item = UnwindEntry>>,
+    mut emit: impl FnMut(UnwindEntry),
+) {
+    for entry in kept {
+        while let Some(next) = added.next_if(|next| entry_key(next) < entry_key(&entry)) {
+            emit(next);
+        }
+        emit(entry);
+    }
 }
 
 /// A DWARF-mode entry for each FDE of placed code that `covered` says has
@@ -254,11 +263,16 @@ fn add_dwarf_entries(
     }
 }
 
+#[inline(always)]
+fn keep(entry: &UnwindEntry, end_off: u32) -> bool {
+    entry.func_off < end_off || !is_empty(entry)
+}
+
 /// Sorted `entries`, one per address, the first of each; nothing past the
 /// last function.
 fn finish(mut entries: Vec<UnwindEntry>, end_off: u32) -> (Vec<UnwindEntry>, u32) {
     entries.dedup_by_key(|entry| entry.func_off);
-    entries.retain(|entry| entry.func_off < end_off || !is_empty(entry));
+    entries.retain(|entry| keep(entry, end_off));
     (entries, end_off)
 }
 
@@ -475,3 +489,6 @@ mod ordering_tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
