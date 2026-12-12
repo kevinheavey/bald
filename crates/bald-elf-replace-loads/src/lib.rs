@@ -27,6 +27,7 @@ pub struct Memo {
 /// and an error where that is not told: an object a patch laid out in
 /// part loads it from a section the patch kept no word of.
 pub fn stands<'a>(
+    par: &bald_par::Par,
     loaded: &Loaded<'_>,
     image: &Image<'_>,
     state: Option<&State>,
@@ -55,13 +56,12 @@ pub fn stands<'a>(
     let dsos = match memo.dsos.get() {
         Some(dsos) => dsos,
         None => {
-            let exported =
-                bald_par::temp_root(|par| image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))));
+            let exported = image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?)));
             let names = exported.into_iter().flat_map(|(table, symbols)| {
                 symbols.into_iter().filter_map(move |s| Some(image.elf.symbol_name(table, s)?.to_vec()))
             });
             let names: FxHashSet<Vec<u8>> = names.chain([name.to_vec()]).collect();
-            let _ = memo.dsos.set(bald_par::temp_root(|par| shelf.others.dsos(par, &names))?);
+            let _ = memo.dsos.set(shelf.others.dsos(par, &names)?);
             memo.dsos.get().ok_or("the shared libraries are not told")?
         }
     };
@@ -70,9 +70,8 @@ pub fn stands<'a>(
     }
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     let narrowed = std::cell::OnceCell::new();
-    let tables = bald_par::temp_root(|par| shelf.asked(par, tables, &narrowed, &wanted));
-    let users = bald_par::temp_root(|par| tables.users(par, &wanted))
-        .ok_or("an input that may load an exported name is unreadable")?;
+    let tables = shelf.asked(par, tables, &narrowed, &wanted);
+    let users = tables.users(par, &wanted).ok_or("an input that may load an exported name is unreadable")?;
     for (recorded, data) in users {
         let key = stable(&recorded);
         // An object a patch laid out tells the sections it placed, as it
@@ -96,18 +95,16 @@ pub fn stands<'a>(
             }
             continue;
         }
-        let object = bald_par::temp_root(|par| Object::parse(par, data))?;
+        let object = Object::parse(par, data)?;
         let present: rustc_hash::FxHashMap<usize, u64> = match placed(&key) {
             Some(_) if let Some(added) = added => added.iter().map(|&(index, at)| (index as usize, at)).collect(),
             Some(_) if let Some(laid) = laid => laid.iter().map(|&(index, at)| (index as usize, at)).collect(),
             Some(_) => (0..object.elf.sections.len()).filter(|&i| object.allocated(i)).map(|i| (i, 0)).collect(),
-            None => bald_par::temp_root(|par| from_cache(par, loaded, image, state, &recorded, Some(&object), data))?
-                .present
-                .unwrap_or_default(),
+            None => from_cache(par, loaded, image, state, &recorded, Some(&object), data)?.present.unwrap_or_default(),
         };
         let global = |symbol: &bald_elf_replace_elf::Symbol| symbol.binding() != STB_LOCAL;
         let names: FxHashSet<Vec<u8>> = (present.keys())
-            .flat_map(|&section| bald_par::temp_root(|par| object.relocations_of(par, section)))
+            .flat_map(|&section| object.relocations_of(par, section))
             .filter(|rela| machine.exports_loaded(rela.kind))
             .filter(|rela| object.symbols.get(rela.sym as usize).is_some_and(global))
             .map(|rela| object.symbol_name(rela.sym as usize).to_vec())
@@ -147,6 +144,7 @@ fn section<'d>(elf: &bald_elf_replace_elf::Elf<'d>) -> Option<&'d [u8]> {
 /// the image's still. Otherwise every object the link has is read, and
 /// theirs merged as the link merges them.
 pub fn attributes<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     (shelf, tables): (&'a Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'a>>),
@@ -157,10 +155,9 @@ pub fn attributes<'a>(
     if changed.iter().all(|c| section(&c.object.elf).is_some_and(|bytes| merged(&[bytes]).as_deref() == has)) {
         return Ok(());
     }
-    let tables = tables.get_or_init(|| bald_par::temp_root(|par| shelf.tables(par)));
+    let tables = tables.get_or_init(|| shelf.tables(par));
     let none = FxHashSet::default();
-    bald_par::temp_root(|par| tables.users(par, &none))
-        .ok_or("an input whose RISC-V attributes a full link merges is unreadable")?;
+    tables.users(par, &none).ok_or("an input whose RISC-V attributes a full link merges is unreadable")?;
     let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let mut all: Vec<&[u8]> = Vec::new();
     for (_, data) in tables.recorded(&|key| !held.contains(stable(key).as_str())) {

@@ -26,6 +26,7 @@ pub struct Population<'a> {
 }
 
 pub fn read<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'a>],
@@ -68,16 +69,18 @@ pub fn read<'a>(
             archives.push(shelf.order[key]);
             continue;
         }
-        let Ok(object) = bald_par::temp_root(|par| Object::parse(par, data)) else { return Ok(None) };
-        if !bald_par::temp_root(|par| ordinary::<false>(par, &object)) {
+        let Ok(object) = Object::parse(par, data) else { return Ok(None) };
+        if !ordinary::<false>(par, &object) {
             return Ok(None);
         }
         files.push((key.to_owned(), object));
     }
-    analyze(image, shelf, files, archives, required, default_hooks, None)
+    analyze(par, image, shelf, files, archives, required, default_hooks, None)
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn analyze<'a>(
+    par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &Shelf<'_, '_, '_>,
     files: Vec<(String, Object<'a>)>,
@@ -181,10 +184,8 @@ fn analyze<'a>(
         let object = &files[file].1;
         let local = |index| (!object.ignored_by_patch(index)).then_some((file, index));
         let global = |index| definitions.get(object.symbol_name(index)).copied();
-        bald_par::temp_root(|par| {
-            object.visit_relocations(par, section, |row| {
-                bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask)
-            })
+        object.visit_relocations(par, section, |row| {
+            bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask)
         })
     };
     let mark = |(file, section): (usize, usize)| !std::mem::replace(&mut masks[file][section], true);
@@ -192,7 +193,7 @@ fn analyze<'a>(
         return Ok(None);
     }
 
-    let old = bald_par::temp_root(|par| image.globals(par, &definitions.keys().copied().collect()));
+    let old = image.globals(par, &definitions.keys().copied().collect());
     let mut fixed = FxHashSet::default();
     for (file, section, name) in shadowed {
         if !masks[file][section] {
@@ -235,6 +236,7 @@ fn analyze<'a>(
 impl<'a> Population<'a> {
     pub fn apply(
         &self,
+        par: &bald_par::Par,
         image: &Image<'_>,
         shelf: &'a Shelf<'_, '_, '_>,
         changed: &mut Vec<Changed<'a>>,
@@ -245,7 +247,7 @@ impl<'a> Population<'a> {
                 return Err("a live losing alias needs its proven winner to stay in place".into());
             }
             if input.adopt || changed.iter().any(|c| c.key == input.key && c.old.present.is_some()) {
-                super::adopt(shelf.loaded, image, shelf.state, changed, &input.key, input.bytes, &shelf.copies)?;
+                super::adopt(par, shelf.loaded, image, shelf.state, changed, &input.key, input.bytes, &shelf.copies)?;
             }
             if let Some(c) = changed.iter_mut().find(|c| c.key == input.key) {
                 c.old.gc_live = Some(input.live.clone());

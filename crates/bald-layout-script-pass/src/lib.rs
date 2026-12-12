@@ -58,6 +58,7 @@ fn snapshots(outsecs: &[OutputSection]) -> FxHashMap<Vec<u8>, SectionSnapshot> {
 }
 #[expect(clippy::too_many_arguments)]
 pub fn assign_refined(
+    par: &bald_par::Par,
     mut inputs: AssignInputs<'_>,
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
@@ -130,7 +131,7 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
-    if !bald_par::temp_root(|par| bald_arm_exidx::refine(par, files, placements, outsecs, plans, (merge, deletions))) {
+    if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, (merge, deletions)) {
         return Ok(assigned);
     }
     inputs.object_symbols = assigned.object_symbols;

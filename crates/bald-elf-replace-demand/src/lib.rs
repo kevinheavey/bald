@@ -19,6 +19,7 @@ mod tests;
 /// their current symbol tables for a lost demand, then use the ordinary archive
 /// selection proof to reject it. Successful attempts still run every late proof.
 pub fn preflight<'s>(
+    par: &bald_par::Par,
     state: Option<&State>,
     changes: &ForeignChanges,
     shelf: &'s Shelf<'_, '_, '_>,
@@ -63,12 +64,12 @@ pub fn preflight<'s>(
                 key: stable(&input.cache_path),
                 rekey: None,
                 hash: 0,
-                object: bald_par::temp_root(|par| Object::parse(par, input.data))?,
+                object: Object::parse(par, input.data)?,
                 old: Default::default(),
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    bald_par::temp_root(|par| shelf.check_archive_demand::<true>(par, &risky, &roots, tables))
+    shelf.check_archive_demand::<true>(par, &risky, &roots, tables)
 }
 
 /// Only a placed member with recorded undefined names can lose a demand.

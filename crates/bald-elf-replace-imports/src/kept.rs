@@ -267,7 +267,9 @@ pub fn settle(
         });
         let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return false };
         let mut facts = facts.borrow_mut();
-        let Some(facts) = facts.entry(key.clone()).or_insert_with(|| bald_elf_replace_drops::Facts::of(shelf, key))
+        let Some(facts) = facts
+            .entry(key.clone())
+            .or_insert_with(|| bald_par::temp_root(|par| bald_elf_replace_drops::Facts::of(par, shelf, key)))
         else {
             return false;
         };
@@ -303,7 +305,8 @@ pub fn settle(
         .ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
-    let mut relay = bald_elf_replace_drops::harmless(image, shelf, unused, (&bound, used), users)?;
+    let mut relay =
+        bald_par::temp_root(|par| bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users))?;
     relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name)));
     let lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;

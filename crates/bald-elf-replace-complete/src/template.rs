@@ -84,7 +84,7 @@ pub fn objects<'a>(
     let having = tables.recorded(&has);
     sooner(changed, &having)?;
     for (recorded, data) in having {
-        adopt(loaded, image, state, changed, &recorded, data, &shelf.copies)?;
+        bald_par::temp_root(|par| adopt(par, loaded, image, state, changed, &recorded, data, &shelf.copies))?;
     }
     // Whatever names one of their thread-local globals reads it.
     let mut names: FxHashSet<Vec<u8>> = FxHashSet::default();
@@ -107,7 +107,7 @@ pub fn objects<'a>(
     }
     sooner(changed, &users)?;
     for (recorded, data) in users {
-        adopt(loaded, image, state, changed, &recorded, data, &shelf.copies)?;
+        bald_par::temp_root(|par| adopt(par, loaded, image, state, changed, &recorded, data, &shelf.copies))?;
     }
     let mut places = FxHashMap::default();
     for c in changed.iter().filter(|c| thread_local(c)) {

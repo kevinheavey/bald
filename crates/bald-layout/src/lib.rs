@@ -160,7 +160,9 @@ fn compute_untyped<'link>(
             let layout = finish_with(prepared, false, resolution)?;
             return settle(diagnostics, cache, &plan, resolution, layout, None);
         };
-        let full = |res: &mut Resolution<'link>| finish_with(prepared.duplicate(b.storage), true, res);
+        let full = |res: &mut Resolution<'link>| {
+            finish_with(bald_par::temp_root(|par| prepared.duplicate(par, b.storage)), true, res)
+        };
         let planner = bald_layout_relr_plan::Planner::new(diagnostics, cache, b.storage, retry.arch.word_size());
         let sections = assign_options(&plan, true).sections;
         let size = planner.relr_size((b.files, b.folds), sections, resolution, &prepared, full)?;
@@ -214,7 +216,7 @@ fn compute_inner<'link>(
     let same_base = |old: &Hints| Hints { eh_count: None, ..old.clone() } == Hints { eh_count: None, ..hints.clone() };
     let prepared = match reuse.as_ref().filter(|(old, _)| direct && same_base(old)) {
         Some((_, base)) => {
-            let base = base.replayable_copy(inputs.storage);
+            let base = bald_par::temp_root(|par| base.replayable_copy(par, inputs.storage));
             prepare_tail(diagnostics, inputs, options, resolution, base, hints.eh_count)?
         }
         None => {
@@ -225,7 +227,7 @@ fn compute_inner<'link>(
                 && !bald_input_cache_state::incremental_enabled(cache.read())
                 && base.may_recount(options.assign.sections.lld)
             {
-                *reuse = Some((hints.clone(), base.replayable_copy(inputs.storage)));
+                *reuse = Some((hints.clone(), bald_par::temp_root(|par| base.replayable_copy(par, inputs.storage))));
             }
             prepare_tail(diagnostics, inputs, options, resolution, base, hints.eh_count)?
         }
@@ -268,7 +270,8 @@ fn compute_retry<'link>(
         })
         .flatten();
     let mut retained = Retained {
-        prepared: (long || rebin.is_some()).then(|| prepared.duplicate(plan.build_inputs.storage)),
+        prepared: (long || rebin.is_some())
+            .then(|| bald_par::temp_root(|par| prepared.duplicate(par, plan.build_inputs.storage))),
         keep: errata.any(),
     };
     let mut options = assign_options(plan, long);
@@ -352,7 +355,7 @@ fn compute_retry<'link>(
         return Ok(layout);
     }
     while bald_par::temp_root(|par| patches.scan(par, files, ErrataLayout::of(&layout, resolution), errata))? {
-        let prepared = match retained.take(&mut layout, plan.build_inputs.storage) {
+        let prepared = match bald_par::temp_root(|par| retained.take(par, &mut layout, plan.build_inputs.storage)) {
             Some(prepared) => prepared,
             None => prepare(
                 diagnostics,
@@ -446,7 +449,7 @@ fn thunk_layout<'link>(
                     plan.build_options.eh_frame_hdr,
                 )),
             };
-            let prepared = retained.take(&mut planning, storage);
+            let prepared = bald_par::temp_root(|par| retained.take(par, &mut planning, storage));
             return island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints);
         };
         let islands = veneer_plan.islands().clone();
@@ -459,7 +462,7 @@ fn thunk_layout<'link>(
                 plan.build_options.eh_frame_hdr,
             )),
         };
-        let prepared = retained.take(&mut planning, storage);
+        let prepared = bald_par::temp_root(|par| retained.take(par, &mut planning, storage));
         let layout = island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
         let view = bald_layout_veneer_view::of(&layout, resolution);
         if let Some(route) = bald_par::temp_root(|par| veneer::route(par, files, view, range, &veneer_plan, &islands))?
@@ -487,7 +490,7 @@ fn thunk_layout<'link>(
                 plan.build_options.eh_frame_hdr,
             )),
         };
-        let prepared = retained.take(&mut layout, storage);
+        let prepared = bald_par::temp_root(|par| retained.take(par, &mut layout, storage));
         layout = island_build(diagnostics, cache, plan, resolution, prepared, stubs, false, hints.clone())?;
         let view = bald_layout_veneer_view::of(&layout, resolution);
         route = bald_par::temp_root(|par| veneer::route(par, files, view, range, &veneer_plan, &islands))?

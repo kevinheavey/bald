@@ -22,14 +22,14 @@ impl<'link> Prepared<'link> {
             && (unique || eh.header_proof.as_ref().is_some_and(|proof| proof.exact || !proof.spans.is_empty()))
     }
     /// Retry a complete bin without consuming its SHF_MERGE write plan.
-    pub fn replayable_copy(&self, storage: &'link LinkStorage) -> Self {
-        let mut copy = self.duplicate(storage);
-        copy.bin.merge_writes = bald_par::temp_root(|par| self.bin.merge_writes.par_clone(par));
+    pub fn replayable_copy(&self, par: &bald_par::Par, storage: &'link LinkStorage) -> Self {
+        let mut copy = self.duplicate(par, storage);
+        copy.bin.merge_writes = self.bin.merge_writes.par_clone(par);
         copy
     }
-    pub fn duplicate(&self, storage: &'link LinkStorage) -> Self {
+    pub fn duplicate(&self, par: &bald_par::Par, storage: &'link LinkStorage) -> Self {
         Self {
-            bin: bald_par::temp_root(|par| self.bin.duplicate(par, storage)),
+            bin: self.bin.duplicate(par, storage),
             shape: self.shape.duplicate(),
             jump_sites: self.jump_sites.clone(),
         }
@@ -48,9 +48,17 @@ impl<'link> Retained<'link> {
     /// Copies carry no merge write plan, so the replaced layout's moves in:
     /// copying every placement again for the rare shrink retry of a thunked
     /// link cost more than preparing that retry from scratch.
-    pub fn take(&mut self, replaced: &mut Layout<'link>, storage: &'link LinkStorage) -> Option<Prepared<'link>> {
+    pub fn take(
+        &mut self,
+        par: &bald_par::Par,
+        replaced: &mut Layout<'link>,
+        storage: &'link LinkStorage,
+    ) -> Option<Prepared<'link>> {
         let mut prepared = match self.keep {
-            true => self.prepared.as_ref()?.duplicate(storage),
+            true => {
+                let prepared = self.prepared.as_ref()?;
+                prepared.duplicate(par, storage)
+            }
             false => self.prepared.take()?,
         };
         prepared.bin.merge_writes = std::mem::take(&mut replaced.sections.merge_writes);

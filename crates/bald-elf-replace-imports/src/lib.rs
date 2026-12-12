@@ -180,7 +180,7 @@ pub fn prove<'s>(
                 .unwrap_or_default();
             let unchanged: Vec<_> =
                 users.into_iter().filter(|(_, data)| !skip.contains(&(data.as_ptr() as usize))).collect();
-            bald_elf_replace_drops::refers(shelf, &unchanged, name)
+            bald_par::temp_root(|par| bald_elf_replace_drops::refers(par, shelf, &unchanged, name))
         };
         let lost = possibly_lost.into_iter().filter(|name| !uses(name) && !defined(name));
         let (taken, kept): (Vec<_>, Vec<_>) = lost.partition(|name| removable.contains(name));
