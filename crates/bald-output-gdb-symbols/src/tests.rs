@@ -11,7 +11,7 @@ fn serial<'a>(
         grouper.add(0, entry.into(), &[entry.value]);
     })
     .unwrap();
-    grouper.symbols.into_iter().map(|(_, n, v)| (n, v)).collect()
+    grouper.symbols.into_iter().map(|(_, symbol)| symbol).collect()
 }
 
 #[test]

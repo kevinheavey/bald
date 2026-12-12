@@ -176,11 +176,26 @@ impl<B: BucketId> Plan<B> {
             .collect();
         Self { cursors, ids }
     }
+}
 
+/// Counted cursors are private to the prefix pass. Only its result
+/// offers the disjoint destinations used by scatter.
+struct Positioned<'a, B>(&'a mut [Plan<B>]);
+
+struct PositionedRow<'a, B>(&'a mut Plan<B>);
+
+impl<'a, B: BucketId> Positioned<'a, B> {
+    fn rows(self) -> impl IndexedParallelIterator<Item = PositionedRow<'a, B>> {
+        self.0.par_iter_mut().map(PositionedRow)
+    }
+}
+
+impl<'a, B: BucketId> PositionedRow<'a, B> {
     #[inline]
-    fn destinations(&mut self) -> impl Iterator<Item = usize> + '_ {
-        self.ids.iter().map(|&id| {
-            let slot = &mut self.cursors[id.into()];
+    fn destinations(self) -> impl Iterator<Item = usize> + 'a {
+        let plan = self.0;
+        plan.ids.iter().map(|&id| {
+            let slot = &mut plan.cursors[id.into()];
             let at = *slot;
             *slot += 1;
             at
@@ -196,11 +211,11 @@ fn scatter<T: Copy + Send + Sync, B: BucketId>(
     let n = items.len();
     let chunk = n.div_ceil(rayon::current_num_threads() * 4);
     let mut plans: Vec<_> = items.par_chunks(chunk).map(|part| Plan::count(part, buckets, &bucket)).collect();
-    let starts = prefixes(&mut plans, buckets);
+    let (starts, positioned) = prefixes(&mut plans, buckets);
     let mut sorted = Vec::<T>::with_capacity(n);
     let destination = sorted.as_mut_ptr() as usize;
-    items.par_chunks(chunk).zip(plans.par_iter_mut()).for_each(|(part, plan)| {
-        for (item, at) in part.iter().zip(plan.destinations()) {
+    items.par_chunks(chunk).zip(positioned.rows()).for_each(|(part, row)| {
+        for (item, at) in part.iter().zip(row.destinations()) {
             // SAFETY: the prefix sums partition 0..n by bucket and chunk.
             // The saved integer IDs advance each cursor exactly as many
             // times as counted, so no two writes can share a slot.
@@ -213,7 +228,7 @@ fn scatter<T: Copy + Send + Sync, B: BucketId>(
 }
 
 #[inline(always)]
-fn prefixes<B>(plans: &mut [Plan<B>], buckets: usize) -> Vec<usize> {
+fn prefixes<B>(plans: &mut [Plan<B>], buckets: usize) -> (Vec<usize>, Positioned<'_, B>) {
     let mut starts = Vec::with_capacity(buckets + 1);
     let mut at = 0;
     for b in 0..buckets {
@@ -225,7 +240,7 @@ fn prefixes<B>(plans: &mut [Plan<B>], buckets: usize) -> Vec<usize> {
         }
     }
     starts.push(at);
-    starts
+    (starts, Positioned(plans))
 }
 
 #[cfg(kani)]
@@ -237,7 +252,7 @@ fn scatter_regions() {
     kani::assume(total <= usize::MAX as u128);
     let row = |x, y| Plan { cursors: vec![x, y], ids: Vec::<u16>::new() };
     let mut counts = [row(a, b), row(c, d)];
-    let starts = prefixes(&mut counts, 2);
+    let (starts, Positioned(counts)) = prefixes(&mut counts, 2);
     let [x, y, z, w] = [counts[0].cursors[0], counts[1].cursors[0], counts[0].cursors[1], counts[1].cursors[1]];
     assert!(x == 0 && x + a == y && y + c == z && z + b == w && w + d == total as usize);
     assert!(starts[0] == 0 && starts[1] == z && starts[2] == total as usize);
@@ -250,10 +265,10 @@ fn scatter_visits_every_slot_once() {
     let ids: [bool; 4] = kani::any();
     let plan = |part: &[bool]| Plan::count(part, 2, |&right| u16::from(right));
     let mut plans = [plan(&ids[..2]), plan(&ids[2..])];
-    let starts = prefixes(&mut plans, 2);
+    let (starts, Positioned(plans)) = prefixes(&mut plans, 2);
     let mut written = [false; 4];
     for (worker, plan) in plans.iter_mut().enumerate() {
-        for (i, at) in plan.destinations().enumerate() {
+        for (i, at) in PositionedRow(plan).destinations().enumerate() {
             assert!(!written[at]);
             assert!((at >= starts[1]) == ids[worker * 2 + i]);
             written[at] = true;

@@ -16,7 +16,7 @@ pub struct Pub<'a> {
     pub unit_offset: u64,
 }
 const SHARDS: usize = 256;
-type Symbol<'a> = (usize, &'a [u8], CuVector);
+type Symbol<'a> = (usize, (&'a [u8], CuVector));
 /// One occurrence with its name's keyed identity hash, CU-vector value, and
 /// position among its batch's occurrences.
 #[derive(Clone, Copy)]
@@ -122,19 +122,19 @@ impl<'a> Grouper<'a> {
         let symbols = &mut self.symbols;
         let slot = match self.by_name.entry(
             entry.hash,
-            |&(hash, slot)| same(hash, symbols[slot as usize].1, entry.hash, entry.name),
+            |&(hash, slot)| same(hash, symbols[slot as usize].1.0, entry.hash, entry.name),
             |&(hash, _)| hash,
         ) {
             hashbrown::hash_table::Entry::Occupied(occupied) => occupied.get().1 as usize,
             hashbrown::hash_table::Entry::Vacant(vacant) => {
                 let slot = symbols.len();
-                symbols.push((base + entry.local as usize, entry.name, CuVector::default()));
+                symbols.push((base + entry.local as usize, (entry.name, CuVector::default())));
                 vacant.insert((entry.hash, slot as u32));
                 slot
             }
         };
         for &value in values {
-            symbols[slot].2.push(value);
+            symbols[slot].1.1.push(value);
         }
     }
 }
@@ -272,7 +272,7 @@ pub fn collect<'a, U: Units<'a> + ?Sized>(
         entries(units, 0..count, cus, types, keys, |_, entry| {
             grouper.add(0, entry.into(), &[entry.value]);
         })?;
-        return Ok(grouper.symbols.into_iter().map(|(_, n, v)| (n, v)).collect());
+        return Ok(grouper.symbols.into_iter().map(|(_, symbol)| symbol).collect());
     }
     let wave = rayon::current_num_threads().saturating_mul(8).max(8);
     // Larger local tables collapse more duplicates on large links, but must
@@ -339,9 +339,7 @@ pub fn collect<'a, U: Units<'a> + ?Sized>(
     buckets.into_par_iter().for_each(drop);
     let grouped = groupers.into_iter().map(|grouper| grouper.symbols).collect();
     // Both first-name order and each name's CU order survive the shards.
-    // SAFETY: each name's ordinal is its first occurrence's index below
-    // `total`, and a name is grouped in exactly one shard.
-    Ok(unsafe { in_ordinal_order(grouped, total, |symbol| symbol.0, |(_, name, values)| (name, values)) })
+    Ok(in_ordinal_order(grouped, total))
 }
 
 #[cfg(test)]
