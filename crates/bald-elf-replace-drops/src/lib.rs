@@ -180,6 +180,26 @@ pub fn harmless(
                 break;
             };
             let sections = reached(par, (&elf, &symbols), start, &kept);
+            // What it reaches that something else still uses stays, with what that reaches: a full link keeps it.
+            let Some(sections) = unused_of(
+                par,
+                (&elf, &symbols, table),
+                (sections, &kept),
+                &|names, sections| {
+                    let of = |i: usize| names.get(&i).into_iter().flatten();
+                    let live = |i: usize| known(path, i) || of(i).any(|n| laid_out_uses.contains(n.as_slice()));
+                    let wanted: FxHashSet<Vec<u8>> = sections.iter().flat_map(|&i| of(i).cloned()).collect();
+                    let used = match wanted.is_empty() {
+                        true => FxHashSet::default(),
+                        false => shelf.live_users(par, &wanted, (skip, keys, &still)).ok_or_else(untold)?,
+                    };
+                    Ok(sections.iter().copied().filter(|&i| live(i) || of(i).any(|n| used.contains(n))).collect())
+                },
+                &|i| if known(path, i) { Ok(()) } else { Err(untold()) },
+            )?
+            else {
+                break;
+            };
             if sections.iter().any(|&section| elf.sections[section].flags & SHF_TLS != 0) {
                 return Err(format!("{} loses its last use, and thread-local data with it", lossy(&name)));
             }
@@ -230,6 +250,19 @@ pub fn harmless(
         }
     }
     let relay = loader_entries(image, loaded)?;
+    // What goes is laid out again without its names: none may be one a section that stays still uses.
+    let still_used = || -> Result<Option<Vec<u8>>, String> {
+        let stays = |key: &str, section: usize| !going.borrow().get(key).is_some_and(|going| going.contains(&section));
+        let untold = || "what a full link drops is not told".to_owned();
+        let live = shelf.live_users(par, &gone, (skip, keys, &stays)).ok_or_else(untold)?;
+        Ok(live.into_iter().chain(gone.iter().filter(|name| laid_out_uses.contains(name.as_slice())).cloned()).next())
+    };
+    if !relay.is_empty()
+        && !gone.is_empty()
+        && let Some(name) = still_used()?
+    {
+        return Err(format!("{} would go with what a full link drops, yet a section it keeps uses it", lossy(&name)));
+    }
     let names = if relay.is_empty() { Vec::new() } else { gone.into_iter().collect() };
     Ok((relay, names))
 }
@@ -338,13 +371,81 @@ fn reached(
     sections
 }
 
+/// The global names each section defines, by section index.
+type Defined = rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>;
+/// Of the sections asked of, those something outside them still uses.
+type Alive<'a> = dyn Fn(&Defined, &[usize]) -> Result<Vec<usize>, String> + 'a;
+
+/// Of `sections`, what [`reached`] gives from the first, those a full link
+/// drops with it: none that `alive` tells something else still uses (by
+/// the names each defines), none another section of the object the link
+/// placed (`kept`) refers to, and none such a section reaches. `None` where
+/// that reaches the first, which then stays as well. A section that refers
+/// to one of them must be one the link keeps (`stays`), or no drop is told.
+fn unused_of(
+    par: &bald_par::Par,
+    (elf, symbols, table): (&Elf<'_>, &[Symbol], usize),
+    (sections, kept): (Vec<usize>, &dyn Fn(usize) -> bool),
+    alive: &Alive<'_>,
+    stays_kept: &dyn Fn(usize) -> Result<(), String>,
+) -> Result<Option<Vec<usize>>, String> {
+    if sections.len() < 2 {
+        return Ok(Some(sections));
+    }
+    let target = |symbol: u32| symbols.get(symbol as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize);
+    let mut referred = Vec::new();
+    let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
+    for i in tables {
+        let from = elf.sections[i].info as usize;
+        let loaded = elf.sections.get(from).is_some_and(|section| section.flags & SHF_ALLOC != 0);
+        // Unwind records go with the code they describe.
+        let unwinding = elf.section_name(from) == Some(&b".eh_frame"[..]);
+        if !loaded || unwinding || !kept(from) || sections.contains(&from) {
+            continue;
+        }
+        let into = elf.relas(par, i).unwrap_or_default().iter().filter_map(|rela| target(rela.sym)).collect::<Vec<_>>();
+        let into: Vec<usize> = into.into_iter().filter(|to| sections.contains(to)).collect();
+        if !into.is_empty() {
+            stays_kept(from)?;
+            referred.extend(into);
+        }
+    }
+    let mut names = Defined::default();
+    for symbol in symbols.iter().filter(|s| s.binding() != STB_LOCAL && s.in_section()) {
+        if let Some(name) = elf.symbol_name(table, *symbol).filter(|_| sections.contains(&(symbol.shndx as usize))) {
+            names.entry(symbol.shndx as usize).or_default().push(name.to_vec());
+        }
+    }
+    let mut stays = alive(&names, &sections[1..])?;
+    for to in referred {
+        if !stays.contains(&to) {
+            stays.push(to);
+        }
+    }
+    let mut next = 0;
+    while let Some(&section) = stays.get(next) {
+        next += 1;
+        for symbol in relocations(par, elf, &[section]) {
+            if let Some(to) = target(symbol).filter(|to| sections.contains(to) && !stays.contains(to)) {
+                stays.push(to);
+            }
+        }
+    }
+    if stays.contains(&sections[0]) {
+        return Ok(None);
+    }
+    Ok(Some(sections.into_iter().filter(|section| !stays.contains(section)).collect()))
+}
+
 /// What a patch asks of an unchanged object whose section's chain on
 /// record does not hold: the names each section defines (including weak
-/// definitions at their prevailing address), and the loaded sections that
-/// refer to each.
+/// definitions at their prevailing address), the loaded sections that
+/// refer to each, and those that refer to each global name the object
+/// leaves to others (unwind records aside, which go with their code).
 pub struct Facts {
     pub defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>,
     pub referred: rustc_hash::FxHashMap<usize, Vec<usize>>,
+    pub naming: rustc_hash::FxHashMap<Vec<u8>, Vec<usize>>,
 }
 
 impl Facts {
@@ -389,15 +490,25 @@ impl Facts {
             matches!(section.kind, bald_elf_types::SHT_RELA | bald_elf_types::SHT_CREL)
                 && from.is_some_and(|from| from.flags & bald_elf_types::SHF_ALLOC != 0)
         });
+        let mut naming: rustc_hash::FxHashMap<Vec<u8>, Vec<usize>> = rustc_hash::FxHashMap::default();
         for i in relocations {
             let from = elf.sections[i].info as usize;
+            let unwinding = elf.section_name(from) == Some(&b".eh_frame"[..]);
             for rela in elf.relas(par, i)? {
-                let to = symbols.get(rela.sym as usize).filter(|symbol| symbol.in_section()).map(|s| s.shndx as usize);
-                if let Some(to) = to.filter(|&to| to != from) {
-                    referred.entry(to).or_default().push(from);
+                let Some(symbol) = symbols.get(rela.sym as usize) else { continue };
+                if symbol.in_section() {
+                    let to = symbol.shndx as usize;
+                    if to != from {
+                        referred.entry(to).or_default().push(from);
+                    }
+                } else if !unwinding && symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL {
+                    let users = naming.entry(elf.symbol_name(table, *symbol)?.to_vec()).or_default();
+                    if !users.contains(&from) {
+                        users.push(from);
+                    }
                 }
             }
         }
-        Some(Self { defines, referred })
+        Some(Self { defines, referred, naming })
     }
 }
