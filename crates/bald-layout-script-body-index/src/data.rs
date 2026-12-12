@@ -181,6 +181,7 @@ pub fn regions_and_effects(
         headers_size,
         &|name| match symbols.get(name) {
             Some(ObjSym::Abs(v)) => Some(*v),
+            Some(ObjSym::Discarded) => Some(0),
             Some(
                 ObjSym::Sec { sec, off, .. }
                 | ObjSym::Common { sec, off, .. }
