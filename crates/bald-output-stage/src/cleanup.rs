@@ -136,6 +136,12 @@ mod slots {
         for slot in &WORKING {
             let path = slot.load(Ordering::Acquire);
             if !path.is_null() {
+                // A moved-back output can already be staged. Give rollback
+                // the actual claimed name before unlinking it.
+                if let Some(rollback) = super::ROLLBACK.get() {
+                    // SAFETY: published strings are never freed.
+                    rollback(Some(unsafe { std::ffi::CStr::from_ptr(path) }));
+                }
                 // SAFETY: a NUL-terminated string that is never freed.
                 unsafe { libc::unlink(path) };
             }
@@ -163,7 +169,7 @@ pub fn forget(working: &Path) {
 /// move, called after all WorkingFileGuards finish. The callback must use
 /// only async-signal-safe operations.
 #[cfg(unix)]
-pub static ROLLBACK: bald_par::Once<fn()> = bald_par::Once::new();
+pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Once::new();
 
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int) {
@@ -173,7 +179,7 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
         std::hint::spin_loop();
     }
     if let Some(rollback) = ROLLBACK.get() {
-        rollback();
+        rollback(None);
     }
     slots::unlink_all();
     // SAFETY: restoring the default action and re-raising are

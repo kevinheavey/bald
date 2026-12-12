@@ -809,11 +809,11 @@ fn incremental_section(segname: &str, sectname: &str, flags: u32) -> bool {
                 || matches!(sectname, "__cfstring" | "__unwind_info" | "__const_objcinfo"))
 }
 
-/// A custom data section can be enumerated to its advertised end.
+/// Custom data arrays are enumerated to their advertised end, including read-only ones in __TEXT.
 fn exact_data(seg: &str, name: &str, flags: u32) -> bool {
-    matches!(seg, "__DATA" | "__DATA_CONST")
-        && matches!(flags & SECTION_TYPE, 0 | 1)
-        && !matches!(name, "__data" | "__bss" | "__common" | "__const")
+    matches!(seg, "__DATA" | "__DATA_CONST" | "__TEXT")
+        && matches!(flags & (SECTION_TYPE | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS), 0 | 1)
+        && !matches!(name, "__text" | "__eh_frame" | "__data" | "__bss" | "__common" | "__const")
 }
 
 /// Some fixed runtime arrays also require their exact advertised length.

@@ -726,11 +726,10 @@ fn suffix_runs(
 
 /// Data groups placed under multiple names (`State::groups`).
 fn groups(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
-    // Each group's first name, and whether another name joined it.
-    type Seen<'a> = FxHashMap<&'a [u8], (&'a [u8], bool)>;
-    fn join<'a>(seen: &mut Seen<'a>, group: &'a [u8], name: &'a [u8], joined: bool) {
-        let entry = seen.entry(group).or_insert((name, false));
-        entry.1 |= joined || entry.0 != name;
+    // Two contributions need ordering even if their suffixes are equal.
+    type Seen<'a> = FxHashMap<&'a [u8], bool>;
+    fn join<'a>(seen: &mut Seen<'a>, group: &'a [u8], repeated: bool) {
+        seen.entry(group).and_modify(|many| *many = true).or_insert(repeated);
     }
     let p = inputs.prepared;
     let seen: Seen<'_> = par
@@ -743,19 +742,19 @@ fn groups(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
                 }
                 let name = object.section_name_at(si);
                 if let Some(group) = bald_pe_incr_refs::policy::group_of(name) {
-                    join(&mut seen, group, name, false);
+                    join(&mut seen, group, false);
                 }
             }
             seen
         })
         .reduce(Seen::default, |mut a, b| {
-            for (group, (name, joined)) in b {
-                join(&mut a, group, name, joined);
+            for (group, joined) in b {
+                join(&mut a, group, joined);
             }
             a
         });
     let mut groups: Vec<Vec<u8>> =
-        seen.into_iter().filter(|(_, (_, joined))| *joined).map(|(group, _)| group.to_vec()).collect();
+        seen.into_iter().filter(|(_, joined)| *joined).map(|(group, _)| group.to_vec()).collect();
     groups.sort_unstable();
     groups
 }
