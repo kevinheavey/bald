@@ -250,6 +250,38 @@ jobs:
             echo "refresh=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - &workspace_exclusions
+        name: Identify obsolete Windows workspace tests
+        id: obsolete
+        if: steps.prepare.outputs.restored && (matrix.job == 'windows-workspace' || matrix.job == 'windows-arm64')
+        continue-on-error: true
+        shell: pwsh
+        env:
+          REFRESH: ${{ steps.stats.outputs.refresh }}
+          CARGO_BUILD_BUILD_DIR: D:/b
+          CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
+          CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
+        run: |
+          # Fresh snapshots are about 2.5 GiB. Inspect larger ones even on a
+          # small rebuild so version bumps don't leave two sets of harnesses.
+          $temp = $env:RUNNER_TEMP
+          if ($env:REFRESH -ne 'true' -and (Get-Item "$temp/windows-build.tar.zst").Length -lt 3GB) { exit 0 }
+          $config = @()
+          if ($env:RUNNER_ARCH -eq 'X64') {
+            . .\scripts\windows-env.ps1 -Quiet
+            $config = @('--config', '.github/windows-native-tests.toml')
+          }
+          # Repeat nextest's build query with the same profile and targets.
+          cargo test @config --profile ci-test --locked --workspace --exclude bald --tests --no-run --quiet --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exclude = @(Get-Content "$temp/artifacts.jsonl" | python scripts/ci/inactive-test-builds.py D:/b)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Write-Host "Found $($exclude.Count) obsolete test builds"
+          if ($exclude.Count -eq 0) { exit 0 }
+          [IO.File]::WriteAllText("$temp/exclusions.txt", ($exclude -join "`n"))
+          "exclude=true" >> $env:GITHUB_OUTPUT
+          if ($exclude.Count -ge 1000) { "refresh=true" >> $env:GITHUB_OUTPUT }
+
       # Both linker shards use the same dependencies. The first ("windows")
       # only reads the snapshot published by windows-linker-2.
       - &pack_windows_build
@@ -257,13 +289,14 @@ jobs:
         if: >-
           steps.snapshot.outputs.name && matrix.job != 'windows' &&
           (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true' ||
-           matrix.job == 'windows-release')
+           steps.obsolete.outputs.refresh == 'true' || matrix.job == 'windows-release')
         id: pack
         continue-on-error: true
         shell: bash
         env:
           PROFILE: ${{ steps.snapshot.outputs.profile }}
           RESTORED: ${{ steps.prepare.outputs.restored }}
+          EXCLUDE: ${{ steps.obsolete.outputs.exclude }}
         run: |
           # Release builds use rustc directly. Count new libraries since the
           # input manifest was written, ignoring the usual LLVM SDK rebuild.
@@ -273,7 +306,11 @@ jobs:
             if (( rebuilt < 300 )); then exit 0; fi
           fi
           temp=$(cygpath -u "$RUNNER_TEMP")
-          if tar -C /d/b --format=pax -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
+          options=()
+          if [[ "$EXCLUDE" == true ]]; then
+            options=(--anchored --no-wildcards --exclude-from="$temp/exclusions.txt")
+          fi
+          if tar -C /d/b --format=pax "${options[@]}" -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "$GITHUB_RUN_ID" > "$temp/windows-build-run"
           else
@@ -410,6 +447,7 @@ jobs:
           rebuilt=$(find /d/b/ci-test -newer /d/b/inputs.json \( -name '*.rlib' -o -name '*.exe' \) | wc -l)
           echo "Rebuilt $rebuilt ARM64 libraries and executables"
           if (( rebuilt >= 1000 )); then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
+      - *workspace_exclusions
       - *pack_windows_build
       - *publish_windows_build
       - *remember_windows_build

@@ -6,7 +6,13 @@ import sys
 
 
 def main() -> None:
-    build = Path("target/ci-test/build")
+    # Unix archives the worktree, Windows archives Cargo's separate build-dir.
+    if len(sys.argv) > 1:
+        base = Path(sys.argv[1])
+        build = base / "ci-test/build"
+    else:
+        base = Path(".")
+        build = Path("target/ci-test/build")
     root = build.resolve()
     active = set()
     for line in sys.stdin:
@@ -33,7 +39,7 @@ def main() -> None:
     for marker in build.glob("*/*/fingerprint/test-*.json"):
         unit = marker.parent.parent
         if unit not in active:
-            print(unit)
+            print(unit.relative_to(base).as_posix())
 
 
 if __name__ == "__main__":
