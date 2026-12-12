@@ -152,7 +152,7 @@ jobs:
           archive="$(cygpath -u "$RUNNER_TEMP")/windows-build.tar.zst"
           mkdir -p /d/b target/tmp
           if [[ "$DOWNLOADED" == success ]]; then
-            if zstd -dc --long=27 "$archive" | tar -xf - -C /d/b; then
+            if zstd -dc --long=27 "$archive" | tar --read-full-records --blocking-factor=2048 -xf - -C /d/b; then
               echo "restored=true" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::Incomplete Cargo build, compiling from scratch"
@@ -160,6 +160,20 @@ jobs:
             fi
           fi
           python scripts/ci/windows-test-inputs.py D:/b/inputs.json
+      - name: Check LLVM inputs for restored Windows builds
+        if: steps.snapshot.outputs.name
+        shell: pwsh
+        env:
+          PROFILE: ${{ steps.snapshot.outputs.profile }}
+          CARGO_BUILD_BUILD_DIR: D:/b
+        run: |
+          python scripts/ci/windows-build.py prepare
+          if ($LASTEXITCODE) {
+            Write-Warning 'Cannot verify the LLVM inputs, starting a clean build'
+            $profileDir = Join-Path 'D:/b' $env:PROFILE
+            if (Test-Path $profileDir) { Remove-Item -Recurse -Force $profileDir }
+            exit 0
+          }
       - uses: ./.github/actions/windows-rust-cache
         if: matrix.shard || matrix.job == 'windows-workspace'
         with:
@@ -173,12 +187,7 @@ jobs:
           # Cargo still checks all inputs and stages bald.exe in target/release.
           CARGO_BUILD_BUILD_DIR: D:/b
         run: |
-          python scripts/ci/windows-release.py prepare
-          if ($LASTEXITCODE) {
-            Write-Warning 'Cannot verify the LLVM inputs, starting a clean release build'
-            if (Test-Path D:/b/release) { Remove-Item -Recurse -Force D:/b/release }
-          }
-          cargo build --release --locked -p bald --message-format=json-render-diagnostics > "$env:RUNNER_TEMP/release-artifacts.jsonl"
+          cargo build --release --locked -p bald --message-format=json-render-diagnostics > "$env:RUNNER_TEMP/artifacts.jsonl"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
@@ -209,7 +218,9 @@ jobs:
         # Every other crate's unit and integration tests, as the Linux and
         # macOS workspace jobs run them; the linker's own run below.
         if: matrix.job == 'windows-workspace'
-        shell: powershell
+        # Match the shell and PATH used for the later Cargo inventory. The
+        # LLVM build script watches PATH, including PowerShell's directory.
+        shell: pwsh
         env:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           BALD_INTERNAL_REPLACE_SPACING: "0"
@@ -232,7 +243,11 @@ jobs:
           Get-Command mt.exe -ErrorAction Stop | Out-Null
           $targets = @(python scripts/ci/linker-test-targets.py --windows $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:COMPILE_ONLY -eq '1') { $targets += '--no-run' }
+          if ($env:COMPILE_ONLY -eq '1') {
+            cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-run --message-format=json-render-diagnostics |
+              Set-Content -Encoding UTF8 "$env:RUNNER_TEMP/artifacts.jsonl"
+            exit $LASTEXITCODE
+          }
           cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Upload test report
@@ -261,39 +276,32 @@ jobs:
       - &build_exclusions
         name: Identify obsolete Windows Cargo builds
         id: obsolete
-        if: steps.prepare.outputs.restored && (matrix.job == 'windows-workspace' || matrix.job == 'windows-arm64' || matrix.job == 'windows-release')
+        if: steps.prepare.outputs.restored && matrix.job != 'windows'
         continue-on-error: true
         shell: pwsh
         env:
           PROFILE: ${{ steps.snapshot.outputs.profile }}
           REFRESH: ${{ steps.stats.outputs.refresh }}
+          JOB: ${{ matrix.job }}
           CARGO_BUILD_BUILD_DIR: D:/b
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
         run: |
-          if ($env:PROFILE -eq 'release') {
-            python scripts/ci/windows-release.py report
-            exit $LASTEXITCODE
+          # Release and the publishing linker shard already have a Cargo
+          # inventory. Only nextest needs a separate query for the full list.
+          if ($env:PROFILE -eq 'ci-test' -and $env:JOB -ne 'windows-linker-2') {
+            $temp = $env:RUNNER_TEMP
+            if ($env:REFRESH -ne 'true' -and (Get-Item "$temp/windows-build.tar.zst").Length -lt 3GB) { exit 0 }
+            $config = @()
+            if ($env:RUNNER_ARCH -eq 'X64') {
+              . .\scripts\windows-env.ps1 -Quiet
+              $config = @('--config', '.github/windows-native-tests.toml')
+            }
+            cargo test @config --profile ci-test --locked --workspace --exclude bald --tests --no-run --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          # Fresh snapshots are about 2.5 GiB. Inspect larger ones even on a
-          # small rebuild so version bumps don't leave two sets of harnesses.
-          $temp = $env:RUNNER_TEMP
-          if ($env:REFRESH -ne 'true' -and (Get-Item "$temp/windows-build.tar.zst").Length -lt 3GB) { exit 0 }
-          $config = @()
-          if ($env:RUNNER_ARCH -eq 'X64') {
-            . .\scripts\windows-env.ps1 -Quiet
-            $config = @('--config', '.github/windows-native-tests.toml')
-          }
-          # Repeat nextest's build query with the same profile and targets.
-          cargo test @config --profile ci-test --locked --workspace --exclude bald --tests --no-run --quiet --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $exclude = @(Get-Content "$temp/artifacts.jsonl" | python scripts/ci/inactive-test-builds.py D:/b)
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Write-Host "Found $($exclude.Count) obsolete test builds"
-          if ($exclude.Count -eq 0) { exit 0 }
-          [IO.File]::WriteAllText("$temp/exclusions.txt", ($exclude -join "`n"))
-          "exclude=true" >> $env:GITHUB_OUTPUT
-          if ($exclude.Count -ge 1000) { "refresh=true" >> $env:GITHUB_OUTPUT }
+          python scripts/ci/windows-build.py report
+          exit $LASTEXITCODE
 
       # Both linker shards use the same dependencies. The first ("windows")
       # only reads the snapshot published by windows-linker-2.
@@ -315,7 +323,9 @@ jobs:
           if [[ "$EXCLUDE" == true ]]; then
             options=(--anchored --no-wildcards --exclude-from="$temp/exclusions.txt")
           fi
-          if tar -C /d/b --format=pax "${options[@]}" -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
+          # Feed the compressor in 1 MiB blocks instead of 10 KiB writes
+          # through the Git Bash pipe.
+          if tar -C /d/b --format=pax --blocking-factor=2048 "${options[@]}" -cf - inputs.json "$PROFILE" | zstd -T0 -1 --long=27 -f -o "$temp/windows-build.tar.zst"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             echo "$GITHUB_RUN_ID" > "$temp/windows-build-run"
           else

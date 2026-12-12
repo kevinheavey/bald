@@ -1,4 +1,4 @@
-"""Keep the Windows release build reusable without carrying old Cargo units."""
+"""Reuse Windows Cargo builds without carrying obsolete libraries and test binaries."""
 
 import hashlib
 import json
@@ -8,7 +8,7 @@ import sys
 from typing import TextIO
 
 
-def prepare_sdk(build: Path, sdk: Path) -> None:
+def prepare_sdk(profile: Path, sdk: Path) -> None:
     # bald-lto-built watches these two directory trees and LTO.dll. The
     # Windows SDK setup recreates lib/clang on every runner. Only restore
     # timestamps after comparing the whole SDK input set, including tools.
@@ -28,7 +28,7 @@ def prepare_sdk(build: Path, sdk: Path) -> None:
             with path.open("rb") as f:
                 digest.update(b"f" + hashlib.file_digest(f, "sha256").digest())
 
-    stamp = build / "release/llvm-sdk.sha256"
+    stamp = profile / "llvm-sdk.sha256"
     stamp.parent.mkdir(parents=True, exist_ok=True)
     if stamp.exists() and stamp.read_bytes() == digest.digest():
         # This marker predates the cached build. Cargo also walks the
@@ -38,7 +38,7 @@ def prepare_sdk(build: Path, sdk: Path) -> None:
             stat = path.stat()
             if stat.st_mtime_ns > before:
                 os.utime(path, ns=(stat.st_atime_ns, before))
-        print("LLVM SDK inputs match the previous production build")
+        print("LLVM SDK inputs match the previous build")
     else:
         # Even a removed header or a changed tool with an old timestamp
         # must cause the adapter to be rebuilt.
@@ -47,44 +47,67 @@ def prepare_sdk(build: Path, sdk: Path) -> None:
         print("New LLVM SDK inputs, rebuilding the adapter")
 
 
-def report(build: Path, messages: Path, output: TextIO) -> None:
-    root = build / "release/build"
-    active = set()
+def report(profile: Path, messages: Path, output: TextIO) -> None:
+    root = profile / "build"
+    libraries = set()
+    tests = set()
     rebuilt = 0
     fresh = False
-    with messages.open(encoding="utf-8") as stream:
+    complete = False
+    with messages.open(encoding="utf-8-sig") as stream:
         for line in stream:
             message = json.loads(line)
+            if message["reason"] == "build-finished":
+                complete = message["success"]
             if message["reason"] != "compiler-artifact":
                 continue
             if message["target"]["name"] == "bald" and message["target"]["kind"] == ["bin"]:
                 fresh = message["fresh"]
             for name in message["filenames"]:
                 path = Path(name)
-                if path.suffix != ".rlib":
+                library = path.suffix == ".rlib"
+                if not library and not (message["profile"]["test"] and name == message["executable"]):
                     continue
-                # Cargo 1.100 stores libraries in <package>/<unit>/out.
-                # Retain everything if Cargo ever changes this layout.
+                # Cargo 1.100 stores each output in <package>/<unit>/out.
+                # Keep the full archive if the layout changes.
                 if not path.is_relative_to(root) or len(path.relative_to(root).parts) != 4 or path.parent.name != "out":
+                    print(f"Unrecognized Cargo output {path}, retaining all units")
                     return
-                active.add(path.parent.parent)
-                rebuilt += not message["fresh"]
-    print(f"Rebuilt {rebuilt} of {len(active)} libraries, release executable fresh: {fresh}")
-    if fresh:
+                if library:
+                    libraries.add(path.parent.parent)
+                    rebuilt += not message["fresh"]
+                else:
+                    tests.add(path.parent.parent)
+    if not complete or not libraries or (profile.name == "ci-test" and not tests):
+        print("Incomplete Cargo build inventory, retaining all units")
         return
-    print("refresh=true", file=output)
-    if active:
-        obsolete = {p.parent.parent for p in root.glob("*/*/out/*.rlib")} - active
-        print(f"Omitting {len(obsolete)} obsolete release libraries")
+    print(f"Rebuilt {rebuilt} of {len(libraries)} libraries, {len(tests)} active test executables")
+    if profile.name == "release":
+        print(f"Release executable fresh: {fresh}")
+        if fresh:
+            return
+        print("refresh=true", file=output)
+
+    # Only exclude recognized units of the suite that owns this snapshot.
+    # Leave build scripts, their output directories and unknown units alone.
+    obsolete = {p.parent.parent for p in root.glob("*/*/out/*.rlib")} - libraries
+    print(f"Omitting {len(obsolete)} obsolete libraries")
+    if tests:
+        retired = {p.parent.parent for p in root.glob("*/*/fingerprint/test-*.json")} - tests
+        print(f"Omitting {len(retired)} obsolete test builds")
+        obsolete.update(retired)
+        if len(obsolete) >= 1000:
+            print("refresh=true", file=output)
+    if obsolete:
         exclusions = messages.with_name("exclusions.txt")
-        exclusions.write_bytes(b"".join(p.relative_to(build).as_posix().encode() + b"\n" for p in sorted(obsolete)))
+        exclusions.write_bytes(b"".join(p.relative_to(profile.parent).as_posix().encode() + b"\n" for p in sorted(obsolete)))
         print("exclude=true", file=output)
 
 
 if __name__ == "__main__":
-    build = Path(os.environ["CARGO_BUILD_BUILD_DIR"])
+    profile = Path(os.environ["CARGO_BUILD_BUILD_DIR"]) / os.environ["PROFILE"]
     if sys.argv[1] == "prepare":
-        prepare_sdk(build, Path(os.environ["LLVM_CONFIG"]).parent.parent)
+        prepare_sdk(profile, Path(os.environ["LLVM_CONFIG"]).parent.parent)
     else:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            report(build, Path(os.environ["RUNNER_TEMP"]) / "release-artifacts.jsonl", output)
+            report(profile, Path(os.environ["RUNNER_TEMP"]) / "artifacts.jsonl", output)
