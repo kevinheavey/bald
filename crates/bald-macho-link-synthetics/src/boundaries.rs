@@ -119,6 +119,7 @@ pub fn plan(
     candidates: &[(NameId, &[u8])],
     out_secs: &mut Vec<OutSec>,
     globals: &mut FxHashMap<NameId, Def>,
+    routing: &bald_macho_section_renames::Routing<'_>,
 ) -> anyhow::Result<Boundaries> {
     let mut boundaries = Boundaries::default();
     for &(name, bytes) in candidates {
@@ -153,6 +154,13 @@ pub fn plan(
             boundaries.deferred.push((name, segment.to_owned(), section.to_owned(), end));
             continue;
         }
+        // Output sections already carry their routed names: `__DATA,__const`
+        // is `__DATA_CONST,__const`, and a `-rename_section` source is its
+        // destination. The bound names the section its inputs went to, as
+        // ld64.lld resolves it; matching the raw name would add an empty
+        // section beside the real one and resolve to that.
+        let (segment, section) =
+            if routing.active() { routing.input(segment, section) } else { routing.unrouted(segment, section) };
         let index =
             out_secs.iter().position(|out| out.segname == segment && out.sectname == section).unwrap_or_else(|| {
                 let kind = match section {

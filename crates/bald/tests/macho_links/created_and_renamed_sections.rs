@@ -164,3 +164,51 @@ fn renamed_pieces_merge_and_relocations_follow_them() {
     let image = t.link(false, &[&obj], &flags);
     assert_eq!(section_bytes(&image, "__DATA", "__data"), b"\x08\0\0\0\x07\0\0\0END!");
 }
+
+/// `section$start$__DATA$__const` names the section `__DATA,__const` inputs
+/// went to, `__DATA_CONST,__const`, and a `-rename_section` source names its
+/// destination. Matching the raw name added an empty section beside the real
+/// one and gave both bounds its address, so the range came out empty.
+#[test]
+fn section_bounds_name_the_routed_section() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    for (sectname, flags, routed) in [
+        ("__const", &[][..], ("__DATA_CONST", "__const")),
+        ("__mine", &["-rename_section", "__DATA", "__mine", "__DATA", "__yours"][..], ("__DATA", "__yours")),
+    ] {
+        let attribute = if sectname == "__const" {
+            String::new()
+        } else {
+            format!("__attribute__((section(\"__DATA,{sectname}\"))) ")
+        };
+        let obj = t.c(
+            "arm64",
+            &format!(
+                "extern char b0[] __asm(\"section$start$__DATA${sectname}\");\n\
+                 extern char b1[] __asm(\"section$end$__DATA${sectname}\");\n\
+                 {attribute}void *const bounds[2] = {{b0, b1}};\n"
+            ),
+            &[],
+        );
+        for reference in [false, true] {
+            let image = Image::read(&t.link_as(
+                reference,
+                "arm64",
+                MACOS13,
+                &[&obj],
+                &[&["-dylib", "-no_fixup_chains"], flags].concat(),
+                true,
+            ));
+            let named: Vec<_> =
+                image.sections().into_iter().filter(|s| s.name == routed.1 || s.name == sectname).collect();
+            assert_eq!(named.len(), 1, "{sectname} reference={reference}: {named:?}");
+            let section = header_section(&image, routed.0, routed.1).unwrap();
+            let bounds = image.value("_bounds");
+            assert_eq!(
+                (image.u64(bounds), image.u64(bounds + 8)),
+                (section.address, section.address + section.size),
+                "{sectname} reference={reference}"
+            );
+        }
+    }
+}
