@@ -573,7 +573,7 @@ fn link_inner(
             input_context.cache_read(),
             bald_relink_reuse::ReuseStore::MachoPartial,
         );
-        let platform_version = match macho_args.explicit_platform_version {
+        let platform_version = match macho_args.has_platform_version() {
             true => macho_args.platform_version,
             false => objects
                 .iter()
