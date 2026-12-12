@@ -12,6 +12,31 @@ use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_aarch64::{ApplyInput, apply as ordinary_apply};
 use bald_output_apply_types::site::Site;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Descriptor {
+    Page,
+    Load,
+    Add,
+    Call,
+}
+impl Descriptor {
+    fn decode(kind: u32) -> Option<Self> {
+        match kind {
+            R_AARCH64_AUTH_TLSDESC_ADR_PAGE21 => Some(Self::Page),
+            R_AARCH64_AUTH_TLSDESC_LD64_LO12 => Some(Self::Load),
+            R_AARCH64_AUTH_TLSDESC_ADD_LO12 => Some(Self::Add),
+            R_AARCH64_AUTH_TLSDESC_CALL => Some(Self::Call),
+            _ => None,
+        }
+    }
+    fn weak(self) -> u32 {
+        match self {
+            Self::Page => 0xd53b_d040, // mrs x0,tpidr_el0
+            Self::Load => 0xcb00_03e0, // neg x0,x0
+            Self::Add | Self::Call => 0xd503_201f,
+        }
+    }
+}
 #[cold]
 #[inline(never)]
 pub fn apply_site<const BE: bool>(dst: &mut [u8], site: &Site<'_, '_>, err: &dyn Fn(&str) -> Error) -> Result<bool> {
@@ -21,25 +46,20 @@ pub fn apply_site<const BE: bool>(dst: &mut [u8], site: &Site<'_, '_>, err: &dyn
         .get_mut(off..off.checked_add(4).ok_or_else(|| err("has out-of-bounds offset"))?)
         .ok_or_else(|| err("has out-of-bounds offset"))?;
     let target = InputSymbolId::new(site.job.section.file(), SymbolId::from_u32(site.rela.sym()));
-    let tls = rtype >= R_AARCH64_AUTH_TLSDESC_ADR_PAGE21;
-    if tls
+    let tls = Descriptor::decode(rtype);
+    if let Some(descriptor) = tls
         && !site.layout.tls_loader_bound(site.obj, site.resolution, target)
         && bald_output_apply_routing::undefined_weak(site.obj, site.resolution, site.job, site.rela.sym() as usize)
             .is_some()
     {
-        let insn: u32 = match rtype {
-            R_AARCH64_AUTH_TLSDESC_ADR_PAGE21 => 0xd53b_d040, // mrs x0,tpidr_el0
-            R_AARCH64_AUTH_TLSDESC_LD64_LO12 => 0xcb00_03e0,  // neg x0,x0
-            R_AARCH64_AUTH_TLSDESC_ADD_LO12 | R_AARCH64_AUTH_TLSDESC_CALL => 0xd503_201f,
-            _ => unreachable!(),
-        };
+        let insn = descriptor.weak();
         word.copy_from_slice(&insn.to_le_bytes());
         return Ok(false);
     }
     if rtype == R_AARCH64_AUTH_TLSDESC_CALL {
         return Ok(false);
     }
-    let kind = if tls { GotEntry::AuthTlsDesc } else { GotEntry::AuthAddr };
+    let kind = if tls.is_some() { GotEntry::AuthTlsDesc } else { GotEntry::AuthAddr };
     let slot = site.layout.got_slot(site.obj, site.resolution, target, kind)?;
     apply::<BE>(
         dst,
@@ -100,7 +120,7 @@ pub fn apply<const BE: bool>(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&st
         R_AARCH64_AUTH_TLSDESC_ADR_PAGE21 => (bald_elf_types::R_AARCH64_TLSDESC_ADR_PAGE21, input.symbol),
         R_AARCH64_AUTH_TLSDESC_LD64_LO12 => (bald_elf_types::R_AARCH64_TLSDESC_LD64_LO12, input.symbol),
         R_AARCH64_AUTH_TLSDESC_ADD_LO12 => (bald_elf_types::R_AARCH64_TLSDESC_ADD_LO12, input.symbol),
-        _ => unreachable!("non-auth GOT relocation in cold auth dispatch"),
+        _ => return Err(err("unsupported authenticated GOT relocation")),
     };
     let input = ApplyInput { rtype: plain, symbol, shared: true, ..input };
     if rtype == R_AARCH64_AUTH_LD64_GOTOFF_LO15 {

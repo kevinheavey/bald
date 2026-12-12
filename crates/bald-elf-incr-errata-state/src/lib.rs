@@ -39,7 +39,20 @@ pub fn encode_section(section: &Section) -> Vec<u8> {
     }
     bytes
 }
+/// Decoded rows keep the pool reservation proof until a patch starts editing.
+pub struct CheckedSection(Section);
+impl CheckedSection {
+    pub fn local_pool(&self) -> Option<(&Section, &[u64])> {
+        self.0.pool.then_some((&self.0, &self.0.reserved))
+    }
+    pub fn into_draft(self) -> Section {
+        self.0
+    }
+}
 pub fn decode_section(bytes: &[u8]) -> Option<Section> {
+    Some(checked_section(bytes)?.into_draft())
+}
+pub fn checked_section(bytes: &[u8]) -> Option<CheckedSection> {
     let mut c = Cursor::new(bytes.strip_prefix(b"BA53SCAN")?);
     let mut section = Section {
         input: u32::from_le_bytes(c.array()?),
@@ -88,7 +101,7 @@ pub fn decode_section(bytes: &[u8]) -> Option<Section> {
     {
         return None;
     }
-    c.is_done().then_some(section)
+    c.is_done().then_some(CheckedSection(section))
 }
 pub fn stub_key(offset: u64) -> u128 {
     (1u128 << 64) | u128::from(offset)

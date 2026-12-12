@@ -1,4 +1,4 @@
-use bald_elf_incr_errata_state::{COVERAGE, COVERAGE_KEY, decode_section, decode_stub, stub_key};
+use bald_elf_incr_errata_state::{COVERAGE, COVERAGE_KEY, checked_section, decode_stub, stub_key};
 use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_state::CacheRead;
 use bald_relink_state_map::Tree;
@@ -20,9 +20,9 @@ pub fn prove(cache: CacheRead<'_>, plan: &mut FastPatchPlan, tree: &Tree<'_>) ->
             if !seen.insert(tail.offset) {
                 return None;
             }
-            let section = decode_section(&tree.get(u128::from(tail.offset))??)?;
-            if !section.pool
-                || section.input != tail.section.get()
+            let checked = checked_section(&tree.get(u128::from(tail.offset))??)?;
+            let (section, reserved) = checked.local_pool()?;
+            if section.input != tail.section.get()
                 || section.offset != tail.offset
                 || section.len != tail.size
                 || section.capacity != tail.capacity
@@ -34,7 +34,7 @@ pub fn prove(cache: CacheRead<'_>, plan: &mut FastPatchPlan, tree: &Tree<'_>) ->
             let start = tail.offset.checked_add(tail.size)?;
             let end = tail.offset.checked_add(tail.capacity)?;
             let mut words = BTreeMap::new();
-            for &slot in &section.reserved {
+            for &slot in reserved {
                 if words.insert(slot, 0).is_some() || words.insert(slot.checked_add(4)?, 0).is_some() {
                     return None;
                 }
@@ -45,7 +45,7 @@ pub fn prove(cache: CacheRead<'_>, plan: &mut FastPatchPlan, tree: &Tree<'_>) ->
                     return None;
                 }
                 if let Some(stub) = rewrite.stub {
-                    crate::patch::verify_stub(&image, &section, rewrite)?;
+                    crate::patch::verify_stub(&image, section, rewrite)?;
                     if stubs.insert(stub, (section.offset, rewrite.offset)).is_some() {
                         return None;
                     }

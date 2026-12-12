@@ -53,8 +53,7 @@ fn dead_dwarf5_ranges_do_not_overflow_or_hide_later_live_ranges() {
                         addr_size: width,
                         offset_size: 4,
                         abbrev_offset: 0,
-                        type_signature: None,
-                        type_offset: 0,
+                        type_unit: None,
                         die_offset: 0,
                         end_offset: 5,
                     };
@@ -101,8 +100,7 @@ fn configured_low_pc_markers_follow_the_address_section_and_width() {
                         addr_size: width,
                         offset_size: 4,
                         abbrev_offset: 0,
-                        type_signature: None,
-                        type_offset: 0,
+                        type_unit: None,
                         die_offset: 0,
                         end_offset: info.len(),
                     };
@@ -173,8 +171,7 @@ fn configured_legacy_tombstones_do_not_change_the_base_or_add_ranges() {
                     addr_size: width,
                     offset_size: 4,
                     length: 5,
-                    type_signature: None,
-                    type_offset: 0,
+                    type_unit: None,
                 };
                 assert_eq!(unit_ranges(&sections, &unit).unwrap(), [(0x2000, 0x2010), (0x3000, 0x3010)]);
             }
@@ -206,8 +203,7 @@ fn custom_dead_base_does_not_create_ranges_before_the_next_live_base() {
         addr_size: 8,
         offset_size: 4,
         length: 5,
-        type_signature: None,
-        type_offset: 0,
+        type_unit: None,
     };
     assert_eq!(unit_ranges(&sections, &unit).unwrap(), [(0x3000, 0x3010)]);
 }

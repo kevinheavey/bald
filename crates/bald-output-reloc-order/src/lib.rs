@@ -25,22 +25,38 @@ pub fn sort(par: &bald_par::Par, bytes: &mut [u8], arch: Arch, symbols: &[Sym], 
     // their owner swaps the complete table after ordering. Constant widths let
     // LLVM use direct integer loads in the repeatedly evaluated key.
     match arch.reloc_entry_size() {
-        8 => records::<8, 4, false>(par, bytes, &order),
-        12 => records::<12, 4, false>(par, bytes, &order),
-        16 => records::<16, 8, false>(par, bytes, &order),
-        24 => records::<24, 8, false>(par, bytes, &order),
+        8 => records::<8, false>(par, bytes, &order),
+        12 => records::<12, false>(par, bytes, &order),
+        16 => records::<16, false>(par, bytes, &order),
+        24 => records::<24, false>(par, bytes, &order),
         _ => unreachable!("ELF relocation record size"),
     }
 }
 
-fn records<const N: usize, const WIDTH: usize, const BIG: bool>(
-    par: &bald_par::Par,
-    bytes: &mut [u8],
-    order: &Order<'_>,
-) {
+// Only REL and RELA layouts can enter the sorter. Record size fixes the ELF word width.
+trait Layout {
+    const WIDTH: usize;
+}
+impl Layout for [u8; 8] {
+    const WIDTH: usize = 4;
+}
+impl Layout for [u8; 12] {
+    const WIDTH: usize = 4;
+}
+impl Layout for [u8; 16] {
+    const WIDTH: usize = 8;
+}
+impl Layout for [u8; 24] {
+    const WIDTH: usize = 8;
+}
+fn records<const N: usize, const BIG: bool>(par: &bald_par::Par, bytes: &mut [u8], order: &Order<'_>)
+where
+    [u8; N]: Layout,
+{
     let key = |record: &[u8; N]| {
+        let width = <[u8; N]>::WIDTH;
         let word = |at: usize| {
-            if WIDTH == 4 {
+            if width == 4 {
                 let bytes = record[at..at + 4].try_into().unwrap();
                 u64::from(if BIG { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) })
             } else {
@@ -49,8 +65,8 @@ fn records<const N: usize, const WIDTH: usize, const BIG: bool>(
             }
         };
         let offset = word(0);
-        let info = word(WIDTH);
-        let (symbol, kind) = if WIDTH == 4 { (info >> 8, info as u32 & 255) } else { (info >> 32, info as u32) };
+        let info = word(width);
+        let (symbol, kind) = if width == 4 { (info >> 8, info as u32 & 255) } else { (info >> 32, info as u32) };
         let category = if kind == order.irelative || kind == order.auth_irelative {
             3
         } else if !order.lld
@@ -190,9 +206,9 @@ mod tests {
             }
             bald_test_support_par::par(|par| {
                 if big {
-                    records::<16, 8, true>(par, &mut input, &order);
+                    records::<16, true>(par, &mut input, &order);
                 } else {
-                    records::<16, 8, false>(par, &mut input, &order);
+                    records::<16, false>(par, &mut input, &order);
                 }
             });
             assert_eq!(input, expected);

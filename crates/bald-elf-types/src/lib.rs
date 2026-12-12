@@ -14,7 +14,6 @@ pub const EV_CURRENT: u8 = 1;
 pub const ET_REL: u16 = 1;
 pub const ET_DYN: u16 = 3;
 pub const ET_EXEC: u16 = 2;
-
 pub const EM_386: u16 = 3;
 pub const EM_X86_64: u16 = 62;
 pub const EM_AARCH64: u16 = 183;
@@ -27,7 +26,6 @@ pub const EM_PPC: u16 = 20;
 pub const EM_PPC64: u16 = 21;
 pub const EM_SH: u16 = 42;
 pub const EM_SPARCV9: u16 = 43;
-
 /// Target architecture of the link, inferred from the input objects.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arch {
@@ -74,7 +72,6 @@ pub enum Arch {
     /// Big-endian PowerPC64 ELFv2, with direct function entry points.
     Ppc64Be,
 }
-
 impl Arch {
     /// The machines `from_machine` knows, for diagnostics.
     pub const SUPPORTED_MACHINES: &str = "x86-64, i386, AArch64, ARM, RISC-V, LoongArch, \
@@ -208,6 +205,15 @@ impl Arch {
     /// targets, which define `_PROCEDURE_LINKAGE_TABLE_` at `.plt`.
     pub const fn gnu_plt_symbol(self) -> bool {
         self.is_loongarch() || self.is_riscv() || matches!(self, Arch::Sparc64)
+    }
+    pub const fn variant_cc(self) -> Option<VariantCc> {
+        if self.is_aarch64() {
+            Some(VariantCc::Aarch64)
+        } else if self.is_riscv() {
+            Some(VariantCc::Riscv)
+        } else {
+            None
+        }
     }
     pub const fn is_aarch64(self) -> bool {
         matches!(self, Arch::Aarch64 | Arch::Aarch64Be)
@@ -951,4 +957,12 @@ pub fn is_c_identifier(name: &[u8]) -> bool {
 #[inline]
 pub fn is_gc_table(flags: u64, name: &[u8]) -> bool {
     flags & SHF_LINK_ORDER != 0 || flags & SHF_ALLOC != 0 && is_c_identifier(name)
+}
+
+/// Dynamic tag for variant calling conventions on PLT symbols.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariantCc {
+    Aarch64 = 0x7000_0005,
+    Riscv = 0x7000_0001,
 }

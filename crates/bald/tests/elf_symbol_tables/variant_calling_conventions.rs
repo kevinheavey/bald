@@ -106,3 +106,38 @@ fn repeated_untyped_references_keep_a_later_variant_calling_convention() {
         }
     }
 }
+
+#[test]
+fn big_endian_riscv_variant_plt_reserves_dynamic_tag_and_marks_import() {
+    let assembler = "riscv64-linux-gnu-as";
+    if !available(assembler) {
+        eprintln!("skipping: {assembler} required");
+        return;
+    }
+    let t = TestDir::new();
+    let source = t.path("caller.s");
+    std::fs::write(
+        &source,
+        ".text\n.globl _start\n_start: call foo@plt\nret\n.globl foo\n.type foo,@function\n.variant_cc foo\n",
+    )
+    .unwrap();
+    for (march, abi) in [("rv32gc", "ilp32d"), ("rv64gc", "lp64d")] {
+        let object = t.path("caller.o");
+        let output = Command::new(assembler)
+            .arg("-mbig-endian")
+            .arg(format!("-march={march}"))
+            .arg(format!("-mabi={abi}"))
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let image = t.path("variant.so");
+        link(&image, &[&object], &["-shared"]);
+        let tags = readelf_stdout(&["-dW"], &image);
+        assert_eq!(tags.matches("RISCV_VARIANT_CC").count(), 1, "{march}: {tags}");
+        let symbols = readelf_stdout(&["--dyn-syms", "-W"], &image);
+        assert!(symbols.lines().any(|line| line.contains(" foo") && line.contains("VARIANT_CC")), "{march}: {symbols}");
+    }
+}

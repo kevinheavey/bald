@@ -213,16 +213,17 @@ fn prepare_in<'a>(
     // Compilation units first, then type units: a CU vector's index counts
     // them in that order.
     let mut cus: Vec<&Unit> = Vec::new();
-    let mut tus: Vec<(&Unit, bool)> = Vec::new();
+    let mut tus = Vec::new();
     for unit in &info_units {
-        if unit.type_signature.is_some() {
-            tus.push((unit, false));
+        if let Some(ty) = &unit.type_unit {
+            tus.push((unit.offset, ty));
         } else {
             cus.push(unit);
         }
     }
+    let info_type_count = tus.len();
     for unit in &type_units {
-        tus.push((unit, true));
+        tus.push((unit.offset, unit.type_unit.as_ref().context("missing .debug_types type header")?));
     }
 
     // The symbol table. A name can come from several units, and each
@@ -241,11 +242,11 @@ fn prepare_in<'a>(
     let type_index: rustc_hash::FxHashMap<u64, u32> = tus
         .iter()
         .enumerate()
-        .filter(|(_, (_, from_types))| !from_types)
-        .map(|(i, (u, _))| {
+        .take(info_type_count)
+        .map(|(i, (offset, _))| {
             let index = cus.len().checked_add(i).context(".gdb_index type-unit index overflows usize")?;
             Ok((
-                u.offset,
+                *offset,
                 u32::try_from(index).map_err(|error| int_context(error, ".gdb_index type-unit index exceeds u32"))?,
             ))
         })
@@ -329,10 +330,10 @@ fn prepare_in<'a>(
         put(&unit.offset.to_le_bytes());
         put(&unit.length.to_le_bytes());
     }
-    for (unit, _) in &tus {
-        put(&unit.offset.to_le_bytes());
-        put(&unit.type_offset.to_le_bytes());
-        put(&unit.type_signature.unwrap_or(0).to_le_bytes());
+    for (offset, ty) in &tus {
+        put(&offset.to_le_bytes());
+        put(&ty.offset.to_le_bytes());
+        put(&ty.signature.to_le_bytes());
     }
     debug_assert_eq!(units.len(), addr_offset);
     Ok(Some(Index { units, address_batches, symbols, plan, sym_offset, pool_offset, size: total_size, main: None }))

@@ -107,7 +107,7 @@ pub(super) fn label_only_assembler(sections: &DebugSections<'_>, unit: &Unit) ->
 }
 
 fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Option<()> {
-    if !(2..=5).contains(&unit.version) || unit.type_signature.is_some() {
+    if !(2..=5).contains(&unit.version) || unit.type_unit.is_some() {
         return None;
     }
     if unit.version == 5 {

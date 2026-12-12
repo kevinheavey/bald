@@ -38,8 +38,7 @@ fn offset_pairs_from_a_zero_tombstoned_base_are_not_indexed() {
         addr_size: 8,
         offset_size: 4,
         abbrev_offset: 0,
-        type_signature: None,
-        type_offset: 0,
+        type_unit: None,
         die_offset: 0,
         end_offset: info.len(),
     };
