@@ -1,9 +1,9 @@
 //! GNU PE implicit INPUT/GROUP scripts. Binary inputs keep the normal loader.
-use crate::inputs::InputMode;
 use anyhow::{Context, Result, bail, ensure};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_input_load::{InputContext, mmap_input};
+use bald_pe_driver_inputs::InputMode;
 use std::path::{Path, PathBuf};
 
 fn binary(data: &[u8]) -> bool {

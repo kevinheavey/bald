@@ -11,8 +11,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod digest;
 #[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
 mod seal;
 pub mod snapshot;
 
@@ -62,7 +60,7 @@ fn clone_sealed(
     unwritten: &[(u64, u64)],
     links: bool,
 ) -> bool {
-    let copied = linux::copy(par, from, to, seal, unwritten, links);
+    let copied = bald_output_retain_sparse::copy(par, from, to, seal, unwritten, links);
     if copied.is_err() {
         let _ = std::fs::remove_file(to);
     }

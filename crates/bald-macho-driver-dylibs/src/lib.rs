@@ -13,11 +13,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 mod cache;
+use bald_macho_dylib_directives as directives;
 use bald_macho_dylib_search::{
     find_outside_stub, find_reexport_fallback, find_reexport_search, is_public_location, tbd_for_install_name,
 };
-mod cache_source;
-use bald_macho_dylib_directives as directives;
 
 /// Origin bytes, whether the dependency is required, and inherited hidden names.
 type ReexportSource<'a> = (PathBuf, &'a [u8], bool, FxHashSet<Vec<u8>>);

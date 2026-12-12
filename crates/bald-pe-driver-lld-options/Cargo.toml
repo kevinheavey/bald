@@ -1,0 +1,24 @@
+[package]
+name = "bald-pe-driver-lld-options"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-args-common.workspace = true
+bald-args-pe.workspace = true
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-driver-options.workspace = true
+bald-input-file-name.workspace = true
+bald-pe-write-types.workspace = true
+bald-response.workspace = true
+anyhow.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

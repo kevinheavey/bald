@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 
 pub mod order;
 pub mod ordered;
-mod selection;
+use bald_macho_driver_selection as selection;
 pub mod visibility;
 
 pub fn extract_archive_members<'link>(

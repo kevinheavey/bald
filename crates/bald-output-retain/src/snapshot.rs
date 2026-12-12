@@ -42,7 +42,7 @@ impl Snapshot {
         let copy = NamedTempFile::new_in(directory)?;
         let lease = bald_output_lease::ReadLease::acquire(&source).ok();
         if lease.is_none() {
-            super::linux::reflink(&source, copy.as_file())?;
+            bald_output_retain_sparse::reflink(&source, copy.as_file())?;
         }
         if super::metadata_stamp(&metadata) != super::metadata_stamp(&source.metadata()?) {
             return Err(io::Error::other("output changed during capture"));
@@ -61,10 +61,10 @@ impl Snapshot {
             let (len, interrupted) =
                 (self.metadata.len(), || io::Error::other("a writer interrupted output retention"));
             // Clone if possible, else write over the previous output as `linux::copy` does.
-            let cloned = super::linux::reflink(&source, self.copy.as_file()).is_ok();
-            if !cloned && let Some(file) = super::linux::claim_spare(&spare, &source, len) {
+            let cloned = bald_output_retain_sparse::reflink(&source, self.copy.as_file()).is_ok();
+            if !cloned && let Some(file) = bald_output_retain_sparse::claim_spare(&spare, &source, len) {
                 // Dropping an unfinished lease releases a waiting writer too.
-                let filled = super::linux::fill_spare(&source, &file, len, unwritten);
+                let filled = bald_output_retain_sparse::fill_spare(&source, &file, len, unwritten);
                 if let Err(error) = filled.and_then(|()| lease.finish().then_some(()).ok_or_else(interrupted)) {
                     let _ = std::fs::remove_file(&spare);
                     return Err(error);
@@ -78,7 +78,7 @@ impl Snapshot {
             }
             if !cloned {
                 bald_output_spare::drop_name(&spare, &self.output);
-                super::linux::copy_guarded(&source, self.copy.as_file(), len, unwritten)?;
+                bald_output_retain_sparse::copy_guarded(&source, self.copy.as_file(), len, unwritten)?;
             }
             if !lease.finish() {
                 return Err(interrupted());

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-driver-selection.workspace = true
 bald-input-file-name.workspace = true
 bald-input-cache-state.workspace = true
 bald-relink-reuse.workspace = true

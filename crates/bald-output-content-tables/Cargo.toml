@@ -34,7 +34,6 @@ bald-parallel-write.workspace = true
 bald-performance-policy.workspace = true
 bald-output-apply-types.workspace = true
 bald-reloc-scan.workspace = true
-bald-layout-placement.workspace = true
 
 [lints]
 workspace = true

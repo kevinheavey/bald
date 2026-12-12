@@ -1,11 +1,9 @@
-mod clear;
-mod nested;
 use anyhow::{Context, Result};
 use bald_address_domains::FileOffset;
 use bald_error::InternalErrorExt as _;
 use bald_error::implementation::integer_context as int_context;
+use bald_output_prepare_ranges::{clear, nested, nested::NestedRanges};
 use memmap2::MmapMut;
-use nested::NestedRanges;
 use rayon::prelude::*;
 #[cfg(target_os = "linux")]
 use std::os::unix::io::AsRawFd;
@@ -728,14 +726,6 @@ mod tests {
             assert_eq!(std::fs::read(file.path()).unwrap()[8191], 42);
             drop(restore);
         });
-    }
-
-    #[test]
-    fn a_shorter_nested_range_cannot_hide_its_enclosing_writer() {
-        let nested = NestedRanges::new(vec![(1, 14), (2, 5)]).unwrap();
-        let mut pieces = Vec::new();
-        nested.uncovered(7, 16, |piece| pieces.push(piece));
-        assert_eq!(pieces, [(14, 16)]);
     }
 
     #[test]

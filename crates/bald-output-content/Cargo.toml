@@ -23,6 +23,8 @@ bald-output-bytes.workspace = true
 bald-output-policy.workspace = true
 bald-pool-topology.workspace = true
 bald-output-content-tables.workspace = true
+bald-output-content-validate.workspace = true
+bald-output-content-gate.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
@@ -39,6 +41,7 @@ bald-output-build.workspace = true
 bald-output-code-fill.workspace = true
 bald-output-digest.workspace = true
 bald-output-synthetic.workspace = true
+bald-output-notes.workspace = true
 bald-parallel-write.workspace = true
 
 [lints]

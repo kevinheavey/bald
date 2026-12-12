@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
+use bald_output_io_files as files;
 use bald_output_stage::staging::Staging;
 use bald_par::Par;
 #[cfg(any(windows, target_os = "linux"))]
@@ -123,7 +124,7 @@ impl OutputTransaction {
     }
 
     fn path_key(&self, path: &Path) -> Result<PathBuf> {
-        self.staging.claimed_path(path).map(Ok).unwrap_or_else(|| path_key(path))
+        self.staging.claimed_path(path).map(Ok).unwrap_or_else(|| files::path_key(path))
     }
 
     /// Keep a written output's view mapped as the transaction's own are.
@@ -479,7 +480,7 @@ fn write_file_mode<const REUSE: bool>(
     transaction: &OutputTransaction,
     mode: OutputMode,
 ) -> Result<()> {
-    if let Some(mut file) = open_special(path)? {
+    if let Some(mut file) = files::open_special(path)? {
         return file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())));
     }
     let (mut file, _) = open_output_mode(path, transaction, mode, REUSE)?;
@@ -552,7 +553,7 @@ pub fn create_artifact(par: &Par, path: &Path, transaction: &OutputTransaction) 
     let stdout = path.as_os_str() == "-";
     if stdout || bald_special_output::is_special(path) {
         transaction.check_artifact(par, path)?;
-        return if stdout { standard_output() } else { open_special_file(path) };
+        return if stdout { files::standard_output() } else { files::open_special_file(path) };
     }
     if let Some(file) = try_open_staged(path, transaction, OutputMode::Regular, false)? {
         return Ok(file.0);
@@ -570,37 +571,6 @@ pub fn create_failure_report(par: &Par, path: &Path, transaction: &OutputTransac
         transaction.state.with(|state| state.kept_on_failure.push(key));
     }
     Ok(file)
-}
-
-/// This process's standard output as a file of its own. Whatever the
-/// process printed before is flushed first, so the two stay in order.
-fn standard_output() -> Result<std::fs::File> {
-    std::io::stdout().flush().map_err(|error| io_lit(error, "cannot write standard output"))?;
-    #[cfg(unix)]
-    let handle = std::os::fd::AsFd::as_fd(&std::io::stdout()).try_clone_to_owned();
-    #[cfg(windows)]
-    let handle = std::os::windows::io::AsHandle::as_handle(&std::io::stdout()).try_clone_to_owned();
-    Ok(std::fs::File::from(handle.map_err(|error| io_lit(error, "cannot write standard output"))?))
-}
-
-/// A path naming a device, FIFO or `/dev/stdout` (see
-/// `bald_special_output::is_special`), opened to write through as GNU ld
-/// and lld do: renaming it aside, or publishing a working file over it,
-/// would replace the node with a regular file (`/dev/null` itself, for a
-/// link run as root) and leave a reader of the FIFO waiting forever.
-fn open_special(path: &Path) -> Result<Option<std::fs::File>> {
-    if !bald_special_output::is_special(path) {
-        return Ok(None);
-    }
-    open_special_file(path).map(Some)
-}
-
-fn open_special_file(path: &Path) -> Result<std::fs::File> {
-    OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(path)
-        .map_err(|error| io_msg(error, format!("cannot open output file {}", path.display())))
 }
 
 /// Write a fully assembled side artifact while preserving any predecessor
@@ -760,25 +730,6 @@ pub fn write_pdb_into(
     file.write_all(&bytes).map_err(|error| io_msg(error, format!("cannot write PDB {}", path.display())))
 }
 
-/// Identify a destination by its parent directory and entry name, including
-/// when the destination does not yet exist.
-pub fn path_key(path: &Path) -> Result<PathBuf> {
-    let absolute = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()
-            .map_err(|error| io_lit(error, "cannot resolve output artifact path from the current directory"))?
-            .join(path)
-    };
-    let Some(parent) = absolute.parent() else {
-        return Ok(absolute);
-    };
-    let parent = std::fs::canonicalize(parent).map_err(|error| {
-        io_msg(error, format!("cannot resolve parent directory for output file {}", absolute.display()))
-    })?;
-    Ok(absolute.file_name().map_or(parent.clone(), |name| parent.join(name)))
-}
-
 /// Open the output at its working file: the existing output when it may be reused, else a fresh
 /// inode (an O_TRUNC open would stall while the kernel frees every resident page); a previous
 /// output swapped out at publish is deleted after the parent process has been released. See the
@@ -789,24 +740,6 @@ pub fn open_output(path: &Path, transaction: &OutputTransaction) -> Result<(std:
 
 pub fn open_regular_output(path: &Path, transaction: &OutputTransaction) -> Result<(std::fs::File, bool)> {
     open_output_mode(path, transaction, OutputMode::Regular, true)
-}
-
-fn displaced_path(path: &Path) -> PathBuf {
-    let mut candidate = path.as_os_str().to_owned();
-    candidate.push(format!(".bald-old-{}", std::process::id()));
-    let first = PathBuf::from(candidate);
-    if !first.exists() {
-        return first;
-    }
-    for suffix in 1u32.. {
-        let mut candidate = path.as_os_str().to_owned();
-        candidate.push(format!(".bald-old-{}-{suffix}", std::process::id()));
-        let candidate = PathBuf::from(candidate);
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    unreachable!()
 }
 
 fn open_output_mode(
@@ -857,7 +790,7 @@ fn open_in_place(
         }
         transaction.ensure_path_untracked(path)?;
         if !metadata.is_dir() {
-            let temporary = displaced_path(path);
+            let temporary = files::displaced_path(path);
             bald_output_rename::rename(path, &temporary)
                 .map_err(|error| io_msg(error, format!("cannot replace output file {}", path.display())))?;
             transaction.record_displaced(path, temporary);
@@ -873,19 +806,6 @@ fn open_in_place(
         options.open(path).map_err(|error| io_msg(error, format!("cannot create output file {}", path.display())))?;
     transaction.track_opened(path, &file)?;
     Ok((file, false))
-}
-
-/// After renaming `path` to `working`: the file moved must be `file`, the one
-/// opened and probed; else the rename is undone.
-fn check_moved(path: &Path, working: &Path, file: &std::fs::File) -> Result<()> {
-    let identity =
-        |md: std::io::Result<std::fs::Metadata>| md.ok().and_then(|md| bald_output_stage::file_identity(file, &md));
-    let moved = identity(std::fs::symlink_metadata(working));
-    if moved.is_none() || moved != identity(file.metadata()) {
-        let _ = std::fs::rename(working, path);
-        bail!("output file {} changed while it was opened", path.display());
-    }
-    Ok(())
 }
 
 /// Stage an existing output for patching in place, once the patch is proven
@@ -954,7 +874,7 @@ fn stage(
     if let Some(working) = transaction.staging.working_path(path)
         && std::fs::rename(path, &working).is_ok()
     {
-        check_moved(path, &working, file)?;
+        files::check_moved(path, &working, file)?;
         transaction.staging.stage(path, &working);
         drop(change);
         return transaction.track(path, Location::Staged { working }, file);
@@ -996,7 +916,7 @@ fn open_staged(
         && std::fs::rename(path, &working).is_ok()
         // Another link may have replaced the output between the open and the
         // rename (`check_moved` puts its file back): then write a fresh one.
-        && check_moved(path, &working, &file).is_ok()
+        && files::check_moved(path, &working, &file).is_ok()
     {
         transaction.staging.stage(path, &working);
         drop(change);

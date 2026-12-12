@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-pdb-type-server.workspace = true
+bald-pdb-type-giant.workspace = true
 bald-codeview-types.workspace = true
 bald-graph-components.workspace = true
 bald-pdb-model.workspace = true

@@ -5,7 +5,8 @@ use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
 use bald_layout_script_types::ScriptWrite;
-use bald_output_synthetic::{NoteLayout, VeneerLayout, write, write_auxiliary_remapped};
+use bald_output_notes::NoteLayout;
+use bald_output_synthetic::{VeneerLayout, write, write_auxiliary_remapped};
 
 fn section(address: u64, offset: u64, size: u64, pure: bool) -> OutputSection {
     OutputSection {

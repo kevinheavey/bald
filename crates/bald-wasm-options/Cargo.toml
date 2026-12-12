@@ -21,6 +21,7 @@ bald-llvm-lto-types.workspace = true
 bald-output-stage.workspace = true
 bald-special-output.workspace = true
 bald-output-io.workspace = true
+bald-output-io-files.workspace = true
 anyhow.workspace = true
 tempfile.workspace = true
 bald-lto-assembly.workspace = true
