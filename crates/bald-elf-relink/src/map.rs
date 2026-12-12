@@ -10,7 +10,7 @@ pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
     if !plan.output.files.iter().any(|file| {
         !file.symsize_commits.is_empty()
             || (plan.output.lld && file.symbol_sizes_changed)
-            || file.secs.iter().any(|patch| matches!(patch.mode, PatchMode::Resize { .. }))
+            || file.outputs().any(|patch| matches!(patch.mode, PatchMode::Resize { .. }))
     }) {
         return Some(bytes.to_vec());
     }
@@ -21,8 +21,7 @@ pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
             // A regular archive combines members into one transaction. Until
             // its per-member report names are carried by the plan, only its
             // equal-size changes can reuse the old map.
-            if !file.symsize_commits.is_empty() || file.secs.iter().any(|s| matches!(s.mode, PatchMode::Resize { .. }))
-            {
+            if !file.symsize_commits.is_empty() || file.outputs().any(|s| matches!(s.mode, PatchMode::Resize { .. })) {
                 return None;
             }
             continue;
@@ -30,7 +29,7 @@ pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
         let symbols =
             if plan.output.lld && file.symbol_sizes_changed { Some(symbol_sizes(&file.data, view)?) } else { None };
         let mut patches = BTreeMap::new();
-        for patch in file.secs.iter().filter(|patch| patch.out_off.is_some()) {
+        for patch in file.outputs().filter(|patch| patch.out_off.is_some()) {
             patches.entry(patch.src_off).and_modify(|old| *old = None).or_insert(Some(patch));
         }
         for section in &file.drifted {

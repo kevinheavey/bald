@@ -374,7 +374,7 @@ pub fn prepare(context: &InputContext<'_>, plan: &mut bald_input_cache_patch::Pa
     // Raw source dictionaries must never overwrite synthesized CTF, even
     // when the proof says its bytes are unchanged by a body-only edit.
     for file in &mut plan.files {
-        for sec in &mut file.secs {
+        for sec in file.secs.iter_mut().filter_map(|s| s.output.as_mut()) {
             if sec.out_off.is_some_and(|at| at >= offset && at < offset + section.size()) {
                 sec.out_off = None;
             }

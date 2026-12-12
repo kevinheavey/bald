@@ -36,6 +36,7 @@ impl Pending {
     }
 }
 fn range(section: &bald_input_cache_patch::PatchSec) -> Option<(u64, u64, u64)> {
+    let section = section.output.as_ref()?;
     let base = section.out_off?;
     let (size, capacity) = match section.mode {
         PatchMode::Window { zero_to, .. } | PatchMode::Gaps { zero_to, .. } => {

@@ -247,6 +247,7 @@ pub fn prepare(
     }
     let touched = |offset: u64| {
         plan.output.files.iter().flat_map(|file| &file.secs).any(|section| {
+            let Some(section) = &section.output else { return false };
             let Some(start) = section.out_off else {
                 return false;
             };
@@ -284,14 +285,14 @@ pub fn prepare(
     plan.output.repairs.extend(repairs);
     for (fi, writes) in scalar_writes {
         plan.output.files[fi].secs.push(bald_input_cache_patch::PatchSec {
-            out_off: None,
-            size: 0,
-            src_off: 0,
-            mode: PatchMode::FieldWrites { writes },
-            sechash_field_off: None,
-            new_sechash: 0,
-            winhash_field_off: None,
-            new_winhash: 0,
+            output: Some(bald_input_cache_patch::OutputPatch {
+                out_off: None,
+                size: 0,
+                src_off: 0,
+                mode: PatchMode::FieldWrites { writes },
+            }),
+            section_hash: None,
+            window_hash: None,
         });
     }
     for file in &mut plan.output.files {
