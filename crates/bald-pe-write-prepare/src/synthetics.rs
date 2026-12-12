@@ -266,7 +266,7 @@ fn add_debug_section(
     output.size = cet_off.map_or(record_off + u64::from(record_size), |off| off + 4);
     output.has_raw = true;
     output.initialized_size = None;
-    let (hashed, object_digests) = codeview_guid_and_digests(objects, imports);
+    let (hashed, object_digests) = bald_par::temp_root(|par| codeview_guid_and_digests(par, objects, imports));
     let guid = opts.build_id_guid.unwrap_or(hashed);
     Ok(Some(DebugPlan {
         directory_size,

@@ -32,7 +32,9 @@ fn changed(leaves: &[usize], records: &[usize]) -> Vec<u8> {
 fn merge(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut objects = [CoffObject::parse("r.obj", bytes).unwrap()];
     let opts = PeArgs { manifest_embed: true, ..Default::default() };
-    let result = build(&[], &mut objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut Vec::new());
+    let result = bald_test_support_par::par(|par| {
+        build(par, &[], &mut objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut Vec::new())
+    });
     assert_eq!(objects[0].is_droppable_section(0), result.is_ok());
     result.map(Option::unwrap)
 }

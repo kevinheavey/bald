@@ -4,9 +4,13 @@ use bald_input_cache_state::CacheRecorder;
 use bald_vfs_overlay::Overlay;
 use std::path::{Path, PathBuf};
 
-pub fn read(context: &bald_input_load::InputContext<'_>, path: Option<&Path>) -> Result<Option<Overlay>> {
+pub fn read(
+    par: &bald_par::Par,
+    context: &bald_input_load::InputContext<'_>,
+    path: Option<&Path>,
+) -> Result<Option<Overlay>> {
     path.map(|path| {
-        let bytes = bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path))?;
+        let bytes = bald_input_load::mmap_input(par, context, path)?;
         Overlay::parse(std::str::from_utf8(bytes).context("VFS overlay is not UTF-8")?, path)
             .with_context(|| format!("reading VFS overlay {}", path.display()))
     })

@@ -37,9 +37,11 @@ fn first_appearance_order_survives_large_cross_source_duplicate_sets() {
         expected.push_str("</assembly>");
         assert_eq!(default_manifest(&objects, &opts).unwrap(), expected);
         let mut warnings = Vec::new();
-        let embedded = build(&[], &mut objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings)
-            .unwrap()
-            .unwrap();
+        let embedded = bald_test_support_par::par(|par| {
+            build(par, &[], &mut objects, &opts, 0x8664, (false, false), CacheRecorder::default(), &mut warnings)
+        })
+        .unwrap()
+        .unwrap();
         assert!(warnings.is_empty());
         assert!(embedded.windows(expected.len()).any(|bytes| bytes == expected.as_bytes()));
     }

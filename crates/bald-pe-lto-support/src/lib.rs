@@ -21,7 +21,11 @@ pub fn index_only(tuning: &Tuning) -> bool {
 }
 
 /// Resolve and record only profile inputs; CS generation names an output file.
-pub fn profiles(context: &bald_input_load::InputContext<'_>, tuning: &mut Tuning) -> anyhow::Result<()> {
+pub fn profiles(
+    par: &bald_par::Par,
+    context: &bald_input_load::InputContext<'_>,
+    tuning: &mut Tuning,
+) -> anyhow::Result<()> {
     let Some(profile) = tuning.profiles.as_mut() else {
         return Ok(());
     };
@@ -29,7 +33,7 @@ pub fn profiles(context: &bald_input_load::InputContext<'_>, tuning: &mut Tuning
         *path = context.resolve(&context.remap_path(path)).into_owned();
     }
     profile.fingerprint = Some(bald_lto_profile::fingerprint(profile, |path| {
-        Ok(bald_sha256::sha256(bald_par::temp_root(|par| bald_input_load::mmap_input(par, context, path))?))
+        Ok(bald_sha256::sha256(bald_input_load::mmap_input(par, context, path)?))
     })?);
     Ok(())
 }

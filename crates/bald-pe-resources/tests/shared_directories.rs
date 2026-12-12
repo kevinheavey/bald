@@ -53,15 +53,18 @@ fn object(types: u32) -> Vec<u8> {
 fn merge(bytes: &[u8]) -> anyhow::Result<Option<Vec<u8>>> {
     let mut objects = [CoffObject::parse("r.obj", bytes).unwrap()];
     let opts = bald_args_pe::PeArgs { manifest_embed: true, ..Default::default() };
-    bald_pe_resources::resources::build(
-        &[],
-        &mut objects,
-        &opts,
-        0x8664,
-        (false, false),
-        bald_input_cache_state::CacheRecorder::default(),
-        &mut Vec::new(),
-    )
+    bald_test_support_par::par(|par| {
+        bald_pe_resources::resources::build(
+            par,
+            &[],
+            &mut objects,
+            &opts,
+            0x8664,
+            (false, false),
+            bald_input_cache_state::CacheRecorder::default(),
+            &mut Vec::new(),
+        )
+    })
 }
 
 #[test]
