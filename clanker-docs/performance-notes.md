@@ -2018,6 +2018,22 @@ rather than a copy.
   296 against 288 G cycles. Peak footprint is not what slows the busy build,
   so it was not worth a 4.0.0 of `bald-pdb-model`, `bald-pdb-linker` and
   `bald-pe-pdb-chunks`.
+- A second step on the branch (1508a9f72f) also kept each module's
+  global-only records in its stream buffer, behind the stream: gathered in a
+  scratch vector each thread reuses, copied into the room the converted
+  symbols left, and read by `bald_pdb_index::index::build_with`. Outputs were
+  again byte-identical (87 links, CMake), and the PE suites passed.
+  - Scratch relink, 4 rounds: 21.20 s median against 21.38.
+  - Core-crate edit, 18 kept edits each over two runs in opposite order:
+    27.70 against 27.01 s, with the same rustc cycles (402 against 403 G).
+  - Per link, quietly (`ruff_python_semantic` and `ty_test`, 5 each): 1.85
+    against 1.86 G L1 data misses, the same cycles.
+- Removing these copies does not remove the misses: they are the first
+  reads of data that does not fit in cache. A copy of what was just read
+  hits. Bald's L1 miss rate comes from reading the same large data in many
+  passes: collection, type hashing and merging, record comparison,
+  conversion and indexing. Only a pipeline that touches each input fewer
+  times would lower it.
 
 Two Windows tests fail on main (11362691e1) as well as with the experiment:
 - `pe_mingw_gnu`'s `output_def_keeps_names_resolved_by_stdcall_fixup`: GNU
