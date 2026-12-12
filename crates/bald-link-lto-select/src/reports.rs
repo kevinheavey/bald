@@ -21,15 +21,18 @@ pub fn without_codegen<'link>(
     let end = files.len();
     let positions = positions.unwrap_or_else(|| (0..end).collect());
     let mut restored = Vec::new();
-    bald_link_lto_generated::pending_fat::restore(
-        input_context.storage(),
-        files,
-        pending,
-        (&positions, |input, read| restored.push((input, read))),
-        (end, 0, usize::MAX, false),
-        roots,
-        (&[], &Default::default(), None, final_image),
-    )?;
+    bald_par::temp_root(|par| {
+        bald_link_lto_generated::pending_fat::restore(
+            par,
+            input_context.storage(),
+            files,
+            pending,
+            (&positions, |input, read| restored.push((input, read))),
+            (end, 0, usize::MAX, false),
+            roots,
+            (&[], &Default::default(), None, final_image),
+        )
+    })?;
     Ok(history.map(|history| {
         let end = files.len();
         let origins = OutputOrigins::new(positions, pending.iter().map(|p| p.position), restored, end..end, 0);

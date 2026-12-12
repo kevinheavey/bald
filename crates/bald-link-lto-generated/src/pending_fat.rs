@@ -20,6 +20,7 @@ type BeforeCodegen<'a, 'names> = (&'a [&'a [u8]], &'a FxHashMap<Vec<u8>, u8>, Op
 /// Only loaded definitions may settle a demand. An ordinary lazy member's
 /// stronger copy cannot suppress an earlier unclaimed weak fat provider.
 fn demanded(
+    par: &bald_par::Par,
     files: &[RawInput<'_>],
     pending: &[Pending<'_>],
     roots: Roots<'_>,
@@ -37,7 +38,7 @@ fn demanded(
     {
         return true;
     }
-    if weak_pending_demand(files, pending, native) {
+    if weak_pending_demand(par, files, pending, native) {
         return true;
     }
     let mut wanted: Vec<_> = roots
@@ -119,7 +120,12 @@ fn demanded(
 /// Preindex native referrers once, then probe the smaller side of each DSO.
 /// Ordinary links, and pending providers unrelated to native weak references,
 /// allocate no index and never traverse a DSO symbol table.
-fn weak_pending_demand(files: &[RawInput<'_>], pending: &[Pending<'_>], native: Option<&NativeSymbols<'_>>) -> bool {
+fn weak_pending_demand(
+    par: &bald_par::Par,
+    files: &[RawInput<'_>],
+    pending: &[Pending<'_>],
+    native: Option<&NativeSymbols<'_>>,
+) -> bool {
     let Some(weak) = native.and_then(|native| native.rescan_weak.as_deref()) else { return false };
     if weak.is_empty() || !files.iter().any(|input| matches!(input, RawInput::Dso(_))) {
         return false;
@@ -170,7 +176,7 @@ fn weak_pending_demand(files: &[RawInput<'_>], pending: &[Pending<'_>], native: 
             if wanted.iter().any(|(&name, &at)| at < index && dso.definition(name).is_some()) {
                 return true;
             }
-        } else if bald_par::temp_root(|par| dso.defs.iter(par)).any(|(&name, symbol)| {
+        } else if dso.defs.iter(par).any(|(&name, symbol)| {
             wanted.get(name).is_some_and(|&at| at < index)
                 || symbol.version.is_some_and(|version| defaults.get(&(name, version)).is_some_and(|&at| at < index))
         }) {
@@ -183,7 +189,9 @@ fn weak_pending_demand(files: &[RawInput<'_>], pending: &[Pending<'_>], native: 
 /// Reinsert native providers at their original gaps, keeping the generated
 /// span contiguous and returning its new start and the number restored.
 /// For each restored member, report its new input index and original read.
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn restore<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &mut Vec<RawInput<'link>>,
     pending: &[Pending<'link>],
@@ -192,7 +200,7 @@ pub fn restore<'link>(
     roots: Roots<'_>,
     before_codegen: BeforeCodegen<'_, '_>,
 ) -> Result<(usize, usize)> {
-    if pending.is_empty() || !demanded(files, pending, roots, before_codegen, (start, count)) {
+    if pending.is_empty() || !demanded(par, files, pending, roots, before_codegen, (start, count)) {
         return Ok((start, 0));
     }
     let rescan = count != 0 || files.len() > kept_positions.len();
@@ -200,7 +208,7 @@ pub fn restore<'link>(
     let mut restored = Vec::with_capacity(pending.len());
     for (skipped, pending) in pending.iter().enumerate() {
         let read = pending.position + skipped;
-        let Some(native) = bald_par::temp_root(|par| native_member(par, storage, pending.unit))? else { continue };
+        let Some(native) = native_member(par, storage, pending.unit)? else { continue };
         let slot = kept_positions.partition_point(|&position| position < pending.position);
         // A direct claimed object replaces its own position: pending members
         // immediately before it stay before it. For a claimed member GNU puts

@@ -8,7 +8,9 @@ use bald_timing::Timer;
 use bald_fast_relink_plan::FastVerdict;
 
 /// Finish a null/patch verdict, or return `None` to try structural replanning.
+#[expect(clippy::too_many_arguments, reason = "the link's `Par` joins the inputs it already took")]
 pub fn complete_fast_relink(
+    par: &bald_par::Par,
     cache: CacheCommit<'_>,
     verdict: FastVerdict,
     output_path: &std::path::Path,
@@ -18,6 +20,7 @@ pub fn complete_fast_relink(
     timer: &mut Timer,
 ) -> Option<Result<()>> {
     complete_fast_relink_mode(
+        par,
         cache,
         verdict,
         output_path,
@@ -31,6 +34,7 @@ pub fn complete_fast_relink(
 
 #[expect(clippy::too_many_arguments, reason = "Adds an output mode to the shared fast-relink completion inputs")]
 pub fn complete_fast_relink_mode(
+    par: &bald_par::Par,
     cache: CacheCommit<'_>,
     verdict: FastVerdict,
     output_path: &std::path::Path,
@@ -47,7 +51,7 @@ pub fn complete_fast_relink_mode(
         }
     };
     match verdict {
-        FastVerdict::Null(plan) => match bald_par::temp_root(|par| commit::commit_null(par, cache, &plan)) {
+        FastVerdict::Null(plan) => match commit::commit_null(par, cache, &plan) {
             Ok(()) => {
                 replay(&plan.warnings);
                 bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
@@ -67,10 +71,8 @@ pub fn complete_fast_relink_mode(
         FastVerdict::Patch(plan) => {
             // Published before the cache commit stats the output by name.
             let beside = cache.read().cache_path();
-            let patched = bald_par::temp_root(|par| {
-                patch_output_beside(par, output_path, &plan.output, output_transaction, mode, beside)
-            })
-            .and_then(|dirty| bald_par::temp_root(|par| output_transaction.publish(par)).map(|()| dirty));
+            let patched = patch_output_beside(par, output_path, &plan.output, output_transaction, mode, beside)
+                .and_then(|dirty| output_transaction.publish(par).map(|()| dirty));
             if patched.is_err() {
                 // Staged and possibly torn: a full link starts it afresh.
                 let _ = output_transaction.discard(output_path);
@@ -78,10 +80,10 @@ pub fn complete_fast_relink_mode(
             match patched {
                 Ok(dirty) => {
                     if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
-                        bald_par::temp_root(|par| digests.note_patched(par, output_path, &dirty));
+                        digests.note_patched(par, output_path, &dirty);
                     }
                     replay(&plan.cache.warnings);
-                    bald_par::temp_root(|par| commit::commit_patch(par, cache, &plan));
+                    commit::commit_patch(par, cache, &plan);
                     // Broad patches can cost more than a full link. Leave
                     // them in measured payback learning; localized and null
                     // links retain the hint that skips policy I/O.

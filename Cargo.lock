@@ -11946,6 +11946,7 @@ dependencies = [
  "bald-native-types",
  "bald-output-stage",
  "bald-output-unmap",
+ "bald-par",
  "bald-response",
  "libc",
 ]
@@ -20866,6 +20867,7 @@ dependencies = [
  "bald-loader-host",
  "bald-lto-build-lib",
  "bald-lto-built",
+ "bald-par",
  "bald-response",
  "bald-subprocess",
  "bald-wasm-frontend",
@@ -21191,6 +21193,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-special-output",
  "bald-subprocess",
+ "bald-test-support-par",
  "bald-timing",
  "bald-toolchain-proof",
  "bald-wasm-archive",
@@ -21614,6 +21617,7 @@ dependencies = [
  "bald-link-api",
  "bald-link-isolate",
  "bald-lto-built",
+ "bald-par",
  "bald-wasm-frontend",
 ]
 

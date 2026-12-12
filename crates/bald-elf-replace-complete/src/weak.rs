@@ -16,16 +16,17 @@ use rustc_hash::FxHashSet;
 /// GOT: without its last such read a full link imports the variable
 /// instead, and what the object read before the cache does not say.
 pub(crate) fn copies_still_read(
+    par: &bald_par::Par,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     named: &dyn Fn(&str, &[u8]) -> bool,
 ) -> Result<(), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
-    for name in bald_par::temp_root(|par| image.copied_names(par))? {
+    for name in image.copied_names(par)? {
         for c in changed.iter().filter(|c| c.old.present.is_none() && named(&c.key, name)) {
             let reads = (0..c.object.elf.sections.len()).any(|section| {
                 let writable = c.object.elf.sections[section].flags & SHF_WRITE != 0;
-                bald_par::temp_root(|par| c.object.applied_relocations_of(par, section)).iter().any(|rela| {
+                c.object.applied_relocations_of(par, section).iter().any(|rela| {
                     c.object.symbol_name(rela.sym as usize) == name && machine.reads_directly(rela.kind, !writable)
                 })
             });
@@ -66,7 +67,7 @@ pub(crate) fn shadowed(
             && image.localized_provenance(name) != Some(false)
             && !(symbol.kind() != bald_elf_types::STT_TLS && own(symbol.value))
     };
-    let symbols = bald_par::temp_root(|par| image.symbols(par)).ok_or("the image symbols are unreadable")?;
+    let symbols = image.symbols(par).ok_or("the image symbols are unreadable")?;
     match par.iter(symbols).find_first(shadow) {
         Some(symbol) => {
             let name = String::from_utf8_lossy(image.elf.symbol_name(table, *symbol).unwrap_or_default());
@@ -81,6 +82,7 @@ pub(crate) fn shadowed(
 /// such names tell both ways or neither, and a reference the link may
 /// bind either way, take a full link to decide.
 pub(crate) fn published(
+    par: &bald_par::Par,
     image: &Image<'_>,
     table: usize,
     symbols: &[Symbol],
@@ -89,7 +91,7 @@ pub(crate) fn published(
 ) -> Result<bool, String> {
     let dynamic = image.dynsym.ok_or("the image has no dynamic symbols")?;
     let imported: FxHashSet<&[u8]> =
-        (bald_par::temp_root(|par| image.elf.symbols(par, dynamic)).ok_or("the image's .dynsym is malformed")?.iter())
+        (image.elf.symbols(par, dynamic).ok_or("the image's .dynsym is malformed")?.iter())
             .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
             .filter_map(|symbol| image.elf.symbol_name(dynamic, *symbol))
             .collect();
@@ -114,7 +116,7 @@ pub(crate) fn published(
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         for section in 0..c.object.elf.sections.len() {
-            for rela in bald_par::temp_root(|par| c.object.applied_relocations_of(par, section)) {
+            for rela in c.object.applied_relocations_of(par, section) {
                 if !machine.loader_bound(rela.kind) && unbound.contains(c.object.symbol_name(rela.sym as usize)) {
                     return Err("a weak reference nothing defines needs a full link to bind".into());
                 }

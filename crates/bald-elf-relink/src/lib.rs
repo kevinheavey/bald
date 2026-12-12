@@ -346,16 +346,19 @@ pub fn complete(
         }
     }
     let null = matches!(&plan.verdict, FastVerdict::Null(_));
-    let result = bald_fast_relink::complete_fast_relink_mode(
-        cache,
-        plan.verdict,
-        output,
-        transaction,
-        plan.mode,
-        diagnostics,
-        stats,
-        timer,
-    );
+    let result = bald_par::temp_root(|par| {
+        bald_fast_relink::complete_fast_relink_mode(
+            par,
+            cache,
+            plan.verdict,
+            output,
+            transaction,
+            plan.mode,
+            diagnostics,
+            stats,
+            timer,
+        )
+    });
     let Some(result) = result else {
         // The output restored for a patch that was then refused is written
         // over like any other: its pages are in memory, where a fresh file's

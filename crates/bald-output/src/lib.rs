@@ -405,7 +405,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                         par,
                         serial,
                         |par| bald_join::join(par, serial, |_| content_side(), dyn_eh_side),
-                        |_| Some(image_edits.prepare(files, resolution, layout, reuse.is_some())),
+                        |par| Some(image_edits.prepare(par, files, resolution, layout, reuse.is_some())),
                     )
                 } else {
                     (bald_join::join(par, serial, |_| content_side(), dyn_eh_side), None)
@@ -429,6 +429,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
                     && dyn_eh_res.is_ok()
                 {
                     content_res = image_edits.apply(
+                        par,
                         content,
                         files,
                         resolution,

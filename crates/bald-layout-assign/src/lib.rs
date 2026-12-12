@@ -67,16 +67,19 @@ pub fn assign_addresses<'link>(
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfLayout);
-    let Prepared { mut layout, mut symbols, emit_reloc_secs } = prepare(
-        (reuse.as_deref(), diagnostics),
-        storage,
-        files,
-        resolution,
-        bin,
-        shape,
-        options.sections,
-        (&deletions, &icf_folded),
-    )?;
+    let Prepared { mut layout, mut symbols, emit_reloc_secs } = bald_par::temp_root(|par| {
+        prepare(
+            par,
+            (reuse.as_deref(), diagnostics),
+            storage,
+            files,
+            resolution,
+            bin,
+            shape,
+            options.sections,
+            (&deletions, &icf_folded),
+        )
+    })?;
     if options.sections.lld && options.sections.script.is_some() {
         for section in &layout.sections.outsecs {
             if section.addr % section.align.max(1) != 0 {

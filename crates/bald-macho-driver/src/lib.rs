@@ -349,66 +349,69 @@ fn link_inner(
                     match bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path()) {
                         Err(why) => Err(bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
                         Ok(attempt) => {
-                            let patched = bald_macho_incr::patch::patch(
-                                &bald_macho_incr::patch::PatchRequest {
-                                    context: input_context,
-                                    cache: cache_commit,
-                                    output,
-                                    transaction: output_transaction,
-                                    split: bald_macho_incr_place::place::Split {
-                                        // An incremental link splits every symbol.
-                                        all: true,
-                                        dead_strip: macho_args.dead_strip,
-                                        keep_all_globals: shared || macho_args.bundle || macho_args.export_dynamic,
-                                        weak_exports: false,
-                                        binds_to_weak: false,
-                                        data_const: false,
+                            let patched = bald_par::temp_root(|par| {
+                                bald_macho_incr::patch::patch(
+                                    par,
+                                    &bald_macho_incr::patch::PatchRequest {
+                                        context: input_context,
+                                        cache: cache_commit,
+                                        output,
+                                        transaction: output_transaction,
+                                        split: bald_macho_incr_place::place::Split {
+                                            // An incremental link splits every symbol.
+                                            all: true,
+                                            dead_strip: macho_args.dead_strip,
+                                            keep_all_globals: shared || macho_args.bundle || macho_args.export_dynamic,
+                                            weak_exports: false,
+                                            binds_to_weak: false,
+                                            data_const: false,
+                                        },
+                                        symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {
+                                            header_symbol: OutputKind::from_flags(shared, macho_args.bundle)
+                                                .header_symbol(),
+                                            discard_locals: discard_locals || strip_all,
+                                            oso_prefix: macho_args.oso_prefix.as_deref(),
+                                            debug_map: !(strip_debug || strip_all),
+                                            exported: macho_args.exported_symbols.as_deref(),
+                                            unexported: macho_args.unexported_symbols.as_deref(),
+                                            aliases: &macho_args.aliases,
+                                        },
+                                        no_weak_imports: macho_args.no_weak_imports,
+                                        optimize_hints: !macho_args.ignore_optimization_hints,
+                                        no_inits: macho_args.no_inits,
+                                        hidden_archives: &hidden_archives,
+                                        dylibs: bald_macho_incr_imports::DylibSearch::new(
+                                            &macho_args.syslibroot,
+                                            &macho_args.dylib_files,
+                                            !macho_args.no_implicit_dylibs && !macho_args.flat_namespace,
+                                            macho_args.platform_version.0,
+                                        )
+                                        .with_min_os(macho_args.platform_version.1)
+                                        .with_loader(macho_args.bundle_loader.as_deref()),
+                                        static_executable,
+                                        required: &required,
+                                        entry,
+                                        init,
+                                        // As the full link's header options; renames route by name instead.
+                                        data_const: &|arch| {
+                                            macho_args.section_renames.is_empty()
+                                                && macho_args.segment_renames.is_empty()
+                                                && macho_args.data_const.unwrap_or_else(|| {
+                                                    let no_pie = macho_args.no_pie
+                                                        && !shared
+                                                        && !macho_args.bundle
+                                                        && arch != Arch::Arm64;
+                                                    bald_macho_driver_ld64::data_const_by_default(
+                                                        macho_args.platform_version,
+                                                        no_pie,
+                                                    )
+                                                })
+                                        },
                                     },
-                                    symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {
-                                        header_symbol: OutputKind::from_flags(shared, macho_args.bundle)
-                                            .header_symbol(),
-                                        discard_locals: discard_locals || strip_all,
-                                        oso_prefix: macho_args.oso_prefix.as_deref(),
-                                        debug_map: !(strip_debug || strip_all),
-                                        exported: macho_args.exported_symbols.as_deref(),
-                                        unexported: macho_args.unexported_symbols.as_deref(),
-                                        aliases: &macho_args.aliases,
-                                    },
-                                    no_weak_imports: macho_args.no_weak_imports,
-                                    optimize_hints: !macho_args.ignore_optimization_hints,
-                                    no_inits: macho_args.no_inits,
-                                    hidden_archives: &hidden_archives,
-                                    dylibs: bald_macho_incr_imports::DylibSearch::new(
-                                        &macho_args.syslibroot,
-                                        &macho_args.dylib_files,
-                                        !macho_args.no_implicit_dylibs && !macho_args.flat_namespace,
-                                        macho_args.platform_version.0,
-                                    )
-                                    .with_min_os(macho_args.platform_version.1)
-                                    .with_loader(macho_args.bundle_loader.as_deref()),
-                                    static_executable,
-                                    required: &required,
-                                    entry,
-                                    init,
-                                    // As the full link's header options; renames route by name instead.
-                                    data_const: &|arch| {
-                                        macho_args.section_renames.is_empty()
-                                            && macho_args.segment_renames.is_empty()
-                                            && macho_args.data_const.unwrap_or_else(|| {
-                                                let no_pie = macho_args.no_pie
-                                                    && !shared
-                                                    && !macho_args.bundle
-                                                    && arch != Arch::Arm64;
-                                                bald_macho_driver_ld64::data_const_by_default(
-                                                    macho_args.platform_version,
-                                                    no_pie,
-                                                )
-                                            })
-                                    },
-                                },
-                                &changes,
-                                &mut |name| timer.phase(name),
-                            );
+                                    &changes,
+                                    &mut |name| timer.phase(name),
+                                )
+                            });
                             // The patch's performance declines are its edit's size.
                             match &patched {
                                 Err(decline) if decline.kind == bald_relink_reason::Kind::Performance => {
