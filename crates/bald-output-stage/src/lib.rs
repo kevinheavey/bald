@@ -231,17 +231,22 @@ pub fn reusable_handle(file: &std::fs::File) -> bool {
     windows_single_link(file)
 }
 
+/// `reusable_handle_among` with the one peer `peer`.
+pub fn reusable_handle_beside(file: &std::fs::File, peer: &Path) -> bool {
+    reusable_handle_among(file, &[peer])
+}
+
 /// `reusable_handle`, also when the file's only other names are among
 /// `peers`, names a patch writes through by design: bald's own kept hard
 /// link of the output (`bald_output_retain`), or cargo's uplift of it. Unix
 /// keeps a copy there, not a link, and its link count allows no peer.
 #[cfg(unix)]
-pub fn reusable_handle_beside(file: &std::fs::File, _peers: &[&Path]) -> bool {
+pub fn reusable_handle_among(file: &std::fs::File, _peers: &[&Path]) -> bool {
     reusable_handle(file)
 }
 
 #[cfg(windows)]
-pub fn reusable_handle_beside(file: &std::fs::File, peers: &[&Path]) -> bool {
+pub fn reusable_handle_among(file: &std::fs::File, peers: &[&Path]) -> bool {
     bald_input_name::windows_file_identity(file).is_some_and(|identity| {
         let own = FileIdentity(identity.device, identity.inode);
         let linked = peers.iter().filter(|peer| entry_identity(peer).is_ok_and(|peer| peer == own)).count();
