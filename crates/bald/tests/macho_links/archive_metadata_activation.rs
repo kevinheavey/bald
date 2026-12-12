@@ -6,7 +6,9 @@
 use crate::dylib_link_fixture::{ARCHES, DylibLinks, binding_program, body, defined_address, returning};
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::{have_tools, ld64};
+#[cfg(unix)]
+use bald_test_support_macho::macho::have_tools;
+use bald_test_support_macho::macho::ld64;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
