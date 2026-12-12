@@ -4,7 +4,10 @@ type Parsed = Result<(Vec<u8>, Vec<u8>, bool, Option<u16>, bool, bool, bool), St
 
 fn parse(value: &[u8]) -> Parsed {
     parse_export(value, "audit")
-        .map(|r| (r.name.into(), r.target.into(), r.forwarder, r.ordinal, r.noname, r.data, r.private))
+        .map(|r| {
+            let (ordinal, noname) = (r.ordinal(), r.noname());
+            (r.name.into(), r.target.into(), r.forwarder, ordinal, noname, r.data, r.private)
+        })
         .map_err(|error| format!("{error:#}"))
 }
 

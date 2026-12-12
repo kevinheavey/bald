@@ -28,8 +28,8 @@ fn gnu_exports_use_def_ordinal_rename_and_recovery_grammar() {
         let parsed = exports(&object).unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].table_name(), name);
-        assert_eq!(parsed[0].ordinal, ordinal);
-        assert_eq!(parsed[0].noname, noname);
+        assert_eq!(parsed[0].ordinal(), ordinal);
+        assert_eq!(parsed[0].noname(), noname);
         assert_eq!(parsed[0].target.as_slice(), b"foo");
     }
 }
@@ -62,8 +62,8 @@ fn partial_exports_keep_attributes_ordinals_and_renames() {
         let obj = CoffObject::parse("test.obj", &bytes).unwrap();
         let requests = exports(&obj).unwrap();
         assert_eq!(requests.len(), 1, "{text:?}");
-        assert_eq!(requests[0].ordinal, ordinal);
-        assert_eq!(requests[0].noname, noname);
+        assert_eq!(requests[0].ordinal(), ordinal);
+        assert_eq!(requests[0].noname(), noname);
         assert_eq!(requests[0].table_name(), listed);
     }
     for text in [b"-export:foo @0".as_slice(), b"-export:foo @65536"] {
@@ -104,7 +104,7 @@ fn gnu_frontend_ignores_windows_producer_exports() {
     let object = CoffObject::parse("gnu.obj", &bytes).unwrap();
     assert_eq!(object.export_directives_in::<true>().count(), 0);
     assert_eq!(object.export_directives_in::<false>().count(), 1);
-    assert_eq!(exports(&object).unwrap()[0].ordinal, None);
+    assert_eq!(exports(&object).unwrap()[0].ordinal(), None);
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn mixed_producer_directives_preserve_order_and_independent_grammars() {
     let bytes = object(b"-export:foo @3 NONAME /EXPORT:bar,@4 -export:baz @5");
     let object = CoffObject::parse("mixed.obj", &bytes).unwrap();
     let requests = exports(&object).unwrap();
-    assert_eq!(requests.iter().map(|r| r.ordinal).collect::<Vec<_>>(), [Some(3), Some(5)]);
-    assert!(requests[0].noname);
+    assert_eq!(requests.iter().map(|r| r.ordinal()).collect::<Vec<_>>(), [Some(3), Some(5)]);
+    assert!(requests[0].noname());
     assert_eq!(requests[1].name.as_slice(), b"baz");
 }
 
@@ -151,7 +151,7 @@ fn multiple_directive_sections_keep_all_settings_and_producer_order() {
         );
         let requests = exports(&object).unwrap();
         assert_eq!(requests[0].name.as_slice(), b"gnu");
-        assert_eq!(requests[0].ordinal, Some(3));
+        assert_eq!(requests[0].ordinal(), Some(3));
         assert_eq!(requests.len(), 1);
     }
 }
