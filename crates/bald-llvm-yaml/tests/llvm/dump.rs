@@ -65,7 +65,7 @@ fn dump_node(
 
 /// Like the oracle, this stops after 50 documents (having skipped the 50th).
 pub fn dump(text: &str) -> String {
-    let mut stream = bald_llvm_yaml::Stream::new(text).with_max_depth::<{ usize::MAX }>();
+    let mut stream = bald_llvm_yaml::Stream::new(text).with_max_depth_of::<{ usize::MAX }>();
     let mut out = String::new();
     let mut documents = 0;
     while stream.next_document() {
