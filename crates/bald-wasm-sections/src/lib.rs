@@ -275,9 +275,26 @@ impl<'a> Sections<'a> {
     }
 
     fn section(&mut self) -> Result<Section<'a>> {
-        let id = take(&mut self.reader, 1).map_err(fault)?[0];
-        ensure(id < 128, ErrorKind::MalformedSectionId(id))?;
-        let length = u32(&mut self.reader).map_err(fault)? as usize;
+        // LLVM object files reserve five bytes for section lengths. Read
+        // the entire header with one bounds check. Shorter, truncated and
+        // overflowing encodings retain the general decoder's diagnostics.
+        let (id, length) = if let &[id, a, b, c, d, e, ..] = &self.reader.bytes[self.reader.pos..]
+            && a & b & c & d & 0x80 != 0
+            && e < 16
+        {
+            ensure(id < 128, ErrorKind::MalformedSectionId(id))?;
+            self.reader.pos += 6;
+            let length = u32::from(a & 127)
+                | (u32::from(b & 127) << 7)
+                | (u32::from(c & 127) << 14)
+                | (u32::from(d & 127) << 21)
+                | (u32::from(e) << 28);
+            (id, length as usize)
+        } else {
+            let id = take(&mut self.reader, 1).map_err(fault)?[0];
+            ensure(id < 128, ErrorKind::MalformedSectionId(id))?;
+            (id, u32(&mut self.reader).map_err(fault)? as usize)
+        };
         let offset = self.reader.pos;
         let data = take(&mut self.reader, length).map_err(fault)?;
         let mut content = Reader::new(data);

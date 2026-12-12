@@ -185,3 +185,22 @@ fn each_failure_reports_its_kind_and_offset() {
     let error = first_error(&module(&[(12, &[2])]));
     assert_eq!(error.kind(), ErrorKind::DataCountMismatch);
 }
+
+#[test]
+fn padded_object_section_lengths_keep_payload_boundaries() {
+    for length in [1usize, 127, 128, 16383, 16384, 1 << 21] {
+        let mut bytes = HEADER.to_vec();
+        bytes.push(0);
+        for shift in [0, 7, 14, 21] {
+            bytes.push((length >> shift) as u8 | 0x80);
+        }
+        bytes.push((length >> 28) as u8);
+        bytes.resize(bytes.len() + length, 0);
+        bytes.extend([1, 1, 0]);
+        let mut sections = Sections::new(&bytes).unwrap();
+        let custom = sections.next().unwrap().unwrap();
+        assert_eq!((custom.offset(), custom.data().len()), (14, length));
+        assert_eq!(sections.next().unwrap().unwrap().offset(), 16 + length);
+        assert!(sections.next().is_none());
+    }
+}
