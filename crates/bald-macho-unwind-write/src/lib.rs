@@ -5,11 +5,11 @@ use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec};
+use bald_macho_core::{Arch, Imports, MachoPlacements, OutSec};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{ObjectNames, SymbolKey};
-use bald_macho_reloc_target::{final_addr, section_out_addr};
+use bald_macho_reloc_target::section_out_addr;
 use bald_macho_types::{
     RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS, UNWIND_ARM64_MODE_DWARF,
     UNWIND_DWARF_OFFSET_MASK, UNWIND_HAS_LSDA, UNWIND_IS_NOT_FUNCTION_START, UNWIND_MODE_MASK, UNWIND_PERSONALITY_MASK,
@@ -39,13 +39,12 @@ impl CuResolver<'_> {
                 // The field holds the addend, as for any extern UNSIGNED.
                 let addend = read_u64_le(self.bytes, field_off)?;
                 let sect = *obj.sym_sect.get(symbol_id.index())?;
-                // A dead-stripped function has no address. `final_addr`
-                // reports 0 for it, which in an image based at 0 (a dylib
-                // or bundle) is a real offset: the record would describe
-                // the image's first bytes, in space nobody reserved.
-                self.placements.get(bald_macho_ids::AtomId::new(self.object_index, sect))?;
-                let def = Def::Section { obj: self.object_index, sect, value: sym.n_value.wrapping_add(addend) };
-                final_addr(self.out_secs, self.placements, self.objects, def)
+                // A dead-stripped function has no address: no record. (In
+                // an image based at 0, a dylib or bundle, `final_addr`'s 0
+                // for it is a real offset, the image's first bytes.)
+                let out = section_out_addr(self.out_secs, self.placements, self.object_index, sect)?;
+                let in_sec = obj.sections.get(sect.index())?;
+                out.wrapping_add(sym.n_value.wrapping_add(addend).wrapping_sub(in_sec.addr))
             } else {
                 // Extern to an import (e.g. a personality) — handled via the GOT,
                 // not here.
