@@ -51,7 +51,7 @@ pub(super) fn allocate(mini: &mut Mini, state: &StateView<'_>) -> Result<Vec<New
     if needed.is_empty() {
         return Ok(Vec::new());
     }
-    let owners: FxHashSet<u32> = needed.iter().map(|&(oi, _, _)| mini.old[oi] as u32).collect();
+    let owners: FxHashSet<u32> = needed.iter().map(|&(oi, _, _)| mini.old.owner(oi) as u32).collect();
     let mut old: FxHashMap<u32, Vec<u64>> = FxHashMap::default();
     for slot in state.local_symbol_slots().filter(|slot| owners.contains(&slot.object)) {
         old.entry(slot.object).or_default().push(slot.slot);
@@ -61,9 +61,10 @@ pub(super) fn allocate(mini: &mut Mini, state: &StateView<'_>) -> Result<Vec<New
     for (oi, si, tlv) in needed {
         let object = &mini.objects[oi];
         let symbol = &object.symbols[si];
-        let owner = mini.old[oi] as u32;
-        let rebased = !symbol.is_absolute();
-        let def = if symbol.is_absolute() {
+        let owner = mini.old.owner(oi) as u32;
+
+        let absolute = symbol.is_absolute();
+        let def = if absolute {
             Def::Absolute { value: symbol.n_value }
         } else {
             Def::Section { obj: ObjectId::from_usize_unchecked(oi), sect: object.sym_sect[si], value: symbol.n_value }
@@ -94,8 +95,11 @@ pub(super) fn allocate(mini: &mut Mini, state: &StateView<'_>) -> Result<Vec<New
         }
         result.push(NewSlots::Local(LocalSlot {
             got: Got { at: slot, new: new_got },
-            target,
-            rebased,
+            target: if absolute {
+                crate::LocalTarget::Absolute(target)
+            } else {
+                crate::LocalTarget::ImageAddress(target)
+            },
             source: LocalSource::Symbol { owner, tlv, new_cell: local_new },
         }));
     }

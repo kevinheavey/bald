@@ -531,7 +531,7 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
             }
             NewSlots::Import(import) => {
                 let got = import.got.at;
-                if let Some(stub) = import.stub {
+                if let bald_macho_incr_slots::Cell::Regular { stub: Some(stub) } = import.kind {
                     let mut code = vec![0; image.arch.stub_size()];
                     bald_macho_core::write_stub(&mut code, image.arch, 0, stub, got);
                     writes.push((image.file_offset(stub).ok_or("a stub lies outside the file")?, code));
@@ -548,11 +548,16 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
                 if !local.got.new {
                     continue;
                 }
-                writes.push((got_offset(local.got.at)?, local.target.to_le_bytes().to_vec()));
-                if local.rebased {
-                    let target = local.target - image.base();
-                    fixups.push((local.got.at, Fixup::Rebase { target, auth: None }));
-                }
+                use bald_macho_incr_slots::LocalTarget;
+                let value = match local.target {
+                    LocalTarget::Absolute(value) => value,
+                    LocalTarget::ImageAddress(address) => {
+                        let target = address - image.base();
+                        fixups.push((local.got.at, Fixup::Rebase { target, auth: None }));
+                        address
+                    }
+                };
+                writes.push((got_offset(local.got.at)?, value.to_le_bytes().to_vec()));
             }
         }
     }
@@ -589,11 +594,15 @@ pub fn validate_types(
                 }
             });
         if let Some(previous) = previous {
-            if previous != slot.tlv {
+            if previous != matches!(slot.kind, bald_macho_incr_slots::Cell::Tlv) {
                 return Err("new TLS relocation kind disagrees with the recorded import".into());
             }
         } else {
-            references.push((slot.name.as_slice(), slot.ordinal, slot.tlv));
+            references.push((
+                slot.name.as_slice(),
+                slot.ordinal,
+                matches!(slot.kind, bald_macho_incr_slots::Cell::Tlv),
+            ));
         }
     }
     for (name, &ordinal) in new_imports {

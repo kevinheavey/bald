@@ -81,21 +81,33 @@ pub struct CommandSegments {
     pub page: u64,
 }
 
+/// Byte range in __LINKEDIT. The tag keeps ranges for different commands distinct.
+pub struct Payload<K> {
+    offset: u32,
+    size: u32,
+    kind: core::marker::PhantomData<K>,
+}
+impl<K> Payload<K> {
+    pub const fn new(offset: u32, size: u32) -> Self {
+        Self { offset, size, kind: core::marker::PhantomData }
+    }
+}
+pub enum Rebase {}
+pub enum Bind {}
+pub enum WeakBind {}
+pub enum Export {}
+pub enum Chained {}
+pub enum FuncStarts {}
+pub enum DataInCode {}
+pub enum CodeSig {}
 pub struct CommandLinkedit {
-    pub rebase_off: u32,
-    pub rebase_size: u32,
-    pub bind_off: u32,
-    pub bind_size: u32,
-    pub weak_bind_off: u32,
-    pub weak_bind_size: u32,
-    pub export_off: u32,
-    pub export_size: u32,
-    pub chained_off: u32,
-    pub chained_size: u32,
-    pub func_starts_off: u32,
-    pub func_starts_size: u32,
-    pub data_in_code_off: u32,
-    pub data_in_code_size: u32,
+    pub rebase: Payload<Rebase>,
+    pub bind: Payload<Bind>,
+    pub weak_bind: Payload<WeakBind>,
+    pub export: Payload<Export>,
+    pub chained: Payload<Chained>,
+    pub func_starts: Payload<FuncStarts>,
+    pub data_in_code: Payload<DataInCode>,
     pub symoff: u32,
     pub nsyms: u32,
     /// Locals come first in the symbol table; LC_DYSYMTAB's ranges
@@ -107,8 +119,7 @@ pub struct CommandLinkedit {
     pub nindirect: u32,
     pub stroff: u32,
     pub strsize: u32,
-    pub code_sig_off: u32,
-    pub code_sig_size: u32,
+    pub code_sig: Payload<CodeSig>,
 }
 
 pub fn write_header_and_commands(
@@ -184,8 +195,8 @@ pub fn write_header_and_commands(
             bytemuck::bytes_of(&LinkeditDataCommand {
                 cmd: LC_DATA_IN_CODE,
                 cmdsize: LINKEDIT_DATA_CMD_SIZE,
-                dataoff: linkedit.data_in_code_off,
-                datasize: linkedit.data_in_code_size,
+                dataoff: linkedit.data_in_code.offset,
+                datasize: linkedit.data_in_code.size,
             }),
         );
     }
@@ -428,8 +439,8 @@ fn write_dyld_commands(out: &mut [u8], offset: &mut usize, header: &CommandHeade
     }
     if header.chained {
         for (cmd, dataoff, size) in [
-            (LC_DYLD_CHAINED_FIXUPS, linkedit.chained_off, linkedit.chained_size),
-            (LC_DYLD_EXPORTS_TRIE, linkedit.export_off, linkedit.export_size),
+            (LC_DYLD_CHAINED_FIXUPS, linkedit.chained.offset, linkedit.chained.size),
+            (LC_DYLD_EXPORTS_TRIE, linkedit.export.offset, linkedit.export.size),
         ] {
             let command = LinkeditDataCommand {
                 cmd,
@@ -445,16 +456,16 @@ fn write_dyld_commands(out: &mut [u8], offset: &mut usize, header: &CommandHeade
     let command = DyldInfoCommand {
         cmd: LC_DYLD_INFO_ONLY,
         cmdsize: DYLD_INFO_CMD_SIZE,
-        rebase_off: present(linkedit.rebase_off, linkedit.rebase_size),
-        rebase_size: linkedit.rebase_size,
-        bind_off: present(linkedit.bind_off, linkedit.bind_size),
-        bind_size: linkedit.bind_size,
-        weak_bind_off: present(linkedit.weak_bind_off, linkedit.weak_bind_size),
-        weak_bind_size: linkedit.weak_bind_size,
+        rebase_off: present(linkedit.rebase.offset, linkedit.rebase.size),
+        rebase_size: linkedit.rebase.size,
+        bind_off: present(linkedit.bind.offset, linkedit.bind.size),
+        bind_size: linkedit.bind.size,
+        weak_bind_off: present(linkedit.weak_bind.offset, linkedit.weak_bind.size),
+        weak_bind_size: linkedit.weak_bind.size,
         lazy_bind_off: 0,
         lazy_bind_size: 0,
-        export_off: present(linkedit.export_off, linkedit.export_size),
-        export_size: linkedit.export_size,
+        export_off: present(linkedit.export.offset, linkedit.export.size),
+        export_size: linkedit.export.size,
     };
     put(out, offset, bytemuck::bytes_of(&command));
 }
@@ -544,8 +555,8 @@ fn write_function_starts(out: &mut [u8], offset: &mut usize, linkedit: &CommandL
     let command = LinkeditDataCommand {
         cmd: LC_FUNCTION_STARTS,
         cmdsize: LINKEDIT_DATA_CMD_SIZE,
-        dataoff: present(linkedit.func_starts_off, linkedit.func_starts_size),
-        datasize: linkedit.func_starts_size,
+        dataoff: present(linkedit.func_starts.offset, linkedit.func_starts.size),
+        datasize: linkedit.func_starts.size,
     };
     put(out, offset, bytemuck::bytes_of(&command));
 }
@@ -646,8 +657,8 @@ fn write_code_signature(out: &mut [u8], offset: &mut usize, linkedit: &CommandLi
     let command = LinkeditDataCommand {
         cmd: LC_CODE_SIGNATURE,
         cmdsize: LINKEDIT_DATA_CMD_SIZE,
-        dataoff: linkedit.code_sig_off,
-        datasize: linkedit.code_sig_size,
+        dataoff: linkedit.code_sig.offset,
+        datasize: linkedit.code_sig.size,
     };
     put(out, offset, bytemuck::bytes_of(&command));
 }
@@ -759,20 +770,13 @@ mod tests {
                 page: 0x1000,
             },
             linkedit: CommandLinkedit {
-                rebase_off: 0,
-                rebase_size: 0,
-                bind_off: 0,
-                bind_size: 0,
-                weak_bind_off: 0,
-                weak_bind_size: 0,
-                export_off: 0,
-                export_size: 0,
-                chained_off: 0,
-                chained_size: 0,
-                func_starts_off: 0,
-                func_starts_size: 0,
-                data_in_code_off: 0,
-                data_in_code_size: 0,
+                rebase: Payload::new(0, 0),
+                bind: Payload::new(0, 0),
+                weak_bind: Payload::new(0, 0),
+                export: Payload::new(0, 0),
+                chained: Payload::new(0, 0),
+                func_starts: Payload::new(0, 0),
+                data_in_code: Payload::new(0, 0),
                 symoff: 0,
                 nsyms: 0,
                 nlocal: 0,
@@ -782,8 +786,7 @@ mod tests {
                 nindirect: 0,
                 stroff: 0,
                 strsize: 0,
-                code_sig_off: 0,
-                code_sig_size: 0,
+                code_sig: Payload::new(0, 0),
             },
         }
     }

@@ -83,12 +83,12 @@ fn build_impl<const ABSOLUTE: bool>(
         .map_err(|_| unsupported(format!("chained-fixup page size {page_size:#x} exceeds u16")))?;
 
     for seg in segments {
-        seg.offset.checked_add(seg.size).ok_or_else(|| {
-            invariant(format!("chained-fixup segment {:#x}+{:#x} overflows its address range", seg.offset, seg.size))
+        seg.offset.0.checked_add(seg.size).ok_or_else(|| {
+            invariant(format!("chained-fixup segment {:#x}+{:#x} overflows its address range", seg.offset.0, seg.size))
         })?;
     }
     let mut segment_order: Vec<usize> = (0..segments.len()).collect();
-    segment_order.sort_by_key(|&index| (segments[index].offset, index));
+    segment_order.sort_by_key(|&index| (segments[index].offset.0, index));
     fixups.sort_by_key(|f| f.offset);
     let mut previous_end = None;
     for &index in &segment_order {
@@ -96,16 +96,16 @@ fn build_impl<const ABSOLUTE: bool>(
         if segment.size == 0 {
             continue;
         }
-        let segment_end = segment.offset + segment.size;
+        let segment_end = segment.offset.0 + segment.size;
         if let Some(earlier_end) = previous_end
-            && segment.offset < earlier_end
+            && segment.offset.0 < earlier_end
         {
             // __PAGEZERO and __TEXT can intentionally overlap in this
             // image-relative coordinate system. That is harmless when the
             // overlap contains no fixup; a fixup there would have two owners
             // and therefore two incompatible segment ordinals.
             let overlap_end = earlier_end.min(segment_end);
-            let first = fixups.partition_point(|fixup| fixup.offset < segment.offset);
+            let first = fixups.partition_point(|fixup| fixup.offset < segment.offset.0);
             if fixups.get(first).is_some_and(|fixup| fixup.offset < overlap_end) {
                 return Err(invariant(format!(
                     "fixup at {:#x} belongs to overlapping segment spans",
@@ -172,7 +172,8 @@ fn build_impl<const ABSOLUTE: bool>(
         (false, false) => DYLD_CHAINED_PTR_64_OFFSET,
     };
     let stride = if arm64e { 8 } else { 4 };
-    let next_limit = if arm64e { 0x7FF } else { 0xFFF };
+    use bald_macho_chain_encoding::{Stride, next_max};
+    let next_limit = next_max(arm64e);
     let mut seg_pages: Vec<Option<Vec<u16>>> = vec![None; segments.len()];
     let mut fixup_cursor = 0usize;
     for &segment_index in &segment_order {
@@ -180,13 +181,13 @@ fn build_impl<const ABSOLUTE: bool>(
         if seg.size == 0 {
             continue;
         }
-        if fixups.get(fixup_cursor).is_some_and(|fixup| fixup.offset < seg.offset) {
+        if fixups.get(fixup_cursor).is_some_and(|fixup| fixup.offset < seg.offset.0) {
             return Err(invariant(format!(
                 "chained fixup at {:#x} lies outside every segment span",
                 fixups[fixup_cursor].offset
             )));
         }
-        let seg_end = seg.offset + seg.size;
+        let seg_end = seg.offset.0 + seg.size;
         let segment_start = fixup_cursor;
         while fixups.get(fixup_cursor).is_some_and(|fixup| fixup.offset < seg_end) {
             fixup_cursor += 1;
@@ -195,7 +196,7 @@ fn build_impl<const ABSOLUTE: bool>(
         // lld writes: the pages of a large zerofill tail need none, and
         // page_count is a u16.
         let n_pages = match fixup_cursor.checked_sub(1) {
-            Some(last) if last >= segment_start => (fixups[last].offset - seg.offset) / page_size + 1,
+            Some(last) if last >= segment_start => (fixups[last].offset - seg.offset.0) / page_size + 1,
             _ => 0,
         };
         let n_pages =
@@ -206,15 +207,15 @@ fn build_impl<const ABSOLUTE: bool>(
         let mut any = false;
         let mut i = segment_start;
         while i < fixup_cursor {
-            let page = (fixups[i].offset - seg.offset) / page_size;
+            let page = (fixups[i].offset - seg.offset.0) / page_size;
             // Sorted offsets need only an upper bound. Saturation also covers
             // a final page whose mathematical end is beyond u64::MAX.
-            let page_last = (seg.offset + page * page_size).saturating_add(page_size - 1);
+            let page_last = (seg.offset.0 + page * page_size).saturating_add(page_size - 1);
             let mut j = i;
             while j < fixup_cursor && fixups[j].offset <= page_last {
                 j += 1;
             }
-            let first = fixups[i].offset - seg.offset - page * page_size;
+            let first = fixups[i].offset - seg.offset.0 - page * page_size;
             let first = u16::try_from(first)
                 .map_err(|_| unsupported(format!("chained-fixup page start {first:#x} exceeds the u16 field")))?;
             if first >= DYLD_CHAINED_PTR_START_MULTI {
@@ -244,12 +245,12 @@ fn build_impl<const ABSOLUTE: bool>(
                 } else {
                     0
                 };
-                if next > next_limit {
-                    return Err(unsupported(format!(
+                let overflow = || {
+                    unsupported(format!(
                         "chained-fixup stride {next} exceeds the `next` field \
                          (page size {page_size:#x}, limit {next_limit:#x})"
-                    )));
-                }
+                    ))
+                };
                 let f = &fixups[k];
                 let prepared = match f.kind {
                     FixupKind::Rebase { target } => {
@@ -272,11 +273,15 @@ fn build_impl<const ABSOLUTE: bool>(
                         }
                     }
                 };
-                let v = if arm64e { pack_arm64e(prepared, f.auth, next)? } else { pack(prepared, next)? };
+                let v = if arm64e {
+                    pack_arm64e(prepared, f.auth, Stride::checked(next).ok_or_else(overflow)?)?
+                } else {
+                    pack(prepared, Stride::checked(next).ok_or_else(overflow)?)?
+                };
                 // The slot's place in the file, which differs from its
                 // runtime offset after a segment with zerofill sections.
-                let at = (f.offset - seg.offset)
-                    .checked_add(seg.file_offset)
+                let at = (f.offset - seg.offset.0)
+                    .checked_add(seg.file_offset.0)
                     .and_then(|at| usize::try_from(at).ok())
                     .ok_or_else(|| invariant(format!("fixup offset {:#x} does not fit usize", f.offset)))?;
                 // A fixup site outside the image means the layout and the
@@ -410,7 +415,7 @@ fn build_impl<const ABSOLUTE: bool>(
                 seg_infos.extend_from_slice(&encoded_size.to_le_bytes());
                 seg_infos.extend_from_slice(&encoded_page_size.to_le_bytes());
                 seg_infos.extend_from_slice(&pointer_format.to_le_bytes());
-                seg_infos.extend_from_slice(&segments[si].offset.to_le_bytes());
+                seg_infos.extend_from_slice(&segments[si].offset.0.to_le_bytes());
                 seg_infos.extend_from_slice(&0u32.to_le_bytes()); // max_valid_pointer
                 seg_infos.extend_from_slice(&page_count.to_le_bytes());
                 for s in starts {

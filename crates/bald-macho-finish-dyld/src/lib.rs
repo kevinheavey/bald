@@ -51,14 +51,16 @@ pub struct DyldFixups<'a> {
     pub tlvp_addr: u64,
 }
 
+pub enum Encoding {
+    Classic,
+    Chained { arm64e: bool, legacy_chained: bool },
+}
 pub struct DyldMode {
     pub output: OutputMode,
-    pub chained: bool,
-    pub arm64e: bool,
+    pub encoding: Encoding,
     /// `-no_pie`: the image loads where it was linked, so nothing is
     /// rebased; binds still apply.
     pub no_pie: bool,
-    pub legacy_chained: bool,
 }
 
 pub struct DyldInput<'a> {
@@ -119,8 +121,9 @@ pub fn plan(input: DyldInput<'_>) -> Result<DyldPlan<'_>> {
             },
         image: DyldImage { sections, data_segments, base, page, text_vmsize, data_fileoff, data_vmaddr, data_vmsize },
         fixups: DyldFixups { imports, local_got_rebases, tlvp_rebases, tlvp_imports, got_names, got_addr, tlvp_addr },
-        mode: DyldMode { output: output_mode, chained, arm64e, no_pie, legacy_chained },
+        mode: DyldMode { output: output_mode, encoding, no_pie },
     } = input;
+    let chained = matches!(encoding, Encoding::Chained { .. });
     let dylib = output_mode.is_dylib_like();
 
     let text_segment = OutputSegmentId::from_usize_unchecked(if dylib || base == 0 { 0 } else { 1 });
@@ -298,21 +301,24 @@ pub fn plan(input: DyldInput<'_>) -> Result<DyldPlan<'_>> {
         }
     }
 
-    let chained = chained.then_some(ChainedInput {
-        binds: all_binds,
-        rebases: all_rebases,
-        data_segments,
-        text_segment,
-        base,
-        data_fileoff,
-        data_vmaddr,
-        data_vmsize,
-        text_vmsize,
-        page,
-        dylib,
-        arm64e,
-        legacy_chained,
-    });
+    let chained = match encoding {
+        Encoding::Classic => None,
+        Encoding::Chained { arm64e, legacy_chained } => Some(ChainedInput {
+            binds: all_binds,
+            rebases: all_rebases,
+            data_segments,
+            text_segment,
+            base,
+            data_fileoff,
+            data_vmaddr,
+            data_vmsize,
+            text_vmsize,
+            page,
+            dylib,
+            arm64e,
+            legacy_chained,
+        }),
+    };
 
     Ok(DyldPlan {
         blobs: DyldBlobs {
@@ -407,7 +413,7 @@ fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> 
         arm64e,
         legacy_chained,
     } = input;
-    use bald_macho_chain_encoding::{Fixup, FixupKind, Import, ImportId, SegmentSpan};
+    use bald_macho_chain_encoding::{FileOffset, Fixup, FixupKind, Import, ImportId, RuntimeOffset, SegmentSpan};
     let mut imports = Vec::new();
     let mut import_indices: FxHashMap<Vec<u8>, ImportId> = FxHashMap::default();
     let mut fixups = Vec::new();
@@ -450,18 +456,20 @@ fn build_chained(output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> 
 
     let mut spans = Vec::new();
     if !dylib && base != 0 {
-        spans.push(SegmentSpan { offset: 0, size: 0, file_offset: 0 });
+        spans.push(SegmentSpan { offset: RuntimeOffset(0), size: 0, file_offset: FileOffset(0) });
     }
-    spans.push(SegmentSpan { offset: 0, size: text_vmsize, file_offset: 0 });
+    spans.push(SegmentSpan { offset: RuntimeOffset(0), size: text_vmsize, file_offset: FileOffset(0) });
     spans.extend(data_segments.iter().map(|segment| SegmentSpan {
-        offset: segment.vmaddr - base,
+        offset: RuntimeOffset(segment.vmaddr - base),
         size: segment.vmsize,
-        file_offset: segment.fileoff,
+        file_offset: FileOffset(segment.fileoff),
     }));
     spans.push(SegmentSpan {
-        offset: data_vmaddr - base + data_vmsize,
+        offset: RuntimeOffset(data_vmaddr - base + data_vmsize),
         size: 0,
-        file_offset: (data_segments.last()).map_or(data_fileoff, |segment| segment.fileoff + segment.filesize),
+        file_offset: FileOffset(
+            (data_segments.last()).map_or(data_fileoff, |segment| segment.fileoff + segment.filesize),
+        ),
     });
     bald_macho_chained::build_for_target(
         output,

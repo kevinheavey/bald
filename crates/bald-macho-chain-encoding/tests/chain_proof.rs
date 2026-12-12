@@ -1,4 +1,5 @@
 #![cfg(kani)]
+use bald_macho_chain_encoding::Stride;
 use bald_macho_chain_encoding::{
     Auth, ImportRecordId, PreparedFixupKind, decode_auth, inline_bind_addend_fits, join_link, next_max, pack,
     pack_arm64e, split_link,
@@ -42,14 +43,28 @@ fn addend_roundtrip() {
 // Incremental linking may insert a new pointer (packed with next = 0)
 // or keep an existing one whose previous successor was arbitrary.
 fn check_rechain(kind: PreparedFixupKind, arm: bool, auth: Option<Auth>, next: u64) -> u64 {
-    let encode = |n| (if arm { pack_arm64e(kind, auth, n) } else { pack(kind, n) }).ok().unwrap();
+    let encode = |n| {
+        (if arm {
+            pack_arm64e(kind, auth, Stride::checked(n).unwrap())
+        } else {
+            pack(kind, Stride::checked(n).unwrap())
+        })
+        .ok()
+        .unwrap()
+    };
     let old: u64 = kani::any();
     assert!(next_max(arm) == if arm { 2047 } else { 4095 });
     kani::assume(old <= next_max(arm));
     let (payload, stride) = split_link(encode(old), arm);
     assert!(stride == old && payload == encode(0));
     let word = encode(next);
-    assert!(join_link(payload, next) == word);
+    assert!(
+        (if arm {
+            join_link(payload, Stride::<true>::checked(next).unwrap())
+        } else {
+            join_link(payload, Stride::<false>::checked(next).unwrap())
+        }) == word
+    );
     word
 }
 
