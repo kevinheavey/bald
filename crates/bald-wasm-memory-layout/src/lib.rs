@@ -54,7 +54,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let mut function_ids = RaggedTable::filled(objects.iter().map(|object| object.code.len()), None);
     // No-GC output always retains the constructor dispatcher. Reserve its
     // prefix now so ordinary links do not need a second symbol-value walk.
-    let function_start = imports.len() as u32 + u32::from(!opts.gc.enabled() && !opts.relocatable());
+    let function_start = imports.len() as u32 + u32::from(bald_wasm_memory_types::reserve_ctors(opts));
     for (index, &(oi, ci)) in functions.iter().enumerate() {
         function_ids[oi][ci] = Some(function_start + index as u32);
     }
@@ -144,8 +144,11 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         }
     }
     // Without TLS, __tls_base is the start of the data, as in wasm-ld.
-    let (tls_base, tls_end, tls_alignment) = tls_bounds.unwrap_or((data_start, data_start, 0));
-    let tls_size = tls_end - tls_base;
+    use bald_wasm_memory_types::TlsLayout;
+    let tls = match tls_bounds {
+        Some((base, end, alignment_power)) => TlsLayout::Block { base, size: end - base, alignment_power },
+        None => TlsLayout::Absent { data_start },
+    };
     // Reachable symbols arrive in input-coordinate order. Collect their
     // common allocations in that same order, temporarily storing alignment
     // where their final address will go.
@@ -191,9 +194,9 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         memory_end = AlignmentPower(2).align(memory_end)?;
         let flag = memory_end;
         memory_end = memory_end.checked_add(4).context("initialization flag overflow")?;
-        flag
+        Some(flag)
     } else {
-        0
+        None
     };
     let data_end = memory_end;
     let stack_bottom = if opts.stack_first || opts.pic() { 0 } else { AlignmentPower(4).align(memory_end)? };
@@ -244,9 +247,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             synthetic_globals,
             synthetic_object,
             tag_imports,
-            tls_alignment,
-            tls_base,
-            tls_size,
+            tls,
             values,
             weak_functions,
         },
