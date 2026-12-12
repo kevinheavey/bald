@@ -12,7 +12,6 @@ use bald_test_support_macho::macho::have_tools;
 use bald_test_support_macho::macho::ld64;
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::Command;
 
 #[test]
 fn language_metadata_activates_members_in_any_archive_order() {
@@ -137,7 +136,7 @@ fn activated_members_and_dylib_providers_order_as_in_ld64_lld() {
 #[test]
 fn native_metadata_activates_ir_and_autolinked_libraries() {
     bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: clang/llvm tools for Mach-O are missing");
-    let Ok(config) = Command::new("llvm-config").arg("--libdir").output() else {
+    let Ok(config) = std::process::Command::new("llvm-config").arg("--libdir").output() else {
         eprintln!("skipping: llvm-config missing");
         return;
     };

@@ -214,8 +214,8 @@ fn msvc_precompiled_types_survive_archive_relocation() {
     let pdb = t.path("pch.pdb");
     run(Command::new(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
-        .path_arg("/out", image)
-        .path_arg("/pdb", pdb)
+        .path_arg("/out", &image)
+        .path_arg("/pdb", &pdb)
         .arg(t.path("consumer.obj"))
         .arg(archive));
     assert_eq!(Command::new(image).status().unwrap().code(), Some(42));
@@ -269,8 +269,8 @@ fn msvc_type_server_pdb_survives_archive_relocation() {
             "/nodefaultlib",
             "/debug:full",
         ])
-        .path_arg("/out", image)
-        .path_arg("/pdb", pdb)
+        .path_arg("/out", &image)
+        .path_arg("/pdb", &pdb)
         .arg(&archive);
     run(&mut linker);
     assert_eq!(Command::new(image).status().unwrap().code(), Some(42));
@@ -327,8 +327,8 @@ fn msvc_type_server_edits_patch() {
     linker
         .args(["/incremental", "--stats", "--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console"])
         .args(["/nodefaultlib", "/debug:full"])
-        .path_arg("/out", image)
-        .path_arg("/pdb", pdb)
+        .path_arg("/out", &image)
+        .path_arg("/pdb", &pdb)
         .args([t.path("first.obj"), t.path("second.obj")]);
     link_log(&mut linker);
     assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
@@ -383,7 +383,7 @@ fn uncached_links_still_reproduce_compiler_pdbs() {
     let tar = t.path("repro.tar");
     run(uncached(env!("CARGO_BIN_EXE_bald"))
         .args(["--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
-        .path_arg("/out", image)
+        .path_arg("/out", &image)
         .path_arg("/pdb", &t.path("repro.pdb"))
         .path_arg("/reproduce", &tar)
         .arg(&obj));
