@@ -418,3 +418,6 @@ mod tests {
         assert!(try_decode_compact_into(&[0, 1], &mut []).is_err());
     }
 }
+
+#[cfg(kani)]
+mod proofs;
