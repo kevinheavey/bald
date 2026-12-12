@@ -86,14 +86,7 @@ fn pr_32387_ppc64_tls_get_addr_through_inline_plt_call() {
         "unsigned long *dsofunc_ld(void);\nunsigned long *dsofunc_gd(void);\n\
          int main(void) { return *dsofunc_ld() == 0xdeadbeef && *dsofunc_gd() == 0xcafe ? 0 : 1; }\n",
     );
-    let exe = t.path("m");
-    driver(&t, "powerpc64le-linux-gnu-gcc")
-        .arg("m.c")
-        .arg(&lib)
-        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-        .arg("-o")
-        .arg(&exe)
-        .checked_output();
+    let exe = link_with_rpath(&t, "powerpc64le-linux-gnu-gcc", "m.c", &lib, "m");
     let result = qemu_run("qemu-ppc64le-static", "/usr/powerpc64le-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(0), "{}", String::from_utf8_lossy(&result.stderr));
 }

@@ -2,13 +2,6 @@
 
 use super::*;
 
-/// `<tool> <args> <file>` (a cross objdump), asserting success; returns stdout.
-fn b09_tool(tool: &str, args: &[&str], file: &Path) -> String {
-    let out = Command::new(tool).args(args).arg(file).output().unwrap();
-    assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
 /// PR ld/10365: a non-PIC ARM shared library whose code calls an external
 /// function with an `R_ARM_PC24` branch got neither a PLT entry nor
 /// `DT_TEXTREL`, so the loader crashed patching read-only text.
@@ -67,7 +60,7 @@ fn pr_10373_sh_relax_never_turns_jmp_into_bsr() {
     );
     assert!(readelf_stdout(&["-r"], &object).contains("R_SH_USES"));
     let exe = linked(t.path("jmp"), &["-m", "shlelf_linux", "--relax"], &[&object]);
-    let text = b09_tool("sh4-linux-gnu-objdump", &["-d"], &exe);
+    let text = tool_stdout("sh4-linux-gnu-objdump", &["-d"], &exe);
     assert!(!text.contains("bsr"), "a jmp must stay a jump, not become a call:\n{text}");
     assert!(text.contains("jmp") || text.contains("bra"), "{text}");
 }

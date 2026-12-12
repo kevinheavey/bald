@@ -4,10 +4,7 @@ use super::*;
 
 /// The `ImageBase` of a PE image, from `objdump -p`.
 fn b02_image_base(image: &Path) -> u64 {
-    let header = objdump(&["-p"], image);
-    let line = header.lines().find(|l| l.split_whitespace().next() == Some("ImageBase"));
-    let line = line.unwrap_or_else(|| panic!("no ImageBase in:\n{header}"));
-    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+    required_pe_field(&objdump(&["-p"], image), "ImageBase")
 }
 
 /// PR ld/389: `ld -q` wrote garbage relocation records (an unrecognized type

@@ -17,9 +17,7 @@ fn b14_section_bytes(file: &Path, section: &str) -> Vec<u8> {
         }
         let hex = line.trim_start().split("  ").next().unwrap();
         for word in hex.split_whitespace().skip(1) {
-            for pair in word.as_bytes().chunks(2) {
-                bytes.push(u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
-            }
+            append_hex(&mut bytes, word);
         }
     }
     assert!(!bytes.is_empty(), "no bytes for {section}:\n{dump}");
@@ -238,9 +236,7 @@ fn pr_13400_script_padding_above_four_gib() {
     let exe = linked(t.path("toobig"), &["-m", "elf_x86_64", "-static", "-T", script.to_str().unwrap()], &[&object]);
     let sections = readelf_ok(&["-SW"], &exe);
     let line = sections.lines().find(|l| l.contains(" .reserve ")).unwrap_or_else(|| panic!("{sections}"));
-    let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
-    let address = u64::from_str_radix(fields[2], 16).unwrap();
-    let size = u64::from_str_radix(fields[4], 16).unwrap();
+    let (address, size) = section_range(line);
     assert_eq!(address + size, 0x15_0000_0000, "{line}");
 }
 

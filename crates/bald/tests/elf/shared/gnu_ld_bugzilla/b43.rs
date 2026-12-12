@@ -596,27 +596,12 @@ fn pr_33849_sframe_version_mismatch_names_input() {
 /// The contents of section `name` of a little-endian ELF64 file.
 fn b43_section_bytes(file: &Path, name: &str) -> Vec<u8> {
     let data = std::fs::read(file).unwrap();
-    let rd = |off: usize, width: usize| {
-        let mut value = 0u64;
-        for i in (0..width).rev() {
-            value = (value << 8) | u64::from(data[off + i]);
-        }
-        value as usize
-    };
     assert_eq!(&data[..6], b"\x7fELF\x02\x01", "not a little-endian ELF64 file");
-    let (shoff, shentsize, shnum, shstrndx) = (rd(0x28, 8), rd(0x3a, 2), rd(0x3c, 2), rd(0x3e, 2));
-    let strtab = rd(shoff + shstrndx * shentsize + 24, 8);
-    for i in 0..shnum {
-        let h = shoff + i * shentsize;
-        let name_off = strtab + rd(h, 4);
-        let end = data[name_off..].iter().position(|&b| b == 0).unwrap();
-        if &data[name_off..name_off + end] == name.as_bytes() {
-            let (offset, size) = (rd(h + 24, 8), rd(h + 32, 8));
-            return data[offset..offset + size].to_vec();
-        }
-    }
-    panic!("no section {name} in {}", file.display());
+    let sections = ElfSections::new(&data);
+    let header = sections.find(name).unwrap_or_else(|| panic!("no section {name} in {}", file.display()));
+    sections.contents(header).to_vec()
 }
+
 /// The `.dynsym` index of `symbol` (matching the name before any `@`).
 fn b43_dynsym_index(file: &Path, symbol: &str) -> usize {
     let listing = readelf_stdout(&["--dyn-syms", "-W"], file);

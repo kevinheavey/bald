@@ -18,11 +18,8 @@ fn b23_fde_ranges(image: &Path) -> Vec<(u64, u64)> {
 /// `(name, address, size)` of every section whose name starts with `.plt`
 /// and that holds code.
 fn b23_plt_sections(image: &Path) -> Vec<(String, u64, u64)> {
-    readelf_ok(&["-SW"], image)
-        .lines()
-        .filter_map(|line| {
-            let line = line.split_once(']')?.1;
-            let fields: Vec<&str> = line.split_whitespace().collect();
+    section_rows(&readelf_ok(&["-SW"], image), "]")
+        .filter_map(|fields| {
             if fields.len() < 7 {
                 return None;
             }

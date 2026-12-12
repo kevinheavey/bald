@@ -4,26 +4,17 @@ use super::*;
 
 /// `(address, size)` of section `name` according to `readelf -SW`.
 fn b29_section(file: &Path, name: &str) -> Option<(u64, u64)> {
-    let listing = readelf_stdout(&["-SW"], file);
-    listing.lines().find_map(|line| {
-        let rest = line.split_once("] ")?.1;
-        let fields: Vec<&str> = rest.split_whitespace().collect();
-        if fields.first() != Some(&name) {
-            return None;
-        }
-        Some((parse_hex(fields[2]), parse_hex(fields[4])))
-    })
+    section_rows(&readelf_stdout(&["-SW"], file), "] ")
+        .find(|f| f.first() == Some(&name))
+        .map(|f| (parse_hex(f[2]), parse_hex(f[4])))
 }
 
 /// File offset of section `name` according to `readelf -SW`.
 fn b29_section_offset(file: &Path, name: &str) -> u64 {
     let listing = readelf_stdout(&["-SW"], file);
-    listing
-        .lines()
-        .find_map(|line| {
-            let fields: Vec<&str> = line.split_once("] ")?.1.split_whitespace().collect();
-            (fields.first() == Some(&name)).then(|| parse_hex(fields[3]))
-        })
+    section_rows(&listing, "] ")
+        .find(|f| f.first() == Some(&name))
+        .map(|f| parse_hex(f[3]))
         .unwrap_or_else(|| panic!("no section {name}:\n{listing}"))
 }
 

@@ -1,6 +1,7 @@
 //! Batch b45: GNU ld PRs 34228-34397 (mostly RISC-V).
 
 use super::*;
+use bald_test_support_base::elf_tools::sym_addr;
 
 /// Assemble RISC-V (RV64) `source` with GNU as.
 fn b45_rv(t: &TestDir, name: &str, source: &str) -> PathBuf {
@@ -22,11 +23,6 @@ fn b45_word(image: &Path, va: u64, len: usize) -> u64 {
 /// Signed 32-bit little-endian word at `va`.
 fn b45_i32(image: &Path, va: u64) -> i64 {
     i64::from(b45_word(image, va, 4) as u32 as i32)
-}
-
-/// Address of a symbol in `.symtab` (llvm-nm).
-fn b45_sym(image: &Path, name: &str) -> u64 {
-    bald_test_support_base::elf_tools::sym_addr(image, name)
 }
 
 /// (address, size) of the section `name` from `readelf -SW`.
@@ -116,7 +112,7 @@ fn pr_34235_riscv_got32_pcrel_words_reach_a_got_slot() {
         );
         let mut slots = Vec::new();
         for (name, addend) in [("p0", 0i64), ("p4", 4), ("pm4", -4)] {
-            let at = b45_sym(&image, name);
+            let at = sym_addr(&image, name);
             slots.push(at.wrapping_add_signed(b45_i32(&image, at) - addend));
         }
         assert!(slots.iter().all(|slot| *slot == slots[0]), "shared={shared}: {slots:x?}");
@@ -124,7 +120,7 @@ fn pr_34235_riscv_got32_pcrel_words_reach_a_got_slot() {
             let reloc = b45_reloc_at(&image, slots[0]).unwrap_or_default();
             assert!(reloc.contains("R_RISCV_64") && reloc.contains("bar"), "{reloc}");
         } else {
-            assert_eq!(b45_word(&image, slots[0], 8), b45_sym(&image, "bar"));
+            assert_eq!(b45_word(&image, slots[0], 8), sym_addr(&image, "bar"));
         }
     }
 }
@@ -152,11 +148,11 @@ fn pr_34242_riscv_plt32_words_reach_the_function_or_its_plt() {
         );
         let mut targets = Vec::new();
         for (name, addend) in [("p0", 0i64), ("p1", 1), ("pm1", -1)] {
-            let at = b45_sym(&image, name);
+            let at = sym_addr(&image, name);
             targets.push(at.wrapping_add_signed(b45_i32(&image, at) - addend));
         }
         assert!(targets.iter().all(|target| *target == targets[0]), "shared={shared}: {targets:x?}");
-        let foo = b45_sym(&image, "foo");
+        let foo = sym_addr(&image, "foo");
         if shared {
             let (plt, size) = b45_section(&image, ".plt").expect("a .plt section");
             assert!(targets[0] >= plt && targets[0] < plt + size && targets[0] != foo, "{:#x}", targets[0]);
@@ -206,10 +202,10 @@ fn pr_34253_riscv_set_or_add_then_sub_at_one_offset() {
     }
     let object = b45_rv(&t, "case.s", &source);
     let image = linked(t.path("case.exe"), &[], &[&object]);
-    let difference = (b45_sym(&image, "w2") + 1).wrapping_sub(b45_sym(&image, "w1") + 2);
+    let difference = (sym_addr(&image, "w2") + 1).wrapping_sub(sym_addr(&image, "w1") + 2);
     for (name, _, first, _, size) in fields {
         let mask = if first == "SET6" { 0x3f } else { u64::MAX >> (64 - 8 * size) };
-        let value = b45_word(&image, b45_sym(&image, name), size);
+        let value = b45_word(&image, sym_addr(&image, name), size);
         assert_eq!(value & mask, difference & mask, "{name}");
     }
 }
@@ -322,7 +318,7 @@ fn pr_34270_riscv_pie_pcrel_address_of_import_is_canonical_plt() {
     let image = linked(t.path("e"), &["-pie"], &[&consumer, &library]);
     let (value, _) = b45_dynsym(&image, "foo").expect("foo in .dynsym");
     assert_ne!(value, 0, "foo has no canonical address");
-    assert_eq!(b45_auipc_target(&image, b45_sym(&image, "_start")), value);
+    assert_eq!(b45_auipc_target(&image, sym_addr(&image, "_start")), value);
     let relocs = readelf_stdout(&["-rW"], &image);
     assert!(relocs.lines().any(|l| l.contains("R_RISCV_JUMP_SLOT") && l.contains("foo")), "{relocs}");
 }
@@ -349,9 +345,9 @@ fn pr_34350_ppc32_pc_relative_ifunc_reference_is_canonical() {
             let bytes = bald_test_support_base::elf_tools::read_at_va(&image, va, 4);
             u32::from_be_bytes(bytes.try_into().unwrap())
         };
-        let rel = b45_sym(&image, "rel");
+        let rel = sym_addr(&image, "rel");
         let target = rel.wrapping_add_signed(i64::from(big_endian(rel) as i32)) & 0xffff_ffff;
-        let abs = b45_sym(&image, "abs");
+        let abs = sym_addr(&image, "abs");
         let pointer = match b45_reloc_at(&image, abs) {
             Some(reloc) if reloc.contains("R_PPC_RELATIVE") => {
                 u64::from_str_radix(reloc.split_whitespace().last().unwrap(), 16).unwrap()
@@ -360,7 +356,7 @@ fn pr_34350_ppc32_pc_relative_ifunc_reference_is_canonical() {
             None => u64::from(big_endian(abs)),
         };
         assert_eq!(target, pointer, "{mode}: PC-relative and absolute addresses of ifunc differ");
-        assert_ne!(target, b45_sym(&image, "ifunc"), "{mode}: the PC-relative word names the resolver");
+        assert_ne!(target, sym_addr(&image, "ifunc"), "{mode}: the PC-relative word names the resolver");
     }
 }
 
@@ -443,8 +439,8 @@ fn pr_34397_riscv_relaxation_keeps_function_alignment() {
     );
     let image =
         linked(t.path("test.elf"), &["-m", "elf32lriscv", "-T", script.to_str().unwrap(), "--relax"], &[&object]);
-    assert_eq!(b45_sym(&image, "init_aligned") % 128, 0);
-    assert_eq!(b45_sym(&image, "protected_execute") % 0x1000, 0);
+    assert_eq!(sym_addr(&image, "init_aligned") % 128, 0);
+    assert_eq!(sym_addr(&image, "protected_execute") % 0x1000, 0);
 }
 
 /// PR ld/34252: in a shared library, a default-visible IFUNC whose address is
@@ -607,8 +603,8 @@ fn b45_ifunc_address_agrees(source: &str) {
         return;
     }
     assert_success(&out);
-    let direct = b45_auipc_target(&image, b45_sym(&image, "user"));
-    let reloc = b45_reloc_at(&image, b45_sym(&image, "p")).expect("a dynamic relocation for p");
+    let direct = b45_auipc_target(&image, sym_addr(&image, "user"));
+    let reloc = b45_reloc_at(&image, sym_addr(&image, "p")).expect("a dynamic relocation for p");
     if reloc.contains("R_RISCV_RELATIVE") {
         let addend = u64::from_str_radix(reloc.split_whitespace().last().unwrap(), 16).unwrap();
         assert_eq!(addend, direct, "{reloc}");

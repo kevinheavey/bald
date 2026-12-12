@@ -7,12 +7,7 @@ const B13_BAD_MANGLED: &str = "_ZSt10_ConstructI10CellBorderIS0_EEvPT_DpOT0_";
 /// The raw 8-byte `Name` fields of a PE image's section headers.
 fn b13_pe_section_names(image: &Path) -> Vec<Vec<u8>> {
     let data = std::fs::read(image).unwrap();
-    let u16_at = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]) as usize;
-    let pe = u32::from_le_bytes(data[0x3c..0x40].try_into().unwrap()) as usize;
-    assert_eq!(&data[pe..pe + 4], b"PE\0\0");
-    let count = u16_at(pe + 6);
-    let first = pe + 24 + u16_at(pe + 20);
-    (0..count).map(|i| data[first + 40 * i..first + 40 * i + 8].to_vec()).collect()
+    pe_headers(&data).map(|h| data[h..h + 8].to_vec()).collect()
 }
 
 /// PR ld/12761: `.gnu.warning.SYMBOL` sections produced the warning when

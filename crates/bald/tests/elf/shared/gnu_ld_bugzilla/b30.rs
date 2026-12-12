@@ -4,13 +4,8 @@ use super::*;
 
 /// `(offset, vaddr, paddr)` of each PT_LOAD in `readelf -lW` order.
 fn b30_load_segments(exe: &Path) -> Vec<(u64, u64, u64)> {
-    readelf_stdout(&["-lW"], exe)
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.first() == Some(&"LOAD"))
-                .then(|| (parse_hex(fields[1]), parse_hex(fields[2]), parse_hex(fields[3])))
-        })
+    segment_rows(&readelf_stdout(&["-lW"], exe), "LOAD")
+        .map(|f| (parse_hex(f[1]), parse_hex(f[2]), parse_hex(f[3])))
         .collect()
 }
 

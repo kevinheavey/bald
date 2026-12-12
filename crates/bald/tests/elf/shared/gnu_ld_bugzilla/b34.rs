@@ -146,14 +146,7 @@ fn pr_28370_aarch64_adrp_address_of_hidden_ifunc_in_shared_object() {
     );
     let lib = linked(t.path("libt.so"), &["-m", "aarch64linux", "-shared"], &[&a, &b]);
     t.write("m.c", "int check(void);\nint main(void) { return check(); }\n");
-    let exe = t.path("m");
-    driver(&t, "aarch64-linux-gnu-gcc")
-        .arg("m.c")
-        .arg(&lib)
-        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
-        .arg("-o")
-        .arg(&exe)
-        .checked_output();
+    let exe = link_with_rpath(&t, "aarch64-linux-gnu-gcc", "m.c", &lib, "m");
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(42), "{}", String::from_utf8_lossy(&result.stderr));
 }
@@ -207,9 +200,7 @@ fn pr_28410_riscv_region_check_after_align_relaxation() {
     let exe = linked(t.path("a"), &["-m", "elf64lriscv", "-T", script.to_str().unwrap()], &[&object]);
     let headers = readelf_stdout(&["-SW"], &exe);
     let row = headers.lines().find(|line| line.contains(" .entry ")).unwrap();
-    let fields: Vec<&str> = row.split(']').nth(1).unwrap().split_whitespace().collect();
-    let address = u64::from_str_radix(fields[2], 16).unwrap();
-    let size = u64::from_str_radix(fields[4], 16).unwrap();
+    let (address, size) = section_range(row);
     assert!(address + size <= 32, "{headers}");
 }
 

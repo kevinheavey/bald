@@ -6,41 +6,9 @@ use super::*;
 /// class and byte order).
 fn b11_section(path: &Path, name: &str) -> (u64, Vec<u8>) {
     let data = std::fs::read(path).unwrap();
-    let is64 = data[4] == 2;
-    let little = data[5] == 1;
-    let read = |offset: u64, size: usize| -> u64 {
-        let bytes = &data[offset as usize..offset as usize + size];
-        let mut value = 0u64;
-        for i in 0..size {
-            let byte = if little { bytes[size - 1 - i] } else { bytes[i] };
-            value = (value << 8) | u64::from(byte);
-        }
-        value
-    };
-    let (shoff, shentsize, shnum, shstrndx) = if is64 {
-        (read(0x28, 8), read(0x3a, 2), read(0x3c, 2), read(0x3e, 2))
-    } else {
-        (read(0x20, 4), read(0x2e, 2), read(0x30, 2), read(0x32, 2))
-    };
-    // (name offset, address, file offset, size)
-    let header = |index: u64| -> (u64, u64, u64, u64) {
-        let base = shoff + index * shentsize;
-        if is64 {
-            (read(base, 4), read(base + 0x10, 8), read(base + 0x18, 8), read(base + 0x20, 8))
-        } else {
-            (read(base, 4), read(base + 0x0c, 4), read(base + 0x10, 4), read(base + 0x14, 4))
-        }
-    };
-    let strtab = header(shstrndx).2 as usize;
-    for index in 0..shnum {
-        let (name_offset, address, offset, size) = header(index);
-        let start = strtab + name_offset as usize;
-        let end = start + data[start..].iter().position(|&byte| byte == 0).unwrap();
-        if &data[start..end] == name.as_bytes() {
-            return (address, data[offset as usize..(offset + size) as usize].to_vec());
-        }
-    }
-    panic!("no section {name} in {}", path.display());
+    let sections = ElfSections::new(&data);
+    let header = sections.find(name).unwrap_or_else(|| panic!("no section {name} in {}", path.display()));
+    (sections.address(header), sections.contents(header).to_vec())
 }
 
 /// `ar cr <archive> <members>`.

@@ -283,22 +283,14 @@ fn pe_field(headers: &str, field: &str) -> u64 {
 /// Value of the `.symtab` symbol `name` in `readelf -sW` output.
 #[track_caller]
 fn readelf_symbol(symbols: &str, name: &str) -> u64 {
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(7) == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
+    let line = field_line(symbols, 7, name).unwrap_or_else(|| panic!("no {name} in:\n{symbols}"));
     u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
 }
 
 /// `(address, file offset, size)` of section `name` in `readelf -SW` output.
 #[track_caller]
 fn readelf_section(sections: &str, name: &str) -> (u64, u64, u64) {
-    let line = sections
-        .lines()
-        .filter_map(|l| l.split_once(']').map(|(_, rest)| rest))
-        .find(|rest| rest.split_whitespace().next() == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in:\n{sections}"));
-    let fields: Vec<_> = line.split_whitespace().collect();
+    let fields = named_section(sections, name);
     let hex = |s: &str| u64::from_str_radix(s, 16).unwrap();
     (hex(fields[2]), hex(fields[3]), hex(fields[4]))
 }
@@ -310,6 +302,11 @@ fn bytes_at(image: &Path, addr: u64, len: u64) -> Vec<u8> {
     let start = format!("--start-address={addr:#x}");
     let stop = format!("--stop-address={:#x}", addr + len);
     let dump = objdump(&["-s", &start, &stop], image);
+    dump_bytes(&dump)
+}
+
+/// Decode the groups in an objdump byte listing, excluding the ASCII column.
+fn dump_bytes(dump: &str) -> Vec<u8> {
     let mut hex = String::new();
     for line in dump.lines().filter(|line| line.starts_with(' ')) {
         let columns = line.split("  ").next().unwrap_or("");
@@ -329,7 +326,7 @@ fn parse_hex(text: &str) -> u64 {
 /// The value of symbol `name` in `nm` output.
 #[track_caller]
 fn nm_value(listing: &str, name: &str) -> u64 {
-    let line = listing.lines().find(|l| l.split_whitespace().nth(2) == Some(name));
+    let line = field_line(listing, 2, name);
     let line = line.unwrap_or_else(|| panic!("no {name} in:\n{listing}"));
     u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
 }
@@ -364,11 +361,175 @@ fn find_nm_symbol(symbols: &str, name: &str) -> Option<u64> {
 #[track_caller]
 fn nm_hex_address(image: &Path, symbol: &str) -> u64 {
     let symbols = nm(&[], image);
-    let line = symbols
-        .lines()
-        .find(|line| line.split_whitespace().nth(2) == Some(symbol))
-        .unwrap_or_else(|| panic!("no {symbol} in:\n{symbols}"));
+    let line = field_line(&symbols, 2, symbol).unwrap_or_else(|| panic!("no {symbol} in:\n{symbols}"));
     parse_hex(line.split_whitespace().next().unwrap())
+}
+
+/// An ELF section table borrowed from a fixture. Keep name matching byte-exact
+/// and look up headers lazily, including in fixtures being patched in place.
+struct ElfSections<'a> {
+    data: &'a [u8],
+    wide: bool,
+    little: bool,
+}
+
+fn read_field(data: &[u8], offset: usize, size: usize, little: bool) -> u64 {
+    let bytes = &data[offset..offset + size];
+    let fold = |value: u64, byte: &u8| value << 8 | u64::from(*byte);
+    if little { bytes.iter().rev().fold(0, fold) } else { bytes.iter().fold(0, fold) }
+}
+
+fn put_field(data: &mut [u8], offset: usize, size: usize, little: bool, value: u64) {
+    let bytes = &mut data[offset..offset + size];
+    if little {
+        bytes.copy_from_slice(&value.to_le_bytes()[..size]);
+    } else {
+        bytes.copy_from_slice(&value.to_be_bytes()[8 - size..]);
+    }
+}
+
+fn c_string(data: &[u8], offset: usize) -> &[u8] {
+    let end = data[offset..].iter().position(|&b| b == 0).unwrap();
+    &data[offset..offset + end]
+}
+
+impl<'a> ElfSections<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, wide: data[4] == 2, little: data[5] == 1 }
+    }
+
+    fn read(&self, at: usize, width: usize) -> u64 {
+        read_field(self.data, at, width, self.little)
+    }
+
+    fn shoff(&self) -> u64 {
+        if self.wide { self.read(0x28, 8) } else { self.read(0x20, 4) }
+    }
+
+    fn stride(&self) -> usize {
+        self.read(if self.wide { 0x3a } else { 0x2e }, 2) as usize
+    }
+
+    fn header(&self, index: usize) -> usize {
+        self.shoff() as usize + index * self.stride()
+    }
+
+    fn address(&self, header: usize) -> u64 {
+        if self.wide { self.read(header + 16, 8) } else { self.read(header + 12, 4) }
+    }
+
+    fn offset(&self, header: usize) -> u64 {
+        if self.wide { self.read(header + 24, 8) } else { self.read(header + 16, 4) }
+    }
+
+    fn size(&self, header: usize) -> u64 {
+        if self.wide { self.read(header + 32, 8) } else { self.read(header + 20, 4) }
+    }
+
+    /// Header file offsets and names in section-index order.
+    fn named(&self) -> impl Iterator<Item = (usize, &'a [u8])> {
+        let count_at = if self.wide { 0x3c } else { 0x30 };
+        let count = self.read(count_at, 2) as usize;
+        let names = self.read(count_at + 2, 2) as usize;
+        let strings = self.offset(self.header(names)) as usize;
+        let base = self.shoff() as usize;
+        let stride = self.stride();
+        (0..count).map(move |i| {
+            let header = base + i * stride;
+            let name = strings + self.read(header, 4) as usize;
+            (header, c_string(self.data, name))
+        })
+    }
+
+    fn find(&self, name: &str) -> Option<usize> {
+        self.named().find(|(_, n)| *n == name.as_bytes()).map(|(header, _)| header)
+    }
+
+    fn contents(&self, header: usize) -> &'a [u8] {
+        let offset = self.offset(header) as usize;
+        &self.data[offset..offset + self.size(header) as usize]
+    }
+}
+
+/// The first line whose zero-based column equals `name`.
+fn field_line<'a>(listing: &'a str, column: usize, name: &str) -> Option<&'a str> {
+    listing.lines().find(|line| line.split_whitespace().nth(column) == Some(name))
+}
+
+/// A readelf section row after its bracketed index. Some fixtures require
+/// the literal space that follows ']' in GNU readelf output.
+fn section_rows<'a>(listing: &'a str, separator: &'static str) -> impl Iterator<Item = Vec<&'a str>> {
+    listing
+        .lines()
+        .filter_map(move |line| line.split_once(separator).map(|(_, rest)| rest.split_whitespace().collect()))
+}
+
+fn named_section<'a>(listing: &'a str, name: &str) -> Vec<&'a str> {
+    let row = listing
+        .lines()
+        .filter_map(|line| line.split_once(']').map(|(_, rest)| rest))
+        .find(|rest| rest.split_whitespace().next() == Some(name))
+        .unwrap_or_else(|| panic!("no {name} in:\n{listing}"));
+    row.split_whitespace().collect()
+}
+
+/// Program headers matching the whole segment type, rather than a prefix.
+fn segment_rows<'a>(listing: &'a str, kind: &'a str) -> impl Iterator<Item = Vec<&'a str>> {
+    listing
+        .lines()
+        .map(str::split_whitespace)
+        .filter(move |fields| fields.clone().next() == Some(kind))
+        .map(Iterator::collect::<Vec<_>>)
+}
+
+fn symbol_by_last_field(symbols: &str, name: &str) -> Option<u64> {
+    symbols
+        .lines()
+        .find(|line| line.split_whitespace().next_back() == Some(name))
+        .map(|line| u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap())
+}
+
+/// PE section header offsets, following the optional header.
+fn pe_headers(data: &[u8]) -> impl Iterator<Item = usize> {
+    let pe = read_field(data, 0x3c, 4, true) as usize;
+    assert_eq!(&data[pe..pe + 4], b"PE\0\0");
+    let count = read_field(data, pe + 6, 2, true) as usize;
+    let first = pe + 24 + read_field(data, pe + 20, 2, true) as usize;
+    (0..count).map(move |i| first + i * 40)
+}
+
+fn append_hex(bytes: &mut Vec<u8>, hex: &str) {
+    for pair in hex.as_bytes().chunks(2) {
+        bytes.push(u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
+    }
+}
+
+fn objdump_section<'a>(headers: &'a str, name: &str) -> Vec<&'a str> {
+    field_line(headers, 1, name).unwrap_or_else(|| panic!("no {name} in\n{headers}")).split_whitespace().collect()
+}
+
+fn required_pe_field(header: &str, key: &str) -> u64 {
+    let line = field_line(header, 0, key).unwrap_or_else(|| panic!("no {key} in:\n{header}"));
+    u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+}
+
+/// Address and size columns in a readelf -SW section row.
+fn section_range(row: &str) -> (u64, u64) {
+    let fields: Vec<_> = row.split(']').nth(1).unwrap().split_whitespace().collect();
+    (u64::from_str_radix(fields[2], 16).unwrap(), u64::from_str_radix(fields[4], 16).unwrap())
+}
+
+/// Link against a local shared library and put the fixture directory on the runtime path.
+fn link_with_rpath(t: &TestDir, compiler: &str, source: &str, library: &Path, name: &str) -> PathBuf {
+    let exe = t.path(name);
+    driver(t, compiler)
+        .arg(source)
+        .arg(library)
+        .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+        .arg("-o")
+        .arg(&exe)
+        .checked_output();
+    exe
 }
 
 mod b01;

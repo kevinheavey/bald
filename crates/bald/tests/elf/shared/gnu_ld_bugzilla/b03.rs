@@ -6,11 +6,7 @@ use super::*;
 #[track_caller]
 fn b03_section(file: &Path, name: &str) -> (u64, u64, u64) {
     let headers = objdump(&["-h"], file);
-    let line = headers
-        .lines()
-        .find(|line| line.split_whitespace().nth(1) == Some(name))
-        .unwrap_or_else(|| panic!("no {name} in\n{headers}"));
-    let fields: Vec<_> = line.split_whitespace().collect();
+    let fields = objdump_section(&headers, name);
     let hex = |field: &str| u64::from_str_radix(field, 16).unwrap();
     (hex(fields[3]), hex(fields[4]), hex(fields[2]))
 }

@@ -4,30 +4,16 @@ use super::*;
 
 /// The ELF64 little-endian section headers of `bytes`: (header offset, name, type).
 fn b46_sections(bytes: &[u8]) -> Vec<(usize, String, u32)> {
-    let word = |at: usize, len: usize| bytes[at..at + len].iter().rev().fold(0usize, |v, b| v << 8 | usize::from(*b));
-    let (shoff, shentsize, shnum, shstrndx) = (word(0x28, 8), word(0x3a, 2), word(0x3c, 2), word(0x3e, 2));
-    let strtab = word(shoff + shstrndx * shentsize + 24, 8);
-    (0..shnum)
-        .map(|i| {
-            let header = shoff + i * shentsize;
-            let name_at = strtab + word(header, 4);
-            let end = bytes[name_at..].iter().position(|&b| b == 0).unwrap();
-            (header, String::from_utf8_lossy(&bytes[name_at..name_at + end]).into_owned(), word(header + 4, 4) as u32)
-        })
+    let table = ElfSections { data: bytes, wide: true, little: true };
+    table
+        .named()
+        .map(|(header, name)| (header, String::from_utf8_lossy(name).into_owned(), table.read(header + 4, 4) as u32))
         .collect()
 }
 
 /// Overwrite the little-endian `len`-byte field at `at`.
 fn b46_put(bytes: &mut [u8], at: usize, len: usize, value: u64) {
     bytes[at..at + len].copy_from_slice(&value.to_le_bytes()[..len]);
-}
-
-/// The value of the symbol `name` in `readelf -sW` output.
-fn b46_symbol_value(symbols: &str, name: &str) -> Option<u64> {
-    symbols
-        .lines()
-        .find(|line| line.split_whitespace().last() == Some(name))
-        .map(|line| u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap())
 }
 
 /// PR ld/34444: fuzzed objects crashed elf_x86_64_relocate_section; the fix
@@ -66,7 +52,8 @@ fn pr_34448_start_stop_of_excluded_section_in_shared_library() {
             continue;
         }
         let symbols = readelf_stdout(&["-sW"], &lib);
-        let (start, stop) = (b46_symbol_value(&symbols, "__start_foo"), b46_symbol_value(&symbols, "__stop_foo"));
+        let (start, stop) =
+            (symbol_by_last_field(&symbols, "__start_foo"), symbol_by_last_field(&symbols, "__stop_foo"));
         assert_eq!(start, stop, "{args:?}: excluded section must not span bytes:\n{symbols}");
     }
 }
@@ -224,9 +211,7 @@ fn pr_34681_aarch64_eh_frame_mapping_symbols_stay_in_section() {
     let sections = readelf_stdout(&["-SW"], &lib);
     let line = sections.lines().find(|line| line.contains(" .eh_frame ")).expect("no .eh_frame");
     let index = line.split(']').next().unwrap().trim_start().trim_start_matches('[').trim().to_owned();
-    let fields: Vec<_> = line.split(']').nth(1).unwrap().split_whitespace().collect();
-    let addr = u64::from_str_radix(fields[2], 16).unwrap();
-    let size = u64::from_str_radix(fields[4], 16).unwrap();
+    let (addr, size) = section_range(line);
     let symbols = readelf_stdout(&["-sW"], &lib);
     for sym in symbols.lines() {
         let f: Vec<_> = sym.split_whitespace().collect();
@@ -276,8 +261,8 @@ fn pr_34791_large_common_alignment_survives_relocatable_link() {
     let object = native_asm(&t, "c.s", "\t.comm big,4,1099511627776\n\t.comm huge,4,9223372036854775808\n");
     let out = linked(t.path("r.o"), &["-r"], &[&object]);
     let symbols = readelf_stdout(&["-sW"], &out);
-    assert_eq!(b46_symbol_value(&symbols, "big"), Some(1 << 40), "{symbols}");
-    assert_eq!(b46_symbol_value(&symbols, "huge"), Some(1 << 63), "{symbols}");
+    assert_eq!(symbol_by_last_field(&symbols, "big"), Some(1 << 40), "{symbols}");
+    assert_eq!(symbol_by_last_field(&symbols, "huge"), Some(1 << 63), "{symbols}");
 }
 
 /// PR ld/34794: rewriting a version-4 CIE (with address/segment size bytes)
