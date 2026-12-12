@@ -108,18 +108,26 @@ fn section(image: &Path, name: &str) -> Option<(u64, u64)> {
 fn gnu_lazy_relro_covers_got_plt_header() {
     let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     write_fixture(t.path("h.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n");
-    must_link(&t, &["-fPIE", "-pie", "-Wl,-z,relro,-z,lazy", "h.c", "-o", "h"]);
     let image = t.path("h");
-    let run = Command::new(&image).output().expect("run h");
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "hi\n");
-    let (start, end) = relro(&image);
-    let (got_plt, size) = section(&image, ".got.plt").expect("a lazy PIE has .got.plt");
-    assert!(size > 24, ".got.plt holds the header and a lazy slot");
-    assert!(
-        start <= got_plt && got_plt + 24 == end,
-        "PT_GNU_RELRO [{start:#x}, {end:#x}) should end right after the 24-byte \
-         .got.plt header at {got_plt:#x}, as GNU ld 2.44's \
-         DATA_SEGMENT_RELRO_END (24, .) does:\n{}",
-        readelf(&["-lSW"], &image)
-    );
+    // This small PIE fits its RELRO data in one protection page, even when
+    // the PT_LOADs need 2 MiB alignment (GNU ld PR 6833).
+    for (flags, page) in [
+        ("-Wl,-z,relro,-z,lazy", 0x1000),
+        ("-Wl,-z,relro,-z,lazy,-z,noseparate-code,-z,max-page-size=0x200000,-z,common-page-size=0x1000", 0x1_0000),
+    ] {
+        must_link(&t, &["-fPIE", "-pie", flags, "h.c", "-o", "h"]);
+        let run = Command::new(&image).output().expect("run h");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "hi\n");
+        let (start, end) = relro(&image);
+        assert!(end.is_multiple_of(page) && end - start <= page, "{flags}: unexpected RELRO [{start:#x}, {end:#x})");
+        let (got_plt, size) = section(&image, ".got.plt").expect("a lazy PIE has .got.plt");
+        assert!(size > 24, ".got.plt holds the header and a lazy slot");
+        assert!(
+            start <= got_plt && got_plt + 24 == end,
+            "PT_GNU_RELRO [{start:#x}, {end:#x}) should end right after the 24-byte \
+             .got.plt header at {got_plt:#x}, as GNU ld 2.44's \
+             DATA_SEGMENT_RELRO_END (24, .) does:\n{}",
+            readelf(&["-lSW"], &image)
+        );
+    }
 }
