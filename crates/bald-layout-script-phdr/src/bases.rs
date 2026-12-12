@@ -8,6 +8,17 @@ use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
 
+/// A GNU PHDRS LOAD's evaluated `AT` address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Physical {
+    /// The segment's physical address, its `AT` value.
+    pub address: u64,
+    /// With `FILEHDR` or `PHDRS`, the file offset its headers start at:
+    /// `AT` then names the address of that header prefix, and the first
+    /// section loads that far past it, as in GNU ld.
+    pub headers: Option<u64>,
+}
+
 /// Evaluate only the cold GNU PHDRS AT expressions needed by file placement.
 pub fn load_addresses(
     sc: &Sections,
@@ -17,7 +28,7 @@ pub fn load_addresses(
     headers_size: u64,
     page: u64,
     arch: Arch,
-) -> Result<Vec<Option<u64>>> {
+) -> Result<Vec<Option<Physical>>> {
     if sc.lld || !sc.phdrs().iter().any(|decl| decl.p_type == PT_LOAD && decl.at.is_some()) {
         return Ok(Vec::new());
     }
@@ -37,6 +48,11 @@ pub fn load_addresses(
                             None,
                         )
                         .map_err(|error| bald_error::implementation::message(format!("PHDRS AT: {error}")))
+                        .map(|address| Physical {
+                            address,
+                            headers: (decl.filehdr || decl.phdrs)
+                                .then(|| if decl.filehdr { 0 } else { bald_layout_placement::ehdr_size(arch) }),
+                        })
                     })
                     .transpose()
             })

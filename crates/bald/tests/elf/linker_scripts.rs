@@ -2688,6 +2688,37 @@ fn headers_and_load_addresses_are_checked_like_ld() {
 }
 
 #[test]
+fn phdrs_at_on_a_header_load_names_the_headers_load_address() {
+    // `FILEHDR PHDRS AT(x)` gives the address of the header prefix: its
+    // sections load past the headers, x plus their distance, as in ld. bald
+    // took x for the first section's, so an AT below that distance was
+    // refused for want of room for the headers.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("o.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n");
+    for (at, text) in [(0u64, None), (0x10, Some("0x1010")), (0x2000, Some("0x3000"))] {
+        let script = t.write(
+            &format!("at{at:x}.ld"),
+            format!(
+                "PHDRS {{ a PT_LOAD FILEHDR PHDRS AT({at:#x}); }}\n\
+                 SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} :a .data : {{ *(.data) }} }}\n"
+            ),
+        );
+        let (exe, out) = t.link(&["-T", script.to_str().unwrap()]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "AT({at:#x}): {stderr}");
+        let load = readelf_stdout(&["-lW"], &exe)
+            .lines()
+            .find(|l| l.trim_start().starts_with("LOAD"))
+            .map(|l| l.split_whitespace().take(4).collect::<Vec<_>>().join(" "))
+            .unwrap();
+        assert_eq!(load, format!("LOAD 0x000000 0x0000000000000000 {at:#018x}"));
+        if let Some(text) = text {
+            assert!(stderr.contains(&format!(".text: lma adjusted to {text}")), "AT({at:#x}): {stderr}");
+        }
+    }
+}
+
+#[test]
 fn implicit_script_assignments_define_absolute_symbols_like_ld() {
     // A linker script given as an input, not with -T, adds its assignments
     // to the link as ld does: glibc's tests give a shared library an
