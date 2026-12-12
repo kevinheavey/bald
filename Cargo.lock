@@ -16536,6 +16536,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-section-plan",
  "bald-pe-warning",
