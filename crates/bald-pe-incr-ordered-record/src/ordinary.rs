@@ -39,20 +39,34 @@ pub fn runs(
         })
         .collect();
     par.sort_unstable_by_key(&mut all, |c| (c.0, c.1));
-    let mut runs = vec![Vec::new(); objects.len()];
+    sorted_runs(&all, objects.len())
+}
+
+#[inline(always)]
+fn sorted_runs(all: &[super::Run], count: usize) -> super::Runs {
+    let mut runs = vec![Vec::new(); count];
     let mut i = 0;
     while i < all.len() {
-        let (out, start, mut end, oi, fixed) = all[i];
-        let mut j = i + 1;
-        // Alignment padding between one object's contributions is its own.
-        // Sections that may never move get runs of their own.
-        while j < all.len() && all[j].0 == out && all[j].3 == oi && all[j].4 == fixed && all[j].1 <= end + 64 {
-            end = end.max(all[j].2);
-            j += 1;
-        }
-        let out = out | if fixed { FIXED_RUN } else { 0 };
-        runs[oi as usize].push((out, start, end - start));
+        let (j, oi, (out, start, len)) = next_run(all, i);
+        runs[oi as usize].push((out, start, len));
         i = j;
     }
     runs
 }
+
+#[inline(always)]
+fn next_run(all: &[super::Run], i: usize) -> (usize, u32, (u32, u64, u64)) {
+    let (out, start, mut end, oi, fixed) = all[i];
+    let mut j = i + 1;
+    // Alignment padding between one object's contributions is its own.
+    // Sections that may never move get runs of their own.
+    while j < all.len() && all[j].0 == out && all[j].3 == oi && all[j].4 == fixed && all[j].1 <= end + 64 {
+        end = end.max(all[j].2);
+        j += 1;
+    }
+    let out = out | if fixed { FIXED_RUN } else { 0 };
+    (j, oi, (out, start, end - start))
+}
+
+#[cfg(kani)]
+mod proofs;

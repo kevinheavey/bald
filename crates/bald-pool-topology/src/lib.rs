@@ -299,6 +299,10 @@ fn placed_topology() -> TopologySnapshot {
 #[cfg(target_os = "linux")]
 struct CpuMask(libc::cpu_set_t);
 
+// Restrict the affinity model to its six logical CPUs in unit proofs.
+#[cfg(target_os = "linux")]
+const MASK_WIDTH: usize = if cfg!(all(kani, test)) { 6 } else { libc::CPU_SETSIZE as usize };
+
 /// The CPUs this process was started with, captured before bald first
 /// narrows its own affinity.
 #[cfg(target_os = "linux")]
@@ -402,7 +406,7 @@ impl CpuMask {
     }
 
     fn count(&self) -> usize {
-        (0..libc::CPU_SETSIZE as usize).filter(|&cpu| self.contains(cpu)).count()
+        (0..MASK_WIDTH).filter(|&cpu| self.contains(cpu)).count()
     }
 
     /// The first `count` CPUs of this mask.
@@ -420,7 +424,7 @@ impl CpuMask {
 
     fn intersection(&self, other: &Self) -> Self {
         let mut out = Self::empty();
-        for cpu in 0..libc::CPU_SETSIZE as usize {
+        for cpu in 0..MASK_WIDTH {
             if self.contains(cpu) && other.contains(cpu) {
                 out.insert(cpu);
             }
@@ -499,7 +503,7 @@ fn distinct_core_mask(
 ) -> Option<CpuMask> {
     let mut selected = CpuMask::empty();
     let mut seen = CpuMask::empty();
-    for cpu in 0..libc::CPU_SETSIZE as usize {
+    for cpu in 0..MASK_WIDTH {
         if !current.contains(cpu) || seen.contains(cpu) {
             continue;
         }
@@ -514,7 +518,7 @@ fn distinct_core_mask(
         if selected.count() == maximum {
             break;
         }
-        for member in 0..libc::CPU_SETSIZE as usize {
+        for member in 0..MASK_WIDTH {
             if group.contains(member) {
                 seen.insert(member);
             }
@@ -684,7 +688,6 @@ fn placed_topology() -> TopologySnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn a_cpu_quota_caps_the_worker_counts() {
         let snapshot = TopologySnapshot::new(32, 2, Some(16), PerformancePlacement::NotAttempted);
@@ -693,7 +696,6 @@ mod tests {
         assert_eq!(capped.performance_cores(), Some(2));
         assert_eq!(snapshot.capped(64).logical_cpus(), 32);
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn affinity_shape_preserves_wide_and_partly_paired_masks() {
@@ -705,7 +707,6 @@ mod tests {
             assert_eq!(shape, Some(expected));
         }
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn distinct_cores_stay_inside_the_inherited_mask() {
@@ -723,7 +724,6 @@ mod tests {
         assert!(selected.is_subset_of(&current));
         assert!(selected.contains(1) && selected.contains(3) && selected.contains(8));
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn incomplete_or_inconsistent_siblings_do_not_produce_a_mask() {
@@ -734,7 +734,6 @@ mod tests {
             distinct_core_mask(&current, 32, |cpu| { parse_cpu_list(if cpu == 0 { "0-1" } else { "1-3" }) }).is_none()
         );
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn distinct_core_budget_keeps_at_most_32_cores() {
@@ -753,7 +752,6 @@ mod tests {
         assert!(selected.is_subset_of(&current));
         assert!(selected.contains(30) && !selected.contains(31) && !selected.contains(32));
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn placement_does_not_change_the_calling_threads_parent_mask() {
@@ -770,18 +768,15 @@ mod tests {
         let after = CpuMask::current().unwrap();
         assert!(before.is_subset_of(&after) && after.is_subset_of(&before));
     }
-
     #[test]
     fn capacity_uses_the_captured_affinity() {
         let topology = TopologySnapshot::new(16, 2, Some(8), PerformancePlacement::Applied);
         assert_eq!(topology.physical_cores(), 8);
         assert_eq!(topology.worker_capacity(), 16);
-
         let fallback = TopologySnapshot::new(32, 2, None, PerformancePlacement::Failed);
         assert_eq!(fallback.physical_cores(), 16);
         assert_eq!(fallback.worker_capacity(), 32);
     }
-
     #[cfg(target_os = "linux")]
     fn mask(cpus: &[usize]) -> CpuMask {
         let mut mask = CpuMask::empty();
@@ -790,7 +785,6 @@ mod tests {
         }
         mask
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn rejected_placement_keeps_the_verified_original_mask() {
@@ -802,7 +796,6 @@ mod tests {
         assert_eq!(topology.performance_cores(), None);
         assert_eq!(topology.placement(), PerformancePlacement::Failed);
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn verified_placement_uses_the_post_syscall_mask() {
@@ -813,7 +806,6 @@ mod tests {
         assert!(resolution.performance_only);
         assert_eq!(resolution.placement, PerformancePlacement::Applied);
     }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn parser_rejects_out_of_range_cpu_indices() {
@@ -832,4 +824,9 @@ mod tests {
             bald_execution::limit(current.count().min(cpu_budget()).max(1))
         );
     }
+}
+
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/proofs/lib.rs");
 }
