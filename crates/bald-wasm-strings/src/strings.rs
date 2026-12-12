@@ -84,7 +84,7 @@ struct Pieces {
 type Groups<'a> = BTreeMap<&'a str, Vec<((usize, usize), &'a [u8])>>;
 
 pub struct Strings {
-    pub pools: Vec<Pool>,
+    pools: Vec<Pool>,
     index: PieceIndex,
     pieces: Vec<Pieces>,
 }
@@ -217,6 +217,21 @@ impl Strings {
         }
         Ok(result)
     }
+    /// Pool indices are embedded in Pieces. Their order is fixed by merge.
+    #[inline]
+    pub fn pools(&self) -> &[Pool] {
+        &self.pools
+    }
+    /// Assign the first base once. Return the bytes consumed by this placement.
+    #[inline]
+    pub fn place_pool(&mut self, pool: usize, base: u64) -> u64 {
+        let pool = &mut self.pools[pool];
+        if pool.base.is_some() {
+            return 0;
+        }
+        pool.base = Some(base);
+        pool.bytes.len() as u64
+    }
     pub fn pool(&self, key: (usize, usize)) -> Option<usize> {
         self.index.get(key).map(|index| self.pieces[index].pool)
     }
@@ -254,8 +269,11 @@ mod tests {
         assert!(matches!(dense.index, PieceIndex::Dense(_)));
         assert_eq!(dense.pool((0, 0)), Some(0));
         assert_eq!(dense.address((0, 0), 0), None); // Layout has not assigned a base.
-        for (i, pool) in dense.pools.iter_mut().enumerate() {
-            pool.base = Some(4096 + i as u64 * 1024);
+        for i in 0..dense.pools().len() {
+            let base = 4096 + i as u64 * 1024;
+            assert_eq!(dense.place_pool(i, base), dense.pools()[i].bytes.len() as u64);
+            assert_eq!(dense.place_pool(i, 0), 0);
+            assert_eq!(dense.pools()[i].base, Some(base));
         }
         for (rows, columns) in [(0, 0), (1_000_000, 0), (0, 1_000_000)] {
             let mut other = make(rows, columns);

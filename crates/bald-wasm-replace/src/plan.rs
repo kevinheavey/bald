@@ -277,7 +277,7 @@ pub fn plan<'a>(
                 owned.get(s.name).copied()
             };
             let ci = (s.index as usize).checked_sub(p.object.imports.len());
-            (s.name, was, ci.and_then(|ci| p.bodies.get(ci).copied().flatten()).map(|b| b.index().0))
+            (s.name, was.map(BodyIndex), ci.and_then(|ci| p.bodies.get(ci).copied().flatten()).map(Placement::index))
         })
     });
     let moved =
@@ -366,7 +366,7 @@ pub fn plan<'a>(
     }
     new_bodies.sort_by_key(|(body, ..)| *body);
     let wrappers = bald_wasm_replace_old::calls::patch(&image, bytes, state, &moved, &mut writes, |body| {
-        let index = body as usize - image.body_count();
+        let index = (body.0 as usize).checked_sub(image.body_count()).ok_or("missing moved function")?;
         let (oi, ci) = *appended.get(index).ok_or("missing moved function")?;
         let obj = &placings[oi].object;
         let ty = obj.type_info.function(obj.functions[ci]).map_err(|e| e.to_string())?;
@@ -410,7 +410,7 @@ pub fn plan<'a>(
         let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
         Some((at - code_payload) as u64)
     };
-    let (size, features_end) = bald_wasm_replace_old::features::merge(
+    let (size, metadata_shifts) = bald_wasm_replace_old::features::merge(
         &image,
         bytes,
         &mut writes,
@@ -426,9 +426,7 @@ pub fn plan<'a>(
     };
     // A rewritten name section moves what follows it, the sections a
     // patch appended among them: their writes go where they went.
-    for (end, shift) in features_end {
-        bald_wasm_replace_image::shifted(&mut writes[debug_writes..], end, shift);
-    }
+    metadata_shifts.apply(&mut writes[debug_writes..]);
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);

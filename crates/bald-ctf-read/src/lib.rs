@@ -144,18 +144,18 @@ impl State<'_> {
     fn dictionary(&mut self, bytes: &[u8]) -> Result<Dictionary> {
         self.dictionaries_left = self.dictionaries_left.checked_sub(1).context("CTF dictionary limit exceeded")?;
         let h = Header::read(bytes, Limits { max_bytes: self.bytes_left, ..self.limits })?;
-        let header_len = if h.version == Version::V4 { 52 } else { 40 };
+        let header_len = if h.version() == Version::V4 { 52 } else { 40 };
         self.bytes_left = self
             .bytes_left
-            .checked_sub(h.payload.len() + header_len)
+            .checked_sub(h.payload().len() + header_len)
             .context("CTF aggregate expanded byte limit exceeded")?;
-        let (external, symbols) = self.context.source(h.flags & 8 != 0);
+        let (external, symbols) = self.context.source(h.flags() & 8 != 0);
         let mut strings = Strings::new(h.section::<7>()?, external, self.strings_left)?;
-        let parent = if h.parent_name == 0 { None } else { Some(strings.get(h.parent_name)?) };
-        let parent_label = strings.get(h.parent_label)?;
-        let cu_name = strings.get(h.cu_name)?;
+        let parent = if h.parent_name() == 0 { None } else { Some(strings.get(h.parent_name())?) };
+        let parent_label = strings.get(h.parent_label())?;
+        let cu_name = strings.get(h.cu_name())?;
         let mut types =
-            read_types(h.section::<6>()?, h.endian, h.version, &mut strings, self.types_left, &mut self.refs_left)?;
+            read_types(h.section::<6>()?, h.endian(), h.version(), &mut strings, self.types_left, &mut self.refs_left)?;
         self.types_left -= types.len();
         let labels = self
             .pairs(h.section::<0>()?, &h, &mut strings)?
@@ -164,13 +164,23 @@ impl State<'_> {
             .collect();
         let variables = self.pairs(h.section::<5>()?, &h, &mut strings)?;
         let objects = self.bindings(BindingTable::Objects, symbols, &h, &mut strings)?;
-        let functions = if h.flags & 2 != 0 {
+        let functions = if h.flags() & 2 != 0 {
             self.bindings(BindingTable::Functions, symbols, &h, &mut strings)?
         } else {
             self.legacy_functions(&h, symbols, &mut strings, &mut types, parent.is_some())?
         };
         self.strings_left = strings.remaining();
-        Ok(Dictionary { endian: h.endian, parent, parent_label, cu_name, types, objects, functions, variables, labels })
+        Ok(Dictionary {
+            endian: h.endian(),
+            parent,
+            parent_label,
+            cu_name,
+            types,
+            objects,
+            functions,
+            variables,
+            labels,
+        })
     }
 
     fn legacy_functions(
@@ -181,13 +191,13 @@ impl State<'_> {
         types: &mut Vec<Type>,
         child: bool,
     ) -> Result<Vec<Binding>> {
-        let mut c = Cursor::new(h.section::<2>()?, h.endian);
+        let mut c = Cursor::new(h.section::<2>()?, h.endian());
         let mut ids = Vec::new();
         while c.remaining() != 0 {
             self.refs_left = self.refs_left.checked_sub(1).context("CTF reference limit exceeded")?;
             ids.try_reserve(1).context("allocating CTF legacy function table")?;
-            let info = if h.version == Version::V1 { u32::from(c.u16()?) } else { c.u32()? };
-            let (kind, n) = if h.version == Version::V1 {
+            let info = if h.version() == Version::V1 { u32::from(c.u16()?) } else { c.u32()? };
+            let (kind, n) = if h.version() == Version::V1 {
                 (info >> 11, (info & 0x3ff) as usize)
             } else {
                 (info >> 26, (info & 0x01ff_ffff) as usize)
@@ -198,17 +208,17 @@ impl State<'_> {
             }
             ensure!(kind == 5, "invalid legacy CTF function info kind {kind}");
             self.refs_left = self.refs_left.checked_sub(n + 1).context("CTF reference limit exceeded")?;
-            let width = if h.version == Version::V1 { 2 } else { 4 };
+            let width = if h.version() == Version::V1 { 2 } else { 4 };
             let needed = (n + 1).checked_mul(width).context("CTF legacy function length overflow")?;
             ensure!(needed <= c.remaining(), "truncated legacy CTF function info");
-            let returns = read_id(&mut c, h.version)?;
+            let returns = read_id(&mut c, h.version())?;
             let mut args = vector(n)?;
             for _ in 0..n {
-                args.push(read_id(&mut c, h.version)?);
+                args.push(read_id(&mut c, h.version())?);
             }
             // Legacy function records align to four bytes. Version 1 stores
             // 16-bit words; later versions already use 32-bit words.
-            if h.version == Version::V1 && n % 2 != 0 {
+            if h.version() == Version::V1 && n % 2 != 0 {
                 c.take(2)?;
             }
             let variadic = args.last().is_some_and(|x| x.0 == 0);
@@ -224,7 +234,7 @@ impl State<'_> {
             types.push(Type { name: Vec::new(), root: false, kind: Kind::Function { returns, args, variadic } });
         }
         let index = h.section::<4>()?;
-        let mut names = Cursor::new(index, h.endian);
+        let mut names = Cursor::new(index, h.endian());
         ensure!(
             index.is_empty()
                 || index.len() == ids.len().checked_mul(4).context("CTF legacy function index overflow")?,
@@ -239,7 +249,7 @@ impl State<'_> {
                     // An odd number of 16-bit unknown-function entries can
                     // require one final zero word before aligned tables.
                     ensure!(
-                        h.version == Version::V1
+                        h.version() == Version::V1
                             && position + 1 == id_count
                             && ty.0 == 0
                             && h.section::<2>()?.len().is_multiple_of(4),
@@ -262,13 +272,13 @@ impl State<'_> {
         ensure!(bytes.len().is_multiple_of(8), "misaligned CTF name/type table");
         let n = bytes.len() / 8;
         self.refs_left = self.refs_left.checked_sub(n).context("CTF reference limit exceeded")?;
-        let mut c = Cursor::new(bytes, h.endian);
+        let mut c = Cursor::new(bytes, h.endian());
         let mut result = vector(n)?;
         for _ in 0..n {
             let name = strings.get(c.u32()?)?;
             let raw = c.u32()?;
-            ensure!(h.version != Version::V1 || raw <= u32::from(u16::MAX), "CTF v1 label type ID exceeds 16 bits");
-            result.push(Binding { name, ty: type_id(raw, h.version) });
+            ensure!(h.version() != Version::V1 || raw <= u32::from(u16::MAX), "CTF v1 label type ID exceeds 16 bits");
+            result.push(Binding { name, ty: type_id(raw, h.version()) });
         }
         Ok(result)
     }
@@ -284,17 +294,17 @@ impl State<'_> {
             BindingTable::Objects => (SymbolKind::Object, h.section::<1>()?, h.section::<3>()?),
             BindingTable::Functions => (SymbolKind::Function, h.section::<2>()?, h.section::<4>()?),
         };
-        let width = if h.version == Version::V1 { 2 } else { 4 };
+        let width = if h.version() == Version::V1 { 2 } else { 4 };
         ensure!(bytes.len().is_multiple_of(width), "misaligned CTF symbol type table");
         let n = bytes.len() / width;
         self.refs_left = self.refs_left.checked_sub(n).context("CTF reference limit exceeded")?;
-        let mut ids = Cursor::new(bytes, h.endian);
+        let mut ids = Cursor::new(bytes, h.endian());
         let mut result = vector(n)?;
         if !index.is_empty() {
             ensure!(index.len() / 4 == n && index.len().is_multiple_of(4), "CTF symbol index length mismatch");
-            let mut names = Cursor::new(index, h.endian);
+            let mut names = Cursor::new(index, h.endian());
             for _ in 0..n {
-                let ty = read_id(&mut ids, h.version)?;
+                let ty = read_id(&mut ids, h.version())?;
                 let name = strings.get(names.u32()?)?;
                 // Zero entries are deliberate symbol-table padding.
                 if ty.0 != 0 {
@@ -304,13 +314,13 @@ impl State<'_> {
         } else {
             let mut eligible = symbols.iter().filter(|s| eligible_symbol(s, kind));
             for position in 0..n {
-                let ty = read_id(&mut ids, h.version)?;
+                let ty = read_id(&mut ids, h.version())?;
                 let Some(symbol) = eligible.next() else {
                     // A v1 object table has 16-bit IDs. Its final zero word
                     // may align the next naturally 32-bit table; it does not
                     // require a nonexistent second ELF symbol.
                     ensure!(
-                        h.version == Version::V1 && position + 1 == n && ty.0 == 0 && bytes.len().is_multiple_of(4),
+                        h.version() == Version::V1 && position + 1 == n && ty.0 == 0 && bytes.len().is_multiple_of(4),
                         "CTF unindexed symbol table requires matching ELF symbols"
                     );
                     break;

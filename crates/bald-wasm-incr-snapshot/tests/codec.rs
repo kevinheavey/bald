@@ -10,14 +10,7 @@ fn snapshots_round_trip_and_reject_truncation() {
         output: OutputStamp::from_words([1, 2, 3, 4, 5]),
         code_offsets: true,
         customs: vec![1, 3],
-        offsets: vec![bald_wasm_incr_state::offsets::Reference {
-            at: 1,
-            body: 2,
-            addend: -1,
-            delta: 3,
-            previous_delta: 3,
-            width: 4,
-        }],
+        offsets: vec![bald_wasm_incr_state::offsets::Reference::from_words([1, 2, u64::MAX, 3, 4]).unwrap()],
         files: vec![
             FileRecord {
                 path: "lib.a".into(),

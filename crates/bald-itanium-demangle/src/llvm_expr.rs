@@ -117,14 +117,14 @@ fn unary(p: &mut Printer<'_, '_>, id: Id) {
     }
     if matches!(op_code, "sZ" | "sP") {
         p.s(if op_code == "sP" { "sizeof... " } else { "sizeof..." });
-        let hold = p.with_pack_index(-1);
-        p.c(b'(');
-        p.comp(Some(value));
-        if op_code == "sZ" && find_pack(p, Some(value)).is_none() {
-            p.s("...");
-        }
-        p.c(b')');
-        p.with_pack_index(hold);
+        crate::whole_pack(p, |p| {
+            p.c(b'(');
+            p.comp(Some(value));
+            if op_code == "sZ" && find_pack(p, Some(value)).is_none() {
+                p.s("...");
+            }
+            p.c(b')');
+        });
         return;
     }
     if p.kind(operator) == Kind::Cast {
@@ -279,39 +279,39 @@ fn special(p: &mut Printer<'_, '_>, code: &str, first: Option<Id>, second: Optio
         p.fail();
         return true;
     };
-    let hold = p.with_pack_index(-1);
-    let left = matches!(code, "fl" | "fL");
-    let (pack, init) = if left && third.is_some() { (third, second) } else { (second, third) };
-    p.c(b'(');
-    p.expression_context.parentheses += 1;
-    if left && let Some(init) = init {
-        operand(p, Some(init), 3, true);
-        p.c(b' ');
-        op(p, operator);
-        p.c(b' ');
-    }
-    if !left {
-        expanded_pack(p, pack);
-        p.c(b' ');
-        op(p, operator);
-        p.c(b' ');
-    }
-    p.s("...");
-    if left {
-        p.c(b' ');
-        op(p, operator);
-        p.c(b' ');
-        expanded_pack(p, pack);
-    }
-    if !left && let Some(init) = init {
-        p.c(b' ');
-        op(p, operator);
-        p.c(b' ');
-        operand(p, Some(init), 3, true);
-    }
-    p.expression_context.parentheses -= 1;
-    p.c(b')');
-    p.with_pack_index(hold);
+    crate::whole_pack(p, |p| {
+        let left = matches!(code, "fl" | "fL");
+        let (pack, init) = if left && third.is_some() { (third, second) } else { (second, third) };
+        p.c(b'(');
+        p.expression_context.parentheses += 1;
+        if left && let Some(init) = init {
+            operand(p, Some(init), 3, true);
+            p.c(b' ');
+            op(p, operator);
+            p.c(b' ');
+        }
+        if !left {
+            expanded_pack(p, pack);
+            p.c(b' ');
+            op(p, operator);
+            p.c(b' ');
+        }
+        p.s("...");
+        if left {
+            p.c(b' ');
+            op(p, operator);
+            p.c(b' ');
+            expanded_pack(p, pack);
+        }
+        if !left && let Some(init) = init {
+            p.c(b' ');
+            op(p, operator);
+            p.c(b' ');
+            operand(p, Some(init), 3, true);
+        }
+        p.expression_context.parentheses -= 1;
+        p.c(b')');
+    });
     true
 }
 fn expanded_pack(p: &mut Printer<'_, '_>, value: Option<Id>) {

@@ -197,10 +197,22 @@ impl<'a> Chunk<'a> {
         self.alignment_and_flags.0 & 0x80 != 0
     }
 }
+/// The member tags in the linking section differ from symbol and import tags.
+/// Function, global and tag indices include their corresponding import prefixes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ComdatKind {
+    Data = 0,
+    Function = 1,
+    Global = 2,
+    Tag = 3,
+    Custom = 5,
+}
+
 #[derive(Debug)]
 pub struct Comdat<'a> {
     pub name: &'a str,
-    pub entries: Vec<(u8, u32)>,
+    pub entries: Vec<(ComdatKind, u32)>,
 }
 pub struct Custom<'a> {
     pub name: String,
@@ -446,11 +458,11 @@ impl<'a> Object<'a> {
         let &(kind, index) = group.entries.first()?;
         let index = index as usize;
         Some(match kind {
-            0 => self.data.get(index)?.discarded,
-            1 => self.code.get(index.checked_sub(self.imports.len())?)?.discarded,
-            2 => self.defined_globals.get(index.checked_sub(self.globals.len())?)?.discarded,
-            3 => *self.discarded_tags.get(index.checked_sub(self.tag_imports.len())?)?,
-            _ => self.custom.iter().find(|c| c.section == index)?.chunk.discarded,
+            ComdatKind::Data => self.data.get(index)?.discarded,
+            ComdatKind::Function => self.code.get(index.checked_sub(self.imports.len())?)?.discarded,
+            ComdatKind::Global => self.defined_globals.get(index.checked_sub(self.globals.len())?)?.discarded,
+            ComdatKind::Tag => *self.discarded_tags.get(index.checked_sub(self.tag_imports.len())?)?,
+            ComdatKind::Custom => self.custom.iter().find(|c| c.section == index)?.chunk.discarded,
         })
     }
 }

@@ -1,9 +1,36 @@
 use crate::object::{Import, Object};
+use bald_wasm_object::object::ComdatKind;
 
+/// Discover and apply only the missing symbols of this object's losing
+/// groups. No outside caller can supply arbitrary symbol positions.
+#[inline]
+pub(crate) fn normalize<'a>(
+    object: &mut Object<'a>,
+    defs: &crate::definitions::Definitions<'_>,
+    mut function: impl FnMut(&'a str, usize),
+) {
+    let mut missing = Vec::new();
+    let lost_group = object.comdats.iter().any(|g| object.comdat_discarded(g) == Some(true));
+    for (si, s) in object.symbols.iter().enumerate() {
+        // A losing group can have names absent from its winner. Only
+        // those non-locals need new declarations, with the same binding.
+        if lost_group && !s.local() && object.discarded(s) && !defs.contains_key(s.name) {
+            missing.push(si);
+        } else if s.kind != 0 || !s.undefined() || s.local() || defs.contains_key(s.name) {
+            continue;
+        }
+        if s.kind == 0 {
+            function(s.name, si);
+        }
+    }
+    if !missing.is_empty() {
+        declare(object, &missing);
+    }
+}
 /// Replace discarded definitions by imports. Relocations, constructors
 /// and elements refer to symbol slots, which stay put. Raw indices in
 /// initializers, exports and names must follow the expanded import prefix.
-pub(crate) fn declare(object: &mut Object<'_>, missing: &[usize]) {
+fn declare(object: &mut Object<'_>, missing: &[usize]) {
     let before = [object.imports.len(), 0, object.globals.len(), 0, object.tag_imports.len()];
     let mut moved = hashbrown::HashMap::new();
     for &si in missing {
@@ -49,21 +76,58 @@ pub(crate) fn declare(object: &mut Object<'_>, missing: &[usize]) {
     }
     for (kind, index) in object.comdats.iter_mut().flat_map(|g| &mut g.entries) {
         match *kind {
-            1 => *index = shift(0, *index),
-            2 => *index = shift(2, *index),
-            3 => *index = shift(4, *index),
-            _ => {}
+            ComdatKind::Function => *index = shift(0, *index),
+            ComdatKind::Global => *index = shift(2, *index),
+            ComdatKind::Tag => *index = shift(4, *index),
+            ComdatKind::Data | ComdatKind::Custom => {}
         }
     }
     if !object.debug_names.is_empty() {
         let mut names = bald_wasm_binary::debug_names::DebugNamesBuilder::default();
-        for (kind, subsection, count) in [(0, 1, object.functions.len()), (2, 7, object.global_types.len())] {
-            for index in 0..(before[kind as usize] + count) as u32 {
-                if let Some(&name) = object.debug_names.get(&(subsection, index)) {
-                    names.insert((subsection, remap(kind, index)), name);
-                }
-            }
-        }
+        // A sparse name table can have millions of unnamed data segments.
+        // Reindex the stored names only. Data indices have no import prefix.
+        bald_wasm_binary::debug_names::visit(&object.debug_names, |(subsection, index), name| {
+            let index = match subsection {
+                1 => remap(0, index),
+                7 => remap(2, index),
+                _ => index,
+            };
+            names.insert((subsection, index), name);
+        });
         object.debug_names = names.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::object::{Chunk, Comdat, Symbol};
+    #[test]
+    fn losing_functions_become_imports_without_losing_data_names() {
+        let mut object = Object::default();
+        let mut chunk = Chunk::new(&[], 0);
+        chunk.discarded = true;
+        object.code.push(chunk);
+        object.functions.push(0);
+        object.data.push(Chunk::new(&[], 0));
+        object.comdats.push(Comdat { name: "group", entries: vec![(ComdatKind::Function, 0)] });
+        for (name, flags) in [("lost", 0), ("local", 2), ("resolved", 0)] {
+            object.symbols.push(Symbol { name, flags, kind: 0, index: 0, size: 0, offset: 0, alignment: 0 });
+        }
+        let mut names = bald_wasm_binary::debug_names::DebugNamesBuilder::default();
+        names.insert((1, 0), "f");
+        names.insert((9, 0), "data");
+        object.debug_names = names.finish();
+        let mut defs = crate::definitions::Definitions::new();
+        defs.insert("resolved", (1, 0));
+        let mut functions = vec![];
+        normalize(&mut object, &defs, |name, si| functions.push((name, si)));
+        assert_eq!(functions, [("lost", 0)]);
+        assert_eq!(object.imports.len(), 1);
+        assert!(object.symbols[0].undefined());
+        assert!(object.symbols[1..].iter().all(|s| !s.undefined() && s.index == 1));
+        assert_eq!(object.comdats[0].entries, [(ComdatKind::Function, 1)]);
+        assert_eq!(object.debug_names[&(1, 0)], "f");
+        assert_eq!(object.debug_names[&(9, 0)], "data");
     }
 }

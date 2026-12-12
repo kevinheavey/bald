@@ -556,3 +556,45 @@ fn memory_limits_must_fit_the_declared_address_width() {
         }
     }
 }
+
+#[test]
+fn comdat_indices_include_import_prefixes_and_reject_unknown_kinds() {
+    use bald_wasm_object::object::ComdatKind;
+    assert_eq!(size_of::<(ComdatKind, u32)>(), size_of::<(u8, u32)>());
+    let mut base = HEADER.to_vec();
+    section(&mut base, 1, &[1, 0x60, 0, 0]);
+    let mut imports = vec![3];
+    for (label, desc) in [("f", &[0, 0][..]), ("g", &[3, 0x7f, 0][..]), ("t", &[4, 0, 0][..])] {
+        name(&mut imports, "env");
+        name(&mut imports, label);
+        imports.extend(desc);
+    }
+    section(&mut base, 2, &imports);
+    section(&mut base, 3, &[1, 0]);
+    section(&mut base, 13, &[1, 0, 0]);
+    section(&mut base, 6, &[1, 0x7f, 0, 0x41, 0, 0x0b]);
+    section(&mut base, 10, &[1, 2, 0, 0x0b]);
+    section(&mut base, 0, &[1, b'x']);
+    let mut valid = base.clone();
+    section(&mut valid, 0, &linking(&[(7, &[1, 1, b'g', 0, 4, 1, 1, 2, 1, 3, 1, 5, 6])]));
+    let object = parse::parse("members.o".into(), &valid).unwrap();
+    assert_eq!(
+        object.comdats[0].entries,
+        [(ComdatKind::Function, 1), (ComdatKind::Global, 1), (ComdatKind::Tag, 1), (ComdatKind::Custom, 6)]
+    );
+    for kind in [1, 2, 3, 4, 5, 255] {
+        let mut invalid = base.clone();
+        section(&mut invalid, 0, &linking(&[(7, &[1, 1, b'g', 0, 1, kind, 0])]));
+        assert!(parse_error("members.o", &invalid).contains("unsupported or invalid COMDAT member kind"));
+    }
+}
+#[test]
+fn unknown_name_subsections_are_skipped_without_validating_their_payload() {
+    let mut bytes = HEADER.to_vec();
+    let mut names = vec![];
+    name(&mut names, "name");
+    section(&mut names, 255, &[0x80]);
+    section(&mut bytes, 0, &names);
+    section(&mut bytes, 0, &linking(&[]));
+    assert!(parse::parse("unknown.o".into(), &bytes).unwrap().debug_names.is_empty());
+}

@@ -4,36 +4,39 @@ use crate::Options;
 use anyhow::Result;
 use bald_input_load::InputContext;
 
-pub enum Inputs<'a> {
-    Streaming,
-    Staged(std::vec::IntoIter<Result<&'a [u8]>>),
+type PathEntry = (std::path::PathBuf, bool);
+
+pub struct Inputs<'p, 'a> {
+    paths: std::slice::Iter<'p, PathEntry>,
+    staged: Option<std::vec::IntoIter<Result<&'a [u8]>>>,
+    position: usize,
 }
 
-impl<'a> Inputs<'a> {
-    pub fn next(
-        &mut self,
-        par: &bald_par::Par,
-        context: &InputContext<'a>,
-        path: &std::path::Path,
-    ) -> Result<&'a [u8]> {
-        match self {
-            Self::Streaming => bald_input_load::mmap_input(par, context, path),
-            Self::Staged(inputs) => inputs.next().expect("I/O failures stop the loader"),
-        }
+pub struct Input<'p, 'a> {
+    pub index: usize,
+    pub entry: &'p PathEntry,
+    pub bytes: Result<&'a [u8]>,
+}
+
+impl<'p, 'a> Inputs<'p, 'a> {
+    fn streaming(paths: &'p [PathEntry]) -> Self {
+        Self { paths: paths.iter(), staged: None, position: 0 }
     }
 
-    /// LTO discovery sees the same bytes the loader will consume, including
-    /// inputs without a seekable path. Leave the first error in the queue.
-    pub fn remaining(
-        &mut self,
-        par: &bald_par::Par,
-        context: &InputContext<'a>,
-        paths: &[(std::path::PathBuf, bool)],
-    ) -> impl Iterator<Item = &'a [u8]> {
-        if matches!(self, Self::Streaming) {
-            *self = Self::Staged(stage(par, context, paths).into_iter());
-        }
-        let Self::Staged(inputs) = self else { unreachable!() };
+    pub fn next(&mut self, par: &bald_par::Par, context: &InputContext<'a>) -> Option<Input<'p, 'a>> {
+        let entry = self.paths.next()?;
+        let bytes = match &mut self.staged {
+            None => bald_input_load::mmap_input(par, context, &entry.0),
+            Some(inputs) => inputs.next()?,
+        };
+        let index = self.position;
+        self.position += 1;
+        Some(Input { index, entry, bytes })
+    }
+
+    /// Discover LTO inputs without consuming either paths or staged results.
+    pub fn remaining(&mut self, par: &bald_par::Par, context: &InputContext<'a>) -> impl Iterator<Item = &'a [u8]> {
+        let inputs = self.staged.get_or_insert_with(|| stage(par, context, self.paths.as_slice()).into_iter());
         inputs.as_slice().iter().map_while(|input| input.as_ref().ok().copied())
     }
 }
@@ -58,26 +61,26 @@ fn stage<'a>(
 /// Keep each mapping for the ordinary loader rather than opening inputs twice.
 /// Errors are consumed in command-line order, after flushing preceding native
 /// inputs, just as in the streaming loader. Stop opening files on an I/O error.
-pub fn preload<'a>(
+pub fn preload<'p, 'a>(
     par: &bald_par::Par,
     context: &InputContext<'a>,
-    opts: &Options,
+    opts: &'p Options,
     environment: bald_env::WorkerConfig,
-) -> Inputs<'a> {
+) -> Inputs<'p, 'a> {
     if !cfg!(all(target_os = "linux", target_env = "gnu")) || !opts.lto_adapter.process_lifetime {
-        return Inputs::Streaming;
+        return Inputs::streaming(&opts.inputs);
     }
     // Explicitly serial LLVM cannot contend with another codegen worker.
     // Preserve its old heap policy and streaming input path without a census.
     if opts.lto_workers(environment.threads().unwrap_or(0)) == 1 {
         bald_alloc_pages::system_heap::limit_native_arenas();
-        return Inputs::Streaming;
+        return Inputs::streaming(&opts.inputs);
     }
     let inputs = stage(par, context, &opts.inputs);
     if inputs.iter().all(|input| input.as_ref().is_ok_and(|bytes| !may_use_llvm(bytes))) {
         bald_alloc_pages::system_heap::limit_native_arenas();
     }
-    Inputs::Staged(inputs.into_iter())
+    Inputs { staged: Some(inputs.into_iter()), ..Inputs::streaming(&opts.inputs) }
 }
 
 /// Inline archive headers locate payloads without parsing symbols or copying
@@ -142,12 +145,20 @@ mod tests {
         let path = std::path::PathBuf::from(".").join("Cargo.toml");
         let missing = path.join("missing");
         let paths = [(path.clone(), false), (missing.clone(), false), (path.clone(), false)];
-        let mut inputs = super::Inputs::Streaming;
-        let noted = inputs.remaining(par, &context, &paths).collect::<Vec<_>>();
+        let mut inputs = super::Inputs::streaming(&paths);
+        let noted = inputs.remaining(par, &context).collect::<Vec<_>>();
         assert_eq!(noted.len(), 1);
-        let staged = inputs.next(par, &context, &path).unwrap();
+        let first = inputs.next(par, &context).unwrap();
+        assert_eq!(first.index, 0);
+        assert_eq!(first.entry, &paths[0]);
+        let staged = first.bytes.unwrap();
         assert!(std::ptr::eq(noted[0], staged));
-        assert!(inputs.next(par, &context, &missing).is_err());
+        assert_eq!(inputs.remaining(par, &context).count(), 0);
+        let failed = inputs.next(par, &context).unwrap();
+        assert_eq!(failed.index, 1);
+        assert_eq!(failed.entry, &paths[1]);
+        assert!(failed.bytes.is_err());
+        assert!(inputs.next(par, &context).is_none());
     }
 
     fn member(archive: &mut Vec<u8>, name: &str, body: &[u8]) {

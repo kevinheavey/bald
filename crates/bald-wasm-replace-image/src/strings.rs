@@ -12,7 +12,7 @@ fn find_zero(bytes: &[u8]) -> Option<usize> {
 pub struct Strings<'x> {
     known: HashMap<&'x [u8], u64>,
     /// Where the strings this patch appends start, and their total length.
-    pub appended: (u64, u64),
+    appended: (u64, u64),
 }
 
 impl<'x> Strings<'x> {
@@ -30,6 +30,11 @@ impl<'x> Strings<'x> {
             }
         }
         Strings { known, appended: (end, 0) }
+    }
+
+    #[inline]
+    pub fn appended(&self) -> (u64, u64) {
+        self.appended
     }
 
     /// The offset of the string at `at` in `chunk` (up to its NUL), one the
@@ -78,9 +83,12 @@ mod tests {
         assert_eq!(strings.place(chunk, 7, &mut tail), Some(5));
         assert_eq!(strings.place(chunk, 12, &mut tail), Some(13));
         assert_eq!(tail, b"new\0");
-        assert_eq!(strings.appended, (13, 4));
+        assert_eq!(strings.appended(), (13, 4));
         // "skip" lies outside the ranges given.
         assert_eq!(strings.place(contents, 0, &mut tail), Some(17));
+        assert_eq!(strings.appended(), (13, 9));
+        assert_eq!(strings.place(b"skip\0", 0, &mut tail), Some(17));
+        assert_eq!(strings.appended(), (13, 9));
     }
 }
 

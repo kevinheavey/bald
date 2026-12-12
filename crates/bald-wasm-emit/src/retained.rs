@@ -2,6 +2,7 @@ use crate::emit::Final;
 use anyhow::Result;
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{blob, name, uint};
+use bald_wasm_object::object::ComdatKind;
 use bald_wasm_values::values::SymbolValues;
 use hashbrown::HashMap;
 use std::cell::OnceCell;
@@ -91,13 +92,13 @@ impl Final<'_, '_> {
             for group in &object.comdats {
                 for &(kind, index) in &group.entries {
                     match kind {
-                        0 => {
+                        ComdatKind::Data => {
                             data.insert((oi, index as usize), group.name);
                         }
-                        1 => {
+                        ComdatKind::Function => {
                             code.insert((oi, index as usize), group.name);
                         }
-                        _ => {}
+                        ComdatKind::Global | ComdatKind::Tag | ComdatKind::Custom => {}
                     }
                 }
             }

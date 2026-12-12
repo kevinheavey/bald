@@ -141,17 +141,49 @@ pub enum Version {
 }
 /// Header offsets are relative to the end of the uncompressed header.
 pub struct Header<'a> {
-    pub endian: Endian,
-    pub version: Version,
-    pub flags: u8,
-    pub parent_label: u32,
-    pub parent_name: u32,
-    pub cu_name: u32,
+    endian: Endian,
+    version: Version,
+    flags: u8,
+    parent_label: u32,
+    parent_name: u32,
+    cu_name: u32,
     offsets: [usize; 9],
-    pub payload: Cow<'a, [u8]>,
+    payload: Cow<'a, [u8]>,
 }
 
 impl<'a> Header<'a> {
+    #[inline]
+    pub fn endian(&self) -> Endian {
+        self.endian
+    }
+    #[inline]
+    pub fn version(&self) -> Version {
+        self.version
+    }
+    #[inline]
+    pub fn flags(&self) -> u8 {
+        self.flags
+    }
+    #[inline]
+    pub fn parent_label(&self) -> u32 {
+        self.parent_label
+    }
+    #[inline]
+    pub fn parent_name(&self) -> u32 {
+        self.parent_name
+    }
+    #[inline]
+    pub fn cu_name(&self) -> u32 {
+        self.cu_name
+    }
+    #[inline]
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
+    pub fn into_payload(self) -> Cow<'a, [u8]> {
+        self.payload
+    }
+
     pub fn read(bytes: &'a [u8], limits: Limits) -> Result<Self> {
         ensure!(bytes.len() <= limits.max_bytes, "CTF input byte limit exceeded");
         let preamble = range(bytes, 0, 4)?;
@@ -398,6 +430,27 @@ mod tests {
     use super::Header;
     use bald_binary_read::endian::Endian;
     use std::borrow::Cow;
+
+    #[test]
+    fn sections_borrow_the_exact_payload_in_both_byte_orders() {
+        for version in [1, 3, 4] {
+            for big in [false, true] {
+                let mut bytes = vec![0; if version == 4 { 52 } else { 40 }];
+                let magic = if big { [0xdf, 0xf2] } else { [0xf2, 0xdf] };
+                bytes[..2].copy_from_slice(&magic);
+                bytes[2] = version;
+                let at = bytes.len() - 4;
+                let len = if big { 2u32.to_be_bytes() } else { 2u32.to_le_bytes() };
+                bytes[at..].copy_from_slice(&len);
+                bytes.extend([0, 0]);
+                let h = Header::read(&bytes, Default::default()).unwrap();
+                assert_eq!(h.version() as u8, version);
+                assert_eq!(h.payload().as_ptr(), bytes[at + 4..].as_ptr());
+                assert_eq!(h.section::<7>().unwrap(), h.payload());
+                assert!(matches!(h.into_payload(), Cow::Borrowed(_)));
+            }
+        }
+    }
 
     #[test]
     fn public_section_access_rejects_overflow_and_unordered_offsets() {

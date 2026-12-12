@@ -23600,6 +23600,7 @@ dependencies = [
  "bald-wasm-definition-cache",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
+ "bald-wasm-load-order",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",

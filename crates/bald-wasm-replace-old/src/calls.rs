@@ -1,6 +1,6 @@
 //! Calls emitted by the linker have no input relocations to replay.
 use bald_wasm_binary::binary::uint;
-use bald_wasm_replace_check::indices::BodyIndex;
+use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex};
 use bald_wasm_replace_image::{Image, append::padded, edit::Writes};
 use bald_wasm_replace_state::State;
 use bald_wasm_room::uleb;
@@ -12,9 +12,9 @@ pub fn patch(
     image: &Image<'_>,
     bytes: &[u8],
     state: &State,
-    moved: &HashMap<u32, u32>,
+    moved: &HashMap<FunctionIndex, BodyIndex>,
     writes: &mut Writes,
-    signature: impl Fn(u32) -> Result<(u32, usize, usize), String>,
+    signature: impl Fn(BodyIndex) -> Result<(u32, usize, usize), String>,
 ) -> Result<HashMap<usize, u32>, String> {
     let mut types = HashMap::new();
     if moved.is_empty() {
@@ -54,7 +54,7 @@ pub fn patch(
             while old.get(p) == Some(&0x1a) {
                 p += 1;
             }
-            if let Some(&target) = moved.get(&callee) {
+            if let Some(&target) = moved.get(&FunctionIndex(callee)) {
                 let (ty, params, results) = signature(target)?;
                 if body != 0 {
                     types.insert(body as usize, ty);
@@ -66,7 +66,7 @@ pub fn patch(
                     return Err("a constructor takes arguments".into());
                 }
                 out.push(0x10);
-                uint(&mut out, imports + target);
+                uint(&mut out, target.function(imports).0);
                 if body == 0 {
                     out.extend(std::iter::repeat_n(0x1a, results));
                 }
@@ -87,4 +87,23 @@ pub fn patch(
         }
     }
     Ok(types)
+}
+
+#[test]
+fn generated_dispatcher_reapplies_the_import_prefix_once() {
+    use bald_wasm_binary::binary::section;
+    let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+    section(&mut bytes, 1, &[1, 0x60, 0, 0]);
+    section(&mut bytes, 2, &[1, 1, b'm', 1, b'f', 0, 0]);
+    section(&mut bytes, 3, &[2, 0, 0]);
+    section(&mut bytes, 10, &[2, 4, 0, 0x10, 2, 0x0b, 2, 0, 0x0b]);
+    let image = Image::read(&bytes).unwrap();
+    let moved = [(FunctionIndex(2), BodyIndex(3))].into_iter().collect();
+    let mut writes = vec![];
+    patch(&image, &bytes, &State::default(), &moved, &mut writes, |target| {
+        assert_eq!(target, BodyIndex(3));
+        Ok((0, 0, 0))
+    })
+    .unwrap();
+    assert_eq!(writes[0].1, [0, 0x10, 4, 0x0b]);
 }

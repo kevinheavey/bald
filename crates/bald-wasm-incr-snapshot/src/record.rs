@@ -25,6 +25,24 @@ pub enum InputKind<'a> {
     Opaque,
 }
 
+// A borrowed projection only. The per-file ambiguity column stays one byte.
+enum Recording<'a> {
+    Opaque { hashes: usize },
+    Object,
+    Archive(&'a [(&'a str, &'a [u8])]),
+}
+
+impl InputKind<'_> {
+    fn recording(&self, opaque: bool) -> Recording<'_> {
+        match self {
+            Self::Archive(members) if opaque => Recording::Opaque { hashes: members.len() },
+            Self::Archive(members) => Recording::Archive(members),
+            Self::Object if !opaque => Recording::Object,
+            Self::Object | Self::Opaque => Recording::Opaque { hashes: 0 },
+        }
+    }
+}
+
 /// Where the link put one object's chunks, decided while they were alive.
 pub struct Placed {
     pub name: String,
@@ -245,9 +263,9 @@ pub fn record(
             binding.capture(image, layout.code_base, at, body, width)
         })
         .collect::<Option<Vec<_>>>()?;
-    offsets.sort_unstable_by_key(|r| (r.body, r.addend, r.at));
+    offsets.sort_unstable_by_key(|r| (r.body, r.addend, r.address().unwrap_or(u64::MAX)));
     offsets.dedup_by(|b, a| {
-        a.width == 0 && b.width == 0 && a.body == b.body && a.addend == b.addend && a.delta == b.delta
+        a.address().is_none() && b.address().is_none() && a.body == b.body && a.addend == b.addend && a.delta == b.delta
     });
     // Placements match inputs by name. An input given twice, or a name two
     // objects share, cannot say which placement is whose: such inputs are
@@ -303,19 +321,18 @@ pub fn record(
         MemberRecord { name: member, content, kind }
     };
     let files = (files.iter().zip(opaque))
-        .map(|(file, opaque)| match &file.kind {
-            InputKind::Archive(members) if opaque => {
+        .map(|(file, opaque)| match file.kind.recording(opaque) {
+            Recording::Opaque { hashes: count } => {
                 // Their hashes were taken in order with everyone else's.
-                hashes.by_ref().take(members.len()).for_each(drop);
+                hashes.by_ref().take(count).for_each(drop);
                 FileRecord { path: file.path.clone(), kind: FileKind::Opaque, members: Vec::new() }
             }
-            _ if opaque => FileRecord { path: file.path.clone(), kind: FileKind::Opaque, members: Vec::new() },
-            InputKind::Object => FileRecord {
+            Recording::Object => FileRecord {
                 path: file.path.clone(),
                 kind: FileKind::Object,
                 members: vec![member(&file.path, String::new(), file.data, 0)],
             },
-            InputKind::Archive(members) => FileRecord {
+            Recording::Archive(members) => FileRecord {
                 path: file.path.clone(),
                 kind: FileKind::Archive,
                 members: (members.iter())
@@ -325,7 +342,6 @@ pub fn record(
                     })
                     .collect(),
             },
-            InputKind::Opaque => unreachable!("opaque inputs are matched above"),
         })
         .collect();
     Some(Snapshot { output: identity, code_offsets, offsets, customs, files })
@@ -496,6 +512,16 @@ fn constant(input: &mut Cursor<'_>) -> Option<Option<Offset>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opaque_inputs_skip_only_their_own_archive_hashes() {
+        let archive = InputKind::Archive(vec![("a", b"a"), ("b", b"b")]);
+        assert!(matches!(archive.recording(true), Recording::Opaque { hashes: 2 }));
+        assert!(matches!(archive.recording(false), Recording::Archive(members) if members.len() == 2));
+        assert!(matches!(InputKind::Object.recording(false), Recording::Object));
+        assert!(matches!(InputKind::Object.recording(true), Recording::Opaque { hashes: 0 }));
+        assert!(matches!(InputKind::Opaque.recording(false), Recording::Opaque { hashes: 0 }));
+    }
 
     #[test]
     fn layout_finds_bodies_and_constant_segments() {

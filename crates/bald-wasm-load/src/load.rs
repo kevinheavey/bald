@@ -64,11 +64,11 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
     // which release libLTO must read; a link that names libLTO skips this.
     let mut noted = opts.lto_library.is_some() || opts.lto_backend.is_some();
     macro_rules! note_inputs {
-        ($index:expr, $bytes:expr) => {
+        ($bytes:expr) => {
             if !noted {
                 noted = true;
                 lto.note_inputs([$bytes]);
-                lto.note_inputs(preloaded.remaining(par, context, &opts.inputs[$index + 1..]));
+                lto.note_inputs(preloaded.remaining(par, context));
             }
         };
     }
@@ -100,10 +100,11 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             }
         };
     }
-    for (input_index, (path, whole)) in opts.inputs.iter().enumerate() {
+    while let Some(input) = preloaded.next(par, context) {
+        let input_index = input.index;
+        let (path, whole) = input.entry;
         input_names.push(bald_input_file_name::of_path(path));
-        let input = preloaded.next(par, context, path);
-        let bytes = input.or_else(|error| {
+        let bytes = input.bytes.or_else(|error| {
             flush!()?;
             Err(error)
         })?;
@@ -248,7 +249,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
                 continue;
             }
             flush!()?;
-            note_inputs!(input_index, bytes);
+            note_inputs!(bytes);
             for member in members {
                 if bald_llvm_lto::is_bitcode(member.data) {
                     objects.extend(eager.parse(par, opts, environment, &mut archive_pool)?);
@@ -277,7 +278,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             let name = storage.retain(bald_input_file_name::of_path(path).into_owned());
             if bald_llvm_lto::is_bitcode(bytes) {
                 flush!()?;
-                note_inputs!(input_index, bytes);
+                note_inputs!(bytes);
                 let metadata = lto.metadata(bytes, opts)?;
                 lazy.push(crate::archive::Lazy::bitcode(name, bytes, metadata)?);
                 lazy_positions.push(objects.len());
@@ -289,7 +290,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             }
         } else if bald_llvm_lto::is_bitcode(bytes) {
             flush!()?;
-            note_inputs!(input_index, bytes);
+            note_inputs!(bytes);
             lto.add(&bald_input_file_name::of_path(path), bytes, opts)?;
             bitcode_positions.push((objects.len(), lazy.len()));
         } else {

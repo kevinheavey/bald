@@ -29,3 +29,30 @@ pub fn demangle_llvm(name: &[u8]) -> Option<String> {
     printer.comp(Some(root));
     printer.finish()
 }
+
+/// A whole-pack selection lasts only for this expression, even when a
+/// nested printer returns early. Iterating a pack keeps its own cursor.
+#[inline]
+fn whole_pack<'t, 'a, T>(printer: &mut Printer<'t, 'a>, print: impl FnOnce(&mut Printer<'t, 'a>) -> T) -> T {
+    let previous = printer.with_pack_index(-1);
+    let value = print(printer);
+    printer.with_pack_index(previous);
+    value
+}
+
+#[test]
+fn nested_pack_selection_restores_the_outer_cursor_on_failure() {
+    let (mut tree, _) = bald_itanium_demangle_expr::parse(b"_Z1fv").unwrap();
+    let mut printer = Printer::new(&mut tree, expr::expression);
+    printer.with_pack_index(5);
+    let result = whole_pack(&mut printer, |printer| {
+        assert_eq!(printer.with_pack_index(2), -1);
+        whole_pack(printer, |inner| {
+            assert_eq!(inner.with_pack_index(3), -1);
+            None::<()>
+        })?;
+        Some(())
+    });
+    assert_eq!(result, None);
+    assert_eq!(printer.with_pack_index(0), 5);
+}

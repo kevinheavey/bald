@@ -892,7 +892,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     // import ordering ranks only symbols whose index is an import's.
     let mut recorded = Vec::new();
     for (oi, object) in objects.iter_mut().enumerate() {
-        object.symbol_end_rank = order.object_end_ranks.get(oi).copied().filter(|&rank| rank != usize::MAX);
+        object.symbol_end_rank = order.object_end_rank(oi);
         recorded.clear();
         recorded.resize(object.symbols.len(), usize::MAX);
         for symbol in symbols.get(oi) {
@@ -955,7 +955,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     };
     // Parse starts can differ even when all objects finish in input order.
     let rebound = (!unreached.is_empty() || !order.parse.comdats().is_sorted())
-        && bald_wasm_select::select::reselect_comdats(objects, active, order.parse.comdats());
+        && bald_wasm_select::select::reselect_comdats(objects, active, &order.parse);
     if order.list.layout().is_sorted() {
         *first_definitions = first(&|object| object);
         return rebound.then(|| (order.list.into_layout(), true));

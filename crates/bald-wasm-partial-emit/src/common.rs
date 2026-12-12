@@ -7,7 +7,7 @@ pub(super) fn custom_comdats(object: &Object<'_>) -> HashSet<usize> {
         .comdats
         .iter()
         .flat_map(|group| &group.entries)
-        .filter(|&&(kind, _)| kind == 5)
+        .filter(|&&(kind, _)| kind == bald_wasm_object::object::ComdatKind::Custom)
         .map(|&(_, index)| index as usize)
         .collect()
 }

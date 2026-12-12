@@ -4,7 +4,20 @@ use bald_wasm_object::object::{FeaturePolicy, Object};
 use bald_wasm_replace_image::{Image, edit::Writes};
 use std::collections::BTreeSet;
 
-type Shifts = [(Option<usize>, u64); 2];
+/// Apply the later feature displacement first, while positions still
+/// refer to the old image. Then account for the earlier name section.
+pub struct MetadataShifts {
+    features: (Option<usize>, u64),
+    names: (Option<usize>, u64),
+}
+impl MetadataShifts {
+    #[inline]
+    pub fn apply(self, writes: &mut [(u64, Vec<u8>)]) {
+        for (end, shift) in [self.features, self.names] {
+            bald_wasm_replace_image::shifted(writes, end, shift);
+        }
+    }
+}
 
 pub fn merge<'a>(
     image: &Image<'_>,
@@ -13,9 +26,9 @@ pub fn merge<'a>(
     (size, names_end): (u64, Option<usize>),
     inputs: impl Iterator<Item = &'a Object<'a>>,
     enabled: bool,
-) -> Result<(u64, Shifts), String> {
+) -> Result<(u64, MetadataShifts), String> {
     let delta = size.wrapping_sub(bytes.len() as u64);
-    let mut shifts = [(None, 0), (names_end, delta)];
+    let mut shifts = MetadataShifts { features: (None, 0), names: (names_end, delta) };
     if !enabled {
         return Ok((size, shifts));
     }
@@ -57,7 +70,7 @@ pub fn merge<'a>(
     let mut replacement = Vec::new();
     section(&mut replacement, 0, &payload);
     let growth = replacement.len().checked_sub(end - start).ok_or("unexpected feature section padding")?;
-    shifts[0] = (Some(end), growth as u64);
+    shifts.features = (Some(end), growth as u64);
     if let Some(names_end) = names_end {
         if start < names_end {
             return Err("features precede names".into());
@@ -71,4 +84,11 @@ pub fn merge<'a>(
         writes.push((start as u64, replacement));
     }
     Ok((size + growth as u64, shifts))
+}
+
+#[test]
+fn name_growth_does_not_shift_a_write_past_the_old_feature_boundary() {
+    let mut writes = [(8, vec![]), (10, vec![]), (19, vec![]), (20, vec![])];
+    MetadataShifts { features: (Some(20), 2), names: (Some(10), 5) }.apply(&mut writes);
+    assert_eq!(writes.map(|w| w.0), [8, 15, 24, 27]);
 }

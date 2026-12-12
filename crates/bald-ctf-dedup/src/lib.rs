@@ -54,8 +54,11 @@ impl InitialShapes {
 
 /// Partition and preserve initial shapes for a later reference-only rewrite.
 pub fn partition_recording_shapes(graph: &Graph, limits: Limits) -> Result<(Partition, InitialShapes)> {
-    let (part, _, shapes) = partition_with_shapes::<_, true>(graph, limits, RandomState::new())?;
-    Ok((part, shapes.expect("requested CTF initial shapes")))
+    let (part, _, shapes) = partition_with_shapes(graph, limits, RandomState::new(), |classes, count| InitialShapes {
+        classes: classes.to_vec(),
+        count,
+    })?;
+    Ok((part, shapes))
 }
 
 /// Refine preserved local shapes against the complete current reference graph.
@@ -77,7 +80,7 @@ pub fn partition_from_shapes(graph: &Graph, limits: Limits, shapes: &InitialShap
 }
 
 fn partition_with_hasher<S: BuildHasher>(graph: &Graph, limits: Limits, hasher: S) -> Result<(Partition, usize)> {
-    partition_with_shapes::<_, false>(graph, limits, hasher).map(|(part, visits, _)| (part, visits))
+    partition_with_shapes(graph, limits, hasher, |_, _| ()).map(|(part, visits, _)| (part, visits))
 }
 
 type Incoming = Vec<Vec<(usize, usize)>>;
@@ -117,11 +120,12 @@ fn incoming(graph: &Graph, limits: Limits) -> Result<Incoming> {
     Ok(incoming)
 }
 
-fn partition_with_shapes<S: BuildHasher, const RECORD: bool>(
+fn partition_with_shapes<S: BuildHasher, T>(
     graph: &Graph,
     limits: Limits,
     hasher: S,
-) -> Result<(Partition, usize, Option<InitialShapes>)> {
+    record: impl FnOnce(&[usize], usize) -> T,
+) -> Result<(Partition, usize, T)> {
     let incoming = incoming(graph, limits)?;
     let n = graph.types.len();
     // Hashing only indexes candidates: HashMap also compares every complete
@@ -135,7 +139,7 @@ fn partition_with_shapes<S: BuildHasher, const RECORD: bool>(
     }
     let count = seeds.len();
     drop(seeds);
-    let shapes = RECORD.then(|| InitialShapes { classes: class_of.clone(), count });
+    let shapes = record(&class_of, count);
     let (part, visits) = if count == n {
         (singleton(n), 0)
     } else if let Some(result) = dag::partition(graph, &incoming, &class_of) {
@@ -236,6 +240,15 @@ fn refine(incoming: Incoming, mut class_of: Vec<usize>, blocks: Vec<Vec<usize>>)
         classes[*block].push(node);
     }
     (Partition { class_of, classes }, edge_visits)
+}
+
+#[test]
+fn recording_empty_graph_still_returns_shapes() {
+    let graph = Graph::default();
+    let (part, shapes) = partition_recording_shapes(&graph, Limits::default()).unwrap();
+    assert!(shapes.classes.is_empty());
+    assert_eq!(shapes.count, 0);
+    assert_eq!(part.classes, partition(&graph, Limits::default()).unwrap().classes);
 }
 
 #[cfg(test)]
