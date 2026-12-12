@@ -89,6 +89,26 @@ fn script_discarding_linker_made_plt_is_an_error() {
 }
 
 #[test]
+fn weak_bounds_share_a_name_without_hiding_a_later_renamed_section() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let object = t.object(
+        "bounds.s",
+        ".globl _start, item\n.weak __start_kept, __stop_kept, __start_moved\n\
+         .text\n_start: .quad __start_kept, __stop_kept, __start_moved\n\
+         .section kept,\"aw\"\nitem: .quad 1\n.section moved,\"aw\"\n.quad 2\n",
+    );
+    let script = "SECTIONS { .text 0x400000 : { *(.text) } kept ALIGN(0x1000) : { *(kept) } .data : { *(moved) } }";
+    for mode in ["ld.bfd", "ld.lld"] {
+        let result = link(&t, &[&object], script, &["-flavor", mode]);
+        assert!(result.status.success(), "{}", stderr(&result));
+        let image = t.path("image");
+        let item = sym_addr(&image, "item");
+        let bounds = read_at_va(&image, sym_addr(&image, "_start"), 24);
+        assert_eq!(bounds, [item, item + 8, 0].map(u64::to_le_bytes).concat());
+    }
+}
+
+#[test]
 fn start_stop_reference_to_section_merged_by_script_is_undefined() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let body = "_start: lea __start_mysec(%rip), %rax\n\

@@ -244,21 +244,35 @@ pub fn unbracket_script(
     }
     let mut live = vec![false; names.len()];
     keep_explicit(Some(script), &names, &mut live);
+    // Start and stop can share a name, and only weak markers need this scan.
+    let mut pending: FxHashMap<_, _> =
+        markers.iter().map(|&(_, index)| index as usize).filter(|&i| !live[i]).map(|i| (names[i], i)).collect();
+    if pending.is_empty() {
+        return;
+    }
+    let lengths = name_lengths(&names);
     for (fi, file) in files.iter().enumerate() {
         for (si, header) in file.sections.iter().enumerate().skip(1) {
             if header.sh_flags & SHF_ALLOC == 0 || discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
                 continue;
             }
             let input = file.section_name(header);
+            // GNU requires an unchanged name. LLD also accepts renamed inputs.
+            if !script.lld && (lengths & (1u64 << input.len().min(63)) == 0 || !pending.contains_key(input)) {
+                continue;
+            }
             let output = match bald_layout_bin_names::script_place::<true>(script, file, input, header.sh_flags) {
                 Some(bald_script_sections::Place::Discard) => continue,
                 Some(bald_script_sections::Place::Into { name, .. }) => name,
                 None => input,
             };
             if (script.lld || input == output)
-                && let Some(index) = names.iter().position(|name| *name == output)
+                && let Some(index) = pending.remove(output)
             {
                 live[index] = true;
+                if pending.is_empty() {
+                    return;
+                }
             }
         }
     }
