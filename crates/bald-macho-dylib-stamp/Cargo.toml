@@ -1,0 +1,19 @@
+[package]
+name = "bald-macho-dylib-stamp"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-cache-codec.workspace = true
+bald-input-cache-io.workspace = true
+bald-input-generation-note.workspace = true
+bald-input-load.workspace = true
+bald-input-name.workspace = true
+
+[lints]
+workspace = true

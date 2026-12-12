@@ -14,15 +14,15 @@ use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_entry::{crt_startup, i386_entry, infer_subsystem, main_definitions, mangled_entry};
 use bald_pe_driver_extract::{add_next_pe_default_libraries, extract_coff_inputs, stdcall};
+use bald_pe_driver_inputs::{self as inputs, InputMode};
 use bald_pe_driver_lto::lto;
-use bald_pe_driver_paths::inputs::{self, InputMode};
 use bald_pe_driver_paths::{DefaultLibraryCache, load_unique_inputs};
 use bald_pe_driver_types::{LinkRequest, LoadedInputs};
 use bald_pe_extract_types::{
     COMPACT_INPUT_ARENA_BLOCK, COMPACT_INPUT_ARENA_MIN_FILES, CompletedExtraction, ExportRoots, ExtractionCache,
     MemberRewrite,
 };
-use bald_pe_library_machine::{library_data_machine, library_file_machine, library_file_mismatch};
+use bald_pe_library_machine::library_data_machine;
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
 use std::sync::Arc;
 pub fn load<'link>(
@@ -49,28 +49,7 @@ pub fn load<'link>(
         ..
     } = *request;
     let gnu = !pe_args.lld_link && !request.ld_lld;
-    let mut search_dirs = lib_dirs.to_vec();
-    if !pe_args.provisional_sysroot_dirs.is_empty() {
-        let machine = inputs.iter().find_map(|input| {
-            let path = match &input.kind {
-                InputKind::File(path) => std::path::Path::new(path.as_ref()),
-                InputKind::NativeFile(path) => path.as_path(),
-                InputKind::ScriptFile(file) => file.path.as_path(),
-                InputKind::Lib(_) | InputKind::Framework(_) => return None,
-            };
-            library_file_machine(&input_context.resolve(path))
-        });
-        if let Some(machine) = machine {
-            bald_pe_library_machine::retarget_sysroot(&mut search_dirs, &pe_args.provisional_sysroot_dirs, machine);
-        }
-    }
-    if pe_args.lld_link
-        && !pe_args.lld_mingw
-        && !pe_args.ignore_env
-        && let Some(lib) = bald_env::get(bald_env::Var::Lib)
-    {
-        search_dirs.extend(bald_input_file_name::split_windows_list(&lib));
-    }
+    let mut search_dirs = bald_pe_driver_search::search_dirs(inputs, input_context, pe_args, lib_dirs);
     let lib_dirs =
         bald_pe_driver_paths::backslash_dirs(&mut search_dirs, pe_args.lld_link, input_context.cache_recorder());
     let overlay = bald_pe_driver_paths::overlay::read(par, input_context, pe_args.vfs_overlay.as_deref())?;
@@ -119,6 +98,7 @@ pub fn load<'link>(
     let mut definition_ranges = Vec::new();
     let mut import_definitions = Vec::new();
     let is_file = inputs::file_probe(par, inputs, overlay.is_none(), input_context.cache_recorder());
+    let search = bald_pe_driver_search::Search { gnu, pe_args, lib_dirs, overlay: overlay.as_ref(), input_context };
     for input in inputs {
         match &input.kind {
             kind @ (InputKind::File(_) | InputKind::ScriptFile(_) | InputKind::NativeFile(_)) => {
@@ -185,61 +165,7 @@ pub fn load<'link>(
                 bail!("-framework {name} is a Mach-O option, but this is a PE link")
             }
             InputKind::Lib(name) => {
-                let candidates: Vec<String> = match name.strip_prefix(':') {
-                    Some(file) => vec![file.to_string()],
-                    None if input.link_static => {
-                        vec![format!("lib{name}.a"), format!("{name}.lib")]
-                    }
-                    None => {
-                        let mut candidates = vec![
-                            format!("lib{name}.dll.a"),
-                            format!("{name}.dll.a"),
-                            format!("lib{name}.a"),
-                            format!("{name}.lib"),
-                        ];
-                        if gnu {
-                            candidates.push(format!("lib{name}.lib"));
-                        }
-                        if !pe_args.lld_link {
-                            if let Some(prefix) = &pe_args.dll_search_prefix {
-                                candidates.push(format!("{prefix}{name}.dll"));
-                            }
-                            if gnu || pe_args.dll_search_prefix.is_none() {
-                                candidates.push(format!("lib{name}.dll"));
-                            }
-                            candidates.push(format!("{name}.dll"));
-                        }
-                        candidates
-                    }
-                };
-                let machine = pe_args.machine.filter(|_| gnu);
-                let mut probe = |d: &std::path::Path, cand: &str| {
-                    let p = d.join(cand);
-                    let p = match &overlay {
-                        Some(overlay) => {
-                            overlay.resolve(&p, |path| bald_input_probe::exists(input_context.cache_recorder(), path))
-                        }
-                        None => p,
-                    };
-                    if bald_input_probe::exists(input_context.cache_recorder(), &p) {
-                        if machine.is_some() && library_file_mismatch(&input_context.resolve(&p), machine) {
-                            let warning = format!("skipping incompatible {} when searching for -l{name}", p.display());
-                            warnings.push(warning.into());
-                            return None;
-                        }
-                        return Some(p);
-                    }
-                    None
-                };
-                let found = if input.link_static && gnu && !name.starts_with(':') {
-                    candidates.iter().find_map(|cand| lib_dirs.iter().find_map(|dir| probe(dir, cand)))
-                } else {
-                    lib_dirs.iter().find_map(|dir| candidates.iter().find_map(|cand| probe(dir, cand)))
-                };
-                match found {
-                    Some(p) => paths.push(p),
-                    None => bail!("cannot find -l{name}"),
-                }
+                paths.push(search.find_library(input, name, &mut warnings)?);
                 modes.push(inputs::mode(input, pe_args.whole_archive_all));
             }
         }
@@ -788,7 +714,7 @@ pub fn load<'link>(
             if let Some(generated) = lto.compile(
                 par,
                 &objects,
-                bald_pe_driver_lto::roots::Roots {
+                bald_pe_driver_lto_roots::Roots {
                     entry: &entry,
                     optional: &extraction_cache.optional_roots,
                     exports: &explicit_exports,

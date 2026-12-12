@@ -3,14 +3,15 @@ use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_state::{CacheCommit, veto_null};
 use bald_input_load::InputContext;
-use bald_pe_driver_types::{GnuBuildId, LinkRequest};
-use bald_pe_incr_files::{grow_reserve, mark_hot, patch_path, state_check_path, state_path, uses_paths};
+use bald_pe_driver_types::LinkRequest;
+use bald_pe_incr_files::{grow_reserve, mark_hot, patch_path, state_path, uses_paths};
 use bald_pe_incremental::incremental;
 use bald_pe_relink_artifact::{Proof, Update};
 use bald_pe_relink_input::InputBytes;
 use std::path::Path;
 
 use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit};
+use bald_pe_driver_replace::{Chunks, LIVE_SET, replace};
 
 /// A changed input as a first attempt read it: identity, bytes, time and
 /// content hash.
@@ -28,8 +29,6 @@ struct Carry {
     /// The output's chunk hashes, for the output of this identity.
     chunks: Option<(bald_input_name::MetadataIdentity, Chunks)>,
 }
-
-type Chunks = std::sync::Arc<bald_par::Once<Vec<u128>>>;
 
 static CARRY: bald_par::Mutex<Option<Carry>> = bald_par::Mutex::new(None);
 
@@ -65,9 +64,6 @@ pub fn try_selected(
     drop(take_carry());
     result
 }
-/// Why a GNU PE patch with section GC declines but in place: for what the
-/// edit is (rustc's nearly always may), which spaces patches sooner.
-const LIVE_SET: &str = "the patch could change the GNU PE live section set";
 /// Prove all PE side outputs before allowing the shared cache to reuse an image.
 #[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
 fn attempt(
@@ -752,247 +748,6 @@ fn patch(
         },
         timer,
     )
-}
-
-#[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
-fn replace(
-    par: &bald_par::Par,
-    mut c: Commit<'_, '_, '_, '_, '_>,
-    changed: &std::collections::BTreeMap<String, InputBytes>,
-    removed: &[String],
-    snapshot: Option<&[u8]>,
-    preloaded: Option<Vec<u8>>,
-    timer: &mut bald_timing::Timer,
-    (selected, proved, chunks): (
-        Option<bald_pe_incr_selection::Selected>,
-        &std::sync::Arc<bald_pe_incr_expand::Proved>,
-        &Chunks,
-    ),
-) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
-    if !bald_env::pe_replace() {
-        return Err("re-placing is off (BALD_INTERNAL_TEST_PE_REPLACE=0)".into());
-    }
-    let started = std::time::Instant::now();
-    // The full link drops these sections from, and applies `--wrap`'s
-    // renames to, every object; the patch reads changed objects as they are.
-    if !c.request.options.discard_sections.is_empty() || !c.request.wrap.is_empty() {
-        return Err("re-placing applies neither /DISCARD-SECTION nor --wrap".into());
-    }
-    let Some((state_path, state)) = state_path(c.context.cache_read()).and_then(|path| {
-        preloaded.or_else(|| bald_pe_incr_files::read_state(c.context.cache_read())).map(|state| (path, state))
-    }) else {
-        return Err("the re-placing state is missing".into());
-    };
-    if c.request.options.eager_auto_import() && bald_pe_incr_container::recorded_pseudo(&state) != Some(true) {
-        return Err("auto-import link lacks its runtime source ledger".into());
-    }
-    let generation = c
-        .context
-        .cache_read()
-        .loaded()
-        .map(|loaded| loaded.generation)
-        .filter(|g| *g != [0; 16])
-        .ok_or("the cache generation is unavailable")?;
-    if bald_pe_incr_state::state::State::recorded_generation(&state) != Some(generation) {
-        return Err(bald_relink_reason::Decline::new(
-            bald_relink_reason::Kind::State,
-            "the re-placing state belongs to another cache generation",
-        )
-        .into());
-    }
-    let revision =
-        c.context.cache_read().loaded().map(|loaded| loaded.code_root).ok_or("missing PE commit revision")?;
-    if bald_pe_incr_state::state::State::recorded_revision(&state) != Some(revision) {
-        return Err(bald_relink_reason::Decline::new(
-            bald_relink_reason::Kind::State,
-            "the re-placing state belongs to another committed PE update",
-        )
-        .into());
-    }
-    let snapshot =
-        snapshot.filter(|bytes| bald_pe_incremental::incremental::recorded_generation(bytes) == Some(revision));
-    // Map the output and PDB: a patch reads only what it changes. The maps
-    // close before the commit, which may resize the files.
-    let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<(std::fs::File, memmap2::Mmap)> {
-        let file = std::fs::File::open(path).ok()?;
-        if bald_input_cache_io::stat_file(&file) != Some(id) {
-            return None;
-        }
-        // SAFETY: a read-only map of a file whose identity was just checked;
-        // the commit rechecks it before writing.
-        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-        Some((file, map))
-    };
-    let (output_file, output) = map(c.request.output, c.identity).ok_or("the output is missing or changing")?;
-    let pdb = match &c.request.options.pdb {
-        Some(path) => {
-            let unreadable = "the PDB is missing or changing";
-            let (_, id) = stat_path(path).ok_or(unreadable)?;
-            Some((path, id, map(path, id).ok_or(unreadable)?))
-        }
-        None => None,
-    };
-    timer.phase("pe-replace-map");
-    // The use counts the re-placing patch retires the PDB's records by.
-    let uses_paths = uses_paths(c.context.cache_read());
-    let packed = bald_pe_incr_container::View::parse(&state);
-    let packed_uses = packed.as_ref().and_then(|p| p.counts());
-    // Mapped: a patch reads only the counts it changes.
-    let uses: Option<Vec<memmap2::Mmap>> = if packed_uses.is_some() {
-        None
-    } else {
-        (uses_paths.iter().flatten())
-            .map(|path| {
-                let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
-                // SAFETY: a read-only map of a state file only Bald writes; it
-                // closes before the commit rewrites the file.
-                unsafe { memmap2::Mmap::map(&file) }.ok()
-            })
-            .collect()
-    };
-    let source_path = (c.request.options.pdb_source_path.as_ref()).map(|p| bald_input_file_name::of_path(p));
-    // The PDB's large streams are read from its file, not through the map
-    // (see `bald_pdb_msf::msf::Reader::with_file`).
-    let input = pdb.as_ref().map(|(_, _, (file, bytes))| bald_pe_incr_pdb::PdbInput {
-        bytes,
-        file: Some(file),
-        page_size: c.request.options.pdb_page_size,
-        code_publics: !c.request.options.lld_link,
-        uses: packed_uses.or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]]))),
-        source_path: source_path.as_deref(),
-        fixed_guid: !c.request.options.lld_link && c.request.gnu_build_id.and_then(GnuBuildId::guid).is_some(),
-        servers: &[],
-    });
-    let gc = c.request.gnu_gc();
-    let narrow = bald_pe_incr_narrow::patch(
-        par,
-        &state,
-        snapshot,
-        changed,
-        removed,
-        (&output, gc),
-        input.as_ref(),
-        &mut |name| timer.phase(name),
-    );
-    let mut next_snapshot = None;
-    let patched = if let Some((patched, snapshot)) = narrow {
-        if packed.is_some() {
-            next_snapshot = Some(snapshot);
-            c.removes.clear();
-        } else if let Some(path) = c.removes.pop() {
-            c.saves.push((path, snapshot));
-        }
-        Ok(patched)
-    } else if gc {
-        Err(LIVE_SET.into())
-    } else {
-        let paths = std::cell::OnceCell::new();
-        let resolve = |name: &str| {
-            let paths = paths.get_or_init(|| {
-                c.request
-                    .inputs
-                    .iter()
-                    .filter_map(|input| match &input.kind {
-                        bald_args_common::InputKind::File(path) => {
-                            Some((bald_input_name::stable_input_name(path).into_owned(), path.to_string()))
-                        }
-                        bald_args_common::InputKind::ScriptFile(file) => file
-                            .path
-                            .to_str()
-                            .map(|path| (bald_input_name::stable_input_name(path).into_owned(), path.to_owned())),
-                        bald_args_common::InputKind::NativeFile(_)
-                        | bald_args_common::InputKind::Lib(_)
-                        | bald_args_common::InputKind::Framework(_) => None,
-                    })
-                    .collect::<rustc_hash::FxHashMap<_, _>>()
-            });
-            paths.get(name).cloned().unwrap_or_else(|| name.to_owned())
-        };
-        let mut source = bald_pe_incr::replay::Output::new(&output, c.cache.read());
-        source.file = Some(&output_file);
-        source.append_import_dlls = !c.request.options.lld_link && !c.request.ld_lld;
-        source.weak_duplicate_diagnostics = c.request.options.lld_link
-            && !c.request.options.allow_duplicate_weak.unwrap_or(c.request.options.lld_mingw);
-        source.added_units =
-            Some(c.extra_inputs.iter().map(|n| bald_input_name::stable_input_name(&n.path).into_owned()).collect());
-        source.removed_paths = c.removed_paths.clone();
-        source.selected = selected;
-        source.proved = proved.clone();
-        source.chunks = chunks.clone();
-        // Not where links are compared (`BALD_INTERNAL_REPLACE_SPACING=0`),
-        // as for `Costs::patch_loses`.
-        if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off {
-            let inputs = (c.request.inputs.iter())
-                .filter_map(|input| std::fs::metadata(input.kind.file_path()?).ok())
-                .map(|metadata| metadata.len())
-                .sum();
-            source.budget = bald_pe_incr_files::Costs::read(c.context.cache_read()).changed_budget(inputs);
-        }
-        bald_pe_incr::replay::patch(par, &state, changed, removed, source, input, &resolve, &mut |name| {
-            timer.phase(name)
-        })
-    }
-    .map_err(|miss| bald_pe_incremental::incremental::Miss {
-        kind: miss.kind,
-        cause: miss.cause,
-        replace_cause: bald_relink_reason::Cause::Other,
-        reason: format!("re-placing: {}", miss.reason),
-        changed: miss.cold,
-    })?;
-    let prefix = packed
-        .as_ref()
-        .map(|p| {
-            p.update(next_snapshot.as_deref(), patched.pdb.as_ref().and_then(|p| p.uses.as_ref()))
-                .ok_or("packed state update exceeds its proof")
-        })
-        .transpose()?;
-    if let Some(tables) = prefix.as_ref().and_then(|p| p.spill.as_ref()) {
-        c.saves.extend(uses_paths.iter().flatten().cloned().zip(tables.iter().cloned()));
-    }
-    timer.phase("pe-replace");
-    c.len = (patched.len != output.len()).then_some(patched.len as u64);
-    drop(output);
-    drop(uses);
-    c.absolute = patched.absolute;
-    c.extra_inputs.extend(patched.extra_inputs);
-    c.writes = patched.writes;
-    c.revision = patched.revision;
-    let mut unmapping = bald_background_drop::BackgroundDrop::default();
-    if let (Some((path, id, map)), Some(writes)) = (pdb, patched.pdb) {
-        // Unmapping the PDB costs tens of milliseconds, for every page the
-        // patch read: let it run beside the commit, which may grow and
-        // rename a mapped file but not shrink it.
-        if (writes.len as u64) < map.1.len() as u64 {
-            drop(map);
-        } else {
-            unmapping = bald_background_drop::BackgroundDrop::start(map);
-        }
-        let paths = uses_paths.into_iter().flatten();
-        let written = writes.uses.into_iter().flatten();
-        if packed_uses.is_none() {
-            c.tails.extend(paths.zip(written));
-        }
-        c.pdb = Some((path, id, bald_pe_incremental::incremental::PdbPlan { writes: writes.writes, len: writes.len }));
-    }
-    // The state's name tables are the full link's; rewrite only the rest,
-    // in place, rather than a whole new file of tens of MiB.
-    let (at, tail) = patched.state;
-    let len = (at + tail.len()) as u64;
-    let mut state_writes = prefix.map_or_else(Vec::new, |p| p.writes);
-    state_writes.push((at as u64, tail));
-    // The state's checksum as the rewrite leaves it, from the bytes read.
-    let check = bald_input_cache_check::rewritten_file_check(&state, &state_writes, len)
-        .ok_or("cannot check the rewritten re-placing state")?;
-    let check_path = state_check_path(c.context.cache_read()).ok_or("the relink cache is unreadable")?;
-    c.saves.push((check_path, check.to_le_bytes().to_vec()));
-    c.tails.push((state_path, (state_writes, len)));
-    let committed = commit(par, &c, timer);
-    drop(unmapping);
-    if matches!(committed, Ok(Ok(()))) {
-        let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-        bald_pe_incr_files::note_patch(c.context.cache_read(), changed.len(), micros);
-    }
-    committed
 }
 
 fn prepare_in_place(

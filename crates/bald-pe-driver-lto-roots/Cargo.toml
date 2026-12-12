@@ -1,0 +1,23 @@
+[package]
+name = "bald-pe-driver-lto-roots"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-coff-directive-option.workspace = true
+bald-coff-types.workspace = true
+bald-pe-auto-export.workspace = true
+bald-pe-export-request.workspace = true
+bald-pe-write-types.workspace = true
+anyhow.workspace = true
+bstr.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

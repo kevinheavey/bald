@@ -14,13 +14,11 @@ bald-pe-library-machine.workspace = true
 bald-error-core.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-asan-libs.workspace = true
-bald-pe-warning.workspace = true
 bald-script-expr.workspace = true
 bald-args-common.workspace = true
 bald-pe-binary-input.workspace = true
 bald-pe-input-policy.workspace = true
 bald-input-file-name.workspace = true
-bstr.workspace = true
 bald-input-script.workspace = true
 bald-llvm-lto.workspace = true
 bald-error.workspace = true
@@ -29,10 +27,9 @@ bald-input-load.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
-bald-symbol-pattern.workspace = true
 bald-input-probe.workspace = true
 bald-pe-extract-types.workspace = true
-bald-pe-driver-directives.workspace = true
+bald-pe-driver-inputs.workspace = true
 anyhow.workspace = true
 bald-input-storage.workspace = true
 rayon.workspace = true
@@ -44,4 +41,3 @@ workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-bald-test-support-codecs = { path = "../bald-test-support-codecs" }

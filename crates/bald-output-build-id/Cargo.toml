@@ -1,0 +1,23 @@
+[package]
+name = "bald-output-build-id"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-par.workspace = true
+bald-args-elf.workspace = true
+bald-build-id-ledger.workspace = true
+bald-cache-metadata-types.workspace = true
+bald-input-cache-io.workspace = true
+bald-input-cache-state.workspace = true
+bald-layout-types.workspace = true
+bald-output-digest.workspace = true
+bald-output-patch.workspace = true
+
+[lints]
+workspace = true

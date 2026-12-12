@@ -5,7 +5,6 @@
 //! the scalar merger deduplicates them. Postorder ranks
 //! preserve the scalar merger's first-encounter ordering, including forward edges.
 
-mod giant;
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{
@@ -17,6 +16,7 @@ use bald_graph_components::Components;
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
+use bald_pdb_type_giant as giant;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};

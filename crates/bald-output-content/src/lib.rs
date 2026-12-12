@@ -1,14 +1,14 @@
 mod copy;
-mod gate;
 use anyhow::Result;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{MergeWritePlan, OutputSectionId};
 use bald_layout_types::{Layout, MetadataSection};
 use bald_output_apply_types::{Job, JobGap, JobSpan, RelocationLayout, UnappliedPlaces};
 use bald_output_build::DebugBlob;
-use bald_output_content_tables::{digest, got, merge, validate};
-use bald_output_digest::DigestPartial;
-use bald_output_synthetic::{IpltLayout, NoteLayout, SectionValue, VeneerLayout, write as write_synthetic};
+use bald_output_content_gate::{ChunkGate, EarlyDigest};
+use bald_output_content_tables::{digest, got, merge};
+use bald_output_notes::{NoteLayout, SectionValue};
+use bald_output_synthetic::{IpltLayout, VeneerLayout, write as write_synthetic};
 use bald_par::Par;
 use bald_parallel_write::SharedMut;
 use bald_resolve_types::Resolution;
@@ -211,18 +211,9 @@ pub struct CopyMode {
     pub retained_merge_bytes: u64,
 }
 
-/// A chunk's early digest; [`EarlyDigest`]'s public field names the type.
-type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
-
 /// The copy's first error; `bald_output_compare::run`'s public signature
 /// names the type.
 type CopyError = bald_par::Mutex<Option<anyhow::Error>>;
-
-#[derive(Clone, Copy)]
-pub struct EarlyDigest<'a> {
-    pub boundary_chunk: usize,
-    pub early_partials: &'a [EarlyPartial],
-}
 
 pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
@@ -242,7 +233,7 @@ pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, outpu
     let gate = copy.early_digest.zip(chunks.as_ref()).filter(|_| copy.plan.ordered_chunk_bytes.is_some()).map(
         |(digest, chunks)| {
             let outsecs = copy.inputs.layout.relocation.outsecs;
-            gate::ChunkGate::new(chunks, digest, outsecs, output_view.as_mut_ptr() as usize)
+            ChunkGate::new(chunks, digest, outsecs, output_view.as_mut_ptr() as usize)
         },
     );
     let fill_code = |par: &Par| {

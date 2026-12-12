@@ -18,6 +18,7 @@ bald-output-stage.workspace = true
 anyhow.workspace = true
 memmap2.workspace = true
 bald-error.workspace = true
+bald-output-io-files.workspace = true
 bald-special-output.workspace = true
 
 [dev-dependencies]

@@ -1,7 +1,7 @@
 //! Convert explicitly binary inputs only after ordinary inputs select a machine.
-use crate::inputs::InputMode;
 use anyhow::Result;
 use bald_input_load::InputContext;
+use bald_pe_driver_inputs::InputMode;
 use std::path::PathBuf;
 
 pub fn prepare<'a>(

@@ -4,7 +4,7 @@ use bald_input_cache_state::{
     CacheCommit, fast_relink_committed, record_published_seal, recorded_build_id, settled_output,
 };
 use bald_input_name::metadata_identity;
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// Record the seal in the link's own cache session, so that no other link
@@ -60,31 +60,6 @@ fn capture_at(output: &Path, at: u64) -> Option<CacheOutputIdentity> {
     let after = file.metadata().ok()?;
     (before.is_file() && identity == CacheOutputIdentity::of(&after, metadata_identity(&after)))
         .then(|| identity.with_digest(Some(OutputDigest::new(Some(at), bytes))))
-}
-
-/// Metadata proves an unchanged source cheaply. If Cargo has uplifted it,
-/// the independent destination must instead match the pre-release content.
-pub(super) fn verifies(
-    par: &bald_par::Par,
-    before: &Metadata,
-    after: &Metadata,
-    destination: &File,
-    expected: Option<CacheOutputIdentity>,
-    links: bool,
-) -> bool {
-    let identity = |md: &Metadata| CacheOutputIdentity::of(md, metadata_identity(md));
-    // A new hard link moves only the ctime.
-    let same =
-        if links { metadata_identity(before) == metadata_identity(after) } else { identity(before) == identity(after) };
-    if same && expected.is_none_or(|seal| identity(before).with_digest(seal.digest()) == seal) {
-        return true;
-    }
-    expected.is_some_and(|seal| {
-        metadata_identity(before) == seal.identity()
-            && seal.digest().is_some_and(|digest| {
-                bald_input_cache_io::output_digest::matches_file(par, destination, before.len(), digest)
-            })
-    })
 }
 
 #[cfg(test)]

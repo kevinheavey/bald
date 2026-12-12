@@ -92,7 +92,7 @@ pub fn destination_key(path: &Path) -> Result<PathBuf> {
     if bald_special_output::is_special(path) {
         return Ok(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));
     }
-    bald_output_io::path_key(path)
+    bald_output_io_files::path_key(path)
 }
 
 pub fn contains_destination(keys: &[PathBuf], path: &Path) -> bool {
@@ -227,7 +227,7 @@ pub fn check_inputs<'a>(keys: &[PathBuf], inputs: impl IntoIterator<Item = &'a P
     for input in inputs {
         ensure!(
             !std::fs::canonicalize(input).is_ok_and(|path| contains_destination(keys, &path))
-                && !bald_output_io::path_key(input).is_ok_and(|path| contains_destination(keys, &path)),
+                && !bald_output_io_files::path_key(input).is_ok_and(|path| contains_destination(keys, &path)),
             "output artifact would replace input {}",
             input.display()
         );
