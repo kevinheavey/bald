@@ -1737,12 +1737,44 @@ loads 23 ms longer than on the 32-worker ELF-sized pool it had before
 the PE route; a merge pool on the idle hardware threads did not shorten
 the wait.
 
-`cargo test` binaries keep rustc's full links (the dev-link exception needs
-`CARGO_BIN_NAME` and excludes tests and build scripts). With incremental
-forced on, ruff_linter's test binary patched in 0.137 s against 0.41-0.45 s
-full, but each edit took 5.8 against 6.2 s because compiling dominates, and a
-change that rebuilds many test binaries would pay for each one's patch
-layout and relink cache. Cross-linker edit-loop numbers are in
+### Cargo test binaries: kept on full links
+
+`cargo test` binaries keep rustc's full links: the dev-link exception needs
+`CARGO_BIN_NAME`, which Cargo sets only for binaries and examples. An
+experimental build of 28b76aeb6a also gave the layout to Cargo executables
+without it (not build scripts or DLLs). It was measured on ruff 0.14.9's
+whole workspace: `cargo test --workspace`, 87 test executables. The bars,
+set beforehand, were: scratch builds under 5% slower, rebuilds after an edit
+faster, caches modest, and an identical test suite. Two failed:
+
+| ruff workspace tests | Full links (baseline) | Layout for tests |
+|---|---:|---:|
+| Relink all 87 from scratch, wall (3 rounds) | 24.2-29.3 s | 30.9-44.3 s |
+| Same, summed link time | 150-162 s | 228-312 s |
+| Edit `ruff_python_ast` (68 relinks), warm wall | 27.3-33.6 s | 17.5-20.1 s once patching |
+| Same, summed link time | 97-132 s | 26-40 s |
+| Executables, PDBs and caches, hard links counted once | 13.7 GB | 20.5 GB |
+| `cargo test --workspace` | 5986 passed, 4 failed | identical, from 38 of 68 patched |
+
+Of those two builds' other 60 links, 23 were null links, 26 full under the
+performance policy, and the rest full without a stated decline. Rebuilds were about 40% faster once patching. Every full
+relink cost 30-60% more: the first build, and the first build after anything
+that forces full links. The target directory also grew by half (images
+1.5 to 2.9 GB, PDBs 10.5 to 13.2 GB, cache state 0.26 to 2.9 GB). macOS
+measured the layout 21% slower over 351 test binaries
+(`bald_args_incremental::finish`); Windows patches save more because its full
+links write PDBs.
+
+There is no opt-in yet. `BALD_INCREMENTAL=1` does not override rustc's
+explicit `/OPT:REF` (0 of 68 patched), as `/INCREMENTAL` would not in
+`link.exe`. Only `-C link-arg=/INCREMENTAL -C link-arg=/OPT:NOREF`
+in `RUSTFLAGS` turns the layout on, and that applies to every target.
+
+Harness pitfalls: Bald's worker keeps writing a link's cache after the link
+returns, so a script must wait for it before deleting caches or timing the
+next build. Recopying the linker binary invalidates every cache. Concurrent
+wrapper processes appending to one log must write each record in one call.
+Cross-linker edit-loop numbers are in
 [BENCHMARKS](BENCHMARKS.md#pecoff-windows).
 
 ## Large pages acquired ahead on helper threads: not kept (EPYC, 2026-12-12)
