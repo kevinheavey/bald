@@ -279,8 +279,10 @@ pub fn place(
     // add one only where the image already agrees on that key and value.
     for argument in object.directive_values(bald_coff_directive_option::DirectiveOption::FailIfMismatch) {
         let agreed = argument.iter().position(|&byte| byte == b'=').is_some_and(|equal| {
-            let pair = (argument[..equal].to_vec(), argument[equal + 1..].to_vec());
-            state.fail_if_mismatch.as_ref().is_some_and(|pairs| pairs.binary_search(&pair).is_ok())
+            let pair = (&argument[..equal], &argument[equal + 1..]);
+            state.fail_if_mismatch.as_ref().is_some_and(|pairs| {
+                pairs.binary_search_by(|(key, value)| (key.as_slice(), value.as_slice()).cmp(&pair)).is_ok()
+            })
         });
         if !agreed {
             return Err(format!(
@@ -292,13 +294,12 @@ pub fn place(
         }
     }
     if let Some(name) = (object.symbols.iter().zip(&symbol_keys)).find_map(|(s, &k)| {
-        let name = object.symbol_name(s);
         (s.section_number == 0
             && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && (state.local_imports).binary_search(&(k, u32::MAX)).is_ok()
             && (state.local_imports).binary_search(&(k, u32::MAX - 1)).is_err()
             && (state.local_imports).binary_search(&(k, oi as u32)).is_err())
-        .then_some(name)
+        .then(|| object.symbol_name(s))
     }) {
         return Err(format!(
             "{} newly refers to `{}`, a local import a full link warns of (LNK4217)",
@@ -360,11 +361,7 @@ pub fn place(
             if keep[si] != Some(true) || !object.section_name_at(si).starts_with(b".CRT$") {
                 continue;
             }
-            let len = if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                header.size_of_raw_data.max(header.virtual_size)
-            } else {
-                header.size_of_raw_data
-            };
+            let len = header.contribution_size();
             if old.get(keys[si].as_slice()).is_none_or(|slot| slot.capacity != u64::from(len)) {
                 return Err("GNU CRT geometry changed its linker-script bounds".into());
             }
@@ -435,8 +432,7 @@ pub fn place(
         }
         let len = u64::from(header.size_of_raw_data);
         // /GUARD:CF aligns code to 16 bytes, as a full link does.
-        let align = align_of_characteristics(header.characteristics)
-            .max(if guard && header.characteristics & bald_coff_types::IMAGE_SCN_MEM_EXECUTE != 0 { 16 } else { 1 });
+        let align = header.contribution_alignment(guard);
         let bss = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
         // Its old self, unless that lies in another output section than the
         // one its name goes to: a slot there cannot hold it.
@@ -452,7 +448,7 @@ pub fn place(
                 format!("{} has no output section for {}", object.name, String::from_utf8_lossy(name))
             })?,
         };
-        let size = if bss { u64::from(header.virtual_size).max(len) } else { len };
+        let size = u64::from(header.contribution_size());
         // An output section no input filled in the full link is not in the
         // image: it has no address, so only empty sections may join it.
         if size != 0 && state.outputs[out as usize].rva == 0 {

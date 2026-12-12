@@ -220,12 +220,10 @@ fn repack_native(
                 .filter(|(_, (_, place))| !place.dropped() && !place.folded && place.out == source)
                 .map(move |(si, (header, place))| {
                     let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
-                    let size =
-                        if raw { header.size_of_raw_data } else { header.size_of_raw_data.max(header.virtual_size) };
                     Chunk {
                         old: place.off,
                         align: bald_coff_types::align_of_characteristics(header.characteristics),
-                        size: u64::from(size),
+                        size: u64::from(header.contribution_size()),
                         raw,
                         input: Some((oi, si)),
                     }

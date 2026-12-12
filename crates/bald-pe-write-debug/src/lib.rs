@@ -179,18 +179,8 @@ fn collect_pdb_module<'a>(
         }
         // Metadata itself is marked droppable from the PE image. Follow its
         // associative COMDAT to the code/data owner to decide PDB liveness.
-        let mut owner = section_index;
-        for depth in 0..=comdats.len() {
-            if depth == comdats.len() {
-                bail!("{}: cyclic debug COMDAT association", object.name);
-            }
-            match comdats[owner] {
-                Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
-                    owner = parent.index()
-                }
-                _ => break,
-            }
-        }
+        let owner = bald_pe_comdat::association_owner(comdats, section_index)
+            .with_context(|| format!("{}: cyclic debug COMDAT association", object.name))?;
         if owner != section_index && object_placements[owner].dropped() {
             continue;
         }

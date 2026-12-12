@@ -85,11 +85,7 @@ pub fn shape_selected(
         bytes.extend_from_slice(&align_of_characteristics(header.characteristics).to_le_bytes());
         let flags = header.characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
         bytes.extend_from_slice(&flags.to_le_bytes());
-        let size = if flags & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-            header.size_of_raw_data.max(header.virtual_size)
-        } else {
-            header.size_of_raw_data
-        };
+        let size = header.contribution_size();
         bytes.push(u8::from(size == 0));
         bytes.extend_from_slice(&(size % alignment).to_le_bytes());
         bytes.extend_from_slice(

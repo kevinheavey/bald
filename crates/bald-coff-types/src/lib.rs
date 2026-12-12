@@ -220,6 +220,24 @@ pub struct SectionHeader {
 }
 
 impl SectionHeader {
+    /// Size contributed by an input section. Only uninitialized data can
+    /// contribute virtual bytes beyond the raw size.
+    #[inline]
+    pub fn contribution_size(&self) -> u32 {
+        if self.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
+            self.size_of_raw_data.max(self.virtual_size)
+        } else {
+            self.size_of_raw_data
+        }
+    }
+
+    /// Guard CF raises the minimum alignment of executable targets to 16.
+    #[inline]
+    pub fn contribution_alignment(&self, guard_cf: bool) -> u64 {
+        let alignment = align_of_characteristics(self.characteristics);
+        if guard_cf && self.characteristics & IMAGE_SCN_MEM_EXECUTE != 0 { alignment.max(16) } else { alignment }
+    }
+
     /// The empty section an undefined section symbol declares, as lld-link
     /// makes it: `name` is the symbol's name cut to the header's eight bytes
     /// (lld copies it with `strncpy`, so `.mysect$2222` sorts as `.mysect$`),

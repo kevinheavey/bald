@@ -9,8 +9,8 @@
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{
-    IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ,
-    IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
+    IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC,
+    IMAGE_SYM_CLASS_WEAK_EXTERNAL,
 };
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::{NO_RVA, PeOptions};
@@ -307,12 +307,7 @@ fn section_table(text: &mut String, objects: &[CoffObject<'_>], prepared: &Prepa
             if placement.dropped() || placement.folded || at == 0 {
                 continue;
             }
-            let chars = header.characteristics;
-            let size = if chars & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                header.size_of_raw_data.max(header.virtual_size)
-            } else {
-                header.size_of_raw_data
-            };
+            let size = header.contribution_size();
             rows.push((at, placement.off, size.into(), object.section_name_at(section)));
         }
     }

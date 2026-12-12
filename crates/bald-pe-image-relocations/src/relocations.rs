@@ -203,18 +203,7 @@ fn apply_section(
         .local_rvas
         .get(job.object)
         .with_context(|| format!("{}: PE symbol state is missing object {}", object.name, job.object))?;
-    let context = RelocTargetContext {
-        objects,
-        absolutes: &symbols.absolutes,
-        unresolved: &symbols.unresolved,
-        definitions: &symbols.definitions,
-        alternate_names: &prepared.alternate_by_source,
-        coff_weak: &prepared.coff_weak_by_source,
-        local_rvas,
-        placements,
-        import_slot_rvas: &imports.slots,
-        thunk_rvas: &imports.thunks,
-    };
+    let context = RelocTargetContext { objects, local_rvas, placements, ..symbols.name_context(prepared, imports) };
     let roles = &prepared.comdats[job.object];
     let mut proof = opts.proof(object, job.object, job.section, roles);
     // Everything up to the field write depends only on the relocation's
@@ -791,18 +780,7 @@ pub fn entry_rva(
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
 ) -> Option<u64> {
-    let context = RelocTargetContext {
-        objects: &[],
-        absolutes: &symbols.absolutes,
-        unresolved: &symbols.unresolved,
-        definitions: &symbols.definitions,
-        alternate_names: &prepared.alternate_by_source,
-        coff_weak: &prepared.coff_weak_by_source,
-        local_rvas: &[],
-        placements: &[],
-        import_slot_rvas: &imports.slots,
-        thunk_rvas: &imports.thunks,
-    };
+    let context = symbols.name_context(prepared, imports);
     let target = bald_pe_resolve_target::resolve_name(name.as_bytes(), &context, || None).ok()?;
     if target.unresolved() {
         return None;

@@ -30,6 +30,7 @@ bald-pe-write-types.workspace = true
 rayon.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-reloc.workspace = true
+bald-pe-resolve-target.workspace = true
 
 [lints]
 workspace = true

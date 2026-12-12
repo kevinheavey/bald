@@ -2,6 +2,7 @@ use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_pe_names::names::NameMap;
+use bald_pe_resolve_target::RelocTargetContext;
 use bald_pe_section_symbols as section_symbols;
 use bald_pe_symbol_events::Definition;
 use bald_pe_write_plan::{Def, NO_RVA};
@@ -25,6 +26,27 @@ pub struct Symbols<'a> {
 }
 
 impl<'a> Symbols<'a> {
+    /// Name-only resolution needs no object-specific symbol slots or placements.
+    #[inline]
+    pub fn name_context<'s>(
+        &'s self,
+        prepared: &'s Prepared<'a>,
+        imports: &'s ImportAddresses,
+    ) -> RelocTargetContext<'s, 'a> {
+        RelocTargetContext {
+            objects: &[],
+            absolutes: &self.absolutes,
+            unresolved: &self.unresolved,
+            definitions: &self.definitions,
+            alternate_names: &prepared.alternate_by_source,
+            coff_weak: &prepared.coff_weak_by_source,
+            local_rvas: &[],
+            placements: &[],
+            import_slot_rvas: &imports.slots,
+            thunk_rvas: &imports.thunks,
+        }
+    }
+
     pub fn replace_definition(&mut self, name: &'a [u8], definition: Def) {
         // A later synthetic override can invalidate an input winner. Keep the
         // original collector as the fallback instead of publishing stale publics.

@@ -11,11 +11,7 @@ pub fn clear(
     allocation: Allocation,
     before: Option<Span>,
 ) -> Result<(), Decline> {
-    let header = headers
-        .sections
-        .iter()
-        .find(|h| u64::from(h.rva) == output.rva)
-        .ok_or("COMMON storage has no physical output header")?;
+    let (_, header) = headers.section_at(output.rva).ok_or("COMMON storage has no physical output header")?;
     let offset = allocation.rva.checked_sub(output.rva).ok_or("COMMON storage precedes its output")?;
     let end =
         offset.checked_add(allocation.size).filter(|&n| n <= output.size).ok_or("COMMON storage exceeds its output")?;

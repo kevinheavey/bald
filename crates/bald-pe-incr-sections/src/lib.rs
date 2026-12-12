@@ -53,11 +53,8 @@ pub fn prepare(
                     continue;
                 }
                 let current = changed.as_ref().unwrap_or(headers);
-                let number = current
-                    .sections
-                    .iter()
-                    .position(|h| u64::from(h.rva) == state.outputs[index].rva)
-                    .ok_or("input output has no section header")?;
+                let (number, _) =
+                    current.section_at(state.outputs[index].rva).ok_or("input output has no section header")?;
                 let out = &mut state.outputs[index];
                 let needed = out.reserve.1.max(u64::from(section.size_of_raw_data)).min(out.size);
                 if let Some(backed) = backing::ensure(out, current, number, needed, true, image)? {

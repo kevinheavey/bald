@@ -4,7 +4,6 @@
 mod linker;
 mod pdata;
 use bald_coff::CoffObject;
-use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
@@ -34,11 +33,7 @@ pub struct PdbInput<'p> {
 /// Each output section's 1-based number in the section headers, or 0 if the
 /// headers no longer list it.
 pub fn section_numbers(state: &State, headers: &Headers) -> Vec<u16> {
-    state
-        .outputs
-        .iter()
-        .map(|o| headers.sections.iter().position(|s| u64::from(s.rva) == o.rva).map_or(0, |i| i as u16 + 1))
-        .collect()
+    state.outputs.iter().map(|o| headers.section_at(o.rva).map_or(0, |(i, _)| i as u16 + 1)).collect()
 }
 
 pub struct PdbWrites {
@@ -180,11 +175,7 @@ pub fn update(
                 script_sequence: 0,
             };
             let header = &object.sections[p.section];
-            let size = if header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                header.size_of_raw_data.max(header.virtual_size)
-            } else {
-                header.size_of_raw_data
-            };
+            let size = header.contribution_size();
             let number = numbers[p.out as usize];
             if number == 0 {
                 continue;

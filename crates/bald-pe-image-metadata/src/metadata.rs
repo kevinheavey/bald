@@ -33,18 +33,7 @@ pub fn write_exports(
     let (Some(section_index), Some(plan)) = (prepared.edata_idx, &prepared.edata_plan) else {
         return Ok(input_edata(prepared));
     };
-    let context = RelocTargetContext {
-        objects: &[],
-        absolutes: &symbols.absolutes,
-        unresolved: &symbols.unresolved,
-        definitions: &symbols.definitions,
-        alternate_names: &prepared.alternate_by_source,
-        coff_weak: &prepared.coff_weak_by_source,
-        local_rvas: &[],
-        placements: &[],
-        import_slot_rvas: &imports.slots,
-        thunk_rvas: &imports.thunks,
-    };
+    let context = symbols.name_context(prepared, imports);
     let mut rvas = FxHashMap::default();
     for request in &prepared.export_requests {
         if request.forwarder {
@@ -301,15 +290,9 @@ pub fn pdb<'a>(
             reloc.symbol,
             &RelocTargetContext {
                 objects,
-                absolutes: &symbols.absolutes,
-                unresolved: &symbols.unresolved,
-                definitions: &symbols.definitions,
-                alternate_names: &prepared.alternate_by_source,
-                coff_weak: &prepared.coff_weak_by_source,
                 local_rvas: &symbols.local_rvas[oi],
                 placements: &prepared.placements[oi],
-                import_slot_rvas: &imports.slots,
-                thunk_rvas: &imports.thunks,
+                ..symbols.name_context(prepared, imports)
             },
             bald_pe_resolve_target::DiscardedLocal::Winner,
         )
@@ -409,11 +392,7 @@ pub fn pdb<'a>(
                     continue;
                 }
                 let placement = &prepared.placements[object_index][index];
-                let size = if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-                    section.size_of_raw_data.max(section.virtual_size)
-                } else {
-                    section.size_of_raw_data
-                };
+                let size = section.contribution_size();
                 let number = section_numbers[placement.out.index()];
                 // The relocation pass took the CRC of each section it
                 // copied: all but those of sections with no bytes in the
@@ -653,18 +632,7 @@ fn import_publics(
     }));
     // Weak aliases have no section-backed input public of their own.
     // Resolve them with the same policy as CodeView/runtime references.
-    let context = RelocTargetContext {
-        objects: &[],
-        absolutes: &symbols.absolutes,
-        unresolved: &symbols.unresolved,
-        definitions: &symbols.definitions,
-        alternate_names: &prepared.alternate_by_source,
-        coff_weak: &prepared.coff_weak_by_source,
-        local_rvas: &[],
-        placements: &[],
-        import_slot_rvas: &imports.slots,
-        thunk_rvas: &imports.thunks,
-    };
+    let context = symbols.name_context(prepared, imports);
     let thunk_addresses = std::cell::OnceCell::<rustc_hash::FxHashSet<u64>>::new();
     for &name in prepared.coff_weak_by_source.keys().chain(symbols.alias_publics.iter()) {
         let source = symbols
@@ -842,23 +810,8 @@ pub fn write_delay_imports(
     };
     // The helper is stdcall on x86: `___delayLoadHelper2@8`.
     let helper_name: &[u8] = if prepared.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" };
-    let helper = bald_pe_resolve_target::resolve_name(
-        helper_name,
-        &bald_pe_resolve_target::RelocTargetContext {
-            objects: &[],
-            absolutes: &symbols.absolutes,
-            unresolved: &symbols.unresolved,
-            definitions: &symbols.definitions,
-            alternate_names: &prepared.alternate_by_source,
-            coff_weak: &prepared.coff_weak_by_source,
-            local_rvas: &[],
-            placements: &[],
-            import_slot_rvas: &addresses.slots,
-            thunk_rvas: &addresses.thunks,
-        },
-        || None,
-    )
-    .with_context(|| format!("undefined delay import helper {}", String::from_utf8_lossy(helper_name)))?;
+    let helper = bald_pe_resolve_target::resolve_name(helper_name, &symbols.name_context(prepared, addresses), || None)
+        .with_context(|| format!("undefined delay import helper {}", String::from_utf8_lossy(helper_name)))?;
     let helper_rva = if helper.absolute() { helper.rva.wrapping_sub(image_base) } else { helper.rva };
     let rva = |id: bald_pe_write_types::OutputSectionId, offset| prepared.outsecs[id.index()].rva + offset;
     let output = bald_pe_import::delay::write(

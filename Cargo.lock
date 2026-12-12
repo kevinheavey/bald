@@ -16337,6 +16337,7 @@ dependencies = [
  "bald-pe-directory-merge",
  "bald-pe-image-buf",
  "bald-pe-names",
+ "bald-pe-resolve-target",
  "bald-pe-section-symbols",
  "bald-pe-symbol-events",
  "bald-pe-warning",

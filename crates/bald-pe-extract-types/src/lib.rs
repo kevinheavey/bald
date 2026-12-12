@@ -4,6 +4,7 @@ use bald_coff_archive as coff_archive;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED};
 use bald_pe_symbol_plan::SymbolPlan;
 use rayon::prelude::*;
+use std::mem::take;
 use std::sync::Arc;
 
 pub mod aliases;
@@ -195,16 +196,16 @@ impl<'a> ExtractionCache<'a> {
     /// Retain input policy and members committed by codegen; rebuild indexes.
     pub fn reset(&mut self) {
         *self = Self {
-            archive_origins: self.archive_origins.clone(),
-            scan_groups: self.scan_groups.clone(),
-            gnu_export_slots: self.gnu_export_slots.clone(),
-            gnu_member_events: std::mem::take(&mut self.gnu_member_events),
-            same_bytes: self.same_bytes.clone(),
-            eager_imports: self.eager_imports.clone(),
-            optional_roots: self.optional_roots.clone(),
-            script_defined: self.script_defined.clone(),
-            optional_gc_roots: std::mem::take(&mut self.optional_gc_roots),
-            retained_native_members: std::mem::take(&mut self.retained_native_members),
+            archive_origins: take(&mut self.archive_origins),
+            scan_groups: take(&mut self.scan_groups),
+            gnu_export_slots: take(&mut self.gnu_export_slots),
+            gnu_member_events: take(&mut self.gnu_member_events),
+            same_bytes: take(&mut self.same_bytes),
+            eager_imports: take(&mut self.eager_imports),
+            optional_roots: take(&mut self.optional_roots),
+            script_defined: take(&mut self.script_defined),
+            optional_gc_roots: take(&mut self.optional_gc_roots),
+            retained_native_members: take(&mut self.retained_native_members),
             rewrite_member: self.rewrite_member,
             ..Self::default()
         };
@@ -238,18 +239,15 @@ impl<'a> ExtractionCache<'a> {
         }
         // This join runs only after successful codegen. Speculative parses
         // never match an Arc in the extractor's actual ordered result.
-        let selected: rustc_hash::FxHashSet<_> =
-            objects.iter().filter(|o| native(o.data)).map(|o| Arc::as_ptr(o) as usize).collect();
+        let selected: rustc_hash::FxHashSet<_> = objects.iter().filter(|o| native(o.data)).map(Arc::as_ptr).collect();
         let locations: rustc_hash::FxHashMap<_, _> = self
             .objects
             .iter()
-            .filter(|(loc, o)| loc.1 != u64::MAX && selected.contains(&(Arc::as_ptr(o) as usize)))
-            .map(|(loc, o)| (Arc::as_ptr(o) as usize, *loc))
+            .filter(|(loc, o)| loc.1 != u64::MAX && selected.contains(&Arc::as_ptr(o)))
+            .map(|(loc, o)| (Arc::as_ptr(o), *loc))
             .collect();
-        self.retained_native_members = objects
-            .iter()
-            .filter_map(|o| locations.get(&(Arc::as_ptr(o) as usize)).map(|loc| (*loc, self.objects[loc].clone())))
-            .collect();
+        self.retained_native_members =
+            objects.iter().filter_map(|o| locations.get(&Arc::as_ptr(o)).map(|loc| (*loc, Arc::clone(o)))).collect();
         self.eager_imports = imports.to_vec();
         self.reset();
     }

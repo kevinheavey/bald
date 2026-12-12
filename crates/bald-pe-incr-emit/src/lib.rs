@@ -301,8 +301,7 @@ fn backed(
     offset: u64,
     len: u64,
 ) -> Result<(usize, usize), String> {
-    let header =
-        headers.sections.iter().find(|h| u64::from(h.rva) == output.rva).ok_or("zero fill has no output header")?;
+    let (_, header) = headers.section_at(output.rva).ok_or("zero fill has no output header")?;
     if output.file_off != u64::from(header.raw_offset) {
         return Err("zero fill has foreign file backing".into());
     }

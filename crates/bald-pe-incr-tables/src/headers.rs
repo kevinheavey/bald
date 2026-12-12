@@ -27,6 +27,32 @@ pub struct Headers {
 }
 
 impl Headers {
+    /// The first physical section starting exactly at this output RVA.
+    #[inline]
+    pub fn section_at(&self, rva: u64) -> Option<(usize, &SectionHeader)> {
+        self.sections.iter().enumerate().find(|(_, header)| u64::from(header.rva) == rva)
+    }
+
+    /// Bound the aligned extent at the next higher RVA, regardless of header order.
+    #[inline]
+    pub fn mapped_capacity(&self, header: &SectionHeader, extent: u32) -> u64 {
+        let mapped = u64::from(extent).next_multiple_of(u64::from(self.section_alignment.max(1)));
+        let next = self
+            .sections
+            .iter()
+            .filter(|h| h.rva > header.rva)
+            .map(|h| u64::from(h.rva - header.rva))
+            .min()
+            .unwrap_or(u64::MAX);
+        mapped.min(next)
+    }
+
+    /// Initialized bytes that fit both virtual and physical bounds.
+    #[inline]
+    pub fn backed_capacity(&self, header: &SectionHeader) -> u64 {
+        u64::from(header.raw_size).min(self.mapped_capacity(header, header.virtual_size))
+    }
+
     pub fn entry_file_offset(&self, image: &[u8]) -> Option<usize> {
         let rva = read_u32_le(image, self.optional + 16)?;
         (rva != 0).then_some(())?;
