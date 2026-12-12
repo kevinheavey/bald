@@ -1,4 +1,4 @@
-use bald_pe_write_plan::{ValidationOptions, validate_options};
+use bald_pe_write_validate::{ValidationOptions, validate_options};
 
 /// lld-link and GNU ld write a commit above its reserve as given.
 #[test]

@@ -11,16 +11,14 @@ rust-version.workspace = true
 [dependencies]
 bald-resolve-lazy-buffers.workspace = true
 bald-resolve-lazy-providers.workspace = true
-bald-resolve-extract-members.workspace = true
+bald-resolve-extract-symbols.workspace = true
 bald-resolve-extract-walks.workspace = true
 bald-resolve-extract-waiting.workspace = true
 bald-resolve-extract-queue.workspace = true
+bald-resolve-extract-speculate.workspace = true
 bald-resolve-scan-order.workspace = true
 anyhow.workspace = true
-rayon.workspace = true
-bald-execution.workspace = true
 rustc-hash.workspace = true
-bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 bald-resolve-extract-chosen.workspace = true
 bald-resolve-extract-types.workspace = true
@@ -33,4 +31,5 @@ workspace = true
 [dev-dependencies]
 bald-test-support-par.workspace = true
 bald-input-name = { path = "../bald-input-name" }
+bald-input-types = { path = "../bald-input-types" }
 bald-resolve-types = { path = "../bald-resolve-types" }

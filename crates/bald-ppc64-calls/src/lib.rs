@@ -19,8 +19,8 @@ use bald_input_types::{FileRef, GlobalId, ObjectFile, SymbolId, SymbolValue};
 use bald_layout_types::{PLT_ENTRY_SIZE, PltSlotId};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_IFUNC, GF_INTERPOSABLE};
-use bald_reloc_scan_ppc64::calls::{CallPlan, CallSite, plan_call};
 use bald_reloc_scan_ppc64::{RelaxedCall, section_has_tls_markers};
+use bald_reloc_scan_ppc64_calls::{CallPlan, CallSite, plan_call};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 

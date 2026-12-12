@@ -5,43 +5,12 @@
 //! https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-rsrc-section
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_resource_values::names::{EncounterOrder, Name, ordered};
+use bald_pe_resources_read::{Resource, align4, res_resources};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use bald_binary_read::{read_u16_le as u16_at, read_u32_le as u32_at};
-
 type Languages<'a> = BTreeMap<u32, (Cow<'a, [u8]>, u32, usize, String)>;
 type Names<'a> = BTreeMap<Name, Languages<'a>>;
-
-/// One resource: its type, name and language path, payload and code page.
-pub(super) struct Resource<'a> {
-    pub typ: Name,
-    pub name: Name,
-    pub language: u32,
-    pub data: &'a [u8],
-    pub codepage: u32,
-}
-
-fn name(bytes: &[u8], at: &mut usize) -> Option<Name> {
-    let first = u16_at(bytes, *at)?;
-    *at = at.checked_add(2)?;
-    if first == 0xffff {
-        let id = u16_at(bytes, *at)?;
-        *at = at.checked_add(2)?;
-        return Some(Name::Id(u32::from(id)));
-    }
-    let mut chars = Vec::new();
-    let mut ch = first;
-    while ch != 0 {
-        if chars.len() == u16::MAX as usize {
-            return None;
-        }
-        chars.push(ch);
-        ch = u16_at(bytes, *at)?;
-        *at = at.checked_add(2)?;
-    }
-    Some(Name::String(chars))
-}
 
 #[inline(never)]
 fn describe_id(id: u32, typ: bool) -> String {
@@ -108,9 +77,6 @@ fn name_level<'a>(
     }
     Some(())
 }
-fn align4(size: usize) -> Option<usize> {
-    Some(size.checked_add(3)? & !3)
-}
 fn directory(out: &mut Vec<u8>, count: usize, named: usize) -> Option<usize> {
     let count = u16::try_from(count).ok()?;
     let at = out.len();
@@ -127,42 +93,6 @@ fn entry<const CHILD: bool>(out: &mut [u8], at: usize, id: u32, offset: usize) -
     Le::put_at::<u32>(out, at, id);
     Le::put_at::<u32>(out, at + 4, offset | if CHILD { 0x8000_0000 } else { 0 });
     Some(())
-}
-
-/// The resources of a `.res` file, or `None` unless it is one this
-/// converter handles. Resource version and characteristics are discarded,
-/// like lld-link's resource directory writer.
-fn res_resources(bytes: &[u8]) -> Option<Vec<Resource<'_>>> {
-    // The canonical null resource header distinguishes .res from COFF.
-    if bytes.get(..32)?
-        != [0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    {
-        return None;
-    }
-    let mut resources = Vec::new();
-    let mut at = 32;
-    while at < bytes.len() {
-        let size = u32_at(bytes, at)? as usize;
-        let header_size = u32_at(bytes, at.checked_add(4)?)? as usize;
-        let start = at.checked_add(header_size)?;
-        let header = bytes.get(at..start)?;
-        let mut pos = 8;
-        let typ = name(header, &mut pos)?;
-        let name = name(header, &mut pos)?;
-        pos = align4(pos)?;
-        if pos.checked_add(16)? != header.len() {
-            return None;
-        }
-        let language = u32::from(u16_at(header, pos + 6)?);
-        let end = start.checked_add(size)?;
-        let data = bytes.get(start..end)?;
-        resources.push(Resource { typ, name, language, data, codepage: 0 });
-        at = align4(end)?;
-        if at > bytes.len() && end != bytes.len() {
-            return None;
-        }
-    }
-    Some(resources)
 }
 
 /// Each repeated resource key keeps its first definition and adds a
@@ -331,6 +261,7 @@ pub(super) fn object<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_binary_read::{read_u16_le as u16_at, read_u32_le as u32_at};
     #[test]
     fn precompiled_resource_language_ids_remain_u32() {
         let row = Resource { typ: Name::Id(10), name: Name::Id(1), language: 0x10003, data: b"x", codepage: 0 };
@@ -338,7 +269,7 @@ mod tests {
             super::object(&[], &[], vec![(String::new(), vec![row])], 0x8664, 0, (false, false), &mut Vec::new())
                 .unwrap();
         let mut object = bald_coff::CoffObject::parse("resources", &bytes).unwrap();
-        let rows = super::super::tree::take(&mut object).unwrap();
+        let rows = bald_pe_resources_read::take(&mut object).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].language, 0x10003);
     }

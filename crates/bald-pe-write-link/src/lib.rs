@@ -175,7 +175,7 @@ fn link_output<'a>(
             warn_multiple: opts.force_multiple,
         },
         delay_load: (&opts.delay_load, opts.delay_unload),
-        validation: bald_pe_write_plan::ValidationOptions {
+        validation: bald_pe_write_validate::ValidationOptions {
             machine: opts.machine,
             file_alignment: opts.file_alignment,
             section_alignment: opts.section_alignment,
@@ -464,7 +464,7 @@ fn link_output<'a>(
     let mut file = image::build(par, &prepared, &image_layout, symbol_room, image_target)?;
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
     bald_pe_directory_merge::zero_storage(par, &mut file, objects, &prepared)?;
-    bald_pe_write_prepare::zero_code_storage(par, &mut file, objects, &prepared)?;
+    bald_pe_write_zero_fill::zero_code_storage(par, &mut file, objects, &prepared)?;
     let mut section_numbers = layout::section_numbers(&prepared)?;
     phase("pe-image-copy");
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the

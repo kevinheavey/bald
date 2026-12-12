@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-ppc64-save-restore.workspace = true
 bald-dynamic.workspace = true
 bald-dso-aliases.workspace = true
 bald-got-types.workspace = true
@@ -31,6 +30,3 @@ bald-resolve-types.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-bald-output-plt-ppc64 = { path = "../bald-output-plt-ppc64" }

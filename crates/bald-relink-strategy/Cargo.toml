@@ -17,9 +17,9 @@ bald-output-retain.workspace = true
 bald-env.workspace = true
 bald-atomic-write.workspace = true
 bald-args-elf.workspace = true
-bald-binary-read.workspace = true
 bald-input-cache-io.workspace = true
 bald-relink-null.workspace = true
+bald-relink-strategy-inputs.workspace = true
 bald-input-storage.workspace = true
 bald-cache-path-policy.workspace = true
 bald-input-fingerprint.workspace = true
@@ -34,7 +34,6 @@ bald-input-cache-notes.workspace = true
 bald-input-load.workspace = true
 bald-cache-metadata-types.workspace = true
 bald-timing.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

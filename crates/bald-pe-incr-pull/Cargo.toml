@@ -11,10 +11,8 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-pe-incr-live-users.workspace = true
-bald-pe-incr-archive.workspace = true
-bald-input-storage.workspace = true
-bald-input-cache-manifest.workspace = true
 bald-pe-write-plan.workspace = true
+bald-pe-incr-pull-source.workspace = true
 bald-pe-incr-same-copy.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-refs.workspace = true

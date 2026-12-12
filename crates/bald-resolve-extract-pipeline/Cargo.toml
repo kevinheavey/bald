@@ -1,0 +1,27 @@
+[package]
+name = "bald-resolve-extract-pipeline"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-par.workspace = true
+bald-input-materialize.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-performance-policy.workspace = true
+bald-resolve-extract-chosen.workspace = true
+bald-resolve-extract-drain.workspace = true
+bald-resolve-extract-members.workspace = true
+bald-resolve-extract-queue.workspace = true
+bald-resolve-extract-types.workspace = true
+bald-resolve-extract-unordered.workspace = true
+bald-resolve-extract-worklist.workspace = true
+
+[lints]
+workspace = true

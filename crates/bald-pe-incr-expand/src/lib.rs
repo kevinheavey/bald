@@ -152,7 +152,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
     let mut gone = Vec::new();
     for (index, object) in state.objects.iter().enumerate() {
         known.insert(object.name.as_str());
-        let thin = bald_pe_incr_pull::source::thin_path(state, &object.name);
+        let thin = bald_pe_incr_pull_source::thin_path(state, &object.name);
         if let Some(path) = thin {
             known.insert(path);
         }
@@ -191,7 +191,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             // Its new native header, if any, cannot update generated users.
             if object.ranges.iter().all(|run| run.2 == 0)
                 && object.detail.as_ref().is_none_or(|detail| detail.sections.iter().all(|section| section.len == 0))
-                && bald_pe_incr_pull::source::has_lto(state)
+                && bald_pe_incr_pull_source::has_lto(state)
             {
                 return Some(Err(format!("{} requires LTO code generation", object.name)));
             }
@@ -297,7 +297,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         })
         .map(|(path, _)| path.as_str())
         .collect();
-    if !bald_pe_incr_pull::source::external_paths(par, state, &unknown) {
+    if !bald_pe_incr_pull_source::external_paths(par, state, &unknown) {
         return Err(format!("{} is not an object or archive of the last link", unknown[0]).into());
     }
     Ok((found, updates, gone, selected.is_some(), moved))

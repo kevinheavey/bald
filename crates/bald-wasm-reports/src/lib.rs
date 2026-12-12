@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-pub mod files;
 mod gc_names;
 pub mod reports;
 pub mod trace;

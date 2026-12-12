@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-pe-warning.workspace = true
-rayon.workspace = true
 bald-pe-script-plan.workspace = true
 bald-script-sections.workspace = true
 bald-input-file-name.workspace = true
@@ -36,6 +35,7 @@ bald-pe-export.workspace = true
 bald-pe-write-exports.workspace = true
 bald-pe-import.workspace = true
 bald-pe-write-plan.workspace = true
+bald-pe-write-validate.workspace = true
 bald-pe-write-sections.workspace = true
 bald-pe-section-discovery.workspace = true
 bald-pe-write-types.workspace = true

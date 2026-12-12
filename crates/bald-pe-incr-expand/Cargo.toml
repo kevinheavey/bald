@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-relink-reason.workspace = true
-bald-pe-incr-pull.workspace = true
+bald-pe-incr-pull-source.workspace = true
 bald-pe-incr-live-users.workspace = true
 bald-pe-incr-selection.workspace = true
 bald-pe-incr-model.workspace = true

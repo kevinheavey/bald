@@ -24,7 +24,7 @@ pub(super) struct DensePasses<'link> {
     eager: Vec<(Visit, usize, Event)>,
     read: usize,
     changed: FxHashSet<(u32, u32)>,
-    prepared: Vec<Option<super::prepared::Actions>>,
+    prepared: Vec<Option<bald_resolve_group_prepared::Actions>>,
 }
 impl<'link> DensePasses<'link> {
     pub(super) fn new(
@@ -148,7 +148,8 @@ impl<'link> DensePasses<'link> {
         files: &[T],
         rename: &R,
     ) {
-        self.prepared = super::prepared::collect(par, files, self.keys, self, rename);
+        let find = |hash, name: &[u8]| self.find(hash, name);
+        self.prepared = bald_resolve_group_prepared::collect(par, files, self.keys, &find, rename);
     }
 
     pub(super) fn extracted_member<R: Fn(&[u8]) -> Option<&'link [u8]>>(

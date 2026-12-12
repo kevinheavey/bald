@@ -1,10 +1,11 @@
 //! Bounded order proofs committed with the main state instead of a side store.
-use super::{MAGIC, admit_owner, decode, dirty_owners, encode, indices, owner_witness, require_physical_order};
+use super::{MAGIC, admit_owner, decode, dirty_owners, encode, owner_witness};
 use bald_cache_codec::{Cursor, write_usize};
 use bald_coff::CoffObject;
 use bald_input_cache_state::CacheRead;
 use bald_pe_incr_namespace::{self as namespace, semantic};
 use bald_pe_incr_roots::order::{Form, INLINE_LIMIT};
+use bald_pe_incr_selection_deps::{indices, require_physical_order};
 use bald_pe_incr_source_state::Pending;
 use bald_pe_incr_state::state::State;
 use bald_relink_reason::Decline;

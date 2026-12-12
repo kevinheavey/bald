@@ -1,3 +1,5 @@
+//! The external sources a re-placing PE patch reads: thin archive members
+//! and loose units outside the archives the image recorded.
 use bald_pe_incr_state::state::State;
 use std::cell::{LazyCell, RefCell};
 use std::collections::BTreeSet;
@@ -12,7 +14,7 @@ impl Default for Inputs {
     }
 }
 impl Inputs {
-    pub(crate) fn read(&self, path: &str) -> Result<&[u8], String> {
+    pub fn read(&self, path: &str) -> Result<&[u8], String> {
         let source =
             bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed or could not be read"))?;
         self.notes.borrow_mut().push(source.note.clone());
@@ -152,7 +154,7 @@ pub fn external_paths(par: &bald_par::Par, state: &State<'_>, paths: &[&str]) ->
 
 /// Keep the archive identity and resolve thin paths exactly as cold extraction.
 /// Returning the external path too lets a new pull read that same source once.
-pub(crate) fn location(
+pub fn location(
     archive: &str,
     member: &bald_coff_archive::Member<'_>,
     stored: &str,

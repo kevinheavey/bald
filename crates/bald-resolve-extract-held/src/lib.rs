@@ -1,5 +1,7 @@
+//! The --as-needed libraries archive extraction holds back until something
+//! needs them: the IR and script roots that keep them, and their release.
+//!
 //! A later archive COMMON cannot settle a DSO reference read before its provider.
-use crate::{HeldReferences, Worklist, keeps_seed};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, LazySym};
 use bald_resolve_extract_chosen::Chosen;
@@ -8,6 +10,7 @@ use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
+use bald_resolve_extract_worklist::{HeldReferences, Worklist, keeps_seed};
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::LazyTable;
 use rustc_hash::{FxHashMap, FxHashSet};
