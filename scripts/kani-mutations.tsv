@@ -1,4 +1,5 @@
 case	source	harness	before	after	expected assertion
+DRV2	driver-options-trie	lookup_matches_each_grammar_independently	short & !node.2	short	(short & bit != 0) == (joined && !exact && !longer)
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
@@ -102,6 +103,7 @@ RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.he
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
 RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)
+RES8	version-script-exact/index.rs	exact_collisions_obey_list_precedence	|entry| spelling(entry) == name	|entry| spelling(entry).len() == name.len()	found == expected
 RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	at <= *position as usize	positions[0] == rank
 WAS1	wasm-incr-reframe	partition_selects_the_first_containing_span	partition_point(|s| s.old.end <= at)	partition_point(|s| s.old.end < at)	selected == expected
 WAS1.caller	wasm-incr-reframe	offset_agrees_with_fixed_stride_at_the_cutover	large_section(rest, at)?	large_section(&rest[..rest.len()-1], at)?	actual == expected

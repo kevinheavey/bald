@@ -163,6 +163,17 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `564e3069cd`, Kani 0.68.0. DRV2 and RES8 passed with 3/3
+  and 4/4 covers. DRV2 checks both masks against four linear grammars
+  over five overlapping options, ASCII arguments of length zero to six
+  and both case modes. Removing exact-name priority failed the short
+  mask check. Trie generation is outside this proof.
+  RES8 uses one shard and a linear table with every hash equal. Two
+  ordered lists share a name. Compare all three owners with list order,
+  including both numeric ID orders, and check an equal-length miss and
+  an overlong miss. Matching by length alone failed the lookup oracle.
+  Parsing, hash table internals and worker scheduling are excluded.
+
 - Based on `a9cf263b16`, Kani 0.68.0. INIT3 and INIT4 each passed
   3/3 covers. INIT3 counts four ascending tokens split evenly across
   the high bit, then varies placement within the allocation. Matching
@@ -585,7 +596,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | RES5 | S | Open | [resolve-extract-onepass::decide](../crates/bald-resolve-extract-onepass/src/lib.rs#L267) | — | When the one-pass archive shortcut accepts, selected members and their order must match serial unresolved-demand processing. Bound to two providers and one consumer, varying weak demand, earlier definitions and a later dependency. Allow safe abstention and require a reachable fast path. |
 | RES6 | A | Sufficient | [dso-gnu-hash::find_hashed](../crates/bald-dso-gnu-hash/src/lib.rs#L240) | [visible_chain_prefers_first_strong_then_first_weak](../crates/bald-dso-gnu-hash/src/proofs.rs#L9) | A bucket hit must preserve the visible definition choice. Build three symbols with a chain collision, hidden versions and competing weak and strong entries. Compare with a linear lookup respecting chain termination and version visibility. |
 | RES7 | A | Sufficient | [gc-unwind::expand_live_dependents](../crates/bald-gc-unwind/src/lib.rs#L129) | [newly_armed_sources_reach_the_least_closed_set](../crates/bald-gc-unwind/src/proofs.rs#L8) | For two unwind dependencies and an ordinary edge, compare repeated expansion to a least fixed point. A newly marked source with no outgoing edge must still request another round. Cover duplicate targets. |
-| RES8 | A | Open | [version-script-exact::get](../crates/bald-version-script-exact/src/lib.rs#L130) | — | Three indexed spellings, one repeated name and colliding hashes must give the same node as a serial version-script lookup under the selected precedence. Check the longest-name shortcut and a missing name. |
+| RES8 | A | Sufficient | [version-script-exact::get](../crates/bald-version-script-exact/src/index.rs#L63) | [exact_collisions_obey_list_precedence](../crates/bald-version-script-exact/src/proofs.rs#L128) | Three indexed spellings, one repeated name and colliding hashes must give the same node as a serial version-script lookup under the selected precedence. Check the longest-name shortcut and a missing name. |
 | RES9 | A | Sufficient | [input-dedup::survivors](../crates/bald-input-dedup/src/lib.rs#L49) | [removed_indices_repair_all_boundaries](../crates/bald-input-dedup/src/proofs.rs#L3) | Four units and two sorted removals. Check stable retention and cursor repair for every boundary, including the one-past-end position. |
 
 ## Layout, scripts and ELF emission
@@ -651,7 +662,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | DRV1 | S | Open | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/resolution.rs#L6) | — | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
-| DRV2 | A | Open | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | — | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
+| DRV2 | A | Sufficient | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L25) | [lookup_matches_each_grammar_independently](../crates/bald-driver-options-trie/src/proofs.rs#L18) | Three overlapping option spellings with a short alias and a long equals form. Compare the two returned masks to a linear matcher for each participating grammar. Check exact-name priority and the longest joined prefix. |
 | DRV3 | A | Partial | [response::expand_cli](../crates/bald-response/src/lib.rs#L158) | [native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename](../crates/bald-response/tests/native_response_ownership.rs#L120) | Extend the single-file opening rule through a two-level expansion. Model only file reads. Compare token order and missing-file treatment with explicit expansion, including an escaped marker and an empty nested file. |
 | DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
 | DRV5 | A | Sufficient | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [dwarf32](../crates/bald-eh-frame-read/src/proofs.rs#L57) · [dwarf64](../crates/bald-eh-frame-read/src/proofs.rs#L62) · [mixed_formats_advance_to_the_terminator_or_fail_once](../crates/bald-eh-frame-read/src/proofs.rs#L68) | Feed one short and one extended record in sequence followed by a terminator. Check the second cursor, ID width and termination on every cut. Reject lengths that cannot be represented without wrapping. |
