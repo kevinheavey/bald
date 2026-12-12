@@ -42,10 +42,10 @@ impl<const N: usize> IndexedNames<N> {
 /// of the sparse relocation numbers assigned by the ABI.
 #[macro_export]
 macro_rules! define_relocations {
-    ($($(#[$attr:meta])* $vis:vis $name:ident = $value:expr),+ $(,)?) => {
+    ($lookup_vis:vis fn $lookup:ident; $($(#[$attr:meta])* $vis:vis $name:ident = $value:expr),+ $(,)?) => {
         $($(#[$attr])* $vis const $name: u32 = $value;)+
 
-        pub fn rtype_name(rtype: u32) -> Option<&'static str> {
+        $lookup_vis fn $lookup(rtype: u32) -> Option<&'static str> {
             #[allow(non_camel_case_types, reason = "use the ABI spellings as indices")]
             enum Index { $($name,)+ Count }
 
@@ -55,6 +55,12 @@ macro_rules! define_relocations {
                 $($name => Index::$name as usize,)+
                 _ => return None,
             })
+        }
+    };
+    ($($(#[$attr:meta])* $vis:vis $name:ident = $value:expr),+ $(,)?) => {
+        $crate::define_relocations! {
+            pub fn rtype_name;
+            $($(#[$attr])* $vis $name = $value,)+
         }
     };
 }
