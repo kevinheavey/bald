@@ -592,6 +592,17 @@ rebuilds after an edit faster, but scratch builds slower and larger) is in
 the performance notes. Scripts and findings are in
 [performance notes](performance-notes.md#windows-developer-edit-loops-ryzen-7700x-2026-12-12).
 
+Same host and day, Bald 9227c91d48. On a quiet machine, rust-analyzer's
+`dev-rel` final link (1.77 GB of inputs, `/OPT:REF,ICF`, `/DEBUG`) replayed
+cold 5 times each: Bald 0.572 s, RAD 0.864, LLD 1.567, `link.exe` 2.276.
+Inside a busy build Bald trails LLD. Relinking ruff's 87 workspace test
+executables while Cargo recompiles 42 crates at `-j 16` took 21.3 s with
+Bald, 18.5 with LLD, 23.5 with RAD and 23.0-23.3 with `link.exe`; Bald's
+build used about 50 s more CPU than LLD's. At `-j 1` the summed link times
+were 43.4 s for Bald (one worker under the jobserver; 15.4 s with it
+hidden), 49.0 for LLD, 24.7 for RAD and 65.5 for `link.exe`. Analysis is in
+the [performance notes](performance-notes.md#links-inside-a-busy-cargo-build-bald-trails-lld).
+
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster
 than LLD on the applications above, and 12.44 s for `chrome.dll`. The hosts
