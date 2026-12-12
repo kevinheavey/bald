@@ -433,6 +433,19 @@ ripgrep's are within 2% (see the 2026-12-12 sections of
 | Blender 4.5.3 | 0.900 s | 2.89 | 2.68 |
 | O3DE | 1.662 s | 2.41 | 2.84 |
 
+Three more programs (`scripts/bench-windows-apps.py --only ninja protoc
+rust-analyzer --rounds 6`), 2026-12-12, Bald 37d2acc029, same host;
+paired median ratios with 95% bootstrap intervals, every output of every
+arm validated. rust-analyzer 2026-12-07 is a release build with full
+debug information and no LTO (42 MB image, 556 MB PDB); protoc 33.6 is
+Abseil-heavy C++ compiled by MSVC; Ninja 1.13.2 is a small MSVC link:
+
+| Program | Bald | RAD/Bald | RAD large pages/Bald |
+|---|---:|---:|---:|
+| Ninja 1.13.2 (MSVC) | 78.9 ms | 1.66 [1.64, 1.67] | 1.73 [1.70, 1.89] |
+| protoc 33.6 (MSVC) | 0.241 s | 2.05 [2.04, 2.16] | 1.83 [1.81, 1.87] |
+| rust-analyzer 2026-12-07 | 0.365 s | 2.93 [2.87, 2.97] | 2.71 [2.68, 2.78] |
+
 Desktop settings, 2026-12-10, Bald 8927f9034b, same host
 (`scripts/bench-windows-apps.py --bald-no-large-pages`, 8 rounds, every
 output validated): desktop scheduler quanta (`Win32PrioritySeparation`
