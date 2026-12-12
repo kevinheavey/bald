@@ -31,11 +31,7 @@ fn gnu_lto_ir_symver_default_definition_does_not_need_a_later_as_needed_library(
     case.run("gcc", &["-O1", "-fPIE", "-c", "m.c"]);
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libd.so", "d.c", "-o", "libd.so"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("v_{driver}_ir.o");
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", &format!("v_{driver}.c"), "-o", &ir]);
         failures.push(case.check(
@@ -108,11 +104,7 @@ fn gnu_lto_member_whose_common_answers_a_reference_is_claimed_before_the_members
     );
     case.run("gcc", &["-O1", "-fPIE", "-c", "m.c"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let lib = format!("libA_{driver}.a");
         for src in ["t", "c"] {
             case.run(driver, &["-O1", "-flto", "-fPIE", "-c", &format!("{src}.c"), "-o", &format!("{src}_{driver}.o")]);
@@ -157,11 +149,7 @@ fn gnu_lto_common_displaced_by_an_as_needed_library_probes_no_later_ir_member() 
     case.run("gcc", &["-O1", "-fPIE", "-c", "m.c"]);
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libd.so", "d.c", "-o", "libd.so"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let (c, cm, lib) = (format!("c_{driver}.o"), format!("cm_{driver}.o"), format!("libA_{driver}.a"));
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "c.c", "-o", &c]);
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "cm.c", "-o", &cm]);
@@ -198,11 +186,7 @@ fn gnu_lto_reload_does_not_bind_a_later_ir_common_to_an_earlier_as_needed_librar
     );
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libd.so", "d.c", "-o", "libd.so"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let (m, c) = (format!("m_{driver}.o"), format!("c_{driver}.o"));
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "m.c", "-o", &m]);
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "c.c", "-o", &c]);
@@ -239,11 +223,7 @@ fn gnu_lto_common_is_displaced_by_a_strong_shared_definition_not_an_earlier_weak
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libw.so", "w.c", "-o", "libw.so"]);
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libd.so", "d.c", "-o", "libd.so"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("m_{driver}.o");
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "m.c", "-o", &ir]);
         failures.push(case.check(
@@ -277,11 +257,7 @@ fn gnu_lto_shared_output_ir_common_is_not_displaced_by_an_earlier_weak_library_d
     case.run("gcc", &["-O1", "-fPIC", "-c", "r.c"]);
     case.run("gcc", &["-O1", "-fPIE", "-c", "p.c"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("c_{driver}.o");
         case.run(driver, &["-O1", "-flto", "-fPIC", "-c", "c.c", "-o", &ir]);
         let result = |linker: &str| -> String {
@@ -334,11 +310,7 @@ fn gnu_lto_forced_root_displaced_ir_common_links_against_the_as_needed_library()
     case.write("d.c", "long s[1] = {111};\n");
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libd.so", "d.c", "-o", "libd.so"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let (m, c) = (format!("m_{driver}.o"), format!("c_{driver}.o"));
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "m.c", "-o", &m]);
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "c.c", "-o", &c]);
@@ -378,11 +350,7 @@ fn gnu_lto_group_rescan_does_not_load_an_ir_common_member_for_a_later_native_com
     case.run("gcc", &["-O1", "-fPIE", "-c", "m.c"]);
     case.run("gcc", &["-O1", "-fPIE", "-c", "c.c"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let (ir, lib) = (format!("cm_{driver}.o"), format!("libA_{driver}.a"));
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "cm.c", "-o", &ir]);
         case.run(&compiler_archiver(driver), &["rcs", &lib, &ir]);
@@ -415,11 +383,7 @@ fn gnu_lto_reload_lets_an_earlier_as_needed_library_replace_a_common_that_displa
     case.run("gcc", &["-O1", "-fPIE", "-c", "m.c"]);
     case.run("gcc", &["-O1", "-fPIC", "-shared", "-Wl,-soname,libd.so", "d.c", "-o", "libd.so"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let (w, c) = (format!("w_{driver}.o"), format!("c_{driver}.o"));
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "w.c", "-o", &w]);
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "c.c", "-o", &c]);

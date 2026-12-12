@@ -1,5 +1,5 @@
 use bald_test_support_base::elf_tools::{AARCH64_PIC, bald_ok, clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_elf::aarch64::{A, objdump, tools};
+use bald_test_support_elf::aarch64::{A, objdump};
 use bald_test_support_elf::elf_fixtures::IFUNC_DEF_SRC;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
@@ -53,11 +53,7 @@ fn tls_local_exec_resolves() {
     // variant 1 — TP points 16 bytes (the TCB) below the block, so a variable
     // at block offset k lands at TP+16+k. llvm-nm reports TLS symbol values as
     // their block offset, so the decoded ADD total must equal 16 + that.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = t.cc(
         "le.c",
         r"
@@ -82,11 +78,7 @@ fn tls_initial_exec_got_slot() {
     // --no-relax. For a module-local thread-local the retained slot is a
     // link-time constant: decode its address and confirm it equals 16 + the
     // block offset (the same TP-relative value local-exec would compute).
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let user = clang_object(
         &t.path("ieu.c"),
         r"
@@ -130,11 +122,7 @@ fn tls_imported_from_shared_library() {
     // cannot be resolved at link time: the loader fills the GOT slot via a
     // symbolic R_AARCH64_TLS_TPREL64 dynamic relocation. Verify the reloc and
     // the DT_NEEDED. (The DSO is built with lld; bald linking the client.)
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let libo = cc_tls(&t, "slib.c", "__thread int tv = 5;\nint read_tv(void){ return tv; }\n", "initial-exec", "-fpic");
     let so = lld_shared(&t, &libo, "libtls.so");
 
@@ -165,11 +153,7 @@ fn tls_general_dynamic_relaxes_to_local_exec() {
     // `movz x0,#hi; movk x0,#lo; nop; nop`, materializing the constant TP
     // offset. Decode the movz/movk pair and confirm it equals 16 + the block
     // offset (the same TP-relative value the LE tests validate).
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = cc_tlsdesc(
         &t,
         "gdl.c",
@@ -206,11 +190,7 @@ fn tls_general_dynamic_relaxes_to_initial_exec() {
     // the symbol's TP offset from a GOT slot the loader fills via
     // R_AARCH64_TLS_TPREL64. Verify the ADD/CALL slots became nops and the
     // dynamic relocation is present.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let libo = cc_tlsdesc(&t, "gdlib.c", "__thread int ev = 9;\nint touch(void){ return ev; }\n");
     let so = lld_shared(&t, &libo, "libev.so");
     let cli = cc_tlsdesc(
@@ -235,11 +215,7 @@ fn tls_general_dynamic_kept_in_shared_library() {
     // 16-byte descriptor resolved by R_AARCH64_TLSDESC — module-local ones
     // carry their block offset as the addend, imported ones bind to a dynsym
     // symbol. Verify both forms and that the descriptor sequence survives.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     // The setters keep clang from folding reads of a never-written `static
     // __thread` to a constant; the variables stay `static` so they get
     // module-local descriptors rather than symbolic ones.
@@ -303,11 +279,7 @@ fn ifunc_static_iplt_and_irelative() {
     // An STT_GNU_IFUNC reference resolves to a canonical .iplt stub whose
     // .igot slot the resolver fills at startup via R_AARCH64_IRELATIVE (in
     // .rela.iplt for a static link).
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let def = t.cc("ifdef.c", IFUNC_DEF_SRC);
     let usr = t.cc("ifuse.c", IFUNC_USE_SRC);
     assert_reloc_names_ifunc(&usr);
@@ -372,11 +344,7 @@ fn ifunc_pie_emits_dynamic_irelative() {
     // In a PIE the IRELATIVE record moves to .rela.dyn (ld.so processes it).
     // Verify ET_DYN and that the IRELATIVE addend is the (base-relative)
     // resolver address.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let def = t.cc("ifpdef.c", IFUNC_DEF_SRC);
     let usr = t.cc("ifpuse.c", IFUNC_USE_SRC);
     assert_reloc_names_ifunc(&usr);
@@ -397,11 +365,7 @@ fn tls_local_exec_movw_and_load_store_forms_resolve() {
     // the load/store itself (TLSLE_LDST*_TPREL_LO12). The checked MOVW
     // forms are signed: the assembler writes MOVN, which a non-negative
     // offset turns into MOVZ. Offsets an instruction cannot hold are refused.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let tls = "\n .section .tbss,\"awT\",@nobits\n .p2align 3\n .globl small, big\n\
                small: .zero 8\n .zero 0x12340\nbig: .zero 8\n";
     let object = t.cc(

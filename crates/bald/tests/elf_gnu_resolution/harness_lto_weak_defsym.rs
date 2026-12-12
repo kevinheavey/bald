@@ -69,11 +69,7 @@ fn gnu_lto_ir_common_before_an_ir_weak_definition_yields_to_an_earlier_weak_libr
     let libw = case.shared("w");
     let m = case.object("gcc", "m", false, "-fPIE");
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let c = case.object(driver, "c", true, "-fPIE");
         let iw = case.object(driver, "iw", true, "-fPIE");
         failures.push(case.check(
@@ -106,11 +102,7 @@ fn gnu_lto_ir_common_beats_a_later_native_weak_definition_beside_a_weak_library(
     let libw = case.shared("w");
     let ow = case.object("gcc", "ow", false, "-fPIE");
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let m = case.object(driver, "m", true, "-fPIE");
         let c = case.object(driver, "c", true, "-fPIE");
         failures.push(case.check(
@@ -144,11 +136,7 @@ fn gnu_lto_common_beside_an_ir_weak_member_displaced_by_a_library_extracts_no_la
     let libd = case.shared("d");
     let m = case.object("gcc", "m", false, "-fPIE");
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let c = case.object(driver, "c", true, "-fPIE");
         let (libw, libdd) = (format!("libW_{driver}.a"), format!("libD_{driver}.a"));
         let iw = case.object(driver, "iw", true, "-fPIE");
@@ -180,11 +168,7 @@ fn gnu_lto_reload_needs_a_strong_library_after_a_weak_one_for_a_later_ir_common(
     case.write("c.c", "__attribute__((common)) long s[1];\nlong get(void) { return s[0]; }\n");
     let (libw, libd) = (case.shared("w"), case.shared("d"));
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let m = case.object(driver, "m", true, "-fPIE");
         let c = case.object(driver, "c", true, "-fPIE");
         failures.push(case.check(
@@ -217,11 +201,7 @@ fn gnu_lto_reload_needs_an_as_needed_library_for_a_provided_name_an_ir_common_de
     case.write("prov.ld", "PROVIDE(s = s_fb);\n");
     let libd = case.shared("d");
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let e = case.object(driver, "e", true, "-fPIC");
         let c = case.object(driver, "c", true, "-fPIC");
         failures.push(case.check(
@@ -296,11 +276,7 @@ fn gnu_lto_defsym_defined_ir_reference_does_not_need_an_as_needed_library() {
     case.write("d.c", &library_source("d", "long s[1] = {11};"));
     let libd = case.shared("d");
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let m = case.object(driver, "m", true, "-fPIE");
         failures.push(case.check(
             driver,
@@ -330,11 +306,7 @@ fn gnu_lto_script_conditional_reads_a_name_an_ir_common_defines() {
     let libw = case.shared("w");
     let e = case.object("gcc", "e", false, "-fPIC");
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let c = case.object(driver, "c", true, "-fPIC");
         failures.push(case.check(
             driver,

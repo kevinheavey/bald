@@ -6,10 +6,7 @@ use std::{path::Path, process::Command};
 /// tooling can read.
 #[test]
 fn chained_fixups_executable_runs_and_is_readable() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "cf.c",
         "extern int snprintf(char*, unsigned long, const char*, ...);\n\
@@ -85,10 +82,7 @@ fn images_carry_a_deterministic_uuid() {
 /// symbolicating a stripped image.
 #[test]
 fn function_starts_cover_statics_too() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "fs.c",
         r"
@@ -130,10 +124,7 @@ int main(void){ return exported_one(3); }
 #[cfg(unix)]
 fn unchanged_relink_is_a_no_op_but_still_correct() {
     use std::os::unix::fs::PermissionsExt;
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let src = "int helper(int x){ return x * 2; }\nint main(void){ return helper(11); }";
     let o = t.cc("nl.c", src);
 
@@ -252,10 +243,7 @@ fn hidden_definitions_stay_out_of_the_exports() {
 /// `operator new`) sets MH_WEAK_DEFINES, so libc++'s own calls reach it.
 #[test]
 fn operator_new_replacement_serves_the_library_too() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc_with(
         "new.cpp",
         "#include <cstdlib>\n#include <new>\n#include <sstream>\n\

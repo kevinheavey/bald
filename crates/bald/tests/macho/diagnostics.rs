@@ -1,6 +1,6 @@
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_macho::macho::{
-    ARM64, Md, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, native_sdk, nm, nm_with,
+    ARM64, Md, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, nm, nm_with,
 };
 use std::{path::Path, process::Command};
 
@@ -51,10 +51,7 @@ fn demangle_renders_cpp_symbols_in_diagnostics() {
 /// and an absolute object path, so dsymutil works from any directory.
 #[test]
 fn debug_map_names_the_source_and_an_absolute_object_path() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let obj = t.path("srcname.o");
     std::fs::write(
         t.path("srcname.c"),
@@ -127,10 +124,7 @@ fn debug_map_names_the_source_and_an_absolute_object_path() {
 /// `-map`, `-S` and `-t` do what ld64 does with them.
 #[test]
 fn map_init_strip_and_trace_are_honoured() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("flags.c", "int fl_helper(int x){ return x*3; }\nint main(void){ return fl_helper(2)+1; }\n");
 
     // -map: a link map naming the inputs, sections and symbol sizes.
@@ -166,10 +160,7 @@ fn map_init_strip_and_trace_are_honoured() {
 /// loading it.
 #[test]
 fn init_flag_runs_the_named_function_at_load() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let lib =
         t.cc("initlib.c", "static int ran = 0;\nvoid my_init(void){ ran = 1; }\nint get_ran(void){ return ran; }\n");
     let dylib = t.link_to_ok("libinit.dylib", &[&lib], &sdk.with(&["-dylib", "-init", "_my_init"]));
@@ -207,10 +198,7 @@ fn init_flag_runs_the_named_function_at_load() {
 /// out of an archive. (`-init` is only valid for a dylib, as in ld64.)
 #[test]
 fn dead_strip_keeps_the_init_function() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let init_object = t.cc("dead_init.c", "extern int ran;\nvoid dead_init(void){ ran = 40; }\n");
     let main_object = t.cc("dead_main.c", "int ran = 0;\nint get_ran(void){ return ran + 2; }\n");
     let archive = t.archive("libdeadinit.a", &[&init_object]);
@@ -279,10 +267,7 @@ fn eager_definition_prevents_archive_duplicate_from_being_pulled() {
 /// as with gtest_main.
 #[test]
 fn entry_symbol_pulls_its_archive_member() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let m = t.cc("em_main.c", "int em_worker(void);\nint main(void){ return em_worker(); }\n");
     let w = t.cc("em_worker.c", "int em_worker(void){ return 42; }\n");
     let archive = t.archive("libem.a", &[&m]);
@@ -296,10 +281,7 @@ fn entry_symbol_pulls_its_archive_member() {
 /// `high8`); libc++ marks non-unique type names this way.
 #[test]
 fn chained_rebase_keeps_a_tag_in_the_top_byte() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // C rejects this initializer, so it is written in assembly.
     let asm = t.cc(
         "tagged.S",

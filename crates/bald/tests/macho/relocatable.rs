@@ -1,8 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{macho_sections, section, symbol_table};
 use bald_test_support_macho::macho::{
-    Md, assert_success, can_execute_macho, exit_code, exports_text, have_tools, ld64, llvm_tool, native_sdk, nm_with,
-    objdump, run,
+    Md, assert_success, can_execute_macho, exit_code, exports_text, have_tools, ld64, llvm_tool, nm_with, objdump, run,
 };
 use std::{
     path::{Path, PathBuf},
@@ -30,10 +29,7 @@ fn cstring_bytes(p: &Path) -> u64 {
 /// one linked directly.
 #[test]
 fn r_partial_link_output_relinks_and_runs() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let a = t.cc(
         "ra.c",
         r#"
@@ -530,10 +526,7 @@ fn r_drops_orphaned_exception_tables_but_no_live_ones() {
 /// under -r, and every reference still reads the right bytes.
 #[test]
 fn r_coalesces_identical_c_strings() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // The same long literal in both inputs, plus one of each's own.
     let a = t.cc(
         "lita.c",
@@ -584,10 +577,7 @@ fn r_coalesces_identical_c_strings() {
 /// objects.
 #[test]
 fn r_emits_a_debug_map_so_the_result_stays_debuggable() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let a = t.cc_with(
         "dm1.c",
         "int dm_helper(int x){ return x*3; }\nint dm1(int x){ return dm_helper(x)+1; }\n",

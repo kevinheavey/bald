@@ -3,8 +3,7 @@ use bald_test_support_macho::image::{
     LC_LOAD_DYLIB, LC_RPATH, dylib_commands, load_commands, read_at_vmaddr, segments,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, can_execute_macho, exit_code, have_clangxx, have_tools, ld64, native_sdk, nm, nm_with, objdump,
-    run, sym_addr,
+    ARM64, Md, Sdk, can_execute_macho, exit_code, have_clangxx, have_tools, ld64, nm, nm_with, objdump, run, sym_addr,
 };
 use std::collections::{HashMap, HashSet};
 use std::{path::Path, process::Command};
@@ -380,10 +379,7 @@ fn icf_distinguishes_personalities_and_unwind_encodings() {
 /// addresses, not just a smaller output.
 #[test]
 fn icf_folds_identical_functions_to_one_address() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let a = t.cc("ia.c", &format!("int alpha{FOLDABLE_BODY}"));
     let b = t.cc("ib.c", &format!("int beta{FOLDABLE_BODY}"));
     let m = t.cc(
@@ -598,10 +594,7 @@ fn macho_symbol_table_is_not_thinner_than_ld64s() {
 /// `___dso_handle` is synthesized by the linker, at the mach header.
 #[test]
 fn dso_handle_is_synthesized_at_the_mach_header() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // C spells `___dso_handle` as `__dso_handle`. `volatile` stops clang
     // folding the comparison of two distinct externs to a constant.
     let o = t.cc(
@@ -621,10 +614,7 @@ fn dso_handle_is_synthesized_at_the_mach_header() {
 /// sections, which is legal.
 #[test]
 fn thread_locals_with_mixed_alignment_link_and_run() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "tls.c",
         "_Thread_local char tc = 7;\n\
@@ -652,10 +642,7 @@ fn thread_locals_with_mixed_alignment_link_and_run() {
 /// NSArray lives in CoreFoundation, which Foundation re-exports.
 #[test]
 fn objc_framework_and_reexported_classes_link_and_run() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let src = t.path("g.m");
     std::fs::write(
         &src,
@@ -705,10 +692,7 @@ int main(void) {
 /// rather than GOT_LOAD resolving to the variable's contents.
 #[test]
 fn common_symbol_referenced_through_the_got_gets_a_slot() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // -fcommon for tentative definitions; the other TU reaches them through
     // GOT_LOAD relocations.
     let flags = ["-isysroot", &sdk.path, "-fcommon", "-O1"];
@@ -728,10 +712,7 @@ fn common_symbol_referenced_through_the_got_gets_a_slot() {
 /// the same library to different files.
 #[test]
 fn one_load_dylib_per_install_name() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("dup.c", "int main(void){ return 42; }\n");
     let exe = t.link_ok(
         &[&o],
@@ -754,10 +735,7 @@ fn one_load_dylib_per_install_name() {
 /// larger than a page so it extends past the file-backed part of __DATA.
 #[test]
 fn bss_reads_as_zero_at_startup() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "bss.c",
         "static char big_bss[300000];\n\

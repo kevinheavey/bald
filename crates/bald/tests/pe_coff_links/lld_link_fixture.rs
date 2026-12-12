@@ -75,6 +75,10 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
+    pub(crate) fn with_tools(extra: &[&str]) -> Option<Self> {
+        available(extra).then(Self::new)
+    }
+
     pub(crate) fn new() -> Self {
         Fixture { t: P::new(), cache: None }
     }

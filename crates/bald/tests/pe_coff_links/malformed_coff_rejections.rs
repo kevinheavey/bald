@@ -5,15 +5,11 @@ use crate::absolute_symbol_relocations::bald_threads;
 use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::u32_at;
 
 #[test]
 fn missing_symbol_sections_are_diagnosed_before_ordering() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.cc(
         "bad",
         ".text\n.globl entry\nentry:ret\n.globl __DELAY_IMPORT_DESCRIPTOR_x\n__DELAY_IMPORT_DESCRIPTOR_x:ret\n",
@@ -43,10 +39,7 @@ fn put32(data: &mut [u8], at: usize, value: u32) {
 
 #[test]
 fn long_associative_comdat_chains_do_not_use_the_stack() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let count = 100_000usize;
     let code = 56 + 40 * count;
     let symbols = code + 1;
@@ -101,10 +94,7 @@ fn long_associative_comdat_chains_do_not_use_the_stack() {
 
 #[test]
 fn partial_exception_records_are_rejected() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in [Arch::X64, Arch::Arm64] {
         for size in [1, 7, 13] {
             let object = f.cc(
@@ -152,10 +142,7 @@ fn named_object(big: bool, size: u32, offset: u32, table: &[u8]) -> (Vec<u8>, Ve
 /// the length field, never names.
 #[test]
 fn long_names_must_end_inside_the_declared_string_table() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let object = f.path("mutation.obj");
     let archive = f.path("mutation.lib");
@@ -193,10 +180,7 @@ fn long_names_must_end_inside_the_declared_string_table() {
 /// An empty string table is legal (as cvtres writes) when no long name uses it.
 #[test]
 fn string_tables_may_be_empty_or_end_without_a_terminator_after_names() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let object = f.path("names.obj");
     for big in [false, true] {
@@ -215,10 +199,7 @@ fn string_tables_may_be_empty_or_end_without_a_terminator_after_names() {
 /// The extent must be checked, including against u32 overflow.
 #[test]
 fn section_raw_data_past_end_of_file_is_rejected() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let consumer = f.cc("consumer", ".text\n.globl entry\nentry:\nmovl value(%rip), %eax\nret\n", Arch::X64);
     for (case, patch) in [("one_past", 1u32), ("far_past", 0x1000), ("wraps", u32::MAX)] {
         let provider = f.cc(case, ".text\n.globl value\nvalue:\n.long 42\nret\n", Arch::X64);

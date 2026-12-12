@@ -85,6 +85,11 @@ impl Default for Md {
 }
 
 impl Md {
+    pub fn with_native_sdk() -> Option<(Self, Sdk)> {
+        let sdk = native_sdk()?;
+        Some((Self::new(), sdk))
+    }
+
     pub fn with_tools() -> Option<Self> {
         Self::with_tools_quiet().or_else(|| bald_test_support_base::skip("clang/llvm tools for Mach-O are missing"))
     }

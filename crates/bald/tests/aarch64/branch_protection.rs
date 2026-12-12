@@ -137,11 +137,7 @@ fn plt(image: &Path) -> Vec<u32> {
 
 #[test]
 fn bti_images_pad_the_plt_and_announce_it() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let (main, so) = inputs(&t, Some(BTI | PAC | GCS));
     let exe = link(&t, "bti", &[], &[&main, &so]);
     assert_eq!(features(&exe), BTI | PAC | GCS);
@@ -179,11 +175,7 @@ fn bti_images_pad_the_plt_and_announce_it() {
 
 #[test]
 fn pac_plt_authenticates_entries() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let (main, so) = inputs(&t, None);
     let exe = link(&t, "pac", &["-z", "pac-plt"], &[&main, &so]);
     // GNU ld changes only the PLT; ld.lld also marks the output PAC.
@@ -221,11 +213,7 @@ fn pac_plt_authenticates_entries() {
 
 #[test]
 fn force_bti_and_reports_name_unmarked_inputs() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let (plain, so) = inputs(&t, None);
     let exe = t.path("forced");
     let output = bald_ok(
@@ -255,11 +243,7 @@ fn force_bti_and_reports_name_unmarked_inputs() {
 
 #[test]
 fn gcs_options_set_clear_and_report_the_bit() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let (marked, so) = inputs(&t, Some(BTI | GCS));
     let exe = link(&t, "never", &["-z", "gcs=never"], &[&marked, &so]);
     assert_eq!(features(&exe), BTI);
@@ -306,11 +290,7 @@ fn gcs_options_set_clear_and_report_the_bit() {
 
 #[test]
 fn gcs_report_dynamic_names_unmarked_libraries() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     // libx.so is marked BTI, PAC and GCS; liby.so only BTI.
     let (main, marked) = inputs(&t, Some(BTI | GCS));
     let lib = object(&t, "liby.s", Some(BTI), ".text\n.globl why\n.type why, %function\nwhy:\n    bti c\n    ret\n");
@@ -395,11 +375,7 @@ fn attributed(t: &A, name: &str, attrs: Option<u32>, note_bits: Option<u32>) -> 
 
 #[test]
 fn build_attributes_give_feature_bits() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let static_link = |out: &str, args: &[&str], inputs: &[&Path]| {
         let exe = t.path(out);
         let all = [&["-static", "-e", "_start"][..], args].concat();
@@ -489,11 +465,7 @@ fn corrupt_property_notes_are_not_trusted() {
 
 #[test]
 fn bti_ifunc_stubs_open_with_a_pad() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let main = object(
         &t,
         "ifunc.s",
@@ -624,11 +596,7 @@ fn veneer_target(image: &Path, veneer: u64) -> u64 {
 
 #[test]
 fn bti_veneers_reach_unpadded_targets_through_pads() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let exe = link_far(&t, "far_bti", &far_calls(&t, Some(BTI)));
     let start = section(&exe, ".text").map_or(0, |(address, _)| address);
     let local = sym_addr(&exe, "far_local");
@@ -706,11 +674,7 @@ fn bti_pads_survive_a_linker_script() {
 /// exposed to the loader via PT_GNU_PROPERTY.
 #[test]
 fn mold_property_note_intersection_and_segment() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let start = object(&t, "start.s", Some(BTI | PAC), ".text\n.globl _start\n_start: bti c; ret\n");
     let standard = object(&t, "standard.s", Some(BTI | PAC), ".text\nstandard: bti c; ret\n");
     let bti = object(&t, "bti.s", Some(BTI), ".text\nbti_only: bti c; ret\n");
@@ -733,11 +697,7 @@ fn mold_property_note_intersection_and_segment() {
 /// two BTI targets. Both calls must reach a pad paired with the kept body.
 #[test]
 fn mold_far_bti_landing_pad_follows_icf_representative() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let object = object(
         &t,
         "fold.s",

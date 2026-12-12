@@ -42,6 +42,12 @@ struct T {
 }
 
 impl T {
+    fn with_tools() -> Option<Self> {
+        tools()
+            .then(Self::new)
+            .or_else(|| bald_test_support_base::skip("no 32-bit toolchain or no ia32 emulation on this host"))
+    }
+
     fn new() -> T {
         T { dir: tempfile::tempdir().expect("tempdir"), objects: Vec::new() }
     }
@@ -210,11 +216,7 @@ int helper(int x) { return x + data_value / 20; }
 
 #[test]
 fn i386_static_executable_runs() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc("main.c", MAIN, false);
     t.cc("helper.c", HELPER, false);
     let exe = t.link_ok("prog", &[]);
@@ -241,11 +243,7 @@ fn i386_static_executable_runs() {
 /// `R_386_GOTOFF` and a GOT whose slots are four bytes wide.
 #[test]
 fn i386_position_independent_objects_link_through_the_got() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc("main.c", MAIN, true);
     t.cc("helper.c", HELPER, true);
     let exe = t.link_ok("prog", &[]);
@@ -266,11 +264,7 @@ fn i386_position_independent_objects_link_through_the_got() {
 /// be something a later link can use. Both linkers get a turn at that.
 #[test]
 fn i386_relocatable_output_is_rel_and_links_again() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc("main.c", MAIN, false);
     t.cc("helper.c", HELPER, false);
     let partial = t.link_ok("partial.o", &["-r"]);
@@ -299,11 +293,7 @@ fn i386_relocatable_output_is_rel_and_links_again() {
 /// easy to miss because REL carries that addend in .data, not in .rel.data.
 #[test]
 fn i386_relocatable_rebases_implicit_section_symbol_addends() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc(
         "start.c",
         r#"
@@ -335,11 +325,7 @@ void _start(void) { sys_exit(transform_ptr(9)); }
 /// real-mode trampoline is: fixed addresses, no dynamic anything.
 #[test]
 fn i386_linker_script_places_a_fixed_image() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc("main.c", MAIN, false);
     t.cc("helper.c", HELPER, false);
     let script = t.path("place.ld");
@@ -556,11 +542,7 @@ fn i386_shared_library_is_usable_by_both_linkers() {
 /// word, concurrently, so each has to store the addend.
 #[test]
 fn i386_symbolic_words_in_a_shared_library_hold_only_their_addends() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc(
         "lib.c",
         "int common_var __attribute__((common));\nint bss_var;\nint data_var = 5;\n\
@@ -688,11 +670,7 @@ fn i386_ifunc_resolves_at_startup() {
 /// sections, the same behaviour, the same exit code.
 #[test]
 fn i386_output_agrees_with_ld() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc("main.c", MAIN, false);
     t.cc("helper.c", HELPER, false);
     let ours = t.link_ok("ours", &[]);
@@ -825,11 +803,7 @@ int main(void) {
 /// thread-local of its own, is the descriptor's second word.
 #[test]
 fn i386_tls_descriptors_relax_in_executables_and_stay_in_libraries() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     let desc = t.path("desc.c");
     std::fs::write(&desc, "extern __thread int x;\nint *desc_addr(void) { return &x; }\n").unwrap();
     let flags = [
@@ -1020,11 +994,7 @@ fn i386_pc_relative_references_to_absolute_symbols_are_refused_in_pic_output() {
 /// protected and hidden symbols, and executables keep linking.
 #[test]
 fn i386_pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libraries() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_tools() else { return };
     let assemble = |src: &Path| {
         let obj = src.with_extension("o");
         let out = Command::new("cc").args(["-m32", "-c", "-o"]).arg(&obj).arg(src).output().expect("run cc");
@@ -1334,11 +1304,7 @@ int main() {
 /// values, and no refusal.
 #[test]
 fn i386_debug_sections_take_pc_relative_words_in_pic_output() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_tools() else { return };
     let src = t.path("debug.s");
     std::fs::write(
         &src,
@@ -1645,11 +1611,7 @@ getx:
 /// a displacement past 2 GiB either way is no overflow, as with GNU ld.
 #[test]
 fn i386_pc_relative_calls_wrap_around_the_address_space() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_tools() else { return };
     let src = t.path("far.s");
     std::fs::write(
         &src,
@@ -1700,11 +1662,7 @@ fn i386_pc_relative_calls_wrap_around_the_address_space() {
 /// computed in 64 bits, written truncated, in the symbol and in a word.
 #[test]
 fn i386_negative_defsym_wraps_to_32_bits() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let t = T::new();
+    let Some(t) = T::with_tools() else { return };
     let src = t.path("defsym.s");
     std::fs::write(&src, ".globl _start\n_start: ret\n.data\n.globl word\nword: .long x\n").expect("write");
     let obj = t.path("defsym.o");
@@ -1805,11 +1763,7 @@ fn i386_pointers_to_ifuncs_in_pic_output_hold_the_resolved_function() {
 /// by GNU ld.
 #[test]
 fn i386_gotoff_references_to_ifuncs_agree_with_data_or_are_refused() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc(
         "ifunc.s",
         ".text\n\
@@ -2073,11 +2027,7 @@ fn shared32(library: &Path, object: &Path) {
 /// it, lld keeps it at 0.
 #[test]
 fn i386_reset_vector_reaches_back_to_its_16_bit_entry() {
-    if !tools() {
-        eprintln!("skipping: no 32-bit toolchain or no ia32 emulation on this host");
-        return;
-    }
-    let mut t = T::new();
+    let Some(mut t) = T::with_tools() else { return };
     t.cc(
         "reset.s",
         ".code16\n.section .start16,\"ax\",@progbits\n.globl _start16bit\n\

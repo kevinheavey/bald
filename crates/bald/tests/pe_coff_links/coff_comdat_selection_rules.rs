@@ -6,7 +6,6 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::le;
 use bald_test_support_pe::coff_object::COMDAT;
 use bald_test_support_pe::coff_object::DATA;
@@ -20,10 +19,7 @@ use std::path::PathBuf;
 
 #[test]
 fn mingw_comdat_sizes_must_match_their_declared_lengths() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     for selections in [[2, 3], [3, 2], [3, 3]] {
         for lengths in [[1, 2], [2, 2]] {
@@ -44,10 +40,7 @@ fn mingw_comdat_sizes_must_match_their_declared_lengths() {
 
 #[test]
 fn locals_of_a_losing_comdat_keep_the_contribution_they_name() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let small = f.object(
         "small",
@@ -109,10 +102,7 @@ fn offset_member(
 
 #[test]
 fn nonzero_leaders_address_their_selected_extent() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     for local in [0, 1, 3, 4, 5] {
         for reverse in [false, true] {
@@ -146,10 +136,7 @@ fn nonzero_leaders_address_their_selected_extent() {
 /// Deliberately reject instead of inventing a child redirection.
 #[test]
 fn associative_losers_are_not_redirected_by_section_number() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     for (target, addend) in [(3u32, 1u64), (5, 0)] {
         let objects: Vec<_> = [("winner", &b"WINNER"[..], false), ("loser", b"padLOSER", true)]
@@ -178,10 +165,7 @@ fn associative_losers_are_not_redirected_by_section_number() {
 
 #[test]
 fn selection_kinds_pick_their_winner_fresh_and_warm() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     f.cache = Some(f.path("bald.exe.cache"));
     let entry = f.raw_entry();
     let reference = f.raw_reference("winner", 0x8664, 0, 1, 8);
@@ -226,10 +210,7 @@ fn selection_kinds_pick_their_winner_fresh_and_warm() {
 /// COFF EXACT_MATCH checks contribution bytes, not relocation identity.
 #[test]
 fn exact_match_ignores_relocation_targets() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let targets =
         f.object("targets", &[section(".data", b"AB", DATA, &[])], &[sym("a", 0, 1, 2), sym("b", 1, 1, 2)], 0x8664);
@@ -252,10 +233,7 @@ fn exact_match_ignores_relocation_targets() {
 
 #[test]
 fn whole_archive_comdat_members_obey_size_policies() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let table = [
         ("same_size", false, None),
         ("same_contents", false, None),
@@ -299,10 +277,7 @@ fn whole_archive_comdat_members_obey_size_policies() {
 /// do not make equal raw section bytes conflict.
 #[test]
 fn equal_comdat_bytes_with_different_relocation_targets_keep_the_first() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, ".data\n.globl left,right\nleft:.long 11\nright:.long 22\n");
     for policy in ["discard", "same_contents", "largest"] {
         let objects: Vec<_> = ["left", "right"]

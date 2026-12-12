@@ -5,7 +5,6 @@
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::byte_object;
 use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::returns;
@@ -204,10 +203,7 @@ type Control = (&'static str, Vec<u8>, Exports, &'static [u8], Exports);
 
 #[test]
 fn raw_def_identities_match_references_through_retained_edits() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let plain = exports(&[(b"foo", 17), (b"a", 19)]);
     let collision = [b"a".as_slice(), "\u{e080}".as_bytes()].concat();
     let collision_entry = [b"EXPORTS \"a\x80\"=foo\n\"".as_slice(), &collision, b"\"=a\n"].concat();
@@ -256,10 +252,7 @@ fn raw_def_identities_match_references_through_retained_edits() {
 /// ld and LLVM; bald matches each, fresh, retained and after an edit.
 #[test]
 fn repeated_def_stack_and_heap_sizes_match_references() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let lists: [(&str, &[&str]); 9] = [
         ("full-short", &["131072,32768", "262144"]),
         ("three", &["131072,32768", "262144", "524288"]),
@@ -311,10 +304,7 @@ fn repeated_def_stack_and_heap_sizes_match_references() {
 /// `/stack` and `/heap`; GNU ld's `--stack` and `--heap` override the DEF's.
 #[test]
 fn def_size_channels_follow_reference_precedence() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.path("channels.obj");
     byte_object(&object, &[(b"foo", 17)], None, false);
     std::fs::write(f.path("a.def"), "STACKSIZE 131072,32768\nEXPORTS foo\n").unwrap();
@@ -352,10 +342,7 @@ fn def_size_channels_follow_reference_precedence() {
 /// lld-link does; bald keeps that across a retained edit of the order.
 #[test]
 fn order_file_byte_names_rank_comdat_exports_as_lld_link() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let unicode = ["\u{a0}", "\u{2003}", "\u{85}", "\u{3000}"].map(str::as_bytes);
     let mut records: Vec<Vec<u8>> = [b"".as_slice(), b" ", b"\t", b"\x0b", b"\x0c", b"\r"]
         .iter()
@@ -411,10 +398,7 @@ fn order_file_byte_names_rank_comdat_exports_as_lld_link() {
 /// before replacing earlier outputs.
 #[test]
 fn unsupported_raw_def_identities_fail_without_replacing_outputs() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.path("unsupported.obj");
     byte_object(&object, &[(b"foo", 17), (b"t\x80", 23)], None, false);
     std::fs::write(f.path("ir.c"), "int ir_function(void) { return 1; }\n").unwrap();

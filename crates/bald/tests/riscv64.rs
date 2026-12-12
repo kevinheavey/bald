@@ -41,6 +41,10 @@ struct R {
 }
 
 impl R {
+    fn with_tools() -> Option<Self> {
+        tools().then(Self::new).or_else(|| bald_test_support_base::skip("tools unavailable"))
+    }
+
     fn new() -> Self {
         R { dir: tempfile::tempdir().unwrap() }
     }
@@ -291,11 +295,7 @@ fn static_executable_is_valid_riscv64_elf() {
 fn medlow_relocations_resolve() {
     // medlow: absolute addresses via lui(%hi)+addi(%lo); calls via CALL_PLT
     // (auipc+jalr); the function pointer via R_RISCV_64.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = t.cc("a.c", RA, "medlow");
     let b = t.cc("b.c", RB, "medlow");
     let exe = t.link_ok("a.elf", "_start", &[&o, &b], &[]);
@@ -330,11 +330,7 @@ fn medany_pcrel_pair_resolves() {
     // medany: position-independent absolute addressing via auipc(%pcrel_hi) +
     // addi/load(%pcrel_lo). The low part's symbol is a label at the auipc, so
     // resolving it requires finding the paired high relocation.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = t.cc("pa.c", RA, "medany");
     let b = t.cc("pb.c", RB, "medany");
     let exe = t.link_ok("p.elf", "_start", &[&o, &b], &[]);
@@ -395,11 +391,7 @@ fn tls_local_exec_resolves() {
     // single access off tp, and that is what GNU ld emits too. So the check
     // is that the first two instructions are gone, the access names tp (x4)
     // as its base, and its low part is the symbol's block offset.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = cc_tls(&t, "le.c", TLS_SRC, "local-exec", "-fno-pic");
     let exe = t.link_ok("le.elf", "_start", &[&o], &[]);
 
@@ -460,11 +452,7 @@ void _start(void){ pad[0]=1; far+=get_far(); for(;;); }
 /// would end inside a four-byte `nop`.
 #[test]
 fn shortened_align_padding_is_whole_nops() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = t.clang(
         "pad.s",
         ".globl _start\n_start:\n call far\n .balign 32\n li a0, 42\n li a7, 93\n ecall\n\
@@ -491,11 +479,7 @@ fn shortened_align_padding_is_whole_nops() {
 /// whether or not the link records a relink cache.
 #[test]
 fn relaxed_functions_symbol_sizes_shrink() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = t.clang(
         "sizes.s",
         ".globl _start, f, h\n.hidden h\n.p2align 1\n\
@@ -538,11 +522,7 @@ fn relaxed_functions_symbol_sizes_shrink() {
 /// input size.
 #[test]
 fn a_relaxed_exports_dynamic_symbol_size_shrinks() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = t.clang(
         "rs.c",
         "static int __attribute__((noinline)) h(int x){return x*7;}\n\
@@ -644,11 +624,7 @@ void _start(void){ set2(get1()); for(;;); }
 /// relaxed accesses are measured from that value, not from bald's own.
 #[test]
 fn gp_relaxation_follows_a_scripts_global_pointer() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let d = t.cc("sgd.c", "int g1 = 1;\nint get1(void){ return g1; }\n", "medany");
     let m = t.cc(
         "sgm.c",
@@ -721,11 +697,7 @@ fn tls_initial_exec_got_slot() {
     // (TLS_GOT_HI20 + PCREL_LO12 load). For a module-local thread-local in an
     // executable it is a link-time constant: decode the auipc/ld pair, read
     // the slot, confirm it equals the symbol's block offset.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = cc_tls(&t, "ie.c", TLS_SRC, "initial-exec", "-fpic");
     let exe = t.link_ok("ie.elf", "_start", &[&o], &[]);
 
@@ -750,11 +722,7 @@ fn tls_global_dynamic_kept_in_shared_library() {
     // __tls_get_addr. bald does not rewrite riscv general-dynamic TLS, so a
     // shared object keeps the sequence. Verify the DTPMOD64 records and the
     // __tls_get_addr import.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let o = cc_tls(&t, "gd.c", TLS_SRC, "global-dynamic", "-fpic");
     let so = t.bald_ok("gd.so", &["-shared", "-soname", "gd.so"], &[&o]);
 
@@ -784,11 +752,7 @@ fn ifunc_iplt_and_irelative() {
     // An STT_GNU_IFUNC reference resolves to a canonical .iplt stub whose
     // .igot slot the resolver fills via R_RISCV_IRELATIVE. Verify the addend
     // is the resolver and &myfn is the stub.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let def = t.cc("ifdef.c", IFUNC_DEF_SRC, "medlow");
     let usr = t.cc("ifuse.c", IFUNC_USE_SRC, "medlow");
     let exe = t.link_ok("if.elf", "_start", &[&def, &usr], &[]);
@@ -828,11 +792,7 @@ fn pie_emits_relative_relocs() {
     // pointers; the loader slides them via R_RISCV_RELATIVE records whose
     // addend is the link-time address. Verify the type and that the addends
     // include the pointed-to symbols.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let a = cc_pic(
         &t,
         "pa.c",
@@ -868,11 +828,7 @@ int call_it(int x){ return gptr(x) + (int)*arrptr; }
 /// it and lays out again rather than writing past it.
 #[test]
 fn relr_resizes_when_its_growth_changes_the_encoding() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let obj = t.clang("shift.s", RELR_SHIFT_ASM, &[]);
     let flags = ["-pie", "-z", "norelro", "-z", "noseparate-code"];
     // GNU ld 2.44 ignores RELR on RISC-V. This exercises LLD's resize policy.
@@ -899,11 +855,7 @@ fn dynamic_link_against_shared_library() {
     // through a GOT slot filled by a symbolic R_RISCV_64. Validate the PLT
     // encoding, the relocations, and that the call/GOT-load target the right
     // slots.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     // Build the DSO with lld (bald building rv64 .so is exercised separately).
     let libo = cc_pic(&t, "lib.c", "int foo(int x){ return x*7; }\nint foo_data = 123;\n");
     let so = t.lld_shared("libfoo.so", &libo);
@@ -1374,11 +1326,7 @@ void _start(void){
 
 #[test]
 fn large_local_symbol_tables_preserve_relaxed_aliases_and_backtracks() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let mut source = String::from(
         ".option norvc\n.text\n.globl _start,after,callee\n_start:\ncall callee\nafter:\nret\ncallee:\nret\n.data\ndatum:\n.quad 42\n",
     );
@@ -1504,11 +1452,7 @@ SECTIONS {
 /// distance would land beyond its reach.
 #[test]
 fn shared_library_call_relaxation_measures_the_plt_entry() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let source = ".option norvc\n\
         .section .text.filler,\"ax\",@progbits\n.space 2*1024*1024\n\
         .section .text.caller,\"ax\",@progbits\n.globl caller\n.type caller,@function\n\
@@ -1638,11 +1582,7 @@ fn backward_call_is_measured_on_the_unrelaxed_layout() {
 /// rather than write one that lands elsewhere; `--no-relax` links.
 #[test]
 fn relaxed_call_pushed_out_of_reach_by_a_script_is_refused() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let mut source = String::from(".option norvc\n.section .text.a,\"ax\"\n.globl _start\n_start:\nnop\n");
     for _ in 0..2000 {
         source.push_str("call leaf\n");
@@ -1708,11 +1648,7 @@ fn icf_and_relaxation_share_folded_symbol_offsets() {
 /// sections keep their parts unrelaxed instead.
 #[test]
 fn icf_folded_low_parts_keep_their_high_parts() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let flags = ["-march=rv64gc"];
     let main = t.clang(
         "icm.s",
@@ -1829,11 +1765,7 @@ int main(void) {
 
 #[test]
 fn alignment_padding_refuses_malformed_runs() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     for target in ["riscv32-linux-gnu", "riscv64-linux-gnu"] {
         for (name, directives) in [
             ("negative", ".reloc 0,R_RISCV_ALIGN,-4"),
@@ -1894,11 +1826,7 @@ fn alignment_padding_refuses_malformed_runs() {
 
 #[test]
 fn branch_displacements_preserve_halfword_alignment() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     for target in ["riscv32-linux-gnu", "riscv64-linux-gnu"] {
         for (name, rtype, instruction) in [
             ("branch", "R_RISCV_BRANCH", ".4byte 0x00050063"),
@@ -1939,11 +1867,7 @@ fn thirty_two_bit_fields_refuse_values_that_do_not_fit() {
     // Instruction fields must reach their targets, and so must allocated
     // R_RISCV_32 data words (GNU ld and LLD truncate them silently; Bald
     // refuses in both personalities: GNU ld PR 31318).
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let far = |name: &str, body: &str| {
         let src = format!(
             ".option norelax\n .text\n .globl _start\n_start:\n{body}\n ret\n \
@@ -2017,11 +1941,7 @@ fn position_independent_outputs_refuse_what_no_dynamic_relocation_can_fix() {
     // local-exec TLS offsets exist only in the executable: ld.lld, GNU ld
     // and mold refuse these in a PIE or a shared library. Each object links
     // as a position-dependent executable.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     // Defined apart, or the assembler folds the fixed value in.
     let ext = t.cc("ext.s", " .data\n .globl ext\next: .long 0\n .globl abs1\n abs1 = 0x5000\n", "medany");
     for (name, src, mode, error) in [
@@ -2097,11 +2017,7 @@ fn position_independent_outputs_refuse_what_no_dynamic_relocation_can_fix() {
 /// `jalr ra, 0(zero)`, instead of a range error.
 #[test]
 fn undefined_weak_references_from_high_code_resolve_to_zero() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let object = t.cc(
         "weak.s",
         ".weak wf, wv\n.globl _start\n.text\n_start:\nlla a0, wv\nbeqz a0, 1f\n\
@@ -2168,11 +2084,7 @@ fn no_relax_still_shrinks_alignment_padding() {
 /// the first reaches `f_far` and the second a GOT slot holding `s1`.
 #[test]
 fn plt32_and_got32_pcrel_words_resolve() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let object = t.cc_abi(
         "words.s",
         ".text\n.globl _start\n_start:\n.option push\n.option norelax\nlla gp, __global_pointer$\n.option pop\nlla a0, pt\nlw a1, 0(a0)\nadd a1, a1, a0\n\
@@ -2277,11 +2189,7 @@ ecall
 /// `-r` of tagless objects writes no tag. Explicit values must still agree.
 #[test]
 fn a_missing_stack_alignment_attribute_imposes_none() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     let object = |name: &str, attribute: &str| {
         let source = format!("{attribute}\n.text\n.globl {name}\n{name}: ret\n");
         t.clang(&format!("{name}.s"), &source, &["-march=rv64gc"])
@@ -2394,11 +2302,7 @@ fn quoted_defsym_names_are_literal_beside_real_symver_definitions() {
 /// for the IFUNC, so 1 MiB apart the pair named neither.
 #[test]
 fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = R::new();
+    let Some(t) = R::with_tools() else { return };
     // Protected: a preemptible IFUNC's PC-relative address is refused in a
     // library (GNU ld PR 34252).
     let source = ".option norelax\n.text\n.globl foo\n.protected foo\n.type foo, %gnu_indirect_function\n\

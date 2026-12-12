@@ -5,7 +5,6 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::u32_at;
 use bald_test_support_pe::coff_object::DATA;
 use bald_test_support_pe::coff_object::READ;
@@ -18,10 +17,7 @@ use bald_test_support_pe::coff_object::sym;
 /// image's end, so a pointer to a zero-sized object links.
 #[test]
 fn empty_output_sections_are_omitted_but_their_symbols_have_addresses() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
     let payload = f.object("data", &[section(".empty", b"payload", DATA, &[])], &[], 0x8664);
@@ -63,10 +59,7 @@ fn empty_output_sections_are_omitted_but_their_symbols_have_addresses() {
 
 #[test]
 fn section_class_symbols_name_the_group_start_after_merges() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let grouped = f.object(
         "grouped",
@@ -97,10 +90,7 @@ fn section_class_symbols_name_the_group_start_after_merges() {
 
 #[test]
 fn section_layout_files_order_sections_and_key_the_cache() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     f.cache = Some(f.path("bald.exe.cache"));
     let entry = f.raw_entry();
     let data = f.object("data", &[section(".data", &[0; 8], DATA, &[])], &[], 0x8664);
@@ -132,10 +122,7 @@ fn contents(image: &Image) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 #[test]
 fn debug_section_names_flags_and_malformed_relocations_match_lld() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let names = [
         ".debug",
@@ -199,10 +186,7 @@ fn payload(image: &Image) -> Vec<(Vec<u8>, Vec<u8>, u32)> {
 
 #[test]
 fn warm_debug_name_flag_and_strip_edits_match_fresh_and_lld() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let cases = [
         (".debugme", READ, "none"),
@@ -228,10 +212,7 @@ fn warm_debug_name_flag_and_strip_edits_match_fresh_and_lld() {
 
 #[test]
 fn machine_neutral_objects_may_omit_the_symbol_table() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let neutral = f.object("neutral", &[section(".data", b"neutral", DATA, &[])], &[], 0);
     let mut data = std::fs::read(&neutral).unwrap();
@@ -254,10 +235,7 @@ fn machine_neutral_objects_may_omit_the_symbol_table() {
 
 #[test]
 fn unsigned_address_addends_wrap_at_thirty_two_bits() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let machines =
         [(0x8664, 2, "entry", &b"\xc3"[..]), (0xaa64, 1, "entry", b"\xc0\x03\x5f\xd6"), (0x14c, 6, "_entry", b"\xc3")];
     for (machine, kind, name, code) in machines {

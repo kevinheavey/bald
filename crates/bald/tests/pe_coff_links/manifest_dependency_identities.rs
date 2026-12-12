@@ -7,7 +7,6 @@ use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::Image;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use std::path::PathBuf;
 
 fn find(data: &[u8], needle: &[u8], from: usize) -> Option<usize> {
@@ -42,10 +41,7 @@ fn manifest(image: &Image) -> Vec<Vec<(String, String)>> {
 
 #[test]
 fn manifest_dependencies_follow_identity_channels_and_retained_edits() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, "");
     let identities = [
         "type='win32' name='Example' version='1.0.0.0' processorArchitecture='*'",

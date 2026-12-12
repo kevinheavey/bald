@@ -3,16 +3,12 @@
 
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
-use crate::lld_link_fixture::available;
 use bald_test_support_pe::coff_object::section;
 use std::ffi::OsStr;
 
 #[test]
 fn quoted_mismatch_values_apply_to_live_and_whole_archive_objects() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.raw_entry();
     let archive = f.path("directives.lib");
     let whole = format!("/wholearchive:{}", archive.display());
@@ -50,10 +46,7 @@ fn quoted_mismatch_values_apply_to_live_and_whole_archive_objects() {
 
 #[test]
 fn lto_archive_members_check_mismatches_only_when_selected() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for mode in ["-flto", "-flto=thin"] {
         let bitcode: Vec<_> = [("entry", "one=tail"), ("provider", "two=tail")]
             .iter()

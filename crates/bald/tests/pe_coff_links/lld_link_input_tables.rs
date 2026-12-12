@@ -5,17 +5,13 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 use crate::lld_link_fixture::le;
 use crate::lld_link_fixture::u32_at;
 use bald_test_support_pe::pe::contains_bytes;
 
 #[test]
 fn i386_pdata_is_not_an_x64_exception_table() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let table: Vec<u8> = [9u32, 1, 2, 3, 4, 5].iter().flat_map(|word| word.to_le_bytes()).collect();
     for payload in [vec![0x55; 4], table] {
         let bytes: Vec<String> = payload.iter().map(u8::to_string).collect();
@@ -30,10 +26,7 @@ fn i386_pdata_is_not_an_x64_exception_table() {
 
 #[test]
 fn local_absolute_weak_fallback_resolves_other_objects() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let provider = f.cc(&format!("weak-{}", arch.name()), ".weak foo\n.set foo,42\n", arch);
         let mut data = std::fs::read(&provider).unwrap();
@@ -55,10 +48,7 @@ fn local_absolute_weak_fallback_resolves_other_objects() {
 
 #[test]
 fn bsd_and_darwin_archives_extract_named_members() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, ".text\ncall foo\n");
     let provider = f.cc("a-long-member-name", ".text\n.globl foo\nfoo:mov $73,%eax\nret\n", Arch::X64);
     for format in ["bsd", "darwin"] {
@@ -76,10 +66,7 @@ fn bsd_and_darwin_archives_extract_named_members() {
 
 #[test]
 fn import_only_pdb_keeps_import_publics() {
-    if !available(&["llvm-pdbutil"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
     let provider = f.cc("provider", ".text\n.globl api\napi:ret\n", Arch::X64);
     let status = f
         .command(Linker::Lld)
@@ -103,10 +90,7 @@ fn import_only_pdb_keeps_import_publics() {
 /// failure atomicity directly; it must not patch the following bytes.
 #[test]
 fn tls_directory_cannot_overwrite_the_next_contribution() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let tls = if arch == Arch::I386 { "__tls_used" } else { "_tls_used" };
         let entry = f.entry(
@@ -131,10 +115,7 @@ fn records(keys: &[u32], width: usize, fill: impl Fn(u32) -> u8) -> Vec<u8> {
 /// and keeps odd-sized input bytes.
 #[test]
 fn exception_records_sort_stably_by_their_machine_width() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let stable: Vec<u8> = [0x3000u32, 0x1000, 0x1000, 0x2000]
         .iter()
         .flat_map(|&v| [v, v + 1, v + 1].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>())
@@ -172,10 +153,7 @@ fn exception_records_sort_stably_by_their_machine_width() {
 
 #[test]
 fn warm_exception_record_edits_match_fresh_links() {
-    if !available(&[]) {
-        return;
-    }
-    let mut f = Fixture::new();
+    let Some(mut f) = Fixture::with_tools(&[]) else { return };
     for (arch, width) in [(Arch::X64, 12), (Arch::Arm64, 8)] {
         for value in [0x3000u32, 0x1000, 0x5000] {
             let words: Vec<String> =
@@ -196,10 +174,7 @@ fn warm_exception_record_edits_match_fresh_links() {
 
 #[test]
 fn compiler_unwind_records_are_sorted_and_associated() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in [Arch::X64, Arch::Arm64] {
         let mut source = String::new();
         for (name, section) in [("entry", "B"), ("second", "A")] {
@@ -247,10 +222,7 @@ fn compiler_unwind_records_are_sorted_and_associated() {
 
 #[test]
 fn tls_directory_truncations_are_refused_without_borrowing() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for (arch, size) in [(Arch::I386, 24), (Arch::X64, 40), (Arch::Arm64, 40)] {
         let tls = if arch == Arch::I386 { "__tls_used" } else { "_tls_used" };
         // bald compares the directory's end with its section's once, so an
@@ -280,10 +252,7 @@ fn tls_directory_truncations_are_refused_without_borrowing() {
 
 #[test]
 fn complete_tls_directories_address_template_index_and_callbacks() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let tls = if arch == Arch::I386 { "__tls_used" } else { "_tls_used" };
         let (word, prefix) = (arch.word(), arch.prefix());

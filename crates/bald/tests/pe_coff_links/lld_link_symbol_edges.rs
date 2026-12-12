@@ -7,14 +7,10 @@ use crate::lld_link_fixture::Arch;
 use crate::lld_link_fixture::Fixture;
 use crate::lld_link_fixture::LINKERS;
 use crate::lld_link_fixture::Linker;
-use crate::lld_link_fixture::available;
 
 #[test]
 fn load_config_spelling_depends_on_the_machine() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     for arch in ARCHES {
         let (good, wrong) = if arch == Arch::I386 {
             ("__load_config_used", "_load_config_used")
@@ -34,10 +30,7 @@ fn load_config_spelling_depends_on_the_machine() {
 
 #[test]
 fn constructor_lists_merged_into_code_keep_their_sentinels() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, ".data\n.quad __CTOR_LIST__\n.section .ctors,\"dw\"\n.quad entry\n");
     let (image, _) = f.link(Linker::Bald, "ctor", &[&entry], &["/lldmingw", "/merge:.ctors=.text"]);
     let list = image.data_pointer(8, 0);
@@ -47,10 +40,7 @@ fn constructor_lists_merged_into_code_keep_their_sentinels() {
 
 #[test]
 fn an_explicit_start_entry_is_not_replaced_by_a_default() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.cc("start", ".text\n.globl _start\n_start:ret\n", Arch::X64);
     for linker in LINKERS {
         let (image, _) = f.link(linker, "start", &[&object], &["/entry:_start"]);
@@ -60,10 +50,7 @@ fn an_explicit_start_entry_is_not_replaced_by_a_default() {
 
 #[test]
 fn a_discarded_comdats_local_cannot_bind_an_unrelated_global() {
-    if !available(&[]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&[]) else { return };
     let entry = f.entry(Arch::X64, "");
     let winner = f.cc("winner", ".section .text$f,\"xr\",discard,f\n.globl f\nf:ret\n", Arch::X64);
     let loser = f.cc(

@@ -4,7 +4,7 @@ use bald_test_support_macho::image::{
 };
 use bald_test_support_macho::macho::{
     ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_clangxx,
-    have_tools, ld64, native_sdk, nm, nm_has, objdump_d, sym_addr,
+    have_tools, ld64, nm, nm_has, objdump_d, sym_addr,
 };
 use std::{
     path::{Path, PathBuf},
@@ -239,10 +239,7 @@ fn dead_strip_removes_unreachable_code_and_keeps_exceptions() {
 /// index, and an adrp/add pair's field holds no target.
 #[test]
 fn data_atoms_keep_offset_references_pointing_at_the_right_bytes() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // `take(blob+2)` materialises `symbol + 2` through an adrp/add pair. Two
     // functions and two `__const` symbols so both sections really split.
     let src = "static const volatile char blob[32] =\n\
@@ -278,10 +275,7 @@ fn data_atoms_keep_offset_references_pointing_at_the_right_bytes() {
 /// dynamic_lookup` defers it to load time, as for Python extensions.
 #[test]
 fn undefined_symbols_in_a_bundle_are_an_error_unless_dynamic_lookup() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let plug = t.cc(
         "plug.c",
         "extern int host_provides(int);\n\
@@ -315,10 +309,7 @@ fn undefined_symbols_in_a_bundle_are_an_error_unless_dynamic_lookup() {
 /// packed 16.8.8 encoding, and a value that does not fit is refused.
 #[test]
 fn dylib_versions_are_recorded_and_validated() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("v.c", "int lib_fn(void){ return 7; }\n");
     let exe = t.link_to_ok(
         "libv.dylib",
@@ -384,10 +375,7 @@ fn macho_flags_starting_with_m_are_not_read_as_emulations() {
 /// linker version, 0x10 an input, 0x40 the output.
 #[test]
 fn dependency_info_records_the_inputs_and_the_output() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("dep.c", "int main(void){ return 42; }\n");
     let dep = t.path("dep.info");
     let dep_s = dep.display().to_string();
@@ -415,10 +403,7 @@ fn dependency_info_records_the_inputs_and_the_output() {
 /// table, `__mh_execute_header` included, not merely absent from the trie.
 #[test]
 fn exported_symbols_list_demotes_everything_else_to_local() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc(
         "ex.c",
         "int keep_me(void){ return 1; }\n\
@@ -455,10 +440,7 @@ fn exported_symbols_list_demotes_everything_else_to_local() {
 /// refused.
 #[test]
 fn sectcreate_embeds_a_file_as_a_section() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("sc.c", "int main(void){ return 42; }\n");
     let plist = t.path("Info.plist");
     let body = "<?xml version=\"1.0\"?><plist><dict><key>CFBundleIdentifier</key>\
@@ -515,10 +497,7 @@ fn sectcreate_embeds_a_file_as_a_section() {
 /// that breaks programs.
 #[test]
 fn sectalign_raises_a_sections_alignment() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("sa.c", "int main(void){ return 42; }\n");
     let text_addr = |exe: &Path| section(&std::fs::read(exe).unwrap(), "__text").map_or(0, |s| s.address);
 
@@ -610,10 +589,7 @@ fn alignment_padding_does_not_count_as_image_contents() {
 /// names. Written in assembly so the personality is defined in the link.
 #[test]
 fn dead_strip_keeps_a_personality_routine_named_only_by_eh_frame() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // .cfi_personality puts the routine in the CIE and nowhere else; the LSDA
     // and frame setup keep the unwind info in DWARF form.
     let o = t.cc(
@@ -665,10 +641,7 @@ fn dead_strip_keeps_a_personality_routine_named_only_by_eh_frame() {
 /// with the section-start anchor.
 #[test]
 fn a_small_addend_does_not_pin_its_whole_section() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let obj = t.cc_with(
         "pin.c",
         "static const volatile char blob[8] = {0,11,22,33,44,55,66,77};\n\
@@ -748,10 +721,7 @@ fn headerpad_max_install_names_leaves_room_to_rewrite_an_install_name() {
 /// `-headerpad <size>` is hexadecimal, as in ld64, and the default is 32.
 #[test]
 fn headerpad_size_is_hexadecimal() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("hx.c", "int main(void){ return 42; }\n");
 
     // Bytes between the end of the load commands and the first section.
@@ -998,10 +968,7 @@ fn unchosen_weak_copies_are_discarded_without_dead_stripping() {
 #[test]
 fn folds_survive_their_representative_being_discarded() {
     // Only running the program shows where the calls went.
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // The chosen `_k` differs from the second object's copy, which is
     // identical to `_j`: the class is {second's `_k`, `_j`}.
     let first = t.cc("first.S", &weak_functions(&[("_k", true, 1)]));

@@ -22,11 +22,7 @@ fn gnu_lto_weak_ir_definition_in_a_group_stops_the_rescan_extracting_a_strong_me
     case.run("gcc", &["-O2", "-c", "fa.c", "fm.c"]);
     case.run("ar", &["rcs", "libfa.a", "fa.o"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("fw_{driver}.o");
         case.run(driver, &["-O2", "-flto", "-c", "fw.c", "-o", &ir]);
         failures.push(case.check(
@@ -60,11 +56,7 @@ fn gnu_lto_post_plugin_library_reload_displaces_a_later_native_common() {
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d.c", "-o", "libd.so"]);
     case.run("gcc", &["-O1", "-fPIE", "-fcommon", "-c", "m2.c"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("o2_{driver}.o");
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "o2.c", "-o", &ir]);
         let lines: &[(&str, &[&str])] =
@@ -160,11 +152,7 @@ fn gnu_lto_reference_binds_to_an_as_needed_library_sharing_the_later_librarys_ve
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d1.c", "-o", "libS1.so", "-Wl,--version-script=s.map"]);
     case.run("gcc", &["-O1", "-fPIC", "-shared", "d3.c", "-o", "libS3.so", "-Wl,--version-script=s.map"]);
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("mm_{driver}.o");
         case.run(driver, &["-O1", "-flto", "-fPIE", "-c", "mm.c", "-o", &ir]);
         failures.push(case.check(
@@ -225,11 +213,7 @@ fn gnu_lto_symver_default_definition_keeps_an_as_needed_library_unneeded() {
             .join(" ")
     };
     let mut failures = Vec::new();
-    for driver in ["gcc", "clang"] {
-        if !case.lto(driver) {
-            eprintln!("skipping {driver}: no -flto support");
-            continue;
-        }
+    for driver in case.lto_drivers() {
         let ir = format!("e_{driver}.o");
         case.run(driver, &["-O1", "-flto", "-fPIC", "-c", "e.c", "-o", &ir]);
         if Path::new(GNU_LD).is_file() {

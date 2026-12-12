@@ -89,10 +89,7 @@ int main(void) { return give_answer() + fake_state; }
 /// A C program linked against libSystem runs and returns its exit code.
 #[test]
 fn arm64_executable_links_runs_and_returns_its_exit_code() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // Declared rather than #included: `cc` passes no -isysroot.
     let o = t.cc(
         "prog.c",
@@ -383,10 +380,7 @@ int main(void) {
 #[cfg(unix)]
 fn macho_output_is_executable_without_chmod() {
     use std::os::unix::fs::PermissionsExt;
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("x.c", "int main(void){ return 3; }");
 
     let exe = t.link_ok(&[&o], &sdk.libs());
@@ -405,10 +399,7 @@ fn macho_output_is_executable_without_chmod() {
 /// fail `codesign -v` strict validation.
 #[test]
 fn macho_image_ends_at_the_signature_and_codesign_validates() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let o = t.cc("s.c", "int main(void){ return 0; }");
     let exe = t.link_ok(&[&o], &sdk.libs());
 
@@ -430,10 +421,7 @@ fn macho_image_ends_at_the_signature_and_codesign_validates() {
 /// locally defined typeinfo through a GOT slot (`POINTER_TO_GOT`).
 #[test]
 fn cxx_exception_unwinds_through_a_bald_linked_binary() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let Some(obj) = cxx_or_skip(
         &t,
         "e.cpp",
@@ -455,10 +443,7 @@ int main(){
 /// A bald-linked dylib is loadable by dyld, and its symbols call.
 #[test]
 fn dylib_is_dlopenable_and_its_symbols_call() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let libo = t.cc("lib.c", "int twice(int x){ return x * 2; }\nint base = 20;\n");
     let dylib =
         t.link_to_ok("libtwice.dylib", &[&libo], &sdk.with(&["-dylib", "-install_name", "@rpath/libtwice.dylib"]));
@@ -493,10 +478,7 @@ int main(int argc, char** argv){
 /// GOT loads of them must not be relaxed into direct references.
 #[test]
 fn weak_definitions_coalesce_between_a_dylib_and_its_executable() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let libo = t.cc_with(
         "weaklib.c",
         "__attribute__((weak)) int w = 1;\n\
@@ -537,10 +519,7 @@ fn weak_definitions_coalesce_between_a_dylib_and_its_executable() {
 /// linked against the weak one first still reaches the later strong one.
 #[test]
 fn a_strong_dylib_export_beats_an_earlier_weak_one() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let weak = t.cc("weakdef.c", "__attribute__((weak)) int w = 1;\n__attribute__((weak)) int f(void){ return 10; }\n");
     let strong = t.cc("strongdef.c", "int w = 3;\nint f(void){ return 30; }\n");
     let link_lib = |name: &str, object: &Path| {
@@ -564,10 +543,7 @@ fn a_strong_dylib_export_beats_an_earlier_weak_one() {
 /// a base walks the hierarchy through the typeinfo's vtable.
 #[test]
 fn cxx_vtables_and_catch_by_base_unwind() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let Some(obj) = cxx_or_skip(
         &t,
         "v.cpp",
@@ -600,10 +576,7 @@ int main(){
 /// runtime tests would pass at a zero slide without the rebase.
 #[test]
 fn local_got_slots_are_marked_local_and_rebased() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let Some(obj) = cxx_or_skip(
         &t,
         "g.cpp",
@@ -633,10 +606,7 @@ fn local_got_slots_are_marked_local_and_rebased() {
 /// address.
 #[test]
 fn thread_locals_are_per_thread_at_runtime() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // Three variables so the offsets must differ; a second thread so the
     // copies are real.
     let o = t.cc(

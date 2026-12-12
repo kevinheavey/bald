@@ -1,15 +1,12 @@
 #![cfg(unix)]
-use bald_test_support_macho::macho::{Md, assert_success, exit_code, native_sdk};
+use bald_test_support_macho::macho::{Md, assert_success, exit_code};
 
 /// After the general placer moves an object, same-size edits still take the
 /// plain-byte patch: to the object it placed, whose coordinates it records
 /// anew, and to one it left alone, whose coordinates stay as they were.
 #[test]
 fn same_size_edits_after_a_placed_patch_take_the_plain_patch() {
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     let main = |add: u32, nops: usize| {
         t.cc_for(
             "arm64-apple-macos11",

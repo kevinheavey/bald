@@ -47,10 +47,7 @@ fn names(image: &Image) -> Vec<String> {
 
 #[test]
 fn literal_export_directory_overrides_requests_but_not_the_import_library() {
-    if !available(&["llvm-nm"]) {
-        return;
-    }
-    let f = Fixture::new();
+    let Some(f) = Fixture::with_tools(&["llvm-nm"]) else { return };
     let table = table(&f, "literal");
     for merge in [&[][..], &["/merge:.edata=.rdata"], &["/merge:.edata=.text"]] {
         for linker in LINKERS {

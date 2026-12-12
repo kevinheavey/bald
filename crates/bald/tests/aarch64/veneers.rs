@@ -276,11 +276,7 @@ fn shared_lib_call26_routes_through_plt() {
     // that symbol's PLT entry, not the local definition, so the loader can
     // bind (and interpose) it. Decode the bl target and check it falls
     // inside .plt, and that the callee got a JUMP_SLOT record.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = clang_object(
         &t.path("plib.c"),
         "__attribute__((noinline)) int callee(int x){ return x + 1; }\nint caller(int x){ return callee(x) * 2; }\n",
@@ -324,11 +320,7 @@ fn shared_lib_call26_routes_through_plt() {
 
 #[test]
 fn shared_branch_veneers_keep_plt_addends() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     for instruction in ["bl", "b"] {
         let object = clang_object(
             &t.path("addend.s"),
@@ -355,11 +347,7 @@ fn shared_branch_veneers_keep_plt_addends() {
 
 #[test]
 fn weak_executable_branch_veneers_target_the_plt() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     for arch in ["aarch64-linux-gnu", "aarch64_be-linux-gnu"] {
         for instruction in ["bl", "b"] {
             for padding in [0, 512] {
@@ -460,11 +448,7 @@ fn dense_branch_batches_split_before_exhausting_thunk_space() {
 /// count as text.
 #[test]
 fn veneer_after_the_last_input_ends_before_etext() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = clang_object(
         &t.path("far.c"),
         "__attribute__((section(\".ramfunc\"),noinline)) int fast(int x){ return x*3; }\n\
@@ -494,11 +478,7 @@ fn veneer_after_the_last_input_ends_before_etext() {
 /// late and SIZEOF(.text) overstated the code.
 #[test]
 fn trailing_alignment_absorbs_veneers() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = clang_object(
         &t.path("nb.s"),
         ".section .text.start,\"ax\"\n.globl _start\n_start:\n bl far1\n bl far2\n bl far3\n\
@@ -545,11 +525,7 @@ fn trailing_alignment_absorbs_veneers() {
 /// an overlay manager would leave it unloaded.
 #[test]
 fn overlay_members_have_their_own_veneers() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let src = r#"
     .section .text.start, "ax", %progbits
     .globl _start

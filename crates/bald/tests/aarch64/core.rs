@@ -161,11 +161,7 @@ int use(int x) {
 fn branch_out_of_range_is_diagnosed() {
     // Only the in-range half: an in-range CALL26 links. The out-of-range
     // diagnostic is covered by veneers.rs.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let o = t.cc("ok.c", "extern int e(void); int f(void){return e();}\n");
     let g = t.cc("g.c", "int e(void){return 1;}\n");
     let (_, out) = t.link_bald("ok.elf", "f", &[&o, &g]);
@@ -178,11 +174,7 @@ fn got_relative_relocations_resolve() {
     // + LD64_GOT_LO12_NC). A static link knows the address, so it relaxes
     // the ADRP+LDR pair to ADRP+ADD; decode the pair and confirm it computes
     // the symbol's address.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let cc_pic = |name: &str, src: &str| clang_object(&t.path(name), src, AARCH64_PIC);
     let a = cc_pic(
         "ga.c",
@@ -213,11 +205,7 @@ fn pie_executable_emits_relative_relocs() {
     // loader slides them via R_AARCH64_RELATIVE records whose addend is the
     // link-time address. Verify the record count, type, and that each addend
     // equals the target symbol's address.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let a = t.cc(
         "pa.c",
         r"
@@ -256,11 +244,7 @@ fn dynamic_link_against_shared_library() {
     // function routes through a PLT entry (JUMP_SLOT), and a read of imported
     // data goes through a GLOB_DAT GOT slot. Validate the PLT encoding, the
     // relocations, and that the call/GOT-load target the right slots.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     // Build the DSO with lld (bald building aarch64 .so is a later phase).
     let libo = clang_object(&t.path("libfoo.c"), "int foo(int x){ return x*7; }\nint foo_data = 123;\n", AARCH64_PIC);
     let so = t.path("libfoo.so");
@@ -346,11 +330,7 @@ fn position_independent_outputs_refuse_what_no_dynamic_relocation_can_fix() {
     // No dynamic relocation fills a 32-bit word, a MOVW sequence, or an
     // adrp to a fixed address: ld.lld, GNU ld and mold refuse these in a
     // shared library. Each object links as a position-dependent executable.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let cases: [(&str, &str, &str, &str); 5] = [
         (
             "movw.s",
@@ -416,11 +396,7 @@ fn text_relocations_follow_explicit_z_text_policy() {
     // An ABS64 literal in .text needs a dynamic relocation in read-only
     // bytes: ld.lld refuses it unless -z notext; the last of -z text and
     // -z notext wins.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let object =
         t.cc("lit.s", " .text\n .globl f\nf: ldr x0, lit\n ret\nlit: .xword var\n .data\n .globl var\nvar: .long 0\n");
     let link = |mode: &str, extra: &[&str]| {
@@ -463,11 +439,7 @@ fn branches_to_unresolved_weak_symbols_become_nops() {
     // it goes nowhere (AAELF64; GNU ld writes a NOP, lld a branch to the
     // next instruction) rather than to address zero. A dynamic executable
     // still routes the call through a PLT entry the loader may bind.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let object = t.cc("weak.s", " .weak wf\n .text\n .globl _start\n_start: bl wf\n b wf\n ret\n");
     for (name, flags) in [("static", &[][..]), ("static-pie", &["-pie", "--no-dynamic-linker"][..])] {
         let image = t.path(name);
@@ -492,11 +464,7 @@ fn adrp_to_an_unresolved_weak_symbol_is_null_in_reach_and_its_own_page_beyond() 
     // addresses page 0, so `&w` reads as null (GNU ld PR 22589). Where page
     // 0 is out of reach, from code above 4 GiB, it addresses its own page
     // instead, as GNU ld and lld always do.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let object =
         t.cc("weakpage.s", " .weak wv\n .text\n .globl _start\n_start: adrp x0, wv\n add x0, x0, :lo12:wv\n ret\n");
     for (name, flags, null) in [("low", &[][..], true), ("high", &["-Ttext=0x200000000"][..], false)] {
@@ -518,11 +486,7 @@ fn literal_loads_reach_their_target_within_a_megabyte() {
     // `ldr x0, label` (R_AARCH64_LD_PREL_LO19, -mcmodel=tiny): a signed
     // word offset from P in ±1 MiB. Farther or misaligned targets are
     // refused.
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let object = t.cc(
         "lit.s",
         " .text\n .globl _start\n_start: ldr x0, d\n ldr w1, d\n ret\n\
@@ -560,11 +524,7 @@ fn literal_loads_reach_their_target_within_a_megabyte() {
 /// plus 8 in an executable, as GNU ld and lld do.
 #[test]
 fn initial_exec_pairs_with_an_addend_relax() {
-    if !tools() {
-        eprintln!("skipping: tools unavailable");
-        return;
-    }
-    let t = A::new();
+    let Some(t) = A::with_tools() else { return };
     let object = t.cc(
         "ie.s",
         " .text\n .globl _start\n_start: mrs x1, tpidr_el0\n\

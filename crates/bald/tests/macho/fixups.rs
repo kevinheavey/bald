@@ -5,8 +5,8 @@ use bald_test_support_macho::image::{
     symbol_table,
 };
 use bald_test_support_macho::macho::{
-    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, have_arm64_clang, have_tools, ld64, native_sdk, nm,
-    nm_has, objdump, objdump_d, run, sym_addr,
+    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, have_arm64_clang, have_tools, ld64, nm, nm_has,
+    objdump, objdump_d, run, sym_addr,
 };
 use std::{path::PathBuf, process::Command};
 
@@ -35,10 +35,7 @@ fn arm64_simd_pageoff12_immediate_is_scaled() {
         eprintln!("skipping: arm64 cross toolchain unavailable");
         return;
     }
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // Padding keeps the constant off offset 0 of its section, so an unscaled
     // immediate lands elsewhere.
     let o = t.cc(
@@ -359,10 +356,7 @@ fn got_slot_for_a_local_symbol_is_filled() {
         eprintln!("skipping: arm64 cross toolchain unavailable");
         return;
     }
-    let Some(sdk) = native_sdk() else {
-        return;
-    };
-    let t = Md::new();
+    let Some((t, sdk)) = Md::with_native_sdk() else { return };
     // `_lsym` is deliberately not .globl.
     let o = t.cc(
         "g.S",

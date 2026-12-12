@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_elf::elf_harness::{assert_success, driver, readelf_ok, write_file, x86_64_host};
+use bald_test_support_elf::elf_script::x86_64_script_fixture;
 use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::elf_image::Image;
 use std::path::{Path, PathBuf};
@@ -1224,11 +1225,7 @@ fn partial_define_common_emits_allocated_symbols() {
 
 #[test]
 fn common_blocks_follow_script_command_order() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "common-order.s",
         ".text\n.globl _start\n_start: ret\n.comm datum,8,16\n\
@@ -1291,11 +1288,7 @@ fn common_only_script_sections_keep_their_boundary_symbols() {
 
 #[test]
 fn common_placement_skips_dropped_script_descriptions() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
         t.obj("common-constraint.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.comm datum,8,8\n", &[]);
     let script = write_file(
@@ -1325,11 +1318,7 @@ fn common_placement_skips_dropped_script_descriptions() {
 
 #[test]
 fn partial_script_data_commands_read_script_and_object_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("partial-data.s", ".data\n.long 0x1234\n.globl item\nitem: .long 0x5678\n", &[]);
     let script = write_file(
         &t,
@@ -1462,11 +1451,7 @@ fn common_storage_makes_data_command_sections_writable() {
 
 #[test]
 fn input_section_flags_prefix_filters_ordinary_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "filtered.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -1602,11 +1587,7 @@ fn common_discards_preserve_prior_placements_and_nonmatching_specs() {
 
 #[test]
 fn discarded_common_values_are_zero_in_script_expressions() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("zero-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
     let script = write_file(
         &t,
@@ -1635,11 +1616,7 @@ fn discarded_common_values_are_zero_in_script_expressions() {
 
 #[test]
 fn discarded_common_does_not_satisfy_later_script_constraints() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("constraint-discard.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
     for prefix in ["", ".reject : ONLY_IF_RO { *(COMMON) }"] {
         for constraint in ["ONLY_IF_RO", "ONLY_IF_RW"] {
@@ -1714,11 +1691,7 @@ fn common_discard_ignores_flag_filters_and_keeps_strong_overrides() {
 
 #[test]
 fn partial_common_discards_write_debug_range_tombstones() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "ranges-common.s",
         ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n.section .debug_ranges,\"\"\n.quad datum+3\n",
@@ -1758,11 +1731,7 @@ fn partial_common_discards_write_debug_range_tombstones() {
 
 #[test]
 fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
         t.obj("debug-script.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 0x11\n", &[]);
     let script = write_file(
@@ -1789,11 +1758,7 @@ fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
 
 #[test]
 fn common_placement_honors_input_section_flags() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("filtered-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
     for flags in ["SHF_WRITE", "SHF_ALLOC", "SHF_EXECINSTR", "!SHF_WRITE", "!SHF_ALLOC"] {
         for args in [&[][..], &["-r", "-d"][..]] {
@@ -1833,11 +1798,7 @@ fn common_placement_honors_input_section_flags() {
 
 #[test]
 fn common_blocks_follow_script_subalign() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
         t.obj("subalign-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,16\n.comm other,3,8\n", &[]);
     for alignment in [1, 2, 4, 8, 12, 32] {
@@ -1873,11 +1834,7 @@ fn common_blocks_follow_script_subalign() {
 
 #[test]
 fn script_data_survives_discarding_every_input_section() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("discard-input.s", ".text\n.byte 0\n", &[]);
     let script = write_file(
         &t,
@@ -1928,11 +1885,7 @@ fn wildcard_script_patterns_claim_common_storage() {
 
 #[test]
 fn partial_scripts_replay_nonallocated_symbols_and_alignment_in_order() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
         t.obj("debug-order.s", ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 17,18,19\n", &[]);
     for (address, kind, body) in [
@@ -2006,11 +1959,7 @@ fn script_section_snapshot(path: &Path, name: &str) -> (String, u64, u64, String
 
 #[test]
 fn output_section_types_and_script_data_match_gnu() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "section-types.s",
         ".text\n.globl _start\n_start: ret\n.section .payload,\"aw\"\n.byte 17,18,19\n\
@@ -2071,11 +2020,7 @@ fn output_section_types_and_script_data_match_gnu() {
 
 #[test]
 fn unused_section_provides_do_not_evaluate_their_expressions() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("unused-provide.s", ".text\n.globl _start\n_start: ret\n.globl overridden\n.set overridden,7\n.section .debug_info,\"\"\n.byte 33\n", &[]);
     for mode in ["final", "partial", "insert"] {
         for section in [".text", ".debug_info"] {
@@ -2109,11 +2054,7 @@ fn unused_section_provides_do_not_evaluate_their_expressions() {
 
 #[test]
 fn referenced_section_provides_still_evaluate_their_expressions() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("used-provide.s", ".text\n.globl _start\n_start: ret\n.quad used\n", &[]);
     let script =
         write_file(&t, "used-provide.ld", "SECTIONS { .text 0x400000 : { *(.text) PROVIDE(used = missing_symbol); } }");
@@ -2133,11 +2074,7 @@ fn referenced_section_provides_still_evaluate_their_expressions() {
 
 #[test]
 fn section_dot_cannot_move_before_its_start() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("backwards-section.s", ".text\n.globl _start\n_start: ret\n", &[]);
     for partial in [false, true] {
         for (prefix, movement) in [
@@ -2175,11 +2112,7 @@ fn section_dot_cannot_move_before_its_start() {
 
 #[test]
 fn final_nonallocated_sections_replay_data_symbols_and_dynamic_padding() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "nonalloc-final.s",
         ".text\n.globl _start\n_start: ret\n.section .debug_info,\"\"\n.byte 17,18,19\n",
@@ -2218,11 +2151,7 @@ fn final_nonallocated_sections_replay_data_symbols_and_dynamic_padding() {
 
 #[test]
 fn nonallocated_section_types_keep_memory_region_selection() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "info-memory.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2276,11 +2205,7 @@ fn nonallocated_section_types_keep_memory_region_selection() {
 
 #[test]
 fn noload_sections_suppress_input_relocations_and_undefined_references() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "noload-relocs.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2340,11 +2265,7 @@ fn noload_sections_suppress_input_relocations_and_undefined_references() {
 
 #[test]
 fn noload_only_excuses_references_in_its_own_inputs() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "noload-live-ref.s",
         ".text\n.globl _start\n_start: ret\n.quad missing\n\
@@ -2372,11 +2293,7 @@ fn noload_only_excuses_references_in_its_own_inputs() {
 
 #[test]
 fn discarded_input_references_do_not_keep_discarded_common_live() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "dead-common-ref.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2409,11 +2326,7 @@ fn discarded_input_references_do_not_keep_discarded_common_live() {
 
 #[test]
 fn script_body_overflow_is_a_diagnostic_instead_of_a_panic() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("overflow.s", ".text\n.globl _start\n_start: ret\n", &[]);
     for args in [&[][..], &["-r"][..]] {
         for command in [". += 3;", "QUAD(0);", ". = ALIGN(16);", ". = ALIGN(12);"] {
@@ -2448,11 +2361,7 @@ fn script_body_overflow_is_a_diagnostic_instead_of_a_panic() {
 
 #[test]
 fn discarded_local_references_in_noload_and_discarded_inputs_are_ignored() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "discard-local.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2559,11 +2468,7 @@ fn script_discarded_global_definitions_refuse_live_references() {
 
 #[test]
 fn insert_nonallocated_bodies_replay_at_their_actual_addresses() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "insert-metadata.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2618,11 +2523,7 @@ fn insert_nonallocated_bodies_replay_at_their_actual_addresses() {
 
 #[test]
 fn insert_trailing_commands_run_before_the_following_allocated_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("insert-command-order.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n", &[]);
     for body in ["", ".metadata (INFO) : { BYTE(1) }"] {
         let script = write_file(
@@ -2653,11 +2554,7 @@ fn insert_trailing_commands_run_before_the_following_allocated_sections() {
 
 #[test]
 fn script_only_storage_with_data_is_read_only_whatever_comes_first() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("script-only-flags.s", ".text\n.globl _start\n_start: ret\n", &[]);
     for args in [&[][..], &["-r"][..]] {
         for kind in ["", "(INFO)", "(COPY)", "(DSECT)", "(OVERLAY)", "(NOLOAD)"] {
@@ -2700,11 +2597,7 @@ fn script_only_storage_with_data_is_read_only_whatever_comes_first() {
 
 #[test]
 fn common_allocation_keeps_nonallocated_types_and_replays_insert_offsets() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("common-info.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n", &[]);
     for mode in ["final", "partial", "insert"] {
         for kind in ["INFO", "COPY", "DSECT", "OVERLAY"] {
@@ -2748,11 +2641,7 @@ fn common_allocation_keeps_nonallocated_types_and_replays_insert_offsets() {
 
 #[test]
 fn insert_nonallocated_fixed_offsets_keep_data_and_fill_sites() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "insert-static-metadata.s",
         ".text\n.globl _start\n_start: ret\n\
@@ -2893,11 +2782,7 @@ fn script_symbol_snapshot(path: &Path, name: &str) -> (u64, String, String, Stri
 
 #[test]
 fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     // Reverse input order ensures identities come from the script, not encounter order.
     let object = t.obj("repeated.s", ".text\n.global _start\n_start: ret\n.section .two,\"aw\"\n.global marker2\nmarker2: .byte 4,5\n.section .one,\"aw\"\n.global marker1\nmarker1: .byte 1,2,3\n", &[]);
     let common_object = t.obj("repeated-common.s", ".comm arena,5,4\n", &[]);
@@ -2950,11 +2835,7 @@ fn repeated_live_output_descriptions_preserve_boundaries_and_symbol_sections() {
 
 #[test]
 fn repeated_descriptions_keep_relocation_targets_and_noload_routes_distinct() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("repeated-relocs.s", ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.global marker1\nmarker1: .quad marker2,alias2\n.section .two,\"aw\"\n.global marker2\nmarker2: .quad marker1\n", &[]);
     let script = write_file(
         &t,
@@ -3025,11 +2906,7 @@ fn repeated_descriptions_keep_relocation_targets_and_noload_routes_distinct() {
 
 #[test]
 fn repeated_descriptions_preserve_load_addresses_and_declared_segments() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "repeated-regions.s",
         ".text\n.global _start\n_start: ret\n.section .two,\"aw\"\n.byte 4,5\n.section .one,\"aw\"\n.byte 1,2,3\n",
@@ -3074,11 +2951,7 @@ fn repeated_descriptions_preserve_load_addresses_and_declared_segments() {
 
 #[test]
 fn parallel_binning_preserves_repeated_output_description_identity() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let mut source = String::from(".text\n.global _start\n_start: ret\n");
     for family in ["two", "one"] {
         for index in 0..4096 {
@@ -3133,11 +3006,7 @@ fn parallel_binning_preserves_repeated_output_description_identity() {
 
 #[test]
 fn repeated_array_descriptions_keep_their_runtime_section_type() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "repeated-array.s",
         ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.quad 1\n.section .two,\"aw\"\n.quad 2\n",
@@ -3170,11 +3039,7 @@ fn repeated_array_descriptions_keep_their_runtime_section_type() {
 
 #[test]
 fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
         t.obj("nonallocated-cursors.s", ".text\n.global _start\n_start: ret\n.section .debug_info\n.byte 1,2,3\n", &[]);
     for insert in [false, true] {
@@ -3233,11 +3098,7 @@ fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it
 
 #[test]
 fn empty_descriptions_evaluate_symbols_at_their_declared_address() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object =
         t.obj("empty-cursors.s", ".text\n.global _start\n_start: ret\n.section .zero,\"aw\"\n.balign 16\n", &[]);
     for partial in [false, true] {
@@ -3274,11 +3135,7 @@ fn empty_descriptions_evaluate_symbols_at_their_declared_address() {
 
 #[test]
 fn partial_empty_descriptions_retain_relative_symbol_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("empty-partial.s", ".text\n.global _start\n_start: ret\n", &[]);
     for body in ["a = .; b = 5;", "FILL(0x78); a = .; b = 5;"] {
         let script = write_file(
@@ -3316,11 +3173,7 @@ fn partial_empty_descriptions_retain_relative_symbol_sections() {
 
 #[test]
 fn noload_dynamic_sources_do_not_initialize_discarded_words() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let provider = t.obj("noload-provider.s", ".text\n.global external_function\n.type external_function,@function\nexternal_function: ret\n.data\n.global external_data,external_got\n.type external_data,@object\n.size external_data,8\nexternal_data: .quad 1\n.type external_got,@object\n.size external_got,8\nexternal_got: .quad 2\n", &[]);
     let library = t.path("noload-provider.so");
     assert_success(
@@ -3385,11 +3238,7 @@ fn noload_dynamic_sources_do_not_initialize_discarded_words() {
 
 #[test]
 fn insert_addresses_are_validated_after_input_allocation_is_known() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "insert-natural-metadata.s",
         ".text\n.global _start\n_start: ret\n.section .debug_info\n.byte 1,2,3\n",
@@ -4168,11 +4017,7 @@ fn synthetic_header(path: &Path, name: &str) -> (String, u64, String, u64) {
 
 #[test]
 fn file_selected_linker_storage_belongs_to_the_first_regular_input() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let a = t.obj(
         "linker-owner-a.s",
         ".text\n.global _start\n_start: mov foo@GOTPCREL(%rip), %rax\nret\n",
@@ -4229,11 +4074,7 @@ fn file_selected_linker_storage_belongs_to_the_first_regular_input() {
 
 #[test]
 fn synthetic_inputs_participate_in_output_constraints() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj(
             "synthetic-constraints.s",
@@ -4297,11 +4138,7 @@ fn synthetic_inputs_participate_in_output_constraints() {
 
 #[test]
 fn empty_backend_inputs_keep_permissions_alignment_and_do_not_pad_data() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("empty-backend.s", ".text\n.global _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -4346,11 +4183,7 @@ fn empty_backend_inputs_keep_permissions_alignment_and_do_not_pad_data() {
 
 #[test]
 fn build_id_notes_take_the_type_of_the_first_input_or_data_command() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("synthetic-note.s", ".text\n.global _start\n_start: ret\n", &[]);
     for shared in [false, true] {
         for prefix in ["", "begin = .;", "LONG(0x11223344)", "begin = .; LONG(0x11223344)"] {
@@ -4390,11 +4223,7 @@ fn build_id_notes_take_the_type_of_the_first_input_or_data_command() {
 
 #[test]
 fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let a = t.obj(
             "reserved-got-a.s",
@@ -4460,11 +4289,7 @@ fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
 
 #[test]
 fn scripts_read_got_and_dynamic_symbols_as_their_storage_moves() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let a = t.obj(
             "backend-values-a.s",
@@ -4521,11 +4346,7 @@ fn scripts_read_got_and_dynamic_symbols_as_their_storage_moves() {
 
 #[test]
 fn shared_script_aliases_keep_their_declared_section_outside_its_address_range() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj(
             "relative-alias.s",
@@ -4574,11 +4395,7 @@ fn shared_script_aliases_keep_their_declared_section_outside_its_address_range()
 
 #[test]
 fn dlopen_relocates_out_of_range_script_aliases() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "loader-alias.s",
         ".data\n.global pointer\npointer: .quad alias\n.section .note.GNU-stack,\"\",@progbits\n",
@@ -4640,11 +4457,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("backend-empty.s", ".text\n.global _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -4710,11 +4523,7 @@ fn empty_backend_headers_cursors_and_boundary_owners_match_gnu() {
 
 #[test]
 fn empty_counter_commands_keep_only_explicit_dot_identity_headers() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("empty-counter.s", ".text\n.global _start\n_start: ret\n", &[]);
     for start in ["0x8001", "0x8008"] {
         for body in [
@@ -4765,11 +4574,7 @@ fn empty_counter_commands_keep_only_explicit_dot_identity_headers() {
 
 #[test]
 fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         for flags in ["a", "aw", "ax", "common"] {
             let input = if flags == "common" {
@@ -4840,11 +4645,7 @@ fn empty_regular_and_common_inputs_require_a_matching_keep_to_retain_headers() {
 
 #[test]
 fn repeated_empty_descriptions_use_their_own_header_retention_rules() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj(
         "empty-repeated.s",
         ".text\n.global _start\n_start: ret\n.section .one,\"aw\"\n.section .two,\"aw\"\n",
@@ -4884,11 +4685,7 @@ fn repeated_empty_descriptions_use_their_own_header_retention_rules() {
 
 #[test]
 fn subalign_does_not_raise_empty_backend_input_alignment() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("backend-subalign.s", ".text\n.global _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -4945,11 +4742,7 @@ fn subalign_does_not_raise_empty_backend_input_alignment() {
 
 #[test]
 fn discarded_empty_inputs_leave_memory_and_load_region_cursors_unchanged() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj(
             "empty-region.s",
@@ -4997,11 +4790,7 @@ fn discarded_empty_inputs_leave_memory_and_load_region_cursors_unchanged() {
 
 #[test]
 fn kept_empty_inputs_own_pending_outer_dot_symbols() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj(
             "kept-empty-dot.s",
@@ -5044,11 +4833,7 @@ fn kept_empty_inputs_own_pending_outer_dot_symbols() {
 
 #[test]
 fn partial_links_create_unavailable_backend_headers_only_when_addresses_are_read() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("partial-backend.s", ".text\n.global _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -5088,11 +4873,7 @@ fn partial_links_create_unavailable_backend_headers_only_when_addresses_are_read
 
 #[test]
 fn partial_link_note_headers_require_actual_requested_notes() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("partial-notes.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -5150,11 +4931,7 @@ fn partial_link_note_headers_require_actual_requested_notes() {
 
 #[test]
 fn requested_build_id_and_package_notes_obey_script_discard_order() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("discard-notes.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -5204,11 +4981,7 @@ fn requested_build_id_and_package_notes_obey_script_discard_order() {
 
 #[test]
 fn partial_note_payloads_follow_body_commands_and_noload() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj("note-bodies.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
         for (name, args) in [
@@ -5315,11 +5088,7 @@ fn partial_build_id_hashes_are_written_after_complete_output() {
 
 #[test]
 fn partial_section_headers_describe_the_actual_address_alignment() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj(
             "header-alignment.s",
@@ -5410,11 +5179,7 @@ fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
 
 #[test]
 fn literal_build_id_payload_sizes_match_gnu_without_padding() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("literal-note.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -5458,11 +5223,7 @@ fn literal_build_id_payload_sizes_match_gnu_without_padding() {
 
 #[test]
 fn final_note_payloads_follow_their_own_patterns_and_keep_types() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("final-note-body.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -5534,11 +5295,7 @@ fn final_note_payloads_follow_their_own_patterns_and_keep_types() {
 
 #[test]
 fn rebuilt_property_notes_preserve_the_input_section_type() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         for input_type in ["note", "progbits"] {
             let object = t.obj("typed-property.s", &format!(".text\n.globl _start\n_start: ret\n.section .note.gnu.property,\"a\",@{input_type}\n.p2align {}\n.long 4, {}, 5\n.asciz \"GNU\"\n.long 0xc0000002, 4, 1{}\n", if elf32 { 2 } else { 3 }, if elf32 { 12 } else { 16 }, if elf32 { "" } else { ",0" }), if elf32 { &["-m32"] } else { &[] });
@@ -5668,11 +5425,7 @@ fn final_build_id_hashes_preserve_script_prefixes() {
 
 #[test]
 fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let flags = if elf32 { &["-m32"][..] } else { &[][..] };
         let property = t.obj("cancel-property.s", &format!(".text\n.globl _start\n_start: ret\n.section .note.gnu.property,\"a\",@note\n.p2align {}\n.long 4, {}, 5\n.asciz \"GNU\"\n.long 0xc0000002,4,1{}\n", if elf32 { 2 } else { 3 }, if elf32 { 12 } else { 16 }, if elf32 { "" } else { ",0" }), flags);
@@ -5729,11 +5482,7 @@ fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
 
 #[test]
 fn empty_partial_note_descriptions_have_name_derived_types() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.obj("empty-note-type.s", ".text\n.globl _start\n_start: ret\n", &[]);
     for name in [".note.gnu.build-id", ".note.package", ".note.foo", ".notefoo", ".note", "note.foo"] {
         for query in ["ADDR", "LOADADDR"] {
@@ -5767,11 +5516,7 @@ fn empty_partial_note_descriptions_have_name_derived_types() {
 
 #[test]
 fn absent_property_padding_preserves_following_section_addresses() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let flags = if elf32 { &["-m32"][..] } else { &[][..] };
         let property = t.obj("absent-padding-property.s", &format!(".text\n.globl _start\n_start: ret\n.section .note.gnu.property,\"a\",@note\n.p2align {}\n.long 4, {}, 5\n.asciz \"GNU\"\n.long 0xc0000002,4,1{}\n", if elf32 { 2 } else { 3 }, if elf32 { 12 } else { 16 }, if elf32 { "" } else { ",0" }), flags);
@@ -5941,11 +5686,7 @@ fn rebuilt_riscv_attributes_follow_script_patterns() {
 
 #[test]
 fn counter_operands_wait_for_section_and_symbol_values() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj(
             "counter-operands.s",
@@ -6003,11 +5744,7 @@ fn counter_operands_wait_for_section_and_symbol_values() {
 
 #[test]
 fn script_only_note_storage_uses_name_derived_types() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object =
             t.obj("script-only-note.s", ".text\n.globl _start\n_start: ret\n", if elf32 { &["-m32"] } else { &[] });
@@ -6141,11 +5878,7 @@ fn nonallocated_notes_preserve_script_data_and_metadata() {
 
 #[test]
 fn nonallocated_allocated_inputs_advance_following_sections() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj("typed-counter.s", ".text\n.globl _start\n_start: ret\n.section .payload,\"a\"\n.byte 1,2,3\n.section .note.sample,\"a\",@note\n.long 4,4,1\n.asciz \"GNU\"\n.long 1234\n.section .init_array,\"aw\",@init_array\n.long 0\n.comm shared_common,8,8\n.section .debug_info,\"\"\n.byte 4,5,6\n", if elf32 { &["-m32"] } else { &[] });
         for partial in [false, true] {
@@ -6196,11 +5929,7 @@ fn nonallocated_allocated_inputs_advance_following_sections() {
 
 #[test]
 fn ordinary_typed_inputs_obey_script_section_kinds() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj("data-types.s", ".text\n.globl _start\n_start: ret\n.section .note.sample,\"a\",@note\n.long 4,4,1\n.asciz \"GNU\"\n.long 1234\n.section .init_array,\"aw\",@init_array\n.long 0\n.section .fini_array,\"aw\",@fini_array\n.long 0\n.section .preinit_array,\"aw\",@preinit_array\n.long 0\n", if elf32 { &["-m32"] } else { &[] });
         for partial in [false, true] {
@@ -6324,11 +6053,7 @@ fn attribute_section_kinds_preserve_types_and_following_addresses() {
 
 #[test]
 fn readonly_noload_blocks_do_not_capture_writable_orphans() {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     for elf32 in [false, true] {
         let object = t.obj("readonly-noload.s", ".text\n.globl _start\n_start: ret\n.section .payload,\"a\"\n.byte 1,2,3\n.section .instructions,\"ax\"\n.byte 0x90,0x90,0x90\n.section .writable,\"aw\"\n.byte 4,5,6\n.section .note.sample,\"a\",@note\n.long 4,4,1\n.asciz \"GNU\"\n.long 1234\n.section .tailw,\"aw\"\n.byte 7\n", if elf32 { &["-m32"] } else { &[] });
         for partial in [false, true] {
@@ -7310,11 +7035,7 @@ fn file_sort_uses_archive_provenance_instead_of_parentheses_elf32_name2() {
 }
 
 fn file_sort_uses_archive_provenance_instead_of_parentheses(elf32: bool, case: usize) {
-    if !x86_64_host() {
-        return;
-    }
-    let Some(ld) = system_ld() else { return };
-    let mut t = TestDir::new();
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let names = [("a(z)", "a!"), ("p(z)/leaf", "p!/leaf"), ("α(z)", "α!")];
     let sorts = [
         "SORT(*)(.note.*)",
