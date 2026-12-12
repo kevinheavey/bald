@@ -134,17 +134,21 @@ fn alias_publics_follow_the_references_to_the_alias() {
         return;
     }
     let target = "x86_64-pc-windows-msvc";
-    // Whether the first link refers to the alias.
-    for referenced_before in [false, true] {
+    // Add or remove the references, with a retained or newly typed provider.
+    for (referenced_before, edit_provider) in [(false, false), (true, false), (false, true)] {
         let t = P::new();
-        let provider = t.cc_target(
-            target,
-            "a.s",
-            ".text\n.globl alt_default\nalt_default: lea 5(%rcx), %eax\nret\n\
-             .section .drectve,\"yn\"\n.ascii \" /alternatename:alt_fn=alt_default\"\n",
-        );
+        let provider = |typed: bool| {
+            let kind = if typed { 32 } else { 0 };
+            t.cc_target(
+                target,
+                "a.s",
+                &format!(".text\n.globl alt_default\n.def alt_default;.scl 2;.type {kind};.endef\n\
+                    .globl plain_default\nplain_default:\nalt_default: lea 5(%rcx), %eax\nret\n\
+                    .section .drectve,\"yn\"\n.ascii \" /alternatename:alt_fn=alt_default /alternatename:plain=plain_default\"\n"),
+            )
+        };
         let user = |referenced: bool| {
-            let call = if referenced { "call alt_fn\n" } else { "" };
+            let call = if referenced { "call alt_fn\ncall plain\n" } else { "" };
             t.cc_target(target, "m.s", &format!(".text\n.globl entry\nentry: nop\n{call}ret\n"))
         };
         let link = |fresh: bool| {
@@ -153,7 +157,7 @@ fn alias_publics_follow_the_references_to_the_alias() {
                 .args(["--no-fork", "--stats", "/incremental", "/debug", "/nodefaultlib"])
                 .args(["/entry:entry", "/subsystem:console"])
                 .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
-                .arg(&provider)
+                .arg(t.path("a.obj"))
                 .arg(t.path("m.obj"))
                 .env("BALD_CACHE", if fresh { "0".into() } else { t.path("warm.cache").into_os_string() })
                 .output()
@@ -162,14 +166,23 @@ fn alias_publics_follow_the_references_to_the_alias() {
             assert!(output.status.success(), "{log}");
             log
         };
+        provider(!edit_provider);
         user(referenced_before);
         link(false);
+        if edit_provider {
+            provider(true);
+        }
         user(!referenced_before);
         let log = link(false);
         assert!(log.contains("patch-link"), "referenced before: {referenced_before}: {log}");
         link(true);
         let [warm, fresh] = pdb_publics(&t);
-        assert_eq!(fresh.contains_key("alt_fn"), !referenced_before, "{fresh:?}");
+        // Both targets have the same address. Only the typed one is a function.
+        for (name, flags) in [("alt_fn", 2), ("plain", 0)] {
+            let expected = (!referenced_before).then_some(flags);
+            assert_eq!(fresh.get(name).map(|p| p.1), expected, "{name}: {fresh:?}");
+            assert_eq!(warm.get(name).map(|p| p.1), expected, "{name}: {warm:?}");
+        }
         assert_eq!(
             warm.keys().collect::<Vec<_>>(),
             fresh.keys().collect::<Vec<_>>(),

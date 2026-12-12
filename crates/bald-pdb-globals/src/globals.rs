@@ -8,7 +8,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_pdb_index::index::{
     GlobalRecord, MAX_RECORD_NAME, compare, global_records, name, named_record_size, record_name, scope_free_records,
 };
-use bald_pdb_model::{hash_string_v1, push32};
+use bald_pdb_model::{PublicSymbol, hash_string_v1, push32};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -516,6 +516,70 @@ pub fn replace_global_references(
     Ok(out)
 }
 
+fn public_map(psi: &[u8]) -> Result<&[[u8; 4]]> {
+    let start = 28usize.checked_add(u32_at(psi, 0)? as usize).context("invalid PSI hash size")?;
+    let size = u32_at(psi, 4)? as usize;
+    let map = psi.get(start..).and_then(|data| data.get(..size)).context("truncated PSI address map")?;
+    let (map, tail) = map.as_chunks::<4>();
+    ensure!(tail.is_empty(), "partial PSI address-map entry");
+    Ok(map)
+}
+
+/// New alias publics paired with their providers' name keys.
+pub struct PublicAliases<'a> {
+    pub symbols: Vec<(PublicSymbol<'a>, u128)>,
+    pub name_key: fn(&[u8]) -> u128,
+}
+
+impl<'a> PublicAliases<'a> {
+    /// Prefer this patch's definitions, then binary-search the old PSI address
+    /// map. Only records at the alias's address need their names checked.
+    pub fn append(self, publics: &mut Vec<PublicSymbol<'a>>, psi: &[u8], global: &[u8]) -> Result<()> {
+        let Self { symbols, name_key } = self;
+        let mut changed: rustc_hash::FxHashMap<_, _> =
+            symbols.iter().map(|(p, key)| ((*key, p.section, p.offset), None)).collect();
+        for p in publics.iter() {
+            if let Some(function) = changed.get_mut(&(name_key(p.name), p.section, p.offset)) {
+                *function = Some(p.function);
+            }
+        }
+        let map = public_map(psi)?;
+        let record = |entry: &[u8; 4]| -> Result<_> {
+            let record = record_at(global, u32::from_le_bytes(*entry))?;
+            ensure!(u16_at(record, 2)? == 0x110e, "expected S_PUB32");
+            Ok(((u16_at(record, 12)?, u32_at(record, 8)?), record))
+        };
+        for (mut public, target) in symbols {
+            if let Some(function) = changed[&(target, public.section, public.offset)] {
+                public.function = function;
+            } else {
+                let address = (public.section, public.offset);
+                let (mut lo, mut hi) = (0, map.len());
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    if record(&map[mid])?.0 < address {
+                        lo = mid + 1;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                for entry in &map[lo..] {
+                    let (at, bytes) = record(entry)?;
+                    if at != address {
+                        break;
+                    }
+                    if name_key(name(bytes, 14)?) == target {
+                        public.function = u32_at(bytes, 4)? & 2 != 0;
+                        break;
+                    }
+                }
+            }
+            publics.push(public);
+        }
+        Ok(())
+    }
+}
+
 /// Which names' public symbols go.
 pub type Retired<'a> = &'a (dyn Fn(&[u8]) -> bool + Sync);
 /// The publics stream (PSI) with these names' public records replaced:
@@ -534,19 +598,10 @@ pub fn replace_publics(
     if publics.is_empty() && retired.is_none() {
         return Ok(psi.to_vec());
     }
+    let mut map: Vec<u32> = public_map(psi)?.iter().map(|b| u32::from_le_bytes(*b)).collect();
     let hash_len = u32_at(psi, 0)? as usize;
-    let map_len = u32_at(psi, 4)? as usize;
-    ensure!(map_len.is_multiple_of(4), "partial PSI address-map entry");
     let mut hash = GlobalsHash::parse(psi.get(28..28 + hash_len).context("truncated PSI")?)?;
     hash.trust_ascii(*names_ascii);
-    let mut map: Vec<u32> = psi
-        .get(28 + hash_len..28 + hash_len + map_len)
-        .context("truncated PSI address map")?
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| u32::from_le_bytes(*b))
-        .collect();
     let mut names: Vec<&[u8]> = publics.iter().map(|p| p.name).collect();
     // Publics of names the image no longer defines go too.
     if let Some(retired) = retired {
