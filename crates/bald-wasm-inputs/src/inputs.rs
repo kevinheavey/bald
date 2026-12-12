@@ -205,11 +205,18 @@ impl<'a> EagerInputs<'a> {
 pub struct LazyInputs<'a>(pub Vec<(&'a str, &'a [u8])>);
 
 impl<'a> LazyInputs<'a> {
-    fn parse(&mut self, lazy: &mut Vec<crate::archive::Lazy<'a>>, pool: Option<&rayon::ThreadPool>) -> Result<()> {
+    fn parse(
+        &mut self,
+        memory64: bool,
+        lazy: &mut Vec<crate::archive::Lazy<'a>>,
+        pool: Option<&rayon::ThreadPool>,
+    ) -> Result<()> {
         if self.0.is_empty() {
             return Ok(());
         }
-        let parse = |(name, bytes)| crate::archive::Lazy::new(name, bytes).with_context(|| member(name).into_owned());
+        let parse = |(name, bytes)| {
+            crate::archive::Lazy::read(name, bytes, Some(memory64)).with_context(|| member(name).into_owned())
+        };
         let parsed = if let Some(pool) = pool.filter(|pool| {
             pool.current_num_threads() > 1
                 && self.0.len() > 1
@@ -281,13 +288,16 @@ pub fn parse_native_inputs<'a>(
         .filter(|workers| workers.current_num_threads() > 1 && eager.substantial() && !pending_lazy.0.is_empty())
     {
         let (eager_result, lazy_result) = workers.install(|| {
-            rayon::join(|| eager.parse_in_pool(opts, Some(workers)), || pending_lazy.parse(lazy, Some(workers)))
+            rayon::join(
+                || eager.parse_in_pool(opts, Some(workers)),
+                || pending_lazy.parse(opts.memory64.unwrap_or(false), lazy, Some(workers)),
+            )
         });
         objects.extend(eager_result?);
         lazy_result?;
     } else {
         objects.extend(eager.parse(opts, environment, pool)?);
-        pending_lazy.parse(lazy, pool.as_deref())?;
+        pending_lazy.parse(opts.memory64.unwrap_or(false), lazy, pool.as_deref())?;
     }
     Ok(())
 }
