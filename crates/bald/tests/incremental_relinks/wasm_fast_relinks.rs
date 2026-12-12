@@ -775,10 +775,14 @@ fn emitted_and_partial_relocations_follow_reframed_code_and_moved_fields() {
         let map = t.path("actual.map");
         let actual = format!("--Map={}", map.display());
         let scratch = format!("--Map={}", t.path("scratch.map").display());
-        assert_eq!(verdict(&t.link("out.wasm", &[&actual])), Verdict::Full);
+        let check = |count, want| {
+            let out = t.link("out.wasm", &[&actual]);
+            assert_eq!(verdict(&out), want, "{options:?}, {count} nops: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        check(0, Verdict::Full);
         for count in [1, 80, 160, 0, 12_000, 0] {
             t.compile("value.c", &source(count), &["-O1"]);
-            assert_eq!(verdict(&t.link("out.wasm", &[&actual])), Verdict::Patch);
+            check(count, Verdict::Patch);
             assert_eq!(verdict(&t.link("scratch/out.wasm", &[&scratch])), Verdict::Full);
             assert_eq!(
                 bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap(),
@@ -787,7 +791,7 @@ fn emitted_and_partial_relocations_follow_reframed_code_and_moved_fields() {
             let expected = std::fs::read(t.path("scratch.map")).unwrap();
             assert_eq!(std::fs::read(&map).unwrap(), expected);
             std::fs::remove_file(&map).unwrap();
-            assert_eq!(verdict(&t.link("out.wasm", &[&actual])), Verdict::Null);
+            check(count, Verdict::Null);
             assert_eq!(std::fs::read(&map).unwrap(), expected);
             if options.contains(&"-r") {
                 let out = Command::new(bald_test_support_base::bald_executable())
