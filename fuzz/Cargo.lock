@@ -879,7 +879,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-binary-read"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bytemuck",
 ]
@@ -2021,7 +2021,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-index"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "hashbrown 0.15.5",
  "rustc-hash",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-policy"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-env",
 ]
