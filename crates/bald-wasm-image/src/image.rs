@@ -335,10 +335,12 @@ pub fn image(
         } else if symbol.kind == 0 {
             // A missing weak function's null address is absolute, even with
             // a nonzero loader table base.
-            if patcher.is_stub(values[&r]) {
-                (None, 0)
-            } else {
-                (Some(table_base), *table_ids.for_symbol(Some(r), values[&r]).expect("missing function table index"))
+            match values.get(&r) {
+                Some(&value) if !patcher.is_stub(value) => {
+                    (Some(table_base), *table_ids.for_symbol(Some(r), value).expect("missing function table index"))
+                }
+                // An address-only weak reference has no stub at all.
+                _ => (None, 0),
             }
         } else {
             // Undefined data not imported (hidden weak) is at address zero,
@@ -349,7 +351,8 @@ pub fn image(
             )
         };
         let mut offset = value.wrapping_add(addend as u64);
-        if symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
+        // A GOT entry already holds the symbol's address, even in a string pool.
+        if got.is_none() && symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
             offset = u64::try_from(i128::from(symbol.offset) + i128::from(addend))
                 .ok()
                 .and_then(|offset| strings.address((r.0, symbol.index as usize), offset))

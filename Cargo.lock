@@ -23599,6 +23599,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-import-names",
+ "bald-wasm-instructions",
  "bald-wasm-object",
  "bald-wasm-types",
  "bald-wasm-value-types",

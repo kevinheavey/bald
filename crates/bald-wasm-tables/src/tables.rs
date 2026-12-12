@@ -6,6 +6,48 @@ use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
 use hashbrown::HashMap;
 
+/// Legacy calls have no table relocation. A partial link that also
+/// needs explicit table symbols marks the ABI import no-strip to carry
+/// this constraint across subsequent links.
+pub fn keeps_indirect(o: &Object<'_>) -> bool {
+    if !o.tables.iter().any(|t| t.name == INDIRECT) {
+        return false;
+    }
+    o.symbols.iter().find(|s| s.kind == 5 && s.name == INDIRECT).is_none_or(|s| s.flags & 0x80 != 0)
+}
+
+/// Only needed when another table could displace the ABI table. LLVM
+/// also marks address-only imports no-strip, so that flag alone does not
+/// imply an implicit call. A relocated table operand occupies five bytes.
+pub fn pins_indirect(o: &Object<'_>) -> Result<bool> {
+    if !keeps_indirect(o) {
+        return Ok(false);
+    }
+    if !o.symbols.iter().any(|s| s.kind == 5) {
+        return Ok(true);
+    }
+    for chunk in o.code.iter().filter(|c| !c.discarded) {
+        if !o.relocs(chunk).iter().any(|r| r.kind == 6) {
+            continue;
+        }
+        let mut pinned = false;
+        bald_wasm_instructions::scan_table_uses(chunk.bytes, |operand| {
+            if operand.kind == bald_wasm_instructions::Kind::TableUse
+                && operand.end == operand.start + 1
+                && operand.index == 0
+                && o.tables[0].name == INDIRECT
+            {
+                pinned = true;
+            }
+            Ok(())
+        })?;
+        if pinned {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub struct Tables<'a> {
     pub imports: Vec<(Import<'a>, TableType)>,
     pub definitions: Vec<TableType>,
@@ -92,10 +134,15 @@ impl<'a> Tables<'a> {
         if let Some((false, ty)) = indirect {
             // Legacy MVP objects pin the function table to index zero.
             // Explicit table symbols permit input tables to come first.
-            let legacy = !out.definitions.is_empty()
-                && objects
-                    .iter()
-                    .any(|o| o.tables.iter().any(|t| t.name == INDIRECT) && !o.symbols.iter().any(|s| s.kind == 5));
+            let mut legacy = false;
+            if !out.definitions.is_empty() && out.imports.is_empty() {
+                for o in objects {
+                    if pins_indirect(o)? {
+                        legacy = true;
+                        break;
+                    }
+                }
+            }
             let index = out.imports.len() as u32;
             if legacy {
                 shift_definitions(index, out.values.values_mut());
