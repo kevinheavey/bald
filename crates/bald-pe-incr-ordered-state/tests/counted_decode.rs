@@ -27,7 +27,7 @@ fn fixture() -> (Vec<u8>, Row) {
         len: 8,
         key: vec![0xff],
         name: b".tls$M".to_vec(),
-        definitions: vec![(1u128 << 100, 23), (u128::MAX, u32::MAX)],
+        definitions: vec![(1u128 << 100, 23), (u128::MAX, u32::MAX)].into(),
     };
     (bytes, row)
 }

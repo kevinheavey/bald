@@ -17,6 +17,13 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         file.write_all_at(bytes, at).unwrap();
     };
     let identity = |path: &std::path::Path| bald_input_name::metadata_identity(&std::fs::metadata(path).unwrap());
+    // An overlay always falls back to a fresh copy and may immediately
+    // recycle the unlinked spare's inode. Compare birth times where available.
+    // Holding the old file open instead would interfere with the write lease.
+    let generation = |path: &std::path::Path| {
+        let metadata = std::fs::metadata(path).unwrap();
+        (metadata.ino(), metadata.created().ok())
+    };
     write(4096, b"the first link's");
     bald_test_support_par::par(|par| retain(par, &output, &cache));
     assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&output).unwrap());
@@ -36,7 +43,7 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         assert_eq!(std::fs::read(&uplifted).unwrap()[4096..4112], *b"the first link's");
         assert_ne!(std::fs::metadata(&kept).unwrap().ino(), was);
         // Once it has gone, the copy after the next link is that file.
-        let (was, expected) = (std::fs::metadata(&output).unwrap().ino(), identity(&output));
+        let (was, expected) = (generation(&output), identity(&output));
         std::fs::remove_file(&uplifted).unwrap();
         std::fs::remove_file(&output).unwrap();
         assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, expected)));
@@ -44,7 +51,7 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         bald_test_support_par::par(|par| retain(par, &output, &cache));
         assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&output).unwrap());
         assert_ne!(std::fs::metadata(&kept).unwrap().ino(), std::fs::metadata(&output).unwrap().ino());
-        files.push(std::fs::metadata(&kept).unwrap().ino() == was);
+        files.push(generation(&kept) == was);
     }
     // Where the file system grants no lease, every copy is a new file.
     assert!(files.iter().all(|&again| again) || files.iter().all(|&again| !again), "{files:?}");

@@ -121,8 +121,8 @@ fn repair_alignments(mini: &Mini, image: &OutputImage, relocated: &mut Relocated
                 .iter()
                 .find(|out| out.segname == section.segname && out.sectname == section.sectname)
                 .ok_or("missing output section")?;
-            let size = out.size - out.private_tail;
-            if size != section.size && bald_macho_core::exact_data(&out.segname, &out.sectname, out.flags) {
+            let size = out.extent.visible();
+            if size != section.size && bald_macho_core::section_policy(&out.segname, &out.sectname, out.flags).exact() {
                 relocated.writes.push(((header + 40) as u64, size.to_le_bytes().to_vec()));
             }
             if read_u32_le(&image.head, header + 52) != Some(out.align_pow2) {

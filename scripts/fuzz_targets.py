@@ -17,8 +17,8 @@ the pieces that change with the target:
     `asm_return()`, a function returning a constant in each target's
     assembly, for fuzzers that write their own sections and bindings.
 
-`add_target_arguments()` gives a fuzzer `--arch` and `--mode`; `pick()`
-chooses one of each per case from the installed set.
+`add_target_arguments()` gives a fuzzer `--arch` and `--mode`.
+`target_schedule()` covers every installed pair once per shuffled round.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -55,6 +56,15 @@ class Target:
     @property
     def cc(self) -> str:
         return self.tool("gcc")
+
+    @functools.cached_property
+    def assembler(self) -> tuple[str, ...]:
+        """Direct GNU assembly for native .s fixtures. Cross GCC supplies ABI flags."""
+        if self.name == "x86_64" and sys.platform.startswith("linux"):
+            assembler = shutil.which("as")
+            if assembler:
+                return (assembler, "--64")
+        return (self.cc, "-c")
 
     @property
     def cxx(self) -> str:
@@ -153,8 +163,15 @@ def split_arguments(argv):
     return own, target
 
 
-def pick(rng, targets, modes):
-    return rng.choice(targets), rng.choice(modes)
+def target_schedule(seed, targets, modes):
+    """Use an independent stream so case generation cannot perturb later rounds."""
+    pairs = list(dict.fromkeys((target, mode) for target in targets for mode in modes))
+    if not pairs:
+        raise ValueError("no architecture/mode combinations")
+    rng = random.Random(seed)
+    while True:
+        rng.shuffle(pairs)
+        yield from pairs
 
 
 def driver(case: Path, target: Target, mode: str, linker: str | None, name: str) -> list[str]:
@@ -283,7 +300,9 @@ def run_target_cases(label, prefix, budget, seed, bald, argv, action, finding, h
 
     ``argv`` is what follows the fuzzer's own arguments' parse: `--arch` and
     `--mode`, as add_target_arguments() takes them. A case that writes a
-    manifest.json with `gc_sections` is counted as such.
+    manifest.json with `gc_sections` is counted as such. Actions return None
+    for a successful comparison, "matched rejection" for agreement on refusal,
+    or "skipped" when no comparison was possible.
     """
     targets, modes, rest = add_target_arguments(argv)
     if rest:
@@ -294,26 +313,39 @@ def run_target_cases(label, prefix, budget, seed, bald, argv, action, finding, h
         return 0
     if not bald.exists():
         raise SystemExit(f"build the release binary first ({bald} missing)")
+    schedule = target_schedule(seed, targets, modes)
     tally = {}
+    outcomes = {"accepted": 0, "matched rejection": 0, "skipped": 0}
+    states = set()
 
     def fuzz_one(case, rng):
-        target, mode = pick(rng, targets, modes)
-        action(case, bald, rng, target, mode)
-        for key in (target.name, mode):
+        target, mode = next(schedule)
+        outcome = action(case, bald, rng, target, mode) or "accepted"
+        outcomes[outcome] += 1
+        if outcome == "skipped":
+            return
+        for key in (target.name, mode, f"{target.name}/{mode}"):
             tally[key] = tally.get(key, 0) + 1
         manifest = case / "manifest.json"
         if manifest.exists():
             record = json.loads(manifest.read_text())
-            if record.get("gc_sections"):
-                tally["gc-sections"] = tally.get("gc-sections", 0) + 1
-            for state, reached in record.get("coverage", {}).items():
+            coverage = record.get("coverage", {})
+            if "gc_sections" in record:
+                coverage["gc-sections"] = record["gc_sections"]
+            if coverage:
+                states.add((target.name, mode, tuple(sorted(k for k, reached in coverage.items() if reached))))
+            for state, reached in coverage.items():
                 if reached and not state.startswith(("arch_", "mode_")):
                     tally[state] = tally.get(state, 0) + 1
 
     status, cases = run_cases(prefix, budget, seed, fuzz_one, finding, harness)
     if status:
         return status
-    print(f"{cases} {label} cases — clean "
+    compared = cases - outcomes["skipped"]
+    result = "clean" if compared else "no comparisons"
+    print(f"{cases} {label} cases — {result} ({compared} compared, {outcomes['accepted']} accepted, "
+          f"{outcomes['matched rejection']} matched rejections, {outcomes['skipped']} skipped, "
+          f"{len(states)} distinct recorded coverage combinations) "
           f"[{', '.join(f'{key} {count}' for key, count in sorted(tally.items()))}]")
     return 0
 

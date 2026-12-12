@@ -784,9 +784,7 @@ pub fn finish<'link>(
     }
     let image_file = image_file.into_inner();
     let published = linked.image.publish_to(image_file.as_ref());
-    if !published.with_context(|| format!("cannot write {}", output.display()))?
-        && (!overlap_image || mapped_output)
-    {
+    if !published.with_context(|| format!("cannot write {}", output.display()))? && (!overlap_image || mapped_output) {
         bald_output_io::write_file(
             par,
             output,

@@ -25,6 +25,51 @@ use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCH
 /// set for the worker only.
 const WORKER: &str = bald_env::Var::InternalEarlyExitWorker.name();
 
+#[derive(Clone, Copy)]
+pub(super) struct NotifyPipe(pub(super) usize);
+struct ParentPid(u32);
+#[derive(PartialEq)]
+struct InheritedCallerHandle(usize);
+
+enum WorkerLaunch {
+    ExplicitHandles(NotifyPipe),
+    InheritAll(NotifyPipe),
+}
+
+impl WorkerLaunch {
+    fn spawn(self, program: &Path) -> Option<Child> {
+        match self {
+            // No caller handles accompany the explicit list. Their numeric
+            // values could identify unrelated files in the worker.
+            Self::ExplicitHandles(pipe) => spawn_worker(program, pipe),
+            Self::InheritAll(pipe) => spawn_inheriting(program, pipe),
+        }
+    }
+}
+
+impl NotifyPipe {
+    fn payload(self, callers: &[InheritedCallerHandle]) -> String {
+        use std::fmt::Write as _;
+        let mut value = format!("{}:{}:", self.0, std::process::id());
+        for (index, caller) in callers.iter().enumerate() {
+            if index != 0 {
+                value.push(',');
+            }
+            write!(value, "{}", caller.0).unwrap();
+        }
+        value
+    }
+}
+
+impl InheritedCallerHandle {
+    fn close(self, pipe: NotifyPipe, ours: &[usize]) {
+        if self.0 != 0 && self.0 != pipe.0 && !ours.contains(&self.0) {
+            // SAFETY: the parent lists only inheritable handles, once each.
+            unsafe { CloseHandle(self.0 as HANDLE) };
+        }
+    }
+}
+
 /// Set once the first process has been released: its exit no longer stops
 /// the worker.
 static RELEASED: AtomicBool = AtomicBool::new(false);
@@ -37,29 +82,25 @@ pub fn early_exit(output: &Path, worth: bool) -> Option<i32> {
         // SAFETY: the CLI calls this before it starts any thread, so no
         // other thread reads the environment; nested tools must not see it.
         unsafe { bald_env::remove(bald_env::Var::InternalEarlyExitWorker) };
-        return worker(value.to_str()?, output);
+        return i32::try_from(worker(value.to_str()?, output)?.0).ok();
     }
     if worth { first(output) } else { None }
 }
 
-fn worker(value: &str, output: &Path) -> Option<i32> {
+fn worker(value: &str, output: &Path) -> Option<NotifyPipe> {
     let mut fields = value.split(':');
     let (handle, parent) = (fields.next()?, fields.next()?);
-    let (handle, parent): (usize, u32) = (handle.parse().ok()?, parent.parse().ok()?);
+    let (pipe, parent) = (NotifyPipe(handle.parse().ok()?), ParentPid(parent.parse().ok()?));
     // The caller's own standard handles came along with every inheritable
     // handle of the first process, beside the copies this process uses as
     // its standard output and error. A caller reading its pipes to their
     // end would wait for this process to exit: close those copies now.
     let ours = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| unsafe { GetStdHandle(which) } as usize);
     for caller in fields.next().unwrap_or("").split(',').filter_map(|h| h.parse::<usize>().ok()) {
-        if caller != 0 && caller != handle && !ours.contains(&caller) {
-            // SAFETY: an inherited handle is at the value it had in the first
-            // process, which only passes values it holds inheritable.
-            unsafe { CloseHandle(caller as HANDLE) };
-        }
+        InheritedCallerHandle(caller).close(pipe, &ours);
     }
     // SAFETY: plain Win32 calls on a process ID; a null result is checked.
-    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, parent) };
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, parent.0) };
     if process.is_null() {
         // The first process is already gone: nobody waits for this link.
         std::process::exit(1);
@@ -73,7 +114,7 @@ fn worker(value: &str, output: &Path) -> Option<i32> {
             std::process::exit(1);
         }
     });
-    i32::try_from(handle).ok()
+    Some(pipe)
 }
 
 fn first(output: &Path) -> Option<i32> {
@@ -90,36 +131,9 @@ fn first(output: &Path) -> Option<i32> {
     }
     // SAFETY: `read` is a valid handle just created.
     unsafe { SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0) };
-    // The caller's standard output and error, when the worker inherits them
-    // as they are: spawning gives it copies of its own to write to.
-    let mut callers: Vec<usize> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
-        .into_iter()
-        .filter_map(|which| {
-            // SAFETY: a query of this process's standard handle and its flags.
-            let handle = unsafe { GetStdHandle(which) };
-            let mut flags = 0u32;
-            (!handle.is_null()
-                && handle != INVALID_HANDLE_VALUE
-                && unsafe { GetHandleInformation(handle, &mut flags) } != 0
-                && flags & HANDLE_FLAG_INHERIT != 0)
-                .then_some(handle as usize)
-        })
-        .collect();
-    callers.dedup();
-    let callers: Vec<String> = callers.iter().map(usize::to_string).collect();
-    let value = format!("{}:{}:{}", write as usize, std::process::id(), callers.join(","));
-    // A worker spawned with its inherit list has none of the caller's
-    // handles to close: told their values, it closed whatever handles of its
-    // own had them (an output being patched among them).
-    let own = format!("{}:{}:", write as usize, std::process::id());
-    let spawned = spawn_worker(&program, &own, write).or_else(|| {
-        std::process::Command::new(&program)
-            .args(std::env::args_os().skip(1))
-            .env(WORKER, &value)
-            .spawn()
-            .ok()
-            .map(Child::Std)
-    });
+    let pipe = NotifyPipe(write as usize);
+    let spawned =
+        WorkerLaunch::ExplicitHandles(pipe).spawn(&program).or_else(|| WorkerLaunch::InheritAll(pipe).spawn(&program));
     // SAFETY: only the worker holds the write end from here on.
     unsafe { CloseHandle(write) };
     let Some(mut child) = spawned else {
@@ -176,7 +190,32 @@ impl Child {
     }
 }
 
-/// Run this command again as the worker, told by `value` (see [`WORKER`]),
+fn spawn_inheriting(program: &Path, pipe: NotifyPipe) -> Option<Child> {
+    // The caller's standard output and error, when the worker inherits them
+    // as they are: spawning gives it copies of its own to write to.
+    let mut callers: Vec<InheritedCallerHandle> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+        .into_iter()
+        .filter_map(|which| {
+            // SAFETY: a query of this process's standard handle and its flags.
+            let handle = unsafe { GetStdHandle(which) };
+            let mut flags = 0u32;
+            (!handle.is_null()
+                && handle != INVALID_HANDLE_VALUE
+                && unsafe { GetHandleInformation(handle, &mut flags) } != 0
+                && flags & HANDLE_FLAG_INHERIT != 0)
+                .then_some(InheritedCallerHandle(handle as usize))
+        })
+        .collect();
+    callers.dedup();
+    std::process::Command::new(program)
+        .args(std::env::args_os().skip(1))
+        .env(WORKER, pipe.payload(&callers))
+        .spawn()
+        .ok()
+        .map(Child::Std)
+}
+
+/// Run this command again as the worker (see [`WORKER`]),
 /// inheriting only `pipe` and copies of this process's standard handles.
 /// std's spawn hands down every inheritable handle, which includes handles
 /// a caller passed down to this process without naming them: rustc's own
@@ -185,7 +224,7 @@ impl Child {
 /// and cargo waited that long for rustc's output: an edit of ruff's dev
 /// build took 5.2 s instead of 2.2 with /INCREMENTAL, and 2.6 s instead of
 /// 2.2 without. `None` if spawning fails.
-fn spawn_worker(program: &Path, value: &str, pipe: HANDLE) -> Option<Child> {
+fn spawn_worker(program: &Path, pipe: NotifyPipe) -> Option<Child> {
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle};
     use windows_sys::Win32::System::Console::STD_INPUT_HANDLE;
@@ -221,7 +260,7 @@ fn spawn_worker(program: &Path, value: &str, pipe: HANDLE) -> Option<Child> {
         }
     });
     let mut inherit: Vec<HANDLE> = standard.iter().copied().filter(|handle| !handle.is_null()).collect();
-    inherit.push(pipe);
+    inherit.push(pipe.0 as HANDLE);
     let mut size = 0usize;
     // SAFETY: the first call only reports the list's size.
     unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size) };
@@ -234,7 +273,7 @@ fn spawn_worker(program: &Path, value: &str, pipe: HANDLE) -> Option<Child> {
         let line = GetCommandLineW();
         std::slice::from_raw_parts(line, (0..).take_while(|&i| *line.add(i) != 0).count() + 1).to_vec()
     };
-    let (name, value) = (wide(WORKER.as_ref()), wide(value.as_ref()));
+    let (name, value) = (wide(WORKER.as_ref()), wide(pipe.payload(&[]).as_ref()));
     let mut information: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: the list lives in `list` until deleted below; `inherit` and the
     // startup record outlive the call. The CLI runs this before any thread
@@ -290,14 +329,14 @@ fn spawn_worker(program: &Path, value: &str, pipe: HANDLE) -> Option<Child> {
 /// In the worker, after the outputs are published: release the first
 /// process, then hand the standard output and error the caller reads back
 /// to it, so a build reading them to their end is not kept waiting.
-pub fn notify(handle: i32) -> std::io::Result<()> {
+pub(super) fn notify(pipe: NotifyPipe) -> std::io::Result<()> {
     use std::io::Write as _;
     std::io::stdout().flush()?;
     std::io::stderr().flush()?;
     RELEASED.store(true, Ordering::Release);
     let byte = 1u8;
     let mut written = 0u32;
-    let pipe = handle as usize as HANDLE;
+    let pipe = pipe.0 as HANDLE;
     // SAFETY: the inherited write end, written once and closed.
     let ok = unsafe { WriteFile(pipe, (&raw const byte).cast(), 1, &mut written, std::ptr::null_mut()) };
     let error = (ok == 0 || written != 1).then(std::io::Error::last_os_error);
@@ -338,4 +377,12 @@ pub fn notify(handle: i32) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn only_the_inherit_all_payload_lists_caller_handles() {
+    let pipe = NotifyPipe(42);
+    let parent = std::process::id();
+    assert_eq!(pipe.payload(&[]), format!("42:{parent}:"));
+    assert_eq!(pipe.payload(&[InheritedCallerHandle(3), InheritedCallerHandle(9)]), format!("42:{parent}:3,9"));
 }

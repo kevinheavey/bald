@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-output-renamed.workspace = true
 bald-input-probe-digests.workspace = true
 bald-relink-lazy-layout.workspace = true
 bald-cache-session-config.workspace = true

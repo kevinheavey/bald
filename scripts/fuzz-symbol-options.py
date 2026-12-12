@@ -35,6 +35,7 @@ from fuzz_targets import (
     FREESTANDING,
     RUNTIME_C,
     add_target_arguments,
+    target_schedule,
     asm_return,
     direct,
     reference_linker,
@@ -62,7 +63,7 @@ class Skip(Exception):
 
 def assemble(directory, target, stem, source):
     write(directory / f"{stem}.s", source + '.section .note.GNU-stack,"",@progbits\n')
-    result = run([target.cc, "-c", "-o", f"{stem}.o", f"{stem}.s"], cwd=directory)
+    result = run([*target.assembler, "-o", f"{stem}.o", f"{stem}.s"], cwd=directory)
     require_success(result, f"assembling {stem}")
 
 
@@ -394,10 +395,11 @@ def main():
     skipped = 0
     cases = 0
     fixtures = {}
+    schedule = target_schedule(seed, targets, modes)
     with semantic_workspace("bald-symbol-options-") as (work, failures):
         for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
             kind, fuzz = FUZZERS[cases % len(FUZZERS)]
-            target, mode = case_rng.choice(targets), case_rng.choice(modes)
+            target, mode = next(schedule)
             if target.name not in fixtures:
                 fixtures[target.name] = build_fixtures(work, target)
             case = CaseDirectory(work / f"case-{cases:06d}")

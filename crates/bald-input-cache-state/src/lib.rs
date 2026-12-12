@@ -22,7 +22,7 @@ type CopyHashesCell<'link> = Once<bald_input_copy_hash::Plans<'link>>;
 pub struct CacheRead<'link>(Option<&'link CacheSession<'link>>);
 /// Records a full link's next cache generation and probes existing tables.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct CacheRecorder<'link>(Option<&'link CacheSession<'link>>);
 
 #[repr(transparent)]
@@ -69,6 +69,9 @@ impl<'link> CacheHandles<'link> {
 }
 
 impl<'link> CacheRead<'link> {
+    pub fn rollback(self) -> Option<&'link bald_output_renamed::Rollback> {
+        self.0?.rollback
+    }
     pub fn probe_digests(self) -> Option<&'link bald_input_probe_digests::Digests> {
         self.0.map(|s| &s.configuration.probe_digests)
     }
@@ -214,12 +217,6 @@ impl<'link> CacheRecorder<'link> {
     }
 }
 
-impl Default for CacheRecorder<'_> {
-    fn default() -> Self {
-        Self::disabled()
-    }
-}
-
 impl<'link> CacheCommit<'link> {
     pub fn fast_completion(self) -> Option<&'link FastCompletion> {
         self.0.map(|s| &s.status.fast_relink_committed)
@@ -340,10 +337,9 @@ struct CacheStatus {
     digests: OutputDigests,
 }
 
-/// Link-owned cache context. Its configuration is immutable, parallel
-/// recording is drained once, and only the three cross-worker flags remain
-/// atomic.
+/// Link-owned cache context shared by workers.
 pub struct CacheSession<'link> {
+    rollback: Option<&'link bald_output_renamed::Rollback>,
     configuration: CacheConfiguration<'link>,
     recording: CacheRecording<'link>,
     status: CacheStatus,
@@ -352,6 +348,10 @@ pub struct CacheSession<'link> {
 impl<'link> CacheSession<'link> {
     pub fn with_recovery(mut self, recovery: Recovery) -> Self {
         self.configuration.set_recovery(recovery);
+        self
+    }
+    pub fn with_rollback(mut self, rollback: &'link bald_output_renamed::Rollback) -> Self {
+        self.rollback = Some(rollback);
         self
     }
     pub fn with_chroot(mut self, root: Option<&Path>) -> Self {
@@ -373,6 +373,7 @@ impl<'link> CacheSession<'link> {
             digests.require();
         }
         Self {
+            rollback: None,
             configuration: CacheConfiguration::new(
                 cache_path,
                 output_path,

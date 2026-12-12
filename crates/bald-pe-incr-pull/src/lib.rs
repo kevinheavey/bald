@@ -5,15 +5,16 @@
 //! link would no longer pull in.
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
-use bald_pe_incr_model::Pinned;
+use bald_pe_incr_model::{ObjectOrigin, ObjectState, Pinned};
 use bald_pe_incr_pull_source as source;
 use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::{FxHashMap, FxHashSet};
 /// Unplaced state for a new physical owner; admission is proved by the caller.
-pub fn fresh_owner(name: String, digest: [u8; 16]) -> bald_pe_incr_model::ObjectState {
-    bald_pe_incr_model::ObjectState {
+pub fn fresh_owner(name: String, digest: [u8; 16], origin: ObjectOrigin) -> ObjectState {
+    ObjectState {
         name,
         digest,
+        origin,
         invariants: 0,
         discarded_comdats: 0,
         contents_comdats: 0,
@@ -36,7 +37,7 @@ pub fn fresh_owner(name: String, digest: [u8; 16]) -> bald_pe_incr_model::Object
 /// ordered data and no COMDAT the image already has (`defined`), whose
 /// first copy would win, and asking only for libraries the link has.
 pub fn append<'d>(
-    owners: &mut Vec<bald_pe_incr_model::ObjectState>,
+    owners: &mut Vec<ObjectState>,
     objects: &mut Vec<(usize, CoffObject<'d>)>,
     (name, body): (String, &'d [u8]),
     archives: &[(String, [u8; 16])],
@@ -57,7 +58,7 @@ pub fn append<'d>(
         return Err(format!("{name} would be pulled in with a copy of `{}`", String::from_utf8_lossy(key)));
     }
     let digest = bald_pe_write_plan::coff_content_digest(&object);
-    owners.push(fresh_owner(name, digest));
+    owners.push(fresh_owner(name, digest, ObjectOrigin::ArchiveMember));
     // Its directives, if any, compared by a later patch of it.
     if has_directives(&object) {
         let owner = owners.last_mut().expect("just pushed");
@@ -114,7 +115,7 @@ pub fn moves_member(state: &State, (earliest, linked): (usize, usize), body: &[u
                 state.resolve(object.symbol_name(symbol)),
                 Some(bald_pe_incr_model::Resolved::Defined { rva, .. })
                     if state.owner_of(rva).is_some_and(|o| {
-                        (earliest..linked).contains(&o) && state.objects[o].name.ends_with(')')
+                        (earliest..linked).contains(&o) && state.objects[o].is_member()
                     })
             )
     })

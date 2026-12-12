@@ -22,29 +22,53 @@ const MAGIC: &[u8; 8] = b"BALDROOM";
 /// record says, so one damaged on disk is read as none.
 const LEN: usize = 77;
 
+/// The loader protects this area even when no capacity remains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Protected {
+    pub address: u64,
+    pub capacity: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unwind {
+    pub frame: u64,
+    pub header: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelaCapacity(pub std::num::NonZeroU64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelrCapacity(pub std::num::NonZeroU64);
+
 /// The room a full link left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Room {
     /// The start and size of the room the loader protects, at the end of
     /// the global offset table.
-    pub protected: Option<(u64, u64)>,
+    pub protected: Option<Protected>,
     /// How many bytes `.eh_frame` and `.eh_frame_hdr` may each come to
     /// where they are.
-    pub unwind: Option<(u64, u64)>,
+    pub unwind: Option<Unwind>,
     /// How many bytes `.rela.dyn` may come to where it is.
-    pub relocations: Option<u64>,
+    pub relocations: Option<RelaCapacity>,
     /// How many bytes `.relr.dyn` may.
-    pub packed: Option<u64>,
+    pub packed: Option<RelrCapacity>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoKept;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoZeroed;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoRoutes;
 
 /// Empty cold placement tables whose absence is certified by this generation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EmptyTables {
-    pub kept: bool,
-    pub zeroed: bool,
+    pub kept: Option<NoKept>,
+    pub zeroed: Option<NoZeroed>,
     /// The link sent no branch on to another's destination
     /// (`bald_elf_replace_routes`).
-    pub routes: bool,
+    pub routes: Option<NoRoutes>,
 }
 
 fn path(cache: &Path) -> PathBuf {
@@ -66,15 +90,19 @@ pub fn write_with_tables(cache: &Path, generation: [u8; 16], room: Room, empty: 
     let mut record = MAGIC.to_vec();
     record.extend_from_slice(&generation);
     // A table with room has some size: no capacity is none.
-    let tables = (room.relocations.unwrap_or(0), room.packed.unwrap_or(0));
-    let pairs = [room.protected, room.unwind, Some(tables).filter(|&tables| tables != (0, 0))];
+    let tables = (room.relocations.map_or(0, |size| size.0.get()), room.packed.map_or(0, |size| size.0.get()));
+    let pairs = [
+        room.protected.map(|p| (p.address, p.capacity)),
+        room.unwind.map(|u| (u.frame, u.header)),
+        Some(tables).filter(|&tables| tables != (0, 0)),
+    ];
     record.push(
         u8::from(pairs[0].is_some())
             | u8::from(pairs[1].is_some()) << 1
             | u8::from(pairs[2].is_some()) << 2
-            | u8::from(empty.kept) << 3
-            | u8::from(empty.zeroed) << 4
-            | u8::from(empty.routes) << 5,
+            | u8::from(empty.kept.is_some()) << 3
+            | u8::from(empty.zeroed.is_some()) << 4
+            | u8::from(empty.routes.is_some()) << 5,
     );
     for (first, second) in pairs.map(Option::unwrap_or_default) {
         record.extend_from_slice(&first.to_le_bytes());
@@ -98,15 +126,17 @@ pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTabl
         (record[..8] == *MAGIC && record[8..24] == *generation).then_some(())?;
         let pair = |bit: u8, at: usize| Some((record[24] & bit != 0).then_some((word(at)?, word(at + 8)?)));
         let (relocations, packed) = pair(4, 57)?.unwrap_or_default();
-        let some = |capacity: u64| Some(capacity).filter(|&capacity| capacity != 0);
-        let empty =
-            EmptyTables { kept: record[24] & 8 != 0, zeroed: record[24] & 16 != 0, routes: record[24] & 32 != 0 };
+        let empty = EmptyTables {
+            kept: (record[24] & 8 != 0).then_some(NoKept),
+            zeroed: (record[24] & 16 != 0).then_some(NoZeroed),
+            routes: (record[24] & 32 != 0).then_some(NoRoutes),
+        };
         Some((
             Room {
-                protected: pair(1, 25)?,
-                unwind: pair(2, 41)?,
-                relocations: some(relocations),
-                packed: some(packed),
+                protected: pair(1, 25)?.map(|(address, capacity)| Protected { address, capacity }),
+                unwind: pair(2, 41)?.map(|(frame, header)| Unwind { frame, header }),
+                relocations: std::num::NonZeroU64::new(relocations).map(RelaCapacity),
+                packed: std::num::NonZeroU64::new(packed).map(RelrCapacity),
             },
             empty,
         ))
@@ -120,18 +150,31 @@ fn the_room_is_read_by_the_link_that_left_it() {
     let cache = directory.path().join("out.bald-cache");
     assert_eq!(read(&cache, &[1; 16]), Room::default());
     for room in [
-        Room { protected: Some((0x4000, 0x800)), ..Room::default() },
-        Room { unwind: Some((0x9000, 0x300)), ..Room::default() },
-        Room { protected: Some((0x4000, 0)), unwind: Some((0x9000, 0x300)), relocations: Some(0x180), packed: None },
-        Room { packed: Some(0x40), ..Room::default() },
-        Room { relocations: Some(0x180), packed: Some(0x40), ..Room::default() },
+        Room { protected: Some(Protected { address: 0x4000, capacity: 0x800 }), ..Room::default() },
+        Room { unwind: Some(Unwind { frame: 0x9000, header: 0x300 }), ..Room::default() },
+        Room {
+            protected: Some(Protected { address: 0x4000, capacity: 0 }),
+            unwind: Some(Unwind { frame: 0x9000, header: 0x300 }),
+            relocations: Some(RelaCapacity(0x180.try_into().unwrap())),
+            packed: None,
+        },
+        Room { packed: Some(RelrCapacity(0x40.try_into().unwrap())), ..Room::default() },
+        Room {
+            relocations: Some(RelaCapacity(0x180.try_into().unwrap())),
+            packed: Some(RelrCapacity(0x40.try_into().unwrap())),
+            ..Room::default()
+        },
     ] {
         write(&cache, [1; 16], room);
         assert_eq!(read(&cache, &[1; 16]), room);
         assert_eq!(read(&cache, &[2; 16]), Room::default());
     }
     // A record damaged on disk is no record.
-    let room = Room { protected: Some((0x4000, 0x800)), unwind: Some((0x9000, 0x300)), ..Room::default() };
+    let room = Room {
+        protected: Some(Protected { address: 0x4000, capacity: 0x800 }),
+        unwind: Some(Unwind { frame: 0x9000, header: 0x300 }),
+        ..Room::default()
+    };
     write(&cache, [1; 16], room);
     let whole = std::fs::read(path(&cache)).unwrap();
     for at in 0..whole.len() {
@@ -150,10 +193,14 @@ fn the_room_is_read_by_the_link_that_left_it() {
 fn only_the_complete_generation_certifies_empty_placement_tables() {
     let directory = tempfile::tempdir().unwrap();
     let cache = directory.path().join("out.cache");
-    let room = Room { unwind: Some((10, 12)), ..Room::default() };
+    let room = Room { unwind: Some(Unwind { frame: 10, header: 12 }), ..Room::default() };
     for kept in [false, true] {
         for (zeroed, routes) in [(false, false), (true, false), (false, true), (true, true)] {
-            let empty = EmptyTables { kept, zeroed, routes };
+            let empty = EmptyTables {
+                kept: kept.then_some(NoKept),
+                zeroed: zeroed.then_some(NoZeroed),
+                routes: routes.then_some(NoRoutes),
+            };
             write_with_tables(&cache, [3; 16], room, empty);
             assert_eq!(read_with_tables(&cache, &[3; 16]), (room, empty));
             assert_eq!(read_with_tables(&cache, &[4; 16]), Default::default());

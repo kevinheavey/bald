@@ -238,7 +238,7 @@ pub fn restore_in_link(
 ) -> bool {
     let digests = bald_input_cache_state::output_digests(link);
     let restored = restore(par, output, cache, recorded.identity())
-        || bald_output_renamed::checked(par, output, recorded, digests);
+        || link.rollback().is_some_and(|slot| bald_output_renamed::checked(par, slot, output, recorded, digests));
     if restored {
         mark_output_restored(link);
     }

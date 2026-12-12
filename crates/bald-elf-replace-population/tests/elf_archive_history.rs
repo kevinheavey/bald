@@ -75,12 +75,22 @@ fn loaded_members(bytes: &[u8]) -> [bool; 2] {
     seen
 }
 
+// This checks both ends of the edit: the previous and next selections
+// each range over all four possible sets of members.
+#[kani::proof]
+#[kani::unwind(5)]
+fn saved_selection_round_trips() {
+    let selection = kani::any();
+    let (disk, len) = saved_members(selection);
+    assert_eq!(loaded_members(&disk[..len]), selection);
+}
+
 /// One induction step for a direct owner and two regular archive members.
 /// A strong request can occur only in dead code. The unchanged, live weak
 /// observer can therefore keep a selected member's section alive on its own.
 #[kani::proof]
 #[kani::unwind(5)]
-fn elf_archive_edit_preserves_live_weak_field_and_membership() {
+fn elf_archive_edit_selects_the_live_weak_provider() {
     let demand: [bool; 4] = kani::any(); // direct -> A/B, A -> B, B -> A
     let used: [bool; 4] = kani::any(); // which strong references are in live code
     let observe_b: bool = kani::any();
@@ -139,11 +149,7 @@ fn elf_archive_edit_preserves_live_weak_field_and_membership() {
         }
     }
     assert_eq!(selected, expected);
-    let (address_a, address_b, addend): (u64, u64, i64) = kani::any();
-    let previous_selection: [bool; 2] = kani::any();
-    let (disk, len) = saved_members(previous_selection);
-    let old = loaded_members(&disk[..len]);
-    let previously_bound = old[observation - 1];
+    let addend = kani::any();
     let pointer = relocation(3, addend);
     let mut marked = [false; 3];
     walk::<_, Three>(
@@ -178,32 +184,43 @@ fn elf_archive_edit_preserves_live_weak_field_and_membership() {
     for n in 1..=2 {
         assert_eq!(compact[n].is_some_and(|rank| marked[rank.index()]), fresh_live[n]);
     }
-    let addresses = [0, address_a, address_b];
-    let clean_pointer = |bound: bool| (if bound { addresses[observation] } else { 0 }).wrapping_add_signed(addend);
+    // Resolve through the actual compacted provider. A present target
+    // must refer to the observed member, including when its rank changed.
+    let (owner, definition) = providers[slot(observed)].unwrap();
+    let resolved = compact[owner].map(|rank| {
+        let i = original[rank.index()];
+        slot(tables[i][definition]) + 1
+    });
+    assert_eq!(resolved, expected[observation].then_some(observation));
+    let previously_bound: bool = kani::any();
+    kani::cover!(previously_bound && !expected[observation], "a retired member clears the weak field");
+    kani::cover!(
+        !previously_bound && expected[observation] && !used[0] && !used[1],
+        "demand in dead code extracts the member and the weak observer keeps its definition live"
+    );
+}
+
+// The selection proof identifies the new provider and the trailer proof
+// identifies the previous selection. Check the byte edit for every such
+// transition, including a defined symbol whose address happens to be zero.
+#[kani::proof]
+#[kani::unwind(5)]
+fn weak_provider_transition_matches_fresh_relocation() {
+    let (previously_bound, bound, address, addend): (bool, bool, u64, i64) = kani::any();
+    let clean_pointer = |present: bool| (if present { address } else { 0 }).wrapping_add_signed(addend);
     let mut image: [u8; 10] = kani::any();
     let previous = image;
-    image[1..9].copy_from_slice(&clean_pointer(previous_selection[observation - 1]).to_le_bytes());
-    let (owner, definition) = providers[slot(observed)].unwrap();
-    let current = compact[owner];
-    if let Some(change) = weak_change(previously_bound, current.is_some()) {
+    image[1..9].copy_from_slice(&clean_pointer(previously_bound).to_le_bytes());
+    let pointer = relocation(3, addend);
+    if let Some(change) = weak_change(previously_bound, bound) {
         let target = match change {
-            WeakBinding::Defined => {
-                let i = original[current.unwrap().index()];
-                Target { address: addresses[slot(tables[i][definition]) + 1], ..Target::default() }
-            }
+            WeakBinding::Defined => Target { address, ..Target::default() },
             WeakBinding::Undefined => Target { weak_undefined: true, ..Target::default() },
         };
         let context = Context { shared: false, pie: false, relax: false, lld: kani::any(), thread_pointer: None };
         let (field, resolved) = Rela::read(&pointer, 0).unwrap().resolve(&[None, None, None, Some(target)]).unwrap();
         assert!(apply(&mut image, 0, false, field, &resolved, &context).unwrap().is_none());
     }
-    assert_eq!(u64::from_le_bytes(image[1..9].try_into().unwrap()), clean_pointer(expected[observation]));
+    assert_eq!(u64::from_le_bytes(image[1..9].try_into().unwrap()), clean_pointer(bound));
     assert_eq!((image[0], image[9]), (previous[0], previous[9]));
-    let (next_disk, len) = saved_members([selected[1], selected[2]]);
-    assert_eq!(loaded_members(&next_disk[..len]), [expected[1], expected[2]]);
-    kani::cover!(previously_bound && !expected[observation], "a retired member clears the weak field");
-    kani::cover!(
-        !previously_bound && expected[observation] && !used[0] && !used[1],
-        "demand in dead code extracts the member and the weak observer keeps its definition live"
-    );
 }

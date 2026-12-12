@@ -7,7 +7,7 @@ fn target(bytes: &[u8], at: usize, base: u64) -> u64 {
     base.wrapping_add_signed(i64::from(delta))
 }
 
-fn check_header<const LIVE: u8>() -> Option<[(u64, u64); 2]> {
+fn check_header<const COUNT: usize>(live: u8) -> Option<[(u64, u64); 2]> {
     const FRAME: u64 = 1 << 33;
     let header_at = FRAME.wrapping_add_signed(i64::from(kani::any::<i32>()));
     let delta: [i32; 2] = kani::any();
@@ -29,7 +29,7 @@ fn check_header<const LIVE: u8>() -> Option<[(u64, u64); 2]> {
         data[fde.start + 4] = (fde.start + 4) as u8;
         data[fde.begin..fde.begin + 4].copy_from_slice(&delta[i].to_le_bytes());
         data[fde.range..fde.range + 4].copy_from_slice(&16u32.to_le_bytes());
-        if LIVE & (1 << i) == 0 {
+        if live & (1 << i) == 0 {
             empty(&mut data, fde).unwrap();
         } else {
             let pc = (i128::from(FRAME) + fde.begin as i128 + i128::from(delta[i])) as u64;
@@ -40,7 +40,10 @@ fn check_header<const LIVE: u8>() -> Option<[(u64, u64); 2]> {
     let frames = Frames { cies: Default::default(), fdes: fdes.to_vec(), end: data.len() };
     let mut rows = Vec::with_capacity(2);
     append_header_entries(&data, &frames, FRAME, &mut rows).unwrap();
-    assert_eq!(rows.len(), count);
+    assert_eq!(count, COUNT);
+    assert_eq!(rows.len(), COUNT);
+    // The size of the serialized table is fixed for each harness.
+    let count = COUNT;
     let mut sorted = [(0, 0); 2];
     for i in 0..count {
         assert_eq!(rows[i], expected[i]);
@@ -64,9 +67,9 @@ fn check_header<const LIVE: u8>() -> Option<[(u64, u64); 2]> {
     assert_eq!(result.is_some(), possible);
     if let Some(bytes) = result {
         assert_eq!(bytes.len(), 12 + 8 * count);
-        assert_eq!(bytes[..4], [1, 0x1b, 3, 0x3b]);
+        assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), u32::from_le_bytes([1, 0x1b, 3, 0x3b]));
         assert_eq!(target(&bytes, 4, header_at + 4), FRAME);
-        assert_eq!(bytes[8..12], (count as u32).to_le_bytes());
+        assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), count as u32);
         for (i, &(pc, fde)) in expected[..count].iter().enumerate() {
             assert_eq!(target(&bytes, 12 + 8 * i, header_at), pc);
             assert_eq!(target(&bytes, 16 + 8 * i, header_at), fde);
@@ -78,32 +81,27 @@ fn check_header<const LIVE: u8>() -> Option<[(u64, u64); 2]> {
 }
 
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(3)]
 fn rebuilt_header_keeps_both() {
-    if let Some(rows) = check_header::<3>() {
+    if let Some(rows) = check_header::<2>(3) {
         kani::cover!(rows[0].1 > rows[1].1, "rebuilt header reverses record order by function address");
         kani::cover!(rows[0].0 == rows[1].0, "equal function addresses retain both FDEs");
     }
 }
 
 #[kani::proof]
-#[kani::unwind(6)]
-fn rebuilt_header_keeps_first() {
-    let rows = check_header::<1>();
-    kani::cover!(rows.is_some(), "rebuilt header retains only the first record");
+#[kani::unwind(3)]
+fn rebuilt_header_keeps_one() {
+    let first: bool = kani::any();
+    let rows = check_header::<1>(if first { 1 } else { 2 });
+    kani::cover!(first && rows.is_some(), "rebuilt header retains only the first record");
+    kani::cover!(!first && rows.is_some(), "rebuilt header retains only the second record");
 }
 
 #[kani::proof]
-#[kani::unwind(6)]
-fn rebuilt_header_keeps_second() {
-    let rows = check_header::<2>();
-    kani::cover!(rows.is_some(), "rebuilt header retains only the second record");
-}
-
-#[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(3)]
 fn rebuilt_header_keeps_neither() {
-    let rows = check_header::<0>();
+    let rows = check_header::<0>(0);
     kani::cover!(rows.is_some(), "empty rebuilt header still points to the frame section");
 }
 

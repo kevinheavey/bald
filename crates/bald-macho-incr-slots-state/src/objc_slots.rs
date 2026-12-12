@@ -5,28 +5,82 @@ pub struct ObjcSlot {
     pub selref: u64,
     pub string: u64,
     pub span: u64,
-    pub users: u64,
+    pub users: Users,
 }
+/// Counts stay independent until the import row is serialized.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Users {
+    pub live: u32,
+    pub strong: u32,
+}
+impl Users {
+    pub fn packed(self) -> u64 {
+        u64::from(self.live) | (u64::from(self.strong) << 32)
+    }
+    pub fn unpack(word: u64) -> Self {
+        Self { live: word as u32, strong: (word >> 32) as u32 }
+    }
+    pub fn selectors(count: u32) -> Self {
+        Self { live: count, strong: count }
+    }
+}
+
+/// No geometry exists for the empty table. A populated table is built in
+/// address order and each slot must have the expected address.
 #[derive(Default)]
-pub struct Slots {
-    pub slots: Vec<ObjcSlot>,
-    pub base: u64,
-    pub stride: u64,
+pub struct Slots(Option<Table>);
+struct Table {
+    slots: Vec<ObjcSlot>,
+    base: u64,
+    stride: std::num::NonZeroU64,
+}
+impl Table {
+    fn index(&self, stub: u64) -> Option<usize> {
+        let i = usize::try_from(stub.checked_sub(self.base)? / self.stride).ok()?;
+        (self.slots.get(i)?.stub == stub).then_some(i)
+    }
 }
 impl Slots {
-    pub fn get(&self, stub: u64) -> Option<ObjcSlot> {
-        if stub == 0 {
-            return None;
+    pub fn ordered(stride: std::num::NonZeroU64, slots: impl ExactSizeIterator<Item = ObjcSlot>) -> Self {
+        let mut table: Option<Table> = None;
+        let count = slots.len();
+        for slot in slots {
+            let t = table.get_or_insert_with(|| Table { slots: Vec::with_capacity(count), base: slot.stub, stride });
+            assert_eq!(slot.stub, t.base + t.slots.len() as u64 * t.stride.get());
+            t.slots.push(slot);
         }
-        let slot = *self.slots.get(usize::try_from((stub - self.base) / self.stride).ok()?)?;
-        assert_eq!(slot.stub, stub);
-        Some(slot)
+        Self(table)
+    }
+    pub fn get(&self, stub: u64) -> Option<ObjcSlot> {
+        let table = self.0.as_ref()?;
+        Some(table.slots[table.index(stub)?])
     }
     pub fn count(&mut self, refs: impl Iterator<Item = u64>) {
         for stub in refs {
-            let slot = &mut self.slots[((stub - self.base) / self.stride) as usize];
-            assert_eq!(slot.stub, stub);
-            slot.users += 1 + (1u64 << 32);
+            let t = self.0.as_mut().expect("selector references require stubs");
+            let i = t.index(stub).expect("selector stub belongs to the table");
+            let users = &mut t.slots[i].users;
+            users.live += 1;
+            users.strong += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ObjcSlot, Slots, Users};
+    #[test]
+    fn lookup_requires_a_real_stub() {
+        assert!(Slots::default().get(8).is_none());
+        let mut table = Slots::ordered(
+            13.try_into().unwrap(),
+            [32, 45].into_iter().map(|stub| ObjcSlot { stub, selref: 8, string: 16, span: 8, users: Users::default() }),
+        );
+        for addr in [0, 31, 33, 44, 46, 58] {
+            assert!(table.get(addr).is_none());
+        }
+        table.count([45, 45].into_iter());
+        assert_eq!(table.get(45).unwrap().users, Users::selectors(2));
+        assert_eq!(Users::unpack(u64::from(u32::MAX)).strong, 0);
     }
 }

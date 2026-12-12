@@ -72,7 +72,7 @@ pub fn rewrite(
     let section = &mini.out_secs[out];
     // Unchanged pages of the section stay out of the overlay: read from the
     // old file's map where the patch has not changed them.
-    let (at, len) = (u64::from(section.offset), section.size as usize);
+    let (at, len) = (u64::from(section.offset), section.extent.allocated() as usize);
     let decoded = match overlay.map().filter(|_| overlay.untouched(at, len)) {
         Some(map) => map.get(at as usize..at as usize + len).and_then(decode),
         None => decode(&overlay.peek(at, len).ok_or("__unwind_info lies outside the file")?),
@@ -168,10 +168,10 @@ pub fn rewrite(
     }
     let (entries, end) = bald_macho_unwind_write::complete_added(par, &inputs, entries, added, end);
     let blob = bald_macho_unwind::encode(&entries, &personalities, end).map_err(|error| error.to_string())?;
-    if blob.len() > section.size as usize {
+    if blob.len() > section.extent.allocated() as usize {
         return Err("__unwind_info has no room left".into());
     }
     let mut padded = blob;
-    padded.resize(section.size as usize, 0);
+    padded.resize(section.extent.allocated() as usize, 0);
     overlay.write(u64::from(section.offset), &padded).ok_or_else(|| "__unwind_info lies outside the file".into())
 }

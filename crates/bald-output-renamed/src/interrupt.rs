@@ -1,4 +1,4 @@
-//! The signal handler cannot take MOVED's mutex. Publish a snapshot under
+//! The signal handler cannot take the link's rollback mutex. Publish a snapshot under
 //! WorkingFileGuard so even an interrupt on return from rename sees it.
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -19,19 +19,24 @@ fn stamp(path: &CString) -> Option<libc::stat> {
     unsafe { (libc::lstat(path.as_ptr(), value.as_mut_ptr()) == 0).then(|| value.assume_init()) }
 }
 
-pub(super) fn remember(output: &Path, previous: &Path) {
+pub(super) fn remember(output: &Path, previous: &Path) -> Option<u64> {
     let make = || {
         let output = CString::new(output.as_os_str().as_bytes()).ok()?;
         let previous = CString::new(previous.as_os_str().as_bytes()).ok()?;
         Some(Undo { stamp: stamp(&output)?, output, previous })
     };
     let _ = bald_output_stage::cleanup::ROLLBACK.set(restore);
-    let new = make().map_or(std::ptr::null_mut(), |undo| Box::into_raw(Box::new(undo)));
+    let undo = make();
+    let changed = undo
+        .as_ref()
+        .map(|u| (u.stamp.st_ctime as u64).wrapping_mul(1_000_000_000).wrapping_add(u.stamp.st_ctime_nsec as u64));
+    let new = undo.map_or(std::ptr::null_mut(), |undo| Box::into_raw(Box::new(undo)));
     let old = UNDO.swap(new, Ordering::AcqRel);
     if !old.is_null() {
         // SAFETY: the guard excludes the only reader, and swap takes ownership.
         unsafe { drop(Box::from_raw(old)) };
     }
+    changed
 }
 
 fn restore() {

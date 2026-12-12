@@ -3,6 +3,7 @@ use bald_coff_types::{IMAGE_SCN_ALIGN_MASK, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM
 use bald_icf_partition::partition;
 use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::{Candidates, Node};
+use bald_parallel_write::UninitVec;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHasher;
@@ -29,38 +30,69 @@ pub fn build_reusing<'a>(
     phase: &mut dyn FnMut(&str),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Option<Candidates<'a>> {
-    let mut ids: Vec<Vec<u32>> = objects.iter().map(|o| vec![u32::MAX; o.sections.len()]).collect();
-    let mut nodes = Vec::new();
-    let mut target_count = 0usize;
-    let mut alignment_and = u32::MAX;
-    let mut alignment_or = 0;
-    // Each object's candidates in parallel; ids and target ranges follow input order.
-    let candidates: Vec<Vec<usize>> = par
-        .iter(objects)
-        .enumerate()
+    // Each object's candidates, relocation count and alignment bits in
+    // parallel; ids and target ranges follow input order.
+    struct Found {
+        sections: Vec<usize>,
+        targets: usize,
+        alignment_and: u32,
+        alignment_or: u32,
+    }
+    let found: Vec<Found> = (par.iter(objects).enumerate())
         .map(|(oi, object)| {
-            (0..object.sections.len())
+            let sections: Vec<usize> = (0..object.sections.len())
                 .filter(|&si| {
                     kept[oi][si] && unique.is_none_or(|unique| !unique[oi][si]) && eligible(object, si, &roles[oi][si])
                 })
-                .collect()
+                .collect();
+            let mut found = Found { sections, targets: 0, alignment_and: u32::MAX, alignment_or: 0 };
+            for &si in &found.sections {
+                let alignment = object.sections[si].characteristics & (IMAGE_SCN_ALIGN_MASK | IMAGE_SCN_TYPE_NO_PAD);
+                found.alignment_and &= alignment;
+                found.alignment_or |= alignment;
+                found.targets = found.targets.checked_add(object.relocs(si).len()).expect("too many PE ICF relocations");
+            }
+            found
         })
         .collect();
-    for (oi, (object, sections)) in objects.iter().zip(candidates).enumerate() {
-        for si in sections {
-            let alignment = object.sections[si].characteristics & (IMAGE_SCN_ALIGN_MASK | IMAGE_SCN_TYPE_NO_PAD);
-            alignment_and &= alignment;
-            alignment_or |= alignment;
-            ids[oi][si] = u32::try_from(nodes.len()).expect("too many PE ICF candidates");
-            let target_end = target_count.checked_add(object.relocs(si).len()).expect("too many PE ICF relocations");
-            nodes.push(Node {
-                input: InputSectionRef::from_indices_unchecked(oi, si),
-                targets: target_count..target_end,
-                children: Vec::new(),
-            });
-            target_count = target_end;
-        }
+    // Where each object's nodes and targets start.
+    let mut starts = Vec::with_capacity(objects.len());
+    let (mut node_count, mut target_count) = (0usize, 0usize);
+    let mut alignment_and = u32::MAX;
+    let mut alignment_or = 0;
+    for found in &found {
+        starts.push((node_count, target_count));
+        node_count += found.sections.len();
+        target_count = target_count.checked_add(found.targets).expect("too many PE ICF relocations");
+        alignment_and &= found.alignment_and;
+        alignment_or |= found.alignment_or;
     }
+    u32::try_from(node_count).expect("too many PE ICF candidates");
+    let mut nodes = UninitVec::new(node_count);
+    let writer = nodes.writer();
+    let ids: Vec<Vec<u32>> = (par.iter(objects).zip(&found).zip(&starts).enumerate())
+        .map(|(oi, ((object, found), &(first, mut target)))| {
+            let mut ids = vec![u32::MAX; object.sections.len()];
+            for (at, &si) in (first..).zip(&found.sections) {
+                ids[si] = at as u32;
+                let end = target + object.relocs(si).len();
+                // SAFETY: each object writes only its own range of node slots,
+                // and the ranges cover every slot exactly once.
+                unsafe {
+                    writer.write(at, Node {
+                        input: InputSectionRef::from_indices_unchecked(oi, si),
+                        targets: target..end,
+                        children: Vec::new(),
+                    })
+                };
+                target = end;
+            }
+            ids
+        })
+        .collect();
+    // SAFETY: the objects' ranges together initialized every slot.
+    let nodes = unsafe { nodes.assume_init() };
+    drop(found);
     if nodes.len() < 2 {
         return None;
     }

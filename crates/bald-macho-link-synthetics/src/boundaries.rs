@@ -181,7 +181,7 @@ pub fn resolve(
 ) -> anyhow::Result<()> {
     for boundary in &boundaries.sections {
         let section = &out_secs[boundary.section.index()];
-        let addr = section.addr + if boundary.end { section.size } else { 0 };
+        let addr = section.addr + if boundary.end { section.extent.allocated() } else { 0 };
         globals.insert(boundary.name, Def::Common { addr });
     }
     for boundary in &boundaries.segments {

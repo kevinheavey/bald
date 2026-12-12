@@ -7,14 +7,13 @@ COMDAT groups. Exercises dynamic.rs and eh_frame.rs. Flags panic/signal/hang.
 Usage:  uv run --script scripts/fuzz-dso.py [seconds] [random-seed]
 """
 
-from fuzz_support import finish_mutations, mutation_settings, record_crash
-from fuzz_support import run_crash_command
 import os, sys, random, struct, subprocess, tempfile, time, shutil
+
+from fuzz_support import finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 WORK = tempfile.mkdtemp(prefix="bald-dsofuzz-")
-CR = os.path.join(WORK, "crashes"); os.makedirs(CR, exist_ok=True)
 
 CPP = """
 #include <stdexcept>
@@ -88,16 +87,10 @@ def mutate(data):
 
 def modes(path, name, mo):
     if name.endswith(".so"):
-        return [[BALD, "--no-fork", "-o", "@O", mo, path],
-                [BALD, "--no-fork", "-shared", "-o", "@O", mo, path]]
-    return [[BALD, "--no-fork", "-shared", "-o", "@O", path],
-            [BALD, "--no-fork", "-e", "run", "-o", "@O", path]]
-
-
-def run(cmd):
-    outp = os.path.join(WORK, "out.bin")
-    cmd = [c if c != "@O" else outp for c in cmd]
-    return run_crash_command(cmd, cleanup=(outp,), encoded_signals=False)
+        return [[BALD, "--no-fork", "-o", "@OUT@", mo, path],
+                [BALD, "--no-fork", "-shared", "-o", "@OUT@", mo, path]]
+    return [[BALD, "--no-fork", "-shared", "-o", "@OUT@", path],
+            [BALD, "--no-fork", "-e", "run", "-o", "@OUT@", path]]
 
 
 def main():
@@ -112,16 +105,9 @@ def main():
     while time.time() - t0 < budget:
         name = random.choice(names)
         m = mutate(seeds[name])
-        with tempfile.NamedTemporaryFile(suffix=os.path.splitext(name)[1],
-                                         delete=False, dir=WORK) as f:
-            f.write(m); path = f.name
-        v, err = run(random.choice(modes(path, name, mo)))
+        command = random.choice(modes("@IN@", name, mo))
+        run_mutation(WORK, seen, command, m, suffix=os.path.splitext(name)[1], encoded_signals=False)
         n += 1
-        try: os.unlink(path)
-        except OSError: pass
-        sig = record_crash(seen, v, err, data=m, directory=CR)
-        if sig is not None:
-            print(f"[{n}] {name} {v}: {err[:100]!r}")
     sys.exit(finish_mutations(n, seen, WORK))
 
 

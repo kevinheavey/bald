@@ -34,7 +34,7 @@ pub fn allocated(cursors: &mut [u64], link: &IncrementalSource<'_>, name: NameId
     };
     let end = addr.saturating_add(symbol.n_value);
     if let Some((index, section)) = (link.sections.iter().enumerate())
-        .find(|(_, section)| section.addr <= addr && end <= section.addr + section.size)
+        .find(|(_, section)| section.addr <= addr && end <= section.addr + section.extent.allocated())
     {
         cursors[index] = cursors[index].max(end - section.addr);
     }

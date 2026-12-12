@@ -153,17 +153,18 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
                 continue;
             }
             let reserve = bald_macho_core::incremental_reserve(os);
-            if bald_macho_core::exact_data(&os.segname, &os.sectname, os.flags) {
-                os.private_tail = reserve;
-            }
-            os.size += reserve;
+            let tail =
+                if bald_macho_core::section_policy(&os.segname, &os.sectname, os.flags).exact() { reserve } else { 0 };
+            let size = os.extent.allocated().checked_add(reserve).context("section reserve exceeds u64")?;
+            os.extent = bald_macho_core::SectionExtent::checked(size, tail).unwrap();
             if os.segname == "__DATA" && os.sectname == "__data" {
                 os.align_pow2 = os.align_pow2.max(selector_align);
-                os.size = checked_align_up(
-                    os.size,
+                os.extent = checked_align_up(
+                    os.extent.allocated(),
                     1u64.checked_shl(selector_align).context("selector alignment exceeds u64")?,
                     "selector reserve",
-                )?;
+                )?
+                .into();
             }
         }
     }
@@ -371,8 +372,9 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
         let i = i.index();
         let align =
             1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
-        let (end, addresses) = bald_layout_sequence::place(session, b"macho-text", addr, &[(align, out_secs[i].size)])
-            .context("Mach-O text-section addresses exceed u64")?;
+        let (end, addresses) =
+            bald_layout_sequence::place(session, b"macho-text", addr, &[(align, out_secs[i].extent.allocated())])
+                .context("Mach-O text-section addresses exceed u64")?;
         out_secs[i].addr = addresses[0];
         addr = end;
     }
@@ -393,14 +395,14 @@ fn layout_regions(request: LayoutRequest<'_>, session: Option<&bald_relink_reuse
             let align =
                 1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
             let (end, addresses) =
-                bald_layout_sequence::place(session, b"macho-data", addr, &[(align, out_secs[i].size)])
+                bald_layout_sequence::place(session, b"macho-data", addr, &[(align, out_secs[i].extent.allocated())])
                     .context("Mach-O data-section addresses exceed u64")?;
             addr = addresses[0];
             out_secs[i].addr = addr;
             if !out_secs[i].zerofill {
                 filesz = addr
                     .checked_sub(seg_start)
-                    .and_then(|size| size.checked_add(out_secs[i].size))
+                    .and_then(|size| size.checked_add(out_secs[i].extent.allocated()))
                     .context("Mach-O data-segment file size exceeds u64")?;
             }
             addr = end;
@@ -496,12 +498,11 @@ mod tests {
 
     fn text_section(size: u64) -> OutSec {
         OutSec {
-            private_tail: 0,
             segname: "__TEXT".into(),
             sectname: "__text".into(),
             flags: S_ATTR_PURE_INSTRUCTIONS,
             align_pow2: 0,
-            size,
+            extent: size.into(),
             addr: 0,
             offset: 0,
             zerofill: false,

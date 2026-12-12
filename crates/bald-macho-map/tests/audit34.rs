@@ -29,12 +29,11 @@ fn commons_are_attributed_to_their_object() {
     let mut names = NameTable::with_capacity(4);
     let name = names.intern_unchecked(b"_cv");
     let out_secs = [OutSec {
-        private_tail: 0,
         segname: "__DATA".into(),
         sectname: "__common".into(),
         flags: 1,
         align_pow2: 2,
-        size: 4,
+        extent: 4u64.into(),
         addr: 0x4000,
         offset: 0,
         zerofill: true,

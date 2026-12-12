@@ -4,6 +4,57 @@ use crate::Options;
 use anyhow::Result;
 use bald_input_load::InputContext;
 
+pub enum Inputs<'a> {
+    Streaming,
+    Staged(std::vec::IntoIter<Result<&'a [u8]>>),
+}
+
+impl<'a> Inputs<'a> {
+    pub fn next(
+        &mut self,
+        par: &bald_par::Par,
+        context: &InputContext<'a>,
+        path: &std::path::Path,
+    ) -> Result<&'a [u8]> {
+        match self {
+            Self::Streaming => bald_input_load::mmap_input(par, context, path),
+            Self::Staged(inputs) => inputs.next().expect("I/O failures stop the loader"),
+        }
+    }
+
+    /// LTO discovery sees the same bytes the loader will consume, including
+    /// inputs without a seekable path. Leave the first error in the queue.
+    pub fn remaining(
+        &mut self,
+        par: &bald_par::Par,
+        context: &InputContext<'a>,
+        paths: &[(std::path::PathBuf, bool)],
+    ) -> impl Iterator<Item = &'a [u8]> {
+        if matches!(self, Self::Streaming) {
+            *self = Self::Staged(stage(par, context, paths).into_iter());
+        }
+        let Self::Staged(inputs) = self else { unreachable!() };
+        inputs.as_slice().iter().map_while(|input| input.as_ref().ok().copied())
+    }
+}
+
+fn stage<'a>(
+    par: &bald_par::Par,
+    context: &InputContext<'a>,
+    paths: &[(std::path::PathBuf, bool)],
+) -> Vec<Result<&'a [u8]>> {
+    let mut inputs = Vec::with_capacity(paths.len());
+    for (path, _) in paths {
+        let input = bald_input_load::mmap_input(par, context, path);
+        let failed = input.is_err();
+        inputs.push(input);
+        if failed {
+            break;
+        }
+    }
+    inputs
+}
+
 /// Keep each mapping for the ordinary loader rather than opening inputs twice.
 /// Errors are consumed in command-line order, after flushing preceding native
 /// inputs, just as in the streaming loader. Stop opening files on an I/O error.
@@ -12,29 +63,21 @@ pub fn preload<'a>(
     context: &InputContext<'a>,
     opts: &Options,
     environment: bald_env::WorkerConfig,
-) -> Option<std::vec::IntoIter<Result<&'a [u8]>>> {
+) -> Inputs<'a> {
     if !cfg!(all(target_os = "linux", target_env = "gnu")) || !opts.lto_adapter.process_lifetime {
-        return None;
+        return Inputs::Streaming;
     }
     // Explicitly serial LLVM cannot contend with another codegen worker.
     // Preserve its old heap policy and streaming input path without a census.
     if opts.lto_workers(environment.threads().unwrap_or(0)) == 1 {
         bald_alloc_pages::system_heap::limit_native_arenas();
-        return None;
+        return Inputs::Streaming;
     }
-    let mut inputs = Vec::with_capacity(opts.inputs.len());
-    for (path, _) in &opts.inputs {
-        let input = bald_input_load::mmap_input(par, context, path);
-        let failed = input.is_err();
-        inputs.push(input);
-        if failed {
-            break;
-        }
-    }
+    let inputs = stage(par, context, &opts.inputs);
     if inputs.iter().all(|input| input.as_ref().is_ok_and(|bytes| !may_use_llvm(bytes))) {
         bald_alloc_pages::system_heap::limit_native_arenas();
     }
-    Some(inputs.into_iter())
+    Inputs::Staged(inputs.into_iter())
 }
 
 /// Inline archive headers locate payloads without parsing symbols or copying
@@ -81,6 +124,31 @@ fn may_use_llvm(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::may_use_llvm;
+
+    #[test]
+    fn discovery_leaves_the_same_bytes_and_first_error_for_the_loader() {
+        bald_test_support_par::par(discovery);
+    }
+
+    fn discovery(par: &bald_par::Par) {
+        let storage = bald_input_storage::LinkStorage::default();
+        let context = bald_input_load::InputContext::new(
+            &storage,
+            bald_input_cache_state::CacheHandles::new(None).recorder(),
+            false,
+            false,
+            None,
+        );
+        let path = std::path::PathBuf::from(".").join("Cargo.toml");
+        let missing = path.join("missing");
+        let paths = [(path.clone(), false), (missing.clone(), false), (path.clone(), false)];
+        let mut inputs = super::Inputs::Streaming;
+        let noted = inputs.remaining(par, &context, &paths).collect::<Vec<_>>();
+        assert_eq!(noted.len(), 1);
+        let staged = inputs.next(par, &context, &path).unwrap();
+        assert!(std::ptr::eq(noted[0], staged));
+        assert!(inputs.next(par, &context, &missing).is_err());
+    }
 
     fn member(archive: &mut Vec<u8>, name: &str, body: &[u8]) {
         archive

@@ -36,14 +36,15 @@ fn chains_with_owners<T: AsRef<[u32]>>(
     for member in members {
         let mut at = member;
         while on_chain.insert(at) {
-            match *parents.words.get(at as usize)? {
-                GcParents::UNKNOWN => return None,
-                GcParents::ROOT => break,
-                file if file & GcParents::FILE != 0 => {
-                    keeping.insert((file & !GcParents::FILE) as usize);
+            use bald_gc_edges::parent::Parent;
+            match parents.words.get(at as usize)?.decode() {
+                Parent::Unknown => return None,
+                Parent::Root => break,
+                Parent::File(file) => {
+                    keeping.insert(file);
                     break;
                 }
-                section => at = section - GcParents::SECTION,
+                Parent::Section(section) => at = section,
             }
         }
     }
@@ -75,14 +76,6 @@ fn chains_with_owners<T: AsRef<[u32]>>(
     let tables = sections.outsecs.iter().zip(tables).filter(|(_, table)| **table).map(|(out, _)| out.addr).collect();
     Some(Kept::new(ranges, owners, tables))
 }
-
-// The record holds the collection's own words.
-const _: () = assert!(
-    GcParents::UNKNOWN == bald_elf_replace_reach::UNKNOWN
-        && GcParents::ROOT == bald_elf_replace_reach::ROOT
-        && GcParents::SECTION == bald_elf_replace_reach::SECTION
-        && GcParents::FILE == bald_elf_replace_reach::FILE
-);
 
 /// The `.symtab` entry a patch tells each file by: the first of its local
 /// symbols', `u32::MAX` for a file that has none.
@@ -131,8 +124,11 @@ pub fn record_placements(
     if !routes.is_empty() {
         bald_elf_replace_routes::Routes::new(routes.iter().map(|(_, to)| to).collect()).write(cache, generation);
     }
-    let empty =
-        bald_elf_replace_room::EmptyTables { kept: kept_empty, zeroed: placed.is_empty(), routes: routes.is_empty() };
+    let empty = bald_elf_replace_room::EmptyTables {
+        kept: kept_empty.then_some(bald_elf_replace_room::NoKept),
+        zeroed: placed.is_empty().then_some(bald_elf_replace_room::NoZeroed),
+        routes: routes.is_empty().then_some(bald_elf_replace_room::NoRoutes),
+    };
     bald_elf_replace_room::write_with_tables(cache, generation, available_room(layout), empty);
 }
 
@@ -140,14 +136,15 @@ fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
     let outsecs = &layout.sections.outsecs;
     let size = bald_layout_unloaded::protected(outsecs, layout.target.arch, layout.synthetic.got.size);
     let table = outsecs.iter().find(|section| section.name.as_ref() == b".got" && !section.is_nobits());
+    use bald_elf_replace_room::{Protected, RelaCapacity, RelrCapacity, Unwind};
     let room = table.and_then(|table| {
         // A recorded zero-capacity area keeps protected allocations on the
         // checked/full-link path instead of falling back to writable data.
         if size == 0 {
-            return Some((table.addr + table.size, 0));
+            return Some(Protected { address: table.addr + table.size, capacity: 0 });
         }
         let slots = table.size.checked_sub(size).filter(|&slots| slots >= layout.synthetic.got.size)?;
-        (slots - layout.synthetic.got.size < 4096).then_some((table.addr + slots, size))
+        (slots - layout.synthetic.got.size < 4096).then_some(Protected { address: table.addr + slots, capacity: size })
     });
     let loaded = |section: &&bald_layout_merge_types::OutputSection| {
         section.flags & bald_elf_types::SHF_ALLOC != 0 && section.size != 0
@@ -162,8 +159,9 @@ fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
             && outsecs.iter().filter(loaded).all(|other| other.addr == section.addr || free(other)))
         .then_some(section.size + room)
     };
-    let unwind = capacity(b".eh_frame").zip(capacity(b".eh_frame_hdr"));
-    let (relocations, packed) = (capacity(b".rela.dyn"), capacity(b".relr.dyn"));
+    let unwind = capacity(b".eh_frame").zip(capacity(b".eh_frame_hdr")).map(|(frame, header)| Unwind { frame, header });
+    let relocations = capacity(b".rela.dyn").and_then(std::num::NonZeroU64::new).map(RelaCapacity);
+    let packed = capacity(b".relr.dyn").and_then(std::num::NonZeroU64::new).map(RelrCapacity);
     bald_elf_replace_room::Room { protected: room, unwind, relocations, packed }
 }
 

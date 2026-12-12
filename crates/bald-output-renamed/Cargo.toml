@@ -21,6 +21,7 @@ libc.workspace = true
 bald-output-stage.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [lints]

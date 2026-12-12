@@ -1,5 +1,6 @@
 mod debug;
 pub mod script_frames;
+use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
 use bald_resolve_types::{Definition, GcParents};
 pub mod report;
@@ -69,22 +70,21 @@ impl Live {
         base.push(acc);
         let mut bits = Vec::with_capacity(acc as usize / 64 + 1);
         bits.resize_with(acc as usize / 64 + 1, || AtomicU64::new(0));
-        // Section numbers past `GcParents::FILE` could not be told from files.
-        let record = record && acc < GcParents::FILE - GcParents::SECTION;
+        let record = record && ParentWord::fits(acc);
         let mut parents = Vec::new();
-        parents.resize_with(if record { acc as usize } else { 0 }, || AtomicU32::new(GcParents::UNKNOWN));
+        parents.resize_with(if record { acc as usize } else { 0 }, || AtomicU32::new(ParentWord::UNKNOWN.raw()));
         Live { base, bits, parents }
     }
     /// The first markers, if the link records them.
     pub fn into_parents(self) -> Option<GcParents> {
-        let words: Vec<u32> = self.parents.into_iter().map(AtomicU32::into_inner).collect();
+        let words: Vec<_> = self.parents.into_iter().map(|word| ParentWord::from_raw(word.into_inner())).collect();
         (!words.is_empty()).then_some(GcParents { base: self.base, words })
     }
     #[inline]
-    fn note(&self, section: InputSectionId, parent: impl FnOnce() -> u32) {
+    fn note(&self, section: InputSectionId, parent: impl FnOnce() -> ParentWord) {
         if !self.parents.is_empty() {
             let index = self.base[section.file().index()] + section.section().get();
-            self.parents[index as usize].store(parent(), Ordering::Relaxed);
+            self.parents[index as usize].store(parent().raw(), Ordering::Relaxed);
         }
     }
     /// [`Self::mark`] for a section a live section refers to.
@@ -92,7 +92,7 @@ impl Live {
     pub fn mark_from(&self, section: InputSectionId, from: InputSectionId) -> bool {
         let marked = self.mark(section);
         if marked {
-            self.note(section, || GcParents::SECTION + self.base[from.file().index()] + from.section().get());
+            self.note(section, || ParentWord::section(self.base[from.file().index()] + from.section().get()));
         }
         marked
     }
@@ -101,7 +101,7 @@ impl Live {
     pub fn mark_root(&self, section: InputSectionId) -> bool {
         let marked = self.mark(section);
         if marked {
-            self.note(section, || GcParents::ROOT);
+            self.note(section, || ParentWord::ROOT);
         }
         marked
     }

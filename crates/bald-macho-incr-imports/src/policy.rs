@@ -30,10 +30,10 @@ pub fn rewrite(
     let mut strong_names = Vec::new();
     for (index, import) in state.imports().enumerate() {
         let (delta, strong_delta) = deltas.get(&index).copied().unwrap_or_default();
-        if !flat && import.ordinal == -3 && i64::from(state.strong_import_users(index)) + strong_delta > 0 {
+        if !flat && import.ordinal() == -3 && i64::from(state.strong_import_users(index)) + strong_delta > 0 {
             strong_names.push(import.name.to_owned());
         }
-        let Some(usage) = optional.get_mut(&import.ordinal) else {
+        let Some(usage) = optional.get_mut(&import.ordinal()) else {
             continue;
         };
         usage.0 |= i64::from(state.import_users(index)) + delta > 0;

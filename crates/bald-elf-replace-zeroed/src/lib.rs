@@ -77,11 +77,11 @@ type Generation = ([u8; 16], Option<Arc<Zeroed>>);
 
 /// Read the record beside `cache` for [`of`] to answer from.
 pub fn load(cache: &Path, generation: &[u8; 16]) {
-    load_with_empty(cache, generation, false);
+    load_with_empty(cache, generation, None);
 }
 
-pub fn load_with_empty(cache: &Path, generation: &[u8; 16], known_empty: bool) {
-    let record = if known_empty { Some(Zeroed::default()) } else { read(cache, generation) }.map(Arc::new);
+pub fn load_with_empty(cache: &Path, generation: &[u8; 16], known_empty: Option<bald_elf_replace_room::NoZeroed>) {
+    let record = if known_empty.is_some() { Some(Zeroed::default()) } else { read(cache, generation) }.map(Arc::new);
     READ.with(|read| {
         read.retain(|(of, _)| of != generation);
         read.push((*generation, record));

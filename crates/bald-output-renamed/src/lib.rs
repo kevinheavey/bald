@@ -8,7 +8,7 @@
 //! is moved back instead, and patched where it is: copying, checking and
 //! digesting firedancer-dev's 63 MB took 150 ms against a 58 ms link in
 //! full. `<name>` is then missing while the link runs; a link that fails
-//! puts it back, unless the patch had begun to write it ([`put_back`]).
+//! puts it back, unless the patch had begun to write it ([`Rollback::put_back`]).
 
 #[cfg(target_os = "linux")]
 mod interrupt;
@@ -21,8 +21,46 @@ use std::path::{Path, PathBuf};
 /// a few MB.
 pub const MAX_BYTES: u64 = 4 << 20;
 
-/// The renamed output this process moved back, `(output, previous, identity)`.
-static MOVED: Mutex<Option<(PathBuf, PathBuf, MetadataIdentity)>> = Mutex::new(None);
+/// One link's cleanup owns this slot. Workers can arm it but only the
+/// owner can consume it, after the link has joined its workers.
+#[derive(Default)]
+pub struct Rollback(Mutex<Option<Box<MovedOutput>>>);
+
+struct MovedOutput {
+    output: PathBuf,
+    previous: PathBuf,
+    identity: MetadataIdentity,
+    changed: Option<u64>,
+    digest: bald_input_cache_format::OutputDigest,
+}
+
+/// Only a verified output may be published under its old name.
+struct Unwritten(Box<MovedOutput>);
+
+impl MovedOutput {
+    fn unwritten(self: Box<Self>, par: &bald_par::Par) -> Option<Unwritten> {
+        let md = std::fs::symlink_metadata(&self.output).ok()?;
+        // Recheck the seal on failure only. On coarse filesystems even
+        // ctime may not distinguish a patch from the preceding rename.
+        (md.is_file()
+            && bald_input_name::metadata_identity(&md) == self.identity
+            && self.changed == Some(bald_input_name::change_time_ns(&md))
+            && bald_input_cache_io::output_digest::holds(par, &self.output, self.identity.size, self.digest, None))
+        .then_some(Unwritten(self))
+    }
+}
+
+impl Unwritten {
+    fn put_back(self) -> bool {
+        rename_new(&self.0.output, &self.0.previous)
+    }
+}
+
+impl Rollback {
+    pub fn put_back(self, par: &bald_par::Par) -> bool {
+        self.0.into_inner().and_then(|moved| moved.unwritten(par)).is_some_and(Unwritten::put_back)
+    }
+}
 
 /// Where the build renamed the last output linked as `output`: `<name>` for
 /// `<name>.tmp`, `None` for any other output name.
@@ -57,68 +95,39 @@ fn single_link(_: &std::fs::Metadata) -> bool {
 /// same-size rewrite. Keep verified chunks for the patch to update.
 pub fn checked(
     par: &bald_par::Par,
+    rollback: &Rollback,
     output: &Path,
     recorded: bald_input_cache_format::CacheOutputIdentity,
     digests: Option<&bald_input_cache_io::output_digest::OutputDigests>,
 ) -> bool {
     let expected = recorded.identity();
-    previous_identity(output) == Some(expected)
-        && recorded.digest().zip(previous(output)).is_some_and(|(digest, path)| {
-            bald_input_cache_io::output_digest::holds(par, &path, expected.size, digest, digests)
-        })
-        && restore(output, expected)
-}
-
-/// Put the renamed last output back at `output`, which must be gone, if it
-/// is exactly `expected` (size, modification time, inode and device: the
-/// same file, renamed): a copy of a small one, the file itself otherwise.
-/// Not on Windows, whose copies elsewhere are hard links a patch would
-/// write through.
-pub fn restore(output: &Path, expected: MetadataIdentity) -> bool {
-    if previous_identity(output) != Some(expected) {
+    let Some((digest, previous)) = recorded.digest().zip(previous(output)) else { return false };
+    if previous_identity(output) != Some(expected)
+        || !bald_input_cache_io::output_digest::holds(par, &previous, expected.size, digest, digests)
+        || previous_identity(output) != Some(expected)
+    {
         return false;
     }
-    let Some(previous) = previous(output) else {
-        return false;
-    };
-    if expected.size > MAX_BYTES {
-        return moved(&previous, output, expected);
+    if expected.size <= MAX_BYTES {
+        return copy(&previous, output, expected);
     }
-    let copied = copy(&previous, output, expected);
-    if !copied {
-        let _ = std::fs::remove_file(output);
-    }
-    copied
-}
-
-/// Move `previous` to `output`, noting it for [`put_back`].
-fn moved(previous: &Path, output: &Path, expected: MetadataIdentity) -> bool {
-    MOVED.with(|noted| {
-        #[cfg(target_os = "linux")]
-        let Ok(_change) = bald_output_stage::cleanup::WorkingFileGuard::new() else { return false };
-        // Linux refuses to replace an existing `output`; elsewhere it was checked gone.
-        if !rename_new(previous, output) {
+    rollback.0.with(|noted| {
+        if noted.is_some() {
             return false;
         }
         #[cfg(target_os = "linux")]
-        interrupt::remember(output, previous);
-        *noted = Some((output.to_owned(), previous.to_owned(), expected));
+        let Ok(_change) = bald_output_stage::cleanup::WorkingFileGuard::new() else { return false };
+        if !rename_new(&previous, output) {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        let changed = interrupt::remember(output, &previous);
+        #[cfg(not(target_os = "linux"))]
+        let changed = std::fs::symlink_metadata(output).ok().map(|md| bald_input_name::change_time_ns(&md));
+        *noted =
+            Some(Box::new(MovedOutput { output: output.to_owned(), previous, identity: expected, changed, digest }));
         true
     })
-}
-
-/// A link of `output` that failed: put back the file [`restore`] moved
-/// there, while it is still as it was and its old name is free. True if it
-/// did; the caller removes `output` otherwise.
-pub fn put_back(output: &Path) -> bool {
-    // The file at `output` must be the one moved, as it was: the same name,
-    // however spelled.
-    let noted = MOVED.with(Option::take);
-    let Some((_, previous, expected)) = noted else {
-        return false;
-    };
-    let unchanged = bald_input_cache_io::stat_path(output).is_some_and(|(_, identity)| identity == expected);
-    unchanged && rename_new(output, &previous)
 }
 
 /// Rename `from` to `to` only if `to` does not exist.
@@ -143,6 +152,27 @@ fn rename_new(from: &Path, to: &Path) -> bool {
 }
 
 #[cfg(unix)]
+struct CreatedCopy<'a> {
+    path: &'a Path,
+    file: std::fs::File,
+    complete: bool,
+}
+
+#[cfg(unix)]
+impl Drop for CreatedCopy<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::MetadataExt as _;
+        if !self.complete
+            && let Ok(ours) = self.file.metadata()
+            && let Ok(now) = std::fs::symlink_metadata(self.path)
+            && (ours.dev(), ours.ino()) == (now.dev(), now.ino())
+        {
+            let _ = std::fs::remove_file(self.path);
+        }
+    }
+}
+
+#[cfg(unix)]
 /// A new file at `to` with `from`'s bytes and permissions, `from` unchanged
 /// throughout. Holes, and pages of zeros, stay holes: an incremental
 /// output's patch room is about half of it, and writing it doubled the copy
@@ -163,6 +193,8 @@ fn copy(from: &Path, to: &Path, expected: MetadataIdentity) -> bool {
     let Ok(destination) = std::fs::File::options().write(true).create_new(true).open(to) else {
         return false;
     };
+    let mut created = CreatedCopy { path: to, file: destination, complete: false };
+    let destination = &created.file;
     let zero = |page: &[u8]| page.iter().all(|&byte| byte == 0);
     let mut buffer = Vec::new();
     for (start, end) in data(&source, expected.size) {
@@ -185,9 +217,10 @@ fn copy(from: &Path, to: &Path, expected: MetadataIdentity) -> bool {
             page += run.max(1);
         }
     }
-    destination.set_len(expected.size).is_ok()
+    created.complete = destination.set_len(expected.size).is_ok()
         && same(&source)
-        && source.metadata().is_ok_and(|metadata| destination.set_permissions(metadata.permissions()).is_ok())
+        && source.metadata().is_ok_and(|metadata| destination.set_permissions(metadata.permissions()).is_ok());
+    created.complete
 }
 
 #[cfg(unix)]
@@ -228,7 +261,10 @@ fn copy(_from: &Path, _to: &Path, _expected: MetadataIdentity) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{MAX_BYTES, previous, previous_identity, restore};
+    use super::{MAX_BYTES, Rollback, previous, previous_identity};
+    fn restore(output: &std::path::Path, expected: bald_input_name::MetadataIdentity) -> bool {
+        previous_identity(output) == Some(expected) && super::copy(&previous(output).unwrap(), output, expected)
+    }
     use std::path::Path;
 
     #[test]
@@ -304,7 +340,11 @@ mod tests {
 
     #[test]
     fn a_large_renamed_output_is_moved_back_and_put_back_if_unwritten() {
-        use super::put_back;
+        bald_test_support_par::par(large_renamed_output);
+    }
+
+    fn large_renamed_output(par: &bald_par::Par) {
+        use bald_input_cache_format::CacheOutputIdentity;
         let dir = tempfile::tempdir().unwrap();
         let (tmp, app) = (dir.path().join("big.tmp"), dir.path().join("big"));
         std::fs::File::create(&tmp).unwrap().set_len(MAX_BYTES + 1).unwrap();
@@ -314,15 +354,33 @@ mod tests {
         std::fs::hard_link(&app, dir.path().join("other")).unwrap();
         assert_eq!(previous_identity(&tmp), None);
         std::fs::remove_file(dir.path().join("other")).unwrap();
-        assert!(restore(&tmp, expected));
+        let seal = CacheOutputIdentity::new(expected, 0)
+            .with_digest(bald_input_cache_io::output_digest::take(par, &app, None, None));
+        let rollback = Rollback::default();
+        assert!(super::checked(par, &rollback, &tmp, seal, None));
         assert!(!app.exists() && bald_input_cache_io::stat_path(&tmp).unwrap().1 == expected);
-        // A failed link that wrote nothing puts it back.
-        assert!(put_back(&tmp));
+        assert!(!Rollback::default().put_back(par));
+        assert!(rollback.put_back(par));
         assert!(!tmp.exists() && bald_input_cache_io::stat_path(&app).unwrap().1 == expected);
-        // One whose patch had begun to write it does not.
-        assert!(restore(&tmp, expected));
-        std::fs::OpenOptions::new().append(true).open(&tmp).unwrap().set_len(MAX_BYTES + 2).unwrap();
-        assert!(!put_back(&tmp));
+        let rollback = Rollback::default();
+        assert!(super::checked(par, &rollback, &tmp, seal, None));
+        let mut file = std::fs::OpenOptions::new().write(true).open(&tmp).unwrap();
+        let modified = file.metadata().unwrap().modified().unwrap();
+        std::io::Write::write_all(&mut file, b"changed").unwrap();
+        file.set_modified(modified).unwrap();
+        assert_eq!(bald_input_cache_io::stat_path(&tmp).unwrap().1, expected);
+        assert!(!rollback.put_back(par));
         assert!(tmp.exists() && !app.exists());
+    }
+
+    #[test]
+    fn a_competing_destination_survives_a_failed_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tmp, app) = (dir.path().join("app.tmp"), dir.path().join("app"));
+        std::fs::write(&app, b"previous").unwrap();
+        let expected = previous_identity(&tmp).unwrap();
+        std::fs::write(&tmp, b"another creator").unwrap();
+        assert!(!super::copy(&app, &tmp, expected));
+        assert_eq!(std::fs::read(&tmp).unwrap(), b"another creator");
     }
 }

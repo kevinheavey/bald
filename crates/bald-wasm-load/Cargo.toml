@@ -30,5 +30,8 @@ bald-pool.workspace = true
 bald-env.workspace = true
 bald-par.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

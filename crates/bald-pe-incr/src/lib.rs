@@ -124,7 +124,11 @@ fn once<'d, D: AsRef<[u8]>>(
             && !state.objects.iter().any(|o| &o.name == name)
             && !state.archives.iter().any(|(path, _)| path == name)
         {
-            state.objects.push(pull::fresh_owner(name.clone(), ObjectState::UNRECORDED));
+            state.objects.push(pull::fresh_owner(
+                name.clone(),
+                ObjectState::UNRECORDED,
+                bald_pe_incr_model::ObjectOrigin::Loose,
+            ));
         }
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
@@ -168,7 +172,12 @@ fn once<'d, D: AsRef<[u8]>>(
         .filter(|(path, data)| expand::compiler_pdb(&state, path, data.as_ref()))
         .map(|(path, data)| (path.as_str(), data.as_ref()))
         .collect();
-    if !servers.is_empty() && found.is_empty() {
+    // With nothing of this link's changed (below), a grown compiler PDB is
+    // another link's: the image's PDB holds copies of the types its objects
+    // name, not references. Godot's MSVC build shares one `vc140.pdb`
+    // among all its objects, and its console wrapper, which selects none of
+    // an edited library's changed members, linked in full after every edit.
+    if !servers.is_empty() && found.is_empty() && !(removed.is_empty() && gone.is_empty()) {
         return Err(format!("{} changed, but none of its objects", servers[0].0).into());
     }
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
@@ -457,6 +466,11 @@ fn finish(
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
+    // Placement keeps each `$` section a reflow does not in its suffix order
+    // (`bald_pe_incr_suffix_order`), among the sections of the objects it
+    // does not lay out again.
+    let in_patch = &state.in_patch;
+    bald_pe_incr_suffix_order::begin(&mut state.suffix_runs, |owner| in_patch.contains(&(owner as usize)));
     let records = unwinds::Records::new(&state, &image);
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
@@ -670,8 +684,9 @@ fn finish(
     for layout in &layouts {
         emit::jumps(&state, layout, &mut image)?;
     }
+    let any_moved = moved.any();
     moved.write(&state, &mut image, &mut bases)?;
-    if moved.any() {
+    if any_moved {
         phase("pe-replace-moved");
     }
     if let Some(plan) = pseudo {

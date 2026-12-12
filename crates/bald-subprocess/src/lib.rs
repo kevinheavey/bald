@@ -316,7 +316,7 @@ pub fn notify_parent(fd: i32) -> std::io::Result<()> {
 
 #[cfg(windows)]
 pub fn notify_parent(handle: i32) -> std::io::Result<()> {
-    windows::notify(handle)
+    windows::notify(windows::NotifyPipe(handle as usize))
 }
 
 #[cfg(all(test, unix))]

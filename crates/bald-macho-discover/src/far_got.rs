@@ -25,7 +25,7 @@ pub fn extend(
     slots: Slots<'_>,
 ) -> usize {
     let begin = outputs.iter().map(|s| s.addr).min().unwrap_or(0);
-    let end = outputs.iter().map(|s| s.addr.saturating_add(s.size)).max().unwrap_or(0);
+    let end = outputs.iter().map(|s| s.addr.saturating_add(s.extent.allocated())).max().unwrap_or(0);
     if end.saturating_sub(begin) <= i32::MAX as u64 {
         return 0;
     }

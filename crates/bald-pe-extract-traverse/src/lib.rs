@@ -474,13 +474,16 @@ pub fn extract<'a>(
             let mut taken = None;
             let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                 let step = (loc, *reason, frontier);
-                let (entry, new) =
-                    bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)?;
-                if first && new && entry.requests_unloaded && taken.is_none() {
+                let loaded = bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)?;
+                if first
+                    && let bald_pe_extract_member::QueueLoad::LoadedObject(entry) = &loaded
+                    && entry.requests_unloaded
+                    && taken.is_none()
+                {
                     let view = held.view((walk_base, import_base), requesters.len());
                     taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
                 }
-                Ok(entry)
+                Ok(loaded.into_entry())
             };
             let shadow = (bald_env::test_hooks() && lld_from.is_some()).then(|| walk.clone());
             let (outcome, checkpoint) = queue::walk_with_optional(walk, &optional, lookups, load, lld_from)?;
@@ -489,7 +492,8 @@ pub fn extract<'a>(
                 let mut fresh = before.walk();
                 let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                     let step = (loc, *reason, frontier);
-                    Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?.0)
+                    Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?
+                        .into_entry())
                 };
                 let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
                 let mut differs = held.differs(&fresh);

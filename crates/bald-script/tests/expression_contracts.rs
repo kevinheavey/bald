@@ -108,7 +108,9 @@ fn gnu_numeric_conversion_preserves_token_boundaries_and_lld_grammar() {
     for text in ["ffh_extra", "ffh.more", "ffh$tail", "ffhello"] {
         assert_eq!(parse_expression_for(text, false).unwrap(), Expr::Sym(text.into()));
     }
-    assert!(parse_expression_for("02000000000000000000000", false).is_err());
+    // Past 64 bits GNU saturates, as bfd_scan_vma's strtoul does; LLD refuses.
+    assert_eq!(parse_expression_for("02000000000000000000000", false).unwrap(), Expr::Num(u64::MAX));
+    assert!(parse_expression_for("0x10000000000000000", true).is_err());
 }
 
 #[test]

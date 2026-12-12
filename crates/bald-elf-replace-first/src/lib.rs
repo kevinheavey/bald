@@ -35,8 +35,9 @@ impl At {
 /// unwind records, their table and the dynamic relocations, which then
 /// stay where they are.
 pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room) -> State {
-    let protected = (room.protected)
-        .and_then(|(vaddr, capacity)| Some(Area { vaddr, offset: image.elf.offset_of(vaddr)?, used: 0, capacity }));
+    let protected = (room.protected).and_then(|p| {
+        Some(Area { vaddr: p.address, offset: image.elf.offset_of(p.address)?, used: 0, capacity: p.capacity })
+    });
     let unwind = room.unwind.and_then(|capacities| unwind(image, capacities));
     let page =
         image.elf.segments.iter().filter(|s| s.kind == PT_LOAD).map(|s| s.align).max().unwrap_or(0x1000).max(0x1000);
@@ -53,11 +54,11 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
         let eh_frame = at.take(section_size(image, b".eh_frame") * 2 + MIB / 4, 16);
         (eh_frame, at.take(section_size(image, b".eh_frame_hdr") * 2 + MIB / 16, 16))
     });
-    let rela_dyn = (room.relocations.and_then(|capacity| in_room(image, b".rela.dyn", capacity)))
+    let rela_dyn = (room.relocations.and_then(|capacity| in_room(image, b".rela.dyn", capacity.0.get())))
         .unwrap_or_else(|| at.take(section_size(image, b".rela.dyn") * 2 + MIB / 16, 16));
     // The packed ones, where the image has any: small, and rewritten whole.
     let packed = section_size(image, b".relr.dyn");
-    let relr = (room.packed.and_then(|capacity| in_room(image, b".relr.dyn", capacity)))
+    let relr = (room.packed.and_then(|capacity| in_room(image, b".relr.dyn", capacity.0.get())))
         .unwrap_or_else(|| at.take(if packed == 0 { 0 } else { packed * 2 + MIB / 16 }, 16));
     // A later dynamic-table rewrite takes room from the constants' tail.
     // Ordinary patches keep the original segment sizes and file geometry.
@@ -153,11 +154,11 @@ mod proofs;
 /// The unwind records and their search table where the full link wrote
 /// them, each with the room to `capacities` that it left after. The
 /// records are as far as their lengths go, to a terminator or the end.
-fn unwind(image: &Image<'_>, capacities: (u64, u64)) -> Option<(Area, Area)> {
+fn unwind(image: &Image<'_>, capacities: bald_elf_replace_room::Unwind) -> Option<(Area, Area)> {
     let elf = &image.elf;
     let frame = elf.find(b".eh_frame")?;
-    let mut records = checked_room(&elf.segments, &elf.sections, frame, capacities.0, elf.data.len() as u64)?;
-    let table = in_room(image, b".eh_frame_hdr", capacities.1)?;
+    let mut records = checked_room(&elf.segments, &elf.sections, frame, capacities.frame, elf.data.len() as u64)?;
+    let table = in_room(image, b".eh_frame_hdr", capacities.header)?;
     let bytes = elf.bytes(frame)?;
     records.used = bald_elf_replace_eh::end(bytes)? as u64;
     Some((records, table))

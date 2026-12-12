@@ -159,7 +159,7 @@ pub fn plan(
     // create at most one thunk in the exact span check below.
     let span = out_secs.iter().fold(0u64, |span, section| {
         let alignment = 1u64.checked_shl(section.align_pow2).unwrap_or(u64::MAX);
-        span.saturating_add(section.size).saturating_add(alignment.max(1 << 14))
+        span.saturating_add(section.extent.allocated()).saturating_add(alignment.max(1 << 14))
     });
     if span < REACH {
         let mut remaining = (REACH - 1 - span) / (THUNK_SIZE * 2);
@@ -283,7 +283,8 @@ pub fn plan(
         for (_, offset) in &mut section.parts {
             *offset += moved(*offset);
         }
-        section.size = (section.size.checked_add(shift)).context("ARM64 branch thunks overflow")?;
+        section.extent =
+            (section.extent.allocated().checked_add(shift)).context("ARM64 branch thunks overflow")?.into();
     }
     Ok(thunks)
 }
@@ -339,12 +340,11 @@ mod tests {
         thunks.sites.insert((atom, 0), Slot { out_sec: section, offset: 8, writes: true });
         thunks.sites.insert((atom, 2), Slot { out_sec: section, offset: 8, writes: false });
         let sections = vec![OutSec {
-            private_tail: 0,
             segname: "__TEXT".into(),
             sectname: "__text".into(),
             flags: 0,
             align_pow2: 2,
-            size: 20,
+            extent: 20u64.into(),
             addr: 0x1000,
             offset: 32,
             zerofill: false,
@@ -379,12 +379,11 @@ mod tests {
     fn routed_thunk(at: u64, target: u64) -> Result<[u8; 12]> {
         let atom = AtomId::from_indices_unchecked(0, 0);
         let section = OutSec {
-            private_tail: 0,
             segname: "__TEXT".into(),
             sectname: "__text".into(),
             flags: 0,
             align_pow2: 2,
-            size: 12,
+            extent: 12u64.into(),
             addr: at,
             offset: 0,
             zerofill: false,

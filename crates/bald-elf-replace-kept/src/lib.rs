@@ -111,8 +111,12 @@ impl Kept {
         bald_input_cache_io::write_side_record(&path, kept.encode(generation));
     }
 
-    pub fn read_with_empty(cache: &Path, generation: &[u8; 16], known_empty: bool) -> Option<Self> {
-        if known_empty { Some(Self::default()) } else { Self::read(cache, generation) }
+    pub fn read_with_empty(
+        cache: &Path,
+        generation: &[u8; 16],
+        known_empty: Option<bald_elf_replace_room::NoKept>,
+    ) -> Option<Self> {
+        if known_empty.is_some() { Some(Self::default()) } else { Self::read(cache, generation) }
     }
 
     /// The chains of the full link whose cache has `generation`, if it
