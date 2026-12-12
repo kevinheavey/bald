@@ -175,6 +175,28 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `7bd9d9d360`, Kani 0.68.0. RES5 passed 3/3, 2/2 and
+  4/4 covers. One eager consumer and two unique archive providers
+  vary strong versus weak demand, an earlier definition and a later
+  dependency. Check the definition map, roots and member slices at
+  planner entry, then each cached reference list including a repeat
+  lookup. Given those exact inputs every accepted plan matched serial
+  demand for the live set, count, order and load metadata. Earlier
+  demand time, inverted reference filtering and reversed extraction
+  order failed their respective checks. The harness uses bounded
+  lists, a linear dictionary, one member per archive and sequential
+  callbacks. It excludes concurrent parsing, competing providers,
+  DSOs and scripts. Native probes exercised 36 scenarios. All 360
+  normalized optimized function bodies matched after extraction.
+
+  Rechecked four changed paths after `1393a09bd8`. PUB8 passed 3/3
+  and 2/2 covers for ordered windows and disjoint deletions. INIT15
+  passed 2/2 on the optional fragment-map reference. PE7 passed 1/1
+  for equal section and ordinal counts. MAC5 passed 5/5 with the
+  ordinary mapped overlay. All five original mutations failed at
+  their recorded assertions. The new malformed-input guards and
+  LINKEDIT mode are outside these bounded reruns.
+
 - Rechecked on `5152d802bf` with Kani 0.68.0 after upstream changes.
   RES3 passed 4/4 covers with the typed group ring. A self-link
   failed the closed-set comparison. MAC2 passed 2/2 covers with
@@ -833,7 +855,7 @@ ruled out.
 | RES2 | S | Sufficient | [resolve-comdat::drop_link_order_dependents](../crates/bald-resolve-comdat/src/discard.rs#L123) | [competing_groups_charge_each_copied_section_once](../crates/bald-resolve-comdat/src/proofs.rs#L217) | For two competing groups and a linked section outside the losing group, check the drop mask and byte accounting against a set keyed by section identity. Include a section already dropped so its bytes cannot be counted twice. |
 | RES3 | S | Sufficient | [gc-state::group_ring](../crates/bald-gc-state/src/ring.rs#L13) | [reachable_sections_are_exactly_the_least_closed_set](../crates/bald-gc-edges/src/walk.rs#L78) · [generated_ring_visits_just_the_roots_group](../crates/bald-gc-state/src/proofs.rs#L14) | The edge closure proof starts with supplied edges. Construct two disjoint groups over four sections. From each root, following the generated ring must visit precisely its group, leave outsiders alone and terminate on repeated membership. |
 | RES4 | S | Sufficient | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L192) | [refinement_uses_semantic_identity](../crates/bald-icf-refine/src/proofs.rs#L41) · [colliding_inline_seeds_still_compare_full_payloads](../crates/bald-icf-refine/src/proofs.rs#L74) · [separate_wide_slots_compare_the_original_values](../crates/bald-icf-refine/src/proofs.rs#L91) | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
-| RES5 | S | Open | [resolve-extract-onepass::decide](../crates/bald-resolve-extract-onepass/src/lib.rs#L267) | — | When the one-pass archive shortcut accepts, selected members and their order must match serial unresolved-demand processing. Bound to two providers and one consumer, varying weak demand, earlier definitions and a later dependency. Allow safe abstention and require a reachable fast path. |
+| RES5 | S | Sufficient | [resolve-extract-onepass::decide](../crates/bald-resolve-extract-onepass/src/decide.rs#L2) | [definitions_and_roots_reach_the_planner](../crates/bald-resolve-extract-onepass/tests/kani/selection.rs#L120) · [accepted_members_follow_serial_demand](../crates/bald-resolve-extract-onepass/tests/kani/selection.rs#L154) · [materialized_members_only_pass_strong_references](../crates/bald-resolve-extract-onepass/tests/kani/selection.rs#L129) | When the one-pass archive shortcut accepts, selected members and their order must match serial unresolved-demand processing. Bound to two providers and one consumer, varying weak demand, earlier definitions and a later dependency. Allow safe abstention and require a reachable fast path. |
 | RES6 | A | Sufficient | [dso-gnu-hash::find_hashed](../crates/bald-dso-gnu-hash/src/lib.rs#L240) | [visible_chain_prefers_first_strong_then_first_weak](../crates/bald-dso-gnu-hash/src/proofs.rs#L9) | A bucket hit must preserve the visible definition choice. Build three symbols with a chain collision, hidden versions and competing weak and strong entries. Compare with a linear lookup respecting chain termination and version visibility. |
 | RES7 | A | Sufficient | [gc-unwind::expand_live_dependents](../crates/bald-gc-unwind/src/lib.rs#L129) | [newly_armed_sources_reach_the_least_closed_set](../crates/bald-gc-unwind/src/proofs.rs#L8) | For two unwind dependencies and an ordinary edge, compare repeated expansion to a least fixed point. A newly marked source with no outgoing edge must still request another round. Cover duplicate targets. |
 | RES8 | A | Sufficient | [version-script-exact::get](../crates/bald-version-script-exact/src/index.rs#L63) | [exact_collisions_obey_list_precedence](../crates/bald-version-script-exact/src/proofs.rs#L128) | Three indexed spellings, one repeated name and colliding hashes must give the same node as a serial version-script lookup under the selected precedence. Check the longest-name shortcut and a missing name. |

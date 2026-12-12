@@ -130,6 +130,9 @@ RES3	gc-state/ring.rs	generated_ring_visits_just_the_roots_group	members[(index 
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
+RES5	resolve-extract-onepass/decide.rs	definitions_and_roots_reach_the_planner	at: name.entry.first.max(index as u32)	at: index as u32	actual.at == expected.at && actual.local == expected.local
+RES5.plan	resolve-extract-onepass/plan.rs	accepted_members_follow_serial_demand	par.sort_unstable(&mut by_time);	par.sort_unstable(&mut by_time); by_time.reverse();	plan.order[i] == expected[i]
+RES5.refs	resolve-extract-onepass/refs.rs	materialized_members_only_pass_strong_references	LazyKind::of(syms, meta, row) != Some(LazyKind::StrongUndef)	LazyKind::of(syms, meta, row) == Some(LazyKind::StrongUndef)	actual.len() == expected.len()
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
 RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)
 RES8	version-script-exact/index.rs	exact_collisions_obey_list_precedence	|entry| spelling(entry) == name	|entry| spelling(entry).len() == name.len()	found == expected

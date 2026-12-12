@@ -37,11 +37,6 @@ const PARSE_RUN: usize = 4;
 /// offset into one array.
 type GroupDefinitions = (Vec<u32>, Vec<(u64, u32, u32)>);
 
-/// A group's definitions in `bucket`.
-fn bucket_of((offsets, lists): &GroupDefinitions, bucket: usize) -> &[(u64, u32, u32)] {
-    &lists[offsets[bucket] as usize..offsets[bucket + 1] as usize]
-}
-
 /// Start fetching a member's ELF header, section-name header and first
 /// section headers: its parse reads them first.
 fn prefetch_headers(view: ExtractionView<'_, '_>) {
@@ -75,48 +70,7 @@ struct Entry {
     bucket: u8,
 }
 
-struct Bucket {
-    /// Indices into `entries`, hashed by confirm: probes walk 4-byte slots,
-    /// not whole entries.
-    table: hashbrown::HashTable<u32>,
-    /// The bucket's names in insertion order.
-    entries: Vec<Entry>,
-    definers: Vec<Vec<u32>>,
-}
-
-/// A name as the map finds it: bucket and entry.
-#[derive(Clone, Copy)]
-struct Name<'m> {
-    entry: &'m Entry,
-    definers: &'m [u32],
-}
-
-struct Map {
-    buckets: Vec<Bucket>,
-}
-
-impl Map {
-    #[inline]
-    fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
-        let bucket = &self.buckets[hash as usize & (self.buckets.len() - 1)];
-        let entries = &bucket.entries;
-        let &index = bucket.table.find(confirm, |&i| {
-            // SAFETY: the table holds indices of `entries` alone.
-            let e = unsafe { entries.get_unchecked(i as usize) };
-            e.confirm == confirm && e.len as usize == len
-        })?;
-        // SAFETY: as above.
-        let entry = unsafe { entries.get_unchecked(index as usize) };
-        Some(self.name(entry))
-    }
-
-    #[inline]
-    fn name<'m>(&'m self, entry: &'m Entry) -> Name<'m> {
-        let bucket = &self.buckets[entry.bucket as usize];
-        let definers = if entry.definers == NONE { &[][..] } else { &bucket.definers[entry.definers as usize] };
-        Name { entry, definers }
-    }
-}
+include!("names.rs");
 
 /// A member's strong reference, resolved once: its entry's address with
 /// the reference's locality in the low bit (entries are 8-byte aligned).
@@ -138,39 +92,7 @@ impl Ref {
     }
 }
 
-/// A reference lld takes up at `at`.
-#[derive(Clone, Copy)]
-struct Reference<'m> {
-    name: Name<'m>,
-    at: u32,
-    local: bool,
-}
-
-/// Whether `r` is still unmet when lld takes it up; None when two definers
-/// of its name load at that very time, so only lld's order decides.
-#[inline]
-fn unmet(time: &[AtomicU32], r: Reference<'_>) -> Option<bool> {
-    let entry = r.name.entry;
-    if entry.object.load(Relaxed) <= r.at || (!r.local && entry.shared.load(Relaxed) <= r.at) {
-        return Some(false);
-    }
-    if r.name.definers.is_empty() {
-        return Some(time[entry.first as usize].load(Relaxed) >= r.at);
-    }
-    let (mut earlier, mut tied) = (false, false);
-    for &member in r.name.definers {
-        let at = time[member as usize].load(Relaxed);
-        earlier |= at < r.at;
-        tied |= member != entry.first && at == r.at;
-    }
-    if earlier {
-        Some(false)
-    } else if tied {
-        None
-    } else {
-        Some(true)
-    }
-}
+include!("unmet.rs");
 
 /// Whether this link's extraction is one the map decides.
 fn eligible<'link, T: ExtractionInput<'link>>(par: &Par, files: &[T], roots: &Roots<'_>) -> bool {
@@ -263,372 +185,36 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     Some(selection)
 }
 
-#[expect(clippy::too_many_lines, reason = "one pass, read top to bottom")]
-fn decide<'link, T: ExtractionInput<'link>>(
-    par: &Par,
-    storage: &'link bald_input_storage::LinkStorage,
-    files: &[T],
-    roots: &Roots<'_>,
-    (pre, on_parsed): Parse<'_, 'link>,
-) -> Option<Selection> {
-    let keys = storage.name_hash().keys();
-    let end = files.len();
-    let member = |index: usize| match files[index].extraction_view() {
-        ExtractionView::Summary { syms, meta, lazy: true, .. } => Some((syms, meta)),
-        ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
-    };
-    let definition = |syms: LazyRows<'_>, meta: &[GsymMeta], index: usize| {
-        matches!(LazyKind::of(syms, meta, index), Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common))
-    };
-    let members = (0..end).filter(|&index| member(index).is_some()).count();
-    // One shard per thirty-two members, up to BUCKETS.
-    let buckets = (members / 32).next_power_of_two().clamp(1, BUCKETS);
-    // A shared library's reference to an archive name binds by lld's order:
-    // the engine's business. Archive names hold no `@` here, so only plain
-    // references can name one: those are checked as definitions are read,
-    // before the map is built.
-    let mut dso_refs: hashbrown::HashSet<(u64, usize)> = hashbrown::HashSet::new();
-    let mut dso_bits = vec![0u64; 1 << 10];
-    for file in files {
-        let ExtractionView::Dso(dso) = file.extraction_view() else { continue };
-        for reference in &dso.refs {
-            let name = reference.name;
-            if !matches!(reference.kind, bald_dynamic::DsoRefKind::Strong | bald_dynamic::DsoRefKind::Weak)
-                || name.contains(&b'@')
-            {
-                continue;
-            }
-            let hash = bald_input_name::name_bytes_hash(name);
-            dso_bits[(hash as usize >> 6) & 1023] |= 1 << (hash & 63);
-            dso_refs.insert((bald_input_name::name_confirm(keys, name), name.len()));
-        }
-    }
-    let referenced_by_dso = |m: &GsymMeta| {
-        dso_bits[(m.h as usize >> 6) & 1023] & (1 << (m.h & 63)) != 0 && dso_refs.contains(&(m.c, m.len as usize))
-    };
-    let blocked = AtomicBool::new(false);
-    // Whether any name has a hidden reference, and any a shared definition:
-    // without both, no name can have both, and the map need not be scanned.
-    let (any_local, any_shared) = (AtomicBool::new(false), AtomicBool::new(false));
+include!("decide.rs");
 
-    // Each group's definitions by bucket, in input order within a bucket:
-    // counted first, then placed in one exactly sized array, so no list
-    // grows (growing ones copied ~22 MB into fresh pages on stage-gc x16).
-    let groups: Vec<GroupDefinitions> = par
-        .into_iter(0..end.div_ceil(GROUP))
-        .map(|group| {
-            let indices = group * GROUP..((group + 1) * GROUP).min(end);
-            let mut offsets = vec![0u32; buckets + 1];
-            for index in indices.clone() {
-                let Some((syms, meta)) = member(index) else { continue };
-                for (row, m) in meta.iter().enumerate() {
-                    if definition(syms, meta, row) && m.len != 0 {
-                        offsets[(m.h as usize & (buckets - 1)) + 1] += 1;
-                    }
-                }
-            }
-            for bucket in 0..buckets {
-                offsets[bucket + 1] += offsets[bucket];
-            }
-            let mut cursor = offsets.clone();
-            let mut lists = vec![(0u64, 0u32, 0u32); offsets[buckets] as usize];
-            for index in indices {
-                let Some((syms, meta)) = member(index) else { continue };
-                for (row, m) in meta.iter().enumerate() {
-                    if definition(syms, meta, row) && m.len != 0 {
-                        if !dso_refs.is_empty() && referenced_by_dso(m) {
-                            blocked.store(true, Relaxed);
-                        }
-                        let at = &mut cursor[m.h as usize & (buckets - 1)];
-                        lists[*at as usize] = (m.c, m.len, index as u32);
-                        *at += 1;
-                    }
-                }
-            }
-            (offsets, lists)
-        })
-        .collect();
-    if blocked.load(Relaxed) {
-        return None;
-    }
-    let map = Map {
-        buckets: par
-            .into_iter(0..buckets)
-            .map(|bucket| {
-                let count: usize = groups.iter().map(|group| bucket_of(group, bucket).len()).sum();
-                let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
-                // Room for every listed definition: entries never move
-                // once the map is built (references hold their addresses).
-                let mut entries: Vec<Entry> = Vec::with_capacity(count);
-                let mut definers: Vec<Vec<u32>> = Vec::new();
-                for group in &groups {
-                    for &(confirm, len, file) in bucket_of(group, bucket) {
-                        let found = table.find(confirm, |&i| {
-                            let e = &entries[i as usize];
-                            e.confirm == confirm && e.len == len
-                        });
-                        let index = match found {
-                            Some(&index) => index as usize,
-                            None => {
-                                let next = entries.len();
-                                entries.push(Entry {
-                                    confirm,
-                                    len,
-                                    first: file,
-                                    object: AtomicU32::new(NONE),
-                                    shared: AtomicU32::new(NONE),
-                                    local_ref: AtomicBool::new(false),
-                                    definers: NONE,
-                                    bucket: bucket as u8,
-                                });
-                                table.insert_unique(confirm, next as u32, |&i| entries[i as usize].confirm);
-                                next
-                            }
-                        };
-                        let entry = &mut entries[index];
-                        if entry.first != file {
-                            if entry.definers == NONE {
-                                entry.definers = definers.len() as u32;
-                                definers.push(vec![entry.first]);
-                            }
-                            let list = &mut definers[entry.definers as usize];
-                            if list.last() != Some(&file) {
-                                list.push(file);
-                            }
-                        }
-                    }
-                }
-                Bucket { table, entries, definers }
-            })
-            .collect(),
-    };
-    drop(groups);
-
-    // Objects' and shared libraries' definitions of archive names, and the
-    // objects' references to them (the roots, made when the object is read).
-    let object_roots: Vec<Vec<Reference<'_>>> = par
-        .into_iter(0..end)
-        .map(|index| {
-            let mut found = Vec::new();
-            match files[index].extraction_view() {
-                ExtractionView::Object(object) => {
-                    let globals = &object.symbols[object.first_global.min(object.symbols.len())..];
-                    for (symbol, m) in globals.iter().zip(object.gsym_meta_all()) {
-                        if m.len == 0 {
-                            continue;
-                        }
-                        let Some(name) = map.find(m.h, m.c, m.len as usize) else { continue };
-                        if symbol.is_common() {
-                            // A COMMON may be upgraded by an archive's
-                            // definition: the engine's business.
-                            blocked.store(true, Relaxed);
-                        } else if !symbol.is_undef() {
-                            name.entry.object.fetch_min(index as u32, Relaxed);
-                        } else {
-                            let local = symbol.st_other & 3 != 0;
-                            if local {
-                                name.entry.local_ref.store(true, Relaxed);
-                                any_local.store(true, Relaxed);
-                            }
-                            if symbol.binding() != bald_elf_types::STB_WEAK {
-                                found.push(Reference { name, at: name.entry.first.max(index as u32), local });
-                            }
-                        }
-                    }
-                }
-                ExtractionView::Dso(dso) => {
-                    for name in dso.defs.keys() {
-                        let hash = bald_input_name::name_bytes_hash(name);
-                        let confirm = bald_input_name::name_confirm(keys, name);
-                        if let Some(found) = map.find(hash, confirm, name.len()) {
-                            found.entry.shared.fetch_min(index as u32, Relaxed);
-                            any_shared.store(true, Relaxed);
-                        }
-                    }
-                }
-                ExtractionView::Summary { .. } => {}
-            }
-            found
-        })
-        .collect();
-    // A shared definition displaces a lazy symbol, and a hidden or
-    // protected reference then leaves the name undefined without making the
-    // member lazy again (LLD's Symbol::resolve): the engine's business.
-    let shared_and_local = |bucket: &Bucket| {
-        bucket.entries.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
-    };
-    if blocked.load(Relaxed)
-        || any_local.load(Relaxed) && any_shared.load(Relaxed) && par.iter(&map.buckets).any(shared_and_local)
-    {
-        return None;
-    }
-    let mut roots_list: Vec<Reference<'_>> = object_roots.into_iter().flatten().collect();
-    // Command-line roots (-u, the entry): forced ones at the start, the rest
-    // after the last input.
-    for name in roots.undefined {
-        let bytes = name.as_bytes();
-        let Some(found) =
-            map.find(bald_input_name::name_bytes_hash(bytes), bald_input_name::name_confirm(keys, bytes), bytes.len())
-        else {
-            continue;
+// Reuse the decision and name-map sources with sequential workers and
+// bounded in-memory summaries. No alternate selection algorithm.
+#[cfg(kani)]
+mod proofs {
+    include!("../tests/kani/fixture.rs");
+    // The two unique lazy definitions occupy a single bucket. Check
+    // every requested list length before substituting stack storage.
+    macro_rules! vec {
+        (0u64; 1 << 10) => {
+            [0u64; 1024]
         };
-        let early = roots.forced.iter().any(|forced| forced.as_bytes() == bytes);
-        let referrer = if early { 0 } else { end as u32 };
-        roots_list.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
-    }
-
-    // Each member's strong references, resolved once.
-    let member_refs: Vec<MemberRefs> = (0..end).map(|_| Once::new()).collect();
-    let refs_of = |index: usize| -> &[Ref] {
-        member_refs[index].get_or_init(|| {
-            let Some((syms, meta)) = member(index) else { return Box::default() };
-            (0..syms.len())
-                .filter_map(|row| {
-                    let m = &meta[row];
-                    if LazyKind::of(syms, meta, row) != Some(LazyKind::StrongUndef)
-                        || m.flags & GsymMeta::REGISTER_REFERENCE != 0
-                        || m.len == 0
-                    {
-                        return None;
-                    }
-                    let name = map.find(m.h, m.c, m.len as usize)?;
-                    Some(Ref::new(name.entry, m.flags & GsymMeta::LOCAL_REFERENCE != 0))
-                })
-                .collect()
-        })
-    };
-    // A member's parse starts once it is first proposed: times only fall,
-    // so a proposed member stays loaded (and should the plan be refused, the
-    // engine reads the same slot).
-    let archive_bytes = files.iter().fold(0usize, |total, file| {
-        total.saturating_add(match file.extraction_view() {
-            ExtractionView::Summary { lazy: true, data, .. } => data.len(),
-            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => 0,
-        })
-    });
-    let started: Vec<AtomicBool> = (0..if pre.is_some() { end } else { 0 }).map(|_| AtomicBool::new(false)).collect();
-    let parse_member = |par: &bald_par::Par, index: usize| {
-        let (Some(parsed), ExtractionView::Summary { name, data, .. }) = (pre, files[index].extraction_view()) else {
-            return;
+        ($x:expr; $n:expr) => {{
+            assert!($n == 2);
+            [$x; 2]
+        }};
+        ($x:expr) => {
+            [$x].into_iter().collect()
         };
-        if !bald_performance_policy::extraction::PRODUCTION.spawn_parsed_member(archive_bytes, data.len()) {
-            return;
-        }
-        if let Some((_, meta)) = member(index) {
-            parsed.remember_globals(index, meta);
-        }
-        let origin = (files[index].archive_name_len(), files[index].rank());
-        if let Some(object) = parsed.fill(par, storage, index, name, data, origin)
-            && let Some(analyze) = on_parsed
-        {
-            analyze(par, index, object);
-        }
-    };
-    let parse_member = &parse_member;
-    let time: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
-    let propose = |r: Reference<'_>| -> Option<usize> {
-        match unmet(&time, r) {
-            Some(true) | None => {
-                let provider = r.name.entry.first as usize;
-                (time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
-            }
-            Some(false) => None,
-        }
-    };
-    let planned = par.scope(|par, scope| {
-        let mut frontier: Vec<usize> = par.iter(&roots_list).filter_map(|&r| propose(r)).collect();
-        while !frontier.is_empty() {
-            frontier.sort_unstable();
-            frontier.dedup();
-            let starting: Vec<usize> = frontier
-                .iter()
-                .copied()
-                .filter(|&index| started.get(index).is_some_and(|started| !started.swap(true, Relaxed)))
-                .collect();
-            // A few members per task, each fetching the next one's headers
-            // while it parses.
-            for chunk in starting.chunks(PARSE_RUN) {
-                let chunk = chunk.to_vec();
-                scope.spawn(move |par, _| {
-                    for (k, &index) in chunk.iter().enumerate() {
-                        if let Some(&next) = chunk.get(k + 1) {
-                            prefetch_headers(files[next].extraction_view());
-                        }
-                        parse_member(par, index);
-                    }
-                });
-            }
-            frontier = par
-                .iter(&frontier)
-                .flat_map_iter(|&index| {
-                    let at = time[index].load(Relaxed);
-                    let mut next = Vec::new();
-                    for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
-                        next.extend(propose(Reference { name, at: name.entry.first.max(at), local }));
-                    }
-                    next
-                })
-                .collect();
-        }
-
-        // Fixpoint: every loaded member's time is its earliest valid reference,
-        // and no valid reference leaves its provider unloaded.
-        let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
-        let consistent = AtomicBool::new(true);
-        let ties = Mutex::new(Vec::new());
-        let check = |r: Reference<'_>| match unmet(&time, r) {
-            // A member's hidden reference to a name a shared library defines
-            // (see above).
-            _ if r.local && r.name.entry.shared.load(Relaxed) != NONE => consistent.store(false, Relaxed),
-            Some(true) => {
-                let provider = r.name.entry.first as usize;
-                if time[provider].load(Relaxed) == NONE {
-                    consistent.store(false, Relaxed);
-                }
-                best[provider].fetch_min(r.at, Relaxed);
-            }
-            Some(false) => {}
-            None => ties.with(|ties| ties.push((r.name.entry.first as usize, r.at))),
-        };
-        par.iter(&roots_list).for_each(|&r| check(r));
-        let loaded: Vec<usize> = par.into_iter(0..end).filter(|&index| time[index].load(Relaxed) != NONE).collect();
-        par.iter(&loaded).for_each(|&index| {
-            let at = time[index].load(Relaxed);
-            for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
-                check(Reference { name, at: name.entry.first.max(at), local });
-            }
-        });
-        let fixed = par.iter(&loaded).all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
-        let decided = ties.into_inner().iter().all(|&(provider, at)| {
-            let loaded = time[provider].load(Relaxed);
-            loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
-        });
-        (consistent.load(Relaxed) && fixed && decided).then_some(loaded)
-    });
-    let loaded = planned?;
-
-    // The selection, as the engine reports an order-free plan's.
-    let mut order = bald_resolve_scan_order::ScanOrder::new(files);
-    order.choose_as_lld();
-    let mut live = bald_resolve_extract_types::eager_inputs(files);
-    let mut by_time: Vec<(u32, usize)> = loaded.iter().map(|&index| (time[index].load(Relaxed), index)).collect();
-    par.sort_unstable(&mut by_time);
-    let mut load_at = Vec::new();
-    for &(at, index) in &by_time {
-        live[index] = true;
-        let at = at as usize;
-        let read = if at < end { order.archive_start(at) } else { at };
-        if read > order.archive_start(index) {
-            load_at.push((index, read));
-        }
     }
-    Some(Selection {
-        live,
-        order: by_time.into_iter().map(|(_, index)| index).collect(),
-        load_order: None,
-        load_at,
-        script_undefined: None,
-        script_provided: None,
-        script_definitions: Vec::new(),
-    })
+    include!("names.rs");
+    include!("unmet.rs");
+    include!("../tests/kani/selection.rs");
+    // Only for the input-side proof, check the exact handoff in place
+    // of running the planner. The final proof includes plan.rs directly.
+    macro_rules! include {
+        ("plan.rs") => {
+            core::include!("../tests/kani/handoff.rs")
+        };
+    }
+    core::include!("decide.rs");
 }
