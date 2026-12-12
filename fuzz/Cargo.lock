@@ -5423,6 +5423,7 @@ dependencies = [
  "bald-timing",
  "bald-wasm-function-names",
  "bald-wasm-inputs",
+ "bald-wasm-memory-types",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -5659,6 +5660,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-dso",
  "bald-wasm-memory-policy",
+ "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-tables",
@@ -6504,6 +6506,7 @@ name = "bald-wasm-used-types"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-tables",

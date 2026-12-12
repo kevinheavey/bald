@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{blob, name, section, uint};
+use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::TRAP_BODY;
 use bald_wasm_output::output::Linked;
@@ -30,7 +30,6 @@ pub fn image(
     let (
         input,
         bald_wasm_image_layout::layout::Layout {
-            initializer,
             signature_stub_ids,
             mut table_functions,
             got,
@@ -39,14 +38,10 @@ pub fn image(
             import_table: _,
             mut tables,
             table_ids,
-            functions: bald_wasm_image_layout::layout::FinalFunctions { ctors_id, tls_id, weak_start },
+            functions: ref function_layout,
             mut wrappers,
             wrapper_ids,
             synthetic_wrapper_ids,
-            data_relocs_id,
-            global_relocs_id,
-            start_id,
-            function_count,
             mut code_offsets,
             mut code_offset,
             custom_strings,
@@ -54,7 +49,7 @@ pub fn image(
             custom_sizes: _,
         },
     ) = bald_wasm_image_layout::layout::prepare(input, provisional)?;
-    let init_memory_id = initializer.map(|init| init.id);
+    let init_memory_id = function_layout.init_memory_id();
     let Image {
         memory,
         mut constructors,
@@ -67,7 +62,7 @@ pub fn image(
         opts,
         pointer_type,
         runtime_exports,
-        signature_stubs,
+        signature_stubs: _,
         synthetic_global_ids,
         table64,
         timer,
@@ -126,15 +121,6 @@ pub fn image(
             .collect();
         ensure!(missing.is_empty(), "{}", missing.join("\n"));
     }
-    let signature_prefix = if signature_stubs.is_empty() {
-        0
-    } else {
-        let chunks: hashbrown::HashSet<_> = signature_stubs
-            .iter()
-            .map(|&(oi, si)| (oi, objects[oi].symbols[si].index as usize - objects[oi].imports.len()))
-            .collect();
-        functions.iter().take_while(|r| chunks.contains(*r)).count()
-    };
     let import_order = bald_wasm_import_names::type_import_order::interleave(
         opts,
         objects,
@@ -145,11 +131,11 @@ pub fn image(
         |r| values.get(&r).copied(),
     );
     bald_wasm_used_types::retain(bald_wasm_used_types::Uses {
+        function_layout,
         opts,
         objects,
         active: &active,
         functions: &functions,
-        signature_prefix,
         live_tags: &live_tags,
         live_globals: &live_globals,
         global_imports: &mut global_imports,
@@ -163,9 +149,6 @@ pub fn image(
         wrappers: &mut wrappers,
         tls_type: &mut tls_type,
         void_type: &mut void_type,
-        ctors: ctors_id.is_some(),
-        tls: tls_id.is_some(),
-        void_later: init_memory_id.is_some() || data_relocs_id.is_some() || global_relocs_id.is_some(),
     })?;
     let resolution_cache = resolution_cache.freeze();
     let startup_tls_base = opts.startup_tls_base(&synthetic_globals);
@@ -220,17 +203,15 @@ pub fn image(
         function_ids: &function_ids,
         defs: &defs,
         resolution_cache: &resolution_cache,
-        weak_start,
-        weak_end: weak_start + weak_functions.len() as u32,
+        weak_start: function_layout.weak_start,
+        weak_end: function_layout.weak_start + weak_functions.len() as u32,
         signature_stub_ids: &signature_stub_ids,
         synthetic_global_indices: &synthetic_global_indices,
     };
     let resolve = |r| patcher.resolve(r);
     let mut compressed_bodies = Vec::new();
     if opts.sections.compressed() {
-        let mut offset = Vec::new();
-        uint(&mut offset, function_count);
-        let mut position = offset.len() as u32;
+        let mut position = uint_len(function_layout.function_count) as u32;
         let mut locations =
             bald_wasm_compress::compress::locations::Locations::new(objects.iter().map(|object| object.code.len()));
         for &(oi, ci) in &functions {
@@ -247,19 +228,18 @@ pub fn image(
                 |di| passive_ids[&(oi, di)],
                 |ei| element_ids[&(oi, ei)],
             )?;
-            offset.clear();
-            uint(&mut offset, bytes.len().try_into()?);
-            position = position.checked_add(offset.len().try_into()?).context("code section overflow")?;
+            let size = u32::try_from(bytes.len())?;
+            position = position.checked_add(uint_len(size) as u32).context("code section overflow")?;
             location.start = position;
             locations.insert((oi, ci), location);
-            position = position.checked_add(bytes.len().try_into()?).context("code section overflow")?;
+            position = position.checked_add(size).context("code section overflow")?;
             compressed_bodies.push(bytes.into_owned());
         }
         code_offsets = locations;
     }
     timer.phase("wasm-compress");
     let (mut output, mut p) = bald_wasm_image_prefix::emit(bald_wasm_image_prefix::Prefix {
-        signature_prefix,
+        function_layout,
         opts,
         objects,
         data: &data,
@@ -277,20 +257,16 @@ pub fn image(
         import_order: import_order.as_deref(),
         tables: &tables,
         memory_type,
-        function_count,
         functions: &functions,
         type_maps: &type_maps,
         weak_functions: &weak_functions,
-        tls_type: tls_id.map(|_| tls_type),
-        emit_ctors: ctors_id.is_some(),
+        tls_type,
         void_type,
         wrappers: &wrappers,
-        emit_memory_init: init_memory_id.is_some(),
-        emit_data_relocs: data_relocs_id.is_some(),
-        emit_global_relocs: global_relocs_id.is_some(),
         live_tags: &live_tags,
     })?;
     let (output_global_count, abi_exports) = bald_wasm_image_sections::emit(bald_wasm_image_sections::Input {
+        function_layout,
         active: &active,
         features: &features,
         synthetic_globals,
@@ -308,20 +284,13 @@ pub fn image(
         synthetic_wrapper_ids: &synthetic_wrapper_ids,
         global_imports: &global_imports,
         want_ctors,
-        ctors_id,
         runtime_exports,
-        tls_id,
         synthetic_global_ids: &synthetic_global_ids,
-        initializer,
-        global_relocs_id,
-        data_relocs_id,
-        start_id,
         tables: &tables,
         table_functions,
         passive_elements: &passive_elements,
         table64,
         imports: &imports,
-        function_count,
         patcher: &patcher,
         output: &mut output,
         p: &mut p,
@@ -508,7 +477,7 @@ pub fn image(
     constructors.sort_by_key(|(priority, _)| *priority);
     let code_tail = (|| -> Result<(Vec<u8>, usize)> {
         let mut tail = Vec::new();
-        if ctors_id.is_some() {
+        if function_layout.ctors_id.is_some() {
             let mut body = vec![0];
             for &(_, r) in &constructors {
                 body.push(0x10);
@@ -520,7 +489,7 @@ pub fn image(
             body.push(0x0b);
             blob(&mut tail, &body);
         }
-        if tls_id.is_some() {
+        if function_layout.tls_id.is_some() {
             blob(&mut tail, &bald_wasm_runtime::runtime::init_tls(&segments, &tls, memory64)?);
         }
         let middle_start = tail.len();
@@ -530,7 +499,7 @@ pub fn image(
         let append_memory_init = |tail: &mut Vec<u8>| -> Result<()> {
             use bald_wasm_memory_types::Initialization;
             let base = opts.pic().then_some(memory_base);
-            let Some(init) = initializer else {
+            let Some(init) = function_layout.initializer else {
                 return Ok(());
             };
             let body = match init.action {
@@ -576,14 +545,14 @@ pub fn image(
                     }
                 }
             }
-            if data_relocs_id.is_some() {
+            if function_layout.data_relocs_id.is_some() {
                 blob(
                     &mut tail,
                     &bald_wasm_shared::shared::apply_relocations(&[], &stores, Some(memory_base), memory64),
                 );
             }
             append_memory_init(&mut tail)?;
-            if let Some(global_relocs_id) = global_relocs_id {
+            if let Some(global_relocs_id) = function_layout.global_relocs_id {
                 blob(
                     &mut tail,
                     &bald_wasm_shared::shared::apply_relocations(&initializers, &[], Some(memory_base), memory64),
@@ -595,7 +564,7 @@ pub fn image(
                 }
             }
         } else {
-            if data_relocs_id.is_some() {
+            if function_layout.data_relocs_id.is_some() {
                 // Dynamic imports in non-PIC output: like wasm-ld, store the
                 // imported data and function addresses that the patcher left
                 // zero.
@@ -628,6 +597,7 @@ pub fn image(
     let (mut code_prefix, middle_start) = code_tail?;
     let code_middle = code_prefix.split_off(middle_start);
     let prefix_len = u32::try_from(code_prefix.len() + code_middle.len()).context("code section overflow")?;
+    let signature_prefix = function_layout.signature_prefix;
     code_offsets.shift(&functions[..signature_prefix], code_prefix.len().try_into()?)?;
     code_offsets.shift(&functions[signature_prefix..], prefix_len)?;
     code_offset = code_offset.checked_add(prefix_len).context("code section overflow")?;
@@ -643,7 +613,7 @@ pub fn image(
             code_middle: &code_middle,
             signature_prefix,
             code_offset,
-            function_count,
+            function_count: function_layout.function_count,
             functions: &functions,
             code_offsets: &code_offsets,
             passive_ids: &passive_ids,
@@ -800,8 +770,8 @@ pub fn image(
             indirect_table: tables.indirect,
             wrapper_ids: &wrapper_ids,
             abi_exports,
-            ctors_id,
-            tls_id,
+            ctors_id: function_layout.ctors_id,
+            tls_id: function_layout.tls_id,
             constructors: &constructors,
         }
         .append(&mut output)?;
@@ -855,20 +825,16 @@ pub fn image(
     let mut linked = bald_wasm_finish::finish::finish(
         par,
         bald_wasm_finish::finish::Finish {
+            function_layout,
             active,
             archive_pool,
-            ctors_id,
             data_end,
-            data_relocs_id,
             features,
-            function_count,
             function_ids,
             functions,
             global_imports,
-            global_relocs_id,
             got,
             imports,
-            init_memory_id,
             objects,
             opts,
             output,
@@ -878,14 +844,11 @@ pub fn image(
             passive_data,
             staged,
             symbols,
-            start_id,
             synthetic_global_ids,
             timer,
-            tls_id,
             tls_base,
             values,
             weak_functions,
-            weak_start,
             wrapper_ids,
             synthetic_wrapper_ids,
         },

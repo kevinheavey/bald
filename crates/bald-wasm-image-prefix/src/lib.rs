@@ -7,6 +7,7 @@ pub struct Prefix<'ctx, 'a> {
     pub opts: &'ctx bald_wasm_options::Options,
     pub objects: &'ctx [bald_wasm_object::object::Object<'a>],
     pub data: &'ctx [(usize, usize)],
+    pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
     pub active: &'ctx [bool],
     pub data_end: u64,
     pub table_size: u64,
@@ -21,19 +22,12 @@ pub struct Prefix<'ctx, 'a> {
     pub import_order: Option<&'ctx [(u8, u32)]>,
     pub tables: &'ctx bald_wasm_tables::tables::Tables<'a>,
     pub memory_type: bald_wasm_memory_policy::MemoryType,
-    pub function_count: u32,
-    pub signature_prefix: usize,
     pub functions: &'ctx [(usize, usize)],
     pub type_maps: &'ctx [Vec<u32>],
     pub weak_functions: &'ctx [bald_wasm_object::object::Stub],
-    /// The type of `__wasm_init_tls`, when the module has it.
-    pub tls_type: Option<u32>,
-    pub emit_ctors: bool,
+    pub tls_type: u32,
     pub void_type: u32,
     pub wrappers: &'ctx [(u32, Vec<u8>)],
-    pub emit_memory_init: bool,
-    pub emit_data_relocs: bool,
-    pub emit_global_relocs: bool,
     pub live_tags: &'ctx std::collections::BTreeSet<(usize, usize)>,
 }
 pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
@@ -41,6 +35,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         opts,
         objects,
         data,
+        function_layout,
         active,
         data_end,
         table_size,
@@ -55,18 +50,12 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         import_order,
         tables,
         memory_type,
-        function_count,
         functions,
-        signature_prefix,
         type_maps,
         weak_functions,
         tls_type,
-        emit_ctors,
         void_type,
         wrappers,
-        emit_memory_init,
-        emit_data_relocs,
-        emit_global_relocs,
         live_tags,
     } = input;
     let mut output = b"\0asm\x01\0\0\0".to_vec();
@@ -268,32 +257,29 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
     // Always offer the constructor dispatcher. Like wasm-ld it is called by
     // startup code, not installed as a start section that could run it twice.
     p.clear();
-    uint(&mut p, function_count);
-    if emit_ctors {
+    uint(&mut p, function_layout.function_count);
+    if function_layout.ctors_id.is_some() {
         uint(&mut p, void_type);
     }
-    if let Some(tls_type) = tls_type {
+    if function_layout.tls_id.is_some() {
         uint(&mut p, tls_type);
     }
-    for &(i, ci) in &functions[..signature_prefix] {
+    for &(i, ci) in &functions[..function_layout.signature_prefix] {
         uint(&mut p, type_maps[i][objects[i].functions[ci] as usize]);
     }
     for &bald_wasm_object::object::Stub { ty, .. } in weak_functions {
         uint(&mut p, ty);
     }
-    for _ in 0..(u32::from(emit_memory_init)
-        + u32::from(emit_data_relocs)
-        + u32::from(emit_global_relocs) * (1 + u32::from(emit_memory_init)))
-    {
+    for _ in 0..function_layout.runtime_void_count() {
         uint(&mut p, void_type);
     }
-    for &(i, ci) in &functions[signature_prefix..] {
+    for &(i, ci) in &functions[function_layout.signature_prefix..] {
         uint(&mut p, type_maps[i][objects[i].functions[ci] as usize]);
     }
     for (ty, _) in wrappers {
         uint(&mut p, *ty);
     }
-    if function_count != 0 {
+    if function_layout.function_count != 0 {
         section(&mut output, 3, &p);
     }
     if !tables.definitions.is_empty() {

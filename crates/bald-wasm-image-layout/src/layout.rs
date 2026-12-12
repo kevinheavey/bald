@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{uint, uint_len};
-use bald_wasm_memory_types::MemoryState;
+use bald_wasm_memory_types::{FinalFunctions, MemoryState};
 use bald_wasm_resolution::link::function_type_index;
 use hashbrown::{HashMap, HashSet};
 use std::collections::btree_map::Entry;
@@ -33,7 +33,6 @@ pub struct Image<'ctx, 'a> {
 }
 
 pub struct Layout<'a> {
-    pub initializer: Option<bald_wasm_memory_types::Initializer>,
     pub signature_stub_ids: HashSet<u64>,
     pub table_functions: Vec<u64>,
     pub got: BTreeMap<Ref, u32>,
@@ -42,25 +41,15 @@ pub struct Layout<'a> {
     pub import_table: bool,
     pub tables: bald_wasm_tables::tables::Tables<'a>,
     pub table_ids: bald_wasm_values::values::TableIndices,
-    /// Each synthetic function's index, present only when it is emitted.
     pub functions: FinalFunctions,
     pub wrappers: Vec<(u32, Vec<u8>)>,
     pub wrapper_ids: HashMap<Ref, u32>,
     pub synthetic_wrapper_ids: HashMap<bald_wasm_options::SyntheticFunction, u32>,
-    pub data_relocs_id: Option<u32>,
-    pub global_relocs_id: Option<u32>,
-    pub start_id: Option<u32>,
-    pub function_count: u32,
     pub code_offsets: bald_wasm_compress::compress::locations::Locations,
     pub code_offset: u32,
     pub custom_strings: bald_wasm_strings::strings::Strings,
     pub custom_offsets: HashMap<Ref, u32>,
     pub custom_sizes: BTreeMap<String, u32>,
-}
-pub struct FinalFunctions {
-    pub ctors_id: Option<u32>,
-    pub tls_id: Option<u32>,
-    pub weak_start: u32,
 }
 pub fn prepare<'ctx, 'a>(
     mut input: Image<'ctx, 'a>,
@@ -167,12 +156,6 @@ pub fn prepare<'ctx, 'a>(
                         matches!(objects[target.0].symbols[target.1].kind, 0 | 1) && !dynamic_got.contains_key(&target)
                     })
                 }));
-    let prefix_count = u32::from(emit_ctors)
-        + u32::from(provisional.tls_id.is_some())
-        + weak_functions.len() as u32
-        + u32::from(emit_memory_init)
-        + u32::from(emit_data_relocs)
-        + u32::from(emit_global_relocs) * (1 + u32::from(emit_memory_init));
     let mut signature_prefix = 0;
     if !signature_stubs.is_empty() {
         let synthetic: HashSet<_> = signature_stubs
@@ -192,6 +175,28 @@ pub fn prepare<'ctx, 'a>(
     let tls_id = old_tls_id.map(|_| imported + u32::from(emit_ctors));
     let signature_start = imported + u32::from(emit_ctors) + u32::from(tls_id.is_some());
     let weak_start = signature_start + signature_prefix as u32;
+    // LLD creates the data relocator before memory initialization; the global
+    // relocator and combined start function follow both.
+    let weak_end = weak_start + weak_functions.len() as u32;
+    let init_memory_id = weak_end + u32::from(emit_data_relocs);
+    let global_relocs_id = init_memory_id + u32::from(emit_memory_init);
+    let mut final_functions = FinalFunctions {
+        ctors_id: emit_ctors.then_some(ctors_id),
+        tls_id,
+        signature_prefix,
+        weak_start,
+        data_relocs_id: emit_data_relocs.then_some(weak_end),
+        initializer: action.map(|action| bald_wasm_memory_types::Initializer { id: init_memory_id, action }),
+        global_relocs_id: emit_global_relocs.then_some(global_relocs_id),
+        // __wasm_start calls both __wasm_apply_global_relocs and __wasm_init_memory.
+        start_id: (emit_global_relocs && emit_memory_init).then_some(global_relocs_id + 1),
+        function_count: functions.len() as u32,
+    };
+    let prefix_count = u32::from(emit_ctors)
+        + u32::from(tls_id.is_some())
+        + weak_functions.len() as u32
+        + final_functions.runtime_void_count();
+    final_functions.function_count += prefix_count;
     let reserved_prefix = u32::from(bald_wasm_memory_types::reserve_ctors(opts));
     if prefix_count != reserved_prefix || !signature_stubs.is_empty() {
         for (index, &(oi, ci)) in functions.iter().enumerate() {
@@ -227,13 +232,7 @@ pub fn prepare<'ctx, 'a>(
             }
         }
     }
-    // LLD creates the data relocator before memory initialization; the global
-    // relocator and combined start function follow both.
-    let data_relocs_id = weak_start + weak_functions.len() as u32;
-    let init_memory_id = data_relocs_id + u32::from(emit_data_relocs);
-    let global_relocs_id = init_memory_id + u32::from(emit_memory_init);
-    let wrapper_start = imported + prefix_count + functions.len() as u32;
-    let emitted_ctors = emit_ctors.then_some(ctors_id);
+    let wrapper_start = imported + final_functions.function_count;
     let command = !want_ctors && (!constructors.is_empty() || dtors.is_some());
     let dtor = || dtors.map(|dtor| u32::try_from(values[&dtor])).transpose();
     let mut wrappers = Vec::new();
@@ -246,24 +245,25 @@ pub fn prepare<'ctx, 'a>(
             let input_ty = function_type_index(objects, r)?;
             let ty = type_maps[r.0][input_ty as usize];
             let params = objects[r.0].type_info.function(input_ty)?.params().len() as u32;
-            let body = wrapper_body(emitted_ctors, params, values[&r].try_into()?, dtor()?);
+            let body = wrapper_body(final_functions.ctors_id, params, values[&r].try_into()?, dtor()?);
             wrapper_ids.insert(r, wrapper_start + wrappers.len() as u32);
             wrappers.push((ty, body));
         }
     }
-    let synthetic_tls = command && tls_id.is_some() && runtime_exports.contains("__wasm_init_tls");
-    let synthetic_data = command && emit_data_relocs;
+    let synthetic_tls = tls_id.filter(|_| command && runtime_exports.contains("__wasm_init_tls"));
+    let synthetic_data = final_functions.data_relocs_id.filter(|_| command);
     let mut synthetic_wrapper_ids = HashMap::new();
     for (function, target, ty, params) in [
-        (bald_wasm_options::SyntheticFunction::InitTls, tls_id.filter(|_| synthetic_tls), tls_type, 1),
-        (bald_wasm_options::SyntheticFunction::ApplyDataRelocs, synthetic_data.then_some(data_relocs_id), void_type, 0),
+        (bald_wasm_options::SyntheticFunction::InitTls, synthetic_tls, tls_type, 1),
+        (bald_wasm_options::SyntheticFunction::ApplyDataRelocs, synthetic_data, void_type, 0),
     ] {
         if let Some(target) = target {
-            let body = wrapper_body(emitted_ctors, params, target, dtor()?);
+            let body = wrapper_body(final_functions.ctors_id, params, target, dtor()?);
             synthetic_wrapper_ids.insert(function, wrapper_start + wrappers.len() as u32);
             wrappers.push((ty, body));
         }
     }
+    final_functions.function_count += wrappers.len() as u32;
     // As in wasm-ld, table slots and GOT entries follow the first reference,
     // walking each object's functions and then its data segments.
     let mut table_data: Vec<_> =
@@ -285,7 +285,6 @@ pub fn prepare<'ctx, 'a>(
     .chain(live_globals.iter().map(|&(oi, gi)| (oi, &objects[oi].defined_globals[gi])));
     let signature_stub_ids: HashSet<_> = signature_stubs.iter().filter_map(|r| values.get(r).copied()).collect();
     // A missing function's address is null (see bald-wasm-stubs).
-    let weak_end = weak_start + weak_functions.len() as u32;
     let is_stub = |value: u64| {
         (u64::from(weak_start)..u64::from(weak_end)).contains(&value) || signature_stub_ids.contains(&value)
     };
@@ -424,20 +423,10 @@ pub fn prepare<'ctx, 'a>(
         emit_global_relocs,
         opts.pic() && (local_got_count != 0 || opts.startup_tls_base(synthetic_globals))
     );
-    // __wasm_start, after __wasm_apply_global_relocs, calls it and
-    // __wasm_init_memory when there are both.
-    let function_count = u32::from(emit_global_relocs) * (1 + u32::from(emit_memory_init))
-        + u32::from(emit_data_relocs)
-        + functions.len() as u32
-        + u32::from(tls_id.is_some())
-        + u32::from(emit_memory_init)
-        + weak_functions.len() as u32
-        + u32::from(emit_ctors)
-        + wrappers.len() as u32;
     timer.phase("wasm-layout");
     let mut code_offsets =
         bald_wasm_compress::compress::locations::Locations::new(objects.iter().map(|object| object.code.len()));
-    let mut code_offset = uint_len(function_count) as u32;
+    let mut code_offset = uint_len(final_functions.function_count) as u32;
     for group in functions.chunk_by(|a, b| a.0 == b.0) {
         let oi = group[0].0;
         let object = &objects[oi];
@@ -501,7 +490,6 @@ pub fn prepare<'ctx, 'a>(
     Ok((
         input,
         Layout {
-            initializer: action.map(|action| bald_wasm_memory_types::Initializer { id: init_memory_id, action }),
             signature_stub_ids,
             table_functions,
             got,
@@ -510,14 +498,10 @@ pub fn prepare<'ctx, 'a>(
             import_table,
             tables,
             table_ids,
-            functions: FinalFunctions { ctors_id: emitted_ctors, tls_id, weak_start },
+            functions: final_functions,
             wrappers,
             wrapper_ids,
             synthetic_wrapper_ids,
-            data_relocs_id: emit_data_relocs.then_some(data_relocs_id),
-            global_relocs_id: emit_global_relocs.then_some(global_relocs_id),
-            start_id: (emit_global_relocs && emit_memory_init).then_some(global_relocs_id + 1),
-            function_count,
             code_offsets,
             code_offset,
             custom_strings,
