@@ -9,12 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-options.workspace = true
 bald-dynamic.workspace = true
 bald-ppc64-save-restore.workspace = true
 bald-elf-arm.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-got-types.workspace = true
-bald-args-elf.workspace = true
 bald-args-elf-formats.workspace = true
 bald-layout-merge-types.workspace = true
 bald-args-diagnostics.workspace = true

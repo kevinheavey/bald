@@ -888,7 +888,7 @@ fn prepare_shape<'d, 'link>(
             files,
             &bin.outsecs.secs,
             (options.scan.arch, hints.plt_unwind),
-            options.assign.finish.ppc64_power10_stubs,
+            options.assign.finish.target.ppc64_power10_stubs,
         )?;
     }
     let jump_sites = jump_sites?;
@@ -962,8 +962,8 @@ fn finish<'link>(
             bald_plt_unwind::ppc64_stubs::reserve(
                 &mut shape.eh,
                 stubs.islands.unwind(),
-                assign.finish.ppc64_power10_stubs,
-                assign.finish.arch.big_endian(),
+                assign.finish.target.ppc64_power10_stubs,
+                assign.finish.target.arch.big_endian(),
                 hints,
             )?;
             if let Some(count) = exact_count {

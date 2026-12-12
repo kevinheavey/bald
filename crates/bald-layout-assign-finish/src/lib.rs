@@ -18,36 +18,19 @@ use bald_resolve_types::{Definition, Resolution};
 /// Final ELF metadata policy.
 #[derive(Clone, Copy)]
 pub struct FinishOptions<'a> {
-    pub arch: Arch,
-    pub output_machine: u16,
-    pub entry: &'a [u8],
-    pub entry_warning: bool,
-    pub thumb_entry: bool,
-    pub pie: bool,
-    pub shared: bool,
-    pub e_flags: u32,
-    pub osabi: u8,
-    pub x86_call_nop: bald_args_elf::CallNop,
-    pub x86_relax: bool,
-    pub ppc64_power10_stubs: bool,
+    pub image: &'a bald_layout_options::ImageOptions<'a>,
+    pub target: &'a bald_layout_options::TargetOptions,
     pub lld: bool,
-    pub arm: bald_args_elf::ArmOptions,
-    pub no_section_headers: bool,
     pub paged: bool,
-    pub max_page_size_explicit: bool,
     /// Bare ARM/AArch64 GNU emulations advertise their effective ABI page size.
     pub bare_page_default: bool,
-    pub noinhibit_exec: bool,
-    pub gnu_stack: Option<u64>,
-    pub s390_pgste: bool,
-    pub dead_reloc: &'a [(String, u64)],
     pub android_relr_tags: bool,
     pub mark_plt: bool,
     pub gnu_unique: bool,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<FinishOptions<'static>>() == 88);
+const _: () = assert!(std::mem::size_of::<FinishOptions<'static>>() == 24);
 
 pub struct FinishInputs<'a, 'link> {
     pub diagnostics: &'a bald_args_diagnostics::Diagnostics,
@@ -160,7 +143,8 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
                 assertion_failure,
             },
     } = prepared;
-    let FinishOptions { arch, entry, entry_warning, thumb_entry, pie, shared, .. } = opts;
+    let arch = opts.target.arch;
+    let bald_layout_options::ImageOptions { entry, entry_warning, thumb_entry, pie, shared, .. } = *opts.image;
     let ppc64_save_restore = arch
         .is_ppc64()
         .then(|| {
@@ -269,7 +253,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     // advertised alignment. Larger naturally aligned segments still promote it.
     let load_align = if one_segment {
         1
-    } else if opts.max_page_size_explicit
+    } else if opts.target.max_page_size_explicit
         || opts.lld
         || opts.bare_page_default
         || !matches!(arch, Arch::X86 | Arch::X86_64)
@@ -294,16 +278,16 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     }
 
     if arch == bald_elf_types::Arch::M68k
-        && opts.e_flags != 0
+        && opts.target.e_flags != 0
         && dyn_info.as_ref().is_some_and(|d| d.layout.plt.entries().is_some())
     {
         anyhow::bail!(
             "m68k processor variant {:#x} (ColdFire/CPU32/68000) requires an unsupported PLT format",
-            opts.e_flags
+            opts.target.e_flags
         );
     }
-    let osabi = if opts.osabi != 0 {
-        opts.osabi
+    let osabi = if opts.target.osabi != 0 {
+        opts.target.osabi
     } else if opts.lld {
         // IFUNC and UNIQUE lie in the OS-specific ranges, so GNU ld marks any
         // output built from objects that use them ELFOSABI_GNU, whatever the
@@ -352,22 +336,24 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     Ok(Layout {
         target: TargetLayout {
             arch,
-            output_machine: opts.output_machine,
+            output_machine: opts.target.output_machine,
             // GNU ld states the float ABI the merged attributes describe.
             e_flags: match (arch, &metadata.riscv_attributes) {
                 (Arch::Arm | Arch::ArmBe, Some(attributes)) if !opts.lld => {
                     let big = arch.big_endian();
-                    bald_arm_attributes::output_eflags(opts.e_flags, &attributes.value, big)?
+                    bald_arm_attributes::output_eflags(opts.target.e_flags, &attributes.value, big)?
                 }
-                (Arch::Arm | Arch::ArmBe, None) if !opts.lld => opts.e_flags | bald_elf_arm::EF_ARM_ABI_FLOAT_SOFT,
-                _ => opts.e_flags,
+                (Arch::Arm | Arch::ArmBe, None) if !opts.lld => {
+                    opts.target.e_flags | bald_elf_arm::EF_ARM_ABI_FLOAT_SOFT
+                }
+                _ => opts.target.e_flags,
             },
             osabi,
-            x86_call_nop: opts.x86_call_nop,
-            x86_relax: opts.x86_relax,
-            ppc64_power10_stubs: opts.ppc64_power10_stubs,
+            x86_call_nop: opts.target.x86_call_nop,
+            x86_relax: opts.target.relax,
+            ppc64_power10_stubs: opts.target.ppc64_power10_stubs,
             lld: opts.lld,
-            arm: opts.arm,
+            arm: opts.target.arm,
             arm_cpu_arch: metadata.arm_attributes.map_or(0, |a| a.cpu_arch),
             arm_v7a: metadata.arm_attributes.is_some_and(|a| a.v7a),
             arm_m_profile: metadata.arm_attributes.is_some_and(|a| a.m_profile),
@@ -449,11 +435,11 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             entry_addr,
             stack_exec,
             note_segs,
-            no_section_headers: opts.no_section_headers,
-            noinhibit_exec: opts.noinhibit_exec,
-            s390_pgste: opts.s390_pgste,
-            gnu_stack: opts.gnu_stack,
-            dead_reloc: opts.dead_reloc.to_vec(),
+            no_section_headers: opts.image.no_section_headers,
+            noinhibit_exec: opts.image.noinhibit_exec,
+            s390_pgste: opts.image.s390_pgste,
+            gnu_stack: opts.image.gnu_stack,
+            dead_reloc: opts.image.dead_reloc.to_vec(),
             load_align,
             phdr,
             filler,
