@@ -67,10 +67,7 @@ pub const NAMES_PER_PART: usize = 1 << 13;
 
 /// Append `range` of the names as parts of at most `NAMES_PER_PART`.
 pub(crate) fn push_names(parts: &mut Vec<Part<'_>>, range: std::ops::Range<usize>, rows: usize) {
-    parts.extend(
-        (range.clone().step_by(NAMES_PER_PART))
-            .map(|start| Part::Names(start..(start + NAMES_PER_PART).min(range.end), rows)),
-    );
+    include!("push_names.rs")
 }
 
 impl<'a> Part<'a> {

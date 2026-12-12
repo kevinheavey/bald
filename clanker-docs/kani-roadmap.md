@@ -163,6 +163,17 @@ archive. Each edit is still applied and verified separately.
 
 ## Verification runs
 
+- Based on `c864f969c3`, Kani 0.68.0. INIT26 passed both 2/2 cover
+  sets. After a one-name prefix, process two two-symbol sources together
+  or in successive calls. Compare every position, byte, kind and part
+  range with eager insertion order after filtering a weak or strong
+  lazy undefined symbol. Checked fixed storage rejects double writes
+  and holes. Freezing the part cursor broke the last range. Omitting
+  the prefix from the published length failed on the first append.
+  Uses ready symbols without metadata, serial workers and a three-part
+  sorting network with the production key. Native one- and four-worker
+  tests compare deferred archive batches with eager collection.
+
 - Based on `761ae2b37c`, Kani 0.68.0. PDB2 and INIT18 passed with
   7/7 and 4/4 covers. PDB2 varies seven page numbers on ten 64-byte
   pages. Compare the map, two directory pages and two two-page streams
@@ -743,6 +754,6 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | INIT23 | S | Sufficient | [reloc-scan::seen_or_insert](../crates/bald-reloc-scan/src/import_filter.rs#L25) | [enabling_clears_every_import_slot](../crates/bald-reloc-scan/tests/kani/imports.rs#L5) · [colliding_imports_reach_the_demand_list](../crates/bald-reloc-scan-loop/tests/kani/imports.rs#L7) | Trace enablement through two competing keys sharing a direct-mapped slot. Require initialization before any enabled read and forbid a false hit suppressing a first demand. Include the sentinel case allowed by the caller. |
 | INIT24 | S | Open | [resolve-shards::resolve_mid_exclusions](../crates/bald-resolve-shards/src/lib.rs#L427) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Two nonempty shards separated by an empty shard. Check prefix offsets and complete global initialization before exclusions are applied. Compare each local-to-global mapping to the concatenated serial table. |
 | INIT25 | S | Sufficient | [symbol-insertion::plan](../crates/bald-symbol-insertion/src/lib.rs#L47) | [paired_keys_and_entries_follow_part_order](../crates/bald-symbol-insertion/src/proofs.rs#L86) | Three parts with one empty and one repeated name. Key and entry writes must be paired at every published slot. Check insertion order against command order across a part boundary. |
-| INIT26 | S | Open | [symbol-insertion-names::materialize](../crates/bald-symbol-insertion-names/src/deferred.rs#L88) | — | Compare deferred and eager name materialization after two batches with a nonempty prefix. Check the same names in the same order with exactly one write to each new slot, including a filtered symbol. |
+| INIT26 | S | Sufficient | [symbol-insertion-names::materialize](../crates/bald-symbol-insertion-names/src/deferred.rs#L88) | [successive_materializations_retain_prior_slots](../crates/bald-symbol-insertion-names/src/deferred/proofs.rs#L210) · [batches_preserve_prefix_and_filtered_names](../crates/bald-symbol-insertion-names/src/deferred/proofs.rs#L204) | Compare deferred and eager name materialization after two batches with a nonempty prefix. Check the same names in the same order with exactly one write to each new slot, including a filtered symbol. |
 | INIT27 | S | Sufficient | [veneer-bins::new](../crates/bald-veneer-bins/src/build.rs#L15) | [filtered_sites_fill_exact_bin_ranges](../crates/bald-veneer-bins/src/proofs.rs#L134) | Two outputs and four call sites with filtering. Require exactly one initialized row per kept site, no other rows and a correct final bin sentinel. Compare against a serial histogram. |
 | INIT28 | S | Sufficient | [version-script-lex::parse](../crates/bald-version-script-lex/src/export_list/runs.rs#L47) | [split_runs_write_only_complete_export_lists](../crates/bald-version-script-lex/src/export_list/proofs.rs#L166) | Force two lexer runs with a delimiter at the split. Compare symbol slices to a serial export-list scan. Malformed trailing input must decline cleanly and no unwritten global may be published. |

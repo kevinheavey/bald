@@ -21491,6 +21491,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
