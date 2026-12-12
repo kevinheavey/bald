@@ -68,7 +68,7 @@ pub(super) fn plan(
             objects,
             sections,
             &mut text_idx,
-            (opts.section_alignment as u64, unresolved, &import_thunks),
+            (opts.section_alignment as u64, unresolved, &import_thunks, opts.tail_reserves),
             &mut thunk_base,
         )?
     } else {
@@ -294,12 +294,18 @@ fn reserve_arm64_range_thunks(
     objects: &[CoffObject<'_>],
     sections: &mut SectionPlan<'_>,
     text_idx: &mut Option<OutputSectionId>,
-    (section_align, unresolved, imports): (u64, Unresolved<'_>, &ImportThunks<'_>),
+    (section_align, unresolved, imports, tail_reserves): (u64, Unresolved<'_>, &ImportThunks<'_>, bool),
     thunk_base: &mut u64,
 ) -> Result<RangeThunks> {
     let extra = if text_idx.is_none() { section_align } else { 0 };
-    let sites =
-        bald_pe_range_thunks::sites(objects, sections, extra, section_align, unresolved, (imports, *thunk_base))?;
+    let sites = bald_pe_range_thunks::sites(
+        objects,
+        sections,
+        (extra, tail_reserves),
+        section_align,
+        unresolved,
+        (imports, *thunk_base),
+    )?;
     if sites.is_empty() {
         return Ok(FxHashMap::default());
     }

@@ -92,6 +92,7 @@ Each script's `--help` (or docstring) has its options.
 | Incremental fallback coverage | `BALD_TEST_LINKER=target/ci-test/bald BALD_TEST_FALLBACK_WORK=/tmp/bald-fallbacks cargo test --locked -p bald-test-support-python --test incremental_fallbacks -- --ignored --nocapture` | See [Incremental fallback matrix](#incremental-fallback-matrix) for case selection and policy checks. |
 | Run a PE program without Windows | `uv run --managed-python --script scripts/pe-emulate.py IMAGE [--relocate]` | Unicorn with a stand-in kernel32/msvcrt. |
 | Fuzz PE `/incremental` by behaviour | `fuzz-pe-relink-behavior --arch x64\|arm64\|i386` | |
+| Fuzz ARM64 PE branch thunks | `BALD_ARM64_BRANCH_SEEDS=5000 cargo test --release -p bald --test pe_arm64 arm64_random_branches` | Builds random COFF layouts in Rust and checks every B, BL, B.cond, CBZ and TBZ lands on its target, directly or through a thunk. No external tools. `BALD_ARM64_BRANCH_FIRST_SEED` picks the first seed; `BALD_ARM64_BRANCH_DIRECTORY` keeps the objects and images. |
 
 The gold, ld64 and RAD runners rerun the reference on each invocation;
 reference failures stay visible but are not Bald findings. Without `--expect`,

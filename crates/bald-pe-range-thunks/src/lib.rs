@@ -11,7 +11,9 @@ mod known;
 
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, align_of_characteristics};
+use bald_coff_types::{
+    IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, align_of_characteristics,
+};
 use bald_parallel_write::SharedMut;
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::OutSec;
@@ -99,11 +101,13 @@ enum Target<'a> {
 /// size, and under `/FORCE:UNRESOLVED` those to an external name that
 /// `unresolved` says nothing may define, which becomes an absolute zero far
 /// from the image. Same-output definitions are checked against their actual
-/// input placements before reserving any islands.
+/// input placements before reserving any islands. `extra` is room the image
+/// gains beyond its output sections; with `tail_reserves`, output sections
+/// also grow at their ends after planning, by an amount not yet known.
 pub fn sites<'a>(
     objects: &'a [CoffObject<'a>],
     sections: &SectionPlan<'_>,
-    extra: u64,
+    (extra, tail_reserves): (u64, bool),
     section_align: u64,
     unresolved: Unresolved<'_>,
     (imports, tail): (&ImportThunks<'_>, u64),
@@ -163,6 +167,17 @@ pub fn sites<'a>(
             .and_then(|value| value.checked_add(section_align.max(section.align)))
             .context("PE virtual image size overflow")
     })?;
+    // Tail reserves leave distances within an output section alone but put
+    // room of any size between output sections: with more than one holding
+    // code, a branch may cross it, so the span bounds nothing. The exact
+    // same-output check below still drops the branches that reach.
+    let upper = if tail_reserves
+        && sections.outsecs.iter().filter(|section| section.chars & IMAGE_SCN_MEM_EXECUTE != 0).nth(1).is_some()
+    {
+        u64::MAX
+    } else {
+        upper
+    };
     // The span already charges each contribution a full alignment quantum,
     // which concatenating deferred merges cannot exceed. The safety margin
     // applies only once an actual out-of-range branch exists.
@@ -459,20 +474,37 @@ mod tests {
                 initialized_size: None,
             }],
         };
-        assert!(sites(&objects, &sections, 0, 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
+        assert!(sites(&objects, &sections, (0, false), 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
+        // Incremental tail reserves grow output sections at their ends: only a
+        // second code output puts one between a branch and its target.
+        assert!(sites(&objects, &sections, (0, true), 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
+        sections.outsecs.push(OutSec {
+            name: b".code1".to_vec(),
+            chars: 0x60000020,
+            align: 4,
+            size: 8,
+            rva: 0,
+            file_off: 0,
+            has_raw: true,
+            initialized_size: None,
+        });
+        assert_eq!(sites(&objects, &sections, (0, true), 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
+        sections.outsecs.pop();
         let unresolved = |name: &[u8]| name == b"target";
         assert_eq!(
-            sites(&objects, &sections, 0, 4096, Some(&unresolved), (&ImportThunks::default(), 0)).unwrap().len(),
+            sites(&objects, &sections, (0, false), 4096, Some(&unresolved), (&ImportThunks::default(), 0))
+                .unwrap()
+                .len(),
             1
         );
         sections.outsecs[0].size = 0x9000000;
-        assert_eq!(sites(&objects, &sections, 0, 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
+        assert_eq!(sites(&objects, &sections, (0, false), 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
         // A genuinely local absolute target still requires its island even
         // for a small image: it is not bounded by the image's own span.
         bytes[90] = 3;
         let local = [CoffObject::parse("local-absolute", &bytes).unwrap()];
         sections.outsecs[0].size = 8;
-        assert_eq!(sites(&local, &sections, 0, 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
+        assert_eq!(sites(&local, &sections, (0, false), 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
     }
 
     #[test]
