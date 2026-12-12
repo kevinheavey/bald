@@ -872,7 +872,7 @@ name = "bald-atomic-write"
 version = "2.0.0"
 dependencies = [
  "bald-output-rename",
- "bald-output-stage",
+ "bald-path-exchange",
  "tempfile",
 ]
 
@@ -970,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-session-config"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-input-cache-format",
@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-fingerprint"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-types"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -2636,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-section-classify"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -2870,7 +2870,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-names"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-pauth",
@@ -3739,6 +3739,7 @@ dependencies = [
  "bald-output-rename",
  "bald-output-reservation",
  "bald-par",
+ "bald-path-exchange",
  "libc",
  "windows-sys",
 ]
@@ -3792,6 +3793,13 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-path-exchange"
+version = "1.0.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -4196,7 +4204,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-layout"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -4860,7 +4868,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
