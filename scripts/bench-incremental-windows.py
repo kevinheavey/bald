@@ -33,6 +33,7 @@ import subprocess
 import sys
 import time
 
+import incremental_series as series_table
 import windows_app_common as common
 from script_support import save_json
 
@@ -261,6 +262,12 @@ def main():
     parser.add_argument('--edits-per-file', type=int, default=3,
                         help='Consecutive edits to each file, as an edit loop revisits one file')
     parser.add_argument('--arms', nargs='+', choices=ARMS, default=ARMS)
+    parser.add_argument('--baseline', type=Path,
+                        help='A second Bald: each Bald arm gets a baseline-* twin, and the replay ends with '
+                             'paired ratios')
+    parser.add_argument('--series', choices=sorted(name for name, entry in series_table.SERIES.items()
+                                                    if entry['script'] == 'llvm'),
+                        help='A pinned commit series (scripts/incremental_series.py), fetched if missing')
     parser.add_argument('--order-offset', type=int, default=0,
                         help='Rotate the arm order by this much more; repeated replays pass 0, 1, ... so each arm '
                         'takes the fresh link first once')
@@ -290,7 +297,11 @@ def main():
     log = directory / 'build.log'
     report_path = directory / 'replay.json'
     bald = args.bald.resolve() if args.bald else Path('bald.exe')
-    tools = {'bald-incremental': bald, 'bald-full': bald, 'lld': args.llvm / 'bin/lld-link.exe',
+    if args.baseline:
+        args.arms = series_table.with_baseline(args.arms)
+    baseline = args.baseline.resolve() if args.baseline else None
+    tools = {'bald-incremental': bald, 'bald-full': bald, 'baseline-incremental': baseline, 'baseline-full': baseline,
+             'lld': args.llvm / 'bin/lld-link.exe',
              'link-incremental': Path(shutil.which('link.exe') or 'link.exe'),
              'rad': Path(shutil.which('radlink.exe') or 'radlink.exe')}
     report = {'schema': 'bald.windows-incremental-replay', 'performance_claim_allowed': False,
@@ -322,6 +333,9 @@ def main():
     fixture.write_text(FIXTURE)
     subprocess.run(['git', '-C', str(source), 'checkout', '--', '.'], check=True)
     commits = []
+    if args.series:
+        args.commits = series_table.resolve(args.series, source, 'llvm')
+        report['series'] = args.series
     if args.commits:
         first = args.commits.split('..')[0]
         commits = [first] + subprocess.check_output(
@@ -341,13 +355,13 @@ def main():
         shutil.rmtree(warm, ignore_errors=True)
         warm.mkdir(parents=True)
         lib = manifest.get('lib_environment') or env.get('LIB', '')
-        common.response(warm / 'link.rsp', arm_arguments(values, warm / f'{args.target}.exe', arm, lib))
+        common.response(warm / 'link.rsp', arm_arguments(values, warm / f'{args.target}.exe', series_table.mode(arm), lib))
         link_env = dict(env)
         link_env['LIB'] = manifest.get('lib_environment', env.get('LIB', ''))
         link_env['BALD_CACHE'] = '0'
         subprocess.run([str(tools[arm]), '@' + str(warm / 'link.rsp')], cwd=manifest['cwd'], env=link_env,
                        capture_output=True, check=False)
-        if arm.startswith('bald'):
+        if arm in series_table.BALD_ARMS:
             wait_for_workers(tools[arm])
         shutil.rmtree(warm, ignore_errors=True)
 
@@ -401,14 +415,14 @@ def main():
             executable = out_dir / f'{args.target}.exe'
             rsp = out_dir / 'link.rsp'
             lib = manifest.get('lib_environment') or env.get('LIB', '')
-            common.response(rsp, arm_arguments(values, executable, arm, lib))
+            common.response(rsp, arm_arguments(values, executable, series_table.mode(arm), lib))
             command = [str(tools[arm]), '@' + str(rsp)]
-            if arm.startswith('bald'):
+            if arm in series_table.BALD_ARMS:
                 command.insert(1, '--stats')
             link_env = dict(env)
             link_env['LIB'] = manifest.get('lib_environment', env.get('LIB', ''))
             link_env.pop('BALD_CACHE', None)
-            if arm == 'bald-full':
+            if arm.endswith('-full') and arm in series_table.BALD_ARMS:
                 link_env['BALD_CACHE'] = '0'
             started = time.perf_counter()
             process = subprocess.run(command, cwd=manifest['cwd'], env=link_env, capture_output=True, text=True,
@@ -416,21 +430,21 @@ def main():
             seconds = time.perf_counter() - started
             (out_dir / f'link-{step}.log').write_text(process.stdout + process.stderr, encoding='utf-8')
             sample = {'seconds': seconds, 'exit_code': process.returncode}
-            if arm.startswith('bald'):
+            if arm in series_table.BALD_ARMS:
                 sample['worker_seconds'] = wait_for_workers(tools[arm])
-            if arm.startswith('bald'):
+            if arm in series_table.BALD_ARMS:
                 sample['outcome'] = outcome(process.stderr)
             if process.returncode == 0 and not args.no_validate:
                 check_dir = out_dir / 'check'
                 shutil.rmtree(check_dir, ignore_errors=True)
                 check_dir.mkdir()
                 failure = validate(executable, fixture, check_dir)
-                if not failure and arm.startswith('bald') and args.deep_every and step % args.deep_every == 0:
+                if not failure and arm in series_table.BALD_ARMS and args.deep_every and step % args.deep_every == 0:
                     failure = deep_check(executable, args.llvm, source, check_dir)
                     sample['deep_checked'] = True
                 if failure:
                     sample['validation_failure'] = failure
-            if arm.startswith('bald'):
+            if arm in series_table.BALD_ARMS:
                 sample['sizes'] = sizes(executable)
             record['links'][arm] = sample
             print(f'step {step} {arm}: {seconds:.3f}s {sample.get("outcome", "")} '
@@ -456,6 +470,8 @@ def main():
     subprocess.run(['git', '-C', str(source), 'checkout', '--', '.'], check=True)
     if commits:
         subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', REVISION], check=True)
+    for line in series_table.paired(report['steps']):
+        print(line, flush=True)
     print('REPORT', report_path, flush=True)
 
 
