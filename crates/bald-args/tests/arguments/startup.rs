@@ -1,5 +1,5 @@
 use bald_args_common::InputKind;
-use std::{ffi::OsStr, ops::ControlFlow, path::PathBuf};
+use std::{ops::ControlFlow, path::PathBuf};
 
 struct Fixture(PathBuf);
 impl Fixture {
@@ -52,7 +52,7 @@ fn explicit_startup_search_and_duplicate_declarations() {
 #[cfg(target_os = "linux")]
 #[test]
 fn quoted_native_startup_path_survives_search() {
-    use std::os::unix::ffi::OsStrExt;
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let f = Fixture::new();
     let name = OsStr::from_bytes(b"start-\xff.o");
     let path = f.0.join(name);
