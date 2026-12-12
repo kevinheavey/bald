@@ -53,6 +53,7 @@ bald-script-parse = { path = "../crates/bald-script-parse" }
 bald-version-script = { path = "../crates/bald-version-script" }
 bald-symbol-pattern = { path = "../crates/bald-symbol-pattern" }
 bald-itanium-demangle = { path = "../crates/bald-itanium-demangle" }
+bald-wasm-parse = { path = "../crates/bald-wasm-parse" }
 bald-wasm-frontend = { path = "../crates/bald-wasm-frontend", features = ["fuzzing"] }
 
 # Not inherited from the root workspace.
