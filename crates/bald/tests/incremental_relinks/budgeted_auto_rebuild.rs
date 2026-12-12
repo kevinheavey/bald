@@ -1,4 +1,3 @@
-use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{linked_output, x86_64_asm};
 
 #[test]
@@ -68,7 +67,7 @@ fn direct_word_rebuilds_still_report_relocation_overflow() {
     x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
     x86_64_asm(dir, "input", ".data\n.long entry+4294967295\n.fill 8192,1,0\n");
     for cache in ["cache", "0"] {
-        let result = command_in(env!("CARGO_BIN_EXE_bald"), dir)
+        let result = crate::support::bald_in(dir)
             .env("BALD_CACHE", cache)
             .args(["--no-fork", "--threads=1", "-e", "entry", "entry.o", "input.o", "-o", "out"])
             .output()

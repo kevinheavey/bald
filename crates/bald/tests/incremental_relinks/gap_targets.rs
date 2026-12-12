@@ -22,7 +22,7 @@ fn compile(dir: &Path, triple: &str, data: i32, constant: i32) {
 
 fn link(dir: &Path, pe: bool, scratch: bool) -> String {
     let output = dir.join(if scratch { "scratch" } else { "out" });
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+    let mut command = Command::new(bald_test_support_base::bald_executable());
     command.args(["--no-fork", "--stats"]);
     if pe {
         command
@@ -85,7 +85,7 @@ fn writable_data_edits_preserve_elf_icf_but_candidate_edits_recompute_it() {
         );
     };
     let link = |scratch| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bald"));
+        let mut cmd = Command::new(bald_test_support_base::bald_executable());
         cmd.args(["--no-fork", "--stats", "--incremental", "--icf=all", "-e", "run", "-o"])
             .arg(dir.join(if scratch { "scratch" } else { "out" }))
             .arg(dir.join("a.o"));

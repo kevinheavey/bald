@@ -1,7 +1,7 @@
 use crate::support::success;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_drivers::{CheckedCommand, command_in};
-use bald_test_support_incremental::{INCREMENTAL_STATS, linked_output, scratch_output};
+use bald_test_support_incremental::{INCREMENTAL_STATS, cache, linked_output, scratch_output};
 use std::path::Path;
 use std::process::Command;
 // Cached links apply relocations directly: they retain no relocated
@@ -27,7 +27,7 @@ fn compile(dir: &Path, triple: &str, file: &str, source: &str) {
     );
 }
 fn link(dir: &Path, shared: bool, scratch: bool) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+    let mut command = Command::new(bald_test_support_base::bald_executable());
     command.args(["--no-fork", "--stats", "--incremental", "--no-relax", "--build-id=sha1", "--icf=all"]);
     if shared {
         // Exercise the reusable full-link planner. A re-placing patch retains
@@ -41,7 +41,7 @@ fn link(dir: &Path, shared: bool, scratch: bool) -> String {
     } else {
         "out"
     }));
-    command.env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() });
+    command.env("BALD_CACHE", cache(dir, scratch));
     success(command.output().unwrap())
 }
 #[test]
@@ -129,8 +129,8 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
         compile(dir, "x86_64-linux-gnu", "fixed", "volatile int data=7; int fixed(void){return data;}");
         success(command_in("llvm-ar", dir).args(["crs", "lib.a", "fixed.o"]).output().unwrap());
         let link = |scratch| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).args(bald_test_support_incremental::INCREMENTAL_STATS).args([
+            let mut command = crate::support::bald_in(dir);
+            command.args(bald_test_support_incremental::INCREMENTAL_STATS).args([
                 "--no-relax",
                 "--build-id=sha1",
                 "-e",
@@ -151,7 +151,7 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
             } else {
                 command.arg("--print-map");
             }
-            command.env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() });
+            command.env("BALD_CACHE", cache(dir, scratch));
             let output = command.output().unwrap();
             let report = output.stdout.clone();
             (success(output), report)
@@ -302,7 +302,7 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
     );
     let source = |n| format!(".text\n.globl _edit\n.p2align 2\n_edit: mov w0, #{n}\nret\n.subsections_via_symbols\n");
     let link = |scratch| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+        let mut command = Command::new(bald_test_support_base::bald_executable());
         command
             .args(bald_test_support_incremental::INCREMENTAL_STATS)
             .args([
@@ -322,7 +322,7 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
             .arg(dir.join("edit.o"))
             .arg("-o")
             .arg(dir.join(if scratch { "scratch" } else { "out" }));
-        command.env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() });
+        command.env("BALD_CACHE", cache(dir, scratch));
         success(command.output().unwrap())
     };
     assemble("edit", &source(1));
@@ -401,8 +401,8 @@ fn wasm_reports_and_replaced_outputs_retain_independent_transforms() {
         let dir = temp.path();
         compile(dir, "wasm32", "fixed", "volatile int fixed_value=7; int fixed(void){return fixed_value;}");
         let link = |scratch| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).args([
+            let mut command = crate::support::bald_in(dir);
+            command.args([
                 "-flavor",
                 "wasm",
                 "--stats",
@@ -418,7 +418,7 @@ fn wasm_reports_and_replaced_outputs_retain_independent_transforms() {
             } else {
                 command.args(["--no-entry", "--export=edit"]);
             }
-            command.env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() });
+            command.env("BALD_CACHE", cache(dir, scratch));
             let output = command.output().unwrap();
             let report = String::from_utf8(output.stdout.clone()).unwrap();
             let log = success(output);
@@ -466,8 +466,8 @@ fn pe_and_macho_gc_and_folding_plans_match_fresh_links_after_body_edits() {
         success(command_in("llvm-ar", dir).args(["crs", "lib.a", "member.o"]).output().unwrap());
         std::fs::create_dir(dir.join("scratch")).unwrap();
         let link = |scratch| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-            command.current_dir(dir).args(["--no-fork", "--stats"]);
+            let mut command = crate::support::bald_in(dir);
+            command.args(["--no-fork", "--stats"]);
             if macho {
                 command.args([
                     "--incremental",
@@ -501,7 +501,7 @@ fn pe_and_macho_gc_and_folding_plans_match_fresh_links_after_body_edits() {
                 ]);
             }
             command.args(["fixed.o", "edit.o", "lib.a"]);
-            command.env("BALD_CACHE", if scratch { "0".into() } else { dir.join("cache").into_os_string() });
+            command.env("BALD_CACHE", cache(dir, scratch));
             success(command.output().unwrap())
         };
         for (index, value) in [2, 3, 4, 2].into_iter().enumerate() {
@@ -803,11 +803,11 @@ fn cached_links(
 ) -> impl Fn(bool) -> String {
     move |fresh| {
         success(
-            command_in(env!("CARGO_BIN_EXE_bald"), dir)
+            crate::support::bald_in(dir)
                 .args(flags)
                 .args(arguments)
                 .args(["-o", if fresh { scratch } else { output }])
-                .env("BALD_CACHE", bald_test_support_incremental::cache(dir, fresh))
+                .env("BALD_CACHE", cache(dir, fresh))
                 .output()
                 .unwrap(),
         )

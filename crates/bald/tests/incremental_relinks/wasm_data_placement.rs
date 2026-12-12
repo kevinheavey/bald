@@ -13,9 +13,8 @@ fn compile(dir: &Path, wide: bool, stem: &str, source: &str) {
     );
 }
 fn link(dir: &Path, wide: bool, shared: bool, fresh: bool, extra: &[&str]) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+    let mut command = crate::support::bald_in(dir);
     command
-        .current_dir(dir)
         .args([
             "-flavor",
             "wasm",

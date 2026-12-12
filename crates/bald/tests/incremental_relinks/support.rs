@@ -5,7 +5,6 @@
 
 use bald_relink_cost::History;
 use bald_test_support_base::bald_as;
-#[cfg(target_os = "linux")]
 use bald_test_support_drivers::command_in;
 #[cfg(target_os = "linux")]
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -17,9 +16,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::Output;
 
+/// Use the same runtime-selected linker for direct commands and fixture helpers.
+pub(crate) fn bald_in(dir: &Path) -> Command {
+    command_in(bald_test_support_base::bald_executable(), dir)
+}
+
 pub(crate) fn relink_command(dir: &Path, cold: bool) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-    command.current_dir(dir).env("BALD_CACHE", if cold { "0" } else { "cache" });
+    let mut command = bald_in(dir);
+    command.env("BALD_CACHE", if cold { "0" } else { "cache" });
     command
 }
 

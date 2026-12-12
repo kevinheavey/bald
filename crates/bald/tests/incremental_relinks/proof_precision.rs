@@ -304,7 +304,7 @@ fn wasm_retained_closure_still_rejects_malformed_current_selected_bodies() {
     archive[offset..offset + bytes.len()].copy_from_slice(&bytes);
     std::fs::write(dir.join("lib.a"), archive).unwrap();
     for cache in [dir.join("cache").into_os_string(), "0".into()] {
-        let output = command_in(env!("CARGO_BIN_EXE_bald"), dir)
+        let output = crate::support::bald_in(dir)
             .args(args)
             .args(["-o", "out"])
             .env("BALD_CACHE", cache)
