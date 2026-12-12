@@ -96,6 +96,7 @@ pub fn archive_digest_of(archive: &bald_coff_archive::Archive<'_>) -> Option<[u8
 
 #[expect(clippy::too_many_arguments)]
 pub fn record(
+    par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     imports: &[ShortImport],
     prepared: &Prepared<'_>,
@@ -127,9 +128,7 @@ pub fn record(
     } else {
         out.extend_from_slice(&[0; 16]);
     }
-    out.extend_from_slice(
-        &image_digest.unwrap_or_else(|| bald_par::temp_root(|par| bald_pe_incr_image::image::digest(par, image))),
-    );
+    out.extend_from_slice(&image_digest.unwrap_or_else(|| bald_pe_incr_image::image::digest(par, image)));
     out.extend_from_slice(&options.incremental_generation);
     // A GUID `--build-id` fixed stays as it is across relinks, in the image
     // and the PDB.
@@ -140,32 +139,31 @@ pub fn record(
         out.extend_from_slice(digest);
     }
     put(&mut out, objects.len());
-    let records: Vec<Vec<u8>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(oi, object)| {
-                let mut out = Vec::new();
-                record_object(
-                    &mut out,
-                    oi,
-                    object,
-                    prepared,
-                    image,
-                    protected,
-                    debug_ranges,
-                    inputs,
-                    symbols,
-                    imports_at,
-                    numbers,
-                    options,
-                    states,
-                    crcs.get(oi).map_or(&[], Vec::as_slice),
-                    digests.get(oi).copied(),
-                );
-                out
-            })
-            .collect()
-    });
+    let records: Vec<Vec<u8>> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(oi, object)| {
+            let mut out = Vec::new();
+            record_object(
+                &mut out,
+                oi,
+                object,
+                prepared,
+                image,
+                protected,
+                debug_ranges,
+                inputs,
+                symbols,
+                imports_at,
+                numbers,
+                options,
+                states,
+                crcs.get(oi).map_or(&[], Vec::as_slice),
+                digests.get(oi).copied(),
+            );
+            out
+        })
+        .collect();
     out.reserve(records.iter().map(Vec::len).sum::<usize>());
     for record in records {
         out.extend_from_slice(&record);
@@ -373,39 +371,47 @@ impl Plan {
         self.advanced.is_empty()
     }
 }
-pub fn prepare<D: AsRef<[u8]>>(encoded: &[u8], changed: &BTreeMap<String, D>, image: &[u8]) -> Result<Plan, Miss> {
-    prepare_impl::<_, false>(encoded, changed, image, None)
-}
-
-/// Plan only edits that preserve every input contribution and reported symbol.
-pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
+pub fn prepare<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
 ) -> Result<Plan, Miss> {
-    prepare_impl::<_, true>(encoded, changed, image, None)
+    prepare_impl::<_, false>(par, encoded, changed, image, None)
+}
+
+/// Plan only edits that preserve every input contribution and reported symbol.
+pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
+    encoded: &[u8],
+    changed: &BTreeMap<String, D>,
+    image: &[u8],
+) -> Result<Plan, Miss> {
+    prepare_impl::<_, true>(par, encoded, changed, image, None)
 }
 
 /// Use the image digest the narrow writer's page overlay computes, which
 /// `digest` computes when first called: only once every changed object's
 /// proof holds, as most declines need no hash of the whole image.
 pub fn prepare_gc<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
     digest: &dyn Fn() -> [u8; 16],
 ) -> Result<Plan, Miss> {
-    prepare_impl::<_, true>(encoded, changed, image, Some(digest))
+    prepare_impl::<_, true>(par, encoded, changed, image, Some(digest))
 }
 
 fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
+    par: &bald_par::Par,
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
     digest: Option<&dyn Fn() -> [u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    bald_par::temp_root(|par| prepare_recorded(par, encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched))
+    prepare_recorded(par, encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched)
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 
@@ -723,8 +729,8 @@ fn sort_disjoint(writes: &mut [(usize, Vec<u8>)]) -> Option<()> {
     Some(())
 }
 
-pub fn finish_snapshot(snapshot: Vec<u8>, image: &[u8]) -> Vec<u8> {
-    finish_snapshot_digest(snapshot, bald_par::temp_root(|par| bald_pe_incr_image::image::digest(par, image)))
+pub fn finish_snapshot(par: &bald_par::Par, snapshot: Vec<u8>, image: &[u8]) -> Vec<u8> {
+    finish_snapshot_digest(snapshot, bald_pe_incr_image::image::digest(par, image))
 }
 /// Finish with the digest of a fully prepared page overlay.
 pub fn finish_snapshot_digest(mut snapshot: Vec<u8>, digest: [u8; 16]) -> Vec<u8> {
@@ -740,13 +746,14 @@ pub struct PdbPlan {
 }
 /// Plan the PDB's update, or say why it must be rebuilt.
 pub fn prepare_pdb(
+    par: &bald_par::Par,
     plan: &mut Plan,
     bytes: &[u8],
     page_size: Option<u32>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<PdbPlan, String> {
     let mut why = None;
-    prepare_pdb_recorded(plan, bytes, page_size, phase, &mut why).ok_or_else(|| {
+    prepare_pdb_recorded(par, plan, bytes, page_size, phase, &mut why).ok_or_else(|| {
         why.map_or_else(
             || "the PDB does not match the patch snapshot".into(),
             |why| format!("the PDB update is outside the recorded proof: {why}"),
@@ -755,6 +762,7 @@ pub fn prepare_pdb(
 }
 
 fn prepare_pdb_recorded(
+    par: &bald_par::Par,
     plan: &mut Plan,
     bytes: &[u8],
     page_size: Option<u32>,
@@ -795,20 +803,17 @@ fn prepare_pdb_recorded(
         let selected: Vec<_> = plan.advanced.iter().filter(|c| c.has_pdb()).collect();
         let objects: Vec<_> =
             selected.iter().map(|c| Some(vec![CoffObject::parse(&c.name, &c.object).ok()?])).collect::<Option<_>>()?;
-        let mut update = bald_par::temp_root(|par| {
-            let changes: Vec<_> =
-                selected.iter().zip(&objects).map(|(c, o)| c.module(par, o)).collect::<Option<_>>()?;
-            Some(bald_pdb_incremental::incremental::prepare(
-                par,
-                (old, None),
-                plan.guid,
-                &changes,
-                None,
-                page_size,
-                Default::default(),
-                phase,
-            ))
-        })?
+        let changes: Vec<_> = selected.iter().zip(&objects).map(|(c, o)| c.module(par, o)).collect::<Option<_>>()?;
+        let mut update = bald_pdb_incremental::incremental::prepare(
+            par,
+            (old, None),
+            plan.guid,
+            &changes,
+            None,
+            page_size,
+            Default::default(),
+            phase,
+        )
         .map_err(|error| *why = Some(error))
         .ok()?;
         let mut replacements = Vec::new();

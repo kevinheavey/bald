@@ -105,7 +105,7 @@ fn generated_lto_name(name: &str) -> bool {
 /// An unselected native external body is covered by the unchanged archive
 /// index. Bitcode has no retained native owner even when selected: its edits
 /// must rerun code generation, including importing ThinLTO modules.
-pub fn external_paths(state: &State<'_>, paths: &[&str]) -> bool {
+pub fn external_paths(par: &bald_par::Par, state: &State<'_>, paths: &[&str]) -> bool {
     if paths.is_empty() {
         return true;
     }
@@ -128,7 +128,7 @@ pub fn external_paths(state: &State<'_>, paths: &[&str]) -> bool {
         let Some(source) = bald_input_cache_manifest::read(path) else {
             return false;
         };
-        let Ok(archive) = bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, source.bytes())) else {
+        let Ok(archive) = bald_coff_archive::Archive::parse(par, source.bytes()) else {
             return false;
         };
         if bald_pe_incr_archive::digest(&archive) != Some(*expected) {

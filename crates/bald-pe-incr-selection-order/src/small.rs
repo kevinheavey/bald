@@ -139,6 +139,7 @@ pub(super) fn prior(state: &State<'_>) -> Option<(Vec<u32>, bool)> {
 /// False means the bounded proof was promoted before any dirty rows were read;
 /// the existing paged path must perform the same dependency checks afterward.
 pub(super) fn prepare(
+    par: &bald_par::Par,
     state: &mut State<'_>,
     objects: &[(usize, CoffObject<'_>)],
     cache: CacheRead<'_>,
@@ -177,6 +178,7 @@ pub(super) fn prepare(
             valid = false;
         }
         let (row, witnessed) = owner_witness(
+            par,
             (state, needs_guid_order, *oi),
             object,
             previous.as_ref(),

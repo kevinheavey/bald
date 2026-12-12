@@ -14,6 +14,7 @@ use rustc_hash::FxHashSet;
 /// and some member of the image has effects beyond its code and data
 /// (any member may be the one that alone pulls such a member in).
 pub fn dropped(
+    par: &bald_par::Par,
     state: &State,
     objects: &[(usize, CoffObject<'_>)],
     managed_import: impl Fn(u128) -> bool,
@@ -34,7 +35,7 @@ pub fn dropped(
     // The full link's whole table, scanned in parallel, in order.
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
-    let (mut candidates, now): (Vec<usize>, FxHashSet<u128>) = bald_par::temp_root(|par| {
+    let (mut candidates, now): (Vec<usize>, FxHashSet<u128>) = {
         let candidates = par
             .iter(&state.referencer_objects)
             .enumerate()
@@ -54,7 +55,7 @@ pub fn dropped(
             .flatten()
             .collect();
         (candidates, now)
-    });
+    };
     candidates.dedup();
     let mut keys: Vec<u128> =
         candidates.iter().map(|&entry| state.names.at(state.referencers[entry].0 as usize).0).collect();

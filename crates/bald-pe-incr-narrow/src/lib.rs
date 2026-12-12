@@ -34,9 +34,11 @@ pub fn patch<D: AsRef<[u8]>>(
     let chunks = std::cell::OnceCell::new();
     let chunks_of = || chunks.get_or_init(|| bald_par::temp_root(|par| image::chunk_hashes(par, output)));
     let mut plan = if gc {
-        incremental::prepare_gc(snapshot, changed, output, &|| image::digest_of(output.len(), chunks_of()))
+        bald_par::temp_root(|par| {
+            incremental::prepare_gc(par, snapshot, changed, output, &|| image::digest_of(output.len(), chunks_of()))
+        })
     } else {
-        incremental::prepare(snapshot, changed, output)
+        bald_par::temp_root(|par| incremental::prepare(par, snapshot, changed, output))
     }
     .ok()?;
     if !plan.is_shallow() {
@@ -90,7 +92,9 @@ pub fn patch<D: AsRef<[u8]>>(
             let old_guid = pdb.bytes.get(at..at + 16)?;
             let [types, globals] = pdb.uses?;
             let mut uses = bald_pdb_uses::uses::Uses::decode(types, globals, old_guid)?;
-            let writes = incremental::prepare_pdb(&mut plan, pdb.bytes, pdb.page_size, phase).ok()?;
+            let writes =
+                bald_par::temp_root(|par| incremental::prepare_pdb(par, &mut plan, pdb.bytes, pdb.page_size, phase))
+                    .ok()?;
             Some(PdbWrites {
                 writes: writes.writes,
                 len: writes.len,

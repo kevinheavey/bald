@@ -73,6 +73,7 @@ pub fn append<'d>(
 /// refers to a member the image loaded after the earliest changed object
 /// would fetch that member sooner too.
 pub fn pull_all<'a>(
+    par: &bald_par::Par,
     state: &mut State,
     archives: &[(&str, bald_coff_archive::Archive<'a>)],
     objects: &mut Vec<(usize, CoffObject<'a>)>,
@@ -81,7 +82,7 @@ pub fn pull_all<'a>(
 ) -> Result<(), String> {
     let (earliest, linked) = (objects.iter().map(|(index, _)| *index).min().unwrap_or(0), state.objects.len());
     loop {
-        let pulls = next(state, archives, objects, given_up, inputs)?;
+        let pulls = next(par, state, archives, objects, given_up, inputs)?;
         if pulls.is_empty() {
             return Ok(());
         }
@@ -126,27 +127,30 @@ pub mod provide;
 /// COMDATs (which keep their old copy): another object must define them
 /// now. Then the shared COMDATs they gave up that something else uses:
 /// each old copy stands for another object's (`provide`).
-pub fn given_up(state: &State, objects: &[(usize, CoffObject<'_>)]) -> (FxHashMap<u128, Pinned>, Vec<Pinned>) {
+pub fn given_up(
+    par: &bald_par::Par,
+    state: &State,
+    objects: &[(usize, CoffObject<'_>)],
+) -> (FxHashMap<u128, Pinned>, Vec<Pinned>) {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     // Each object's, in parallel, then gathered in object order.
-    let each: Vec<Vec<(bool, &Pinned)>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .map_par(|par, (index, object)| {
-                let Some(detail) = &state.objects[*index].detail else {
-                    return Vec::new();
-                };
-                let defined = defined_keys(par, object);
-                (detail.pinned.iter())
-                    .filter(|pin| !defined.contains(&pin.key) && !state.movable(pin.key))
-                    .map(|pin| {
-                        let slot = state.slot_of(detail, pin.rva);
-                        (slot.is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key)), pin)
-                    })
-                    .collect()
-            })
-            .collect()
-    });
+    let each: Vec<Vec<(bool, &Pinned)>> = par
+        .iter(objects)
+        .map_par(|par, (index, object)| {
+            let Some(detail) = &state.objects[*index].detail else {
+                return Vec::new();
+            };
+            let defined = defined_keys(par, object);
+            (detail.pinned.iter())
+                .filter(|pin| !defined.contains(&pin.key) && !state.movable(pin.key))
+                .map(|pin| {
+                    let slot = state.slot_of(detail, pin.rva);
+                    (slot.is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key)), pin)
+                })
+                .collect()
+        })
+        .collect();
     let mut out = FxHashMap::default();
     let mut comdats = Vec::new();
     for (comdat, pin) in each.into_iter().flatten() {
@@ -208,8 +212,13 @@ pub(crate) fn defined_keys(par: &bald_par::Par, object: &CoffObject<'_>) -> FxHa
 
 /// Whether anything needs pulling in: a name the objects need that nothing
 /// defines, or a given-up name no object defines now.
-pub fn needed(state: &State, objects: &[(usize, CoffObject<'_>)], given_up: &FxHashMap<u128, Pinned>) -> bool {
-    !bald_par::temp_root(|par| needed_keys(par, state, objects, given_up)).is_empty()
+pub fn needed(
+    par: &bald_par::Par,
+    state: &State,
+    objects: &[(usize, CoffObject<'_>)],
+    given_up: &FxHashMap<u128, Pinned>,
+) -> bool {
+    !needed_keys(par, state, objects, given_up).is_empty()
 }
 
 fn needed_keys(
@@ -243,13 +252,14 @@ fn needed_keys(
 /// The members to pull in next: (object name, bytes). `archives` are the
 /// link's archives in link order, parsed.
 pub fn next<'a>(
+    par: &bald_par::Par,
     state: &State,
     archives: &[(&str, bald_coff_archive::Archive<'a>)],
     objects: &[(usize, CoffObject<'_>)],
     given_up: &FxHashMap<u128, Pinned>,
     inputs: &'a source::Inputs,
 ) -> Result<Vec<(String, &'a [u8])>, String> {
-    let needed = bald_par::temp_root(|par| needed_keys(par, state, objects, given_up));
+    let needed = needed_keys(par, state, objects, given_up);
     if needed.is_empty() {
         return Ok(Vec::new());
     }
@@ -302,34 +312,29 @@ pub fn next<'a>(
 /// lld-link and GNU ld queue a library's member for a name still undefined
 /// when they read the library, even if an object later on the command line
 /// defines it, so such a reference can pull a member (`shadowed`).
-pub fn new_references(state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxHashSet<u128> {
+pub fn new_references(par: &bald_par::Par, state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxHashSet<u128> {
     let importable = |key: u128| {
         state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
             && !matches!(state.resolve_key(key), Some(bald_pe_incr_model::Resolved::Defined { .. }))
     };
     use rayon::prelude::*;
-    bald_par::temp_root(|par| {
-        par.iter(objects)
-            .flat_map_iter(|(index, object)| {
-                object.symbols.iter().filter_map(move |symbol| {
-                    if symbol.section_number != 0
-                        || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
-                        || symbol.value != 0
-                    {
-                        return None;
-                    }
-                    let key = name_key(object.symbol_name(symbol));
-                    // A weak external's default is `needed`'s to handle. A name whose
-                    // first definer in the archives is an import member pulls only
-                    // that member (`shadowed` passes it by), never an object.
-                    if state.resolve_key(key).is_none() || state.weak_default(key) || importable(key) {
-                        return None;
-                    }
-                    (bald_pe_incr_live_users::uses(state, key, *index as u32) != Some(true)).then_some(key)
-                })
+    par.iter(objects)
+        .flat_map_iter(|(index, object)| {
+            object.symbols.iter().filter_map(move |symbol| {
+                if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
+                    return None;
+                }
+                let key = name_key(object.symbol_name(symbol));
+                // A weak external's default is `needed`'s to handle. A name whose
+                // first definer in the archives is an import member pulls only
+                // that member (`shadowed` passes it by), never an object.
+                if state.resolve_key(key).is_none() || state.weak_default(key) || importable(key) {
+                    return None;
+                }
+                (bald_pe_incr_live_users::uses(state, key, *index as u32) != Some(true)).then_some(key)
             })
-            .collect()
-    })
+        })
+        .collect()
 }
 
 /// Why a patch must link in full: a library's first definer of a name in

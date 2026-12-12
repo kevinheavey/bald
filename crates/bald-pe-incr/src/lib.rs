@@ -204,7 +204,9 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
-    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven, needs_guid_order) {
+    if bald_par::temp_root(|par| {
+        bald_pe_incr_selection_order::stale(par, &state, &objects, source.cache, selection_proven, needs_guid_order)
+    }) {
         return Err(bald_relink_reason::Decline::because(
             bald_relink_reason::Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed",
@@ -253,20 +255,24 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
-    let (mut given_up, mut comdats) = pull::given_up(&state, &objects);
+    let (mut given_up, mut comdats) = bald_par::temp_root(|par| pull::given_up(par, &state, &objects));
     let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
     comdats.extend(cold_comdats);
-    if let Err(reason) = pull::provide::stand_ins(&mut state, output, &objects, &comdats, pdb.is_some()) {
+    if let Err(reason) =
+        bald_par::temp_root(|par| pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()))
+    {
         return Err(Miss::proof(reason, cold));
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
-    let new_references = pull::new_references(&state, &objects);
+    let new_references = bald_par::temp_root(|par| pull::new_references(par, &state, &objects));
     // A selection the frontend proved (`selection_proven`) is the full
     // link's, member for member: it pulls nothing new, and no library's
     // first definer of a new reference is a member the image lacks, or it
     // would have selected that member. Parsing every archive again to find
     // so read gigabytes of Debug libraries' member headers.
-    if !selection_proven && (pull::needed(&state, &objects, &given_up) || !new_references.is_empty()) {
+    if !selection_proven
+        && (bald_par::temp_root(|par| pull::needed(par, &state, &objects, &given_up)) || !new_references.is_empty())
+    {
         maps.extend(state.archives.iter().map(|(path, _)| {
             if changed.contains_key(path) {
                 return None;
@@ -300,16 +306,16 @@ fn once<'d, D: AsRef<[u8]>>(
             return Err(Miss::proof(reason, cold));
         }
         let linked = state.objects.len();
-        pull::pull_all(&mut state, &archives, &mut objects, &given_up, &inputs)?;
+        bald_par::temp_root(|par| pull::pull_all(par, &mut state, &archives, &mut objects, &given_up, &inputs))?;
         // A pulled member's reference to a moved name may fetch its new definer.
         if !moved.is_empty() && state.objects.len() > linked {
             return Err(Miss::proof("a member a patch pulls in may select by a moved index entry".into(), cold));
         }
         phase("pe-replace-pull");
     }
-    if let Some(reason) =
-        pull::drop::dropped(&state, &objects, |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key))
-    {
+    if let Some(reason) = bald_par::temp_root(|par| {
+        pull::drop::dropped(par, &state, &objects, |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key))
+    }) {
         return Err(Miss::proof(reason, cold));
     }
     state.vacated = pull::vacated(&state, &objects, &given_up);
@@ -347,14 +353,17 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     let mut binding_plan =
         bald_pe_incr_absolute::plan::build(&mut state, &objects, source.cache, &mut image, &headers)?;
-    bald_pe_incr_selection_order::prepare(
-        &mut state,
-        &objects,
-        source.cache,
-        selection_proven,
-        needs_guid_order,
-        &mut binding_plan.bindings.pending,
-    )?;
+    bald_par::temp_root(|par| {
+        bald_pe_incr_selection_order::prepare(
+            par,
+            &mut state,
+            &objects,
+            source.cache,
+            selection_proven,
+            needs_guid_order,
+            &mut binding_plan.bindings.pending,
+        )
+    })?;
     let weak = bald_par::temp_root(|par| {
         weak::prepare(
             par,
@@ -458,21 +467,23 @@ fn finish(
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
     for (position, (index, object)) in objects.iter().enumerate() {
         let invariants = tables.invariants.get(position).copied();
-        let layout =
-            place::place(&mut state, *index, object, invariants, &unwinds, &image_bytes).map_err(|refusal| {
-                let mut miss = Miss::from(refusal.reason);
-                // Every moving binding's users, or none if any is unprovable.
-                miss.replay = (!refusal.bindings.is_empty())
-                    .then(|| {
-                        let mut inputs = Vec::new();
-                        for &key in &refusal.bindings {
-                            inputs.extend(bald_pe_incr_live_users::source::request(&state, key)?);
-                        }
-                        Some(inputs)
-                    })
-                    .flatten();
-                miss
-            })?;
+        let placed = bald_par::temp_root(|par| {
+            place::place(par, &mut state, *index, object, invariants, &unwinds, &image_bytes)
+        });
+        let layout = placed.map_err(|refusal| {
+            let mut miss = Miss::from(refusal.reason);
+            // Every moving binding's users, or none if any is unprovable.
+            miss.replay = (!refusal.bindings.is_empty())
+                .then(|| {
+                    let mut inputs = Vec::new();
+                    for &key in &refusal.bindings {
+                        inputs.extend(bald_pe_incr_live_users::source::request(&state, key)?);
+                    }
+                    Some(inputs)
+                })
+                .flatten();
+            miss
+        })?;
         state.note_placed(*index, &layout.detail);
         tables.retired.extend(layout.gone_names.iter().copied());
         let defined = (layout.gone_names.iter().map(|&key| (key, Resolved::Gone)))

@@ -864,8 +864,9 @@ fn snapshot<'a>(
         let fallback = bald_pe_incr_record::fallback::inputs(objects, prepared, opts, state.is_some());
         let image_digest = state.as_ref().map(|state| state.image_hash);
         par.join(
-            |_| {
+            |par| {
                 incremental::record(
+                    par,
                     objects,
                     imports,
                     prepared,
