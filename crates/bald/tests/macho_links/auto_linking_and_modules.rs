@@ -1,9 +1,7 @@
 #![cfg(any(target_os = "linux", windows))]
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 
-use crate::support::target;
-use bald_test_support_base::bald_executable;
+use crate::support::{link_with_puts, target};
 use bald_test_support_macho::image::symbol_table;
 use bald_test_support_macho::macho::Md;
 use bald_test_support_macho::tbd::Tbd;
@@ -11,24 +9,6 @@ use bald_test_support_macho::tbd::Tbd;
 /// A text stub named `file` with `install` as its install name, exporting `symbols`.
 fn write_stub(dir: &Path, file: &str, install: &str, symbols: &str) -> PathBuf {
     Tbd::new(install, symbols).version("1").write(dir.join(file))
-}
-
-fn link(t: &Md, out: &str, arch: &str, inputs: &[&Path], extra: &[&str]) -> (PathBuf, Output) {
-    let sdk = t.path("sdk");
-    write_stub(&sdk, "libSystem.tbd", "/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder");
-    let path = t.path(out);
-    let output = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .args(["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-o"])
-        .arg(&path)
-        .args(inputs)
-        .args(extra)
-        .arg("-lSystem")
-        .arg("-L")
-        .arg(&sdk)
-        .output()
-        .unwrap();
-    (path, output)
 }
 
 /// Names the image's symbol table defines (any section symbol).
@@ -96,7 +76,7 @@ fn auto_linked_archive_does_not_override_a_command_line_dylib() {
         let dir = format!("-L{}", archdir.display());
         for (tag, inputs) in [("after", [&main, &bar]), ("before", [&bar, &main])] {
             let inputs: Vec<&Path> = inputs.into_iter().map(PathBuf::as_path).collect();
-            let (path, out) = link(&t, &format!("{tag}_{arch}"), arch, &inputs, &[&dir]);
+            let (path, out) = link_with_puts(&t, &format!("{tag}_{arch}"), arch, &inputs, &[&dir], "1");
             assert!(out.status.success(), "{arch} {tag}: {}", String::from_utf8_lossy(&out.stderr));
             let names = defined_names(&path);
             assert!(
@@ -136,7 +116,8 @@ fn objc_flag_does_not_load_members_of_auto_linked_archives() {
         std::fs::create_dir_all(&archdir).unwrap();
         t.archive(&format!("a_{arch}/libfoo.a"), &[&cat]);
         let dir = format!("-L{}", archdir.display());
-        let (path, out) = link(&t, &format!("objc_{arch}"), arch, &[&main], &[&dir, &objc, "-lobjc", "-ObjC"]);
+        let (path, out) =
+            link_with_puts(&t, &format!("objc_{arch}"), arch, &[&main], &[&dir, &objc, "-lobjc", "-ObjC"], "1");
         assert!(out.status.success(), "{arch}: {}", String::from_utf8_lossy(&out.stderr));
         let names = defined_names(&path);
         assert!(
@@ -163,6 +144,6 @@ fn every_option_of_a_linker_option_command_is_auto_linked() {
         &[],
     );
     let dir = format!("-L{}", libs.display());
-    let (_, out) = link(&t, "multi", "arm64", &[&main], &[&dir]);
+    let (_, out) = link_with_puts(&t, "multi", "arm64", &[&main], &[&dir], "1");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }

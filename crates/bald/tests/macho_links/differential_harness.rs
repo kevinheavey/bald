@@ -1,9 +1,8 @@
 #![cfg(any(target_os = "linux", windows))]
-use crate::support::system_tbd;
+use crate::support::{macos11_compiler, system_tbd};
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::uncached;
-use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, section, symbol_table};
 use bald_test_support_macho::macho::{Md, have_tools};
@@ -11,8 +10,44 @@ use bald_test_support_macho::tbd::TARGETS;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub(super) const HOST: &str = "int s[1] = {900};\nint main(void) { return 0; }\n";
+pub(super) const ENTRY: &str = "extern int s[];\nint entry(void) { return s[0]; }\n";
+
+pub(super) fn ld64_fixture() -> Option<(Md, PathBuf, PathBuf)> {
+    let reference = reference_lld_path(Flavor::Ld64Lld);
+    if !have_tools() || !reference.is_file() {
+        return bald_test_support_base::skip("clang/llvm tools or ld64.lld 23 missing");
+    }
+    let t = Md::new();
+    let system = system_tbd(&t);
+    Some((t, reference, system))
+}
+
+/// A one-library TAPI v4 stub exporting `_s`, strongly or as a weak definition.
+pub(super) fn tbd_exporting_s(t: &Md, name: &str, weak: bool) -> PathBuf {
+    let path = t.path(&format!("lib{name}.tbd"));
+    let key = if weak { "weak-symbols" } else { "symbols" };
+    std::fs::write(
+        &path,
+        format!(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: {TARGETS}\ninstall-name: '@rpath/lib{name}.dylib'\n\
+             exports:\n  - targets: {TARGETS}\n    {key}: [ _s ]\n...\n"
+        ),
+    )
+    .unwrap();
+    path
+}
+
 /// Links `inputs` for `arch` with `linker` into `out`, panicking on failure.
-fn link(linker: &Path, arch: &str, platform: &str, out: &Path, inputs: &[&Path], extra: &[&str], what: &str) {
+pub(super) fn link(
+    linker: &Path,
+    arch: &str,
+    platform: &str,
+    out: &Path,
+    inputs: &[&Path],
+    extra: &[&str],
+    what: &str,
+) {
     uncached(linker)
         .args(["-arch", arch, "-platform_version", "macos", platform, platform])
         .args(extra)
@@ -29,18 +64,15 @@ fn link(linker: &Path, arch: &str, platform: &str, out: &Path, inputs: &[&Path],
 /// x86-64 target.
 #[test]
 fn ld64_chained_fixups_store_initializers_as_init_offsets() {
-    let reference = reference_lld_path(Flavor::Ld64Lld);
-    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
-    let t = Md::new();
-    let system = system_tbd(&t);
+    let Some((t, reference, system)) = ld64_fixture() else { return };
     let src = "int printf(const char *, ...);\nint s[1] = {101};\n\
                __attribute__((constructor)) static void ctor1(void) { printf(\"C1 %d\\n\", s[0]); }\n\
                int main(void) { return s[0]; }\n";
     let bald = bald_executable();
     let mut wrong = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let triple = format!("{arch}-apple-macos11");
-        let obj = t.compile(&["clang", "-target", triple.as_str()], &format!("main-{arch}.c"), src, &["-O1"]);
+        let cc = macos11_compiler(&t, arch);
+        let obj = cc(&format!("main-{arch}.c"), src, &["-O1"]);
         for (label, platform, extra) in
             [("-fixup_chains", "11.0", &["-fixup_chains"][..]), ("macos 13 default", "13.0", &[][..])]
         {
@@ -71,28 +103,14 @@ fn ld64_chained_fixups_store_initializers_as_init_offsets() {
 /// executable (ordinal -1) and shares the host's variable.
 #[test]
 fn ld64_bundle_loader_definition_is_not_replaced_by_an_archive_member() {
-    let reference = reference_lld_path(Flavor::Ld64Lld);
-    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
-    let t = Md::new();
-    let system = system_tbd(&t);
+    let Some((t, reference, system)) = ld64_fixture() else { return };
     let bald = bald_executable();
     let mut wrong = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let triple = format!("{arch}-apple-macos11");
-        let target = ["clang", "-target", triple.as_str()];
-        let host_o = t.compile(
-            &target,
-            &format!("host-{arch}.c"),
-            "int s[1] = {900};\nint main(void) { return 0; }\n",
-            &["-O1"],
-        );
-        let plugin = t.compile(
-            &target,
-            &format!("plugin-{arch}.c"),
-            "extern int s[];\nint entry(void) { return s[0]; }\n",
-            &["-O1"],
-        );
-        let member = t.compile(&target, &format!("helper-{arch}.c"), "int s[1] = {101};\n", &["-O1"]);
+        let cc = macos11_compiler(&t, arch);
+        let host_o = cc(&format!("host-{arch}.c"), HOST, &["-O1"]);
+        let plugin = cc(&format!("plugin-{arch}.c"), ENTRY, &["-O1"]);
+        let member = cc(&format!("helper-{arch}.c"), "int s[1] = {101};\n", &["-O1"]);
         let archive = t.path(&format!("libhelper-{arch}.a"));
         Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).checked_output();
         let host = t.path(&format!("host-{arch}"));
@@ -128,19 +146,15 @@ fn ld64_bundle_loader_definition_is_not_replaced_by_an_archive_member() {
 /// s[1];` with -fcommon), which then zero-fills `_s`.
 #[test]
 fn ld64_archive_member_is_extracted_before_a_later_bitcode_definition() {
-    let reference = reference_lld_path(Flavor::Ld64Lld);
-    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
-    let t = Md::new();
-    let system = system_tbd(&t);
+    let Some((t, reference, system)) = ld64_fixture() else { return };
     let bald = bald_executable();
     let strong = 101u32.to_le_bytes();
     let mut wrong = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let triple = format!("{arch}-apple-macos11");
-        let target = ["clang", "-target", triple.as_str()];
+        let cc = macos11_compiler(&t, arch);
         let main_src = "extern int s[];\nint main(void) { return s[0]; }\n";
-        let main = t.compile(&target, &format!("main-{arch}.c"), main_src, &["-O1"]);
-        let thin_main = t.compile(&target, &format!("thinmain-{arch}.c"), main_src, &["-O1", "-flto=thin"]);
+        let main = cc(&format!("main-{arch}.c"), main_src, &["-O1"]);
+        let thin_main = cc(&format!("thinmain-{arch}.c"), main_src, &["-O1", "-flto=thin"]);
         for (main_mode, member_mode, later_mode) in
             [("", "", "-flto"), ("", "", "-flto=thin"), ("", "-flto=thin", ""), ("-flto=thin", "", "")]
         {
@@ -151,15 +165,14 @@ fn ld64_archive_member_is_extracted_before_a_later_bitcode_definition() {
             if !member_mode.is_empty() {
                 flags.push(member_mode);
             }
-            let member = t.compile(&target, &format!("helper{tag}.c"), "int s[1] = {101};\n", &flags);
+            let member = cc(&format!("helper{tag}.c"), "int s[1] = {101};\n", &flags);
             let archive = t.path(&format!("libhelper{tag}.a"));
             Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member).checked_output();
             let mut flags = vec!["-O1"];
             if !later_mode.is_empty() {
                 flags.push(later_mode);
             }
-            let later =
-                t.compile(&target, &format!("later{tag}.c"), "__attribute__((weak)) int s[1] = {202};\n", &flags);
+            let later = cc(&format!("later{tag}.c"), "__attribute__((weak)) int s[1] = {202};\n", &flags);
             let mut values = Vec::new();
             for (who, linker) in [("lld", &reference), ("bald", &bald)] {
                 let out = t.path(&format!("{tag}.{who}"));
@@ -178,43 +191,19 @@ fn ld64_archive_member_is_extracted_before_a_later_bitcode_definition() {
     assert!(wrong.is_empty(), "bald keeps the archive member out for a later definition:\n{}", wrong.join("\n"));
 }
 
-/// Writes a one-library TAPI v4 stub exporting `strong` and `weak` symbols.
-fn tbd(t: &Md, name: &str, install: &str, strong: &[&str], weak: &[&str]) -> PathBuf {
-    let path = t.path(name);
-    let mut text = format!(
-        "--- !tapi-tbd\ntbd-version: 4\ntargets: {TARGETS}\ninstall-name: '{install}'\nexports:\n  - targets: {TARGETS}\n"
-    );
-    if !strong.is_empty() {
-        text += &format!("    symbols: [ {} ]\n", strong.join(", "));
-    }
-    if !weak.is_empty() {
-        text += &format!("    weak-symbols: [ {} ]\n", weak.join(", "));
-    }
-    std::fs::write(&path, text + "...\n").unwrap();
-    path
-}
-
 /// ld64.lld 23 binds `_s` to the first dylib (strong) and re-exports it from
 /// there with a plain `EXPORT_SYMBOL_FLAGS_REEXPORT` entry; the image has no
 /// weak definitions, so no `MH_WEAK_DEFINES`/`MH_BINDS_TO_WEAK`.
 #[test]
 fn ld64_reexported_export_list_symbol_takes_weakness_from_the_dylib_it_binds_to() {
-    let reference = reference_lld_path(Flavor::Ld64Lld);
-    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
-    let t = Md::new();
-    let system = system_tbd(&t);
-    let first = tbd(&t, "libfirst.tbd", "@rpath/libfirst.dylib", &["_s"], &[]);
-    let second = tbd(&t, "libsecond.tbd", "@rpath/libsecond.dylib", &[], &["_s"]);
+    let Some((t, reference, system)) = ld64_fixture() else { return };
+    let first = tbd_exporting_s(&t, "first", false);
+    let second = tbd_exporting_s(&t, "second", true);
     let bald = bald_executable();
     let mut wrong = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let triple = format!("{arch}-apple-macos11");
-        let main = t.compile(
-            &["clang", "-target", triple.as_str()],
-            &format!("entry-{arch}.c"),
-            "extern int s[];\nint entry(void) { return s[0]; }\n",
-            &["-O1"],
-        );
+        let cc = macos11_compiler(&t, arch);
+        let main = cc(&format!("entry-{arch}.c"), ENTRY, &["-O1"]);
         let mut flags = Vec::new();
         for (who, linker) in [("lld", &reference), ("bald", &bald)] {
             let out = t.path(&format!("libout-{arch}.{who}.dylib"));
@@ -245,23 +234,13 @@ fn ld64_reexported_export_list_symbol_takes_weakness_from_the_dylib_it_binds_to(
 
 #[test]
 fn ld64_weak_hidden_native_copy_does_not_hide_a_bitcode_default_copy() {
-    let reference = reference_lld_path(Flavor::Ld64Lld);
-    skip_unless!(have_tools() && reference.is_file(), "skipping: clang/llvm tools or ld64.lld 23 missing");
-    let t = Md::new();
-    let system = system_tbd(&t);
+    let Some((t, reference, system)) = ld64_fixture() else { return };
     let bald = bald_executable();
     let mut wrong = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let triple = format!("{arch}-apple-macos11");
-        let target = ["clang", "-target", triple.as_str()];
-        let user = t.compile(
-            &target,
-            &format!("user-{arch}.c"),
-            "extern int s[];\nint entry(void) { return s[0]; }\n",
-            &["-O1"],
-        );
-        let hidden = t.compile(
-            &target,
+        let cc = macos11_compiler(&t, arch);
+        let user = cc(&format!("user-{arch}.c"), ENTRY, &["-O1"]);
+        let hidden = cc(
             &format!("hidden-{arch}.c"),
             "__attribute__((weak, visibility(\"hidden\"))) int s[1] = {1};\nint hidden_user(void) { return s[0]; }\n",
             &["-O1"],
@@ -269,8 +248,7 @@ fn ld64_weak_hidden_native_copy_does_not_hide_a_bitcode_default_copy() {
         for mode in ["-flto", "-flto=thin"] {
             let label = format!("{arch}{mode}");
             let tag = label.replace('=', "_");
-            let visible = t.compile(
-                &target,
+            let visible = cc(
                 &format!("visible{tag}.c"),
                 "__attribute__((weak)) int s[1] = {2};\nint visible_user(void) { return s[0]; }\n",
                 &["-O1", mode],

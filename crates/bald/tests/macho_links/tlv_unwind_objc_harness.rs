@@ -1,41 +1,12 @@
 #![cfg(any(target_os = "linux", windows))]
-use crate::support::system_tbd;
+use crate::differential_harness::{ENTRY, HOST, ld64_fixture, link, tbd_exporting_s};
+use crate::support::macos11_compiler;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
-use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::uncached;
-use bald_test_support_lld::{Flavor, reference_lld_path};
-use bald_test_support_macho::macho::{Md, have_tools, objdump};
-use bald_test_support_macho::tbd::TARGETS;
-use std::path::{Path, PathBuf};
+use bald_test_support_macho::macho::objdump;
+use std::path::Path;
 
 const MH_BINDS_TO_WEAK: u32 = 0x10000;
-
-/// A one-library TAPI v4 stub exporting `_s`, strongly or as a weak definition.
-fn tbd_exporting_s(t: &Md, name: &str, weak: bool) -> PathBuf {
-    let path = t.path(&format!("lib{name}.tbd"));
-    let key = if weak { "weak-symbols" } else { "symbols" };
-    std::fs::write(
-        &path,
-        format!(
-            "--- !tapi-tbd\ntbd-version: 4\ntargets: {TARGETS}\ninstall-name: '@rpath/lib{name}.dylib'\n\
-             exports:\n  - targets: {TARGETS}\n    {key}: [ _s ]\n...\n"
-        ),
-    )
-    .unwrap();
-    path
-}
-
-/// Links `inputs` for `arch` with `linker` into `out`, panicking on failure.
-fn link(linker: &Path, arch: &str, out: &Path, inputs: &[&Path], extra: &[&str], what: &str) {
-    uncached(linker)
-        .args(["-arch", arch, "-platform_version", "macos", "11.0", "11.0"])
-        .args(extra)
-        .arg("-o")
-        .arg(out)
-        .args(inputs)
-        .checked_as(what);
-}
 
 /// Whether the image asks dyld to coalesce `_s`: `MH_BINDS_TO_WEAK`, or a classic
 /// weak-bind entry for it.
@@ -57,40 +28,18 @@ fn weak_bound(image: &Path) -> (bool, bool) {
 /// image does.
 #[test]
 fn ld64_flat_or_bundle_loader_import_takes_weakness_only_from_its_provider() {
-    let reference = reference_lld_path(Flavor::Ld64Lld);
-    bald_test_support_host_tools::skip_unless!(
-        have_tools() && reference.is_file(),
-        "skipping: clang/llvm tools or ld64.lld 23 missing"
-    );
-    let t = Md::new();
-    let system = system_tbd(&t);
+    let Some((t, reference, system)) = ld64_fixture() else { return };
     let strong = tbd_exporting_s(&t, "strong", false);
     let weak = tbd_exporting_s(&t, "weak", true);
     let bald = bald_executable();
     let mut wrong = Vec::new();
     for arch in ["arm64", "x86_64"] {
-        let triple = format!("{arch}-apple-macos11");
-        let target = ["clang", "-target", triple.as_str()];
-        let main = t.compile(
-            &target,
-            &format!("main-{arch}.c"),
-            "extern int s[];\nint main(void) { return s[0]; }\n",
-            &["-O1"],
-        );
-        let plugin = t.compile(
-            &target,
-            &format!("plugin-{arch}.c"),
-            "extern int s[];\nint entry(void) { return s[0]; }\n",
-            &["-O1"],
-        );
-        let host_o = t.compile(
-            &target,
-            &format!("host-{arch}.c"),
-            "int s[1] = {900};\nint main(void) { return 0; }\n",
-            &["-O1"],
-        );
+        let cc = macos11_compiler(&t, arch);
+        let main = cc(&format!("main-{arch}.c"), "extern int s[];\nint main(void) { return s[0]; }\n", &["-O1"]);
+        let plugin = cc(&format!("plugin-{arch}.c"), ENTRY, &["-O1"]);
+        let host_o = cc(&format!("host-{arch}.c"), HOST, &["-O1"]);
         let host = t.path(&format!("host-{arch}"));
-        link(&reference, arch, &host, &[&host_o, &system], &[], "lld host");
+        link(&reference, arch, "11.0", &host, &[&host_o, &system], &[], "lld host");
         let host_arg = host.to_str().unwrap();
         for fixups in [&[][..], &["-fixup_chains"][..]] {
             let cases: [(&str, Vec<&Path>, Vec<&str>); 2] = [
@@ -103,7 +52,7 @@ fn ld64_flat_or_bundle_loader_import_takes_weakness_only_from_its_provider() {
                 let mut seen = Vec::new();
                 for (who, linker) in [("lld", &reference), ("bald", &bald)] {
                     let out = t.path(&format!("{}.{who}", label.replace([' ', '-'], "_")));
-                    link(linker, arch, &out, &inputs, &extra, &format!("{who} {label}"));
+                    link(linker, arch, "11.0", &out, &inputs, &extra, &format!("{who} {label}"));
                     seen.push(weak_bound(&out));
                 }
                 assert_eq!(seen[0], (false, false), "ld64.lld 23 {label} now weak-binds _s");

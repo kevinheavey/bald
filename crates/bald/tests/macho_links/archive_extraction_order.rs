@@ -1,38 +1,9 @@
 #![cfg(any(target_os = "linux", windows))]
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 
-use crate::support::target;
-use bald_test_support_base::bald_executable;
+use crate::support::{link_with_puts, target};
 use bald_test_support_macho::image::symbol_table;
 use bald_test_support_macho::macho::Md;
-use bald_test_support_macho::tbd::Tbd;
-
-/// A libSystem stub exporting the few C library names these tests import.
-fn write_system_stub(t: &Md) -> PathBuf {
-    Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder")
-        .version("1319")
-        .write(t.path("sdk/libSystem.tbd"));
-    t.path("sdk")
-}
-
-fn link(t: &Md, out: &str, arch: &str, inputs: &[&Path], extra: &[&str]) -> (PathBuf, Output) {
-    let sdk = write_system_stub(t);
-    let path = t.path(out);
-    let output = Command::new(bald_executable())
-        .env("BALD_CACHE", "0")
-        .args(["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-o"])
-        .arg(&path)
-        .args(inputs)
-        .args(extra)
-        .arg("-lSystem")
-        .arg("-L")
-        .arg(&sdk)
-        .output()
-        .unwrap();
-    (path, output)
-}
-
 /// ld64 and ld64.lld 23 resolve the undefined names of the loaded objects
 /// against the archives in command-line order (ld64.lld extracts a member as
 /// soon as its archive is read and the name is still undefined; ld64 walks the
@@ -58,7 +29,7 @@ fn archive_members_are_extracted_in_command_line_order() {
         let libboth = t.archive(&format!("libboth_{arch}.a"), &[&fast, &default]);
         for (tag, inputs) in [("two", vec![&main, &libfast, &libdefault]), ("one", vec![&main, &libboth])] {
             let inputs: Vec<&Path> = inputs.into_iter().map(PathBuf::as_path).collect();
-            let (path, out) = link(&t, &format!("{tag}_{arch}"), arch, &inputs, &[]);
+            let (path, out) = link_with_puts(&t, &format!("{tag}_{arch}"), arch, &inputs, &[], "1319");
             assert!(out.status.success(), "{arch} {tag}: {}", String::from_utf8_lossy(&out.stderr));
             let names: Vec<_> = symbol_table(&std::fs::read(&path).unwrap()).into_iter().map(|s| s.name).collect();
             assert!(
@@ -90,7 +61,8 @@ fn dead_functions_folded_into_live_ones_are_still_stripped() {
              int main(int c, char **v) { int (*volatile p)(int) = used; return p(c); }\n",
             &["-O1"],
         );
-        let (path, out) = link(&t, &format!("fold_{arch}"), arch, &[&obj], &["-dead_strip", "--icf=all"]);
+        let (path, out) =
+            link_with_puts(&t, &format!("fold_{arch}"), arch, &[&obj], &["-dead_strip", "--icf=all"], "1319");
         assert!(out.status.success(), "{arch}: {}", String::from_utf8_lossy(&out.stderr));
         let names: Vec<_> = symbol_table(&std::fs::read(&path).unwrap()).into_iter().map(|s| s.name).collect();
         assert!(names.iter().any(|n| n == "_used"), "{arch}: {names:?}");
