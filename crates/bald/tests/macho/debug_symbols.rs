@@ -115,6 +115,34 @@ fn the_debug_map_names_static_data() {
     }
 }
 
+/// A forwarded debug map (from `-r` output) drops a dead-stripped function's
+/// named N_FUN, which has no address; its size entry, the empty-named N_FUN
+/// after it, must go too. Left behind, it paired with nothing and broke the
+/// BNSYM/FUN/FUN/ENSYM grouping readers walk.
+#[test]
+fn forwarded_debug_maps_drop_dead_functions_whole() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = "static int us(int x){ return x + 100; }\n\
+                  int unused_global(int x){ return us(x) * 2; }\n\
+                  int main(int c, char **v){ return c; }\n";
+    let object = t.cc_with("dead.c", source, &["-O1", "-g"]);
+    let partial = t.link_to_ok("dead.o", &[&object], &["-r"]);
+    let image = t.link_to_ok("dead.out", &[&partial], &["-static", "-e", "_main", "-dead_strip"]);
+    let stabs: Vec<(u8, String)> = symbol_table(&std::fs::read(&image).unwrap())
+        .into_iter()
+        .filter(|s| s.n_type & 0xe0 != 0)
+        .map(|s| (s.n_type, s.name))
+        .collect();
+    let functions: Vec<_> = stabs.iter().filter(|(n_type, _)| *n_type == 0x24).collect();
+    assert_eq!(functions, [&(0x24, "_main".to_owned()), &(0x24, String::new())], "{stabs:?}");
+    // Every size entry directly follows its function's named entry.
+    for (index, stab) in stabs.iter().enumerate() {
+        if *stab == (0x24, String::new()) {
+            assert_eq!(stabs[index - 1], (0x24, "_main".to_owned()), "{stabs:?}");
+        }
+    }
+}
+
 #[test]
 fn dead_strip_prunes_eh_frame_and_the_survivors_still_point_at_their_functions() {
     let Some((t, sdk)) = Md::with_native_sdk() else { return };
