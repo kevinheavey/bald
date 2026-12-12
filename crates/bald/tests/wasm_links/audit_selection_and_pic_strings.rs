@@ -147,3 +147,31 @@ fn partial_links_keep_legacy_call_indirect_on_the_function_table() {
     let via = t.link_named(&[partial], &flags, BALD, "via-partial.wasm");
     assert_eq!(execute(&via, "[e.test(3),e.tsz()]"), json!([9, 0]));
 }
+
+/// A definition that only meets a non-primary signature variant does not
+/// fill it, and the name still extracts a later member. `main` calls
+/// `s1()` and `s3`. `s3` pulls in `a3`, whose weak `s1(int)` becomes the
+/// primary variant. `a3`'s `s0` pulls in `a4`, whose weak `s1()` matches the
+/// `()` variant, but wasm-ld checks replacement against the defined primary,
+/// so `s1()` stays undefined and extracts `l1` from its `--start-lib` group.
+/// From `fuzz-resolution-wasm` seed 1081.
+#[test]
+fn unfilled_signature_variants_still_extract_lazy_members() {
+    let Some(t) = W::new() else { return };
+    let main = t.obj("main", "int s3(void); int s1(void);\nint run(void){ return s3() + s1(); }", &[]);
+    let a3 = t.obj(
+        "a3",
+        "__attribute__((weak)) int s1(int x){ return 30; }\nint s0(void);\nint s3(void){ return s0(); }",
+        &[],
+    );
+    let a4 = t.obj("a4", "__attribute__((weak)) int s1(void){ return 40; }\nint s0(void){ return 0; }", &[]);
+    let l1 = t.obj("l1", "__attribute__((weak)) int s1(void){ return 10; }", &[]);
+    let lib = t.archive("lib.a", &[a3, a4]);
+    let l1 = l1.to_str().unwrap().to_owned();
+    t.compare(
+        &[main.to_str().unwrap(), lib.to_str().unwrap(), "--start-lib", &l1, "--end-lib"],
+        &["--no-entry", "--export=run"],
+        &format!("[{TRAP_OR}(e.run)]"),
+        json!([10]),
+    );
+}
