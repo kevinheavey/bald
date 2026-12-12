@@ -66,6 +66,7 @@ impl NativeBackend for Backend {
             ));
         }
         let mut request = bald_pe_driver_types::LinkRequest {
+            common: &args.common,
             section_starts: &args.elf.layout.section_start,
             script_sections: args.elf.script.script_sections.as_deref().filter(|_| !args.elf.script.defsyms_only),
             script_machines: (args.elf.script.script_targets.iter().map(String::as_str))
@@ -77,25 +78,13 @@ impl NativeBackend for Backend {
                 args.elf.linking.unresolved,
                 bald_args_elf::Unresolved::IgnoreAll | bald_args_elf::Unresolved::IgnoreInObjectFiles
             ),
-            stats: args.common.stats,
             retry_archive_selection: false,
             ld_lld: args.elf.linking.ld_lld,
             worker_route: pe_route,
-            inputs: &args.common.inputs,
-            lib_dirs: &args.common.lib_dirs,
-            output: &args.common.output,
-            output_name: &args.common.output_name,
             output_transaction,
-            entry: args.common.entry.text(),
-            entry_explicit: args.common.entry.requested(),
-            shared: args.common.shared,
-            image_base: args.common.image_base,
-            allow_multiple_definition: args.common.allow_multiple_def,
             noinhibit_exec: !lld && args.elf.linking.noinhibit_exec,
-            llvm_options: &args.common.llvm_options,
             options: &args.pe,
             print_map: args.elf.diagnostics.print_map,
-            map_file: args.common.map_file.as_deref(),
             diagnostics,
             gc_sections: args.elf.layout.gc_sections,
             icf: match args.common.icf {
@@ -104,8 +93,6 @@ impl NativeBackend for Backend {
                 bald_args_common::IcfArg::All => bald_pe_write_plan::IcfMode::All,
             },
             incremental: args.elf.linking.incremental,
-            strip_debug: args.common.strip_debug,
-            strip_all: args.common.strip_all,
             undefined: &args.elf.dynamic.undefined,
             require_defined: &args.elf.dynamic.require_defined,
             version_script,
@@ -113,7 +100,6 @@ impl NativeBackend for Backend {
             defsyms,
             defsym_aliases: &args.elf.dynamic.defsym_aliases,
             gnu_build_id: args.elf.layout.build_id.as_ref().map(gnu_build_id),
-            discard_locals: args.common.discard_locals,
             retain_symbols: args.elf.linking.retain_symbols.as_deref(),
             omagic: args.elf.layout.magic == bald_args_elf::Magic::OMagic,
         };
@@ -151,7 +137,6 @@ impl NativeBackend for Backend {
                 input_context,
                 cache_commit,
                 &request,
-                args.common.stats,
                 timer,
                 &mut retry_selection,
             )
@@ -177,8 +162,8 @@ impl NativeBackend for Backend {
         // What the full link took, for patches to be measured against.
         let incremental = request.incremental;
         let started = std::time::Instant::now();
-        let run = |par: &bald_par::Par| {
-            let linked = bald_pe_driver::link(par, input_context, cache_commit, request, timer);
+        let mut run = |par: &bald_par::Par| {
+            let linked = bald_pe_driver::link(par, input_context, cache_commit, &request, timer);
             if incremental && linked.is_ok() {
                 let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
                 bald_pe_incr_files::note_full_link(input_context.cache_read(), micros);

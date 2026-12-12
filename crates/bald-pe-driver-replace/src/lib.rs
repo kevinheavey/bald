@@ -85,7 +85,7 @@ pub fn replace(
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         Some((file, map))
     };
-    let (output_file, output) = map(c.request.output, c.identity).ok_or("the output is missing or changing")?;
+    let (output_file, output) = map(c.request.output(), c.identity).ok_or("the output is missing or changing")?;
     let pdb = match &c.request.options.pdb {
         Some(path) => {
             let unreadable = "the PDB is missing or changing";
@@ -154,6 +154,7 @@ pub fn replace(
         let resolve = |name: &str| {
             let paths = paths.get_or_init(|| {
                 c.request
+                    .common
                     .inputs
                     .iter()
                     .filter_map(|input| match &input.kind {
@@ -174,9 +175,8 @@ pub fn replace(
         };
         let mut source = bald_pe_incr::replay::Output::new(&output, c.cache.read());
         source.file = Some(&output_file);
-        source.append_import_dlls = !c.request.options.lld_link && !c.request.ld_lld;
-        source.weak_duplicate_diagnostics = c.request.options.lld_link
-            && !c.request.options.allow_duplicate_weak.unwrap_or(c.request.options.lld_mingw);
+        source.append_import_dlls = !c.request.lld();
+        source.weak_duplicate_diagnostics = c.request.diagnose_duplicate_weak();
         source.added_units =
             Some(c.extra_inputs.iter().map(|n| bald_input_name::stable_input_name(&n.path).into_owned()).collect());
         source.removed_paths = c.removed_paths.clone();
@@ -186,7 +186,7 @@ pub fn replace(
         // Not where links are compared (`BALD_INTERNAL_REPLACE_SPACING=0`),
         // as for `Costs::patch_loses`.
         if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off {
-            let inputs = (c.request.inputs.iter())
+            let inputs = (c.request.common.inputs.iter())
                 .filter_map(|input| std::fs::metadata(input.kind.file_path()?).ok())
                 .map(|metadata| metadata.len())
                 .sum();

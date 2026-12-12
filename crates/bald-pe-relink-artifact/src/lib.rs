@@ -81,7 +81,7 @@ impl Proof {
         // keeps must still hold its bytes; the PDB, too large to keep, is
         // trusted on its file and size and on naming the image (GUID, age).
         let dated = cache.loaded().and_then(|loaded| {
-            let image = bald_output_stat::stat_output(request.output)?.identity;
+            let image = bald_output_stat::stat_output(request.output())?.identity;
             ((image.inode, image.device, image.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
                 && image.mtime_ns != loaded.out_mtime_ns)
                 .then_some(image.mtime_ns)
@@ -101,16 +101,18 @@ impl Proof {
         // so (rebuilt Debug libraries run to hundreds of MiB) cost more than
         // the patch's own preparation.
         let retained = (!request.retry_archive_selection).then(|| bald_relink_artifact::load(par, cache)).flatten();
-        let maps = if let Some(data) = retained.and_then(|bytes| {
-            decode(&bytes, &paths, args_hash, cache.cache_path()?, |path| {
-                request.map_files().contains(&path)
-                    || std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-            })
-        }) {
+        let map_files: Vec<_> = request.map_files().collect();
+        let restorable = |path: &Path| {
+            map_files.contains(&path)
+                || std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        };
+        let maps = if let Some(data) =
+            retained.and_then(|bytes| decode(&bytes, &paths, args_hash, cache.cache_path()?, restorable))
+        {
             sealed = true;
             data
         } else if intact {
-            let captured = capture(&requested, cache.cache_path()?, &request.map_files()).unwrap_or_default();
+            let captured = capture(&requested, cache.cache_path()?, &map_files).unwrap_or_default();
             if output_proof(&requested)? != current {
                 return None;
             }
@@ -120,14 +122,7 @@ impl Proof {
         };
         // Missing non-map artifacts require retained bytes. Large artifacts
         // omitted by the replay budget retain their ordinary strict proof.
-        let allowed: Vec<&Path> = maps
-            .iter()
-            .map(|(p, _)| p.as_path())
-            .filter(|path| {
-                request.map_files().contains(path)
-                    || std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-            })
-            .collect();
+        let allowed: Vec<&Path> = maps.iter().map(|(p, _)| p.as_path()).filter(|path| restorable(path)).collect();
         if !intact && !sides.matches_except(&old, &allowed) {
             return None;
         }
@@ -142,7 +137,7 @@ impl Proof {
                     && dated.is_some_and(|time| {
                         bald_output_stat::stat_output(path).is_some_and(|stat| stat.identity.mtime_ns == time)
                     })
-                    && pdb_names_image(request.output, path)
+                    && pdb_names_image(request.output(), path)
             };
             if !holds && !redated_pdb() {
                 return None;
@@ -254,7 +249,7 @@ impl PublishedArtifacts<'_, '_, '_> {
                 Some(PendingPayload {
                     cache: cache.cache_path()?.to_path_buf(),
                     generation: cache.loaded().map(|loaded| loaded.generation),
-                    output: request.output.to_path_buf(),
+                    output: request.output().to_path_buf(),
                     payload: encode(&proof.maps, proof.args_hash)?,
                 })
             })
@@ -296,14 +291,12 @@ pub fn forget(context: &bald_input_load::InputContext<'_>) {
 /// the manifest took Debug clang's link 0.17 s. The manifest still reads
 /// the bytes this link mapped, so an input rebuilt since cannot pass for
 /// what was linked.
-pub fn record(
-    context: &bald_input_load::InputContext<'_>,
-    cache: CacheCommit<'_>,
-    paths: &[PathBuf],
-    maps: &[PathBuf],
-    output: &Path,
-) {
-    if !context.cache_read().is_enabled() || paths.is_empty() {
+pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_>, request: &LinkRequest<'_, '_>) {
+    if !context.cache_read().is_enabled() {
+        return;
+    }
+    let paths = request.cache_side_outputs();
+    if paths.is_empty() {
         return;
     }
     let Some(path) = proof_path(cache.read()) else {
@@ -313,7 +306,8 @@ pub fn record(
         bald_input_cache_state::veto_null(context.cache_recorder());
         return;
     }
-    let (paths, output, maps) = (paths.to_vec(), output.to_owned(), maps.to_vec());
+    let output = request.output().to_owned();
+    let maps: Vec<_> = request.map_files().map(Path::to_path_buf).collect();
     let args_hash = bald_input_cache_state::args_identity(cache.read()).map(|a| a.args_hash());
     let cache_path = cache.cache_path().map(Path::to_path_buf);
     // Deferred jobs run only after a commit, before the cache consumes the

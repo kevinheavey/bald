@@ -29,6 +29,7 @@ bald-relink-artifact.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-args-common = { path = "../bald-args-common" }
 bald-test-support-par.workspace = true
 bald-args-diagnostics = { path = "../bald-args-diagnostics" }
 bald-args-pe = { path = "../bald-args-pe" }

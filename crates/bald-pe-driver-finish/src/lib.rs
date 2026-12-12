@@ -42,49 +42,38 @@ fn explicit_build_ids_only_fix_gnu_guids() {
 pub fn finish<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
-    request: LinkRequest<'_, '_>,
+    request: &LinkRequest<'_, '_>,
     loaded: LoadedInputs<'link>,
     timer: &mut bald_timing::Timer,
 ) -> Result<()> {
-    let map_files = request.map_files();
-
-    let (msvc_map_files, lld_map_files): (Vec<&std::path::Path>, Vec<_>) =
-        map_files.iter().partition(|path| Some(**path) == request.options.map.as_deref());
+    let lld = request.lld();
+    let (msvc_map_files, lld_map_files): (Vec<_>, Vec<_>) =
+        request.map_files().partition(|&path| Some(path) == request.options.map.as_deref());
     let LinkRequest {
-        output,
-        output_name: name,
+        common,
         output_transaction,
-        entry: requested_entry,
-        shared: dll,
-        mut image_base,
-        allow_multiple_definition,
         noinhibit_exec,
         gc_sections,
         icf,
         incremental,
         options: pe_args,
         diagnostics,
-        strip_debug,
-        strip_all,
-        inputs,
         gnu_build_id,
-        discard_locals,
         retain_symbols,
         omagic,
-        stats,
         ld_lld,
         ..
-    } = request;
+    } = *request;
+    let output = request.output();
+    let name = common.output_name.as_path();
+    let mut image_base = common.image_base;
     // Refuse a report that would replace an input before the image is
     // written: reusing the previous output's file consumes it.
-    for report in map_files.iter().copied().chain(pe_args.pdb.as_deref()) {
+    for report in request.map_files().chain(pe_args.pdb.as_deref()) {
         output_transaction.check_artifact(par, report)?;
     }
-    let command_dll = dll;
-    let dll = dll
-        || !pe_args.lld_link
-            && !ld_lld
-            && loaded.module_definition.as_ref().is_some_and(|definition| definition.library);
+    let command_dll = common.shared;
+    let dll = command_dll || !lld && loaded.module_definition.as_ref().is_some_and(|definition| definition.library);
     let default_implib = (pe_args.lld_link && !pe_args.lld_mingw && !dll)
         .then(|| bald_args_pe::coff_output_with_extension(output, "lib"))
         .filter(|path| path != output && !pe_args.no_implib && pe_args.out_implib.is_none());
@@ -116,7 +105,7 @@ pub fn finish<'link>(
         !ld_lld || module_definition.as_ref().is_none_or(|definition| definition.excluded_symbols.is_empty()),
         "unknown module-definition directive EXCLUDE_SYMBOLS"
     );
-    directives::validate(par, &objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
+    directives::validate(par, &objects, !lld, pe_args.native_msvc, diagnostics)?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
     // Read only by the automatic exports of a DLL or --export-all-symbols: rustc's objects list thousands each.
     if dll || pe_args.export_all_symbols {
@@ -129,7 +118,7 @@ pub fn finish<'link>(
         excluded_symbols
             .extend(definition.excluded_symbols.iter().map(|name| bald_input_file_name::encode(name).into_owned()));
     }
-    if pe_args.lld_link || ld_lld {
+    if lld {
         par.iter_mut(&mut objects).for_each(|object| {
             for section in 0..object.sections.len() {
                 if object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_LNK_INFO != 0 {
@@ -140,10 +129,9 @@ pub fn finish<'link>(
     }
     let output_name =
         name.file_name().map_or_else(|| BString::from("a.dll"), |name| BString::from(name.as_encoded_bytes()));
-    let definition_name =
-        module_definition.as_ref().and_then(|definition| definition.image_name(!pe_args.lld_link && !ld_lld, dll));
+    let definition_name = module_definition.as_ref().and_then(|definition| definition.image_name(!lld, dll));
     let import_name = definition_name.clone().unwrap_or_else(|| output_name.clone());
-    let dll_name = if pe_args.lld_link || ld_lld { output_name } else { import_name.clone() };
+    let dll_name = if lld { output_name } else { import_name.clone() };
     let subsystem = match settings.subsystem(pe_args.subsystem) {
         Some(subsystem) => subsystem.0,
         // lld-link infers it from main, wmain, WinMain or wWinMain.
@@ -152,12 +140,12 @@ pub fn finish<'link>(
         None => SUBSYSTEM_CONSOLE,
     };
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
-    if if pe_args.lld_link { pe_args.debug_dwarf } else { !strip_debug && !strip_all } {
+    if if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all } {
         for object in &mut objects {
             object.keep_dwarf();
         }
     }
-    if !pe_args.lld_link && !ld_lld {
+    if !lld {
         for object in &mut objects {
             let machine = object.header.machine;
             for section in &mut object.sections {
@@ -180,7 +168,7 @@ pub fn finish<'link>(
         anyhow::bail!("unrecognized option: {option}");
     }
 
-    if (pe_args.lld_link || ld_lld) && !request.wrap.is_empty() {
+    if lld && !request.wrap.is_empty() {
         for bytes in bald_pe_command_symbols::import_wrap::objects(
             &objects,
             imports.iter().map(|import| import.name.as_slice()),
@@ -191,7 +179,7 @@ pub fn finish<'link>(
             objects.push(coff::CoffObject::parse("<wrap import>", bytes)?);
         }
     }
-    if (pe_args.lld_link || ld_lld) && !auto_import_names.is_empty() {
+    if lld && !auto_import_names.is_empty() {
         let aliases = bald_pe_auto_import_aliases::refptr_aliases(&mut objects, &auto_import_names);
         if !aliases.is_empty() {
             let bytes = bald_pe_auto_import_aliases::object(machine, &aliases)?;
@@ -264,7 +252,7 @@ pub fn finish<'link>(
     // lld-link parses ordinary PE header options before `/DEF`, then applies each nonzero definition-file field
     // independently. Thus a definition reserve can replace `--stack` while an omitted commit keeps the command
     // line's commit, and VERSION 0.5 changes only the minor component.
-    let mut header = bald_pe_gnu_defaults::header(pe_args, machine, &objects, strip_all, ld_lld);
+    let mut header = bald_pe_gnu_defaults::header(pe_args, machine, &objects, common.strip_all, ld_lld);
     // `.drectve` /SUBSYSTEM and /STACK replace the command line's; a subsystem version sets the OS version too.
     if let Some(version) = settings.subsystem_version {
         header.subsystem_version = version;
@@ -273,7 +261,7 @@ pub fn finish<'link>(
     let mut stack_reserve = settings.stack_reserve.unwrap_or(header.stack_reserve);
     let mut stack_commit = settings.stack_commit.unwrap_or(pe_args.header.stack_commit);
     // BFD writes a checksum for every GNU-personality image.
-    let release = pe_args.release || settings.release || (!pe_args.lld_link && !ld_lld);
+    let release = pe_args.release || settings.release || !lld;
     let mut heap_reserve = pe_args.header.heap_reserve;
     let mut heap_commit = pe_args.header.heap_commit;
     let mut image_version = header.image_version;
@@ -283,7 +271,7 @@ pub fn finish<'link>(
         }
         // GNU ld: the command line's sizes win, and VERSION sets nothing.
         // A `/DEF:` file keeps lld-link's precedence.
-        let gnu = !pe_args.lld_link && !ld_lld && pe_args.definitions.is_empty();
+        let gnu = !lld && pe_args.definitions.is_empty();
         let unset = |bit: u8| !gnu || pe_args.header.gnu_explicit & bit == 0;
         if unset(bald_args_pe::explicit::STACK_RESERVE) {
             override_sizes(definition.stack.image(), &mut stack_reserve, &mut stack_commit, gnu);
@@ -300,7 +288,7 @@ pub fn finish<'link>(
             }
         }
     }
-    if !pe_args.lld_link && !ld_lld {
+    if !lld {
         directives::override_gnu_sizes(
             &settings,
             i386,
@@ -324,6 +312,12 @@ pub fn finish<'link>(
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     let build_id = build_id(pe_args.build_id, gnu_build_id, pe_args.lld_link, ld_lld);
+    // As in lld-link, skip unreadable PDB inputs with a warning.
+    let mut read_pdb_input = |path: &std::path::Path| {
+        std::fs::read(path)
+            .inspect_err(|_| warnings.push(format!("Cannot open input file: {}", path.display()).into()))
+            .ok()
+    };
     let mut opts = PeOptions {
         image: bald_pe_write_plan::ImageOptions {
             base: bald_pe_write_plan::DEFAULT_EXE_BASE,
@@ -342,7 +336,7 @@ pub fn finish<'link>(
             version: image_version,
             subsystem_version: header.subsystem_version,
             // GNU ld's --disable-reloc-section leaves a DLL's relocations.
-            fixed: pe_args.fixed && (pe_args.lld_link || ld_lld || !dll),
+            fixed: pe_args.fixed && (lld || !dll),
             dynamic_base: if ld_lld && machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
                 true
             } else {
@@ -388,18 +382,14 @@ pub fn finish<'link>(
         incremental_archives: archive_receiver.map(bald_par::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
         gnu_dll_only: pe_args.gnu_dll_only,
-        entry_fallback: (!pe_args.lld_link && !ld_lld).then_some(request.entry_explicit || requested_entry != "_start"),
+        entry_fallback: (!lld).then_some(common.entry.requested() || common.entry.text() != "_start"),
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
         ifcs: bald_pe_driver_types::ifc::load(par, input_context, pe_args, &objects)?,
-        pdb_path: pe_args.pdb.as_ref().map(|path| {
-            bald_pe_write_types::pdb::pdb_record_path(
-                path,
-                pe_args.pdb_alt_path.as_deref(),
-                output,
-                pe_args.lld_link || ld_lld,
-            )
-        }),
+        pdb_path: pe_args
+            .pdb
+            .as_ref()
+            .map(|path| bald_pe_write_types::pdb::pdb_record_path(path, pe_args.pdb_alt_path.as_deref(), output, lld)),
         pdb_page_size: pe_args.pdb_page_size,
         pdb_environment: pe_args.pdb.as_ref().map(|pdb| {
             let driver = if pe_args.lld_link {
@@ -409,19 +399,14 @@ pub fn finish<'link>(
             } else {
                 bald_driver_options::Driver::GnuPe
             };
-            lld_options::pdb_environment(pdb, pe_args.pdb_source_path.as_deref(), inputs, driver)
+            lld_options::pdb_environment(pdb, pe_args.pdb_source_path.as_deref(), &common.inputs, driver)
         }),
         pdb_source_path: pe_args.pdb_source_path.as_ref().map(|path| native_name(path).into_owned()),
-        // lld-link reads Natvis files only into a PDB, skipping with a warning one that cannot be read.
-        natvis: (pe_args.natvis.iter())
+        natvis: pe_args
+            .natvis
+            .iter()
             .filter(|_| pe_args.pdb.is_some())
-            .filter_map(|path| match std::fs::read(path) {
-                Ok(bytes) => Some((native_name(path).into_owned(), bytes)),
-                Err(_) => {
-                    warnings.push(format!("Cannot open input file: {}", path.display()).into());
-                    None
-                }
-            })
+            .filter_map(|path| read_pdb_input(path).map(|bytes| (native_name(path).into_owned(), bytes)))
             .collect(),
         timestamp: pe_args.timestamp,
         cet_compat: pe_args.cet_compat,
@@ -433,27 +418,26 @@ pub fn finish<'link>(
         force_unresolved: pe_args.force_unresolved || noinhibit_exec,
         force_multiple: pe_args.force_multiple || noinhibit_exec,
         msvc_weak: pe_args.msvc_weak_defaults(),
-        strict_msvc_absolutes: pe_args.native_msvc
-            && !(pe_args.force_multiple || noinhibit_exec || allow_multiple_definition),
-        duplicate_weak: (pe_args.lld_link && !pe_args.allow_duplicate_weak.unwrap_or(pe_args.lld_mingw))
-            .then_some(pe_args.force_multiple),
+        strict_msvc_absolutes: pe_args.native_msvc && !request.allow_multiple_definitions(),
+        duplicate_weak: request.diagnose_duplicate_weak().then_some(pe_args.force_multiple),
         order: pe_args.order.clone(),
         separate_debug_directory: pe_args.no_dbg_dir_merge,
         build_id: build_id.is_some(),
         build_id_guid: build_id.and_then(GnuBuildId::guid),
         gnu_debug_directory: !pe_args.lld_link || pe_args.lld_mingw,
-        debug_record: (ld_lld && (!strip_all && !strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
+        debug_record: (ld_lld
+            && (!common.strip_all && !common.strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
             || (pe_args.lld_link && pe_args.debug_directory),
-        require_entry: (pe_args.lld_link || ld_lld) && !pe_args.entry.omitted(),
+        require_entry: lld && !pe_args.entry.omitted(),
         no_call_graph_profile_sort: pe_args.no_call_graph_profile_sort,
         call_graph_order: pe_args.call_graph_order.clone(),
         call_graph_order_file: pe_args.call_graph_order_file,
         guard_cf: pe_args.guard_cf,
         // lld-link's: on for x86 unless MinGW (GNU ld writes no table).
         safe_seh: i386 && pe_args.lld_link && pe_args.safe_seh.unwrap_or(!pe_args.lld_mingw),
-        gnu_symbols: !pe_args.lld_link && !ld_lld,
+        gnu_symbols: !lld,
         gnu_dll: pe_args.gnu_dll,
-        gnu_ld: !pe_args.lld_link && !ld_lld,
+        gnu_ld: !lld,
         leading_underscore: pe_args.leading_underscore,
         lld_link: pe_args.lld_link,
         // MinGW's PDB replaces the COFF symtab unless -S requests it too.
@@ -461,31 +445,26 @@ pub fn finish<'link>(
         coff_symbols: if pe_args.lld_link {
             pe_args.debug_symtab
         } else if ld_lld {
-            !strip_all && (pe_args.pdb.is_none() || strip_debug)
+            !common.strip_all && (pe_args.pdb.is_none() || common.strip_debug)
         } else {
-            !strip_all
+            !common.strip_all
         },
         // lld-link's unless some /DEBUG value is DWARF.
         warn_long_section_names: pe_args.warn_long_sections(),
         mingw_section_names: ld_lld || pe_args.lld_mingw,
         short_section_names: pe_args.short_section_names,
         dos_stub: pe_args.stub.as_deref().map(bald_pe_option_files::dos_stub).transpose()?,
-        // As lld-link: a file that cannot be read is skipped, with a warning.
         print_symbol_order: pe_args.print_symbol_order.clone(),
-        pdb_streams: (pe_args.pdb_streams.iter())
-            .filter_map(|(name, path)| match std::fs::read(path) {
-                Ok(bytes) => Some((name.clone(), bytes)),
-                Err(_) => {
-                    warnings.push(format!("Cannot open input file: {}", path.display()).into());
-                    None
-                }
-            })
+        pdb_streams: pe_args
+            .pdb_streams
+            .iter()
+            .filter_map(|(name, path)| read_pdb_input(path).map(|bytes| (name.clone(), bytes)))
             .collect(),
         section_layout: match &pe_args.section_layout {
             Some(path) => bald_pe_option_files::section_layout(path, &mut warnings)?,
             None => Vec::new(),
         },
-        discard_local_symbols: !pe_args.lld_link && discard_locals,
+        discard_local_symbols: !pe_args.lld_link && common.discard_locals,
         retain_symbols: retain_symbols.filter(|_| !pe_args.lld_link).map(<[_]>::to_vec),
         writable_text: !pe_args.lld_link && omagic,
         no_seh: i386 && pe_args.no_seh,
@@ -496,13 +475,13 @@ pub fn finish<'link>(
         skip_export_metadata: out_implib.is_none() && pe_args.output_def.is_none(),
         base_file: pe_args.base_file.is_some(),
         // GNU ld's --exclude-all-symbols wins in either order; lld-link's does not.
-        export_all_symbols: pe_args.export_all_symbols && (ld_lld || pe_args.lld_link || !pe_args.exclude_all_symbols),
+        export_all_symbols: pe_args.export_all_symbols && (lld || !pe_args.exclude_all_symbols),
         auto_export_all: dll
             && (!pe_args.lld_link || pe_args.lld_mingw)
             && !(pe_args.exclude_all_symbols || pe_args.gnu_dll_only),
-        auto_export_eager_members: bald_pe_auto_export::filter::eager_members(&paths, pe_args.lld_link || ld_lld),
+        auto_export_eager_members: bald_pe_auto_export::filter::eager_members(&paths, lld),
         stdcall: bald_pe_write_types::StdcallExports {
-            msvc: pe_args.lld_link || ld_lld,
+            msvc: lld,
             mingw: pe_args.stdcall.mingw || ld_lld,
             ..pe_args.stdcall
         },
@@ -518,12 +497,13 @@ pub fn finish<'link>(
         version_script: request.version_script.cloned(),
         no_default_excludes: pe_args.no_default_excludes,
         exports: explicit_exports,
-        allow_multiple_definition,
+        allow_multiple_definition: common.allow_multiple_def,
         // GNU PE keeps the requested liveness with incremental layout.
         // Those patches must prove the recorded reachability still holds.
         gc_sections: gc_sections && (!incremental || request.gnu_gc()),
         icf,
-        map_names: (request.print_map || !map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
+        map_names: (request.print_map || !lld_map_files.is_empty() || !msvc_map_files.is_empty())
+            .then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
@@ -684,7 +664,7 @@ pub fn finish<'link>(
             stripped: write_stripped.as_mut().map(|writer| writer as &mut bald_pdb_model::OutputWriter<'_>),
         };
         let linked = link_timed(par, objects, (&imports, names), opts, timer, images, Some(writers))?;
-        if stats {
+        if common.stats {
             eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
         }
         Ok(linked)
@@ -698,7 +678,7 @@ pub fn finish<'link>(
         if matches!(linked.recording, bald_pe_write_plan::Recording::Ready(_)) {
             reuse.save();
         }
-        if stats {
+        if common.stats {
             reuse.report();
         }
     }
@@ -720,19 +700,16 @@ pub fn finish<'link>(
         bald_output_io::write_artifact(par, path, &response, output_transaction)
             .with_context(|| format!("cannot create {}", path.display()))?;
     }
-    let manifest = bald_pe_driver_types::manifest_path(pe_args, name).or_else(|| {
-        (pe_args.lld_link
-            && !pe_args.manifest_explicit
+    if pe_args.manifest_side_by_side
+        || (request.implicit_manifest()
             && objects.iter().any(|object| {
                 object
                     .directive_values(bald_coff_directive_option::DirectiveOption::ManifestDependency)
                     .next()
                     .is_some()
             }))
-        .then(|| bald_pe_driver_types::dependency_manifest_path(pe_args, name))
-        .flatten()
-    });
-    if let Some(path) = manifest {
+    {
+        let path = request.manifest_path();
         let manifest = resources::default_manifest(objects, pe_args)?;
         bald_output_io::write_artifact(par, &path, manifest.as_bytes(), output_transaction)
             .with_context(|| format!("cannot create manifest {}", path.display()))?;
@@ -762,7 +739,7 @@ pub fn finish<'link>(
                     definition_name,
                     dll.then_some(opts.image.dll_name.as_slice()),
                     &linked.exports,
-                    (!ld_lld && !pe_args.lld_link).then_some(pe_args.leading_underscore.unwrap_or(i386)),
+                    (!lld).then_some(pe_args.leading_underscore.unwrap_or(i386)),
                     opts.image.base,
                 );
                 // GNU repeats the input .def's other statements after LIBRARY.
@@ -783,7 +760,7 @@ pub fn finish<'link>(
     if let Some(path) = out_implib
         && (dll || !linked.exports.is_empty())
     {
-        let bytes = if pe_args.lld_link || ld_lld {
+        let bytes = if lld {
             let mingw = pe_args.stdcall.mingw || ld_lld;
             lld_link_import_library(opts.image.machine, &import_name, &linked.exports, mingw)?
         } else {

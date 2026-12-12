@@ -9,18 +9,14 @@ pub fn link<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
     cache_commit: bald_input_cache_state::CacheCommit<'link>,
-    request: LinkRequest<'_, '_>,
+    request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
 ) -> bald_error_core::Result<()> {
-    let side_outputs =
-        if input_context.cache_read().is_enabled() { request.cache_side_outputs() } else { request.side_outputs() };
-    let maps: Vec<_> = request.map_files().into_iter().map(std::path::Path::to_path_buf).collect();
-    let output = request.output;
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
     let result = link_inner(par, input_context, cache_commit, request, timer).with_kind(ErrorKind::InvalidInput);
     // `/lldemit` writes no image for a later link to relink.
     if result.as_ref().is_ok_and(|&linked| linked) {
-        bald_pe_relink_artifact::record(input_context, cache_commit, &side_outputs, &maps, output);
+        bald_pe_relink_artifact::record(input_context, cache_commit, request);
     }
     timer.phase("pe-cleanup");
     result.map(|_| ())
@@ -30,13 +26,13 @@ fn link_inner<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
     cache_commit: bald_input_cache_state::CacheCommit<'link>,
-    request: LinkRequest<'_, '_>,
+    request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
 ) -> Result<bool> {
-    if bald_pe_driver_entry::import_only::run(par, input_context, &request)? {
+    if bald_pe_driver_entry::import_only::run(par, input_context, request)? {
         return Ok(false);
     }
-    let (mut loaded, _compact_arena) = bald_pe_driver_load::load(par, input_context, &request, timer)?;
+    let (mut loaded, _compact_arena) = bald_pe_driver_load::load(par, input_context, request, timer)?;
     // `/lldemit:llvm` or `/lldemit:asm`: what LTO emitted is the output.
     if let Some(files) = loaded.lto_emitted.take() {
         for (path, bytes) in files {
@@ -70,7 +66,7 @@ fn link_inner<'link>(
             &unchanged,
         );
         if let Some(result) =
-            bald_pe_driver_relink::relink::try_selected(par, input_context, cache_commit, &request, timer, selected)
+            bald_pe_driver_relink::relink::try_selected(par, input_context, cache_commit, request, timer, selected)
         {
             result?;
             return Ok(false);

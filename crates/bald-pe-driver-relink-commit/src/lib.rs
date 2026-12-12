@@ -165,8 +165,9 @@ pub fn commit(
     use bald_input_cache_io::write_all_at;
     const CACHE: &str = "the relink cache is unreadable";
     let request = c.request;
+    let direct_inputs = || request.common.inputs.iter().filter_map(|input| input.kind.file_path());
     let manifest = if c.renamed || !c.extra_inputs.is_empty() {
-        let direct: Vec<_> = request.inputs.iter().filter_map(|input| input.kind.file_path()).collect();
+        let direct: Vec<_> = direct_inputs().collect();
         Manifest::Rebuilt(
             bald_input_cache_manifest::prepare(c.cache.read(), &c.repairs, &direct, &c.removed_inputs, &c.extra_inputs)
                 .ok_or(bald_relink_reason::Decline::because(
@@ -181,8 +182,8 @@ pub fn commit(
         Proof::read(par, c.cache.read(), request).ok_or("the side outputs changed during patch preparation")?;
     // Open all destinations and recheck identities before modifying anything.
     let cache_path = c.cache.cache_path();
-    let rustc = bald_output_retain::driven_by_rustc(request.inputs.iter().filter_map(|input| input.kind.file_path()));
-    let image = Destination::verify(Target::Image { path: request.output, identity: c.identity }, cache_path, rustc)?;
+    let rustc = bald_output_retain::driven_by_rustc(direct_inputs());
+    let image = Destination::verify(Target::Image { path: request.output(), identity: c.identity }, cache_path, rustc)?;
     let pdb_file = c
         .pdb
         .as_ref()
@@ -213,12 +214,12 @@ pub fn commit(
         let published = staged.publish(par)?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
-            digests.note_patched(par, request.output, &dirty);
+            digests.note_patched(par, request.output(), &dirty);
         }
         // No fsync, as full links write without one: the next link proves the
         // outputs by identity and hash. Syncing flushed every page a recent
         // full link left dirty, over a second for a 1 GiB PDB.
-        bald_input_cache_io::touch_modified(request.output)?;
+        bald_input_cache_io::touch_modified(request.output())?;
         timer.phase("pe-patch-write");
         // Commit the new patch state before restoring the reusable cache header.
         let mut valid = c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_some());
@@ -250,7 +251,7 @@ pub fn commit(
         }
         if valid
             && let Some(repaired) = repaired
-            && let Some(identity) = patched_identity(par, c.cache, request.output, None)
+            && let Some(identity) = patched_identity(par, c.cache, request.output(), None)
         {
             let tx = repaired.prepare_pe(manifest.plan(), c.revision, c.args.rename_args_hash(), c.args.args_hash())?;
             // The commit marker.
@@ -269,10 +270,10 @@ pub fn commit(
             &c.warnings,
             request.options.dependent_load_flags.is_some(),
             [request.options.guard_cf, request.options.guard_longjmp, request.options.guard_ehcont],
-            request.output,
+            request.output(),
         )?;
         if let Some(cache_path) = c.cache.cache_path() {
-            retain_outputs(par, request.output, request.options.pdb.as_deref(), cache_path);
+            retain_outputs(par, request.output(), request.options.pdb.as_deref(), cache_path);
             // Reuse the verified ledger when neither input replay nor metadata
             // changed its contents. A failed previous write leaves an absent
             // ledger, which the next attempt already rejects before patching.

@@ -61,7 +61,7 @@ pub fn response_inputs(
 /// `LoadedInputs::selection_facts`.
 pub type SelectionFacts<'link> = Box<dyn FnOnce(&bald_par::Par, &[CoffObject<'link>]) + Send + 'link>;
 
-use bald_args_common::Input;
+use bald_args_common::CommonArgs;
 use bald_args_pe::PeArgs;
 use bald_pe_write_plan::IcfMode;
 
@@ -72,44 +72,27 @@ pub fn is_gui_subsystem(subsystem: Option<bald_args_pe::Subsystem>) -> bool {
 
 /// Format-neutral inputs the PE backend shares with the other drivers.
 pub struct LinkRequest<'view, 'arg> {
+    pub common: &'view CommonArgs<'arg>,
     pub script_sections: Option<&'view bald_script_sections::Sections>,
     pub section_starts: &'view [(String, u64)],
     /// The machines a script's `OUTPUT_FORMAT` and `OUTPUT_ARCH` name, each
     /// with its spelling.
     pub script_machines: Vec<(u16, &'view str)>,
     pub ignore_ir_undefined: bool,
-    pub stats: bool,
     pub retry_archive_selection: bool,
     /// GNU-style PE options invoked through ld.lld retain LLD precedence.
     pub ld_lld: bool,
     pub worker_route: Option<bald_pool_policy::PeRoute>,
-    pub inputs: &'view [Input<'arg>],
-    pub lib_dirs: &'view [std::path::PathBuf],
-    pub output: &'view std::path::Path,
-    /// `/out:` or `-o` as named: the DLL's own name and the manifest's
-    /// base, wherever the image is written.
-    pub output_name: &'view std::path::Path,
     pub output_transaction: &'view bald_output_io::OutputTransaction,
-    pub entry: &'view str,
-    pub entry_explicit: bool,
-    pub shared: bool,
-    pub image_base: Option<u64>,
-    pub allow_multiple_definition: bool,
     pub noinhibit_exec: bool,
     pub gc_sections: bool,
     pub icf: IcfMode,
     pub incremental: bool,
-    pub llvm_options: &'view [String],
     pub options: &'view PeArgs,
     /// GNU `-Map FILE`, which a PE link writes as `/LLDMAP:FILE` would.
     pub print_map: bool,
-    pub map_file: Option<&'view std::path::Path>,
     /// Where the link reports what it survived (`/FORCE`, ignored options).
     pub diagnostics: &'view bald_args_diagnostics::Diagnostics,
-    /// `-S`: no DWARF in a GNU-style image.
-    pub strip_debug: bool,
-    /// `-s`: no DWARF or COFF symbol table in a GNU-style image.
-    pub strip_all: bool,
     /// GNU `-u`/`--undefined` roots, `--wrap` symbols, and `--defsym`
     /// absolute values and aliases.
     pub undefined: &'view [bald_script_name::Name],
@@ -124,17 +107,48 @@ pub struct LinkRequest<'view, 'arg> {
     /// GNU `--build-id`: a CodeView record without a PDB, as GNU ld writes
     /// it.
     pub gnu_build_id: Option<GnuBuildId>,
-    /// GNU `-x`, `--retain-symbols-file` and `-N`: no local symbols in the
-    /// COFF symbol table, only the listed names in it, a writable `.text`.
-    pub discard_locals: bool,
+    /// GNU `--retain-symbols-file`: keep only the listed names in the COFF symbol table.
     pub retain_symbols: Option<&'view [Vec<u8>]>,
+    /// GNU `-N`: writable `.text`.
     pub omagic: bool,
 }
 
 impl<'view> LinkRequest<'view, '_> {
+    /// Where the image is written, which may differ from the command-line name.
+    pub fn output(&self) -> &'view std::path::Path {
+        &self.common.output
+    }
+
+    /// Both LLD personalities use LLD precedence and default image settings.
+    pub fn lld(&self) -> bool {
+        self.options.lld_link || self.ld_lld
+    }
+
+    pub fn allow_multiple_definitions(&self) -> bool {
+        self.options.force_multiple || self.common.allow_multiple_def || self.noinhibit_exec
+    }
+
+    pub fn diagnose_duplicate_weak(&self) -> bool {
+        self.options.lld_link && !self.options.allow_duplicate_weak.unwrap_or(self.options.lld_mingw)
+    }
+
     /// Both GNU-style drivers honor section GC even with the incremental layout.
     pub fn gnu_gc(&self) -> bool {
         self.gc_sections && !self.options.lld_link
+    }
+
+    /// Where `/MANIFEST` writes the manifest: `/MANIFESTFILE`, else beside the named image.
+    pub fn manifest_path(&self) -> PathBuf {
+        self.options.manifest_file.clone().unwrap_or_else(|| {
+            let mut path = self.common.output_name.as_os_str().to_owned();
+            path.push(".manifest");
+            path.into()
+        })
+    }
+
+    /// Only lld-link's Default mode honors implicit dependency manifests.
+    pub fn implicit_manifest(&self) -> bool {
+        self.options.lld_link && !self.options.manifest_explicit
     }
 
     /// The PDB, import library, .def and manifest outputs written beside
@@ -150,8 +164,8 @@ impl<'view> LinkRequest<'view, '_> {
         .into_iter()
         .flatten()
         .cloned()
-        .chain(manifest_path(self.options, self.output_name))
-        .chain(self.map_files().into_iter().map(std::path::Path::to_path_buf))
+        .chain(self.options.manifest_side_by_side.then(|| self.manifest_path()))
+        .chain(self.map_files().map(std::path::Path::to_path_buf))
         .collect()
     }
 
@@ -168,7 +182,7 @@ impl<'view> LinkRequest<'view, '_> {
         };
         cfg!(any(windows, target_os = "linux"))
             && threads > 1
-            && conventional(self.output, &["exe", "dll"])
+            && conventional(self.output(), &["exe", "dll"])
             && self.options.pdb.as_ref().map_or(record_patches, |path| conventional(path, &["pdb"]))
             && self.options.pdb_stripped.as_ref().is_none_or(|path| conventional(path, &["pdb"]))
     }
@@ -176,7 +190,7 @@ impl<'view> LinkRequest<'view, '_> {
     pub fn side_output_conflict(&self) -> Option<&'static str> {
         let side_outputs = self.side_outputs();
         for (i, side) in side_outputs.iter().enumerate() {
-            if side.as_path() == self.output {
+            if side.as_path() == self.output() {
                 return Some("PE side-output path must differ from the image output path");
             }
             if side_outputs[..i].contains(side) {
@@ -203,7 +217,7 @@ impl<'view> LinkRequest<'view, '_> {
         let equal = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
             if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
         };
-        std::iter::once(self.output)
+        std::iter::once(self.output())
             .chain(sides.iter().map(PathBuf::as_path).filter(|&path| path != stripped))
             .filter(|path| path.file_name().zip(stripped.file_name()).is_some_and(|(a, b)| equal(a, b)))
             .any(|path| key(path).zip(key(stripped)).is_some_and(|(a, b)| equal(a.as_os_str(), b.as_os_str())))
@@ -213,47 +227,24 @@ impl<'view> LinkRequest<'view, '_> {
     /// visible until inputs load. Missing optional outputs are sealed as missing.
     pub fn cache_side_outputs(&self) -> Vec<std::path::PathBuf> {
         let mut paths = self.side_outputs();
-        if let Some(path) = dependency_manifest_path(self.options, self.output_name)
-            && !paths.contains(&path)
-        {
-            paths.push(path);
-        }
-        paths
-    }
-
-    /// Where the link map goes: each of `/LLDMAP`, `/MAP` and `-Map`, once.
-    pub fn map_files(&self) -> Vec<&'view std::path::Path> {
-        let mut paths: Vec<&std::path::Path> = Vec::new();
-        for path in [self.options.lld_map.as_deref(), self.options.map.as_deref(), self.map_file].into_iter().flatten()
-        {
+        if self.implicit_manifest() {
+            let path = self.manifest_path();
             if !paths.contains(&path) {
                 paths.push(path);
             }
         }
         paths
     }
-}
 
-/// Where `/MANIFEST` writes the manifest: `/MANIFESTFILE`, else beside the image.
-pub fn manifest_path(options: &PeArgs, output: &std::path::Path) -> Option<PathBuf> {
-    options.manifest_side_by_side.then(|| {
-        options.manifest_file.clone().unwrap_or_else(|| {
-            let mut path = output.as_os_str().to_owned();
-            path.push(".manifest");
-            path.into()
-        })
-    })
-}
-
-/// Implicit dependency manifests apply only to lld-link's Default mode.
-pub fn dependency_manifest_path(options: &PeArgs, output: &std::path::Path) -> Option<PathBuf> {
-    (options.lld_link && !options.manifest_explicit).then(|| {
-        options.manifest_file.clone().unwrap_or_else(|| {
-            let mut path = output.as_os_str().to_owned();
-            path.push(".manifest");
-            path.into()
-        })
-    })
+    /// Where the link map goes: each of `/LLDMAP`, `/MAP` and `-Map`, once.
+    pub fn map_files(&self) -> impl Iterator<Item = &'view std::path::Path> {
+        let lld = self.options.lld_map.as_deref();
+        let msvc = self.options.map.as_deref();
+        let gnu = self.common.map_file.as_deref();
+        [lld, msvc.filter(|&p| Some(p) != lld), gnu.filter(|&p| Some(p) != lld && Some(p) != msvc)]
+            .into_iter()
+            .flatten()
+    }
 }
 
 pub fn with_implicit_assignments(

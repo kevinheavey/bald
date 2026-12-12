@@ -43,12 +43,11 @@ pub fn try_relink(
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
-    stats: bool,
     timer: &mut bald_timing::Timer,
     retry_selection: &mut bool,
 ) -> Option<bald_error_core::Result<()>> {
     drop(take_carry());
-    attempt(par, context, cache, request, stats, timer, None, retry_selection)
+    attempt(par, context, cache, request, timer, None, retry_selection)
 }
 /// Retry after extraction, without repeating layout or full image emission.
 pub fn try_selected(
@@ -59,23 +58,22 @@ pub fn try_selected(
     timer: &mut bald_timing::Timer,
     selected: bald_pe_incr_selection::Selected,
 ) -> Option<bald_error_core::Result<()>> {
-    let result = attempt(par, context, cache, request, request.stats, timer, Some(selected), &mut false);
+    let result = attempt(par, context, cache, request, timer, Some(selected), &mut false);
     // A carry this retry did not take holds mapped inputs: release them.
     drop(take_carry());
     result
 }
 /// Prove all PE side outputs before allowing the shared cache to reuse an image.
-#[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
 fn attempt(
     par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
-    stats: bool,
     timer: &mut bald_timing::Timer,
     selected: Option<bald_pe_incr_selection::Selected>,
     retry_selection: &mut bool,
 ) -> Option<bald_error_core::Result<()>> {
+    let stats = request.common.stats;
     if !context.cache_read().is_enabled() {
         return None;
     }
@@ -91,7 +89,7 @@ fn attempt(
             // Creating a Cargo uplift changes the PDB ctime, so the side proof
             // can decline before the destination check sees the extra link.
             #[cfg(unix)]
-            if std::iter::once(request.output).chain(request.options.pdb.as_deref()).any(|path| {
+            if std::iter::once(request.output()).chain(request.options.pdb.as_deref()).any(|path| {
                 use std::os::unix::fs::MetadataExt;
                 path.metadata().is_ok_and(|meta| meta.nlink() > 1)
             }) {
@@ -109,9 +107,9 @@ fn attempt(
         }
         return None;
     };
-    let verdict = bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), request.inputs);
+    let verdict = bald_fast_relink_probe::cached_fast_relink(par, context.cache_read(), &request.common.inputs);
     timer.phase("pe-relink-probe");
-    if !request.options.lld_link && !request.ld_lld && bald_pe_incr_files::checksum(request.output)? == [0; 4] {
+    if !request.lld() && bald_pe_incr_files::checksum(request.output())? == [0; 4] {
         return None;
     }
     // A MinGW patch that keeps being refused is not tried for a while, nor
@@ -122,7 +120,7 @@ fn attempt(
     // the patch can add and remove. A link map or base file describes the full
     // link's layout, which a patch would move; a null or in-place relink keeps
     // it, and the side-output proof above checked the map is the one it wrote.
-    let maps = !request.map_files().is_empty() || request.options.base_file.is_some();
+    let maps = request.map_files().next().is_some() || request.options.base_file.is_some();
     // A prior CGU birth keeps the cold positional manifest. Its count no
     // longer matches; invite the independent native proof only when the
     // authenticated non-CGU arguments still match exactly.
@@ -165,7 +163,7 @@ fn attempt(
             Some(Err(why)) => return stats.then(|| eprintln!("bald: incremental patch skipped: {why}")).and(None),
             spaced => spaced.and_then(Result::ok),
         };
-        match patch(par, context, cache, request, timer, stats, &warned, (selected, permission)) {
+        match patch(par, context, cache, request, timer, &warned, (selected, permission)) {
             Ok(result) => {
                 spaced.into_iter().for_each(|spaced| spaced.ended(result.is_ok()));
                 return Some(result);
@@ -214,7 +212,7 @@ fn attempt(
         par,
         cache,
         verdict,
-        request.output,
+        request.output(),
         request.output_transaction,
         request.diagnostics,
         stats,
@@ -236,7 +234,7 @@ fn attempt(
             &warned,
             request.options.dependent_load_flags.is_some(),
             [request.options.guard_cf, request.options.guard_longjmp, request.options.guard_ehcont],
-            request.output,
+            request.output(),
         ) {
             Ok(warnings) => warnings.iter().for_each(|w| request.diagnostics.warn(format_args!("{w}"))),
             Err(error) => result = Some(Err(error.into())),
@@ -246,14 +244,12 @@ fn attempt(
 }
 
 /// Patch the output in place, or say why the link must run in full.
-#[expect(clippy::too_many_arguments, reason = "the link's Par, context and request, and the attempt's state")]
 fn patch(
     par: &bald_par::Par,
     context: &InputContext<'_>,
     cache: CacheCommit<'_>,
     request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
-    stats: bool,
     warned: &[bald_pe_warning::Warning],
     (selected, permission): (Option<bald_pe_incr_selection::Selected>, PatchPermission),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
@@ -269,14 +265,14 @@ fn patch(
     }
     let loaded = context.cache_read().loaded().ok_or(CACHE)?;
     let args = bald_input_cache_state::args_identity(context.cache_read()).ok_or(CACHE)?;
-    let preserve_geometry = !request.map_files().is_empty() || request.options.base_file.is_some();
+    let preserve_geometry = request.map_files().next().is_some() || request.options.base_file.is_some();
     if preserve_geometry && loaded.args_hash != args.args_hash() {
         return Err("a link map requires unchanged input names and arguments".into());
     }
     // rustc deletes the image before every link. The shared proof puts the
     // kept copy back, unless the command line changed first.
     if let Some(cache_path) = cache.cache_path() {
-        bald_output_retain::restore(par, request.output, cache_path, loaded.output().identity());
+        bald_output_retain::restore(par, request.output(), cache_path, loaded.output().identity());
     }
     // A PE link's rename hash names direct inputs by their stable names.
     // Failing both, the arguments may differ only in rustc's codegen-unit
@@ -301,6 +297,7 @@ fn patch(
     // A recorded input from rustc's last temporary directory is this link's
     // input of the same stable name.
     let current: rustc_hash::FxHashMap<String, &str> = request
+        .common
         .inputs
         .iter()
         .filter_map(|input| input.kind.file_path())
@@ -348,6 +345,7 @@ fn patch(
         .filter(|p| current.contains_key(p.as_ref()))
         .collect();
     let now: Vec<_> = request
+        .common
         .inputs
         .iter()
         .filter_map(|input| match &input.kind {
@@ -477,7 +475,7 @@ fn patch(
     timer.phase("pe-relink-read");
     // Proofs point into the carried bytes: only while all of them are kept.
     let carried = carried.filter(|carry| reused && carry.inputs.is_empty());
-    if stats && carried.is_some() {
+    if request.common.stats && carried.is_some() {
         eprintln!("bald: pe-relink-carried: {} changed inputs and their proofs", changed.len());
     }
     let proved = carried.map(|carry| carry.proved).unwrap_or_default();
@@ -578,7 +576,7 @@ fn patch(
         .into());
     }
     let unreadable = "the output is missing, larger than 4 GiB or changing";
-    let (_, identity) = stat_path(request.output).ok_or(unreadable)?;
+    let (_, identity) = stat_path(request.output()).ok_or(unreadable)?;
     let chunks: Chunks = carried_chunks.filter(|(id, _)| *id == identity).map(|(_, chunks)| chunks).unwrap_or_default();
     // Re-placing first: it covers nearly every edit the in-place patch
     // does, and more. The in-place patch, with its own snapshot, is the
@@ -651,7 +649,7 @@ fn patch(
         return Err(replace_miss);
     }
     let PatchPermission::InPlaceAllowed(permit) = permission else { return Err(replace_miss) };
-    if stats {
+    if request.common.stats {
         eprintln!("bald: incremental patch tries in place: {}", replace_miss.reason);
     }
     let both = |miss: incremental::Miss| {
@@ -681,7 +679,7 @@ fn patch(
     }
     // Prove the plan against a read-only map first: most declines (a symbol
     // count, a moved section) need no private copy of the whole image.
-    if let Some(mapped) = std::fs::File::open(request.output)
+    if let Some(mapped) = std::fs::File::open(request.output())
         .ok()
         .filter(|file| bald_input_cache_io::stat_file(file) == Some(identity))
         // SAFETY: a read-only map of the output whose identity was just
@@ -692,7 +690,7 @@ fn patch(
         proof.map_err(both)?;
     }
     let (mut image, _) = request
-        .output
+        .output()
         .to_str()
         .and_then(|path| read_stable_patch_candidate(path, identity, 4u64 << 30))
         .ok_or_else(|| both(unreadable.into()))?;

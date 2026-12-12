@@ -32,24 +32,14 @@ pub fn load<'link>(
     timer: &mut bald_timing::Timer,
 ) -> Result<(LoadedInputs<'link>, Option<CompactArena<'link>>)> {
     timer.phase("pe-init");
-    let LinkRequest {
-        inputs,
-        lib_dirs,
-        output,
-        entry: requested_entry,
-        shared: dll,
-        llvm_options,
-        options: pe_args,
-        undefined,
-        require_defined,
-        wrap,
-        defsyms,
-        defsym_aliases,
-        allow_multiple_definition,
-        ..
-    } = *request;
-    let gnu = !pe_args.lld_link && !request.ld_lld;
-    let mut search_dirs = bald_pe_driver_search::search_dirs(inputs, input_context, pe_args, lib_dirs);
+    let LinkRequest { common, options: pe_args, undefined, require_defined, wrap, defsyms, defsym_aliases, .. } =
+        *request;
+    let inputs = common.inputs.as_slice();
+    let dll = common.shared;
+    let requested_entry = common.entry.text();
+    let lld = request.lld();
+    let gnu = !lld;
+    let mut search_dirs = bald_pe_driver_search::search_dirs(inputs, input_context, pe_args, &common.lib_dirs);
     let lib_dirs =
         bald_pe_driver_paths::backslash_dirs(&mut search_dirs, pe_args.lld_link, input_context.cache_recorder());
     let overlay = bald_pe_driver_paths::overlay::read(par, input_context, pe_args.vfs_overlay.as_deref())?;
@@ -92,7 +82,7 @@ pub fn load<'link>(
         (_, _, true) => "_NtProcessStartup",
         _ => "mainCRTStartup",
     };
-    let mut defaulted_entry = !request.entry_explicit && (requested_entry == "_start" || requested_entry == "start");
+    let mut defaulted_entry = !common.entry.requested() && (requested_entry == "_start" || requested_entry == "start");
     let mut requested_entry = requested_entry.to_owned();
     let mut directive_entries = rustc_hash::FxHashSet::default();
     let mut settings;
@@ -118,10 +108,10 @@ pub fn load<'link>(
                     InputKind::NativeFile(path) => path.clone(),
                     InputKind::Lib(_) | InputKind::Framework(_) => unreachable!(),
                 };
-                let obj = (pe_args.lld_link || request.ld_lld) // `./main` is `main.obj` too (LLD #35850)
+                let obj = lld // `./main` is `main.obj` too (LLD #35850)
                     && path.file_name().is_some_and(|name| !name.as_encoded_bytes().contains(&b'.'));
                 if overlay.is_none()
-                    && (!(pe_args.lld_link || request.ld_lld) || !path.is_absolute() || obj)
+                    && (gnu || !path.is_absolute() || obj)
                     && (pe_args.lld_link
                         || request.ld_lld
                         || (path.extension()).is_some_and(|ext| ext.eq_ignore_ascii_case("lib")))
@@ -216,7 +206,7 @@ pub fn load<'link>(
             }
         }
     }
-    let same_bytes = if pe_args.lld_link || request.ld_lld {
+    let same_bytes = if lld {
         inputs::deduplicate_objects(par, &mut paths, &mut datas, &mut modes, &staged.duplicates)
     } else {
         Default::default()
@@ -269,7 +259,7 @@ pub fn load<'link>(
             }
         } else {
             // GNU archive occurrences are distinct scan events.
-            if (pe_args.lld_link || request.ld_lld) && coff_archive::is_archive(data) {
+            if lld && coff_archive::is_archive(data) {
                 let key = (data.as_ptr() as usize, data.len());
                 if let Some(&first) = seen_archives.get(&key) {
                     // `x.lib /WHOLEARCHIVE:x.lib` links x.lib whole.
@@ -337,8 +327,7 @@ pub fn load<'link>(
                 .map_err(|e| ctx(e, format!("cannot read thin archive member {}", path.display())))
         },
     )?;
-    let eager_exports = bald_pe_auto_export::filter::eager_members(&paths, pe_args.lld_link || request.ld_lld);
-    let lld = pe_args.lld_link || request.ld_lld;
+    let eager_exports = bald_pe_auto_export::filter::eager_members(&paths, lld);
     let wrapping: Option<&'link MemberRewrite<'link>> =
         (!wrap.is_empty() || !defsym_aliases.is_empty() && !lld).then(|| {
             let renames = bald_pe_command_symbols::Renames::new(wrap, i386, lld, defsym_aliases);
@@ -397,33 +386,30 @@ pub fn load<'link>(
         input_context,
         pe_args.lto_library.clone(),
         (pe_args.lto_cache.clone(), pe_args.lto_tuning.clone()),
-        llvm_options,
+        &common.llvm_options,
         pe_args.lto_adapter.clone(),
         (
             !pe_args.lld_link || pe_args.lld_mingw,
-            pe_args.force_multiple || allow_multiple_definition || request.noinhibit_exec,
-            pe_args.lld_link && !pe_args.allow_duplicate_weak.unwrap_or(pe_args.lld_mingw),
+            request.allow_multiple_definitions(),
+            request.diagnose_duplicate_weak(),
             pe_args.msvc_weak_defaults(),
         ),
     )
     .with_gnu_comdats(gnu)
     .with_inputs(&datas, std::mem::take(&mut default_libraries.whole_bitcode))
     .with_wrap(wrap, i386)
-    .with_output(request.output);
+    .with_output(request.output());
     inputs::unique_whole_imports(
         &mut whole_imports,
-        (
-            pe_args.force_multiple || allow_multiple_definition || request.noinhibit_exec,
-            pe_args.force_multiple || request.noinhibit_exec,
-        ),
+        (request.allow_multiple_definitions(), pe_args.force_multiple || request.noinhibit_exec),
         &mut warnings,
     )?;
     let mut command_directives = pe_args.directives.clone();
-    if pe_args.lld_link && pe_args.entry.omitted() && request.entry_explicit {
+    if pe_args.lld_link && pe_args.entry.omitted() && common.entry.requested() {
         let root = if i386 {
-            I386Entry::Explicit(request.entry).decorate(EntryDriver::LldLink)
+            I386Entry::Explicit(common.entry.text()).decorate(EntryDriver::LldLink)
         } else {
-            request.entry.to_owned()
+            common.entry.text().to_owned()
         };
         command_directives.push(DirectiveOption::Include.spell_str(&root));
     }
@@ -456,7 +442,7 @@ pub fn load<'link>(
         .collect();
     let mut late_includes = Vec::new();
     for name in inputs::optional_includes(par, &optional, &pe_args.include_glob, &datas)? {
-        if pe_args.lld_link || request.ld_lld {
+        if lld {
             late_includes.push(name);
         } else {
             whole_directives.push(DirectiveOption::Include.spell(&name));
@@ -553,12 +539,8 @@ pub fn load<'link>(
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
     let mut auto_imports = auto_import::Aliases::default();
-    let mut stdcall_fixups = stdcall::Fixups {
-        dll_cdecl,
-        x64: !i386,
-        undecorated_only: pe_args.lld_link || request.ld_lld,
-        ..stdcall::Fixups::default()
-    };
+    let mut stdcall_fixups =
+        stdcall::Fixups { dll_cdecl, x64: !i386, undecorated_only: lld, ..stdcall::Fixups::default() };
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
     let mut fallbacks =
@@ -605,7 +587,7 @@ pub fn load<'link>(
                 object.name
             );
         }
-        settings = if pe_args.lld_link || request.ld_lld {
+        settings = if lld {
             directives::image_settings(objects.iter().map(|object| &**object))?
         } else if !request.ld_lld {
             directives::gnu_image_settings(objects.iter().map(|object| &**object))
@@ -653,13 +635,13 @@ pub fn load<'link>(
             par,
             &objects,
             &mut default_libraries,
-            (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
+            (lib_dirs, pe_args.no_default_libraries, lld),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
             |path| mmap_input(par, input_context, path),
         )? {
             // lld-link looks for an undefined entry's mangled spelling once every requested library is read.
-            if (pe_args.lld_link || request.ld_lld)
+            if lld
                 && !pe_args.entry.omitted()
                 && (!defaulted_entry || dll)
                 && let Some(mangled) = mangled_entry(par, &entry, i386, &extraction_cache)
@@ -675,7 +657,7 @@ pub fn load<'link>(
             } else {
                 None
             };
-            if (pe_args.lld_link || request.ld_lld)
+            if lld
                 && import_wrap.apply(
                     input_context,
                     (&mut objects, &mut imports),
@@ -735,13 +717,13 @@ pub fn load<'link>(
                         && !(pe_args.exclude_all_symbols || pe_args.gnu_dll_only),
                     i386,
                     stdcall: bald_pe_write_types::StdcallExports {
-                        msvc: pe_args.lld_link || request.ld_lld,
+                        msvc: lld,
                         mingw: pe_args.stdcall.mingw || request.ld_lld,
                         ..pe_args.stdcall
                     },
                     filter: bald_pe_auto_export::filter::AutoExportFilter {
                         raw_symbols: None,
-                        lld: pe_args.lld_link || request.ld_lld,
+                        lld,
                         eager_members: Some(&eager_exports),
                         symbols: &pe_args.excluded_symbols,
                         symbol_set: None,
@@ -771,11 +753,11 @@ pub fn load<'link>(
                     } else {
                         generated_slots.push(datas.len());
                         let name = if i == 0 {
-                            format!("{}.lto.obj", output.display())
+                            format!("{}.lto.obj", request.output().display())
                         } else {
-                            format!("{}.lto.{i}.obj", output.display())
+                            format!("{}.lto.{i}.obj", request.output().display())
                         };
-                        paths.push(if pe_args.lld_link || request.ld_lld { name } else { format!("<{name}>") }.into());
+                        paths.push(if lld { name } else { format!("<{name}>") }.into());
                         datas.push(object);
                     }
                 }
@@ -826,7 +808,7 @@ pub fn load<'link>(
     } else {
         None
     };
-    let auto_export_exclusions = if (dll || pe_args.export_all_symbols) && (pe_args.lld_link || request.ld_lld) {
+    let auto_export_exclusions = if (dll || pe_args.export_all_symbols) && lld {
         // The interner lists its `__imp_` spellings: walking every name
         // for them took 33 ms of Chromium's link.
         (extraction_cache.names.import_names())
@@ -897,7 +879,7 @@ pub fn load<'link>(
     drop(retained_imports);
     let lto_emitted = lto.take_emitted();
     let mut comdats = lto.take_comdats();
-    if pe_args.force_multiple || request.allow_multiple_definition || request.noinhibit_exec {
+    if request.allow_multiple_definitions() {
         warnings.append(&mut comdats.duplicates);
         warnings.append(&mut comdats.strong.warnings);
     }
