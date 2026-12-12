@@ -1685,12 +1685,16 @@ uff-patch-check.ps1` on
 - That worker keeps the compiler PDBs mapped
   (`bald-pe-driver-finish` maps them for the input cache's note), so a
   compile started at once fails with cl's C1041 (0.65 s window on CMake).
-- CMake Debug: one edit re-places 842 of 845 objects, because a callbacks
-  reflow moves `.text$x` and `.text$yd` rows (every `$` section is in the
-  group) and only CRT rows may move. The patch takes 28-46 s against a
-  0.47 s full link, so the budget declines it and Bald only ties `link.exe
-  /INCREMENTAL` (about 0.49 s for CMake's whole link step). Its in-place
-  patch also refuses a changed `.chks64` (`LNK_INFO|LNK_REMOVE`).
+- CMake Debug patched no edit, first on the `??_E` alias above, then
+  because 31a905b68e made non-COMDAT code (`.text$x`, `.text$yd`) a
+  registry, so a callbacks reflow moved those rows and replayed 842 of 845
+  objects (28-46 s). With both gone (fde1ff4b78, 62b57e6568) every edit
+  kind patches in about 69 ms, and CMake's whole link step (`cmake -E
+  vs_link_exe`, manifest included) takes 98 ms against 485-511 ms with
+  `link.exe /INCREMENTAL`; the patched `cmake.exe` runs.
+- Fast loops: since 5d796f62f0 the record after a ruff link ends within
+  rustc's next compile, so back-to-back edits patch too (1.27-1.30 s an
+  edit with no pause between them).
 
 Measuring here: other sessions run builds and test suites on this host;
 link at `HIGH_PRIORITY_CLASS` with interleaved arms and paired ratios, and
