@@ -20,86 +20,88 @@ pub const DT_PPC_GOT: i64 = 0x7000_0000;
 /// of it.
 pub const DTP_OFFSET: u64 = 0x8000;
 
-pub const R_PPC_NONE: u32 = 0;
-pub const R_PPC_ADDR32: u32 = 1;
-pub const R_PPC_ADDR24: u32 = 2;
-pub const R_PPC_ADDR16: u32 = 3;
-pub const R_PPC_ADDR16_LO: u32 = 4;
-pub const R_PPC_ADDR16_HI: u32 = 5;
-pub const R_PPC_ADDR16_HA: u32 = 6;
-pub const R_PPC_ADDR14: u32 = 7;
-pub const R_PPC_ADDR14_BRTAKEN: u32 = 8;
-pub const R_PPC_ADDR14_BRNTAKEN: u32 = 9;
-pub const R_PPC_REL24: u32 = 10;
-pub const R_PPC_REL14: u32 = 11;
-pub const R_PPC_REL14_BRTAKEN: u32 = 12;
-pub const R_PPC_REL14_BRNTAKEN: u32 = 13;
-pub const R_PPC_GOT16: u32 = 14;
-pub const R_PPC_GOT16_LO: u32 = 15;
-pub const R_PPC_GOT16_HI: u32 = 16;
-pub const R_PPC_GOT16_HA: u32 = 17;
-/// A call through the PLT. Its addend is the offset of r30 from the
-/// caller's `.got2` (0x8000 under `-fPIC`), which only GNU ld's per-object
-/// call stubs use.
-pub const R_PPC_PLTREL24: u32 = 18;
-pub const R_PPC_COPY: u32 = 19;
-pub const R_PPC_GLOB_DAT: u32 = 20;
-pub const R_PPC_JMP_SLOT: u32 = 21;
-pub const R_PPC_RELATIVE: u32 = 22;
-/// A `bl` that must not go through the PLT (`@local`).
-pub const R_PPC_LOCAL24PC: u32 = 23;
-pub const R_PPC_UADDR32: u32 = 24;
-pub const R_PPC_UADDR16: u32 = 25;
-pub const R_PPC_REL32: u32 = 26;
-pub const R_PPC_PLT32: u32 = 27;
-pub const R_PPC_PLTREL32: u32 = 28;
-pub const R_PPC_PLT16_LO: u32 = 29;
-pub const R_PPC_PLT16_HI: u32 = 30;
-pub const R_PPC_PLT16_HA: u32 = 31;
-const R_PPC_SDAREL16: u32 = 32;
-const R_PPC_SECTOFF: u32 = 33;
-const R_PPC_SECTOFF_LO: u32 = 34;
-const R_PPC_SECTOFF_HI: u32 = 35;
-const R_PPC_SECTOFF_HA: u32 = 36;
-pub const R_PPC_ADDR30: u32 = 37;
-pub const R_PPC_TLS: u32 = 67;
-pub const R_PPC_DTPMOD32: u32 = 68;
-pub const R_PPC_TPREL16: u32 = 69;
-pub const R_PPC_TPREL16_LO: u32 = 70;
-pub const R_PPC_TPREL16_HI: u32 = 71;
-pub const R_PPC_TPREL16_HA: u32 = 72;
-pub const R_PPC_TPREL32: u32 = 73;
-pub const R_PPC_DTPREL16: u32 = 74;
-pub const R_PPC_DTPREL16_LO: u32 = 75;
-pub const R_PPC_DTPREL16_HI: u32 = 76;
-pub const R_PPC_DTPREL16_HA: u32 = 77;
-pub const R_PPC_DTPREL32: u32 = 78;
-pub const R_PPC_GOT_TLSGD16: u32 = 79;
-pub const R_PPC_GOT_TLSGD16_LO: u32 = 80;
-pub const R_PPC_GOT_TLSGD16_HI: u32 = 81;
-pub const R_PPC_GOT_TLSGD16_HA: u32 = 82;
-pub const R_PPC_GOT_TLSLD16: u32 = 83;
-pub const R_PPC_GOT_TLSLD16_LO: u32 = 84;
-pub const R_PPC_GOT_TLSLD16_HI: u32 = 85;
-pub const R_PPC_GOT_TLSLD16_HA: u32 = 86;
-pub const R_PPC_GOT_TPREL16: u32 = 87;
-pub const R_PPC_GOT_TPREL16_LO: u32 = 88;
-pub const R_PPC_GOT_TPREL16_HI: u32 = 89;
-pub const R_PPC_GOT_TPREL16_HA: u32 = 90;
-const R_PPC_GOT_DTPREL16: u32 = 91;
-const R_PPC_GOT_DTPREL16_LO: u32 = 92;
-const R_PPC_GOT_DTPREL16_HI: u32 = 93;
-const R_PPC_GOT_DTPREL16_HA: u32 = 94;
-pub const R_PPC_TLSGD: u32 = 95;
-pub const R_PPC_TLSLD: u32 = 96;
-pub const R_PPC_PLTSEQ: u32 = 119;
-pub const R_PPC_PLTCALL: u32 = 120;
-pub const R_PPC_REL16DX_HA: u32 = 246;
-pub const R_PPC_IRELATIVE: u32 = 248;
-pub const R_PPC_REL16: u32 = 249;
-pub const R_PPC_REL16_LO: u32 = 250;
-pub const R_PPC_REL16_HI: u32 = 251;
-pub const R_PPC_REL16_HA: u32 = 252;
+bald_indexed_names::define_relocations! {
+    pub R_PPC_NONE = 0,
+    pub R_PPC_ADDR32 = 1,
+    pub R_PPC_ADDR24 = 2,
+    pub R_PPC_ADDR16 = 3,
+    pub R_PPC_ADDR16_LO = 4,
+    pub R_PPC_ADDR16_HI = 5,
+    pub R_PPC_ADDR16_HA = 6,
+    pub R_PPC_ADDR14 = 7,
+    pub R_PPC_ADDR14_BRTAKEN = 8,
+    pub R_PPC_ADDR14_BRNTAKEN = 9,
+    pub R_PPC_REL24 = 10,
+    pub R_PPC_REL14 = 11,
+    pub R_PPC_REL14_BRTAKEN = 12,
+    pub R_PPC_REL14_BRNTAKEN = 13,
+    pub R_PPC_GOT16 = 14,
+    pub R_PPC_GOT16_LO = 15,
+    pub R_PPC_GOT16_HI = 16,
+    pub R_PPC_GOT16_HA = 17,
+    /// A call through the PLT. Its addend is the offset of r30 from the
+    /// caller's `.got2` (0x8000 under `-fPIC`), which only GNU ld's per-object
+    /// call stubs use.
+    pub R_PPC_PLTREL24 = 18,
+    pub R_PPC_COPY = 19,
+    pub R_PPC_GLOB_DAT = 20,
+    pub R_PPC_JMP_SLOT = 21,
+    pub R_PPC_RELATIVE = 22,
+    /// A `bl` that must not go through the PLT (`@local`).
+    pub R_PPC_LOCAL24PC = 23,
+    pub R_PPC_UADDR32 = 24,
+    pub R_PPC_UADDR16 = 25,
+    pub R_PPC_REL32 = 26,
+    pub R_PPC_PLT32 = 27,
+    pub R_PPC_PLTREL32 = 28,
+    pub R_PPC_PLT16_LO = 29,
+    pub R_PPC_PLT16_HI = 30,
+    pub R_PPC_PLT16_HA = 31,
+    R_PPC_SDAREL16 = 32,
+    R_PPC_SECTOFF = 33,
+    R_PPC_SECTOFF_LO = 34,
+    R_PPC_SECTOFF_HI = 35,
+    R_PPC_SECTOFF_HA = 36,
+    pub R_PPC_ADDR30 = 37,
+    pub R_PPC_TLS = 67,
+    pub R_PPC_DTPMOD32 = 68,
+    pub R_PPC_TPREL16 = 69,
+    pub R_PPC_TPREL16_LO = 70,
+    pub R_PPC_TPREL16_HI = 71,
+    pub R_PPC_TPREL16_HA = 72,
+    pub R_PPC_TPREL32 = 73,
+    pub R_PPC_DTPREL16 = 74,
+    pub R_PPC_DTPREL16_LO = 75,
+    pub R_PPC_DTPREL16_HI = 76,
+    pub R_PPC_DTPREL16_HA = 77,
+    pub R_PPC_DTPREL32 = 78,
+    pub R_PPC_GOT_TLSGD16 = 79,
+    pub R_PPC_GOT_TLSGD16_LO = 80,
+    pub R_PPC_GOT_TLSGD16_HI = 81,
+    pub R_PPC_GOT_TLSGD16_HA = 82,
+    pub R_PPC_GOT_TLSLD16 = 83,
+    pub R_PPC_GOT_TLSLD16_LO = 84,
+    pub R_PPC_GOT_TLSLD16_HI = 85,
+    pub R_PPC_GOT_TLSLD16_HA = 86,
+    pub R_PPC_GOT_TPREL16 = 87,
+    pub R_PPC_GOT_TPREL16_LO = 88,
+    pub R_PPC_GOT_TPREL16_HI = 89,
+    pub R_PPC_GOT_TPREL16_HA = 90,
+    R_PPC_GOT_DTPREL16 = 91,
+    R_PPC_GOT_DTPREL16_LO = 92,
+    R_PPC_GOT_DTPREL16_HI = 93,
+    R_PPC_GOT_DTPREL16_HA = 94,
+    pub R_PPC_TLSGD = 95,
+    pub R_PPC_TLSLD = 96,
+    pub R_PPC_PLTSEQ = 119,
+    pub R_PPC_PLTCALL = 120,
+    pub R_PPC_IRELATIVE = 248,
+    pub R_PPC_REL16 = 249,
+    pub R_PPC_REL16_LO = 250,
+    pub R_PPC_REL16_HI = 251,
+    pub R_PPC_REL16_HA = 252,
+    pub R_PPC_REL16DX_HA = 246,
+}
 
 /// Bytes of the PLT header (the lazy resolver's entry) and of each PLT
 /// entry. An IFUNC stub is an entry's size too.
@@ -243,117 +245,6 @@ pub fn icf_field(kind: u32) -> (usize, u64) {
         // TLS and inline-PLT markers carry no field.
         _ => (0, 0),
     }
-}
-
-pub fn rtype_name(rtype: u32) -> Option<&'static str> {
-    #[rustfmt::skip]
-    const NAMES: bald_indexed_names::IndexedNames<76> =
-        bald_indexed_names::IndexedNames::new(concat!(
-            "R_PPC_NONE\0", "R_PPC_ADDR32\0", "R_PPC_ADDR24\0",
-            "R_PPC_ADDR16\0", "R_PPC_ADDR16_LO\0", "R_PPC_ADDR16_HI\0",
-            "R_PPC_ADDR16_HA\0", "R_PPC_ADDR14\0", "R_PPC_ADDR14_BRTAKEN\0",
-            "R_PPC_ADDR14_BRNTAKEN\0", "R_PPC_REL24\0", "R_PPC_REL14\0",
-            "R_PPC_REL14_BRTAKEN\0", "R_PPC_REL14_BRNTAKEN\0", "R_PPC_GOT16\0",
-            "R_PPC_GOT16_LO\0", "R_PPC_GOT16_HI\0", "R_PPC_GOT16_HA\0",
-            "R_PPC_PLTREL24\0", "R_PPC_COPY\0", "R_PPC_GLOB_DAT\0",
-            "R_PPC_JMP_SLOT\0", "R_PPC_RELATIVE\0", "R_PPC_LOCAL24PC\0",
-            "R_PPC_UADDR32\0", "R_PPC_UADDR16\0", "R_PPC_REL32\0",
-            "R_PPC_PLT32\0", "R_PPC_PLTREL32\0", "R_PPC_PLT16_LO\0",
-            "R_PPC_PLT16_HI\0", "R_PPC_PLT16_HA\0", "R_PPC_SDAREL16\0",
-            "R_PPC_SECTOFF\0", "R_PPC_SECTOFF_LO\0", "R_PPC_SECTOFF_HI\0",
-            "R_PPC_SECTOFF_HA\0", "R_PPC_ADDR30\0", "R_PPC_TLS\0",
-            "R_PPC_DTPMOD32\0", "R_PPC_TPREL16\0", "R_PPC_TPREL16_LO\0",
-            "R_PPC_TPREL16_HI\0", "R_PPC_TPREL16_HA\0", "R_PPC_TPREL32\0",
-            "R_PPC_DTPREL16\0", "R_PPC_DTPREL16_LO\0", "R_PPC_DTPREL16_HI\0",
-            "R_PPC_DTPREL16_HA\0", "R_PPC_DTPREL32\0", "R_PPC_GOT_TLSGD16\0",
-            "R_PPC_GOT_TLSGD16_LO\0", "R_PPC_GOT_TLSGD16_HI\0", "R_PPC_GOT_TLSGD16_HA\0",
-            "R_PPC_GOT_TLSLD16\0", "R_PPC_GOT_TLSLD16_LO\0", "R_PPC_GOT_TLSLD16_HI\0",
-            "R_PPC_GOT_TLSLD16_HA\0", "R_PPC_GOT_TPREL16\0", "R_PPC_GOT_TPREL16_LO\0",
-            "R_PPC_GOT_TPREL16_HI\0", "R_PPC_GOT_TPREL16_HA\0", "R_PPC_GOT_DTPREL16\0",
-            "R_PPC_GOT_DTPREL16_LO\0", "R_PPC_GOT_DTPREL16_HI\0", "R_PPC_GOT_DTPREL16_HA\0",
-            "R_PPC_TLSGD\0", "R_PPC_TLSLD\0", "R_PPC_PLTSEQ\0",
-            "R_PPC_PLTCALL\0", "R_PPC_IRELATIVE\0", "R_PPC_REL16\0",
-            "R_PPC_REL16_LO\0", "R_PPC_REL16_HI\0", "R_PPC_REL16_HA\0", "R_PPC_REL16DX_HA\0",
-        ));
-    NAMES.get(match rtype {
-        R_PPC_NONE => 0,
-        R_PPC_ADDR32 => 1,
-        R_PPC_ADDR24 => 2,
-        R_PPC_ADDR16 => 3,
-        R_PPC_ADDR16_LO => 4,
-        R_PPC_ADDR16_HI => 5,
-        R_PPC_ADDR16_HA => 6,
-        R_PPC_ADDR14 => 7,
-        R_PPC_ADDR14_BRTAKEN => 8,
-        R_PPC_ADDR14_BRNTAKEN => 9,
-        R_PPC_REL24 => 10,
-        R_PPC_REL14 => 11,
-        R_PPC_REL14_BRTAKEN => 12,
-        R_PPC_REL14_BRNTAKEN => 13,
-        R_PPC_GOT16 => 14,
-        R_PPC_GOT16_LO => 15,
-        R_PPC_GOT16_HI => 16,
-        R_PPC_GOT16_HA => 17,
-        R_PPC_PLTREL24 => 18,
-        R_PPC_COPY => 19,
-        R_PPC_GLOB_DAT => 20,
-        R_PPC_JMP_SLOT => 21,
-        R_PPC_RELATIVE => 22,
-        R_PPC_LOCAL24PC => 23,
-        R_PPC_UADDR32 => 24,
-        R_PPC_UADDR16 => 25,
-        R_PPC_REL32 => 26,
-        R_PPC_PLT32 => 27,
-        R_PPC_PLTREL32 => 28,
-        R_PPC_PLT16_LO => 29,
-        R_PPC_PLT16_HI => 30,
-        R_PPC_PLT16_HA => 31,
-        R_PPC_SDAREL16 => 32,
-        R_PPC_SECTOFF => 33,
-        R_PPC_SECTOFF_LO => 34,
-        R_PPC_SECTOFF_HI => 35,
-        R_PPC_SECTOFF_HA => 36,
-        R_PPC_ADDR30 => 37,
-        R_PPC_TLS => 38,
-        R_PPC_DTPMOD32 => 39,
-        R_PPC_TPREL16 => 40,
-        R_PPC_TPREL16_LO => 41,
-        R_PPC_TPREL16_HI => 42,
-        R_PPC_TPREL16_HA => 43,
-        R_PPC_TPREL32 => 44,
-        R_PPC_DTPREL16 => 45,
-        R_PPC_DTPREL16_LO => 46,
-        R_PPC_DTPREL16_HI => 47,
-        R_PPC_DTPREL16_HA => 48,
-        R_PPC_DTPREL32 => 49,
-        R_PPC_GOT_TLSGD16 => 50,
-        R_PPC_GOT_TLSGD16_LO => 51,
-        R_PPC_GOT_TLSGD16_HI => 52,
-        R_PPC_GOT_TLSGD16_HA => 53,
-        R_PPC_GOT_TLSLD16 => 54,
-        R_PPC_GOT_TLSLD16_LO => 55,
-        R_PPC_GOT_TLSLD16_HI => 56,
-        R_PPC_GOT_TLSLD16_HA => 57,
-        R_PPC_GOT_TPREL16 => 58,
-        R_PPC_GOT_TPREL16_LO => 59,
-        R_PPC_GOT_TPREL16_HI => 60,
-        R_PPC_GOT_TPREL16_HA => 61,
-        R_PPC_GOT_DTPREL16 => 62,
-        R_PPC_GOT_DTPREL16_LO => 63,
-        R_PPC_GOT_DTPREL16_HI => 64,
-        R_PPC_GOT_DTPREL16_HA => 65,
-        R_PPC_TLSGD => 66,
-        R_PPC_TLSLD => 67,
-        R_PPC_PLTSEQ => 68,
-        R_PPC_PLTCALL => 69,
-        R_PPC_IRELATIVE => 70,
-        R_PPC_REL16 => 71,
-        R_PPC_REL16_LO => 72,
-        R_PPC_REL16_HI => 73,
-        R_PPC_REL16_HA => 74,
-        R_PPC_REL16DX_HA => 75,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

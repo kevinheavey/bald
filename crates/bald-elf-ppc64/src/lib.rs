@@ -72,131 +72,135 @@ pub const DT_PPC64_OPT: i64 = 0x7000_0003;
 /// from Power10 code, none), so glibc binds no PLT call to a local entry.
 pub const PPC64_OPT_MULTI_TOC: u64 = 2;
 
-pub const R_PPC64_NONE: u32 = 0;
-pub const R_PPC64_ADDR32: u32 = 1;
-pub const R_PPC64_ADDR24: u32 = 2;
-pub const R_PPC64_ADDR16: u32 = 3;
-pub const R_PPC64_ADDR16_LO: u32 = 4;
-pub const R_PPC64_ADDR16_HI: u32 = 5;
-pub const R_PPC64_ADDR16_HA: u32 = 6;
-pub const R_PPC64_ADDR14: u32 = 7;
-pub const R_PPC64_ADDR14_BRTAKEN: u32 = 8;
-pub const R_PPC64_ADDR14_BRNTAKEN: u32 = 9;
-pub const R_PPC64_REL24: u32 = 10;
-pub const R_PPC64_REL14: u32 = 11;
-pub const R_PPC64_REL14_BRTAKEN: u32 = 12;
-pub const R_PPC64_REL14_BRNTAKEN: u32 = 13;
-pub const R_PPC64_GOT16: u32 = 14;
-pub const R_PPC64_GOT16_LO: u32 = 15;
-pub const R_PPC64_GOT16_HI: u32 = 16;
-pub const R_PPC64_GOT16_HA: u32 = 17;
-pub const R_PPC64_COPY: u32 = 19;
-pub const R_PPC64_GLOB_DAT: u32 = 20;
-pub const R_PPC64_JMP_SLOT: u32 = 21;
-pub const R_PPC64_RELATIVE: u32 = 22;
-pub const R_PPC64_REL32: u32 = 26;
-pub const R_PPC64_PLT16_LO: u32 = 29;
-pub const R_PPC64_PLT16_HI: u32 = 30;
-pub const R_PPC64_PLT16_HA: u32 = 31;
-pub const R_PPC64_ADDR16_HIGHER: u32 = 39;
-pub const R_PPC64_ADDR16_HIGHERA: u32 = 40;
-pub const R_PPC64_ADDR16_HIGHEST: u32 = 41;
-pub const R_PPC64_ADDR16_HIGHESTA: u32 = 42;
-pub const R_PPC64_REL64: u32 = 44;
-pub const R_PPC64_TOC16: u32 = 47;
-pub const R_PPC64_TOC16_LO: u32 = 48;
-pub const R_PPC64_TOC16_HI: u32 = 49;
-pub const R_PPC64_TOC16_HA: u32 = 50;
-pub const R_PPC64_ADDR16_DS: u32 = 56;
-pub const R_PPC64_ADDR16_LO_DS: u32 = 57;
-pub const R_PPC64_GOT16_DS: u32 = 58;
-pub const R_PPC64_GOT16_LO_DS: u32 = 59;
-pub const R_PPC64_PLT16_LO_DS: u32 = 60;
-pub const R_PPC64_TOC16_DS: u32 = 63;
-pub const R_PPC64_TOC16_LO_DS: u32 = 64;
-pub const R_PPC64_TLS: u32 = 67;
-pub const R_PPC64_DTPMOD64: u32 = 68;
-pub const R_PPC64_TPREL16: u32 = 69;
-pub const R_PPC64_TPREL16_LO: u32 = 70;
-pub const R_PPC64_TPREL16_HI: u32 = 71;
-pub const R_PPC64_TPREL16_HA: u32 = 72;
-pub const R_PPC64_TPREL64: u32 = 73;
-pub const R_PPC64_DTPREL16: u32 = 74;
-pub const R_PPC64_DTPREL16_LO: u32 = 75;
-pub const R_PPC64_DTPREL16_HI: u32 = 76;
-pub const R_PPC64_DTPREL16_HA: u32 = 77;
-pub const R_PPC64_DTPREL64: u32 = 78;
-pub const R_PPC64_GOT_TLSGD16: u32 = 79;
-pub const R_PPC64_GOT_TLSGD16_LO: u32 = 80;
-pub const R_PPC64_GOT_TLSGD16_HI: u32 = 81;
-pub const R_PPC64_GOT_TLSGD16_HA: u32 = 82;
-pub const R_PPC64_GOT_TLSLD16: u32 = 83;
-pub const R_PPC64_GOT_TLSLD16_LO: u32 = 84;
-pub const R_PPC64_GOT_TLSLD16_HI: u32 = 85;
-pub const R_PPC64_GOT_TLSLD16_HA: u32 = 86;
-pub const R_PPC64_GOT_TPREL16_DS: u32 = 87;
-pub const R_PPC64_GOT_TPREL16_LO_DS: u32 = 88;
-pub const R_PPC64_GOT_TPREL16_HI: u32 = 89;
-pub const R_PPC64_GOT_TPREL16_HA: u32 = 90;
-pub const R_PPC64_GOT_DTPREL16_DS: u32 = 91;
-pub const R_PPC64_GOT_DTPREL16_LO_DS: u32 = 92;
-pub const R_PPC64_GOT_DTPREL16_HI: u32 = 93;
-pub const R_PPC64_GOT_DTPREL16_HA: u32 = 94;
-pub const R_PPC64_TPREL16_DS: u32 = 95;
-pub const R_PPC64_TPREL16_LO_DS: u32 = 96;
-pub const R_PPC64_TPREL16_HIGHER: u32 = 97;
-pub const R_PPC64_TPREL16_HIGHERA: u32 = 98;
-pub const R_PPC64_TPREL16_HIGHEST: u32 = 99;
-pub const R_PPC64_TPREL16_HIGHESTA: u32 = 100;
-pub const R_PPC64_DTPREL16_DS: u32 = 101;
-pub const R_PPC64_DTPREL16_LO_DS: u32 = 102;
-pub const R_PPC64_DTPREL16_HIGHER: u32 = 103;
-pub const R_PPC64_DTPREL16_HIGHERA: u32 = 104;
-pub const R_PPC64_DTPREL16_HIGHEST: u32 = 105;
-pub const R_PPC64_DTPREL16_HIGHESTA: u32 = 106;
-pub const R_PPC64_TLSGD: u32 = 107;
-pub const R_PPC64_TLSLD: u32 = 108;
-pub const R_PPC64_ADDR16_HIGH: u32 = 110;
-pub const R_PPC64_ADDR16_HIGHA: u32 = 111;
-pub const R_PPC64_TPREL16_HIGH: u32 = 112;
-pub const R_PPC64_TPREL16_HIGHA: u32 = 113;
-pub const R_PPC64_DTPREL16_HIGH: u32 = 114;
-pub const R_PPC64_DTPREL16_HIGHA: u32 = 115;
-pub const R_PPC64_REL24_NOTOC: u32 = 116;
-/// Power9-compatible TOC-less call, emitted by GNU as for `bl symbol@notoc`.
-pub const R_PPC64_REL24_P9NOTOC: u32 = 124;
-pub const R_PPC64_ENTRY: u32 = 118;
-pub const R_PPC64_PLTSEQ: u32 = 119;
-pub const R_PPC64_PLTCALL: u32 = 120;
-pub const R_PPC64_PLTSEQ_NOTOC: u32 = 121;
-pub const R_PPC64_PLTCALL_NOTOC: u32 = 122;
-pub const R_PPC64_PCREL_OPT: u32 = 123;
-pub const R_PPC64_D34: u32 = 128;
-pub const R_PPC64_D34_LO: u32 = 129;
-pub const R_PPC64_D34_HI30: u32 = 130;
-pub const R_PPC64_D34_HA30: u32 = 131;
-pub const R_PPC64_ADDR16_HIGHER34: u32 = 136;
-pub const R_PPC64_ADDR16_HIGHERA34: u32 = 137;
-pub const R_PPC64_ADDR16_HIGHEST34: u32 = 138;
-pub const R_PPC64_ADDR16_HIGHESTA34: u32 = 139;
-pub const R_PPC64_REL16DX_HA: u32 = 246;
-pub const R_PPC64_PCREL34: u32 = 132;
-pub const R_PPC64_GOT_PCREL34: u32 = 133;
-pub const R_PPC64_PLT_PCREL34: u32 = 134;
-pub const R_PPC64_PLT_PCREL34_NOTOC: u32 = 135;
-pub const R_PPC64_TPREL34: u32 = 146;
-pub const R_PPC64_DTPREL34: u32 = 147;
-pub const R_PPC64_GOT_TLSGD_PCREL34: u32 = 148;
-pub const R_PPC64_GOT_TLSLD_PCREL34: u32 = 149;
-pub const R_PPC64_GOT_TPREL_PCREL34: u32 = 150;
-/// ELFv1's IFUNC relocation for a descriptor slot: the loader calls the
-/// resolver and copies the descriptor it returns.
-pub const R_PPC64_JMP_IREL: u32 = 247;
-pub const R_PPC64_IRELATIVE: u32 = 248;
-pub const R_PPC64_REL16: u32 = 249;
-pub const R_PPC64_REL16_LO: u32 = 250;
-pub const R_PPC64_REL16_HI: u32 = 251;
-pub const R_PPC64_REL16_HA: u32 = 252;
+bald_indexed_names::define_relocations! {
+    pub R_PPC64_NONE = 0,
+    pub R_PPC64_ADDR32 = 1,
+    pub R_PPC64_ADDR24 = 2,
+    pub R_PPC64_ADDR16 = 3,
+    pub R_PPC64_ADDR16_LO = 4,
+    pub R_PPC64_ADDR16_HI = 5,
+    pub R_PPC64_ADDR16_HA = 6,
+    pub R_PPC64_ADDR14 = 7,
+    pub R_PPC64_ADDR14_BRTAKEN = 8,
+    pub R_PPC64_ADDR14_BRNTAKEN = 9,
+    pub R_PPC64_REL24 = 10,
+    pub R_PPC64_REL14 = 11,
+    pub R_PPC64_REL14_BRTAKEN = 12,
+    pub R_PPC64_REL14_BRNTAKEN = 13,
+    pub R_PPC64_GOT16 = 14,
+    pub R_PPC64_GOT16_LO = 15,
+    pub R_PPC64_GOT16_HI = 16,
+    pub R_PPC64_GOT16_HA = 17,
+    pub R_PPC64_COPY = 19,
+    pub R_PPC64_GLOB_DAT = 20,
+    pub R_PPC64_JMP_SLOT = 21,
+    pub R_PPC64_RELATIVE = 22,
+    pub R_PPC64_REL32 = 26,
+    pub R_PPC64_PLT16_LO = 29,
+    pub R_PPC64_PLT16_HI = 30,
+    pub R_PPC64_PLT16_HA = 31,
+    R_PPC64_ADDR64 = bald_elf_ppc64_abi::R_PPC64_ADDR64,
+    pub R_PPC64_ADDR16_HIGHER = 39,
+    pub R_PPC64_ADDR16_HIGHERA = 40,
+    pub R_PPC64_ADDR16_HIGHEST = 41,
+    pub R_PPC64_ADDR16_HIGHESTA = 42,
+    pub R_PPC64_REL64 = 44,
+    pub R_PPC64_TOC16 = 47,
+    pub R_PPC64_TOC16_LO = 48,
+    pub R_PPC64_TOC16_HI = 49,
+    pub R_PPC64_TOC16_HA = 50,
+    R_PPC64_TOC = bald_elf_ppc64_abi::R_PPC64_TOC,
+    pub R_PPC64_ADDR16_DS = 56,
+    pub R_PPC64_ADDR16_LO_DS = 57,
+    pub R_PPC64_GOT16_DS = 58,
+    pub R_PPC64_GOT16_LO_DS = 59,
+    pub R_PPC64_PLT16_LO_DS = 60,
+    pub R_PPC64_TOC16_DS = 63,
+    pub R_PPC64_TOC16_LO_DS = 64,
+    pub R_PPC64_TLS = 67,
+    pub R_PPC64_DTPMOD64 = 68,
+    pub R_PPC64_TPREL16 = 69,
+    pub R_PPC64_TPREL16_LO = 70,
+    pub R_PPC64_TPREL16_HI = 71,
+    pub R_PPC64_TPREL16_HA = 72,
+    pub R_PPC64_TPREL64 = 73,
+    pub R_PPC64_DTPREL16 = 74,
+    pub R_PPC64_DTPREL16_LO = 75,
+    pub R_PPC64_DTPREL16_HI = 76,
+    pub R_PPC64_DTPREL16_HA = 77,
+    pub R_PPC64_DTPREL64 = 78,
+    pub R_PPC64_GOT_TLSGD16 = 79,
+    pub R_PPC64_GOT_TLSGD16_LO = 80,
+    pub R_PPC64_GOT_TLSGD16_HI = 81,
+    pub R_PPC64_GOT_TLSGD16_HA = 82,
+    pub R_PPC64_GOT_TLSLD16 = 83,
+    pub R_PPC64_GOT_TLSLD16_LO = 84,
+    pub R_PPC64_GOT_TLSLD16_HI = 85,
+    pub R_PPC64_GOT_TLSLD16_HA = 86,
+    pub R_PPC64_GOT_TPREL16_DS = 87,
+    pub R_PPC64_GOT_TPREL16_LO_DS = 88,
+    pub R_PPC64_GOT_TPREL16_HI = 89,
+    pub R_PPC64_GOT_TPREL16_HA = 90,
+    pub R_PPC64_GOT_DTPREL16_DS = 91,
+    pub R_PPC64_GOT_DTPREL16_LO_DS = 92,
+    pub R_PPC64_GOT_DTPREL16_HI = 93,
+    pub R_PPC64_GOT_DTPREL16_HA = 94,
+    pub R_PPC64_TPREL16_DS = 95,
+    pub R_PPC64_TPREL16_LO_DS = 96,
+    pub R_PPC64_TPREL16_HIGHER = 97,
+    pub R_PPC64_TPREL16_HIGHERA = 98,
+    pub R_PPC64_TPREL16_HIGHEST = 99,
+    pub R_PPC64_TPREL16_HIGHESTA = 100,
+    pub R_PPC64_DTPREL16_DS = 101,
+    pub R_PPC64_DTPREL16_LO_DS = 102,
+    pub R_PPC64_DTPREL16_HIGHER = 103,
+    pub R_PPC64_DTPREL16_HIGHERA = 104,
+    pub R_PPC64_DTPREL16_HIGHEST = 105,
+    pub R_PPC64_DTPREL16_HIGHESTA = 106,
+    pub R_PPC64_TLSGD = 107,
+    pub R_PPC64_TLSLD = 108,
+    pub R_PPC64_ADDR16_HIGH = 110,
+    pub R_PPC64_ADDR16_HIGHA = 111,
+    pub R_PPC64_TPREL16_HIGH = 112,
+    pub R_PPC64_TPREL16_HIGHA = 113,
+    pub R_PPC64_DTPREL16_HIGH = 114,
+    pub R_PPC64_DTPREL16_HIGHA = 115,
+    pub R_PPC64_REL24_NOTOC = 116,
+    pub R_PPC64_ENTRY = 118,
+    pub R_PPC64_PLTSEQ = 119,
+    pub R_PPC64_PLTCALL = 120,
+    pub R_PPC64_PLTSEQ_NOTOC = 121,
+    pub R_PPC64_PLTCALL_NOTOC = 122,
+    pub R_PPC64_PCREL_OPT = 123,
+    pub R_PPC64_PCREL34 = 132,
+    pub R_PPC64_GOT_PCREL34 = 133,
+    pub R_PPC64_PLT_PCREL34 = 134,
+    pub R_PPC64_PLT_PCREL34_NOTOC = 135,
+    pub R_PPC64_TPREL34 = 146,
+    pub R_PPC64_DTPREL34 = 147,
+    pub R_PPC64_GOT_TLSGD_PCREL34 = 148,
+    pub R_PPC64_GOT_TLSLD_PCREL34 = 149,
+    pub R_PPC64_GOT_TPREL_PCREL34 = 150,
+    /// ELFv1's IFUNC relocation for a descriptor slot: the loader calls the
+    /// resolver and copies the descriptor it returns.
+    pub R_PPC64_JMP_IREL = 247,
+    pub R_PPC64_IRELATIVE = 248,
+    pub R_PPC64_REL16 = 249,
+    pub R_PPC64_REL16_LO = 250,
+    pub R_PPC64_REL16_HI = 251,
+    pub R_PPC64_REL16_HA = 252,
+    /// Power9-compatible TOC-less call, emitted by GNU as for `bl symbol@notoc`.
+    pub R_PPC64_REL24_P9NOTOC = 124,
+    pub R_PPC64_D34 = 128,
+    pub R_PPC64_D34_LO = 129,
+    pub R_PPC64_D34_HI30 = 130,
+    pub R_PPC64_D34_HA30 = 131,
+    pub R_PPC64_ADDR16_HIGHER34 = 136,
+    pub R_PPC64_ADDR16_HIGHERA34 = 137,
+    pub R_PPC64_ADDR16_HIGHEST34 = 138,
+    pub R_PPC64_ADDR16_HIGHESTA34 = 139,
+    pub R_PPC64_REL16DX_HA = 246,
+}
 
 pub const NOP: u32 = 0x6000_0000;
 /// `cror 15, 15, 15` and `cror 31, 31, 31`, which GCC once emitted in place
@@ -512,189 +516,6 @@ pub const fn dt_glink(plt_addr: u64) -> u64 {
     plt_addr + PLT_GLINK - 32
 }
 
-pub fn rtype_name(rtype: u32) -> Option<&'static str> {
-    use bald_elf_ppc64_abi::{R_PPC64_ADDR64, R_PPC64_TOC};
-    #[rustfmt::skip]
-    const NAMES: bald_indexed_names::IndexedNames<124> =
-        bald_indexed_names::IndexedNames::new(concat!(
-            "R_PPC64_NONE\0", "R_PPC64_ADDR32\0", "R_PPC64_ADDR24\0",
-            "R_PPC64_ADDR16\0", "R_PPC64_ADDR16_LO\0", "R_PPC64_ADDR16_HI\0",
-            "R_PPC64_ADDR16_HA\0", "R_PPC64_ADDR14\0", "R_PPC64_ADDR14_BRTAKEN\0",
-            "R_PPC64_ADDR14_BRNTAKEN\0", "R_PPC64_REL24\0", "R_PPC64_REL14\0",
-            "R_PPC64_REL14_BRTAKEN\0", "R_PPC64_REL14_BRNTAKEN\0", "R_PPC64_GOT16\0",
-            "R_PPC64_GOT16_LO\0", "R_PPC64_GOT16_HI\0", "R_PPC64_GOT16_HA\0",
-            "R_PPC64_COPY\0", "R_PPC64_GLOB_DAT\0", "R_PPC64_JMP_SLOT\0",
-            "R_PPC64_RELATIVE\0", "R_PPC64_REL32\0", "R_PPC64_PLT16_LO\0",
-            "R_PPC64_PLT16_HI\0", "R_PPC64_PLT16_HA\0", "R_PPC64_ADDR64\0",
-            "R_PPC64_ADDR16_HIGHER\0", "R_PPC64_ADDR16_HIGHERA\0", "R_PPC64_ADDR16_HIGHEST\0",
-            "R_PPC64_ADDR16_HIGHESTA\0", "R_PPC64_REL64\0", "R_PPC64_TOC16\0",
-            "R_PPC64_TOC16_LO\0", "R_PPC64_TOC16_HI\0", "R_PPC64_TOC16_HA\0",
-            "R_PPC64_TOC\0", "R_PPC64_ADDR16_DS\0", "R_PPC64_ADDR16_LO_DS\0",
-            "R_PPC64_GOT16_DS\0", "R_PPC64_GOT16_LO_DS\0", "R_PPC64_PLT16_LO_DS\0",
-            "R_PPC64_TOC16_DS\0", "R_PPC64_TOC16_LO_DS\0", "R_PPC64_TLS\0",
-            "R_PPC64_DTPMOD64\0", "R_PPC64_TPREL16\0", "R_PPC64_TPREL16_LO\0",
-            "R_PPC64_TPREL16_HI\0", "R_PPC64_TPREL16_HA\0", "R_PPC64_TPREL64\0",
-            "R_PPC64_DTPREL16\0", "R_PPC64_DTPREL16_LO\0", "R_PPC64_DTPREL16_HI\0",
-            "R_PPC64_DTPREL16_HA\0", "R_PPC64_DTPREL64\0", "R_PPC64_GOT_TLSGD16\0",
-            "R_PPC64_GOT_TLSGD16_LO\0", "R_PPC64_GOT_TLSGD16_HI\0", "R_PPC64_GOT_TLSGD16_HA\0",
-            "R_PPC64_GOT_TLSLD16\0", "R_PPC64_GOT_TLSLD16_LO\0", "R_PPC64_GOT_TLSLD16_HI\0",
-            "R_PPC64_GOT_TLSLD16_HA\0", "R_PPC64_GOT_TPREL16_DS\0", "R_PPC64_GOT_TPREL16_LO_DS\0",
-            "R_PPC64_GOT_TPREL16_HI\0", "R_PPC64_GOT_TPREL16_HA\0", "R_PPC64_GOT_DTPREL16_DS\0",
-            "R_PPC64_GOT_DTPREL16_LO_DS\0", "R_PPC64_GOT_DTPREL16_HI\0", "R_PPC64_GOT_DTPREL16_HA\0",
-            "R_PPC64_TPREL16_DS\0", "R_PPC64_TPREL16_LO_DS\0", "R_PPC64_TPREL16_HIGHER\0",
-            "R_PPC64_TPREL16_HIGHERA\0", "R_PPC64_TPREL16_HIGHEST\0", "R_PPC64_TPREL16_HIGHESTA\0",
-            "R_PPC64_DTPREL16_DS\0", "R_PPC64_DTPREL16_LO_DS\0", "R_PPC64_DTPREL16_HIGHER\0",
-            "R_PPC64_DTPREL16_HIGHERA\0", "R_PPC64_DTPREL16_HIGHEST\0", "R_PPC64_DTPREL16_HIGHESTA\0",
-            "R_PPC64_TLSGD\0", "R_PPC64_TLSLD\0", "R_PPC64_ADDR16_HIGH\0",
-            "R_PPC64_ADDR16_HIGHA\0", "R_PPC64_TPREL16_HIGH\0", "R_PPC64_TPREL16_HIGHA\0",
-            "R_PPC64_DTPREL16_HIGH\0", "R_PPC64_DTPREL16_HIGHA\0", "R_PPC64_REL24_NOTOC\0",
-            "R_PPC64_ENTRY\0", "R_PPC64_PLTSEQ\0", "R_PPC64_PLTCALL\0",
-            "R_PPC64_PLTSEQ_NOTOC\0", "R_PPC64_PLTCALL_NOTOC\0", "R_PPC64_PCREL_OPT\0",
-            "R_PPC64_PCREL34\0", "R_PPC64_GOT_PCREL34\0", "R_PPC64_PLT_PCREL34\0",
-            "R_PPC64_PLT_PCREL34_NOTOC\0", "R_PPC64_TPREL34\0", "R_PPC64_DTPREL34\0",
-            "R_PPC64_GOT_TLSGD_PCREL34\0", "R_PPC64_GOT_TLSLD_PCREL34\0", "R_PPC64_GOT_TPREL_PCREL34\0",
-            "R_PPC64_JMP_IREL\0", "R_PPC64_IRELATIVE\0", "R_PPC64_REL16\0",
-            "R_PPC64_REL16_LO\0", "R_PPC64_REL16_HI\0", "R_PPC64_REL16_HA\0",
-            "R_PPC64_REL24_P9NOTOC\0",
-            "R_PPC64_D34\0",
-            "R_PPC64_D34_LO\0",
-            "R_PPC64_D34_HI30\0",
-            "R_PPC64_D34_HA30\0",
-            "R_PPC64_ADDR16_HIGHER34\0",
-            "R_PPC64_ADDR16_HIGHERA34\0",
-            "R_PPC64_ADDR16_HIGHEST34\0",
-            "R_PPC64_ADDR16_HIGHESTA34\0",
-            "R_PPC64_REL16DX_HA\0",
-        ));
-    NAMES.get(match rtype {
-        R_PPC64_NONE => 0,
-        R_PPC64_ADDR32 => 1,
-        R_PPC64_ADDR24 => 2,
-        R_PPC64_ADDR16 => 3,
-        R_PPC64_ADDR16_LO => 4,
-        R_PPC64_ADDR16_HI => 5,
-        R_PPC64_ADDR16_HA => 6,
-        R_PPC64_ADDR14 => 7,
-        R_PPC64_ADDR14_BRTAKEN => 8,
-        R_PPC64_ADDR14_BRNTAKEN => 9,
-        R_PPC64_REL24 => 10,
-        R_PPC64_REL14 => 11,
-        R_PPC64_REL14_BRTAKEN => 12,
-        R_PPC64_REL14_BRNTAKEN => 13,
-        R_PPC64_GOT16 => 14,
-        R_PPC64_GOT16_LO => 15,
-        R_PPC64_GOT16_HI => 16,
-        R_PPC64_GOT16_HA => 17,
-        R_PPC64_COPY => 18,
-        R_PPC64_GLOB_DAT => 19,
-        R_PPC64_JMP_SLOT => 20,
-        R_PPC64_RELATIVE => 21,
-        R_PPC64_REL32 => 22,
-        R_PPC64_PLT16_LO => 23,
-        R_PPC64_PLT16_HI => 24,
-        R_PPC64_PLT16_HA => 25,
-        R_PPC64_ADDR64 => 26,
-        R_PPC64_ADDR16_HIGHER => 27,
-        R_PPC64_ADDR16_HIGHERA => 28,
-        R_PPC64_ADDR16_HIGHEST => 29,
-        R_PPC64_ADDR16_HIGHESTA => 30,
-        R_PPC64_REL64 => 31,
-        R_PPC64_TOC16 => 32,
-        R_PPC64_TOC16_LO => 33,
-        R_PPC64_TOC16_HI => 34,
-        R_PPC64_TOC16_HA => 35,
-        R_PPC64_TOC => 36,
-        R_PPC64_ADDR16_DS => 37,
-        R_PPC64_ADDR16_LO_DS => 38,
-        R_PPC64_GOT16_DS => 39,
-        R_PPC64_GOT16_LO_DS => 40,
-        R_PPC64_PLT16_LO_DS => 41,
-        R_PPC64_TOC16_DS => 42,
-        R_PPC64_TOC16_LO_DS => 43,
-        R_PPC64_TLS => 44,
-        R_PPC64_DTPMOD64 => 45,
-        R_PPC64_TPREL16 => 46,
-        R_PPC64_TPREL16_LO => 47,
-        R_PPC64_TPREL16_HI => 48,
-        R_PPC64_TPREL16_HA => 49,
-        R_PPC64_TPREL64 => 50,
-        R_PPC64_DTPREL16 => 51,
-        R_PPC64_DTPREL16_LO => 52,
-        R_PPC64_DTPREL16_HI => 53,
-        R_PPC64_DTPREL16_HA => 54,
-        R_PPC64_DTPREL64 => 55,
-        R_PPC64_GOT_TLSGD16 => 56,
-        R_PPC64_GOT_TLSGD16_LO => 57,
-        R_PPC64_GOT_TLSGD16_HI => 58,
-        R_PPC64_GOT_TLSGD16_HA => 59,
-        R_PPC64_GOT_TLSLD16 => 60,
-        R_PPC64_GOT_TLSLD16_LO => 61,
-        R_PPC64_GOT_TLSLD16_HI => 62,
-        R_PPC64_GOT_TLSLD16_HA => 63,
-        R_PPC64_GOT_TPREL16_DS => 64,
-        R_PPC64_GOT_TPREL16_LO_DS => 65,
-        R_PPC64_GOT_TPREL16_HI => 66,
-        R_PPC64_GOT_TPREL16_HA => 67,
-        R_PPC64_GOT_DTPREL16_DS => 68,
-        R_PPC64_GOT_DTPREL16_LO_DS => 69,
-        R_PPC64_GOT_DTPREL16_HI => 70,
-        R_PPC64_GOT_DTPREL16_HA => 71,
-        R_PPC64_TPREL16_DS => 72,
-        R_PPC64_TPREL16_LO_DS => 73,
-        R_PPC64_TPREL16_HIGHER => 74,
-        R_PPC64_TPREL16_HIGHERA => 75,
-        R_PPC64_TPREL16_HIGHEST => 76,
-        R_PPC64_TPREL16_HIGHESTA => 77,
-        R_PPC64_DTPREL16_DS => 78,
-        R_PPC64_DTPREL16_LO_DS => 79,
-        R_PPC64_DTPREL16_HIGHER => 80,
-        R_PPC64_DTPREL16_HIGHERA => 81,
-        R_PPC64_DTPREL16_HIGHEST => 82,
-        R_PPC64_DTPREL16_HIGHESTA => 83,
-        R_PPC64_TLSGD => 84,
-        R_PPC64_TLSLD => 85,
-        R_PPC64_ADDR16_HIGH => 86,
-        R_PPC64_ADDR16_HIGHA => 87,
-        R_PPC64_TPREL16_HIGH => 88,
-        R_PPC64_TPREL16_HIGHA => 89,
-        R_PPC64_DTPREL16_HIGH => 90,
-        R_PPC64_DTPREL16_HIGHA => 91,
-        R_PPC64_REL24_NOTOC => 92,
-        R_PPC64_REL24_P9NOTOC => 114,
-        R_PPC64_ENTRY => 93,
-        R_PPC64_PLTSEQ => 94,
-        R_PPC64_PLTCALL => 95,
-        R_PPC64_PLTSEQ_NOTOC => 96,
-        R_PPC64_PLTCALL_NOTOC => 97,
-        R_PPC64_PCREL_OPT => 98,
-        R_PPC64_PCREL34 => 99,
-        R_PPC64_GOT_PCREL34 => 100,
-        R_PPC64_PLT_PCREL34 => 101,
-        R_PPC64_PLT_PCREL34_NOTOC => 102,
-        R_PPC64_TPREL34 => 103,
-        R_PPC64_DTPREL34 => 104,
-        R_PPC64_GOT_TLSGD_PCREL34 => 105,
-        R_PPC64_GOT_TLSLD_PCREL34 => 106,
-        R_PPC64_GOT_TPREL_PCREL34 => 107,
-        R_PPC64_JMP_IREL => 108,
-        R_PPC64_IRELATIVE => 109,
-        R_PPC64_REL16 => 110,
-        R_PPC64_REL16_LO => 111,
-        R_PPC64_REL16_HI => 112,
-        R_PPC64_REL16_HA => 113,
-        R_PPC64_D34 => 115,
-        R_PPC64_D34_LO => 116,
-        R_PPC64_D34_HI30 => 117,
-        R_PPC64_D34_HA30 => 118,
-        R_PPC64_ADDR16_HIGHER34 => 119,
-        R_PPC64_ADDR16_HIGHERA34 => 120,
-        R_PPC64_ADDR16_HIGHEST34 => 121,
-        R_PPC64_ADDR16_HIGHESTA34 => 122,
-        R_PPC64_REL16DX_HA => 123,
-        _ => return None,
-    })
-}
-
 /// How many bytes from its instruction a relocation may touch, for the
 /// bounds check ahead of it. The TLS markers rewrite the call and the `nop`
 /// after it. A plain 16-bit field (`halfword_field`) touches its halfword
@@ -702,7 +523,6 @@ pub fn rtype_name(rtype: u32) -> Option<&'static str> {
 /// instruction, so a field that fails this check may still be in bounds.
 #[inline]
 pub fn reloc_width(rtype: u32) -> usize {
-    use bald_elf_ppc64_abi::{R_PPC64_ADDR64, R_PPC64_TOC};
     match rtype {
         // `R_PPC64_TOC` is a descriptor's doubleword, written as ADDR64 is.
         R_PPC64_ADDR64 | R_PPC64_TOC | R_PPC64_REL64 | R_PPC64_DTPREL64 | R_PPC64_TPREL64 => 8,
@@ -727,8 +547,8 @@ pub fn reloc_width(rtype: u32) -> usize {
 fn relocation_start(rtype: u32, offset: usize) -> usize {
     if matches!(
         rtype,
-        bald_elf_ppc64_abi::R_PPC64_ADDR64
-            | bald_elf_ppc64_abi::R_PPC64_TOC
+        R_PPC64_ADDR64
+            | R_PPC64_TOC
             | R_PPC64_REL64
             | R_PPC64_DTPREL64
             | R_PPC64_TPREL64
@@ -837,4 +657,15 @@ pub fn toc_relative16(rtype: u32) -> bool {
             | R_PPC64_GOT_TLSLD16
             | R_PPC64_GOT_TPREL16_DS
     )
+}
+
+#[test]
+fn relocation_names_follow_abi_numbers_across_gaps() {
+    assert_eq!(rtype_name(0), Some("R_PPC64_NONE"));
+    assert_eq!(rtype_name(18), None);
+    assert_eq!(rtype_name(38), Some("R_PPC64_ADDR64"));
+    assert_eq!(rtype_name(51), Some("R_PPC64_TOC"));
+    assert_eq!(rtype_name(124), Some("R_PPC64_REL24_P9NOTOC"));
+    assert_eq!(rtype_name(246), Some("R_PPC64_REL16DX_HA"));
+    assert_eq!(rtype_name(u32::MAX), None);
 }

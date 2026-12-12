@@ -37,6 +37,28 @@ impl<const N: usize> IndexedNames<N> {
     }
 }
 
+/// Define ELF relocation constants and their diagnostic names together.
+/// The local enum numbers the strings in declaration order, independently
+/// of the sparse relocation numbers assigned by the ABI.
+#[macro_export]
+macro_rules! define_relocations {
+    ($($(#[$attr:meta])* $vis:vis $name:ident = $value:expr),+ $(,)?) => {
+        $($(#[$attr])* $vis const $name: u32 = $value;)+
+
+        pub fn rtype_name(rtype: u32) -> Option<&'static str> {
+            #[allow(non_camel_case_types, reason = "use the ABI spellings as indices")]
+            enum Index { $($name,)+ Count }
+
+            const NAMES: $crate::IndexedNames<{ Index::Count as usize }> =
+                $crate::IndexedNames::new(concat!($(stringify!($name), "\0",)+));
+            NAMES.get(match rtype {
+                $($name => Index::$name as usize,)+
+                _ => return None,
+            })
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::IndexedNames;
