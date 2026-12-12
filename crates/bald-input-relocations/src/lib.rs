@@ -246,7 +246,7 @@ fn parse_impl<'link, const LLD: bool>(
                 };
                 tables.install(slots, target, Relocations::Full(&[]));
                 if !bytes.is_empty() {
-                    if !(nsyms != 0) {
+                    let Some(nsyms) = std::num::NonZeroU32::new(nsyms) else {
                         return Err(msg(format!("{name}: profile REL has no symbol table entries")));
                     };
                     lazy.push(LazyRelocations::profile(target as u32, bytes, nsyms));
@@ -273,21 +273,19 @@ fn parse_impl<'link, const LLD: bool>(
                     let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
                         .with_context(|| format!("{name}: bad CREL section"))?;
                     let invalid = || format!("{name}: invalid CREL relocation table");
-                    let count = bald_elf_crel::count(bytes).with_context(invalid)?;
+                    let table = bald_elf_crel::CrelTable::parse(bytes).with_context(invalid)?;
+                    let count = table.count();
                     let elf32 = data.get(bald_elf_types::EI_WIDENED_ELF32) == Some(&bald_elf_types::ELFCLASS32);
                     if count > 0 && !graph_source && !elf32 {
                         // Non-allocated targets skip symbol validation (see
                         // above), so nothing needs the records before use.
                         tables.install(slots, target, Relocations::Full(&[]));
-                        lazy.push(LazyRelocations::new(target as u32, bytes, count));
+                        lazy.push(LazyRelocations::new(target as u32, table));
                         continue;
                     }
-                    let (decoded, max_symbol) = if elf32 {
-                        decoded::retained32(storage, bytes)
-                    } else {
-                        decoded::retained(storage, bytes, count)
-                    }
-                    .with_context(invalid)?;
+                    let (decoded, max_symbol) =
+                        if elf32 { decoded::retained32(storage, bytes) } else { decoded::retained(storage, table) }
+                            .with_context(invalid)?;
                     if count > 0 && max_symbol >= nsyms && target_header.sh_flags & SHF_ALLOC != 0 {
                         return Err(msg(format!(
                             "{name}: relocation references symbol {} but the table has {}",
