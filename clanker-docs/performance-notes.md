@@ -1966,6 +1966,36 @@ pages`.
   but turning off the cache also drops the patching layout of the build's
   binaries. Part of the remaining gap is that cache's background work.
 
+**Memory contention is what Bald suffers from (Bald 1cb5850632, LLD
+22.1.8).** In the busy build Bald's links lose their quiet advantage: one
+thread does the 87 test links in 85 s of CPU against LLD's 159 quiet, but
+busy their links cost about the same, as Bald's instructions per cycle fall
+57% to LLD's 19%. A controlled test isolates why: one captured link, both
+linkers on one thread (`--threads=1`, `/threads:1`), beside 15 threads of one
+kind of load on the 16 hardware threads, so nothing waits for a CPU.
+Medians of 5 (scripts on the host: `contention.py`, `loadgen`):
+
+| Slowdown beside 15 threads of | arithmetic | random reads in 256 KiB | random reads in 256 MiB | 64 MiB copies | page faults |
+|---|---:|---:|---:|---:|---:|
+| `ruff_python_semantic`, Bald (0.269 s alone) | 1.31x | 1.39x | 2.43x | 17.9x | 4.11x |
+| same, LLD (0.514 s alone) | 1.25x | 1.34x | 1.63x | 8.65x | 3.68x |
+| `ty_test`, Bald (1.546 s alone) | 1.26x | 1.35x | 2.37x | 16.7x | 4.25x |
+| same, LLD (2.784 s alone) | 1.26x | 1.36x | 1.68x | 8.98x | 3.76x |
+
+- Sharing a core costs both linkers the same, as the 8-CPU test found.
+- Memory latency and bandwidth cost Bald about twice what they cost LLD:
+  under saturated bandwidth the two finish within 10% of each other
+  (`ty_test` 25.9 s against 25.0).
+- Every phase slows (9-24x under the copies). By time, PDB type merging
+  leads (`ty_test` 460 ms to 9.6 s), then global records (116 ms to 2.6 s),
+  the MSF write, module collection and streams, and section GC.
+- Bald's lookups chain dependent misses. A type-table probe goes through
+  `heads` to the `next` chain, then the record offsets, then the record
+  bytes. Each must arrive before the next starts, so slower memory multiplies
+  them. Copies, being sequential, are cheap, which is why removing them did
+  not help. Fewer dependent misses per lookup, and more in flight at once,
+  is the direction.
+
 **Correction: the edit loop is a tie, and shared cores are not the cause.**
 The comparison below (Bald 26.62 s against LLD's 25.45) came from one run in
 one block order. Two runs in opposite orders, 12 kept edits each, Bald
