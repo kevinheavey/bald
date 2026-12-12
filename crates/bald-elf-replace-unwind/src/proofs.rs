@@ -3,10 +3,10 @@ use super::merge_table;
 /// A caller replaces one of two functions. The new FDE can sort before,
 /// between, or after the original rows, or describe the kept function's PC.
 #[kani::proof]
-#[kani::unwind(20)]
+#[kani::unwind(3)]
 fn rewritten_unwind_table_matches_fresh_rows() {
     const BASE: u64 = 1 << 32;
-    let relative: [(i32, i32); 3] = kani::any();
+    let relative: [(i32, i32); 3] = [kani::any(), kani::any(), kani::any()];
     kani::assume(relative[0] < relative[1]);
     let retire = usize::from(kani::any::<bool>());
     let put = kani::any::<bool>();
@@ -28,14 +28,17 @@ fn rewritten_unwind_table_matches_fresh_rows() {
         written += bytes.len();
     })
     .unwrap();
-    assert!(output[..8] == prefix);
-    assert!(output[8..12] == (1 + u32::from(put)).to_le_bytes());
+    // Compare fixed-size words so the byte comparisons do not set the
+    // unwind bound for the nested merge loops.
+    let word = |at| u64::from_le_bytes(output[at..at + 8].try_into().unwrap());
+    assert!(word(0) == u64::from_le_bytes(prefix));
+    assert!(u32::from_le_bytes(output[8..12].try_into().unwrap()) == 1 + u32::from(put));
     assert!(written == if put { 28 } else { 20 });
     let kept = relative[1 - retire];
     let first = if put { kept.min(relative[2]) } else { kept };
-    assert!(output[12..20] == row(first));
+    assert!(word(12) == u64::from_le_bytes(row(first)));
     if put {
-        assert!(output[20..28] == row(kept.max(relative[2])));
+        assert!(word(20) == u64::from_le_bytes(row(kept.max(relative[2]))));
     }
     kani::cover!(
         put && relative[2].0 == relative[retire].0 && relative[2].1 != relative[retire].1,
@@ -72,27 +75,15 @@ fn fixture_fde(at: usize) -> bald_elf_replace_eh::Fde {
 
 // The CIE and FDE layout are fixed for all possible PCs and lengths. Check the
 // real parser separately so its byte loops do not depend on the retirement path.
-fn check_fixture_fde(at: usize) {
+#[kani::proof]
+#[kani::unwind(4)]
+fn indexed_fdes_have_the_fixture_layout() {
+    // Both offsets share one CIE. A symbolic choice checks both parsings
+    // without translating the same augmentation decoder twice.
+    let at = if kani::any() { 20 } else { 40 };
     let records = frame_records(kani::any(), kani::any());
     let actual = bald_elf_replace_eh::fde_at(&records, at).unwrap();
-    let expected = fixture_fde(at);
-    assert_eq!((actual.start, actual.end, actual.cie), (expected.start, expected.end, expected.cie));
-    assert_eq!(
-        (actual.begin, actual.range, actual.encoding, actual.lsda),
-        (expected.begin, expected.range, expected.encoding, expected.lsda)
-    );
-}
-
-#[kani::proof]
-#[kani::unwind(5)]
-fn first_indexed_fde_has_the_fixture_layout() {
-    check_fixture_fde(20);
-}
-
-#[kani::proof]
-#[kani::unwind(5)]
-fn second_indexed_fde_has_the_fixture_layout() {
-    check_fixture_fde(40);
+    assert!(actual == fixture_fde(at));
 }
 
 /// A search row identifies an FDE by its address. Retiring a code range
