@@ -23,6 +23,16 @@ pub fn bounded(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// A new archive member must not introduce exports or retained symbols.
+/// The patch only places chunks reached through changed code and data.
+pub fn adds_exports(object: &Object<'_>, all: bool, dynamic: bool, optional: &[String]) -> bool {
+    !object.exports.is_empty()
+        || object.symbols.iter().filter(|s| !s.undefined()).any(|s| {
+            s.flags & 0xa0 != 0
+                || (!s.local() && (all || (dynamic && s.flags & 4 == 0) || optional.iter().any(|name| name == s.name)))
+        })
+}
+
 /// The object's constructors (priority and function), the exports it
 /// names itself and its data in [`bounded`] segments (by size and
 /// alignment), hashed and sorted: a patch places none of them anew.

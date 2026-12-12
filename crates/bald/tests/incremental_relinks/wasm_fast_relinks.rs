@@ -2306,3 +2306,91 @@ fn re_placed_units_add_their_target_features() {
     assert!(fresh.contains(&"+simd128".to_owned()), "{fresh:?}");
     assert_eq!(target_features(&t.path("out.wasm")), fresh, "{log}");
 }
+
+/// The names `path` exports, sorted, when Node is available.
+fn export_names(path: &Path) -> Option<String> {
+    let script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+        console.log(WebAssembly.Module.exports(m).map(e => e.name).sort().join(','))";
+    let out = Command::new("node").args(["-e", script]).arg(path).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// Memory from `__data_end` up is free: a re-place that adds data must
+/// keep it below `__data_end`, without giving up the re-place.
+/// `run` clears the bytes after `__data_end` before it reads the data.
+#[test]
+fn re_places_keep_new_data_below_data_end() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental", "--stack-first"]);
+    let a = "extern char __data_end;\nint g(int);\n\
+             __attribute__((export_name(\"run\"))) int run(void) {\n\
+             char *p = &__data_end; for (int i = 0; i < 64; i++) p[i] = 0x77; return g(1); }\n";
+    let units = |t: &mut Relink, b: &str| {
+        t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
+    };
+    units(&mut t, "int t[4] = {1, 2, 3, 4};\nint g(int x) { return x * 3 + t[x & 3]; }\n");
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(
+        &mut t,
+        "int t[4] = {1, 2, 3, 4};\nstatic int u[4] = {9, 9, 9, 9};\n\
+         int g(int x) { return x * 3 + t[x & 3] + u[x & 3]++; }\n",
+    );
+    let log = t.link("out.wasm", &[]);
+    assert_eq!(verdict(&log), Verdict::Replace, "{}", String::from_utf8_lossy(&log.stderr));
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let Some(ran) = run(&t.path("scratch/out.wasm")) {
+        assert_eq!(ran, "14");
+        assert_eq!(run(&t.path("out.wasm")).as_deref(), Some("14"), "{}", String::from_utf8_lossy(&log.stderr));
+    }
+}
+
+/// A re-place that comes to use an archive member the link left out
+/// must export what `--export-all` or `--export-dynamic` exports from it,
+/// as a scratch link does, or link in full.
+#[test]
+fn re_places_export_pulled_members_like_the_link() {
+    if skip() {
+        return;
+    }
+    for flag in ["--export-all", "--export-dynamic"] {
+        let mut t = Relink::new(&["--incremental", flag]);
+        let member = t.compile(
+            "l1.c",
+            "__attribute__((visibility(\"default\"))) int l1(int x) { return x + 40; }\n\
+             int l1b(int x) { return x - 3; }\nint l1data = 5;\n",
+            &["-O1"],
+        );
+        let archive = t.path("libx.a");
+        let ar = Command::new("llvm-ar").arg("rc").arg(&archive).arg(&member).status();
+        if !ar.is_ok_and(|s| s.success()) {
+            eprintln!("skipping: llvm-ar unavailable");
+            return;
+        }
+        let archive = archive.to_string_lossy().into_owned();
+        let a = "int g(int);\n__attribute__((export_name(\"run\"))) int run(void) { return g(2); }\n";
+        let units = |t: &mut Relink, b: &str| {
+            t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
+            t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
+            t.inputs.push(archive.clone());
+        };
+        units(&mut t, "int g(int x) { return x * 3; }\n");
+        assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+        units(&mut t, "int l1(int);\nint g(int x) { return x * 3 + l1(x); }\n");
+        let log = t.link("out.wasm", &[]);
+        assert!(log.status.success(), "{}", String::from_utf8_lossy(&log.stderr));
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+        if let Some(fresh) = export_names(&t.path("scratch/out.wasm")) {
+            assert!(fresh.split(',').any(|name| name == "l1"), "{flag}: {fresh}");
+            assert_eq!(
+                export_names(&t.path("out.wasm")).as_deref(),
+                Some(fresh.as_str()),
+                "{flag}: {}",
+                String::from_utf8_lossy(&log.stderr)
+            );
+            assert_eq!(run(&t.path("out.wasm")), run(&t.path("scratch/out.wasm")), "{flag}");
+        }
+    }
+}

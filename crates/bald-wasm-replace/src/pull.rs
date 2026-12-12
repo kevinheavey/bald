@@ -4,7 +4,7 @@
 //! and only the chunks the patch comes to use are placed anew.
 use crate::{Old, Placing};
 use bald_wasm_object::object::Object;
-use bald_wasm_replace_check::indices::ChunkRef;
+use bald_wasm_replace_check::{adds_exports, indices::ChunkRef};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
 use hashbrown::HashMap;
@@ -44,10 +44,8 @@ fn placing<'a>(
             bald_wasm_replace_image::unique(&mut data, (d.name.as_str(), d.local), d.address);
         }
     } else {
-        // A member the link did not load: loading it may do no more than
-        // define what the patch uses.
-        let exported = object.symbols.iter().any(|s| !s.undefined() && s.flags & 0xa0 != 0);
-        if exported || !object.constructors.is_empty() || !object.comdats.is_empty() || !object.exports.is_empty() {
+        let exported = adds_exports(&object, opts.export_all, opts.export_dynamic, &opts.export_if_defined);
+        if exported || !object.constructors.is_empty() || !object.comdats.is_empty() {
             return Err(format!("{} would bring constructors, exports or COMDATs", pull.name));
         }
     }
