@@ -7,15 +7,17 @@ use std::path::Path;
 use bald_test_support_cli_audit_runner::{Args, FRONTENDS, Task, joined, read_bytes, remove, write};
 
 fn examples() -> Vec<(&'static str, OsString, OsString)> {
-    let mut examples: Vec<(&str, OsString, OsString)> = vec![
+    let examples: Vec<(&str, OsString, OsString)> = vec![
         ("spaces", "input dir/input name.o".into(), "output with spaces".into()),
         ("unicode", "日本語 München/δοκιμή.o".into(), "wynik ćma".into()),
         ("punctuation", "O'Brian & family/input #1.o".into(), "result #1".into()),
         ("leading-at", "./@input.o".into(), "output".into()),
     ];
+    // Unix paths may be any bytes; Windows ones must be valid UTF-16.
     #[cfg(unix)]
-    {
+    let examples = {
         use std::os::unix::ffi::OsStringExt;
+        let mut examples = examples;
         let native = |bytes: &[u8]| OsString::from_vec(bytes.to_vec());
         examples.extend([
             ("backslashes", r"input dir\name.o".into(), r"output dir\name".into()),
@@ -24,7 +26,8 @@ fn examples() -> Vec<(&'static str, OsString, OsString)> {
             ("native-output", "input.o".into(), native(b"output-\xff.bin")),
             ("joined-native-output", "input.o".into(), native(b"output-\xff.bin")),
         ]);
-    }
+        examples
+    };
     examples
 }
 
