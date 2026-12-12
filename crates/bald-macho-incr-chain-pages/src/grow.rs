@@ -7,15 +7,25 @@ use bald_macho_chain_encoding::{
     DYLD_CHAINED_PTR_START_NONE,
 };
 
-// The last 15-bit index (0x7fff) would encode as the empty page
-// sentinel when tagged, so the largest usable index is 0x7ffe.
+struct OverflowIndex(u16);
+impl OverflowIndex {
+    // The last 15-bit index (0x7fff) would encode as the empty page
+    // sentinel when tagged, so the largest usable index is 0x7ffe.
+    #[inline]
+    fn shifted(word: u16, added: u16) -> Option<Self> {
+        let index = (word & !DYLD_CHAINED_PTR_START_MULTI).checked_add(added)?;
+        (index < DYLD_CHAINED_PTR_START_MULTI - 1).then_some(Self(index))
+    }
+    fn encode(self) -> u16 {
+        self.0 | DYLD_CHAINED_PTR_START_MULTI
+    }
+}
 #[inline(always)]
 fn shifted_start(start: u16, added: u16) -> Option<u16> {
     if start == DYLD_CHAINED_PTR_START_NONE || start & DYLD_CHAINED_PTR_START_MULTI == 0 {
         return Some(start);
     }
-    let index = (start & !DYLD_CHAINED_PTR_START_MULTI).checked_add(added)?;
-    (index < DYLD_CHAINED_PTR_START_MULTI - 1).then_some(index | DYLD_CHAINED_PTR_START_MULTI)
+    Some(OverflowIndex::shifted(start, added)?.encode())
 }
 
 pub(super) fn grow(

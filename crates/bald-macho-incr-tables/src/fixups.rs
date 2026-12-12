@@ -36,7 +36,7 @@ pub fn rechain(
             return Some(page);
         }
         let page = bald_macho_incr_chain_pages::page_of(&segments, base, address)?;
-        let segment = &segments[page.0];
+        let segment = &segments[page.0.index()];
         let start = base.checked_add(segment.offset)?.checked_add(page.1.checked_mul(segment.page_size)?)?;
         let end = start.checked_add(segment.page_size)?;
         previous_page = Some((start, end, page));
@@ -50,7 +50,7 @@ pub fn rechain(
     for (address, fixup) in fixups {
         if let Fixup::Bind { name, ordinal, weak, addend, auth } = fixup {
             let page = page_of(*address).ok_or("a bind lies outside chain starts")?;
-            let inline = inline_bind_addend_fits(segments[page.0].arm64e, *auth, *addend);
+            let inline = inline_bind_addend_fits(segments[page.0.index()].arm64e, *auth, *addend);
             let record_addend = if inline { 0 } else { *addend };
             let key = (name.as_slice(), *ordinal, *weak, record_addend);
             let index = match request_index.entry(key) {
@@ -72,13 +72,13 @@ pub fn rechain(
     }
     let bindings = bald_macho_incr_chain_imports::extend(blob, &requests)?;
     let mut binding_requests = binding_requests.into_iter();
-    let mut pages: BTreeMap<(usize, u64), Vec<(u64, u64)>> = BTreeMap::new();
+    let mut pages: BTreeMap<(bald_macho_incr_chain_pages::StartsIndex, u64), Vec<(u64, u64)>> = BTreeMap::new();
     for &(start, end) in freed {
         let mut address = start;
         while address < end {
             let next = if let Some(page) = page_of(address) {
                 pages.entry(page).or_default();
-                let segment = &segments[page.0];
+                let segment = &segments[page.0.index()];
                 base.checked_add(segment.offset)
                     .and_then(|at| (page.1 + 1).checked_mul(segment.page_size)?.checked_add(at))
             } else {
@@ -89,7 +89,7 @@ pub fn rechain(
     }
     for (address, fixup) in fixups {
         let page = page_of(*address).ok_or("a changed object's pointer is where the image has no fixups")?;
-        let segment = &segments[page.0];
+        let segment = &segments[page.0.index()];
         let (kind, auth) = match fixup {
             Fixup::Rebase { target, auth } => (PreparedFixupKind::Rebase { target: *target }, *auth),
             Fixup::Bind { addend, auth, .. } => {
@@ -120,7 +120,7 @@ pub fn rechain(
     let freed = bald_macho_incr_image::ranges::Ranges::new(freed);
     let freed_contains = |address: u64| freed.contains(address);
     for ((segment_index, page), added) in pages {
-        let segment = &segments[segment_index];
+        let segment = &segments[segment_index.index()];
         let stride = if segment.arm64e { 8 } else { 4 };
 
         let page_address = base + segment.offset + page * segment.page_size;

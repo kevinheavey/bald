@@ -229,9 +229,7 @@ pub fn link<'link>(
         objc_msg_send,
         mut got_names,
         mut import_all,
-        mut local_got_names,
-        mut local_got_def,
-        mut local_got_owner,
+        mut local_got,
         pers_names,
         pers_idx,
         cu_entry_count,
@@ -405,14 +403,13 @@ pub fn link<'link>(
         objc_stub_names: &objc_stub_names,
         stub_names: &stub_names,
         got_names: &got_names,
-        local_got_names: &local_got_names,
+        local_got_names: local_got.names(),
         commons: &commons,
         stub_size,
         arch,
-        cu_entry_count,
+        unwind: bald_macho_link_synthetics::UnwindCounts::new(cu_entry_count, cu_lsda_count)?,
         got_const: opts.header.data_const != Some(false),
         header: &opts.header,
-        cu_lsda_count,
         personality_count: pers_names.len(),
         no_unwind_info: opts.no_compact_unwind,
         incremental: opts.header.incremental,
@@ -481,12 +478,7 @@ pub fn link<'link>(
                 &object_names,
                 &globals,
                 &synthetic,
-                bald_macho_discover::far_got::Slots {
-                    imports: &got_names,
-                    names: &mut local_got_names,
-                    defs: &mut local_got_def,
-                    owners: &mut local_got_owner,
-                },
+                bald_macho_discover::far_got::Slots { imports: &got_names, local: &mut local_got },
             ) == 0
         {
             break image;
@@ -501,7 +493,7 @@ pub fn link<'link>(
         bald_macho_link_synthetics::grow_got(
             &mut out_secs,
             &mut synthetic.got,
-            got_names.len() + local_got_names.len(),
+            got_names.len() + local_got.names().len(),
             &opts.header,
         )?;
         if let Some(sizes) = &mut original_extents {
@@ -515,20 +507,14 @@ pub fn link<'link>(
     }
     segments.extend((data_segs.iter()).map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
     let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
-        options: AddressOptions {
-            dylib,
-            static_executable: matches!(mode, bald_macho_core::OutputMode::StaticExecutable),
-            entry: opts.entry,
-            demangle: opts.demangle,
-            stub_size,
-        },
+        options: AddressOptions { mode, entry: opts.entry, demangle: opts.demangle, stub_size },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
         imports: AddressImports {
             stub_names: &stub_names,
             objc_stub_names: &objc_stub_names,
             got_names: &got_names,
-            local_got_names: &local_got_names,
-            local_got_owner: &local_got_owner,
+            local_got_names: local_got.names(),
+            local_got_owner: local_got.owners(),
             tlvp_names: &tlvp_names,
             tlvp_owner: &tlvp_owner,
             all: import_all,
@@ -579,9 +565,7 @@ pub fn link<'link>(
                 objc_stub_names: &objc_stub_names,
                 objc_msg_send,
                 got_names: &got_names,
-                local_got_names: &local_got_names,
-                local_got_def: &local_got_def,
-                local_got_owner: &local_got_owner,
+                local_got: &local_got,
                 tlvp_names: &tlvp_names,
                 tlvp_local: &tlvp_local,
                 tlvp_owner: &tlvp_owner,
@@ -642,7 +626,7 @@ pub fn link<'link>(
                     imported_weak_defs: &imported_weak_defs,
                     import_ordinal: &import_ordinal,
                     weak_imports: &weak_imports,
-                    local_got_names: &local_got_names,
+                    local_got_names: local_got.names(),
                     tlvp_names: &tlvp_names,
                     pers_idx: &pers_idx,
                     stub_names: &stub_names,

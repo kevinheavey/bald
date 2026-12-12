@@ -7,7 +7,10 @@ fn record(name: &'static [u8]) -> Record<'static> {
 
 fn check(bytes: &[u8], format: u32, at: usize, r: &Record<'_>) {
     let id = r.identity;
-    assert_eq!(read_record(bytes, at, format).unwrap(), (id.ordinal, id.weak, r.name_offset, id.addend));
+    assert_eq!(
+        read_record(bytes, at, super::Format::parse(format).unwrap()).unwrap(),
+        (id.ordinal, id.weak, r.name_offset, id.addend)
+    );
     // Check the wire layout independently of the decoder, including the
     // reserved bits in a wide record.
     if format == 3 {
@@ -41,8 +44,9 @@ fn required(r: &Record<'_>) -> u32 {
 #[kani::unwind(3)]
 fn all_formats_preserve_the_wire_fields() {
     let records = [record(b"a")];
-    let format = super::record_format(&records, 1);
+    let format = super::record_format(&records, super::Format::Plain);
     let bytes = encode_records(&records, format);
+    let format = format as u32;
     assert_eq!(format, required(&records[0]));
     assert_eq!(bytes.len(), 2 << format);
     check(&bytes, format, 0, &records[0]);
@@ -59,7 +63,7 @@ fn format_selection_only_widens_when_needed() {
     let old = kani::any_where(|f| (1..=3).contains(f));
     let rows = [record(b"a"), record(b"b"), record(b"a")];
     kani::assume(required(&rows[0]) <= old && required(&rows[1]) <= old);
-    let format = super::record_format(&rows, old);
+    let format = super::record_format(&rows, super::Format::parse(old).unwrap()) as u32;
     assert_eq!(format, old.max(required(&rows[2])));
     kani::cover!(old == 1 && format == 2, "signed addend upgrade");
     kani::cover!(old == 2 && format == 3, "wide upgrade");
@@ -69,7 +73,7 @@ fn format_selection_only_widens_when_needed() {
 fn upgraded<const FORMAT: u32>() {
     let rows = [record(b"a"), record(b"b"), record(b"a")];
     kani::assume(required(&rows[0]) < FORMAT && required(&rows[1]) < FORMAT && required(&rows[2]) == FORMAT);
-    let bytes = encode_records(&rows, FORMAT);
+    let bytes = encode_records(&rows, super::Format::parse(FORMAT).unwrap());
     let width = 2usize << FORMAT;
     assert_eq!(bytes.len(), 3 * width);
     for i in 0..3 {

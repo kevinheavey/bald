@@ -34,11 +34,7 @@ pub struct Discovery {
     pub objc_msg_send: Option<NameId>,
     pub got_names: Vec<NameId>,
     pub import_all: FxHashSet<NameId>,
-    pub local_got_names: Vec<NameId>,
-    pub local_got_def: Vec<Option<Def>>,
-    /// The non-external symbol each local GOT slot is for: such symbols
-    /// are told apart by object and index, not by name.
-    pub local_got_owner: Vec<Option<InputSymbolId>>,
+    pub local_got: bald_macho_link_synthetics::LocalGot,
     pub pers_names: Vec<NameId>,
     pub pers_idx: FxHashMap<SymbolKey, PersonalityId>,
     /// An upper bound on the `__unwind_info` entries.
@@ -274,19 +270,13 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
     //
     // These slots hold an in-image address, so they are rebased, not bound,
     // and they carry INDIRECT_SYMBOL_LOCAL in the indirect symbol table.
-    let mut local_got_names: Vec<NameId> = Vec::new();
-    // The defining object for a slot whose symbol is not global, as for TLVP
-    // below: a local never reaches `globals`.
-    let mut local_got_def: Vec<Option<Def>> = Vec::new();
-    let mut local_got_owner: Vec<Option<InputSymbolId>> = Vec::new();
+    let mut local_got = bald_macho_link_synthetics::LocalGot::default();
     let mut local_got_idx: FxHashMap<SlotKey, LocalGotSlotId> = FxHashMap::default();
     if !objc_stub_names.is_empty()
         && let Some(name) = objc_msg_send.filter(|name| globals.contains_key(name))
     {
         local_got_idx.insert(SlotKey::Name(name), LocalGotSlotId::from_usize_unchecked(0));
-        local_got_names.push(name);
-        local_got_def.push(None);
-        local_got_owner.push(None);
+        local_got.push(name, None, None);
     }
     // Thread-local variable references (TLVP): each unique TLV descriptor a
     // TLVP_LOAD reloc points at gets a slot in __DATA,__thread_ptrs holding
@@ -417,27 +407,23 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
                     stub_names.push(name);
                 }
                 if let std::collections::hash_map::Entry::Vacant(slot) = local_got_idx.entry(SlotKey::Name(name)) {
-                    slot.insert(LocalGotSlotId::from_usize_unchecked(local_got_names.len()));
-                    local_got_names.push(name);
-                    local_got_def.push(None);
-                    local_got_owner.push(None);
+                    slot.insert(LocalGotSlotId::from_usize_unchecked(local_got.names().len()));
+                    local_got.push(name, None, None);
                 }
             }
             SlotEvent::LocalGot(name, def, owner) => {
                 match local_got_idx.get(&SlotKey::new(name, owner)) {
                     // Seen only as undefined so far; take the definition.
-                    Some(&slot) if local_got_def[slot.index()].is_none() => {
-                        local_got_def[slot.index()] = def;
+                    Some(&slot) if local_got.definition(slot).is_none() => {
+                        *local_got.definition(slot) = def;
                     }
                     Some(_) => {}
                     None => {
                         local_got_idx.insert(
                             SlotKey::new(name, owner),
-                            LocalGotSlotId::from_usize_unchecked(local_got_names.len()),
+                            LocalGotSlotId::from_usize_unchecked(local_got.names().len()),
                         );
-                        local_got_names.push(name);
-                        local_got_def.push(def);
-                        local_got_owner.push(owner);
+                        local_got.push(name, def, owner);
                     }
                 }
             }
@@ -562,10 +548,8 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
                 let owner = slot_owner(obj, object_id, symbol_id);
                 if let std::collections::hash_map::Entry::Vacant(slot) = local_got_idx.entry(SlotKey::new(name, owner))
                 {
-                    slot.insert(LocalGotSlotId::from_usize_unchecked(local_got_names.len()));
-                    local_got_names.push(name);
-                    local_got_def.push(section_def(obj, object_id, symbol_id));
-                    local_got_owner.push(owner);
+                    slot.insert(LocalGotSlotId::from_usize_unchecked(local_got.names().len()));
+                    local_got.push(name, section_def(obj, object_id, symbol_id), owner);
                 }
             } else if undefined_personality.is_none() {
                 undefined_personality = Some((name, object_id));
@@ -578,9 +562,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
         objc_msg_send,
         got_names,
         import_all,
-        local_got_names,
-        local_got_def,
-        local_got_owner,
+        local_got,
         pers_names,
         pers_idx,
         cu_entry_count,
@@ -680,8 +662,8 @@ mod tests {
                     },
                 )
             });
-            assert_eq!(found.local_got_names, [name]);
-            assert!(matches!(found.local_got_def.as_slice(),
+            assert_eq!(found.local_got.names(), [name]);
+            assert!(matches!(found.local_got.slots().map(|(_,d,_)|d).collect::<Vec<_>>().as_slice(),
                 [Some(Def::Section { obj, sect, value: 8 })]
                     if obj.index() == 1 && sect.index() == 0));
             if has_dyld {
@@ -775,7 +757,7 @@ mod tests {
             assert_eq!(found.import_all.contains(&objc), flat_ok);
             assert!(!found.import_all.contains(&defined));
             assert!(!found.import_all.contains(&common));
-            assert_eq!(found.local_got_names, [defined, common]);
+            assert_eq!(found.local_got.names(), [defined, common]);
         }
     }
 

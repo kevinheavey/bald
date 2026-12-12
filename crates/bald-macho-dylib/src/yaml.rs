@@ -29,14 +29,24 @@ struct Lists {
     allowable_clients: Vec<String>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ClientCheckpoint {
+    start: usize,
+    policy: bool,
+}
+impl ClientCheckpoint {
+    fn restore(self, lists: &mut Lists, inlined: &mut Inlined) {
+        lists.allowable_clients.truncate(self.start);
+        inlined.allowable_clients = self.policy;
+    }
+}
 /// One `- ` entry: whether it applies, and the clients state before it, so
 /// an entry for no target can take its clients back.
 #[derive(Clone, Copy)]
 struct Entry {
     live: bool,
     clients_live: bool,
-    clients_start: usize,
-    clients_policy: bool,
+    clients: ClientCheckpoint,
 }
 
 /// The document being read.
@@ -73,7 +83,7 @@ impl Document {
             tbd_version,
             schema_section: bald_macho_tbd_syntax::schema::Section::Root,
             section: Section::Other,
-            entry: Entry { live: true, clients_live: true, clients_start: 0, clients_policy: false },
+            entry: Entry { live: true, clients_live: true, clients: ClientCheckpoint::default() },
         };
         document.start_entry(lists);
         document
@@ -83,15 +93,13 @@ impl Document {
         self.entry = Entry {
             live: true,
             clients_live: true,
-            clients_start: lists.allowable_clients.len(),
-            clients_policy: self.inlined.allowable_clients,
+            clients: ClientCheckpoint { start: lists.allowable_clients.len(), policy: self.inlined.allowable_clients },
         };
     }
 
     /// Take back what an entry for no target added to the clients.
     fn drop_entry_clients(&mut self, lists: &mut Lists) {
-        lists.allowable_clients.truncate(self.entry.clients_start);
-        self.inlined.allowable_clients = self.entry.clients_policy;
+        self.entry.clients.restore(lists, &mut self.inlined);
     }
 
     /// Document `index` read to its end: drop it if it does not apply,

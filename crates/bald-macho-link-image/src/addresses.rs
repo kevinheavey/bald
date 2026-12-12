@@ -19,8 +19,7 @@ pub struct AddressRequest<'a> {
 }
 
 pub struct AddressOptions<'a> {
-    pub dylib: bool,
-    pub static_executable: bool,
+    pub mode: bald_macho_core::OutputMode,
     pub entry: &'a str,
     pub demangle: bool,
     pub stub_size: usize,
@@ -71,7 +70,7 @@ pub fn section_addr(out_secs: &[OutSec], section: Option<OutputSectionId>) -> u6
 
 pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
     let AddressRequest {
-        options: AddressOptions { dylib, static_executable, entry, demangle, stub_size },
+        options: AddressOptions { mode, entry, demangle, stub_size },
         image: AddressImage { out_secs, placements, objects, synthetic },
         imports:
             AddressImports {
@@ -144,10 +143,11 @@ pub fn resolve(request: AddressRequest<'_>) -> Result<ResolvedAddresses> {
         globals.insert(alias, Def::Common { addr });
     }
     bald_macho_link_synthetics::boundaries::resolve(section_boundaries, out_secs, segments, globals)?;
-    let entry = if dylib {
+    let entry = if mode.is_dylib_like() {
         0
     } else {
-        let candidates = bald_macho_core::entry_candidates(entry, static_executable);
+        let candidates =
+            bald_macho_core::entry_candidates(entry, matches!(mode, bald_macho_core::OutputMode::StaticExecutable));
         candidates
             .iter()
             .find_map(|candidate| {
