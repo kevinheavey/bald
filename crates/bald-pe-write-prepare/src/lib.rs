@@ -260,36 +260,39 @@ pub fn prepare_timed<'a>(
         .collect();
     let call_graph = bald_pe_section_plan::CallGraphOptions { order: &order, ..opts.call_graph };
     let roots = symbols::export_roots(&export_requests, opts.entry);
-    let mut sections = plan_sections(
-        objects,
-        opts.gc_entry.map(|entry| GcOptions {
-            script_sections: opts.script_sections,
-            command_absolute_values: opts.command_absolute_values,
-            gnu_ld: opts.gnu_ld,
-            i386,
-            msvc_weak: opts.msvc_weak,
-            prefer_nonzero_weak: !opts.gnu_ld && opts.duplicate_weak.is_none(),
-            retain_mingw_personalities: !opts.gnu_ld && opts.discovery.mingw,
-            entry,
-            exports: &export_requests,
-            export_all: opts.exports.all_symbols,
-            filter: opts.exports.filter,
-            imports: source_imports,
-            names: opts.names,
-        }),
-        IcfOptions {
-            command_absolute_values: opts.command_absolute_values,
-            reuse: opts.reuse,
-            mode: opts.icf,
-            exports: &export_requests,
-            export_all: opts.exports.all_symbols,
-            filter: opts.exports.filter,
-        },
-        opts.discovery,
-        opts.slotted,
-        (call_graph, opts.entry, attributes),
-        phase,
-    )?;
+    let mut sections = bald_par::temp_root(|par| {
+        plan_sections(
+            par,
+            objects,
+            opts.gc_entry.map(|entry| GcOptions {
+                script_sections: opts.script_sections,
+                command_absolute_values: opts.command_absolute_values,
+                gnu_ld: opts.gnu_ld,
+                i386,
+                msvc_weak: opts.msvc_weak,
+                prefer_nonzero_weak: !opts.gnu_ld && opts.duplicate_weak.is_none(),
+                retain_mingw_personalities: !opts.gnu_ld && opts.discovery.mingw,
+                entry,
+                exports: &export_requests,
+                export_all: opts.exports.all_symbols,
+                filter: opts.exports.filter,
+                imports: source_imports,
+                names: opts.names,
+            }),
+            IcfOptions {
+                command_absolute_values: opts.command_absolute_values,
+                reuse: opts.reuse,
+                mode: opts.icf,
+                exports: &export_requests,
+                export_all: opts.exports.all_symbols,
+                filter: opts.exports.filter,
+            },
+            opts.discovery,
+            opts.slotted,
+            (call_graph, opts.entry, attributes),
+            phase,
+        )
+    })?;
     if let Some(script) = opts.script_sections {
         bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, opts.image_base)?;
     }
