@@ -39,6 +39,31 @@ enum Base {
     Location,
 }
 
+/// Evaluate an assignment, accounting for GNU location-counter semantics.
+#[inline]
+pub fn eval_assignment(
+    e: &Expr,
+    env: &dyn Env,
+    section: Option<&SectionRef>,
+    dot: bool,
+    script: &Sections,
+) -> bald_error_core::Result<(u64, bald_script_expr::eval::SymbolSection)> {
+    if dot && !env.lld() {
+        return bald_script_expr::eval::eval_dot(e, env, section);
+    }
+    let result = bald_script_expr::eval::eval_in_section(e, env, section)?;
+    // GNU ld: a number assigned to `.` inside an output section is an offset
+    // from the section's start (`.foo 0x10000 : { . = 4; }`), in every
+    // personality (gold PRs 13023, 13163).
+    if dot
+        && let Some(section @ (SectionRef::Output(_) | SectionRef::Name(_))) = section
+        && is_offset(e, env, script, section)
+    {
+        return Ok((result.0.wrapping_add(bald_script_env::values::vma(env, section)), result.1));
+    }
+    Ok(result)
+}
+
 /// Is `. = e` in output section `section` an offset from its start, as in
 /// GNU ld? Unknown forms keep their address reading.
 pub fn is_offset(e: &Expr, env: &dyn Env, script: &Sections, section: &SectionRef) -> bool {

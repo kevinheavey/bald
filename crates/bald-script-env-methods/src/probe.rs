@@ -1,7 +1,7 @@
 //! An environment whose every member answers differently from the trait
 //! default and from the members that default derives it from, so a wrapper
 //! that inherits a default instead of forwarding is observable.
-use crate::{Hook, Query, observe};
+use crate::{Hook, Query};
 use bald_script_env::{Env, SectionRef, SymbolOrigin};
 use bald_script_relro_types::RelroAdjustment;
 use std::cell::RefCell;
@@ -24,15 +24,47 @@ pub struct Distinct {
 }
 
 impl Distinct {
-    /// Answer `query` with the probe arguments.
-    fn observe(&self, env: &dyn Env, query: Query) -> Option<serde_json::Value> {
-        observe(env, query, Some(NAME), Some(&section()))
-    }
-
     /// Whether `wrapper` answers `query` exactly as this inner environment.
     pub fn forwards(&self, wrapper: &dyn Env, query: Query) -> bool {
-        let inner = self.observe(self, query);
-        inner.is_some() && self.observe(wrapper, query) == inner
+        macro_rules! same {
+            ($method:ident($($arg:expr),*)) => {
+                self.$method($($arg),*) == wrapper.$method($($arg),*)
+            };
+        }
+        match query {
+            Query::Dot => same!(dot()),
+            Query::AlignDot => same!(align_dot()),
+            Query::Symbol => same!(symbol(NAME)),
+            Query::SymbolSection => same!(symbol_section(NAME)),
+            Query::SaneExpr => same!(sane_expr()),
+            Query::Defined => same!(defined(NAME)),
+            Query::Section => same!(section(NAME)),
+            Query::SectionIdentity => same!(section_identity(NAME)),
+            Query::SectionRef => same!(section_ref(&section())),
+            Query::SectionRefProcessed => same!(section_ref_processed(&section())),
+            Query::SectionExists => same!(section_exists(NAME)),
+            Query::SectionLma => same!(section_lma(NAME, Some(&section()))),
+            Query::SectionHasAt => same!(section_has_at(NAME)),
+            Query::SectionVmaProcessed => same!(section_vma_processed(NAME)),
+            Query::Region => same!(region(NAME)),
+            Query::DataSegmentPageSize => same!(data_segment_page_size()),
+            Query::RelroAdjustment => same!(relro_adjustment()),
+            Query::Defers => same!(defers(NAME)),
+            Query::HeadersSize => same!(headers_size()),
+            Query::MaxPageSize => same!(max_page_size()),
+            Query::CommonPageSize => same!(common_page_size()),
+            Query::SegmentStart => same!(segment_start("probe")),
+            Query::SectionAlign => same!(section_align(NAME)),
+            Query::RelroEnabled => same!(relro_enabled()),
+            Query::Lld => same!(lld()),
+            Query::DotSection => same!(dot_section()),
+            Query::RegionOrigin => same!(region_origin(NAME)),
+            Query::RegionLength => same!(region_length(NAME)),
+            Query::SymbolFromDot => same!(symbol_from_dot(NAME)),
+            Query::SymbolProvenance => same!(symbol_provenance(NAME)),
+            Query::DotProvenance => same!(dot_provenance()),
+            Query::AssignmentName => same!(assignment_name()),
+        }
     }
 
     /// Whether invoking `hook` on `wrapper` reaches this inner environment
@@ -69,9 +101,6 @@ impl Distinct {
 impl Env for Distinct {
     fn section_ref_processed(&self, _: &SectionRef) -> bool {
         false
-    }
-    fn section_lma_effectful(&self, _: &[u8]) -> bool {
-        true
     }
     fn assignment_name(&self) -> Option<&[u8]> {
         Some(NAME)

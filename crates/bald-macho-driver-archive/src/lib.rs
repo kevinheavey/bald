@@ -22,16 +22,7 @@ pub fn extract_archive_members<'link>(
     demangle: bool,
     link_roots: &[&[u8]],
 ) -> Result<Vec<ArchiveMember<'link>>> {
-    extract_archive_members_cached(
-        par,
-        bald_input_cache_state::CacheRecorder::disabled().read(),
-        objects,
-        members,
-        why_load,
-        demangle,
-        link_roots,
-        (None, None),
-    )
+    extract_archive_members_in(par, objects, members, why_load, demangle, link_roots, (None, None))
 }
 
 /// Whether a member may not be loaded for a name: a dylib before its
@@ -47,10 +38,8 @@ pub struct Shadow<'a> {
 }
 type ArchiveOrder = FxHashMap<usize, (usize, usize)>;
 
-#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
-pub fn extract_archive_members_cached<'link>(
+pub fn extract_archive_members_in<'link>(
     par: &bald_par::Par,
-    cache: bald_input_cache_state::CacheRead<'_>,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     members: Vec<ArchiveMember<'link>>,
     why_load: bool,
@@ -61,20 +50,6 @@ pub fn extract_archive_members_cached<'link>(
     if members.is_empty() {
         return Ok(members);
     }
-    extract_archive_members_in(par, cache, objects, members, why_load, demangle, link_roots, (shadow, order))
-}
-
-#[expect(clippy::too_many_arguments, reason = "the public function's arguments and a Par")]
-fn extract_archive_members_in<'link>(
-    par: &bald_par::Par,
-    cache: bald_input_cache_state::CacheRead<'_>,
-    objects: &mut Vec<macho_input::MachoObject<'link>>,
-    members: Vec<ArchiveMember<'link>>,
-    why_load: bool,
-    demangle: bool,
-    link_roots: &[&[u8]],
-    (shadow, order): (Option<Shadow<'_>>, Option<&ArchiveOrder>),
-) -> Result<Vec<ArchiveMember<'link>>> {
     let eager = objects.len();
     let read_order = order.map(|order| {
         let mut nodes: Vec<_> = objects
@@ -185,74 +160,26 @@ fn extract_archive_members_in<'link>(
                 }
             });
         }
-        // The key covers the whole closure input, so it is built only for a
-        // session that can retain the result, and hashes its integers
-        // directly rather than formatting them as JSON.
-        let session = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::MachoArchives)
-            .map(|session| {
-                let mut key = bald_relink_reuse::Key::default();
-                key.bytes(b"macho-archive-closure");
-                key.bytes(&serde_json::to_vec(&read_order).unwrap());
-                key.bytes_chunked(par, &names, |name| name.bytes());
-                key.hashed(&definers);
-                key.hashed(&object_ids);
-                key.hashed(&roots);
-                for summary in member_ids.iter().flatten() {
-                    key.hashed(&summary.defined);
-                    key.hashed(&summary.undefined);
-                }
-                (session, key.finish())
-            });
-        type Retained = (Vec<usize>, Vec<(usize, usize)>);
-        let retained = session.as_ref().and_then(|&(ref session, key)| {
-            let bytes = session.probe_plan(bald_relink_reuse::PlanPhase::ArchiveClosure, key)?;
-            let (pulled, causes): Retained = serde_json::from_slice(&bytes).ok()?;
-            let offset = if read_order.is_some() { eager } else { 0 };
-            if pulled.iter().any(|&id| id >= members.len() + offset)
-                || causes.len() != pulled.iter().filter(|&&id| id >= offset).count()
-                || causes.iter().any(|&(member, reason)| !pulled.contains(&(member + offset)) || reason >= names.len())
-            {
-                return None;
-            }
-            session.accept_plan(bald_relink_reuse::PlanPhase::ArchiveClosure, key, bytes);
-            Some((pulled, causes))
-        });
-        let (pulled, causes) = if let Some(retained) = retained {
-            retained
+        let mut causes = Vec::new();
+        let pulled = if let Some(order) = &read_order {
+            ordered::extract(
+                ordered::Inputs { objects: &object_ids, members: &member_ids, order, definers: &definers, forced: &[] },
+                &roots,
+                |member, id| causes.push((member, id)),
+            )?
         } else {
-            let mut causes = Vec::new();
-            let pulled = if let Some(order) = &read_order {
-                ordered::extract(
-                    ordered::Inputs {
-                        objects: &object_ids,
-                        members: &member_ids,
-                        order,
-                        definers: &definers,
-                        forced: &[],
-                    },
-                    &roots,
-                    |member, id| causes.push((member, id)),
-                )?
-            } else {
-                selection::extract(
-                    names.len(),
-                    object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
-                    roots,
-                    &definers,
-                    |member, id| {
-                        causes.push((member, id));
-                        member_ids[member]
-                            .take()
-                            .ok_or_else(|| anyhow::anyhow!("archive member {} extracted twice", members[member].name()))
-                    },
-                )?
-            };
-            if let Some((session, key)) = &session
-                && let Ok(bytes) = serde_json::to_vec(&(&pulled, &causes))
-            {
-                session.record(*key, &bytes);
-            }
-            (pulled, causes)
+            selection::extract(
+                names.len(),
+                object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
+                roots,
+                &definers,
+                |member, id| {
+                    causes.push((member, id));
+                    member_ids[member]
+                        .take()
+                        .ok_or_else(|| anyhow::anyhow!("archive member {} extracted twice", members[member].name()))
+                },
+            )?
         };
         if why_load {
             for &(member, reason) in &causes {
@@ -262,9 +189,6 @@ fn extract_archive_members_in<'link>(
                     members[member].name()
                 );
             }
-        }
-        if let Some((session, _)) = session {
-            session.save();
         }
         pulled
     };

@@ -25,7 +25,7 @@ struct Val {
     value: u64,
     base: Base,
 }
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SymbolSection {
     Absolute,
     Dot,

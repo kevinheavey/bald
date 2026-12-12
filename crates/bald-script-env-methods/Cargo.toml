@@ -15,7 +15,6 @@ probe = []
 [dependencies]
 bald-script-env.workspace = true
 bald-script-relro-types.workspace = true
-serde_json = "1"
 
 [dev-dependencies]
 bald-script-env-methods = { path = ".", features = ["probe"] }

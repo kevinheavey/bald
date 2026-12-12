@@ -7,10 +7,7 @@ use bald_layout_placement::{Segment, ehdr_size, phdr_size};
 /// Ordinary layouts take their original single pass. Over-aligned GNU inputs
 /// may expose a page-sized VMA hole only after RELRO and addresses are known.
 /// Split those groups and replay with the corresponding program-header size.
-pub fn layout(
-    mut input: BuiltinLayout<'_, '_>,
-    session: Option<&bald_relink_reuse::Session>,
-) -> anyhow::Result<Option<(u64, u64)>> {
+pub fn layout(mut input: BuiltinLayout<'_, '_>) -> anyhow::Result<Option<(u64, u64)>> {
     if input.control.ld_lld
         || input.magic != Magic::Normal
         || input.headerless
@@ -18,7 +15,7 @@ pub fn layout(
         || input.gnu_insert.is_some()
         || !input.outsecs.iter().any(|s| s.align > input.page && s.size != 0 && s.flags & SHF_ALLOC != 0)
     {
-        super::layout_mut(&mut input, session)?;
+        bald_layout_builtin_segments::layout(super::reborrow(&mut input))?;
         return Ok(None);
     }
     let initial_headers = *input.off;
@@ -33,7 +30,7 @@ pub fn layout(
         .map(|i| (i, input.outsecs[i].size));
     let mut adjusted = None;
     for attempt in 0..=input.order.len() {
-        super::layout_mut(&mut input, session)?;
+        bald_layout_builtin_segments::layout(super::reborrow(&mut input))?;
         let mut next = Vec::new();
         let mut split = false;
         for segment in input.segments.iter().filter(|s| s.first <= s.last) {

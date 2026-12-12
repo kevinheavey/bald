@@ -30,7 +30,6 @@ struct SettledState {
 pub struct AssignInputs<'a> {
     pub check_sections: bool,
     pub early_defined: Option<&'a Vec<bald_script_early::Defined>>,
-    pub reuse: Option<&'a bald_relink_reuse::Session>,
     pub sections: &'a Sections,
     pub order: &'a [OutputSectionId],
     pub script_dots: &'a [ScriptDot],
@@ -253,7 +252,6 @@ fn assign(
 ) -> Result<Assigned> {
     let AssignInputs {
         check_sections,
-        reuse,
         sections: sc,
         early_defined,
         order,
@@ -341,7 +339,6 @@ fn assign(
             &PassInputs {
                 reserved_loads: nseg,
                 empty_retention: empty_retention.for_pass(),
-                reuse,
                 layout: ScriptLayoutInputs {
                     sections: sc,
                     early_defined,
@@ -615,7 +612,6 @@ pub fn prepare_replay(
     Ok(ReplayGeometry { linker_made, injected_tails, initial_nonempty })
 }
 pub struct SymbolReplay<'a> {
-    pub reuse: Option<&'a bald_relink_reuse::Session>,
     pub defer_assertions: bool,
     pub geometry: Option<&'a ReplayGeometry>,
 }
@@ -629,7 +625,7 @@ pub fn symbols(
     plans: &[ScriptSecPlan],
     replay: SymbolReplay<'_>,
 ) -> Result<InsertSymbols> {
-    let SymbolReplay { reuse, defer_assertions, geometry } = replay;
+    let SymbolReplay { defer_assertions, geometry } = replay;
     let dots = dot_offsets(inputs.script_dots);
     let relayout = geometry.is_some() || bald_script_inserts::needs_address_reflow(inputs.sections);
     // Address-sensitive INSERT bodies also replay during geometry convergence.
@@ -679,7 +675,6 @@ pub fn symbols(
             &PassInputs {
                 reserved_loads: 0,
                 empty_retention: Default::default(),
-                reuse,
                 layout: ScriptLayoutInputs { object_symbols: &objects, by_command: &by_command, ..inputs },
                 plans,
                 anchors: &[],

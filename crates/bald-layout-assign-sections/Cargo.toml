@@ -23,7 +23,6 @@ bald-layout-assign-addresses.workspace = true
 bald-layout-assign-section-order.workspace = true
 bald-layout-unloaded.workspace = true
 bald-script-early.workspace = true
-bald-relink-reuse.workspace = true
 bald-layout-builtin-reuse.workspace = true
 
 bald-folded-sections.workspace = true

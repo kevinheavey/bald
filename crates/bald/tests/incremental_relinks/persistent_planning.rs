@@ -172,7 +172,7 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
             success(compiler.output().unwrap());
             let (log, report) = link(false);
             if index > 0 && !partial {
-                assert!(log.contains("incremental layout: reused 1 groups"), "{log}");
+                assert!(!log.contains("incremental layout:"), "{log}");
             }
             let (_, fresh_report) = link(true);
             if !lto {
@@ -333,14 +333,14 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
         // Atoms are relocated directly; range-thunk side writes must still
         // land where a fresh link puts them.
         assert_eq!(relocated_hits(&log), 0, "{log}");
-        assert!(log.contains("incremental layout: reused 1 groups, rebuilt 0 groups"), "{log}");
+        assert!(!log.contains("incremental layout:"), "{log}");
         link(true);
         assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap());
     }
 }
 
 #[test]
-fn archive_gc_icf_and_script_plans_survive_body_edits_and_reject_graph_edits() {
+fn scripted_archive_links_match_scratch_after_body_and_graph_edits() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     compile(
@@ -366,7 +366,7 @@ fn archive_gc_icf_and_script_plans_survive_body_edits_and_reject_graph_edits() {
         let log = run(false);
         if index == 1 {
             assert!(log.contains("incremental archive-closure: reused 1 groups, rebuilt 0 groups"), "{log}");
-            assert!(log.contains("incremental script-expressions: reused"), "{log}");
+            assert!(!log.contains("incremental script-expressions:"), "{log}");
         }
         run(true);
         assert_eq!(linked_output(dir), std::fs::read(dir.join("scratch")).unwrap(), "{log}");

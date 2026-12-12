@@ -46,13 +46,12 @@ impl Symbols {
 /// Address the output sections of `bin` as ld's `-r` walk does, replay the
 /// script's section bodies there, and evaluate its symbols. Values are
 /// retained at expression width; symbol publication narrows ELF32 fields.
-pub fn assign_reusing(
+pub fn assign(
     sc: &Sections,
     bin: &mut Bin<'_>,
     resolution: &Resolution<'_>,
     files: &[bald_input_types::FileRef<'_>],
     arch: bald_elf_types::Arch,
-    reuse: Option<&bald_relink_reuse::Session>,
     early_defined: Option<&Vec<bald_script_early::Defined>>,
 ) -> Result<Symbols> {
     let page = arch.default_max_page_size();
@@ -131,7 +130,6 @@ pub fn assign_reusing(
             &PassInputs {
                 reserved_loads: 0,
                 empty_retention: Default::default(),
-                reuse,
                 layout: ScriptLayoutInputs {
                     sections: sc,
                     early_defined,

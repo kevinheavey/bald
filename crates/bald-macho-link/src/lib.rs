@@ -15,7 +15,7 @@ use bald_macho_finish::{
 };
 use bald_macho_finish_emit::{EmitCommandOptions, EmitOptions, EmitSymbolOptions};
 use bald_macho_input::MachoObject;
-use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout_reusing as layout_image};
+use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout as layout_image};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
 use bald_macho_prepare::{Prepared, prepare};
 
@@ -407,34 +407,31 @@ pub fn link<'link>(
         data_segs,
         linkedit_fileoff,
     } = loop {
-        let image = layout_image(
-            LayoutRequest {
-                output,
-                options: LayoutOptions {
-                    sectalign: opts.sectalign,
-                    install_name: opts.install_name,
-                    chained_fixups: opts.chained_fixups,
-                    init_routine: opts.init.is_some(),
-                    rpaths: opts.rpaths,
-                    headerpad: opts.headerpad,
-                    headerpad_max: opts.headerpad_max,
-                    segprot: opts.segprot,
-                    header: &opts.header,
-                    segments: &section_boundaries.segment_names(),
-                    bounded: &(section_boundaries.section_ids().into_iter())
-                        .chain(synthetic.sectcreate.iter().map(|&(section, _)| section))
-                        .collect::<Vec<_>>(),
-                    platform_version: opts.platform_version,
-                },
-                objects: &objects,
-                dylibs: &dylibs,
-                out_secs: &mut out_secs,
-                arch,
-                page,
-                mode,
+        let image = layout_image(LayoutRequest {
+            output,
+            options: LayoutOptions {
+                sectalign: opts.sectalign,
+                install_name: opts.install_name,
+                chained_fixups: opts.chained_fixups,
+                init_routine: opts.init.is_some(),
+                rpaths: opts.rpaths,
+                headerpad: opts.headerpad,
+                headerpad_max: opts.headerpad_max,
+                segprot: opts.segprot,
+                header: &opts.header,
+                segments: &section_boundaries.segment_names(),
+                bounded: &(section_boundaries.section_ids().into_iter())
+                    .chain(synthetic.sectcreate.iter().map(|&(section, _)| section))
+                    .collect::<Vec<_>>(),
+                platform_version: opts.platform_version,
             },
-            opts.replan.as_deref(),
-        )?;
+            objects: &objects,
+            dylibs: &dylibs,
+            out_secs: &mut out_secs,
+            arch,
+            page,
+            mode,
+        })?;
         if arch != bald_macho_core::Arch::X86_64
             || bald_macho_discover::far_got::extend(
                 &out_secs,

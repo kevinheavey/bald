@@ -1,24 +1,9 @@
 //! Full public Mach-O layout, including input ownership copies and result drop.
-use bald_env::CacheMode;
-use bald_input_cache_state::{CacheHandles, open_for_output};
-use bald_input_storage::LinkStorage;
 use bald_macho_core::{Arch, HeaderOptions, OutSec, OutputMode};
-use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout_reusing};
+use bald_macho_layout::{ImageLayout, LayoutOptions, LayoutRequest, layout};
 use bald_macho_types::{S_ATTR_PURE_INSTRUCTIONS, S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL};
-use bald_relink_reuse::Session;
-use std::{hint::black_box, path::Path, sync::Arc, time::Instant};
+use std::{hint::black_box, path::Path, time::Instant};
 
-fn session(path: &Path) -> Arc<Session> {
-    let storage = LinkStorage::new();
-    let cache =
-        open_for_output(&storage, &CacheMode::Path(path.to_owned()), &path.with_extension("out"), 1, 1, 0, true)
-            .unwrap();
-    Session::open_proven(
-        CacheHandles::new(Some(&cache)).commit().read(),
-        bald_relink_reuse::ReuseStore::Scratch("macho-sort-bench"),
-    )
-    .unwrap()
-}
 fn snapshot(result: &Result<(ImageLayout, Vec<OutSec>), String>) -> Vec<u8> {
     let value = match result {
         Err(error) => serde_json::json!({"error":error}),
@@ -39,7 +24,7 @@ fn snapshot(result: &Result<(ImageLayout, Vec<OutSec>), String>) -> Vec<u8> {
 }
 pub fn run() {
     let args: Vec<_> = std::env::args().filter(|s| s != "--bench").collect();
-    let case = args.get(1).map_or("128-ties-full-none", String::as_str);
+    let case = args.get(1).map_or("128-ties-full", String::as_str);
     let parts: Vec<_> = case.split('-').collect();
     let count: usize = parts[0].parse().unwrap();
     let iterations: usize = args.get(2).map_or(1, |value| value.parse().unwrap());
@@ -79,36 +64,33 @@ pub fn run() {
     let mut sections = sections;
     // Start with the actual public layout order, then vary input discovery order.
     let header = HeaderOptions { incremental: parts[2] == "incr", ..HeaderOptions::default() };
-    let layout = |mut current: Vec<OutSec>, reuse: Option<&Session>| {
-        let result = layout_reusing(
-            LayoutRequest {
-                output: Path::new("out"),
-                options: LayoutOptions {
-                    sectalign: &[],
-                    install_name: None,
-                    chained_fixups: false,
-                    init_routine: false,
-                    rpaths: &[],
-                    headerpad: None,
-                    headerpad_max: false,
-                    segprot: &[],
-                    header: &header,
-                    segments: &[],
-                    bounded: &[],
-                    platform_version: (1, 0x000b_0000, 0),
-                },
-                objects: &[],
-                dylibs: &[],
-                out_secs: &mut current,
-                arch: Arch::Arm64,
-                page: 0x4000,
-                mode: OutputMode::StaticExecutable,
+    let layout = |mut current: Vec<OutSec>| {
+        let result = layout(LayoutRequest {
+            output: Path::new("out"),
+            options: LayoutOptions {
+                sectalign: &[],
+                install_name: None,
+                chained_fixups: false,
+                init_routine: false,
+                rpaths: &[],
+                headerpad: None,
+                headerpad_max: false,
+                segprot: &[],
+                header: &header,
+                segments: &[],
+                bounded: &[],
+                platform_version: (1, 0x000b_0000, 0),
             },
-            black_box(reuse),
-        );
+            objects: &[],
+            dylibs: &[],
+            out_secs: &mut current,
+            arch: Arch::Arm64,
+            page: 0x4000,
+            mode: OutputMode::StaticExecutable,
+        });
         result.map(|plan| (plan, current)).map_err(|e| e.to_string())
     };
-    let order = layout(sections.clone(), None).unwrap().0;
+    let order = layout(sections.clone()).unwrap().0;
     let ids: Vec<_> = order.text_out.into_iter().chain(order.data_out).collect();
     sections = ids.into_iter().map(|id| sections[id.index()].clone()).collect();
     match parts[1] {
@@ -124,22 +106,8 @@ pub fn run() {
         }
         _ => {}
     }
-    let expected = snapshot(&layout(sections.clone(), None));
-    let temporary = tempfile::tempdir().unwrap();
-    let path = temporary.path().join("cache");
-    let cold = session(&path);
-    if parts[3] == "hit" {
-        assert_eq!(snapshot(&layout(sections.clone(), Some(&cold))), expected);
-        cold.save();
-    }
-    let warm = session(&path);
-    assert_eq!(warm.warm, parts[3] == "hit");
-    let reuse = match parts[3] {
-        "none" => None,
-        "miss" => Some(cold.as_ref()),
-        _ => Some(warm.as_ref()),
-    };
-    let operation = || layout(black_box(sections.clone()), reuse);
+    let expected = snapshot(&layout(sections.clone()));
+    let operation = || layout(black_box(sections.clone()));
     assert_eq!(snapshot(&operation()), expected);
     let begin = Instant::now();
     for _ in 0..iterations {

@@ -194,9 +194,6 @@ impl Env for Context<'_, '_> {
     fn section_ref_processed(&self, section: &SectionRef) -> bool {
         self.env.section_ref_processed(section)
     }
-    fn section_lma_effectful(&self, name: &[u8]) -> bool {
-        self.env.section_lma_effectful(name)
-    }
     fn assignment_name(&self) -> Option<&[u8]> {
         self.env.assignment_name()
     }

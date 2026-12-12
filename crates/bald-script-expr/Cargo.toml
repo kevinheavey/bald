@@ -14,7 +14,6 @@ bald-script-name.workspace = true
 bald-script-relro-types.workspace = true
 bald-script-env.workspace = true
 bald-script-operators.workspace = true
-serde = { version = "1", features = ["derive"] }
 bald-error.workspace = true
 bald-id.workspace = true
 

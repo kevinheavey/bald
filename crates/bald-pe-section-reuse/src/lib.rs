@@ -13,14 +13,15 @@ pub fn key<const CONTENTS: bool>(
     policy: &[u8],
 ) -> [u8; 16] {
     let mut key = Key::default();
-    key.bytes(b"pe-section-plan");
+    key.bytes(if CONTENTS { b"pe-section-plan" } else { b"pe-gc-mask-v2" });
     key.bytes(policy);
     key.word(u64::from(CONTENTS));
     key.word(u64::from(unique.is_some()));
     key.word(objects.len() as u64);
     let mut referenced_names = FxHashSet::default();
-    let mut referenced: Vec<Vec<bool>> = objects.iter().map(|object| vec![false; object.symbols.len()]).collect();
+    let mut referenced: Vec<Vec<bool>> = Vec::new();
     if CONTENTS {
+        referenced = objects.iter().map(|object| vec![false; object.symbols.len()]).collect();
         for (oi, object) in objects.iter().enumerate() {
             for si in 0..object.sections.len() {
                 if !kept[oi][si]
@@ -49,7 +50,15 @@ pub fn key<const CONTENTS: bool>(
     // the collection it saves.
     let object_key = |oi: usize| {
         let object = &objects[oi];
-        let mut key = Key::default();
+        let mut key = Key::with_capacity(object.symbols.len() * 48 + object.sections.len() * 64);
+        // Inline short GC names to avoid hashing every symbol separately.
+        let name_field = |key: &mut Key, name: &[u8]| {
+            if CONTENTS {
+                key.bytes(name);
+            } else {
+                key.compact_bytes(name);
+            }
+        };
         let mask = |mask: &[bool]| mask.iter().map(|&bit| u8::from(bit)).collect::<Vec<u8>>();
         key.bytes(&mask(&kept[oi]));
         if let Some(unique) = unique {
@@ -60,7 +69,7 @@ pub fn key<const CONTENTS: bool>(
         key.word(object.header.characteristics as u64);
         key.word(object.symbols.len() as u64);
         for (index, symbol) in object.symbols.iter().enumerate() {
-            key.bytes(object.symbol_name(symbol));
+            name_field(&mut key, object.symbol_name(symbol));
             key.word(symbol.section_number as u64);
             key.word(u64::from(symbol.storage_class));
             // GC resolves whole sections. ICF additionally consumes the
@@ -83,7 +92,7 @@ pub fn key<const CONTENTS: bool>(
         }
         key.word(object.sections.len() as u64);
         for (index, section) in object.sections.iter().enumerate() {
-            key.bytes(object.section_name(section));
+            name_field(&mut key, object.section_name(section));
 
             key.word(u64::from(object.is_droppable_section(index)));
             key.word(u64::from(object.is_kept_dwarf(index)));
@@ -92,7 +101,7 @@ pub fn key<const CONTENTS: bool>(
                 Some(Comdat::Discarded) => key.word(1),
                 Some(Comdat::Leader { key: name, selection, .. }) => {
                     key.word(2);
-                    key.bytes(name);
+                    name_field(&mut key, name);
                     key.word(u64::from(*selection));
                 }
                 Some(role @ (Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent })) => {
@@ -102,14 +111,16 @@ pub fn key<const CONTENTS: bool>(
                 Some(Comdat::Unique) => key.word(4),
                 Some(Comdat::LocalOnly { key: name }) => {
                     key.word(5);
-                    key.bytes(name);
+                    name_field(&mut key, name);
                 }
             }
             let candidate = CONTENTS
                 && kept[oi][index]
                 && unique.is_none_or(|mask| !mask[oi][index])
                 && bald_pe_icf_candidates::eligible(object, index, &roles[oi][index]);
-            key.word(u64::from(candidate));
+            if CONTENTS {
+                key.word(u64::from(candidate));
+            }
             if candidate {
                 key.word(u64::from(section.characteristics));
                 key.word(u64::from(section.virtual_size));
@@ -148,20 +159,38 @@ pub fn key<const CONTENTS: bool>(
 }
 pub fn load_masks(session: &Session, key: [u8; 16], objects: &[CoffObject<'_>]) -> Option<Vec<Vec<bool>>> {
     let bytes = session.probe_plan(bald_relink_reuse::PlanPhase::Gc, key)?;
-    let masks: Vec<Vec<bool>> = serde_json::from_slice(&bytes).ok()?;
-    if masks.len() != objects.len()
-        || masks.iter().zip(objects).any(|(mask, object)| mask.len() != object.sections.len())
-    {
-        return None;
-    }
+    let masks = unpack(&bytes, objects.iter().map(|o| o.sections.len()))?;
     session.accept_plan(bald_relink_reuse::PlanPhase::Gc, key, bytes);
     Some(masks)
 }
 pub fn record_masks(session: &Session, key: [u8; 16], kept: &[Vec<bool>]) {
-    if let Ok(bytes) = serde_json::to_vec(kept) {
-        session.record(key, &bytes);
-    }
+    session.record_owned(key, pack(kept));
 }
+
+// The key includes the ordered section counts. Each object starts on a
+// byte boundary, low bits first, with zero padding in its final byte.
+fn pack(kept: &[Vec<bool>]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(kept.iter().map(|row| row.len().div_ceil(8)).sum());
+    for row in kept {
+        for bits in row.chunks(8) {
+            bytes.push(bits.iter().rev().fold(0, |byte, &bit| byte << 1 | u8::from(bit)));
+        }
+    }
+    bytes
+}
+fn unpack(mut bytes: &[u8], lengths: impl Iterator<Item = usize>) -> Option<Vec<Vec<bool>>> {
+    let mut rows = Vec::with_capacity(lengths.size_hint().0);
+    for len in lengths {
+        let (row, rest) = bytes.split_at_checked(len.div_ceil(8))?;
+        if !len.is_multiple_of(8) && row.last()? >> (len % 8) != 0 {
+            return None;
+        }
+        rows.push((0..len).map(|i| row[i / 8] & (1 << (i % 8)) != 0).collect());
+        bytes = rest;
+    }
+    bytes.is_empty().then_some(rows)
+}
+
 pub fn folds(
     session: Option<&Session>,
     key: [u8; 16],
@@ -176,4 +205,16 @@ pub fn folds(
         |id| [id.object().index(), id.section().index()],
         build,
     )
+}
+
+#[test]
+fn packed_masks_follow_current_object_boundaries() {
+    let rows = vec![vec![], vec![true; 8], vec![true, false, true], vec![false; 9]];
+    let lengths = || rows.iter().map(Vec::len);
+    let bytes = pack(&rows);
+    assert_eq!(bytes, [255, 5, 0, 0]);
+    assert_eq!(unpack(&bytes, lengths()), Some(rows.clone()));
+    assert!(unpack(&bytes[..3], lengths()).is_none());
+    assert!(unpack(&[255, 5, 0, 0, 0], lengths()).is_none());
+    assert!(unpack(&[255, 13, 0, 0], lengths()).is_none());
 }

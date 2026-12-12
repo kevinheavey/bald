@@ -11,7 +11,7 @@ pub mod values;
 use bald_script_relro_types::RelroAdjustment;
 
 /// Output identity; same-named descriptions can have distinct bases.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SectionRef {
     /// Rejected output descriptions have the undefined section as their base.
     Undefined,
@@ -35,7 +35,7 @@ impl From<String> for SectionRef {
 }
 
 /// A section value stores either an address or an early partial-link offset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymbolOrigin {
     Ordinary,
     Dot,
@@ -49,7 +49,7 @@ pub enum SymbolOrigin {
 /// New members must be classified in `bald-script-env-methods` and decided by every adapter.
 pub trait Env {
     fn lld(&self) -> bool;
-    /// Roll back all speculative note_data/relro effects, on hits and misses.
+    /// Roll back speculative data segment and RELRO effects.
     fn effect_checkpoint(&self) -> Option<Box<dyn FnOnce() + '_>>;
     fn dot(&self) -> u64;
     /// The location counter as one-operand `ALIGN(n)` reads it.
@@ -83,7 +83,6 @@ pub trait Env {
     fn section_exists(&self, name: &[u8]) -> bool;
     /// GNU explicit AT expressions use the querying expression's relocation scope.
     fn section_lma(&self, name: &[u8], scope: Option<&SectionRef>) -> Option<u64>;
-    fn section_lma_effectful(&self, name: &[u8]) -> bool;
     fn section_has_at(&self, name: &[u8]) -> bool;
     fn section_vma_processed(&self, name: &[u8]) -> bool;
     fn region(&self, name: &[u8]) -> Option<(u64, u64)>;
@@ -174,9 +173,6 @@ pub trait BaseEnv {
     }
     fn section_lma(&self, name: &[u8], _scope: Option<&SectionRef>) -> Option<u64> {
         BaseEnv::section(self, name).map(|(addr, _)| addr)
-    }
-    fn section_lma_effectful(&self, _name: &[u8]) -> bool {
-        false
     }
     fn section_has_at(&self, _name: &[u8]) -> bool {
         false
@@ -296,9 +292,6 @@ impl<T: BaseEnv> Env for T {
     #[inline]
     fn section_lma(&self, name: &[u8], scope: Option<&SectionRef>) -> Option<u64> {
         BaseEnv::section_lma(self, name, scope)
-    }
-    fn section_lma_effectful(&self, name: &[u8]) -> bool {
-        BaseEnv::section_lma_effectful(self, name)
     }
     fn section_has_at(&self, name: &[u8]) -> bool {
         BaseEnv::section_has_at(self, name)

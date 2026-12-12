@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, hits, link, relocated, wasm_c};
+use bald_test_support_incremental::{checked, compile, fixture, fresh_equal, link, relocated, wasm_c};
 use std::path::Path;
 use std::process::Command;
 
@@ -92,7 +92,7 @@ fn wasm_archive_ignores_selected_data_geometry() {
     wasm_archive_geometry(true);
 }
 #[test]
-fn wasm_definitions_ignore_local_metadata_and_unique_signature_edits() {
+fn wasm_definitions_match_fresh_after_local_metadata_and_signature_edits() {
     let temp = fixture();
     let dir = temp.path();
     for step in 0..4 {
@@ -109,9 +109,7 @@ fn wasm_definitions_ignore_local_metadata_and_unique_signature_edits() {
         let linker = bald_test_support_incremental::wasm_fixed(dir);
         let args = [&base, "edit.o"];
         let log = linker.link(&args);
-        if step > 0 {
-            assert!(hits(&log, "definitions") > 0, "{step}: {log}");
-        }
+        assert!(!log.contains("incremental definitions:"), "step={step}: {log}");
         linker.fresh_equal(&args);
     }
 }
@@ -185,11 +183,7 @@ fn wasm_duplicate_signatures_are_checked_against_current_types() {
         let linker = bald_test_support_incremental::wasm_fixed(dir);
         let args = [&base, "entry.o", "first.o", "second.o"];
         let log = linker.link(&args);
-        if step == 1 || step == 3 {
-            assert!(hits(&log, "definitions") > 0, "step={step}: {log}");
-        } else if step == 2 {
-            assert_eq!(hits(&log, "definitions"), 0, "{log}");
-        }
+        assert!(!log.contains("incremental definitions:"), "step={step}: {log}");
         linker.fresh_equal(&args);
     }
 }

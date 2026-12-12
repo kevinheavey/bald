@@ -150,7 +150,7 @@ pub struct BuiltinLayout<'a, 'opts> {
     /// A RELRO base the region starts at or below (`RelroCycle`).
     pub relro_pin: Option<u64>,
 }
-pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relink_reuse::Session>) -> Result<()> {
+pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     let BuiltinLayout {
         outsecs,
         order,
@@ -670,7 +670,6 @@ pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relin
                         wrote_writable: &mut wrote_writable,
                         tbss_cursor: &mut tbss_cursor,
                     },
-                    session,
                     removed_label,
                 )
                 .ok_or_else(|| {

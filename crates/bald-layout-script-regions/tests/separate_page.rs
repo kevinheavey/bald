@@ -32,7 +32,6 @@ fn dot_after(previous: u64, next: u64, dynamic: bool, dot: u64) -> u64 {
     let inputs = PassInputs {
         reserved_loads: 0,
         empty_retention: Default::default(),
-        reuse: None,
         layout: ScriptLayoutInputs {
             by_command: &[],
             early_defined: None,

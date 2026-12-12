@@ -42,7 +42,7 @@ fn run(arm: bool) {
         }
         let log = link(dir, arm, false);
         if step > 0 {
-            assert!(log.contains("incremental layout: reused 1 groups, rebuilt 0 groups"), "arm={arm}: {log}");
+            assert!(!log.contains("incremental layout:"), "arm={arm}: {log}");
         }
         link(dir, arm, true);
         bald_test_support_incremental::assert_scratch(dir);

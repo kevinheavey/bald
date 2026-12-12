@@ -252,8 +252,8 @@ fn chroot_reuses_native_foreign_formats() {
             args.extend(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/timestamp:0"]);
         }
         args.push("/input.o");
-        for (i, value) in [7, 7, 9].into_iter().enumerate() {
-            if i != 1 {
+        for (i, value) in [7, 7, 9, 9].into_iter().enumerate() {
+            if i == 0 || i == 2 {
                 compile(&root, triple, "input", &format!(".text\n.globl {name}\n{name}: mov ${value},%eax; ret\n"));
             }
             let log = checked(
@@ -262,11 +262,14 @@ fn chroot_reuses_native_foreign_formats() {
                     .args(["-o", "/out"])
                     .env("BALD_CACHE", dir.join("cache")),
             );
-            if i == 1 {
+            if i == 1 || i == 3 {
                 assert!(log.contains("null-link:"), "{triple}: {log}");
             }
-            if i > 1 {
-                assert!(log.contains("patch-link:") || log.contains("incremental replan:"), "{triple}: {log}");
+            if i == 2 {
+                // With no patch snapshot, Mach-O now lays out this input
+                // directly. The next unchanged link must still hit.
+                let planned = if macho { "macho-layout:" } else { "incremental replan:" };
+                assert!(log.contains("patch-link:") || log.contains(planned), "{triple}: {log}");
             }
             checked(
                 command_in(env!("CARGO_BIN_EXE_bald"), dir)

@@ -21,8 +21,6 @@ bald-script-rejected.workspace = true
 bald-script-symbol-types.workspace = true
 bald-layout-script-state.workspace = true
 bald-elf-cross-refs.workspace = true
-bald-input-cache-state.workspace = true
-bald-relink-reuse.workspace = true
 
 bald-args-common.workspace = true
 bald-layout-script-merge.workspace = true

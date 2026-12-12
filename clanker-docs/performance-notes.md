@@ -2314,3 +2314,37 @@ refused, in order:
 - ruff's `ruff_python_parser` edit: "may no longer be needed, and a
   member's directives, initializers or TLS callbacks would go with it"
   (`bald_pe_incr_pull::drop`), not yet looked into.
+
+## Cost of retaining linker plans (2026-12-12)
+
+On `0506be879c`, compare a confirmed warm hit with recomputing the same
+phase after a body edit. These are phase medians in microseconds on Linux
+x86-64, with four workers, release optimization and no LTO. They include
+key construction and validation. They do not measure whole-link speed.
+
+| Phase | JSON hit | Direct |
+|---|---:|---:|
+| ELF script, 256 assignments | 2,478 | 99 |
+| ELF built-in layout, many sections | 34 | 8.5 |
+| Mach-O layout, many sections | 187 | 13 |
+| Mach-O archive extraction, 96 members | 133 | 34 |
+| Wasm definition selection, ripgrep with an unused wrap option | 1,040 | 372 |
+
+Compute all five directly. MessagePack still took 1,646 µs for the
+script, whose key alone took 294 µs. For layout, bypass the section
+address caches as well. Keeping only that layer took 88 µs on ELF and
+69 µs on Mach-O. The wrap option exercises general Wasm selection.
+Ordinary archive links can skip that work altogether.
+
+For PE identical code folding, a large flat input took 152 µs directly
+and 611 µs on a hit. Two 300-function chains took 3,115 µs directly and
+133 µs on a hit. Refine once before building dependency components.
+Only consider reuse if some class split and shared classes remain.
+
+For PE section GC, a trial packed mask took 489 µs on a sparse graph
+versus 419 µs directly. With up to four calls per function it took
+496 µs versus 628 µs. Both graphs had 128 objects of 64 functions.
+Use more relocations than sections as a provisional density cutoff.
+Recheck that heuristic on application builds, including misses. Walking
+the graph directly on a miss also avoids a second retained graph, which
+took 2,733 µs on the dense case.

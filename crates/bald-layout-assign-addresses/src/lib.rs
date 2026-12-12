@@ -24,7 +24,6 @@ pub struct AddressInputs<'a, 'opts, 'link> {
     pub diagnostics: &'a bald_args_diagnostics::Diagnostics,
     pub rosegment: bool,
     pub execute_only: bool,
-    pub reuse: Option<&'a bald_relink_reuse::Session>,
     pub script: Option<&'opts Sections>,
     pub early_defined: Option<&'opts Vec<bald_script_early::Defined>>,
     pub section_start: &'opts [(String, u64)],
@@ -86,7 +85,6 @@ pub fn assign_addresses(
         diagnostics: _,
         rosegment: _,
         execute_only: _,
-        reuse,
         script,
         early_defined,
         section_start,
@@ -165,41 +163,38 @@ pub fn assign_addresses(
             off = current_headers;
         }
         for attempt in 0..original_count.saturating_add(2) {
-            let gap_headers = bald_layout_builtin_reuse::gaps::layout(
-                BuiltinLayout {
-                    outsecs,
-                    order,
-                    segments: &mut segments,
-                    section_start,
-                    control,
-                    arch,
-                    magic,
-                    now,
-                    got_plt_header: arch.got_plt_reserved() * arch.word_size(),
-                    script_addresses: None,
-                    scriptless: default_layout || script.is_some_and(|sc| sc.insert().is_some()),
-                    gnu_insert: script
-                        .filter(|s| !s.lld && !s.default_precedes && s.insert().is_some_and(|i| i.anchor().is_some())),
-                    base: &mut base,
-                    page,
-                    bss_word: if control.ld_lld || !default_layout && script.is_some_and(|s| s.insert().is_none()) {
-                        0
-                    } else {
-                        arch.word_size()
-                    },
-                    relro_enabled,
-                    headerless,
-                    separate,
-                    headers_apart,
-                    ld_relro,
-                    vaddr: &mut vaddr,
-                    off: &mut off,
-                    relro_start: &mut relro_start,
-                    relro_end: &mut relro_end,
-                    relro_pin: None,
+            let gap_headers = bald_layout_builtin_reuse::gaps::layout(BuiltinLayout {
+                outsecs,
+                order,
+                segments: &mut segments,
+                section_start,
+                control,
+                arch,
+                magic,
+                now,
+                got_plt_header: arch.got_plt_reserved() * arch.word_size(),
+                script_addresses: None,
+                scriptless: default_layout || script.is_some_and(|sc| sc.insert().is_some()),
+                gnu_insert: script
+                    .filter(|s| !s.lld && !s.default_precedes && s.insert().is_some_and(|i| i.anchor().is_some())),
+                base: &mut base,
+                page,
+                bss_word: if control.ld_lld || !default_layout && script.is_some_and(|s| s.insert().is_none()) {
+                    0
+                } else {
+                    arch.word_size()
                 },
-                reuse,
-            )?;
+                relro_enabled,
+                headerless,
+                separate,
+                headers_apart,
+                ld_relro,
+                vaddr: &mut vaddr,
+                off: &mut off,
+                relro_start: &mut relro_start,
+                relro_end: &mut relro_end,
+                relro_pin: None,
+            })?;
             if let Some((count, headers)) = gap_headers {
                 adjusted_phnum = Some(count);
                 current_headers = headers;
@@ -271,7 +266,7 @@ pub fn assign_addresses(
                     placements,
                     headers_size,
                     script_plans,
-                    script::SymbolReplay { reuse, defer_assertions: false, geometry: None },
+                    script::SymbolReplay { defer_assertions: false, geometry: None },
                 )?;
                 let replayed = settled.replayed;
                 prepared_script.type_choices = replayed.type_choices;

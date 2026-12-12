@@ -77,36 +77,33 @@ fn empty_header_carrier_converges_after_low_orphan_takes_headers() {
                         let mut base = initial_base;
                         let mut vaddr = base + headers;
                         let mut off = headers;
-                        bald_layout_builtin_segments::layout_reusing(
-                            BuiltinLayout {
-                                outsecs: &mut outputs,
-                                order: &order,
-                                segments: &mut segments,
-                                section_start: &starts,
-                                control: &control,
-                                arch,
-                                magic: Magic::Normal,
-                                now: false,
-                                got_plt_header: 0,
-                                script_addresses: None,
-                                scriptless: true,
-                                gnu_insert: None,
-                                base: &mut base,
-                                page: 4096,
-                                bss_word: arch.word_size(),
-                                relro_enabled: false,
-                                headerless: false,
-                                separate,
-                                headers_apart: apart,
-                                ld_relro: false,
-                                vaddr: &mut vaddr,
-                                off: &mut off,
-                                relro_start: &mut None,
-                                relro_end: &mut 0,
-                                relro_pin: None,
-                            },
-                            None,
-                        )
+                        bald_layout_builtin_segments::layout(BuiltinLayout {
+                            outsecs: &mut outputs,
+                            order: &order,
+                            segments: &mut segments,
+                            section_start: &starts,
+                            control: &control,
+                            arch,
+                            magic: Magic::Normal,
+                            now: false,
+                            got_plt_header: 0,
+                            script_addresses: None,
+                            scriptless: true,
+                            gnu_insert: None,
+                            base: &mut base,
+                            page: 4096,
+                            bss_word: arch.word_size(),
+                            relro_enabled: false,
+                            headerless: false,
+                            separate,
+                            headers_apart: apart,
+                            ld_relro: false,
+                            vaddr: &mut vaddr,
+                            off: &mut off,
+                            relro_start: &mut None,
+                            relro_end: &mut 0,
+                            relro_pin: None,
+                        })
                         .unwrap();
                         bald_layout_segments::omit_empty_loads(&mut segments, &outputs, &order, &mut off, headers);
                         let (settled_count, settled_headers) =

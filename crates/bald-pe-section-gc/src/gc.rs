@@ -194,14 +194,13 @@ impl<'a> Definitions<'a> {
     }
 }
 
-pub fn retain_reachable_reusing<'a>(
+pub fn retain_reachable<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat>>],
     kept: &mut [Vec<bool>],
     options: GcOptions<'_>,
     phase: &mut dyn FnMut(&str),
-    reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<Definitions<'a>> {
     // COMDAT selection propagates winners to associative metadata too.
     // Debug records must never keep code or data alive through their
@@ -337,13 +336,11 @@ pub fn retain_reachable_reusing<'a>(
     // Temporary per-symbol targets are dropped by each worker after its graph
     // is complete; the walk then reads only object-qualified section IDs.
     let total_symbols: usize = objects.iter().map(|object| object.symbols.len()).sum();
-    let graphs = (reuse.is_some() || (total_symbols >= 16384 && rayon::current_num_threads() > 1)).then(|| {
-        let graphs: Vec<_> = par
-            .iter(objects)
+    let graphs = (total_symbols >= 16384 && rayon::current_num_threads() > 1).then(|| {
+        par.iter(objects)
             .enumerate()
             .map(|(oi, object)| relocation_graph(object, oi, &kept[oi], &roles[oi], &bindings))
-            .collect();
-        (reuse, graphs)
+            .collect::<Vec<_>>()
     });
 
     phase("pe-gc-targets");
@@ -430,34 +427,7 @@ pub fn retain_reachable_reusing<'a>(
         }
     }
     phase("pe-gc-roots");
-    if let Some((Some(session), graphs)) = graphs {
-        let (ids, starts) = bald_incremental_graph::section_identities(
-            objects.iter().map(|object| (object.name.as_bytes(), object.sections.len())),
-        );
-        let index = |s: InputSectionRef| starts[s.object().index()] + s.section().index();
-        let mut edges = vec![Vec::new(); ids.len()];
-        for (o, graph) in graphs.iter().enumerate() {
-            for s in 0..objects[o].sections.len() {
-                edges[starts[o] + s]
-                    .extend(graph.targets[graph.offsets[s]..graph.offsets[s + 1]].iter().copied().map(index));
-                let mut child = first[o][s];
-                while child != u32::MAX {
-                    edges[starts[o] + s].push(starts[o] + child as usize);
-                    child = next[o][child as usize];
-                }
-            }
-        }
-        let roots: Vec<_> = live.iter().flatten().copied().collect();
-        let result = bald_incremental_graph::solve(Some(session), &ids, &edges, &roots);
-        for (o, row) in live.iter_mut().enumerate() {
-            for (s, marked) in row.iter_mut().enumerate() {
-                *marked = result.live[starts[o] + s];
-                if *marked {
-                    graphs[o].status[s].check()?;
-                }
-            }
-        }
-    } else if let Some((None, graphs)) = graphs {
+    if let Some(graphs) = graphs {
         use std::sync::atomic::{AtomicBool, Ordering};
         let marked: Vec<Vec<_>> =
             live.iter().map(|row| row.iter().map(|&value| AtomicBool::new(value)).collect()).collect();
@@ -773,7 +743,7 @@ mod tests {
                 imports: &[],
             };
             let definitions = bald_test_support_par::par(|par| {
-                retain_reachable_reusing(par, &objects, &roles, &mut kept, options, &mut |_| {}, None)
+                retain_reachable(par, &objects, &roles, &mut kept, options, &mut |_| {})
             })
             .unwrap();
             let expected_gc = cases

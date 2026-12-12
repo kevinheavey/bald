@@ -17,7 +17,7 @@ bald-script-relro-types.workspace = true
 bald-script-sections.workspace = true
 
 [dev-dependencies]
-bald-script-env-methods = { path = "../bald-script-env-methods", features = ["probe"] }
+bald-script-env-methods = { workspace = true, features = ["probe"] }
 bald-script-parse = { path = "../bald-script-parse" }
 
 [lints]

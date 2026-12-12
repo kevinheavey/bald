@@ -1,7 +1,7 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
-use bald_layout_builtin_segments::{BuiltinLayout, headers_apart, layout_reusing};
+use bald_layout_builtin_segments::{BuiltinLayout, headers_apart, layout};
 use bald_layout_control::LayoutControl;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, phdr_size};
@@ -43,36 +43,33 @@ fn place(
         + u64::from(apart);
     let headers = ehdr_size(arch) + phnum * phdr_size(arch);
     let (mut base, mut address, mut file) = (0x400000, 0x400000 + headers, headers);
-    layout_reusing(
-        BuiltinLayout {
-            outsecs: sections,
-            order: &order,
-            segments: &mut segments,
-            section_start: starts,
-            control: &policy,
-            arch,
-            magic,
-            now: false,
-            got_plt_header: arch.got_plt_reserved() * arch.word_size(),
-            script_addresses: None,
-            scriptless: true,
-            base: &mut base,
-            page,
-            bss_word: arch.word_size(),
-            relro_enabled: relro,
-            headerless: false,
-            separate: policy.builtin_separate_code(arch, false),
-            headers_apart: apart,
-            ld_relro: false,
-            gnu_insert: None,
-            vaddr: &mut address,
-            off: &mut file,
-            relro_start: &mut None,
-            relro_end: &mut 0,
-            relro_pin: None,
-        },
-        None,
-    )
+    layout(BuiltinLayout {
+        outsecs: sections,
+        order: &order,
+        segments: &mut segments,
+        section_start: starts,
+        control: &policy,
+        arch,
+        magic,
+        now: false,
+        got_plt_header: arch.got_plt_reserved() * arch.word_size(),
+        script_addresses: None,
+        scriptless: true,
+        base: &mut base,
+        page,
+        bss_word: arch.word_size(),
+        relro_enabled: relro,
+        headerless: false,
+        separate: policy.builtin_separate_code(arch, false),
+        headers_apart: apart,
+        ld_relro: false,
+        gnu_insert: None,
+        vaddr: &mut address,
+        off: &mut file,
+        relro_start: &mut None,
+        relro_end: &mut 0,
+        relro_pin: None,
+    })
     .unwrap();
     let anchors: Vec<_> = sections.iter().map(|s| (s.addr, s.lma, s.offset)).collect();
     omit_empty_loads(&mut segments, sections, &order, &mut file, headers);

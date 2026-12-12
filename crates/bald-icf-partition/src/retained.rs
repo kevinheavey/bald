@@ -21,11 +21,20 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
     let Some(session) = session else {
         return crate::refine_classes(par, initial, dependencies, hash, equal);
     };
+    // Most partitions settle in one pass. Build component keys only if
+    // that pass split a class and some nodes could still split further.
+    let mut initial = initial;
+    if crate::refine_once(par, &mut initial, &hash, &equal).is_empty() {
+        return initial;
+    }
     let phase = PlanPhase::PeIcfComponents;
     let n = initial.len();
     let mut counts = vec![0usize; n];
     for &class in &initial {
         counts[class as usize] += 1;
+    }
+    if counts.iter().all(|&count| count <= 1) {
+        return initial;
     }
     // Singleton classes cannot split. Their outgoing references cannot make
     // other partitions dependent on one another (notably a unique entry point).
@@ -56,9 +65,11 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
     let mut proof_groups = Vec::new();
     let mut work = initial.clone();
     let mut reused = 0;
-    for members in groups.values() {
+    let mut considered = 0;
+    for members in groups.values().filter(|members| members.len() > 1) {
+        considered += members.len();
         let mut key = Key::default();
-        key.bytes(b"icf-component");
+        key.bytes(b"icf-component-v2");
         key.bytes(phase.name().as_bytes());
         key.word(members.len() as u64);
         for &i in members {
@@ -70,13 +81,9 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
             }
         }
         let key = key.finish();
-        let saved = session.probe(key).and_then(|b| serde_json::from_slice::<Vec<u32>>(&b).ok()).filter(|classes| {
-            classes.len() == members.len()
-                && classes.iter().enumerate().all(|(i, &c)| {
-                    (c as usize) < members.len()
-                        && initial[members[i]] == initial[members[c as usize]]
-                        && classes[c as usize] == c
-                })
+        let saved = session.probe(key).and_then(|bytes| {
+            let classes = bald_cache_codec::indices::decode::<1>(&bytes)?;
+            valid_classes(&classes, members, &initial).then_some((classes, bytes))
         });
         if saved.is_some() {
             reused += members.len();
@@ -88,18 +95,27 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
     }
     let mut result = crate::refine_classes(par, work, |i| edges[i].iter().copied(), hash, equal);
     for (members, key, saved) in proof_groups {
-        if let Some(classes) = saved {
-            for (i, &c) in classes.iter().enumerate() {
-                result[members[i]] = members[c as usize] as u32;
+        if let Some((classes, bytes)) = saved {
+            for (i, &[class]) in classes.iter().enumerate() {
+                result[members[i]] = members[class] as u32;
+            }
+            session.record_shared(key, bytes);
+        } else {
+            let classes: Vec<_> = members.iter().map(|&i| [parents[result[i] as usize]]).collect();
+            if let Some(bytes) = bald_cache_codec::indices::encode(&classes) {
+                session.record_owned(key, bytes);
             }
         }
-        let classes: Vec<_> = members.iter().map(|&i| parents[result[i] as usize] as u32).collect();
-        if let Ok(bytes) = serde_json::to_vec(&classes) {
-            session.record(key, &bytes);
-        }
     }
-    session.account_plans(phase, reused, n - reused);
+    session.account_plans(phase, reused, considered - reused);
     result
+}
+
+fn valid_classes(classes: &[[usize; 1]], members: &[usize], initial: &[u32]) -> bool {
+    classes.len() == members.len()
+        && classes.iter().enumerate().all(|(i, &[class])| {
+            class <= i && initial[members[i]] == initial[members[class]] && classes[class] == [class]
+        })
 }
 
 #[cfg(test)]

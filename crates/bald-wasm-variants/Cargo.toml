@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error.workspace = true
-serde = { version = "1", features = ["derive"] }
 bald-input-archive.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-object.workspace = true

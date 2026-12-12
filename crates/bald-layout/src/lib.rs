@@ -164,7 +164,7 @@ fn compute_untyped<'link>(
             return settle(par, diagnostics, cache, &plan, resolution, layout, None);
         };
         let full = |res: &mut Resolution<'link>| finish_with(prepared.duplicate(par, b.storage), true, res);
-        let planner = bald_layout_relr_plan::Planner::new(diagnostics, cache, b.storage, retry.arch.word_size());
+        let planner = bald_layout_relr_plan::Planner::new(diagnostics, b.storage, retry.arch.word_size());
         let sections = assign_options(&plan, true).sections;
         let size = planner.relr_size(par, (b.files, b.folds), sections, resolution, &prepared, full)?;
         prepared.bin.outsecs.secs[relr].size = size;
@@ -918,7 +918,6 @@ fn finish<'link>(
     let mut layout = assign_addresses(
         par,
         bald_layout_assign::AssignInputs {
-            cache: cache.read(),
             storage: inputs.storage,
             diagnostics,
             objects: (inputs.files, inputs.dsos),

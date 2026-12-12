@@ -169,7 +169,7 @@ fn eager_ppc64_default_slot_storage_is_relro_but_explicit_data_placement_is_not(
 #[test]
 fn ppc64_address_assignment_preserves_eager_binding_until_insert_relro_classification() {
     use bald_args_elf::Magic;
-    use bald_layout_builtin_segments::{BuiltinLayout, layout_reusing};
+    use bald_layout_builtin_segments::{BuiltinLayout, layout};
     use bald_layout_control::{LayoutControl, SeparateCode};
     use bald_layout_placement::Segment;
 
@@ -234,36 +234,33 @@ fn ppc64_address_assignment_preserves_eager_binding_until_insert_relro_classific
                     align: 0x10000,
                 }];
                 let (mut start, mut end) = (None, 0);
-                layout_reusing(
-                    BuiltinLayout {
-                        outsecs: &mut outputs,
-                        order: &order,
-                        segments: &mut segments,
-                        section_start: &[],
-                        control: &LayoutControl::default(),
-                        arch,
-                        magic: Magic::Normal,
-                        now,
-                        got_plt_header: 0,
-                        script_addresses: None,
-                        scriptless: false,
-                        base: &mut 0,
-                        page: 0x10000,
-                        bss_word: 8,
-                        relro_enabled: !script.z.norelro,
-                        headerless: false,
-                        separate: SeparateCode::Off,
-                        headers_apart: false,
-                        ld_relro: !script.z.norelro,
-                        gnu_insert: Some(&script),
-                        vaddr: &mut 0x1000,
-                        off: &mut 0x1000,
-                        relro_start: &mut start,
-                        relro_end: &mut end,
-                        relro_pin: None,
-                    },
-                    None,
-                )
+                layout(BuiltinLayout {
+                    outsecs: &mut outputs,
+                    order: &order,
+                    segments: &mut segments,
+                    section_start: &[],
+                    control: &LayoutControl::default(),
+                    arch,
+                    magic: Magic::Normal,
+                    now,
+                    got_plt_header: 0,
+                    script_addresses: None,
+                    scriptless: false,
+                    base: &mut 0,
+                    page: 0x10000,
+                    bss_word: 8,
+                    relro_enabled: !script.z.norelro,
+                    headerless: false,
+                    separate: SeparateCode::Off,
+                    headers_apart: false,
+                    ld_relro: !script.z.norelro,
+                    gnu_insert: Some(&script),
+                    vaddr: &mut 0x1000,
+                    off: &mut 0x1000,
+                    relro_start: &mut start,
+                    relro_end: &mut end,
+                    relro_pin: None,
+                })
                 .unwrap();
                 let contains = |section: &OutputSection| {
                     start.is_some_and(|start| start <= section.addr && section.addr + section.size <= end)

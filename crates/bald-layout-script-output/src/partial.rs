@@ -12,9 +12,6 @@ impl Env for Partial<'_> {
     fn section_ref_processed(&self, section: &SectionRef) -> bool {
         self.0.section_ref_processed(section)
     }
-    fn section_lma_effectful(&self, name: &[u8]) -> bool {
-        self.0.section_lma_effectful(name)
-    }
     fn assignment_name(&self) -> Option<&[u8]> {
         self.0.assignment_name()
     }
@@ -178,8 +175,7 @@ mod tests {
                 | Query::DotProvenance
                 | Query::SectionHasAt
                 | Query::SectionVmaProcessed
-                | Query::SectionRefProcessed
-                | Query::SectionLmaEffectful => true,
+                | Query::SectionRefProcessed => true,
             };
             assert!(!forward || probe.forwards(&partial, query), "{query:?}");
         }

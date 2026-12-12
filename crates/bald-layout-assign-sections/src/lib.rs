@@ -116,7 +116,7 @@ fn ordered_addresses(
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn prepare<'link>(
     par: &bald_par::Par,
-    (reuse, diagnostics): (Option<&bald_relink_reuse::Session>, &Diagnostics),
+    diagnostics: &Diagnostics,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     bin: Bin<'link>,
@@ -461,7 +461,6 @@ pub fn prepare<'link>(
                 script::AssignInputs {
                     check_sections: opts.image.check_sections,
                     early_defined,
-                    reuse,
                     default_snapshot,
                     lld: opts.lld,
                     sections: sc,
@@ -597,7 +596,6 @@ pub fn prepare<'link>(
                 diagnostics,
                 rosegment: opts.image.rosegment,
                 execute_only: opts.image.execute_only,
-                reuse,
                 script: opts.script,
                 early_defined,
                 section_start: opts.section_start,
