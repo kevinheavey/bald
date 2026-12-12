@@ -137,12 +137,12 @@ impl Unresolved {
     }
 }
 /// How a shared library binds references to its own exported symbols.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Bsymbolic {
     /// Default ELF semantics: exports are interposable (PLT/GOT-mediated).
+    #[default]
     Off,
-    /// -Bsymbolic-functions: function exports bind directly, data stays
-    /// interposable.
+    /// -Bsymbolic-functions: bind functions locally and keep data interposable.
     Functions,
     /// -Bsymbolic: everything binds directly within the library.
     All,
