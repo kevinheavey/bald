@@ -73,6 +73,7 @@ pub fn atom_keys(object: &MachoObject, symbols_by_atom: &[Vec<usize>]) -> Vec<u6
 /// Current Mach-O reachability, seeded with the image's retained atoms.
 #[expect(clippy::too_many_arguments)]
 pub fn live_atoms(
+    par: &bald_par::Par,
     objects: &[MachoObject<'static>],
     globals: &FxHashMap<NameId, Def>,
     names: &NameTable,
@@ -104,51 +105,48 @@ pub fn live_atoms(
         }
     }
     use rayon::prelude::*;
-    let retained: Vec<Vec<AtomId>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .enumerate()
-            .map(|(oi, object)| {
-                let mut roots = Vec::new();
-                let old_keys: FxHashSet<u64> = state.atoms(old[oi]).map(|atom| atom.key).collect();
-                for ai in 0..object.sections.len() {
-                    let held = symbols_by_atom[oi][ai].iter().any(|&si| {
-                        let symbol = &object.symbols[si];
-                        symbol.is_ext()
-                            && (holds(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si)))
-                                || (!symbol.is_private_ext()
-                                    && (keep_all_globals || exported.is_some())
-                                    && exported.as_ref().is_none_or(|p| p.matches(object.sym_name(symbol)))
-                                    && unexported.as_ref().is_none_or(|p| !p.matches(object.sym_name(symbol)))))
-                    });
-                    if (held || old_keys.contains(&keys[oi][ai])) && !dropped.contains(&(oi, ai)) {
-                        roots.push(AtomId::from_indices_unchecked(oi, ai));
-                    }
+    let retained: Vec<Vec<AtomId>> = par
+        .iter(objects)
+        .enumerate()
+        .map(|(oi, object)| {
+            let mut roots = Vec::new();
+            let old_keys: FxHashSet<u64> = state.atoms(old[oi]).map(|atom| atom.key).collect();
+            for ai in 0..object.sections.len() {
+                let held = symbols_by_atom[oi][ai].iter().any(|&si| {
+                    let symbol = &object.symbols[si];
+                    symbol.is_ext()
+                        && (holds(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si)))
+                            || (!symbol.is_private_ext()
+                                && (keep_all_globals || exported.is_some())
+                                && exported.as_ref().is_none_or(|p| p.matches(object.sym_name(symbol)))
+                                && unexported.as_ref().is_none_or(|p| !p.matches(object.sym_name(symbol)))))
+                });
+                if (held || old_keys.contains(&keys[oi][ai])) && !dropped.contains(&(oi, ai)) {
+                    roots.push(AtomId::from_indices_unchecked(oi, ai));
                 }
-                roots
-            })
-            .collect()
-    });
-    let live = bald_par::temp_root(|par| {
-        bald_macho_live::compute_selected(
-            par,
-            objects,
-            names,
-            object_names,
-            selected,
-            retained.into_iter().flatten().collect(),
-            keep_all_globals && exported.is_none() && unexported.is_none(),
-            |name| {
-                matches!(globals.get(&name), Some(Def::Common { addr }) if *addr != 0)
-                    && std::str::from_utf8(names.get(name)).ok().and_then(|name| state.global(name)).is_some_and(|g| {
-                        g.definer.is_some()
-                            && g.flags
-                                & (bald_macho_incr_state::GlobalState::ABSOLUTE
-                                    | bald_macho_incr_state::GlobalState::COMMON)
-                                == 0
-                    })
-            },
-        )
-    });
+            }
+            roots
+        })
+        .collect();
+    let live = bald_macho_live::compute_selected(
+        par,
+        objects,
+        names,
+        object_names,
+        selected,
+        retained.into_iter().flatten().collect(),
+        keep_all_globals && exported.is_none() && unexported.is_none(),
+        |name| {
+            matches!(globals.get(&name), Some(Def::Common { addr }) if *addr != 0)
+                && std::str::from_utf8(names.get(name)).ok().and_then(|name| state.global(name)).is_some_and(|g| {
+                    g.definer.is_some()
+                        && g.flags
+                            & (bald_macho_incr_state::GlobalState::ABSOLUTE
+                                | bald_macho_incr_state::GlobalState::COMMON)
+                            == 0
+                })
+        },
+    );
     objects
         .iter()
         .enumerate()

@@ -18,11 +18,11 @@ impl Payload<'_> {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    pub fn write(self, output: &mut [u8]) {
+    pub fn write(self, par: &bald_par::Par, output: &mut [u8]) {
         match self {
-            Self::Fresh(index) => bald_par::temp_root(|par| index.write(par, output)),
+            Self::Fresh(index) => index.write(par, output),
             Self::Record(index, session, key, stats) => {
-                bald_par::temp_root(|par| index.write(par, output));
+                index.write(par, output);
                 session.record(key, output);
                 session.save();
                 if stats {
@@ -38,22 +38,21 @@ impl Payload<'_> {
             }
         }
     }
-    pub fn into_vec(self) -> Vec<u8> {
+    pub fn into_vec(self, par: &bald_par::Par) -> Vec<u8> {
         let mut output = vec![0; self.len()];
-        self.write(&mut output);
+        self.write(par, &mut output);
         output
     }
 }
 pub fn prepare<'a>(
+    par: &bald_par::Par,
     sections: &DebugSections<'a>,
     pubs: Option<&InputPubs<'a>>,
     hint: &(dyn Fn(usize) + Sync),
     reuse: Option<(Arc<Session>, bool)>,
 ) -> anyhow::Result<Option<Payload<'a>>> {
     let Some((session, stats)) = reuse else {
-        return Ok(
-            bald_par::temp_root(|par| bald_output_gdb_index::prepare(par, sections, pubs, hint))?.map(Payload::Fresh)
-        );
+        return Ok(bald_output_gdb_index::prepare(par, sections, pubs, hint)?.map(Payload::Fresh));
     };
     let mut key = Key::default();
     key.bytes(b"gdb-index");
@@ -91,6 +90,6 @@ pub fn prepare<'a>(
         session.accept_plan(bald_relink_reuse::PlanPhase::DebugIndex, key, bytes.clone());
         return Ok(Some(Payload::Retained(bytes, session, stats)));
     }
-    Ok(bald_par::temp_root(|par| bald_output_gdb_index::prepare_reusing(par, sections, pubs, hint, Some(&session)))?
+    Ok(bald_output_gdb_index::prepare_reusing(par, sections, pubs, hint, Some(&session))?
         .map(|index| Payload::Record(index, session, key, stats)))
 }

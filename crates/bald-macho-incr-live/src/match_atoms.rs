@@ -74,6 +74,7 @@ pub fn anchor_atoms(
 
 /// Each interned name's recorded global, by name, looked up in parallel.
 pub fn resolve_names(
+    par: &bald_par::Par,
     names: &NameTable<'_>,
     objects: &[MachoObject<'static>],
     name_of: &dyn Fn(usize, usize) -> NameId,
@@ -90,14 +91,12 @@ pub fn resolve_names(
             }
         }
     }
-    let found: Vec<(usize, Option<u32>)> = bald_par::temp_root(|par| {
-        (par.iter(&unique))
-            .map(|&name| {
-                let index = state.global_index_bytes(names.get(name));
-                (name.index(), index.and_then(|index| u32::try_from(index).ok()))
-            })
-            .collect()
-    });
+    let found: Vec<(usize, Option<u32>)> = (par.iter(&unique))
+        .map(|&name| {
+            let index = state.global_index_bytes(names.get(name));
+            (name.index(), index.and_then(|index| u32::try_from(index).ok()))
+        })
+        .collect();
     let mut resolved = vec![None; names.len()];
     for (name, index) in found {
         resolved[name] = index;

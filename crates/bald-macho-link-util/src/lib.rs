@@ -101,7 +101,7 @@ pub struct DataPointers {
     pub weak_binds: Vec<WeakBind>,
 }
 
-pub fn collect_rebases(input: &RebaseInputs<'_>) -> Result<DataPointers> {
+pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<DataPointers> {
     let &RebaseInputs {
         out_sections,
         placements,
@@ -118,7 +118,7 @@ pub fn collect_rebases(input: &RebaseInputs<'_>) -> Result<DataPointers> {
     } = input;
     let data_vmaddr = image_base + text_vmsize;
     // Each object's entries depend on it alone; keep object order.
-    let per_object: Vec<DataPointers> = bald_par::temp_root(|par| {
+    let per_object: Vec<DataPointers> = {
         (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<DataPointers> {
             let mut rebases = Vec::new();
             let mut weak_binds = Vec::new();
@@ -228,7 +228,7 @@ pub fn collect_rebases(input: &RebaseInputs<'_>) -> Result<DataPointers> {
             Ok(DataPointers { rebases, weak_binds })
         }))
         .collect::<Result<_>>()
-    })?;
+    }?;
     let mut pointers = DataPointers { rebases: Vec::new(), weak_binds: Vec::new() };
     for object in per_object {
         pointers.rebases.extend(object.rebases);
@@ -259,7 +259,7 @@ pub struct NamedBind {
 
 /// Direct 64-bit pointer imports (an UNSIGNED reloc to a dylib symbol), which
 /// dyld binds in place: one bind per such location.
-pub fn collect_direct_binds(input: &DirectBindInputs<'_>) -> Result<Vec<NamedBind>> {
+pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -> Result<Vec<NamedBind>> {
     let &DirectBindInputs {
         out_sections: out_secs,
         placements,
@@ -272,7 +272,7 @@ pub fn collect_direct_binds(input: &DirectBindInputs<'_>) -> Result<Vec<NamedBin
         weak_imports: weak,
     } = input;
     // Each object's entries depend on it alone; keep object order.
-    let per_object: Vec<Vec<_>> = bald_par::temp_root(|par| {
+    let per_object: Vec<Vec<_>> = {
         (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<Vec<_>> {
             let mut binds = Vec::new();
             let object_id = ObjectId::from_usize_unchecked(oi);
@@ -333,7 +333,7 @@ pub fn collect_direct_binds(input: &DirectBindInputs<'_>) -> Result<Vec<NamedBin
             Ok(binds)
         }))
         .collect::<Result<_>>()
-    })?;
+    }?;
     Ok(per_object.into_iter().flatten().collect())
 }
 

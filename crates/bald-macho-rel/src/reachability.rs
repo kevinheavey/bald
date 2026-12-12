@@ -41,6 +41,7 @@ fn in_removed_record(removed: Option<&Vec<bool>>, relocation: &RelocationInfo) -
     removed.is_some_and(|removed| removed.get((relocation.r_address as u64 / CU_RECORD) as usize) == Some(&true))
 }
 pub(super) fn plan(
+    par: &bald_par::Par,
     objects: &mut [MachoObject],
     arch: Arch,
     demoted: &[InputSymbolId],
@@ -52,10 +53,8 @@ pub(super) fn plan(
         carved_records = carve_unwind_records(objects, arch, &dropped);
     }
     if !demoted.is_empty() && dropped.iter().any(|row| row.contains(&true)) {
-        bald_par::temp_root(|par| {
-            bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
-                !dropped[atom.object().index()][atom.section().index()]
-            })
+        bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
+            !dropped[atom.object().index()][atom.section().index()]
         });
     }
     drop_unreferenced_lsdas(objects, arch, &mut dropped, &carved_records);

@@ -143,9 +143,9 @@ pub fn plan(
     // Weak-copy coalescing reads the atoms too, and only liveness needs it
     // before the join, so it runs beside code folding.
     let (mut folds, (weak_folds, live)) = par.join(
-        |_| {
+        |par| {
             let mut folds = if opts.icf.folds_code() {
-                bald_macho_icf::compute(objects_view, opts.icf, object_names, opts.flat_namespace)
+                bald_macho_icf::compute(par, objects_view, opts.icf, object_names, opts.flat_namespace)
             } else {
                 Folds::default()
             };
@@ -162,9 +162,8 @@ pub fn plan(
                 folds
             }
         },
-        |_| {
-            let weak_folds =
-                bald_par::temp_root(|par| bald_macho_coalesce::weak_folds(par, objects_view, names, object_names));
+        |par| {
+            let weak_folds = bald_macho_coalesce::weak_folds(par, objects_view, names, object_names);
             let live = match split.unwind_edges {
                 Some(mut edges) => {
                     edges.add_representatives(&weak_folds);

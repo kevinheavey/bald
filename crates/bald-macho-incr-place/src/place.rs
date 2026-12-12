@@ -177,7 +177,7 @@ pub fn prepare(
     };
     let text = |name: NameId| String::from_utf8_lossy(names.get(name)).into_owned();
     // Each name's recorded global, looked up once: every pass below asks.
-    let resolved = resolve_names(&names, &objects, &name_of, state);
+    let resolved = bald_par::temp_root(|par| resolve_names(par, &names, &objects, &name_of, state));
     let global_index = |name: NameId| resolved[name.index()].map(|index| index as usize);
     let global_of = |name: NameId| global_index(name).map(|index| state.global_at(index));
     // What the changed objects define, which must not take a name from an
@@ -396,25 +396,28 @@ pub fn prepare(
                 .unzip()
         })
     };
-    let mut live = live_atoms(
-        &objects,
-        &globals,
-        &names,
-        &object_names,
-        &symbols_by_atom,
-        &keys,
-        &dropped,
-        &|name| {
-            global_of(name).is_some_and(|global| global.addr != 0)
-                || std::str::from_utf8(names.get(name)).is_ok_and(required)
-        },
-        state,
-        &old,
-        split.dead_strip,
-        split.keep_all_globals,
-        visibility,
-        &weak.chosen,
-    );
+    let mut live = bald_par::temp_root(|par| {
+        live_atoms(
+            par,
+            &objects,
+            &globals,
+            &names,
+            &object_names,
+            &symbols_by_atom,
+            &keys,
+            &dropped,
+            &|name| {
+                global_of(name).is_some_and(|global| global.addr != 0)
+                    || std::str::from_utf8(names.get(name)).is_ok_and(required)
+            },
+            state,
+            &old,
+            split.dead_strip,
+            split.keep_all_globals,
+            visibility,
+            &weak.chosen,
+        )
+    });
     // Each object keeps the frames of its live functions, as the full link
     // keeps them; its pruned `__eh_frame` is then live if anything is left.
     bald_par::temp_root(|par| {
