@@ -31,40 +31,62 @@ impl Table {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct IatKey(pub u128);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct SourceKey(pub u128);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct SectionKey(pub u128);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Width {
+    Bits32 = 32,
+    Bits64 = 64,
+}
+impl Width {
+    pub fn new(bits: u32) -> Option<Self> {
+        match bits {
+            32 => Some(Self::Bits32),
+            64 => Some(Self::Bits64),
+            _ => None,
+        }
+    }
+}
 /// Canonical IAT identity and exact source spelling stay distinct: a real
 /// definition overriding the source alias removes its runtime relocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Site {
-    pub import: u128,
-    pub source: u128,
-    pub section: u128,
+    pub import: IatKey,
+    pub source: SourceKey,
+    pub section: SectionKey,
     pub offset: u32,
-    pub bits: u32,
+    pub bits: Width,
     pub rva: u32,
     pub ordinal: u32,
 }
 impl Site {
     fn valid(self) -> bool {
-        matches!(self.bits, 32 | 64)
-            && self.offset.checked_add(self.bits / 8).is_some()
-            && self.rva.checked_add(self.bits / 8).is_some()
+        self.offset.checked_add(self.bits as u32 / 8).is_some() && self.rva.checked_add(self.bits as u32 / 8).is_some()
     }
     fn encode(self, out: &mut Vec<u8>) {
-        for key in [self.import, self.source, self.section] {
+        for key in [self.import.0, self.source.0, self.section.0] {
             out.extend_from_slice(&key.to_le_bytes());
         }
-        for word in [self.offset, self.bits, self.rva, self.ordinal] {
+        for word in [self.offset, self.bits as u32, self.rva, self.ordinal] {
             out.extend_from_slice(&word.to_le_bytes());
         }
     }
     fn decode(bytes: &[u8]) -> Option<Self> {
         let key = |at| Some(u128::from_le_bytes(bytes.get(at..at + 16)?.try_into().ok()?));
         let site = Self {
-            import: key(0)?,
-            source: key(16)?,
-            section: key(32)?,
+            import: IatKey(key(0)?),
+            source: SourceKey(key(16)?),
+            section: SectionKey(key(32)?),
             offset: word::<48>(bytes)?,
-            bits: word::<52>(bytes)?,
+            bits: Width::new(word::<52>(bytes)?)?,
             rva: word::<56>(bytes)?,
             ordinal: word::<60>(bytes)?,
         };
@@ -369,7 +391,7 @@ pub fn runtime_table(sites: &[Site], mut iat: impl FnMut(u128) -> Option<u32>) -
         if !site.valid() {
             return None;
         }
-        for word in [iat(site.import)?, site.rva, site.bits] {
+        for word in [iat(site.import.0)?, site.rva, site.bits as u32] {
             out.extend_from_slice(&word.to_le_bytes());
         }
     }

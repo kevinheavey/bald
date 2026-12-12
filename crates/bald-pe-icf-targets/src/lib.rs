@@ -31,7 +31,7 @@ pub fn resolve<'a>(
     }
     let section_target = |input: InputSectionRef, value| {
         let id = ids[input.object().index()][input.section().index()];
-        if id == u32::MAX { Target::Section(input, value) } else { Target::Candidate(id, value) }
+        id.get().map_or(Target::Section(input, value), |id| Target::Candidate(id, value))
     };
     let mut definitions = if let Some(shared) = shared_definitions {
         let definitions = shared.into_icf(kept, |definition| match definition {
@@ -165,9 +165,8 @@ pub fn resolve<'a>(
                 let Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) = role else {
                     return None;
                 };
-                let parent_id = ids[oi][parent.index()];
-                if parent_id == u32::MAX
-                    || sizes[classes[parent_id as usize] as usize] == 1
+                let parent_id = ids[oi][parent.index()].get()?;
+                if sizes[classes[parent_id as usize] as usize] == 1
                     || !kept[oi][si]
                     || objects[oi].is_droppable_section(si)
                     || matches!(objects[oi].section_name_at(si), b".gfids$y" | b".giats$y" | b".gljmp$y")

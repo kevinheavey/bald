@@ -115,11 +115,10 @@ pub fn bind_unresolved(
     target: &mut bald_pe_write_plan::RelocTarget,
     section: (u64, bald_pe_write_types::OutputSectionId),
 ) -> bool {
-    if !target.unresolved {
+    if !target.unresolved() {
         return false;
     }
-    *target =
-        bald_pe_write_plan::RelocTarget { unresolved: false, absolute: false, rva: section.0, out: Some(section.1) };
+    *target = bald_pe_write_plan::RelocTarget::image(section.0, Some(section.1));
     true
 }
 
@@ -209,9 +208,8 @@ pub fn section_target(
     rtype: u16,
     base: u64,
 ) -> bald_pe_write_plan::RelocTarget {
-    if matches!(rtype, 10 | 11) && !target.absolute && target.out.is_none() && target.rva == 0 {
-        target.absolute = true;
-        target.rva = base;
+    if matches!(rtype, 10 | 11) && !target.absolute() && target.out().is_none() && target.rva == 0 {
+        target = bald_pe_write_plan::RelocTarget::absolute_value(base);
     }
     target
 }

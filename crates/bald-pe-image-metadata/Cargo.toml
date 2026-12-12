@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pdb-uses.workspace = true
 bald-binary-read.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-resolve-target.workspace = true

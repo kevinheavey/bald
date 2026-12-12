@@ -673,7 +673,7 @@ pub fn finish<'link>(
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.
-        if linked.pending_record.is_none() {
+        if matches!(linked.recording, bald_pe_write_plan::Recording::Ready(_)) {
             reuse.save();
         }
         if stats {
@@ -785,44 +785,43 @@ pub fn finish<'link>(
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
         digests.note_written(output, &[&linked.image]);
     }
-    let recorded = bald_pe_write_plan::Recorded {
-        incremental: linked.incremental,
-        state: linked.incremental_state,
-        uses: linked.incremental_uses,
-    };
-    let pending = match linked.pending_record {
-        Some(pending) => Some((pending, linked.image, imports)),
-        None => {
+    use bald_pe_write_plan::Recording;
+    let pending = match linked.recording {
+        Recording::Deferred(pending) => Recording::Deferred((pending, linked.image, imports)),
+        Recording::Ready(recorded) => {
             if linked.image.is_mapped() {
                 output_transaction.hold_mapping(Box::new(linked.image));
             }
-            None
+            Recording::Ready(recorded)
         }
     };
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
-    let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
+    let late_archives =
+        late_archive_sender.filter(|_| matches!(pending, Recording::Deferred(_))).map(|sender| (sender, paths, datas));
     input_context.defer_before_cache(move |context| {
         if let Some((sender, paths, datas)) = late_archives {
             let _ =
                 sender.send(bald_pe_incr_archive::record(&paths, &datas, delay_load, auto_import, auto_import_linear));
         }
         let recorded = match pending {
-            Some((pending, image, imports)) => {
+            Recording::Deferred((pending, image, imports)) => {
                 let recorded = pending(opts, &imports, &image);
                 if let Some(reuse) = &opts.replan {
                     reuse.save();
                 }
                 recorded
             }
-            None => recorded,
+            Recording::Ready(recorded) => recorded,
         };
-        let bald_pe_write_plan::Recorded { incremental: patch, state, uses } = recorded;
+        let bald_pe_write_plan::Recorded { incremental: patch, state } = recorded;
         if state.is_some() || patch.is_some() {
             context.cache_recorder().record_code_root(opts.incremental_generation);
         }
-        let saved = state.as_deref().map(|b| relink_files::save_state(context, b, uses.as_ref(), patch.as_deref()));
+        let saved = state.as_ref().map(|s| {
+            relink_files::save_state(context, &s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())
+        });
         if let (Some(bytes), None | Some(Ok(false) | Err(_))) = (&patch, saved) {
             relink_files::save_patch(context, bytes);
         }

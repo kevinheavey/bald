@@ -88,14 +88,14 @@ pub fn patch<D: AsRef<[u8]>>(
             let reader = bald_pe_pdb::PatchReader::new(pdb.bytes)?;
             let at = reader.guid_offset()?;
             let old_guid = pdb.bytes.get(at..at + 16)?;
-            let [types, globals] = pdb.uses?;
-            let mut uses = bald_pdb_uses::uses::Uses::decode(types, globals, old_guid)?;
+            let tables = pdb.uses?;
+            let mut uses = bald_pdb_uses::uses::Uses::decode(tables.types(), tables.globals(), old_guid)?;
             let writes = incremental::prepare_pdb(&mut plan, pdb.bytes, pdb.page_size, phase).ok()?;
             Some(PdbWrites {
                 writes: writes.writes,
                 len: writes.len,
                 states: Vec::new(),
-                uses: Some(uses.writes(plan.guid)),
+                uses: Some(uses.table_writes(plan.guid)),
             })
         }
     };

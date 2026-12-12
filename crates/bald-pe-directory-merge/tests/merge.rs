@@ -95,7 +95,7 @@ fn merged(shape: MergeShape) -> Merged {
     let mut p = fixture(7, shape);
     bald_pe_directory_merge::apply(&mut p, &[]).unwrap();
     (
-        p.placements.iter().flatten().map(|place| (place.out.index(), place.off, place.dropped)).collect(),
+        p.placements.iter().flatten().map(|place| (place.out.index(), place.off, place.dropped())).collect(),
         p.order.iter().map(|id| id.index()).collect(),
         p.outsecs.iter().map(|out| out.size).collect(),
         p.merged.iter().map(|m| m.map(|m| (m.target.index(), m.offset))).collect(),

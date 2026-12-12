@@ -11,10 +11,10 @@ fn import_specs(source: &str, line: usize, tokens: &[Token]) -> Result<Vec<DefIm
     let mut at = 0;
     let word = |at: usize| tokens.get(at).and_then(Token::word).map(|(word, _)| word);
     while at < tokens.len() {
-        let mut import = DefImport::default();
+        use bald_pe_definition_types::ImportLookup;
+        let mut internal = None;
         if matches!(tokens.get(at + 1), Some(Token::Equal)) {
-            import.internal =
-                Some(word(at).with_context(|| format!("{source}:{line}: import name expected"))?.to_owned());
+            internal = Some(word(at).with_context(|| format!("{source}:{line}: import name expected"))?.to_owned());
             at += 2;
         }
         let target = word(at).with_context(|| format!("{source}:{line}: import expected"))?;
@@ -29,16 +29,17 @@ fn import_specs(source: &str, line: usize, tokens: &[Token]) -> Result<Vec<DefIm
             !module.is_empty() && !last.is_empty(),
             "{source}:{line}: `{target}` is not module.name or module.ext.name"
         );
-        import.module = BString::from(module);
-        import.module.push(b'.');
-        import.module.extend_from_slice(ext);
-        if last.iter().copied().all(|b| b.is_ascii_digit()) {
+        let mut module = BString::from(module);
+        module.push(b'.');
+        module.extend_from_slice(ext);
+        let lookup = if last.iter().copied().all(|b| b.is_ascii_digit()) {
             let ordinal = last.to_str()?.parse().with_context(|| format!("{source}:{line}: bad ordinal {last}"))?;
-            import.ordinal = Some(ordinal);
-            ensure!(import.internal.is_some(), "{source}:{line}: an import by ordinal needs `name =`");
+            let internal = internal.with_context(|| format!("{source}:{line}: an import by ordinal needs `name =`"))?;
+            ImportLookup::Ordinal { ordinal, internal }
         } else {
-            import.name = Some(last.to_owned());
-        }
+            ImportLookup::Name { internal, name: last.to_owned() }
+        };
+        let mut import = DefImport { module, lookup, its_name: None };
         if matches!(tokens.get(at), Some(Token::EqualEqual)) {
             let its = word(at + 1).with_context(|| format!("{source}:{line}: name expected after =="))?;
             import.its_name = Some(its.to_owned());

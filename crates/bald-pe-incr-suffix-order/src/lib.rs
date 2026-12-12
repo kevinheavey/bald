@@ -26,7 +26,7 @@ pub type Span = (u32, u64, u64);
 /// One suffix of a namespace in an output section: where each object's
 /// sections of it lie, as offsets.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Run {
+struct Run {
     pub out: u32,
     pub namespace: Vec<u8>,
     pub suffix: Vec<u8>,
@@ -36,6 +36,8 @@ pub struct Run {
     bounds: Option<(u64, u64)>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Runs(Vec<Run>);
 impl Run {
     fn new(out: u32, namespace: &[u8], suffix: &[u8], spans: Vec<Span>) -> Self {
         let mut run = Run { out, namespace: namespace.to_vec(), suffix: suffix.to_vec(), spans, bounds: None };
@@ -84,7 +86,7 @@ impl<'a> Recorder<'a> {
 
     /// The runs, sorted. A namespace the full link did not lay out in
     /// suffix order (an order file, a script) gets none: no constraint.
-    pub fn runs(self) -> Vec<Run> {
+    pub fn runs(self) -> Runs {
         let mut runs: Vec<Run> = (self.0.into_iter())
             .map(|((out, name), mut spans)| {
                 spans.sort_unstable();
@@ -99,7 +101,7 @@ impl<'a> Recorder<'a> {
                 kept.extend_from_slice(group);
             }
         }
-        kept
+        Runs(kept)
     }
 }
 
@@ -116,7 +118,7 @@ fn widen(spans: &mut Vec<Span>, owner: u32, start: u64, end: u64) {
 }
 
 /// Set aside the spans of the objects a patch lays out again.
-pub fn begin(runs: &mut [Run], in_patch: impl Fn(u32) -> bool) {
+pub fn begin(Runs(runs): &mut Runs, in_patch: impl Fn(u32) -> bool) {
     for run in runs {
         if run.spans.iter().any(|s| in_patch(s.0)) {
             run.spans.retain(|s| !in_patch(s.0));
@@ -143,14 +145,14 @@ fn between(runs: &[Run], out: u32, (namespace, suffix): (&[u8], &[u8]), start: u
 }
 
 /// Whether section `name` may take `[start, start + size)` in output `out`.
-pub fn fits(runs: &[Run], out: u32, (name, characteristics): (&[u8], u32), start: u64, size: u64) -> bool {
+pub fn fits(Runs(runs): &Runs, out: u32, (name, characteristics): (&[u8], u32), start: u64, size: u64) -> bool {
     ordered(name, characteristics).is_none_or(|ordered| between(runs, out, ordered, start, start + size))
 }
 
 /// Check a patch's placement of object `owner`'s section `name` at
 /// `[start, end)` in output `out` against the runs, and add it to its run.
 pub fn place(
-    runs: &mut Vec<Run>,
+    Runs(runs): &mut Runs,
     owner: u32,
     out: u32,
     (name, characteristics): (&[u8], u32),
@@ -183,7 +185,7 @@ pub fn place(
     Ok(())
 }
 
-pub fn put(out: &mut Vec<u8>, runs: &[Run]) {
+pub fn put(out: &mut Vec<u8>, Runs(runs): &Runs) {
     write_usize(out, runs.len());
     for run in runs {
         write_usize(out, run.out as usize);
@@ -198,18 +200,26 @@ pub fn put(out: &mut Vec<u8>, runs: &[Run]) {
     }
 }
 
-pub fn read(c: &mut Cursor<'_>) -> Option<Vec<Run>> {
+pub fn read(c: &mut Cursor<'_>) -> Option<Runs> {
     let mut runs = Vec::new();
     for _ in 0..c.count(4)? {
         let out = u32::try_from(c.num()?).ok()?;
         let (namespace, suffix) = (c.blob()?, c.blob()?);
         let mut spans = Vec::new();
         for _ in 0..c.count(3)? {
-            spans.push((u32::try_from(c.num()?).ok()?, c.word()?, c.word()?));
+            let span = (u32::try_from(c.num()?).ok()?, c.word()?, c.word()?);
+            if span.1 > span.2 || spans.last().is_some_and(|old: &Span| old.0 > span.0) {
+                return None;
+            }
+            spans.push(span);
         }
-        runs.push(Run::new(out, namespace, suffix, spans));
+        let run = Run::new(out, namespace, suffix, spans);
+        if runs.last().is_some_and(|old: &Run| old.order() > run.order()) {
+            return None;
+        }
+        runs.push(run);
     }
-    Some(runs)
+    Some(Runs(runs))
 }
 
 #[cfg(test)]
@@ -219,7 +229,7 @@ mod tests {
     const DATA: u32 = 0x4000_0040;
     const COMDAT_CODE: u32 = 0x6000_1020;
 
-    fn recorded() -> Vec<super::Run> {
+    fn recorded() -> super::Runs {
         let mut recorder = Recorder::default();
         recorder.note(0, 1, b".data$ra", DATA, 0, 8);
         recorder.note(1, 1, b".data$rm", DATA, 8, 8);
@@ -232,7 +242,7 @@ mod tests {
     #[test]
     fn a_placement_between_its_neighbours_joins_its_run() {
         let mut runs = recorded();
-        assert_eq!(runs.len(), 3, "COMDAT code has no run");
+        assert_eq!(runs.0.len(), 3, "COMDAT code has no run");
         begin(&mut runs, |owner| owner == 2);
         place(&mut runs, 2, 1, (b".data$rm", DATA), 16, 24).unwrap();
         assert!(place(&mut runs, 2, 1, (b".data$rm", DATA), 40, 48).is_err(), "after the end marker");
@@ -261,7 +271,7 @@ mod tests {
         let mut recorder = Recorder::default();
         recorder.note(0, 1, b".data$b", DATA, 0, 8);
         recorder.note(1, 1, b".data$a", DATA, 8, 8);
-        assert!(recorder.runs().is_empty());
+        assert!(recorder.runs().0.is_empty());
     }
 }
 

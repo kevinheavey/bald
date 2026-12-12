@@ -553,3 +553,46 @@ pub struct SyntheticOptions<'a> {
     /// lld-link's `/SECTIONLAYOUT`: these output sections first, in order.
     pub section_layout: &'a [Vec<u8>],
 }
+
+/// A relocation target may be a section-backed definition or an absolute /
+/// synthesized address. Section-relative relocations require the former.
+#[derive(Clone, Copy)]
+pub struct RelocTarget {
+    pub rva: u64,
+    kind: TargetKind,
+}
+#[derive(Clone, Copy)]
+enum TargetKind {
+    Image(Option<OutputSectionId>),
+    Absolute,
+    Unresolved,
+}
+impl RelocTarget {
+    #[inline]
+    pub fn image(rva: u64, out: Option<OutputSectionId>) -> Self {
+        Self { rva, kind: TargetKind::Image(out) }
+    }
+    #[inline]
+    pub fn absolute_value(value: u64) -> Self {
+        Self { rva: value, kind: TargetKind::Absolute }
+    }
+    #[inline]
+    pub fn placeholder(value: u64) -> Self {
+        Self { rva: value, kind: TargetKind::Unresolved }
+    }
+    #[inline]
+    pub fn unresolved(self) -> bool {
+        matches!(self.kind, TargetKind::Unresolved)
+    }
+    #[inline]
+    pub fn absolute(self) -> bool {
+        !matches!(self.kind, TargetKind::Image(_))
+    }
+    #[inline]
+    pub fn out(self) -> Option<OutputSectionId> {
+        match self.kind {
+            TargetKind::Image(out) => out,
+            TargetKind::Absolute | TargetKind::Unresolved => None,
+        }
+    }
+}

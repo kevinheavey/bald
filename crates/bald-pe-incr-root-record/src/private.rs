@@ -189,7 +189,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
         for (si, placement) in inputs.prepared.placements[oi].iter().enumerate() {
             let header = &object.sections[si];
             if boundary_outputs.contains(&(placement.out.index() as u32))
-                && !placement.dropped
+                && !placement.dropped()
                 && !placement.folded
                 && header.size_of_raw_data.max(header.virtual_size) != 0
             {
@@ -296,7 +296,7 @@ pub(super) fn record(inputs: &Inputs<'_, '_>, mut candidates: Vec<Candidate>, ro
                     lookup,
                     |si| {
                         let placement = inputs.prepared.placements[owner][si];
-                        placement.dropped
+                        placement.dropped()
                             || placement.folded
                             || inputs.prepared.canonical(placement.out).index() as u32 == output
                     },

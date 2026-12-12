@@ -171,7 +171,7 @@ fn groups(inputs: &Inputs<'_>, image: &Image<'_>, chunks: &[Chunk]) -> Vec<CoffG
         .map(|(object, placements)| {
             let mut spans = Spans::default();
             for (si, (header, placement)) in object.sections.iter().zip(placements).enumerate() {
-                if placement.dropped || placement.folded {
+                if placement.dropped() || placement.folded {
                     continue;
                 }
                 let section = inputs.section_numbers[placement.out.index()];

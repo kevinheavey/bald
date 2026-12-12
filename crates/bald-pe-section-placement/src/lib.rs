@@ -220,7 +220,7 @@ pub fn traditional_import(
     for (oi, object) in objects.iter().enumerate() {
         for (si, section) in object.sections.iter().enumerate() {
             let placement = placements[oi][si];
-            if placement.dropped || placement.out != idata_out {
+            if placement.dropped() || placement.out != idata_out {
                 continue;
             }
             let name = object.section_name_at(si);
@@ -263,7 +263,7 @@ pub fn traditional_import(
             for (oi, object) in objects.iter().enumerate() {
                 for (si, _) in object.sections.iter().enumerate() {
                     let placement = &mut placements[oi][si];
-                    if !placement.dropped
+                    if !placement.dropped()
                         && placement.out == idata_out
                         && placement.off >= descriptors_end
                         && object.section_name_at(si) != b".idata$2"
@@ -288,7 +288,10 @@ pub fn traditional_import(
         for (si, section) in object.sections.iter().enumerate() {
             let placement = placements[oi][si];
             let size = section.size_of_raw_data as u64;
-            if !placement.dropped && placement.out == idata_out && object.section_name_at(si) == b".idata$5" && size > 0
+            if !placement.dropped()
+                && placement.out == idata_out
+                && object.section_name_at(si) == b".idata$5"
+                && size > 0
             {
                 iat_start = Some(iat_start.map_or(placement.off, |start| start.min(placement.off)));
                 iat_end = iat_end.max(placement.off + size);

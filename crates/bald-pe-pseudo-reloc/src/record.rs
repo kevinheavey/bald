@@ -18,7 +18,7 @@ pub(super) struct Source<'a> {
     pub source: u128,
     pub section: u128,
     pub offset: u32,
-    pub bits: u32,
+    pub bits: bald_pe_incr_pseudo_state::Width,
     pub ordinal: u32,
     pub import: &'a [u8],
 }
@@ -42,9 +42,9 @@ impl<'a> Recorder<'a> {
     pub fn capture(&mut self, source: Source<'a>) {
         let import = self.import_key(source.import);
         self.rows.entry(source.owner).or_default().push(Site {
-            import,
-            source: source.source,
-            section: source.section,
+            import: bald_pe_incr_pseudo_state::IatKey(import),
+            source: bald_pe_incr_pseudo_state::SourceKey(source.source),
+            section: bald_pe_incr_pseudo_state::SectionKey(source.section),
             offset: source.offset,
             bits: source.bits,
             rva: 0,

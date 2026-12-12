@@ -108,7 +108,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
                             for (si, h) in object.sections.iter().enumerate() {
                                 let pl = p.placements[oi][si];
                                 if !claimed[oi][si]
-                                    && !pl.dropped
+                                    && !pl.dropped()
                                     && pl.out == id
                                     && pattern.matches(object.section_name_at(si))
                                     && spec.matches(object.name.as_str().into(), object.section_name_at(si), 0)
@@ -210,7 +210,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
         for (oi, o) in objects.iter().enumerate() {
             for (si, header) in o.sections.iter().enumerate() {
                 let pl = &mut p.placements[oi][si];
-                if !claimed[oi][si] && !pl.dropped && pl.out == id {
+                if !claimed[oi][si] && !pl.dropped() && pl.out == id {
                     pl.off = shift(pl.off)?;
                     p.outsecs[id.index()].chars |= header.characteristics & 0x80000000;
                 }

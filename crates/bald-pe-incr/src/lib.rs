@@ -174,8 +174,21 @@ fn once<'d, D: AsRef<[u8]>>(
     // an edited library's changed members, linked in full after every edit.
     // It must still only have grown: a fresh link warns of a damaged one and
     // drops its modules' types.
-    if !servers.is_empty() && found.is_empty() {
-        if !(removed.is_empty() && gone.is_empty()) {
+    #[derive(PartialEq, Eq)]
+    enum Changes {
+        Unchanged,
+        RemovalsOnly,
+        Selected,
+    }
+    let changes = if !found.is_empty() {
+        Changes::Selected
+    } else if removed.is_empty() && gone.is_empty() {
+        Changes::Unchanged
+    } else {
+        Changes::RemovalsOnly
+    };
+    if !servers.is_empty() && changes != Changes::Selected {
+        if changes == Changes::RemovalsOnly {
             return Err(format!("{} changed, but none of its objects", servers[0].0).into());
         }
         if let Some(pdb) = &pdb {
@@ -189,7 +202,7 @@ fn once<'d, D: AsRef<[u8]>>(
         }
     }
     let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
-    if found.is_empty() && removed.is_empty() && gone.is_empty() {
+    if changes == Changes::Unchanged {
         // Rebuilt inputs whose objects are all unchanged: nothing to write.
         state.revision = bald_cache_generation::fresh();
         return Ok(Patched {

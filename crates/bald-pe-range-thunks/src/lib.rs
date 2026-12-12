@@ -112,7 +112,7 @@ pub fn sites<'a>(
     for (object_index, object) in objects.iter().enumerate() {
         for (section_index, header) in object.sections.iter().enumerate() {
             let placement = sections.placements[object_index][section_index];
-            if placement.dropped || placement.folded {
+            if placement.dropped() || placement.folded {
                 continue;
             }
             let data = object.section_data(header);
@@ -282,7 +282,7 @@ fn place_reserved(
     let mut max_align = 4;
     for (object_index, placements) in sections.placements.iter().enumerate() {
         for (section_index, placement) in placements.iter().enumerate() {
-            if placement.dropped || placement.folded || placement.out != text {
+            if placement.dropped() || placement.folded || placement.out != text {
                 continue;
             }
             let header = &objects[object_index].sections[section_index];
@@ -338,7 +338,7 @@ fn place_reserved(
         let moved = |off: u64| -> u64 { islands.iter().take_while(|&&(at, _)| at <= off).map(|&(_, size)| size).sum() };
         for placements in &mut sections.placements {
             for placement in placements {
-                if !placement.dropped && placement.out == text {
+                if !placement.dropped() && placement.out == text {
                     placement.off += moved(placement.off);
                 }
             }

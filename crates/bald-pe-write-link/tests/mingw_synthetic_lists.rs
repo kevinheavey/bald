@@ -23,10 +23,9 @@ fn record(extra: &str, i386: bool) -> bool {
         ..PeOptions::default()
     };
     let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    bald_pe_write_link::link_with_pdb_timed(&objects, (&[], None), &options, &mut timer, None)
-        .unwrap()
-        .incremental_state
-        .is_some()
+    let output = bald_pe_write_link::link_with_pdb_timed(&objects, (&[], None), &options, &mut timer, None).unwrap();
+    let bald_pe_write_plan::Recording::Ready(recorded) = output.recording else { panic!("expected eager record") };
+    recorded.state.is_some()
 }
 
 #[test]

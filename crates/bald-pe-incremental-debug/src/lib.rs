@@ -366,7 +366,7 @@ pub fn record(
         let output = &p.outsecs[placement.out.index()];
         let sensitive = matches!(p.comdats[oi][si],Some(Comdat::Leader{selection,..}) if !matches!(selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES));
         let editable = !sensitive
-            && !placement.dropped
+            && !placement.dropped()
             && !placement.folded
             && sh.size_of_raw_data != 0
             && sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
@@ -393,7 +393,7 @@ pub fn record(
                 let target =
                     resolve_target(o, symbol, r.symbol, &targets, bald_pe_resolve_target::DiscardedLocal::Winner)
                         .ok()?;
-                let (offset, number) = if let Some(id) = target.out {
+                let (offset, number) = if let Some(id) = target.out() {
                     (Some(target.rva.checked_sub(p.outsecs[id.index()].rva)?), Some(numbers[id.index()]))
                 } else {
                     (
@@ -406,7 +406,7 @@ pub fn record(
                         && call(o.header.machine, o.section_data(sh), r.virtual_address as usize, r.rtype),
                     symbol: r.symbol.index(),
                     kind: r.rtype,
-                    absolute: target.absolute,
+                    absolute: target.absolute(),
                     rva: target.rva,
                     offset,
                     number,
@@ -530,7 +530,7 @@ fn encode(c: &Context) -> Vec<u8> {
         for n in [
             s.placement.out.index(),
             s.placement.off as usize,
-            usize::from(s.placement.dropped),
+            usize::from(s.placement.dropped()),
             usize::from(s.placement.folded) | usize::from(s.placement.local_only) << 1,
             s.len,
             s.capacity,
@@ -634,8 +634,7 @@ fn decode(bytes: &[u8]) -> Option<Context> {
         let placement = Placement {
             out: OutputSectionId::from_u32(u32::try_from(out).ok()?),
             off,
-            dropped,
-            collected: false,
+            disposition: if dropped { bald_pe_write_plan::Disposition::Discarded } else { Default::default() },
             folded: flags & 1 != 0,
             local_only: flags & 2 != 0,
             script_sequence: 0,
@@ -698,8 +697,8 @@ pub struct Change {
     pub object: Vec<u8>,
     pub name: String,
     context: Context,
-    sizes: Vec<(u16, u32, u32, u32)>,
-    data_crcs: Vec<(u16, u32, u32, u32)>,
+    sizes: Vec<bald_pdb_model::Resize>,
+    data_crcs: Vec<bald_pdb_model::UpdateCrc>,
     module: usize,
 }
 pub struct Patch {
@@ -767,22 +766,26 @@ pub fn prepare(
             }
         }
         if s.len != len {
-            sizes.push((
-                context.numbers[s.placement.out.index()],
-                u32::try_from(s.placement.off).map_err(|_| RANGE)?,
-                u32::try_from(s.len).map_err(|_| RANGE)?,
-                u32::try_from(len).map_err(|_| RANGE)?,
-            ));
+            sizes.push(bald_pdb_model::Resize {
+                at: bald_pdb_model::ContributionAt {
+                    section: context.numbers[s.placement.out.index()],
+                    offset: u32::try_from(s.placement.off).map_err(|_| RANGE)?,
+                },
+                old: u32::try_from(s.len).map_err(|_| RANGE)?,
+                new: u32::try_from(len).map_err(|_| RANGE)?,
+            });
         }
         // Its contribution keeps its bytes' CRC.
         let (number, header) = (context.numbers[s.placement.out.index()], &o.sections[si]);
         if number != 0 {
-            data_crcs.push((
-                number,
-                u32::try_from(s.placement.off).map_err(|_| RANGE)?,
-                u32::try_from(len).map_err(|_| RANGE)?,
-                bald_pdb_model::data_crc(o.data, header.pointer_to_raw_data, header.size_of_raw_data),
-            ));
+            data_crcs.push(bald_pdb_model::UpdateCrc {
+                at: bald_pdb_model::ContributionAt {
+                    section: number,
+                    offset: u32::try_from(s.placement.off).map_err(|_| RANGE)?,
+                },
+                size: u32::try_from(len).map_err(|_| RANGE)?,
+                crc: bald_pdb_model::data_crc(o.data, header.pointer_to_raw_data, header.size_of_raw_data),
+            });
         }
         context.sections[si].len = len;
     }

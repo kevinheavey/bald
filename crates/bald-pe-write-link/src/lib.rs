@@ -13,7 +13,9 @@ use bald_pe_section_plan::attributes as section_attributes;
 use bald_pe_security as security;
 use bald_pe_write_exports::ExportOptions;
 use bald_pe_write_headers::{HeaderInputs, write_headers};
-use bald_pe_write_plan::{ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
+use bald_pe_write_plan::{
+    ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded, RecordedState, Recording,
+};
 use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
 use bald_pe_write_types::SyntheticOptions;
 use parallel::alongside_image;
@@ -755,7 +757,7 @@ where
     // The PDB's module states and use counts are the next patch's alone:
     // worked out with the rest of its state.
     let tables = pdb.incremental.take();
-    let (recorded, pending_record): (Recorded, Option<PendingRecord<'a>>) = if defer {
+    let recording: Recording<PendingRecord<'a>> = if defer {
         let pending = move |opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
             let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
             let inputs = record_inputs(
@@ -775,10 +777,11 @@ where
                 (file, protected, pseudo_state),
                 pdb,
             );
-            let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
-            Recorded { incremental, uses, state }
+            let state =
+                state.map(|bytes| RecordedState { bytes, uses: tables.as_ref().map(metadata::PdbRecord::uses) });
+            Recorded { incremental, state }
         };
-        (Recorded::default(), Some(Box::new(pending)))
+        Recording::Deferred(Box::new(pending))
     } else {
         let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
         let (incremental, state) = snapshot(
@@ -789,15 +792,12 @@ where
             (&file, protected, pseudo_state),
             (&patches, &states, &crcs),
         );
-        let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
-        (Recorded { incremental, uses, state }, None)
+        let state = state.map(|bytes| RecordedState { bytes, uses: tables.as_ref().map(metadata::PdbRecord::uses) });
+        Recording::Ready(Recorded { incremental, state })
     };
     phase("pe-incremental-record");
     Ok(LinkOutput {
-        pending_record,
-        incremental: recorded.incremental,
-        incremental_uses: recorded.uses,
-        incremental_state: recorded.state,
+        recording,
         image: file,
         pdb: pdb.bytes,
         exports,
@@ -959,7 +959,7 @@ fn refresh_native_imports(objects: &[CoffObject<'_>], prepared: &mut bald_pe_wri
     for (oi, object) in objects.iter().enumerate() {
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
-            if placement.dropped || placement.out != import.out || section.size_of_raw_data == 0 {
+            if placement.dropped() || placement.out != import.out || section.size_of_raw_data == 0 {
                 continue;
             }
             let bounds = match object.section_name_at(si) {

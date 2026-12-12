@@ -159,16 +159,11 @@ impl Proof {
     fn restore(&self, request: &LinkRequest<'_, '_>) -> anyhow::Result<()> {
         let SideOutputProof::Restore(restore) = &self.status else { return Ok(()) };
         for (path, bytes) in self.maps.iter().filter(|(path, _)| restore.contains(path)) {
-            if let Some(source) = bytes.source()
-                && bald_output_io::clone_artifact::<false>(path, source, request.output_transaction)?.is_some()
-            {
+            let verified = bytes.verified().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?;
+            if bald_output_io::clone_artifact::<false>(path, &verified.source, request.output_transaction)?.is_some() {
                 continue;
             }
-            bald_output_io::write_artifact(
-                path,
-                bytes.bytes().ok_or_else(|| anyhow::anyhow!("unverified PE replay artifact"))?,
-                request.output_transaction,
-            )?;
+            bald_output_io::write_artifact(path, verified.bytes(), request.output_transaction)?;
         }
         Ok(())
     }

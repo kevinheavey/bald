@@ -30,7 +30,7 @@ fn ordered_registry(
     let rows = owners.par_iter().map(|&owner| {
         let (object, placements) = (&objects[owner as usize], &prepared.placements[owner as usize]);
         let mut first: Option<(&[u8], bool)> = None;
-        for (si, placement) in placements.iter().enumerate().filter(|(_, p)| !p.dropped && !p.folded) {
+        for (si, placement) in placements.iter().enumerate().filter(|(_, p)| !p.dropped() && !p.folded) {
             let section = object.section_name_at(si);
             if bald_pe_write_plan::canonical(section) != name {
                 continue;
@@ -120,7 +120,7 @@ pub fn ordered_renames(prepared: &Prepared<'_>, objects: &[CoffObject<'_>], gnu_
         }
         if prepared.placements.par_iter().enumerate().any(|(owner, placements)| {
             placements.iter().enumerate().any(|(si, placement)| {
-                !placement.dropped
+                !placement.dropped()
                     && placement.out == merged.target
                     && bald_pe_write_plan::canonical(objects[owner].section_name_at(si)) != name
             })

@@ -20,11 +20,11 @@ pub fn target_section(
     rtype: u16,
 ) -> Result<(Option<u64>, Option<u16>)> {
     let synthetic = || {
-        (!target.absolute && bald_pe_write_reloc::section_relative(machine, rtype))
+        (!target.absolute() && bald_pe_write_reloc::section_relative(machine, rtype))
             .then(|| bald_pe_write_plan::section_at_rva(&prepared.outsecs, section_numbers, target.rva))
             .flatten()
     };
-    let Some(out) = target.out.or_else(synthetic) else {
+    let Some(out) = target.out().or_else(synthetic) else {
         // MSVC's SECTION sentinel for absolute and synthetic header symbols.
         return Ok((
             None,
@@ -51,7 +51,7 @@ pub fn maybe_write_range_thunk(
 ) -> Result<(u64, bool)> {
     // The relocation writer already checks direct branch ranges and applies
     // their addends. No routing work is needed when no veneers were reserved.
-    let unrouted = Ok((target.rva, target.absolute));
+    let unrouted = Ok((target.rva, target.absolute()));
     if !prepared.arm64 || prepared.arm64_range_thunks.is_empty() {
         return unrouted;
     }
@@ -59,11 +59,11 @@ pub fn maybe_write_range_thunk(
     match arm64_branch_bits(reloc_type) {
         // A thunk reserved for a branch to an absolute address (a symbol
         // /FORCE:UNRESOLVED leaves at zero) loads it whole.
-        Some(_) if target.absolute && thunks.contains_key(&location) => {
+        Some(_) if target.absolute() && thunks.contains_key(&location) => {
             let thunk = bald_pe_range_thunks::route_absolute(file, thunks, &prepared.outsecs, location, target.rva)?;
             Ok((thunk, false))
         }
-        Some(_) if target.absolute => unrouted,
+        Some(_) if target.absolute() => unrouted,
         Some(bits) => {
             bald_pe_range_thunks::route(file, thunks, &prepared.outsecs, (location, bits), site_rva, target.rva)
                 .map(|rva| (rva, false))

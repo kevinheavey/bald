@@ -51,7 +51,11 @@ pub fn fixture(count: usize, sources: usize) -> Discovered<'static> {
                         (row * 32 + i) % (sources + 2)
                     }),
                     off: (i % 4) as u64,
-                    dropped: i % 7 == 0,
+                    disposition: if i % 7 == 0 {
+                        bald_pe_write_plan::Disposition::Discarded
+                    } else {
+                        Default::default()
+                    },
                     ..Default::default()
                 })
                 .collect()

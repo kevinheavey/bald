@@ -48,10 +48,5 @@ pub(super) fn resolve(
     let Some(base) = definition.rva.checked_sub(u64::from(winner.value)) else {
         return Ok(None);
     };
-    Ok(Some(RelocTarget {
-        unresolved: false,
-        absolute: false,
-        rva: base + u64::from(symbol.value),
-        out: Some(definition.out),
-    }))
+    Ok(Some(RelocTarget::image(base + u64::from(symbol.value), Some(definition.out))))
 }

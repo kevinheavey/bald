@@ -280,7 +280,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                         .sections
                         .iter()
                         .zip(&p.placements[oi])
-                        .filter(|(_, place)| !place.dropped)
+                        .filter(|(_, place)| !place.dropped())
                         .map(|(s, place)| (place.out.index() as u32, s.characteristics)),
                 ),
                 detail: hot[oi].then(|| detail(inputs, oi, object)),
@@ -655,7 +655,7 @@ fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
         .zip(&p.placements)
         .fold(FxHashMap::default, |mut merges, (object, placements)| {
             for (si, placement) in placements.iter().enumerate() {
-                if placement.dropped {
+                if placement.dropped() {
                     continue;
                 }
                 let name = object.section_name_at(si);
@@ -691,14 +691,14 @@ fn merges(inputs: &Inputs<'_, '_>) -> Vec<(Vec<u8>, u32)> {
 
 /// Where each suffix of a `$` namespace lies (`State::suffix_runs`), but for
 /// the sections a reflow keeps in order.
-fn suffix_runs(inputs: &Inputs<'_, '_>, registries: &[Vec<u8>]) -> Vec<bald_pe_incr_suffix_order::Run> {
+fn suffix_runs(inputs: &Inputs<'_, '_>, registries: &[Vec<u8>]) -> bald_pe_incr_suffix_order::Runs {
     use bald_pe_incr_suffix_order::Recorder;
     let p = inputs.prepared;
     (inputs.objects.par_iter().zip(&p.placements).enumerate())
         .fold(Recorder::default, |mut recorder, (oi, (object, placements))| {
             for (si, placement) in placements.iter().enumerate() {
                 let name = object.section_name_at(si);
-                if placement.dropped || placement.folded || !name.contains(&b'$') {
+                if placement.dropped() || placement.folded || !name.contains(&b'$') {
                     continue;
                 }
                 if bald_pe_incr_ordered_state::tracked_group(name, registries).is_none() {
@@ -728,7 +728,7 @@ fn groups(inputs: &Inputs<'_, '_>) -> Vec<Vec<u8>> {
         .zip(&p.placements)
         .fold(Seen::default, |mut seen, (object, placements)| {
             for (si, placement) in placements.iter().enumerate() {
-                if placement.dropped || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
+                if placement.dropped() || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
                     continue;
                 }
                 let name = object.section_name_at(si);
@@ -762,7 +762,7 @@ fn detail(inputs: &Inputs<'_, '_>, oi: usize, object: &CoffObject<'_>) -> Object
     let keys = bald_pe_incr_model::keys::section_keys(object, &p.comdats[oi]);
     let mut sections = Vec::new();
     for (si, placement) in p.placements[oi].iter().enumerate() {
-        if placement.dropped || placement.folded || exception_records(object.section_name_at(si)) {
+        if placement.dropped() || placement.folded || exception_records(object.section_name_at(si)) {
             continue;
         }
         let header = &object.sections[si];

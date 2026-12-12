@@ -149,7 +149,7 @@ fn collect_pdb_module<'a>(
     let has_discarded_code_or_data = object_placements
         .iter()
         .enumerate()
-        .any(|(index, placement)| placement.dropped && !object.is_droppable_section(index));
+        .any(|(index, placement)| placement.dropped() && !object.is_droppable_section(index));
     // Function-level .debug$S contributions share the object's string table;
     // a FILESTATIC/DEFRANGE record need not be in the section defining it.
     let mut strings = &[][..];
@@ -185,7 +185,7 @@ fn collect_pdb_module<'a>(
                 _ => break,
             }
         }
-        if owner != section_index && object_placements[owner].dropped {
+        if owner != section_index && object_placements[owner].dropped() {
             continue;
         }
         let dead = if has_discarded_code_or_data {

@@ -47,10 +47,12 @@ struct NamePlan {
 #[derive(Clone, Debug)]
 struct FunctionPlan {
     name: Arc<[u8]>,
-    /// The key of its RVA, when not `name`.
-    target: Option<Box<[u8]>>,
-    forwarder: Option<BString>,
-    forwarder_off: u64,
+    destination: Destination,
+}
+#[derive(Clone, Debug)]
+enum Destination {
+    Local(Option<Box<[u8]>>),
+    Forward { name: BString, offset: u64 },
 }
 
 /// The offset layout of a planned `.edata`, RVA-independent until `write`.
@@ -128,9 +130,10 @@ fn plan_inner<const DLL_FIRST: bool>(
         }
         functions[index] = Some(FunctionPlan {
             name: Arc::from(entry.name.as_slice()),
-            target: entry.target.as_ref().map(|s| Box::from(s.as_slice())),
-            forwarder: entry.forwarder.clone(),
-            forwarder_off: 0,
+            destination: match &entry.forwarder {
+                Some(name) => Destination::Forward { name: name.clone(), offset: 0 },
+                None => Destination::Local(entry.target.as_ref().map(|s| Box::from(s.as_slice()))),
+            },
         });
     }
 
@@ -163,8 +166,8 @@ fn plan_inner<const DLL_FIRST: bool>(
     // directory's advertised byte range. Keep every destination string in
     // this same synthesized section and remember its section-relative offset.
     for function in functions.iter_mut().flatten() {
-        if let Some(forwarder) = &function.forwarder {
-            function.forwarder_off = cur;
+        if let Destination::Forward { name: forwarder, offset } = &mut function.destination {
+            *offset = cur;
             cur = after_string(cur, forwarder)?;
         }
     }
@@ -257,9 +260,11 @@ fn write_inner(ed: &Edata, rva: u64, rva_of: &FxHashMap<BString, u64>) -> Diagno
 
     for (i, function) in ed.functions.iter().enumerate() {
         let sym_rva = match function {
-            Some(function) if function.forwarder.is_some() => encoded_rva(function.forwarder_off, "forwarder")?,
-            Some(function) => {
-                let key = function.target.as_deref().unwrap_or(&function.name);
+            Some(FunctionPlan { destination: Destination::Forward { offset, .. }, .. }) => {
+                encoded_rva(*offset, "forwarder")?
+            }
+            Some(function @ FunctionPlan { destination: Destination::Local(target), .. }) => {
+                let key = target.as_deref().unwrap_or(&function.name);
                 u32::try_from(*rva_of.get(key.as_bstr()).ok_or_else(|| {
                     invariant(format!("PE export `{}` has no resolved target RVA", function.name.as_bstr()))
                 })?)
@@ -275,8 +280,8 @@ fn write_inner(ed: &Edata, rva: u64, rva_of: &FxHashMap<BString, u64>) -> Diagno
         put_string(&mut buf, name.name_off, &name.name, "name")?;
     }
     for function in ed.functions.iter().flatten() {
-        if let Some(forwarder) = &function.forwarder {
-            put_string(&mut buf, function.forwarder_off, forwarder, "forwarder")?;
+        if let Destination::Forward { name: forwarder, offset } = &function.destination {
+            put_string(&mut buf, *offset, forwarder, "forwarder")?;
         }
     }
     put_string(&mut buf, ed.dllname_off, &ed.dllname, "DLL name")?;
@@ -314,7 +319,15 @@ mod tests {
         let eat = usize::try_from(plan.eat_off).unwrap();
         assert_eq!(get32(eat), 0x2000);
         assert_eq!(get32(eat + 4), 0, "ordinal 3 remains a hole");
-        assert_eq!(get32(eat + 8), 0x3000 + u32::try_from(plan.functions[2].as_ref().unwrap().forwarder_off).unwrap());
+        assert_eq!(
+            get32(eat + 8),
+            0x3000
+                + u32::try_from(match &plan.functions[2].as_ref().unwrap().destination {
+                    super::Destination::Forward { offset, .. } => *offset,
+                    super::Destination::Local(_) => panic!(),
+                })
+                .unwrap()
+        );
     }
 
     #[test]
