@@ -104,3 +104,6 @@ mod tests {
         assert_eq!(patch_adr(0x9000_0010, 1), 0xb000_0010);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

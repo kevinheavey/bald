@@ -44,3 +44,6 @@ where
         found
     }
 }
+
+#[cfg(kani)]
+mod proofs;

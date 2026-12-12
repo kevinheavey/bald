@@ -218,3 +218,6 @@ pub fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, rtype: u32) {
     let group = if opcode == 0x85 { 0 } else { (opcode >> 3) & 7 };
     dst[off - 1] = 0xc0 | (group << 3) | reg;
 }
+
+#[cfg(kani)]
+mod proofs;
