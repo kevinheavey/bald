@@ -1610,3 +1610,47 @@ Measured and not kept:
 O3DE's extraction (200 ms at about five CPUs) is one speculation round of
 1,647 members, depth 33: about 1 CPU-second of parsing, bounded by its
 268,000 page faults on mapped members rather than by the traversal.
+
+## Windows developer edit loops (Ryzen 7700X, 2026-12-12)
+
+Two captures stand for how developers link on Windows
+(`scripts/prepare-windows-quick-apps.py --only ruff cmake-debug`): ruff
+0.14.9's Cargo dev profile (946 inputs, 82 MB image, 526 MB PDB) and
+CMake 3.31's MSVC Debug build (`/ZI` objects in static libraries, CMake's
+`/debug /INCREMENTAL`). Fresh full links rank as elsewhere: ruff Bald
+1.0 s, RAD 1.4, LLD 3.4, `link.exe` 4.2-5.1; CMake Debug Bald 0.38 s, RAD
+0.60, LLD 1.35, `link.exe` 1.37. The edit loops did not:
+
+| Finding | Fix |
+|---|---|
+| Every link of these, and of Clang and Godot, tripped "too slow" on large pages; `BALD_LARGE_PAGES=0` was 5-15% faster (Clang up to 45 s of thread time stalled in acquisition) | 50e858bd07: one request in flight, reuse and an ordinary run with prefault after the trip; quiet-host medians within 0.96-1.04 of before, stalls gone |
+| The early-exit worker inherited rustc's pipes to cargo, so cargo waited for Bald's teardown: a ruff edit took 5.2 s with `/INCREMENTAL` (2.6 s without) | aa6c07144a: an explicit inherit list; 2.2 s either way |
+| cargo's uplift hard link (`target/debug/ruff.exe`) made every patch decline | ba29cf8bc2: the uplift counts as a name a patch writes through |
+| MSVC's `??_E` vector deleting destructor, a weak alias of a `??_G` whose COMDAT copy another member supplied, read as "an archive member defines" it: no re-placing patch of the CMake build | fde1ff4b78 (5af07fea07 on main) |
+| `place` scanned every ordered-table row per kept section: 49 s of a patch replaying 844 Debug objects | same commit: rows by key |
+
+Still open:
+
+- Cargo dev builds pass `/OPT:REF,NOICF`, which turns `/INCREMENTAL` off as
+  in `link.exe`: without `-C link-arg=/INCREMENTAL -C link-arg=/OPT:NOREF`
+  every ruff edit links in full.
+- After a fresh `/INCREMENTAL` ruff link (1.0 s) the worker records the
+  next patch's state for another 3.7-4.5 s; a link started meanwhile, as
+  in a fast edit loop, declines with "PE side outputs changed or proof
+  unavailable". About 2 s of it is on one thread under
+  `bald_pe_incr_root_record::private::record` (attributed to
+  `keys::section_key`); computing each object's keys once with
+  `keys::section_keys` instead did not change the total.
+- That worker keeps the compiler PDBs mapped
+  (`bald-pe-driver-finish` maps them for the input cache's note), so a
+  compile started at once fails with cl's C1041 (0.65 s window on CMake).
+- CMake Debug: one edit re-places 842 of 845 objects, because a callbacks
+  reflow moves `.text$x` and `.text$yd` rows (every `$` section is in the
+  group) and only CRT rows may move. The patch takes 28-46 s against a
+  0.47 s full link, so the budget declines it and Bald only ties `link.exe
+  /INCREMENTAL` (about 0.49 s for CMake's whole link step). Its in-place
+  patch also refuses a changed `.chks64` (`LNK_INFO|LNK_REMOVE`).
+
+Measuring here: other sessions run builds and test suites on this host;
+link at `HIGH_PRIORITY_CLASS` with interleaved arms and paired ratios, and
+find a profiled process by its ID (`BaldStacks.ThreadTime`), not by name.
