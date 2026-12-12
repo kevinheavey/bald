@@ -718,18 +718,21 @@ fn finish(
     let sections = bald_pe_incr_directories::relocs::changed_sections(headers, &image);
     let pdb = pdb
         .map(|pdb| {
-            bald_pe_incr_pdb::update(
-                &state,
-                headers,
-                &objects,
-                &layouts,
-                &mut image,
-                &pdb,
-                sections.as_deref(),
-                &tables.retired,
-                bald_pe_incr_pdb::Bindings { publics: &debug_bindings, common: &tables.absolute.common_changes },
-                phase,
-            )
+            bald_par::temp_root(|par| {
+                bald_pe_incr_pdb::update(
+                    par,
+                    &state,
+                    headers,
+                    &objects,
+                    &layouts,
+                    &mut image,
+                    &pdb,
+                    sections.as_deref(),
+                    &tables.retired,
+                    bald_pe_incr_pdb::Bindings { publics: &debug_bindings, common: &tables.absolute.common_changes },
+                    phase,
+                )
+            })
         })
         .transpose()?;
     let mut next_states: rustc_hash::FxHashMap<usize, Vec<u8>> =

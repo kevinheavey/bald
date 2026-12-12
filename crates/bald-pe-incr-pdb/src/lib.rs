@@ -56,6 +56,7 @@ pub struct Bindings<'a> {
 }
 #[expect(clippy::too_many_arguments)]
 pub fn update(
+    par: &bald_par::Par,
     state: &State,
     headers: &Headers,
     objects: &[(usize, CoffObject<'_>)],
@@ -147,29 +148,27 @@ pub fn update(
                 Some((object.symbol_name(s), Def::synthetic(layout.actual[i], OutputSectionId::from_u32(out))))
             })
             .collect();
-        let mut input = bald_par::temp_root(|par| {
-            let defs = bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {});
-            bald_pe_write_debug::collect_pdb_modules_with_metadata(
-                par,
-                std::slice::from_ref(object),
-                &[placements],
-                &defs,
-                std::slice::from_ref(&layout.actual),
-                &outsecs,
-                &numbers,
-                bald_pe_write_debug::ModuleMetadata {
-                    record_patches: false,
-                    relocation_target: &|_, reloc| {
-                        bald_pe_incr_emit::debug_target(state, object, layout, reloc.symbol.index())
-                    },
-                    image_base: state.image_base,
-                    patch_inputs: None,
-                    comdats: None,
-                    public_sources: Some(&[Vec::new()]),
-                    code_publics: false,
+        let defs = bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {});
+        let mut input = bald_pe_write_debug::collect_pdb_modules_with_metadata(
+            par,
+            std::slice::from_ref(object),
+            &[placements],
+            &defs,
+            std::slice::from_ref(&layout.actual),
+            &outsecs,
+            &numbers,
+            bald_pe_write_debug::ModuleMetadata {
+                record_patches: false,
+                relocation_target: &|_, reloc| {
+                    bald_pe_incr_emit::debug_target(state, object, layout, reloc.symbol.index())
                 },
-            )
-        })
+                image_base: state.image_base,
+                patch_inputs: None,
+                comdats: None,
+                public_sources: Some(&[Vec::new()]),
+                code_publics: false,
+            },
+        )
         .map_err(|e| format!("{}: {e:#}", object.name))?
         .pop()
         .ok_or("no PDB module was built")?;
@@ -264,7 +263,7 @@ pub fn update(
     let replacing = bald_pdb_incremental::incremental::Replacing {
         uses: pdb_input.uses,
         linker,
-        moved: bald_par::temp_root(|par| pdata::moved(par, state, headers, image, &numbers)),
+        moved: pdata::moved(par, state, headers, image, &numbers),
         servers: pdb_input.servers.to_vec(),
     };
     let section_names: Vec<_> = if sections.is_some() {
@@ -274,18 +273,16 @@ pub fn update(
     };
     let sections =
         sections.map(|headers| bald_pdb_incremental_edits::sections::Sections { headers, names: &section_names });
-    let update = bald_par::temp_root(|par| {
-        bald_pdb_incremental::incremental::prepare(
-            par,
-            (pdb, pdb_input.file),
-            guid,
-            &changes,
-            sections,
-            pdb_input.page_size,
-            replacing,
-            phase,
-        )
-    })
+    let update = bald_pdb_incremental::incremental::prepare(
+        par,
+        (pdb, pdb_input.file),
+        guid,
+        &changes,
+        sections,
+        pdb_input.page_size,
+        replacing,
+        phase,
+    )
     .map_err(|e| format!("the PDB update is outside the recorded proof: {e}"))?;
     // Changed type graphs only append records, so no other module's type
     // proof moves.

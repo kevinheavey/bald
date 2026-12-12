@@ -8,16 +8,14 @@ use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_write_plan::{Def, NO_RVA, image_base::is_symbol as is_image_base};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-pub fn record(inputs: &Inputs<'_, '_>) -> State<'static> {
-    bald_par::temp_root(|par| {
-        if inputs.objects.len() <= 16 {
-            // Enter the pool once: the short parallel passes otherwise hand off
-            // from the metadata thread to a worker separately for each table.
-            par.join(|par| record_inner(par, inputs), |_| ()).0
-        } else {
-            record_inner(par, inputs)
-        }
-    })
+pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> {
+    if inputs.objects.len() <= 16 {
+        // Enter the pool once: the short parallel passes otherwise hand off
+        // from the metadata thread to a worker separately for each table.
+        par.join(|par| record_inner(par, inputs), |_| ()).0
+    } else {
+        record_inner(par, inputs)
+    }
 }
 fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> {
     let p = inputs.prepared;
