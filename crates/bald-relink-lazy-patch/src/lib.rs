@@ -134,7 +134,7 @@ impl Patch {
         }
         drop(image);
         drop(file);
-        transaction.publish()?;
+        bald_par::temp_root(|par| transaction.publish(par))?;
         if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
             digests.require();
         }

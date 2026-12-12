@@ -198,7 +198,7 @@ pub fn write_extraction_reports<'a>(
     }
     if let Some(path) = reports.why_extract {
         let mut out = std::io::BufWriter::new(
-            bald_output_io::create_failure_report(path, output_transaction)
+            bald_par::temp_root(|par| bald_output_io::create_failure_report(par, path, output_transaction))
                 .with_context(|| format!("cannot write --why-extract {}", path.display()))?,
         );
         writeln!(out, "reference\textracted\tsymbol")?;
@@ -242,7 +242,7 @@ pub fn write_extraction_reports<'a>(
         };
         if let Some(path) = reports.archive_stats {
             let mut out = std::io::BufWriter::new(
-                bald_output_io::create_artifact(path, output_transaction)
+                bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
                     .with_context(|| format!("cannot write --print-archive-stats {}", path.display()))?,
             );
             writeln!(out, "members\textracted\tarchive")?;
@@ -376,7 +376,7 @@ pub fn write_symbol_counts(
         }
     }
     let mut out = std::io::BufWriter::new(
-        bald_output_io::create_artifact(path, output_transaction)
+        bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
             .with_context(|| format!("cannot write --print-symbol-counts {}", path.display()))?,
     );
     for (fi, obj) in files.iter().enumerate() {

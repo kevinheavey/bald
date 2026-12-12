@@ -72,7 +72,7 @@ fn main() {
         let path = dir.path().join("deps.mk");
         let tx = OutputTransaction::default();
         run(&path, &output, &deps, &aux, &tx);
-        tx.commit().unwrap();
+        bald_test_support_par::par(|par| tx.commit(par)).unwrap();
         std::fs::read(path).unwrap()
     };
     if let Some(path) = args.get(5) {

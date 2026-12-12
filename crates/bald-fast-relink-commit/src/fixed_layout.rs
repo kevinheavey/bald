@@ -52,7 +52,7 @@ fn apply(cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
     if bald_output_patch::patch_output_mode(path, &plan, &tx, OutputMode::Regular).is_err() {
         return false;
     }
-    tx.commit().unwrap();
+    bald_test_support_par::par(|par| tx.commit(par)).unwrap();
     let cache_file = std::fs::OpenOptions::new().read(true).write(true).open(cache_path).unwrap();
     assert!(super::write_patch_fields(&plan, &mut |offset, bytes| super::write_exact_at(&cache_file, bytes, offset)));
     assert!(super::reseal_notes(&cache_file));

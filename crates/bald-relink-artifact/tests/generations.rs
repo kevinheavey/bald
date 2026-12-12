@@ -75,10 +75,16 @@ fn rollback_after_publication_retracts_the_deferred_map_record() {
     record(root, b"symbols");
     with_cache(root, |handles| {
         let transaction = bald_output_io::OutputTransaction::default();
-        bald_output_io::write_artifact(&out, b"same stripped image", &transaction).unwrap();
-        bald_output_io::write_artifact(&map, b"input.o:(abandoned)\n", &transaction).unwrap();
+        bald_test_support_par::par(|par| {
+            bald_output_io::write_artifact(par, &out, b"same stripped image", &transaction)
+        })
+        .unwrap();
+        bald_test_support_par::par(|par| {
+            bald_output_io::write_artifact(par, &map, b"input.o:(abandoned)\n", &transaction)
+        })
+        .unwrap();
         bald_relink_artifact::after_publish(handles.recorder().read(), &out, &map, &transaction);
-        transaction.publish().unwrap();
+        bald_test_support_par::par(|par| transaction.publish(par)).unwrap();
         assert_eq!(
             bald_test_support_par::par(|par| bald_relink_artifact::load(par, handles.recorder().read())).as_deref(),
             Some(b"input.o:(abandoned)\n".as_slice()),

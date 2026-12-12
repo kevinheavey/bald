@@ -46,7 +46,7 @@ pub fn complete_link(
     }
     // Rename the finished outputs into place before anything reads them by
     // name, and before the build system is told the link is done.
-    output_transaction.publish().with_kind(ErrorKind::Environment)?;
+    bald_par::temp_root(|par| output_transaction.publish(par)).with_kind(ErrorKind::Environment)?;
     if let Some(redirect) = redirect {
         redirect.finish(!args.common.relocatable).with_kind(ErrorKind::Environment)?;
     }

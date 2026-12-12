@@ -150,7 +150,7 @@ pub fn prepare_cached_depfile(opts: &Options, context: &InputContext<'_>) -> Res
     }
     let transaction = OutputTransaction::default();
     write_depfile(opts, &cached_dependencies(context), &transaction)?;
-    transaction.publish()?;
+    bald_par::temp_root(|par| transaction.publish(par))?;
     Ok(Some(transaction))
 }
 
@@ -225,5 +225,5 @@ pub fn finish(
     if succeeded {
         write_depfile(opts, dependencies, transaction)?;
     }
-    transaction.publish()
+    bald_par::temp_root(|par| transaction.publish(par))
 }

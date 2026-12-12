@@ -240,7 +240,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         if let Some(proof) = proof {
             assert!(proof.rewrite_maps);
             proof.stage(&request).unwrap();
-            transaction.publish().unwrap();
+            bald_test_support_par::par(|par| transaction.publish(par)).unwrap();
             assert_eq!(std::fs::read(&manifest).unwrap(), b"dependency generation");
             let (finished, payload) = proof.finish(cache, &request, Update::Null);
             payload.into_iter().for_each(|payload| payload.save(cache));

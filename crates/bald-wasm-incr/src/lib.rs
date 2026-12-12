@@ -129,7 +129,8 @@ pub fn write_staged(
     bald_output_patch_write::write_ranges(&file, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())), Some(size))
         .map_err(|_| String::from("the output cannot be written"))?;
     drop(file);
-    transaction.commit().map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
+    bald_par::temp_root(|par| transaction.commit(par))
+        .map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
     bald_input_cache_io::touch_modified(path).map_err(|_| String::from("the output cannot be touched"))
 }
 

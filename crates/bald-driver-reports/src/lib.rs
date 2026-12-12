@@ -358,7 +358,7 @@ pub fn write_dependency_file(
         escape(&mut text, dep, MakeToken::Target);
         text.extend_from_slice(b":\n");
     }
-    bald_output_io::write_artifact(path, &text, output_transaction)
+    bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &text, output_transaction))
         .with_context(|| format!("writing --dependency-file {}", path.display()))
 }
 

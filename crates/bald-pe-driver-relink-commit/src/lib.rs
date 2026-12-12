@@ -150,7 +150,7 @@ pub fn commit(
             }
             Ok(())
         })?;
-        request.output_transaction.publish()?;
+        bald_par::temp_root(|par| request.output_transaction.publish(par))?;
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
             bald_par::temp_root(|par| digests.note_patched(par, request.output, &dirty));

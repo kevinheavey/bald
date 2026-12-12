@@ -604,7 +604,11 @@ pub fn finish_link_expanded<'link>(
                 |args, files| native_object_only(input_context, args, layout_tuning, files),
             )?;
         }
-        args.common.map_file.as_deref().map(|path| output_transaction.check_artifact(path)).transpose()?;
+        args.common
+            .map_file
+            .as_deref()
+            .map(|path| bald_par::temp_root(|par| output_transaction.check_artifact(par, path)))
+            .transpose()?;
         bald_output_rel::write(
             storage,
             bald_output_rel::RelocatableOutput {
@@ -653,7 +657,7 @@ pub fn finish_link_expanded<'link>(
                 (args.elf.linking.ld_lld, diagnostics.demangles()),
             ));
             if let Some(path) = args.common.map_file.as_deref() {
-                bald_output_io::write_artifact(path, &map, output_transaction)
+                bald_par::temp_root(|par| bald_output_io::write_artifact(par, path, &map, output_transaction))
                     .with_context(|| format!("cannot write map file {}", path.display()))?;
             }
             if args.elf.diagnostics.print_map {

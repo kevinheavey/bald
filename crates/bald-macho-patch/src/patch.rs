@@ -133,7 +133,8 @@ fn commit_prepared(
     {
         return Err("a borrowed patch input changed before publication".into());
     }
-    request.transaction.publish().map_err(|error| format!("the output cannot be published: {error}"))?;
+    bald_par::temp_root(|par| request.transaction.publish(par))
+        .map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| String::from("the output cannot be touched"))?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at..at + bytes.len()).collect();
     bald_par::temp_root(|par| bald_fast_relink_commit::commit_foreign(par, request.cache, changes, &dirty));

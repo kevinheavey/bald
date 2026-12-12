@@ -136,13 +136,15 @@ impl Options {
     }
 
     pub fn write_report(&self, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
-        if let Some(transaction) = &self.report_transaction {
-            return bald_output_io::write_artifact(path, bytes, transaction);
-        }
-        let transaction = bald_output_io::OutputTransaction::default();
-        bald_output_io::write_artifact(path, bytes, &transaction)?;
-        transaction.commit()?;
-        Ok(())
+        bald_par::temp_root(|par| {
+            if let Some(transaction) = &self.report_transaction {
+                return bald_output_io::write_artifact(par, path, bytes, transaction);
+            }
+            let transaction = bald_output_io::OutputTransaction::default();
+            bald_output_io::write_artifact(par, path, bytes, &transaction)?;
+            transaction.commit(par)?;
+            Ok(())
+        })
     }
 
     pub fn trace_line(&self, line: String) {

@@ -539,7 +539,7 @@ fn link_inner(
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating LTO object directory {}", parent.display()))?;
         }
-        write_artifact(path, bytes, output_transaction)
+        bald_par::temp_root(|par| write_artifact(par, path, bytes, output_transaction))
             .with_context(|| format!("cannot write -object_path_lto {}", path.display()))?;
     }
     let image_info_segment = (!relocatable).then(|| {
@@ -560,7 +560,7 @@ fn link_inner(
     // reusing the previous output's file consumes it, so a refusal found only
     // when the reports are published would leave no previous output to keep.
     for report in map_file.into_iter().chain(macho_args.dependency_info.as_deref()) {
-        output_transaction.check_artifact(report)?;
+        bald_par::temp_root(|par| output_transaction.check_artifact(par, report))?;
     }
     if relocatable {
         if explicit_dylibs > 0 {
@@ -912,8 +912,10 @@ fn link_inner(
         }
     }
     if let (Some(path), Some(map)) = (map_file, linked.map.as_ref()) {
-        write_artifact(path, &bald_input_file_name::restore(map.as_bytes()), output_transaction)
-            .with_context(|| format!("cannot write map file {}", path.display()))?;
+        bald_par::temp_root(|par| {
+            write_artifact(par, path, &bald_input_file_name::restore(map.as_bytes()), output_transaction)
+        })
+        .with_context(|| format!("cannot write map file {}", path.display()))?;
     }
     let mut patch = linked.patch.take();
     #[cfg(unix)]

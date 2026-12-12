@@ -354,7 +354,7 @@ pub fn write_symbol_order(
         }
     }
     let mut out = std::io::BufWriter::new(
-        bald_output_io::create_artifact(path, output_transaction)
+        bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
             .map_err(|e| anyhow::anyhow!("cannot write --print-symbol-order {}: {e}", path.display()))?,
     );
     for sec in order {

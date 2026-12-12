@@ -255,7 +255,7 @@ pub fn write_time_trace(
     let epoch_us =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0);
     let mut out = std::io::BufWriter::new(
-        bald_output_io::create_artifact(path, output_transaction)
+        bald_par::temp_root(|par| bald_output_io::create_artifact(par, path, output_transaction))
             .with_context(|| format!("cannot write --time-trace {}", path.display()))?,
     );
     write!(out, "{{\"traceEvents\":[")?;
