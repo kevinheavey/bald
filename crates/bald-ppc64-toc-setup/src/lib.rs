@@ -67,3 +67,6 @@ fn matching_pair<A: Abi>(
     (matches!(one & 0xffff_0000, ADDIS_R2_R12 | LIS_R2) && two & 0xffff_0000 == ADDI_R2_R2)
         .then_some((first, index == high))
 }
+
+#[cfg(kani)]
+mod proofs;

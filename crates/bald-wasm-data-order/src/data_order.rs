@@ -77,8 +77,12 @@ pub fn by_output_segment<'a>(data: &mut [Ref], segment: impl Fn(Ref) -> (&'a str
 
 #[inline(never)]
 fn rank_order(segments: &[(u8, usize)]) -> Vec<u32> {
-    let mut order: Vec<u32> = (0..segments.len() as u32).collect();
     debug_assert!(segments.len() > 32);
+    counting_order(segments)
+}
+#[inline(always)]
+fn counting_order(segments: &[(u8, usize)]) -> Vec<u32> {
+    let mut order: Vec<u32> = (0..segments.len() as u32).collect();
     if !segments.is_sorted_by_key(|&(rank, _)| rank) {
         // Only five ranks exist. Stable counting order keeps encounter order
         // within each rank without comparison sorting or sort scratch storage.
@@ -175,3 +179,6 @@ mod tests {
         assert_eq!(order(&[]).1, [0]);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

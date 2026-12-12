@@ -74,25 +74,11 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
                 let end_mapped = old.map_or(end, |d| d.remap_boundary(end.into()).get());
                 let available = end_mapped - start_mapped;
                 let position = base + start_mapped - removed;
-                let mut keep = position.wrapping_neg() & (alignment - 1);
-                if max_skip != 0 && keep > max_skip {
-                    keep = 0;
-                }
-                if keep > available {
+                let Some(keep) = retained(position, alignment, max_skip, available) else {
                     bail!("{}: insufficient ALIGN padding at {off:#x}", object.name);
-                }
-                let retained = keep;
-                let mut at = off;
-                let first = ranges.partition_point(|&(start, size)| u64::from(start) + u64::from(size) <= off);
-                for &(start, size) in &ranges[first..] {
-                    if u64::from(start) >= end {
-                        break;
-                    }
-                    erase_tail(at, u64::from(start).min(end), &mut keep, &mut deletions)?;
-                    at = at.max(u64::from(start) + u64::from(size));
-                }
-                erase_tail(at, end, &mut keep, &mut deletions)?;
-                removed += available - retained;
+                };
+                trim_padding(off, end, keep, ranges, &mut |range| deletions.push(range))?;
+                removed += available - keep;
             }
             if deletions.len() != ranges.len() {
                 deletions.sort_unstable();
@@ -106,14 +92,51 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
     Ok(result)
 }
 
-fn erase_tail(start: u64, end: u64, keep: &mut u64, deletions: &mut Vec<(u32, u32)>) -> Result<()> {
+#[inline(always)]
+fn retained(position: u64, alignment: u64, max_skip: u64, available: u64) -> Option<u64> {
+    let mut keep = position.wrapping_neg() & (alignment - 1);
+    if max_skip != 0 && keep > max_skip {
+        keep = 0;
+    }
+    (keep <= available).then_some(keep)
+}
+
+#[inline(always)]
+fn trim_padding(
+    off: u64,
+    end: u64,
+    mut keep: u64,
+    ranges: &[(u32, u32)],
+    emit: &mut impl FnMut((u32, u32)),
+) -> Result<(), std::num::TryFromIntError> {
+    let mut at = off;
+    let first = ranges.partition_point(|&(start, size)| u64::from(start) + u64::from(size) <= off);
+    for &(start, size) in &ranges[first..] {
+        if u64::from(start) >= end {
+            break;
+        }
+        erase_tail(at, u64::from(start).min(end), &mut keep, emit)?;
+        at = at.max(u64::from(start) + u64::from(size));
+    }
+    erase_tail(at, end, &mut keep, emit)?;
+    Ok(())
+}
+fn erase_tail(
+    start: u64,
+    end: u64,
+    keep: &mut u64,
+    emit: &mut impl FnMut((u32, u32)),
+) -> Result<(), std::num::TryFromIntError> {
     if end <= start {
         return Ok(());
     }
     let saved = (*keep).min(end - start);
     *keep -= saved;
     if start + saved < end {
-        deletions.push((u32::try_from(start + saved)?, u32::try_from(end - start - saved)?));
+        emit((u32::try_from(start + saved)?, u32::try_from(end - start - saved)?));
     }
     Ok(())
 }
+
+#[cfg(kani)]
+mod proofs;

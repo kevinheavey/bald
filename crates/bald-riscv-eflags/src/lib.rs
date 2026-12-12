@@ -1,6 +1,6 @@
 //! Merging RISC-V ELF header flags across inputs.
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use bald_elf_types::Arch;
 
 // RISC-V ELF header flags. RVC and TSO describe capabilities and merge by
@@ -40,6 +40,11 @@ where
 /// Merge RISC-V processor flags according to the ELF psABI. Unknown bits
 /// are treated as ABI selectors: accepting a disagreement would be unsafe.
 pub fn merge_riscv_eflags(arch: Arch, flags: impl IntoIterator<Item = u32>) -> Result<u32> {
+    combine(arch, flags).map_err(anyhow::Error::msg)
+}
+
+#[inline(always)]
+fn combine(arch: Arch, flags: impl IntoIterator<Item = u32>) -> Result<u32, &'static str> {
     // Bits no ABI defines are the first input's, as in GNU ld and lld.
     let union_mask = EF_RISCV_RVC | EF_RISCV_TSO;
     let mut flags = flags.into_iter().peekable();
@@ -48,7 +53,7 @@ pub fn merge_riscv_eflags(arch: Arch, flags: impl IntoIterator<Item = u32>) -> R
     if matches!(arch, Arch::Riscv32 | Arch::Riscv32Be)
         && flags.peek().is_some_and(|first| first & EF_RISCV_RV64ILP32 != 0)
     {
-        bail!("RV32 input claims the RV64ILP32 ABI");
+        return Err("RV32 input claims the RV64ILP32 ABI");
     }
     let Some(first) = flags.next() else {
         return Ok(0);
@@ -56,15 +61,18 @@ pub fn merge_riscv_eflags(arch: Arch, flags: impl IntoIterator<Item = u32>) -> R
     let mut merged = first;
     for next in flags {
         if (first ^ next) & EF_RISCV_FLOAT_ABI != 0 {
-            bail!("incompatible RISC-V floating-point ABIs in input files");
+            return Err("incompatible RISC-V floating-point ABIs in input files");
         }
         if (first ^ next) & EF_RISCV_RVE != 0 {
-            bail!("cannot link RISC-V base and embedded ABIs together");
+            return Err("cannot link RISC-V base and embedded ABIs together");
         }
         if (first ^ next) & EF_RISCV_RV64ILP32 != 0 {
-            bail!("cannot link RISC-V LP64 and RV64ILP32 ABIs together");
+            return Err("cannot link RISC-V LP64 and RV64ILP32 ABIs together");
         }
         merged |= next & union_mask;
     }
     Ok(merged)
 }
+
+#[cfg(kani)]
+mod proofs;
