@@ -93,61 +93,57 @@ fn a_large_private_clone_applies_unaligned_writes_and_rejects_out_of_bounds_writ
 
 #[test]
 fn prepared_copies_complete_in_a_single_worker_pool() {
-    bald_test_support_par::par(|par| {
-        bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |_par| {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("app");
-            std::fs::write(&path, b"old image").unwrap();
-            let source = std::fs::File::open(&path).unwrap();
-            let transaction = OutputTransaction::default();
-            let pending = prepare_signed_patch(par, &path, Some(&source), &transaction).unwrap();
-            assert!(stage_prepared_signed_patch(&path, &source, &transaction, pending).unwrap().is_some());
-            transaction.rollback().unwrap();
-            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-        });
+    bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap(), |par| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app");
+        std::fs::write(&path, b"old image").unwrap();
+        let source = std::fs::File::open(&path).unwrap();
+        let transaction = OutputTransaction::default();
+        let pending = prepare_signed_patch(par, &path, Some(&source), &transaction).unwrap();
+        assert!(stage_prepared_signed_patch(&path, &source, &transaction, pending).unwrap().is_some());
+        transaction.rollback().unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     });
 }
 
 #[test]
 fn overlapping_writes_preserve_last_write_wins_and_short_bodies_do_not_extend_the_image() {
-    bald_test_support_par::par(|par| {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("app");
-        std::fs::write(&path, vec![b'x'; 8192]).unwrap();
-        let source = std::fs::File::open(&path).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app");
+    std::fs::write(&path, vec![b'x'; 8192]).unwrap();
+    let source = std::fs::File::open(&path).unwrap();
+    let transaction = OutputTransaction::default();
+    let file = bald_output_io::stage_signed_patch(&path, &source, &transaction).unwrap().unwrap();
+    bald_output_clone::write(&file, &source, &[(8, b"changed"), (8, b"xxx")], 8192).unwrap();
+    let mut bytes = [0; 7];
+    file.read_exact_at(&mut bytes, 8).unwrap();
+    assert_eq!(&bytes, b"xxxnged");
+    for fresh in [false, true] {
         let transaction = OutputTransaction::default();
-        let file = bald_output_io::stage_signed_patch(&path, &source, &transaction).unwrap().unwrap();
-        bald_output_clone::write(&file, &source, &[(8, b"changed"), (8, b"xxx")], 8192).unwrap();
-        let mut bytes = [0; 7];
-        file.read_exact_at(&mut bytes, 8).unwrap();
-        assert_eq!(&bytes, b"xxxnged");
-        for fresh in [false, true] {
-            let transaction = OutputTransaction::default();
-            let target = directory.path().join(format!("short-{fresh}"));
-            std::fs::write(&target, vec![b'x'; 8192]).unwrap();
-            let file = if fresh {
-                bald_output_io::fresh_signed_patch(&target, &transaction).unwrap()
-            } else {
-                bald_output_io::stage_signed_patch(&target, &source, &transaction).unwrap().unwrap()
-            };
-            let page = [b'y'; 4096];
-            bald_output_clone::write_pages(
-                &file,
-                &source,
-                std::iter::once((0, page.as_slice())),
-                16,
-                b"signature",
-                fresh,
-                &[],
-            )
-            .unwrap();
-            assert_eq!(file.metadata().unwrap().len(), 25);
-            let mut bytes = [0; 25];
-            file.read_exact_at(&mut bytes, 0).unwrap();
-            assert_eq!(&bytes[..16], &[b'y'; 16]);
-            assert_eq!(&bytes[16..], b"signature");
-        }
-    });
+        let target = directory.path().join(format!("short-{fresh}"));
+        std::fs::write(&target, vec![b'x'; 8192]).unwrap();
+        let file = if fresh {
+            bald_output_io::fresh_signed_patch(&target, &transaction).unwrap()
+        } else {
+            bald_output_io::stage_signed_patch(&target, &source, &transaction).unwrap().unwrap()
+        };
+        let page = [b'y'; 4096];
+        bald_output_clone::write_pages(
+            &file,
+            &source,
+            std::iter::once((0, page.as_slice())),
+            16,
+            b"signature",
+            fresh,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 25);
+        let mut bytes = [0; 25];
+        file.read_exact_at(&mut bytes, 0).unwrap();
+        assert_eq!(&bytes[..16], &[b'y'; 16]);
+        assert_eq!(&bytes[16..], b"signature");
+    }
 }
 
 #[test]
