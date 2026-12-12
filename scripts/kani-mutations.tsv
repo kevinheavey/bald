@@ -18,6 +18,7 @@ INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_publish
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY3	layout-script-regions/checks.rs	relaxed_placements_use_only_final_extents	r.used > r.length	r.used >= r.length	result.is_ok() == (end <= limit)
+LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
 LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
 MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	MaybeUninit::new(0)	MaybeUninit::new(1)	table.entries[probe].get() == expected
@@ -54,6 +55,7 @@ PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entri
 PUB5	input-cache-format	two_records_require_the_entire_wire_range	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN)?)	ENTRIES_OFFSET.checked_add(index.checked_mul(ENTRY_LEN - 1)?)	decoded.is_some() == (start + WIDTH as u128 <= len as u128)
 PUB5.fields	input-cache-format	selected_record_matches_every_field	patch_len: rd_u32(entry, ENTRY_PATCH_LEN)? as usize	patch_len: rd_u32(entry, ENTRY_MERGESCAN_LEN)? as usize	record.patch_len == short(144) as usize
 PUB5.path	input-cache-format	cache_path_matches_wide_endpoint	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {	fn region_path(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> { let offset = offset.saturating_add(1);	path.is_some() == (end <= 32)
+PUB6	relink-artifact/retained.rs	retained_map_requires_both_generation_identities	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() {	if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() && false {	admitted.is_some() == expected
 RES1	resolve-shards	ordinary_shards_preserve_file_order_and_winner	($fg + i) as u32	(i + 1 + $fg) as u32	row.sym as usize == i + 1
 RES1.local	resolve-occ	ordinary_shards_preserve_file_order_and_winner	(self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32	self.identity_or_wrapped.load(Ordering::Relaxed) as u32	actual == first_strong.or(first_weak)
 RES2	resolve-comdat/discard.rs	competing_groups_charge_each_copied_section_once	if !mask[si] && obj.sec_class.get(si).is_some_and(|class| class.copied())	if obj.sec_class.get(si).is_some_and(|class| class.copied())	result.dropped_bytes[1] == known.then_some(total)
