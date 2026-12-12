@@ -102,13 +102,14 @@ jobs:
         env:
           SUITE: ${{ matrix.shard && 'linker' || matrix.job == 'windows-release' && 'release' || 'workspace' }}
           CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/windows-native-tests.toml', '.github/actions/pinned-windows/**', '.github/actions/windows-pe-lto/**', 'scripts/ci-install-windows-llvm.ps1', 'scripts/build-pe-llvm-sdk.py', 'scripts/windows-env.ps1', 'scripts/ci/windows-test-inputs.py') }}
-        run: |
+        run: &identify_windows_build |
           [[ -n "${ImageVersion:-}" ]] || exit 0
           stamp=$(printf '%s\0' "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$USERPROFILE" \
             "$VCToolsVersion" "$WindowsSDKVersion" "$LLVM_CONFIG" "$CONFIG" | sha256sum | cut -d' ' -f1)
           echo "name=windows-$SUITE-build-$stamp" >> "$GITHUB_OUTPUT"
           echo "profile=${{ matrix.job == 'windows-release' && 'release' || 'ci-test' }}" >> "$GITHUB_OUTPUT"
-      - name: Find a previous Windows Cargo build
+      - &find_windows_build
+        name: Find a previous Windows Cargo build
         id: reference
         if: steps.snapshot.outputs.name
         uses: actions/cache/restore@v5
@@ -116,7 +117,8 @@ jobs:
           path: ${{ runner.temp }}/windows-build-run
           key: ${{ steps.snapshot.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ steps.snapshot.outputs.name }}-
-      - name: Read Cargo build reference
+      - &read_windows_build
+        name: Read Cargo build reference
         if: steps.reference.outputs.cache-matched-key
         id: previous
         shell: bash
@@ -124,7 +126,8 @@ jobs:
           if read -r run < "$(cygpath -u "$RUNNER_TEMP")/windows-build-run" && [[ "$run" =~ ^[0-9]+$ ]]; then
             echo "run=$run" >> "$GITHUB_OUTPUT"
           fi
-      - name: Download Windows Cargo build
+      - &download_windows_build
+        name: Download Windows Cargo build
         if: steps.previous.outputs.run
         id: download
         uses: actions/download-artifact@v8
@@ -135,7 +138,8 @@ jobs:
           run-id: ${{ steps.previous.outputs.run }}
           name: ${{ steps.snapshot.outputs.name }}
           path: ${{ runner.temp }}
-      - name: Prepare Windows Cargo build
+      - &prepare_windows_build
+        name: Prepare Windows Cargo build
         id: prepare
         if: steps.snapshot.outputs.name
         shell: bash
@@ -246,11 +250,12 @@ jobs:
             echo "refresh=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Both linker shards use the same dependencies. Publish just one copy
-      # and let Cargo build the other shard's leaf harnesses on its runner.
-      - name: Pack Windows Cargo build
+      # Both linker shards use the same dependencies. The first ("windows")
+      # only reads the snapshot published by windows-linker-2.
+      - &pack_windows_build
+        name: Pack Windows Cargo build
         if: >-
-          steps.snapshot.outputs.name && matrix.shard != '1' &&
+          steps.snapshot.outputs.name && matrix.job != 'windows' &&
           (steps.prepare.outputs.restored != 'true' || steps.stats.outputs.refresh == 'true' ||
            matrix.job == 'windows-release')
         id: pack
@@ -274,7 +279,8 @@ jobs:
           else
             echo "::warning::Could not pack Windows Cargo build"
           fi
-      - name: Publish Windows Cargo build
+      - &publish_windows_build
+        name: Publish Windows Cargo build
         if: steps.pack.outputs.ready
         id: publish
         uses: actions/upload-artifact@v7
@@ -285,7 +291,8 @@ jobs:
           compression-level: 0
           overwrite: true
           retention-days: 7
-      - name: Remember Windows Cargo build
+      - &remember_windows_build
+        name: Remember Windows Cargo build
         if: steps.publish.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@v5
@@ -314,6 +321,9 @@ jobs:
     # workspace tests: the host code (allocators, affinity, output mapping,
     # publication) behind every link.
     name: ${{ matrix.job }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -349,8 +359,14 @@ jobs:
             mingw-w64-clang-aarch64-clang
             mingw-w64-clang-aarch64-llvm
       - name: Select the packaged SDK
+        id: sdk
         shell: msys2 {0}
         run: |
+          # The rolling SDK can change independently of the runner image.
+          if packages=$(pacman -Q); then
+            digest=$(printf '%s' "$packages" | sha256sum | cut -d' ' -f1)
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          fi
           prefix=$(cygpath -m /clangarm64)
           echo "LLVM_CONFIG=$prefix/bin/llvm-config.exe" >> "$GITHUB_ENV"
           echo "$prefix/bin" >> "$GITHUB_PATH"
@@ -365,12 +381,38 @@ jobs:
       - name: Clippy
         if: matrix.job == 'windows-arm64-clippy'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Identify compatible Windows Cargo builds
+        if: matrix.job == 'windows-arm64' && steps.sdk.outputs.digest
+        id: snapshot
+        shell: bash
+        env:
+          SUITE: arm64-workspace
+          CONFIG: ${{ steps.sdk.outputs.digest }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-windows/**', 'scripts/ci/windows-test-inputs.py') }}
+        run: *identify_windows_build
+      - *find_windows_build
+      - *read_windows_build
+      - *download_windows_build
+      - *prepare_windows_build
       - name: Workspace tests
         if: matrix.job == 'windows-arm64'
         env:
+          CARGO_BUILD_BUILD_DIR: D:/b
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
         run: cargo nextest run --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
+      - name: Check how much of the restored ARM64 build changed
+        if: steps.prepare.outputs.restored
+        id: stats
+        shell: bash
+        run: |
+          # ARM64 runs rustc directly. Count libraries and test binaries
+          # written since restore, using the same threshold as x64 workspace.
+          rebuilt=$(find /d/b/ci-test -newer /d/b/inputs.json \( -name '*.rlib' -o -name '*.exe' \) | wc -l)
+          echo "Rebuilt $rebuilt ARM64 libraries and executables"
+          if (( rebuilt >= 1000 )); then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
+      - *pack_windows_build
+      - *publish_windows_build
+      - *remember_windows_build
 
   windows-msys2-lto:
     # Use the prebuilt SDK with the ordinary MSVC Rust host. LLVM and the
