@@ -47,23 +47,50 @@ pub fn fill(
     };
     for object in mini.old.recorded().chain(&mini.removed) {
         for atom in state.atoms(*object) {
-            if (atom.shared && !starts.contains(&atom.addr)) || !cleared(atom.addr) {
-                continue;
-            }
-            let at = image.file_offset(atom.addr).ok_or("a freed atom lies outside the file")?;
-            let value = if image.arch == bald_macho_core::Arch::X86_64
-                && image.sections.iter().any(|s| {
-                    s.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
-                        && (s.addr..s.addr + s.size).contains(&atom.addr)
-                }) {
-                0xcc
-            } else {
-                0
-            };
-            for (from, to) in covered.gaps(at, at.checked_add(atom.slot).ok_or("an old slot overflows")?) {
-                overlay.fill(from, to - from, value).ok_or("a freed atom cannot be cleared")?;
-            }
+            let overlay = &mut *overlay;
+            clear_slot(
+                &atom,
+                &covered,
+                |a| starts.contains(&a),
+                cleared,
+                |a| image.file_offset(a),
+                || {
+                    let value = if image.arch == bald_macho_core::Arch::X86_64
+                        && image.sections.iter().any(|s| {
+                            s.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
+                                && (s.addr..s.addr + s.size).contains(&atom.addr)
+                        }) {
+                        0xcc
+                    } else {
+                        0
+                    };
+                    move |at, len| overlay.fill(at, len, value)
+                },
+            )?;
         }
     }
     Ok(())
 }
+
+#[inline(always)]
+fn clear_slot<F: FnMut(u64, u64) -> Option<()>>(
+    atom: &bald_macho_incr_state::AtomState,
+    covered: &bald_macho_incr_image::ranges::Ranges,
+    starts: impl FnOnce(u64) -> bool,
+    cleared: impl FnOnce(u64) -> bool,
+    file_offset: impl FnOnce(u64) -> Option<u64>,
+    fill: impl FnOnce() -> F,
+) -> Result<(), &'static str> {
+    if (atom.shared && !starts(atom.addr)) || !cleared(atom.addr) {
+        return Ok(());
+    }
+    let at = file_offset(atom.addr).ok_or("a freed atom lies outside the file")?;
+    let mut write = fill();
+    for (from, to) in covered.gaps(at, at.checked_add(atom.slot).ok_or("an old slot overflows")?) {
+        write(from, to - from).ok_or("a freed atom cannot be cleared")?;
+    }
+    Ok(())
+}
+
+#[cfg(kani)]
+mod proofs;
