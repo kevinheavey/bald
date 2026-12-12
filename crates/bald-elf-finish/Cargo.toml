@@ -41,6 +41,7 @@ bald-output-policy.workspace = true
 bald-resolve-shards.workspace = true
 bald-elf-common-policy.workspace = true
 bald-elf-finish-resolution.workspace = true
+bald-resolve-run.workspace = true
 bald-elf-finish-post-resolution.workspace = true
 bald-elf-finish-relocatable.workspace = true
 bald-resolve-comdat.workspace = true
