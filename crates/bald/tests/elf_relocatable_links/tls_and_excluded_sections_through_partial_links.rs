@@ -9,16 +9,16 @@ use bald_test_support_host_tools::{gnu_ld, have};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-fn ready() -> bool {
+fn setup() -> Option<AsmLinks> {
     if !elf_x86_64_host() || !have(&["clang"]) {
         eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
     if !gnu_ld().is_file() {
         eprintln!("skipping: GNU ld 2.44 is not available");
-        return false;
+        return None;
     }
-    true
+    Some(AsmLinks::new())
 }
 
 /// (reference, bald) for GNU ld and LLD.
@@ -41,10 +41,7 @@ fn tls_identity(image: &Image) -> (u64, u64, u8, u8) {
 
 #[test]
 fn tls_section_identity_through_partial_links() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     for source in [
         ".section .tdata,\"awT\",@progbits\n.globl t\n.type t,@tls_object\nt:.quad 17\n",
         ".section .tbss,\"awT\",@nobits\n.globl t\n.type t,@tls_object\nt:.zero 0\n",
@@ -90,10 +87,7 @@ fn kept(t: &AsmLinks, linker: &Path, args: &[&str]) -> Option<BTreeSet<String>> 
 
 #[test]
 fn excluded_groups_follow_keep_and_partial_links() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     t.write("exclude.ld", "SECTIONS { .text : { *(.text) } .omit : { KEEP(*(.omit)) } }");
     for grouped in [false, true] {
         let (flags, group) = if grouped { ("aGe", ",signature,comdat") } else { ("ae", "") };
@@ -124,10 +118,7 @@ fn excluded_groups_follow_keep_and_partial_links() {
 
 #[test]
 fn excluded_sections_follow_link_order_and_retained_relocations() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     for referenced in [false, true] {
         let obj = t.obj(
             "exclude-order",
@@ -161,10 +152,7 @@ fn excluded_sections_follow_link_order_and_retained_relocations() {
 
 #[test]
 fn excluded_debug_sections_follow_strip_options_through_partial_links() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = t.obj(
         "debug",
         ".text\n.globl f\nf: ret\n.section .debug_info.dwo,\"e\",@progbits\n.byte 42\n\

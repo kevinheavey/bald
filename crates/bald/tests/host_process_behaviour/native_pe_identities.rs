@@ -14,10 +14,7 @@ const TARGET: &str = "x86_64-windows-msvc";
 /// byte-preserving path search.
 #[test]
 fn native_lib_and_defaultlib_paths_keep_their_identity() {
-    if !have(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang", "llvm-ar"]).then(NativeLinks::new) else { return };
     let entry = t.obj(b"entry.obj", b".text\n.globl entry\nentry: call selected; call decoy; ret\n", TARGET, &[]);
     let selected = t.obj(b"selected.obj", b".text\n.globl selected\nselected: mov $11,%eax; ret\n", TARGET, &[]);
     let decoy = t.obj(b"decoy.obj", b".text\n.globl decoy\ndecoy: mov $99,%eax; ret\n", TARGET, &[]);
@@ -50,10 +47,7 @@ fn native_lib_and_defaultlib_paths_keep_their_identity() {
 
 #[test]
 fn codeview_and_pdb_paths_under_a_native_cwd() {
-    if !have(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang", "llvm-ar"]).then(NativeLinks::new) else { return };
     let entry = t.obj(b"pdb.obj", b".text\n.globl entry\nentry: ret\n", TARGET, &[]);
     let unused = t.obj(b"unused.obj", b".text\n.globl unused\nunused: ret\n", TARGET, &[]);
     for directory in [t.native(b"pdb\xff"), t.native("pdb\u{fffd}".as_bytes())] {
@@ -87,10 +81,7 @@ fn codeview_and_pdb_paths_under_a_native_cwd() {
 
 #[test]
 fn native_archive_member_names_reach_the_pdb_and_map() {
-    if !have(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang", "llvm-ar"]).then(NativeLinks::new) else { return };
     let entry = t.obj(b"entry.obj", b".text\n.globl entry\nentry: call selected; ret\n", TARGET, &[]);
     let member = t.obj(b"member\xff.obj", b".text\n.globl selected\nselected: ret\n", TARGET, &[]);
     let archive = t.root().join("members.lib");

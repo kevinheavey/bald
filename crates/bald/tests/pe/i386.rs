@@ -39,10 +39,7 @@ const PROGRAM: &str = "__declspec(dllimport) void __stdcall ExitProcess(unsigned
 
 #[test]
 fn a_freestanding_program_runs_and_its_pdb_names_real_addresses() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let object = t.cc_flags(TARGET, "m.c", PROGRAM, &["-g", "-gcodeview"]);
     let kernel32 = Path::new(KERNEL32);
     // `/entry:entry` names `_entry`; the image is PE32.
@@ -74,10 +71,7 @@ fn a_freestanding_program_runs_and_its_pdb_names_real_addresses() {
 
 #[test]
 fn safeseh_tables_list_each_objects_handlers() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     std::fs::write(
         t.path("seh.s"),
         "  .text\n  .def @feat.00; .scl 3; .type 0; .endef\n  .globl @feat.00\n  .set @feat.00, 1\n\
@@ -114,10 +108,7 @@ fn safeseh_tables_list_each_objects_handlers() {
 
 #[test]
 fn delayed_imports_and_lto() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let object = t.cc_target(
         TARGET,
         "dl.c",
@@ -179,10 +170,7 @@ const FAULT: &str = "  .text\n  .def @feat.00; .scl 3; .type 0; .endef\n  .globl
 
 #[test]
 fn seh_handlers_run_and_safeseh_settings_match_lld_link() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     std::fs::write(t.path("fault.s"), FAULT).unwrap();
     std::fs::write(t.path("k.def"), "LIBRARY kernel32.dll\nEXPORTS\n  ExitProcess@4\n").unwrap();
     // A short import library carries no code, so /safeseh accepts it.
@@ -233,10 +221,7 @@ const LOAD_CONFIG: &str = "extern void *__guard_fids_table; extern unsigned long
 
 #[test]
 fn an_i386_load_configuration_finds_the_decorated_guard_symbols() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let object = t.cc_flags(TARGET, "lc.c", LOAD_CONFIG, &[]);
     let fields = |image: &Path| {
         readobj(&["--coff-load-config"], image)
@@ -262,10 +247,7 @@ fn an_i386_load_configuration_finds_the_decorated_guard_symbols() {
 /// import library offers `_add` through `__imp__add`.
 #[test]
 fn msvc_export_directives_export_lld_link_names() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let library = t.cc_flags(
         TARGET,
         "ex.c",
@@ -318,10 +300,7 @@ fn msvc_export_directives_export_lld_link_names() {
 /// which patches no 32-bit image.
 #[test]
 fn safeseh_accepts_resources_and_incremental_links() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let object = t.cc_flags(
         TARGET,
         "xc.c",
@@ -353,10 +332,7 @@ fn safeseh_accepts_resources_and_incremental_links() {
 /// lld-link, accepts.
 #[test]
 fn safeseh_accepts_command_line_directives() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let object = t.cc_flags(
         TARGET,
         "cl.c",
@@ -398,10 +374,7 @@ fn an_entry_name_finds_its_stdcall_definition() {
 /// export's name in it, for the loader to undecorate, as lld-link's does.
 #[test]
 fn command_line_exports_and_entries_find_decorated_definitions() {
-    if !tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = tools().then(P::new) else { return };
     let c = t.cc_flags(
         TARGET,
         "dec.c",

@@ -3,7 +3,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
+use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
 use std::path::Path;
 use std::process::Command;
 
@@ -36,10 +36,7 @@ fn debugger(image: &Path) {
 
 #[test]
 fn label_only_assembly_preserves_a_complete_mixed_gdb_index() {
-    if !available("clang") {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::with_tools_quiet(&["clang"]) else { return };
     let c = t.compile(
         "indexed.c",
         "struct Indexed { long value; }; struct Indexed indexed = {42};",

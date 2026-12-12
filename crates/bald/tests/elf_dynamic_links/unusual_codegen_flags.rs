@@ -2,7 +2,6 @@
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,10 +44,7 @@ fn link_and_run(dir: &Path, lld: bool, extra: &[&str], objects: &[&str], out: &s
 /// `201`.
 #[test]
 fn a34_ccflags_01_no_plt_dynamic_exe_keeps_local_ifunc_irelative() {
-    if !available("gcc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     let dir = scratch.dir.path();
     std::fs::write(
         dir.join("a.c"),

@@ -471,16 +471,12 @@ fn merge_constants_keep_duplicate_alignment_when_gc_compacts_them() {
 
 #[test]
 fn ifunc_irelative_static_protocol() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // Freestanding equivalent of what glibc's static startup does: walk
     // __rela_iplt_start..__rela_iplt_end, run each IRELATIVE resolver, patch
     // the slot, then call the ifunc through its canonical stub. The REL
     // spelling of the bounds is GNU ld's and lld's for REL targets only:
     // here it stays undefined, and a weak reference reads 0.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "ifunc.c",
         &format!(

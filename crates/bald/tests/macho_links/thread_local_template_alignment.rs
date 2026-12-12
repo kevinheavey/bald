@@ -1,14 +1,11 @@
-use crate::support::{Ld64Pairs, MACOS13, header_section, macho_tools, section_bytes};
+use crate::support::{Ld64Pairs, MACOS13, header_section, section_bytes};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::LC_SEGMENT_64;
 use bald_test_support_macho::lld_pairs::Image;
 
 #[test]
 fn tlv_offsets_follow_the_largest_template_alignment() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.c(
             arch,

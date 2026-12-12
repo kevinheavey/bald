@@ -3,7 +3,6 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 
 const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
 
@@ -67,10 +66,7 @@ fn data_library(t: &AsmLinks, target: &str, protected: bool) -> String {
 /// Protected data must not silently acquire independent executable storage.
 #[test]
 fn protected_data_copies_fail_while_ordinary_copies_and_symbolic_words_link() {
-    if !have(&["clang", "readelf"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "readelf"]) else { return };
     for (target, code, word) in DATA_CASES {
         let direct = t.obj_for("direct", target, &[], &format!(".text\n.globl _start\n_start:\n{code}"));
         let pointer =
@@ -106,10 +102,7 @@ fn protected_data_copies_fail_while_ordinary_copies_and_symbolic_words_link() {
 
 #[test]
 fn lld_data_address_equality_waiver_still_copies_protected_data() {
-    if !have(&["clang", "readelf"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "readelf"]) else { return };
     let (target, code, _) = DATA_CASES[1];
     let direct = t.obj_for("direct", target, &[], &format!(".text\n.globl _start\n_start:\n{code}"));
     let protected = data_library(&t, target, true);
@@ -136,10 +129,7 @@ fn function_library(t: &AsmLinks, target: &str, ret: &str) -> String {
 /// waived.
 #[test]
 fn protected_function_address_taking_fails_while_symbolic_words_and_calls_link() {
-    if !have(&["clang", "readelf"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "readelf"]) else { return };
     for (target, ret, address, call, word) in FUNCTION_CASES {
         let library = function_library(&t, target, ret);
         let unsafe_address = t.obj_for(
@@ -174,10 +164,7 @@ fn protected_function_address_taking_fails_while_symbolic_words_and_calls_link()
 
 #[test]
 fn s390x_explicit_plt_address_of_a_protected_function_keeps_an_ordinary_entry() {
-    if !have(&["clang", "readelf"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "readelf"]) else { return };
     let library = function_library(&t, "s390x-linux-gnu", "br %r14");
     let object =
         t.obj_for("explicit_plt", "s390x-linux-gnu", &[], ".text\n.globl _start\n_start:larl %r1,pf@PLT\nbr %r14\n");
@@ -190,10 +177,7 @@ fn s390x_explicit_plt_address_of_a_protected_function_keeps_an_ordinary_entry() 
 
 #[test]
 fn lld_function_address_equality_waiver_gives_a_protected_function_a_plt_address() {
-    if !have(&["clang", "readelf"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "readelf"]) else { return };
     let (target, ret, address, _, word) = FUNCTION_CASES[1];
     let library = function_library(&t, target, ret);
     let object =

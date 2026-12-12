@@ -9,16 +9,16 @@ use bald_test_support_host_tools::{gnu_ld, have};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn ready() -> bool {
+fn setup() -> Option<AsmLinks> {
     if !elf_x86_64_host() || !have(&["clang"]) {
         eprintln!("skipping: needs clang on an x86-64 Linux ELF host");
-        return false;
+        return None;
     }
     if !gnu_ld().is_file() {
         eprintln!("skipping: GNU ld 2.44 is not available");
-        return false;
+        return None;
     }
-    true
+    Some(AsmLinks::new())
 }
 
 /// Build `main` against the library `image` and run it with `preload`.
@@ -43,10 +43,7 @@ fn pairs(t: &AsmLinks, gnu_only: bool) -> Vec<(PathBuf, PathBuf)> {
 
 #[test]
 fn dynamic_list_forms_match_exports_and_native_interposition() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = t.compile(
         "clang",
         "dynamic.c",
@@ -97,10 +94,7 @@ fn dynamic_list_forms_match_exports_and_native_interposition() {
 
 #[test]
 fn generated_cpp_lists_preserve_pointer_and_call_binding() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let obj = t.obj(
         "cpp",
         ".text\n.globl _Znwm,exported_call\n.type _Znwm,@function\n\

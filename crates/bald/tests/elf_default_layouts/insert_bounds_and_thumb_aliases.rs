@@ -64,11 +64,9 @@ fn s390x_insert_before_bss_keeps_inserted_data_below_edata() {
 /// and catches through the table).
 #[test]
 fn gnu_arm_exidx_followed_by_other_inputs_in_one_output_section_links() {
-    if !available("arm-linux-gnueabihf-as") {
-        eprintln!("skipping: needs arm-linux-gnueabihf-as");
+    let Some(t) = TestDir::requiring(&["arm-linux-gnueabihf-as"], "needs arm-linux-gnueabihf-as") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     // What gcc -O1 -funwind-tables -mthumb emits for two small functions.
     assemble_with(
         &t,

@@ -1,8 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_as_lld_link, bald_msvc, has, hex,
-    pe_data_directory, readobj, run, run_err, stderr, tools,
+    P, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_as_lld_link, bald_msvc, hex, pe_data_directory,
+    readobj, run, run_err, stderr, tools,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -159,11 +159,9 @@ void mainCRTStartup(void){ ExitProcess(42); }
 /// GNU-style links follow, leaves `__imp_foo` undefined.
 #[test]
 fn locally_defined_imports_become_pointers_like_lld() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let importer = "__declspec(dllimport) int foo(void);\n\
                     __declspec(dllimport) extern int dat;\n\
                     __declspec(dllimport) void __stdcall ExitProcess(unsigned);\n\

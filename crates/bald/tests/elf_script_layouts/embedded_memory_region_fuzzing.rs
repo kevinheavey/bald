@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::available;
 use std::path::Path;
 use std::process::Command;
 
@@ -34,11 +33,12 @@ fn loads(elf: &Path) -> Vec<(u64, u64)> {
 /// (`__ram_add_veneer`) keep their instructions.
 #[test]
 fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
-    if !available("aarch64-linux-gnu-gcc") || !available("qemu-aarch64-static") {
-        eprintln!("skipping: needs aarch64-linux-gnu-gcc and qemu-aarch64-static");
+    let Some(t) = TestDir::requiring(
+        &["aarch64-linux-gnu-gcc", "qemu-aarch64-static"],
+        "needs aarch64-linux-gnu-gcc and qemu-aarch64-static",
+    ) else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let main = write(
         &t,
         "main.c",
@@ -93,11 +93,9 @@ fn gnu_section_fill_overwrites_veneers_after_empty_last_input() {
 /// `.data : ALIGN(0x1000)` the difference grows to the whole page padding.
 #[test]
 fn lld_at_region_load_address_is_aligned_from_region_cursor() {
-    if !available("aarch64-linux-gnu-as") {
-        eprintln!("skipping: needs aarch64-linux-gnu-as");
+    let Some(t) = TestDir::requiring(&["aarch64-linux-gnu-as"], "needs aarch64-linux-gnu-as") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write(
         &t,
         "fw.s",

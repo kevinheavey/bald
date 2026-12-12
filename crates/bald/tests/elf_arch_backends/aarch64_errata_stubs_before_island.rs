@@ -3,17 +3,16 @@
 //! workaround's stubs go after the input section holding the site, and the
 //! veneer island at that section's end must go past them.
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_bfd_executable, bald_executable};
 use std::process::Command;
 
 #[test]
 fn erratum_stubs_and_a_veneer_island_do_not_overlap() {
-    if !available("aarch64-linux-gnu-as") || !available("qemu-aarch64-static") {
-        eprintln!("skipping: aarch64 assembler or qemu missing");
+    let Some(t) =
+        TestDir::requiring(&["aarch64-linux-gnu-as", "qemu-aarch64-static"], "aarch64 assembler or qemu missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("e.s"),
         ".text\n.globl _start\n.type _start,%function\n_start:\n  mov x3, #40\n  mov x4, #1\n  mov x5, #1\n  ldr x1, [sp]\n\

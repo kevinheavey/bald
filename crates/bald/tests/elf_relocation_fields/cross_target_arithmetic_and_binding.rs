@@ -9,13 +9,8 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
 
-fn clang_ready() -> bool {
-    if available("clang") {
-        true
-    } else {
-        eprintln!("skipping: clang required for cross ELF fixtures");
-        false
-    }
+fn cross_fixture() -> Option<TestDir> {
+    TestDir::requiring(&["clang"], "clang required for cross ELF fixtures")
 }
 
 fn link(image: &Path, objects: &[&Path], flags: &[&str], threads: &str) -> Output {
@@ -40,10 +35,7 @@ fn section_address(image: &Path, name: &str) -> u64 {
 
 #[test]
 fn s390x_absolute_globals_keep_their_got_load_in_moving_images() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     let object = clang_object(
         &t.path("get.s"),
         ".text\n.globl _start\n_start: lgrl %r2,value@GOT\n br %r14\n",
@@ -72,10 +64,7 @@ fn s390x_absolute_globals_keep_their_got_load_in_moving_images() {
 
 #[test]
 fn ppc32_absolute_branches_accept_sign_extended_high_addresses() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for (kind, opcode, mask, bits) in
         [("R_PPC_ADDR24", 0x48000002u32, 0x03fffffc, 26), ("R_PPC_ADDR14", 0x41820002, 0xfffc, 16)]
     {
@@ -121,10 +110,7 @@ fn thumb_branch_target(code: &[u8], pc: u64) -> u64 {
 
 #[test]
 fn arm_and_thumb_runtime_weak_calls_reach_the_plt() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     let helper = clang_object(
         &t.path("runtime.s"),
         ".data\n.globl unrelated\nunrelated: .long 17\n",
@@ -232,10 +218,7 @@ fn sh4_runtime_weak_plt_literals_reach_the_entry() {
 
 #[test]
 fn riscv_pic_direct_relocations_refuse_loader_bound_weak_symbols() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for bits in [32, 64] {
         for (kind, word) in
             [("R_RISCV_JAL", 0xef), ("R_RISCV_BRANCH", 0x63), ("R_RISCV_PCREL_HI20", 0x517), ("R_RISCV_32_PCREL", 0)]
@@ -282,10 +265,7 @@ fn desc_source(call_first: bool, gap: usize) -> String {
 
 #[test]
 fn riscv_tlsdesc_initial_exec_uses_the_add_site_in_any_record_order() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for gap in [0, 4, 20] {
         let mut expected = None;
         for call_first in [false, true] {
@@ -314,10 +294,7 @@ fn riscv_tlsdesc_initial_exec_uses_the_add_site_in_any_record_order() {
 
 #[test]
 fn riscv_tlsdesc_local_exec_checks_the_rounded_high_part() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for offset in [0x7ffff7ffu64, 0x7ffff800, 0x80000000] {
         let source = format!(
             ".text\n.globl _start\n_start:\n.Ltls:\nauipc a0,%tlsdesc_hi(value)\nld a1,%tlsdesc_load_lo(.Ltls)(a0)\naddi a0,a0,%tlsdesc_add_lo(.Ltls)\njalr t0,0(a1),%tlsdesc_call(.Ltls)\n.section .tbss,\"awT\",@nobits\n.zero {offset}\nvalue:.zero 1\n"
@@ -332,10 +309,7 @@ fn riscv_tlsdesc_local_exec_checks_the_rounded_high_part() {
 
 #[test]
 fn loongarch_pcadd_checks_high_part_carry_before_truncation() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     // R_LARCH_PCALA_HI20/LO12 (71/72) stand in for R_LARCH_PCADD_HI20/LO12
     // (128/129); the low record names `.Lhi`, the high instruction's anchor.
     let object = clang_object(
@@ -383,10 +357,7 @@ fn set_olo_secondary(object: &Path, secondary: i32) {
 
 #[test]
 fn sparc_olo10_checks_signed_secondary_addend_and_low_part_sum() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for (secondary, low) in [(4095, 0), (4096, 0), (-4096, 0), (-4097, 0), (4095, 1), (-4097, 1)] {
         let object = clang_object(
             &t.path("olo.s"),
@@ -411,10 +382,7 @@ fn sparc_olo10_checks_signed_secondary_addend_and_low_part_sum() {
 
 #[test]
 fn arm_defined_zero_is_a_thunk_target_but_undefined_weak_falls_through() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for weak in [false, true] {
         let object = clang_object(
             &t.path("zero.s"),
@@ -451,10 +419,7 @@ fn arm_defined_zero_is_a_thunk_target_but_undefined_weak_falls_through() {
 
 #[test]
 fn arm_erratum_veneers_stop_the_preceding_unwind_description() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     let object = clang_object(
         &t.path("unwind.s"),
         ".syntax unified\n.arch armv7-a\n.fpu vfpv3-d16\n.text\n.arm\n.globl _start\n.type _start,%function\n_start:\n.fnstart\n.save {r4,lr}\nvmul.f32 s0,s1,s2\nvldr s1,[r0,#8]\nbx lr\n.fnend\n",
@@ -503,10 +468,7 @@ fn arm_erratum_veneers_stop_the_preceding_unwind_description() {
 
 #[test]
 fn generic_relative_words_refuse_loader_bound_weak_symbols_in_pie() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for (triple, rtype) in [
         ("i386-linux-gnu", "R_386_PC32"),
         ("armv7-linux-gnueabihf", "R_ARM_REL32"),
@@ -540,10 +502,7 @@ fn generic_relative_words_refuse_loader_bound_weak_symbols_in_pie() {
 /// PREL16/PREL32 are signed in both drivers, as GNU ld and LLD 23 check them
 /// (LLD 18 also took values up to the unsigned maximum).
 fn aarch64_prel_unsigned_positive_values_are_refused_by_both_drivers() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (rtype, width, value) in [("R_AARCH64_PREL16", 2, 0x9000u64), ("R_AARCH64_PREL32", 4, 0x90000000)] {
         let object = clang_object(
@@ -573,10 +532,7 @@ fn aarch64_prel_unsigned_positive_values_are_refused_by_both_drivers() {
 
 #[test]
 fn aarch64_executable_tls_ie_nonzero_addends_follow_reference_relaxation() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     let object = clang_object(
         &t.path("tls-addend.s"),
         ".text\n.globl _start\n_start:\n.reloc .,R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21,tv+8\nadrp x0,0\n.reloc .,R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC,tv+8\nldr x1,[x0]\nret\n.section .tdata,\"awT\",@progbits\n.globl tv\n.type tv,@tls_object\ntv: .quad 1,2\n",
@@ -596,10 +552,7 @@ fn aarch64_executable_tls_ie_nonzero_addends_follow_reference_relaxation() {
 
 #[test]
 fn ppc64_toc_words_ignore_the_encoded_symbol_in_both_byte_orders() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for (triple, big) in [("powerpc64le-linux-gnu", false), ("powerpc64-linux-gnu", true)] {
         let object = clang_object(
             &t.path("toc.s"),
@@ -632,10 +585,7 @@ fn ppc64_toc_words_ignore_the_encoded_symbol_in_both_byte_orders() {
 
 #[test]
 fn thumb_conditional_branches_get_reachable_state_changing_and_far_thunks() {
-    if !clang_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = cross_fixture() else { return };
     for thumb in [false, true] {
         let state = if thumb { ".thumb\n.thumb_func" } else { ".arm" };
         let object = clang_object(

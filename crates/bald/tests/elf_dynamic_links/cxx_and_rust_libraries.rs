@@ -3,7 +3,6 @@
 use crate::support::mc;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -28,11 +27,9 @@ fn sections(image: &Path) -> String {
 
 #[test]
 fn gnu_gc_sections_keeps_nonalloc_section_defining_exported_symbol() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc or llvm-readelf missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc", "llvm-readelf"], "llvm-mc or llvm-readelf missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let rmeta = mc(
         &t,
         "rmeta",

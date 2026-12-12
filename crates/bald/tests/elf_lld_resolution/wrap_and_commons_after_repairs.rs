@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -43,10 +42,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// although every reference was redirected to the shared `__wrap_fn1`.
 #[test]
 fn lld_lto_wrapped_reference_binds_to_a_wrapper_in_a_shared_library() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "mock", "int __wrap_fn1(void) { return 3000; }\n");
     let main = "#include <stdio.h>\nint fn1(void);\nint main(void) { printf(\"%d\\n\", fn1()); return 0; }\n";
@@ -67,10 +63,7 @@ fn lld_lto_wrapped_reference_binds_to_a_wrapper_in_a_shared_library() {
 /// too.
 #[test]
 fn lld_lto_weak_wrapped_reference_keeps_its_same_module_wrapper() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     let main = "#include <stdio.h>\nextern int fn1(void) __attribute__((weak));\n\
                 int __wrap_fn1(void) { return 5; }\n\
@@ -92,10 +85,7 @@ fn lld_lto_weak_wrapped_reference_keeps_its_same_module_wrapper() {
 /// fn1` writes `NEEDED libw.so`, a strong `fn1` import, and prints `9 1`.
 #[test]
 fn lld_forced_root_over_a_weak_reference_keeps_an_as_needed_weak_definition_library() {
-    if !tools_available(&["clang", "readelf"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "readelf"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "w", "__attribute__((weak)) int fn1(void) { return 9; }\nint other(void) { return 1; }\n");
     let main = "#include <stdio.h>\nint fn1(void) __attribute__((weak));\n\
@@ -131,10 +121,7 @@ fn dynamic_names(path: &Path, prefix: &str) -> Vec<String> {
 /// unexported, and so does a bitcode one in Bald.
 #[test]
 fn lld_lto_excluded_member_stays_unexported_despite_an_anonymous_version_script_and_export_dynamic() {
-    if !tools_available(&["clang", "llvm-ar", "llvm-readelf"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar", "llvm-readelf"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "a", "int g2(void) { return 2; }\n", &["-flto"]);
     compile(&dir, "main", "int g2(void);\nint main(void) { return g2() - 2; }\n", &[]);

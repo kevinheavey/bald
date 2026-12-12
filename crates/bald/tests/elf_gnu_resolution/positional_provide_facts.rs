@@ -14,10 +14,7 @@ use std::process::Command;
 /// defines the PROVIDE'd name satisfies nothing and is dropped.
 #[test]
 fn gnu_full_t_script_provide_is_folded_at_its_command_line_position() {
-    if !have(&["gcc", "ar", "readelf"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "ar", "readelf"]).then(ProvideCase::new) else { return };
     if !case.reference_gnu() {
         eprintln!("skipping: GNU ld 2.44 missing");
         return;
@@ -87,10 +84,7 @@ fn have_gcc_lto(case: &ProvideCase) -> bool {
 /// GNU ld 2.44 links (`t0@bsp`).
 #[test]
 fn gnu_provide_read_from_an_archive_keeps_its_value_over_a_later_ir_member() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     if !case.reference_gnu() {
         eprintln!("skipping: GNU ld 2.44 missing");
         return;
@@ -143,10 +137,7 @@ fn gnu_provide_read_from_an_archive_keeps_its_value_over_a_later_ir_member() {
 /// `PROVIDE(p2 = t3);`.
 #[test]
 fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneeded() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "readelf"]).then(ProvideCase::new) else { return };
     if !case.reference_gnu() {
         eprintln!("skipping: GNU ld 2.44 missing");
         return;
@@ -192,10 +183,7 @@ fn gnu_defined_conditional_provide_before_an_as_needed_library_leaves_it_unneede
 /// `-pie` and `-no-pie`.
 #[test]
 fn gnu_insert_script_provide_keeps_its_value_in_a_static_link() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     if !case.reference_gnu() {
         eprintln!("skipping: GNU ld 2.44 missing");
         return;
@@ -236,10 +224,7 @@ fn gnu_insert_script_provide_keeps_its_value_in_a_static_link() {
 /// binds `t3` like the reference.
 #[test]
 fn gnu_self_defined_provide_before_a_defining_library_takes_its_default() {
-    if !have(&["gcc"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc"]).then(ProvideCase::new) else { return };
     if !case.reference_gnu() {
         eprintln!("skipping: GNU ld 2.44 missing");
         return;

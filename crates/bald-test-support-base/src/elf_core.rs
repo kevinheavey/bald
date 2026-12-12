@@ -60,6 +60,18 @@ impl Default for TestDir {
 }
 
 impl TestDir {
+    pub fn with_tools(tools: &[&str]) -> Option<Self> {
+        crate::elf_tools::tools_available(tools).then(Self::new)
+    }
+
+    pub fn with_tools_quiet(tools: &[&str]) -> Option<Self> {
+        tools.iter().all(|tool| crate::elf_tools::available(tool)).then(Self::new)
+    }
+
+    pub fn requiring(tools: &[&str], reason: &str) -> Option<Self> {
+        Self::with_tools_quiet(tools).or_else(|| crate::skip(reason))
+    }
+
     pub fn x86_64() -> Option<Self> {
         Self::x86_64_quiet().or_else(|| crate::skip("host cannot assemble/run x86-64 Linux ELF"))
     }

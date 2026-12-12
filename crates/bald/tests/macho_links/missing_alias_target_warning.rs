@@ -7,10 +7,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn missing_alias_target_is_a_warning() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let object = t.obj_for("mac", "x86_64-apple-macos", &[], ".text\n.globl _test\n_test: ret\n");
     let args = [
         "-arch",

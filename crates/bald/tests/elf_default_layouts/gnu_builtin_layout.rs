@@ -5,12 +5,12 @@ use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tools() -> bool {
+fn setup() -> Option<TestDir> {
     let ok = ["llvm-mc", "llvm-nm", "llvm-readelf"].iter().all(|t| available(t));
     if !ok {
         eprintln!("skipping: llvm-mc, llvm-nm or llvm-readelf missing");
     }
-    ok
+    ok.then(TestDir::new)
 }
 
 /// Assemble `source` for `triple` with llvm-mc.
@@ -75,10 +75,7 @@ fn section_addr(image: &Path, name: &str) -> u64 {
 /// (newlib-style sbrk) would overlap the orphan.
 #[test]
 fn gnu_end_markers_follow_orphan_nobits_after_bss() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let body = "\n.data\n.quad 1\n.bss\n.zero 16\n.section .mybss,\"aw\",@nobits\n.zero 32\n";
     let a64 =
         mc(&t, "aarch64-linux-gnu", "a64", &format!(".globl _start\n.text\n_start: nop{body}.data\n.quad __end__\n"));
@@ -113,10 +110,7 @@ fn gnu_end_markers_follow_orphan_nobits_after_bss() {
 /// `.bss`: `__SDATA_BEGIN__ = _edata`, `__global_pointer$ = _edata + 0x800`.
 #[test]
 fn riscv_sdata_begin_follows_writable_orphans_without_small_data() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let obj = mc(
         &t,
         "riscv64-linux-gnu",
@@ -144,10 +138,7 @@ fn riscv_sdata_begin_follows_writable_orphans_without_small_data() {
 /// GD/LD, shows it.)
 #[test]
 fn riscv_dynamic_executable_writes_own_tls_module_id_statically() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let lib_obj = mc(&t, "riscv64-linux-gnu", "lf", ".globl lf\n.text\nlf: ret\n");
     let lib = bald(&t, "liblf.so", &["-shared"], &[&lib_obj]);
     let obj = mc(
@@ -180,10 +171,7 @@ fn riscv_dynamic_executable_writes_own_tls_module_id_statically() {
 /// `-Ttext` likewise).
 #[test]
 fn section_start_of_empty_default_section_does_not_move_orphans() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let mut bad = Vec::new();
     let text_only = ".globl _start\n.section orx,\"ax\"\n_start: nop\n.section .mydata,\"aw\"\n.quad 1\n";
     for triple in ["x86_64-linux-gnu", "aarch64-linux-gnu", "riscv64-linux-gnu"] {

@@ -8,7 +8,6 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_libc::bald_as_ld;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 
 /// GNU ld rewrites the ppc64 `--emit-relocs` records of a TLS sequence it
 /// optimizes so they describe the instructions it wrote: once a general-dynamic
@@ -98,10 +97,7 @@ fn tls_call_record(t: &AsmLinks, executable: bool) -> (u64, u64, Option<[u8; 4]>
 /// the link wrote; a shared object keeps the `CALL26`.
 #[test]
 fn aarch64_emit_relocs_drop_the_relaxed_tls_call() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let source = format!(
         ".text\n.globl _start\n_start:\n{AARCH64_GD_CALL}.section .tdata,\"awT\",@progbits\n.globl tv\ntv: .word 5\n"
     );
@@ -122,10 +118,7 @@ fn aarch64_emit_relocs_drop_the_relaxed_tls_call() {
 /// TLS definition.
 #[test]
 fn aarch64_emit_relocs_drop_the_tls_call_relaxed_to_initial_exec() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let ld = t.bald("aarch64-linux-gnu-ld");
     let provider = t.obj_for(
         "provider",

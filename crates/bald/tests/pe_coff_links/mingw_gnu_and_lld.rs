@@ -14,10 +14,7 @@ use std::process::Command;
 /// imports from both DLLs.
 #[test]
 fn gnu_script_idata_holds_a_directly_linked_dll_beside_import_libraries() {
-    if !clang_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
     let target = "x86_64-w64-mingw32";
     let lib = t.cc_target(target, "lib.c", "int get(void) { return 2; }\n");
     let lib2 = t.cc_target(target, "lib2.c", "int get2(void) { return 5; }\n");
@@ -79,10 +76,7 @@ fn gnu_script_idata_holds_a_directly_linked_dll_beside_import_libraries() {
 /// the order their DllMain and constructors run in.
 #[test]
 fn gnu_direct_dll_import_descriptors_follow_the_dll_names() {
-    if !clang_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
     let target = "x86_64-w64-mingw32";
     let alpha = t.cc_target(target, "alpha.c", "int get(void) { return 2; }\n");
     let zeta = t.cc_target(target, "zeta.c", "int get2(void) { return 5; }\n");

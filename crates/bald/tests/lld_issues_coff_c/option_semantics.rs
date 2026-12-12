@@ -29,10 +29,7 @@ fn assert_ok(output: &std::process::Output, what: &str) {
 /// refused as "not allowed in .drectve", while link.exe accepts it.
 #[test]
 fn lld_190532_incremental_no_is_accepted_in_drectve() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     for spelling in ["/INCREMENTAL:NO", "-incremental:no"] {
         let object = t.assemble(
             "pragma",
@@ -84,10 +81,7 @@ fn lld_193627_import_from_the_library_of_the_referencing_member() {
 /// lld-link; the link should succeed with the code in `.data`.
 #[test]
 fn lld_198126_filealign_1_with_text_merged_into_data_links() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = t.assemble("repro", TRIPLE, ".text\n.globl startmain\nstartmain:\n  xorl %eax, %eax\n  retq\n");
     let output = bald_link(
         &t,
@@ -114,10 +108,7 @@ fn lld_198126_filealign_1_with_text_merged_into_data_links() {
 /// comdat type 0"), while link.exe accepts it as LARGEST.
 #[test]
 fn lld_211317_comdat_selection_zero_is_accepted() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let body = [0xb8, 0x2a, 0, 0, 0, 0xc3];
     let object = |name: &str| {
         let bytes = coff_object(
@@ -152,10 +143,7 @@ fn lld_211317_comdat_selection_zero_is_accepted() {
 /// its pointer slot holds just the image base; link.exe keeps it.
 #[test]
 fn lld_220370_opt_ref_keeps_definitions_used_through_local_imports() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let flags = ["-ffunction-sections"];
     let def = t.cc_flags(
         "x86_64-pc-windows-msvc",
@@ -187,10 +175,7 @@ fn lld_220370_opt_ref_keeps_definitions_used_through_local_imports() {
 /// `_LINK_` option does not override the command line.
 #[test]
 fn lld_220973_link_underscore_variable_is_appended() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let object = t.assemble("main", TRIPLE, ".text\n.globl main\nmain: ret\n");
     let output = bald_as_lld_link(t.dir.path())
         .env_remove("LINK")
@@ -208,10 +193,7 @@ fn lld_220973_link_underscore_variable_is_appended() {
 /// link to the next; the output must be deterministic.
 #[test]
 fn lld_236426_call_graph_profile_sort_is_deterministic_with_shared_local_names() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let mut objects = Vec::new();
     let mut exports = Vec::new();
     for n in 0..24u32 {
@@ -247,10 +229,7 @@ fn lld_236426_call_graph_profile_sort_is_deterministic_with_shared_local_names()
 /// the forwarder.
 #[test]
 fn lld_247446_plain_export_keeps_the_def_forwarder() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let stub = t.assemble(
         "stub",
         TRIPLE,

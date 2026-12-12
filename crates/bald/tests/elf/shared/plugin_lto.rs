@@ -63,13 +63,9 @@ int main(void) { printf("lto=%d\n", compute(10)); return compute(10) - 41; }
 
 #[test]
 fn relocatable_lto_preserves_ir_for_the_final_link() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // GCC's plugin answers -r with another slim-LTO object, whose IR
     // sections the relocatable output keeps.
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64() else { return };
     let mk = |name: &str, src: &str| compile_with(&t, "gcc", &["-O2", "-flto"], name, src);
     let answer = mk("partial-answer.c", "int answer(void) { return 42; }");
     let main = mk("partial-main.c", "extern int answer(void); int main(void) { return answer(); }");

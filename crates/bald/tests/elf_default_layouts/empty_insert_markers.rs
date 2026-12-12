@@ -104,11 +104,9 @@ int main(void) {
 /// x86-64/AArch64 with any orphan writable section.
 #[test]
 fn lld_orphan_small_data_is_not_moved_past_an_input_less_bss_kept_by_its_symbols() {
-    if !available("clang") || !available("llvm-nm") {
-        eprintln!("skipping: clang/llvm-nm missing");
+    let Some(scratch) = TestDir::requiring(&["clang", "llvm-nm"], "clang/llvm-nm missing") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path().to_path_buf();
     std::fs::write(
         dir.join("fw.c"),

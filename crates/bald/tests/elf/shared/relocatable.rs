@@ -64,13 +64,9 @@ int addend(void) { return local_state + 5; }
 
 #[test]
 fn relocatable_link_via_bald_final_link() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // Round trip entirely through bald: -r merge, then bald links the merged
     // object into a runnable static executable.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "one.c",
         r#"

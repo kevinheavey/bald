@@ -38,11 +38,9 @@ const PLT_SEC_SCRIPT: &str = "SECTIONS {\n  . = SIZEOF_HEADERS;\n  .rela.plt : {
 /// `-fuse-ld=lld`.
 #[test]
 fn lld_script_empty_plt_sec_description_does_not_split_the_code_segment() {
-    if !available("clang") {
-        eprintln!("skipping: clang is missing");
+    let Some(t) = TestDir::requiring(&["clang"], "clang is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let object = clang_object(
         &t.path("call.c"),
         "extern int ext_fn(int);\nint f(int x) { return ext_fn(x) + 1; }\n",
@@ -199,11 +197,9 @@ fn function_order(image: &Path, functions: &[&str]) -> Vec<String> {
 /// `_cold1`); only `--no-call-graph-profile-sort` turns it off.
 #[test]
 fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
-    if !available("llvm-mc") || !available("llvm-nm") {
-        eprintln!("skipping: llvm-mc or llvm-nm missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc", "llvm-nm"], "llvm-mc or llvm-nm missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::create_dir_all(t.path("sdk/usr/lib")).unwrap();
     std::fs::write(
         t.path("sdk/usr/lib/libSystem.tbd"),
@@ -287,11 +283,9 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
 /// `<module>.thinlto.bc`/`.imports` file names.
 #[test]
 fn ld64_lld_thinlto_index_only_suffix_replace_renames_archive_members() {
-    if !available("clang") || !available("llvm-ar") {
-        eprintln!("skipping: clang or llvm-ar missing");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-ar"], "clang or llvm-ar missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::create_dir_all(t.path("sdk/usr/lib")).unwrap();
     std::fs::write(
         t.path("sdk/usr/lib/libSystem.tbd"),
@@ -369,11 +363,9 @@ fn ld64_lld_thinlto_index_only_suffix_replace_renames_archive_members() {
 /// into an EABI5 hard-float program (which prints the blob under qemu).
 #[test]
 fn arm_binary_blob_object_without_eabi_flags_links() {
-    if !available("clang") || !available("llvm-objcopy") {
-        eprintln!("skipping: clang or llvm-objcopy missing");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-objcopy"], "clang or llvm-objcopy missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let main = clang_object(
         &t.path("m.c"),
         "extern char _binary_blob_txt_start[];\nchar *blob(void) { return _binary_blob_txt_start; }\n\

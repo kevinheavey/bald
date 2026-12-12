@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -78,11 +78,9 @@ fn loader_slot(records: &str, pair: bool) -> u64 {
 }
 
 fn check(target: &str) {
-    if !available("clang") {
-        eprintln!("skipping: clang required for cross-target TLS instructions");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for cross-target TLS instructions") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let triple = format!("--target={target}-linux-gnu");
     // Supply a runtime and a resolver, but leave hook for a runtime provider.
     let helper = clang_object(

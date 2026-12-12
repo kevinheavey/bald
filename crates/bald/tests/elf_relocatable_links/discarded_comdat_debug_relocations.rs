@@ -4,7 +4,6 @@
 
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
-use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 fn rows(t: &AsmLinks, object: &str) -> Vec<Vec<String>> {
@@ -19,10 +18,7 @@ fn zeros(field: &str) -> bool {
 /// A second partial must preserve the neutralized addend too.
 #[test]
 fn lld_partial_links_neutralize_discarded_section_relocations() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let linkers = [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")];
     let source = ".section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\n\
                   foo: .long 0\n.section .debug_info,\"\",@progbits\n.quad .text.foo+3\n";
@@ -52,10 +48,7 @@ fn lld_partial_links_neutralize_discarded_section_relocations() {
 /// symbol. Both encodings must retain the same target.
 #[test]
 fn gnu_partial_links_keep_discarded_comdat_local_debug_relocations() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     for (arch, prefix) in [("riscv64", "RISCV"), ("loongarch64", "LARCH")] {
         let source = format!(
             ".section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\n\

@@ -4,7 +4,7 @@ use crate::support::gnu_ld;
 use crate::support::mingw_cc;
 use bald_test_support_base::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -43,11 +43,9 @@ fn constructor_member(t: &P, letter: &str, flags: &[&str]) -> PathBuf {
 /// through the MinGW `ld.lld -m i386pep` driver.
 #[test]
 fn lto_output_follows_native_archive_members() {
-    if !tools() || !has("llvm-lib") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-lib or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let runtime = cc(&t, "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
     let native = constructor_member(&t, "d", &[]);
@@ -136,11 +134,9 @@ fn gnu_archive_repeated_in_a_later_group_is_scanned_there() {
 /// with ThinLTO, on i386 and through `ld.lld -m i386pep`.
 #[test]
 fn bitcode_references_load_lazy_members_in_symbol_table_order() {
-    if !tools() || !has("llvm-lib") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, llvm-lib or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["llvm-lib", "llvm-dlltool"], "clang, llvm-lib or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let runtime = cc(&t, "rt.c", RUNTIME, &[]);
     let kernel32 = t.import_lib("kernel32", &["ExitProcess", "GetStdHandle", "WriteFile"]).unwrap();
     let members: Vec<PathBuf> = ["g", "c", "b", "a"].iter().map(|letter| constructor_member(&t, letter, &[])).collect();

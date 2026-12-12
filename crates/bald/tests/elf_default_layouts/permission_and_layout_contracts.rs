@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
-use bald_test_support_base::elf_tools::{available, clang_object, readelf_stdout};
+use bald_test_support_base::elf_tools::{clang_object, readelf_stdout};
 use std::process::Command;
 
 fn check_combined_sections(first: &str, second: &str, executable: bool) {
@@ -94,10 +94,7 @@ fn version_indices_cannot_use_the_hidden_bit() {
 
 #[test]
 fn misaligned_ppc64_branch_is_an_error_instead_of_a_thunk_panic() {
-    if !available("clang") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["clang"]) else { return };
     let src = t.path("branch.s");
     let obj = clang_object(
         &src,

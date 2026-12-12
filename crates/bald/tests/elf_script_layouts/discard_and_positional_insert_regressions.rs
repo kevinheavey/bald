@@ -67,10 +67,7 @@ impl Case {
 
 #[test]
 fn gnu_discarding_all_dynamic_tables_together_still_links() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = available("llvm-mc").then(Case::new) else { return };
     let obj = case.asm("x86_64-linux-gnu", "a", ".globl f\n.text\nf: ret\n.data\n.quad f\n");
     for script in [
         "SECTIONS { /DISCARD/ : { *(.dynsym) *(.dynstr) } }\n",
@@ -146,10 +143,7 @@ fn gnu_partial_link_drops_zero_length_fdes() {
 /// (passed before).
 #[test]
 fn gnu_positional_nocrossrefs_still_checks_earlier_local_references() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = available("llvm-mc").then(Case::new) else { return };
     case.write("cross.ld", "NOCROSSREFS(.text .data)\n");
     for (name, reference) in [("q", ".quad data_target"), ("m", "movl $data_target, %eax")] {
         let obj = case.asm(
@@ -179,10 +173,7 @@ fn gnu_positional_nocrossrefs_still_checks_earlier_local_references() {
 /// `weak_definitions::aarch64_pc_relative_references_to_an_unbound_weak_symbol`.
 #[test]
 fn gnu_aarch64_static_pie_adr_to_an_unbound_weak_symbol_links() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = available("llvm-mc").then(Case::new) else { return };
     let obj = case.asm(
         "aarch64-linux-gnu",
         "w",

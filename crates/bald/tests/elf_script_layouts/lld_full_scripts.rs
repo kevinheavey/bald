@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use crate::support::bald_lld;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -57,10 +56,7 @@ fn run(exe: &Path, qemu: Option<&str>) -> (Option<i32>, String) {
 /// filesz 0x40 / memsz 0x48 and the program exits 0.
 #[test]
 fn a34_lldscriptrun_01_phdrs_empty_aligned_tdata_before_tbss_keeps_memsz_over_filesz() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path();
     let obj = asm(
         dir,
@@ -85,10 +81,7 @@ fn a34_lldscriptrun_01_phdrs_empty_aligned_tdata_before_tbss_keeps_memsz_over_fi
 /// 7.
 #[test]
 fn a34_lldscriptrun_02_provide_only_aligned_section_does_not_split_rodata_page() {
-    if !available("llvm-mc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
     let dir = scratch.dir.path();
     let obj = asm(
         dir,
@@ -120,10 +113,7 @@ fn a34_lldscriptrun_02_provide_only_aligned_section_does_not_split_rodata_page()
 /// *(.exit.text) }`) links and the program exits 7 under qemu-arm.
 #[test]
 fn a34_lldscriptrun_03_arm_exidx_of_discarded_exit_text_is_dropped() {
-    if !available("llvm-mc") || !available("qemu-arm-static") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "qemu-arm-static"]) else { return };
     let dir = scratch.dir.path();
     let obj = asm(
         dir,

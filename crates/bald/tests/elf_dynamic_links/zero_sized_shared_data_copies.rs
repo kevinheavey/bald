@@ -41,10 +41,7 @@ fn non_pic_references_to_zero_sized_shared_data_need_no_copy() {
 
 #[test]
 fn zero_sized_shared_data_gets_an_empty_bss_definition() {
-    if !have(&["clang", "readelf"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "readelf"]) else { return };
     let ld = t.bald("ld.bfd");
     for (target, machine, instructions) in [
         ("aarch64-linux-gnu", "aarch64linux", "adrp x0, zero\nadd x0, x0, :lo12:zero\nret"),

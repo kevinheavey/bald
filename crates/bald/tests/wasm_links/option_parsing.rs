@@ -2,16 +2,13 @@
 //! names `=out.wasm`) and warns that -Bsymbolic needs -shared.
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn joined_short_options_and_bsymbolic_follow_wasm_ld() {
-    if !available("clang") {
-        eprintln!("skipping: clang required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(t.path("a.c"), "int foo(void) { return 1; }\n").unwrap();
     let compiled = Command::new("clang")
         .current_dir(t.dir.path())

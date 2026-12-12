@@ -72,10 +72,7 @@ impl Case {
 /// `-ls0 b.o defaults.ld`), or with the script first, both linkers agree.
 #[test]
 fn gnu_provide_read_right_after_an_as_needed_library_keeps_it_needed() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc", "readelf"]).then(Case::new) else { return };
     case.gcc(
         &["-c"],
         "main.c",
@@ -114,10 +111,7 @@ fn gnu_provide_read_right_after_an_as_needed_library_keeps_it_needed() {
 /// it; without `--as-needed` both linkers export it).
 #[test]
 fn gnu_undefined_root_referenced_only_by_a_dropped_library_is_not_exported() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc", "readelf"]).then(Case::new) else { return };
     case.gcc(&["-fPIC", "-c"], "a.c", "a.o", "int g(void) { return 1; }\n");
     case.gcc(
         &["-fPIC", "-shared", "-Wl,-soname,libL3.so"],

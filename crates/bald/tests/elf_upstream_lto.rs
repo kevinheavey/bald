@@ -24,10 +24,7 @@ fn gcc_lto_available() -> bool {
 fn gcc_lto_one_to_one_partitions_preserve_a_private_function_address() {
     // gcc.dg/lto/20081202-2 tests taking and using a local function address
     // from a different translation unit with 1-to-1 WHOPR partitioning.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-flto-partition=1to1", "-O3"];
     let provider = compile_with(
         &t,
@@ -63,10 +60,7 @@ int main(void) {
 fn gcc_lto_relocatable_link_merges_complete_and_incomplete_array_types() {
     // gcc.dg/lto/20081204-1 exercises a defined array and its incomplete
     // declaration when LTO emits an ordinary relocatable object.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-flto-partition=1to1", "-fPIC"];
     let provider = compile_with(&t, "gcc", &flags, "provider.c", "const int values[1] = { 42 };");
     let consumer = compile_with(
@@ -288,10 +282,7 @@ define i32 @entry() {
 #[test]
 fn binutils_lto_drops_a_hidden_reference_optimized_out_by_the_plugin() {
     // ld-plugin LTO 8, where a const call becomes dead only during LTO.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let native = compile_with(
         &t,
         "gcc",
@@ -334,10 +325,7 @@ void submit(char value) {
 #[test]
 fn binutils_lto_extracts_the_entry_and_its_dependencies_from_an_ir_archive() {
     // ld-plugin LTO 11 puts main and both of its callees in one IR archive.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-O1"];
     let entry = compile_with(
         &t,
@@ -361,10 +349,7 @@ int main(void) { return plus() != 17 || multiply() != 25; }
 #[test]
 fn binutils_lto_resolves_a_native_archive_between_ir_objects() {
     // ld-plugin LTO 13 interleaves a native archive with two IR files.
-    if !gcc_lto_available() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-O2"];
     let entry = compile_with(
         &t,
@@ -390,10 +375,7 @@ int main(void) { return native_answer() != 17 || ir_answer() != 25; }
 #[test]
 fn binutils_lto_handles_whole_archive_before_a_reference_from_ir() {
     // ld-plugin LTO 14 places --whole-archive before the second IR consumer.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-O2"];
     let entry = compile_with(
         &t,
@@ -440,10 +422,7 @@ void set_result(void) { result = provider(); }
 fn gcc_lto_keeps_module_local_weakrefs_distinct() {
     // gcc.dg/lto/attr-weakref-1 gives the same static alias name to weak
     // references to two different definitions in different input modules.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-O2"];
     let first = compile_with(
         &t,
@@ -493,10 +472,7 @@ fn gcc_lto_weak_definition_yields_to_native_code_in_both_orders() {
     // gcc.dg/lto/attr-weakref-2 mixes IR weak definitions with one strong
     // native definition. Keep the weak function out of IPA so the check
     // observes the selected linkage when GCC optimizes the caller.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-O2"];
     let ir = compile_with(
         &t,
@@ -526,10 +502,7 @@ __attribute__((weak)) int other(void) { return 31; }
 #[test]
 fn gcc_lto_preserves_noreturn_across_one_to_one_partitions() {
     // gcc.dg/lto/noreturn-1 defines the property only in the provider TU.
-    if !gcc_lto_available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = gcc_lto_available().then(TestDir::new) else { return };
     let flags = ["-flto", "-O2", "-flto-partition=1to1"];
     let provider = compile_with(
         &t,

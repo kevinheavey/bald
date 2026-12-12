@@ -1,13 +1,9 @@
-use crate::support::macho_tools;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_macho::lld_pairs::{LC_MAIN, LldPairs};
+use bald_test_support_macho::lld_pairs::LC_MAIN;
 
 #[test]
 fn dynamic_executables_enter_main_and_require_it() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.asm(arch, ".text\n.globl _main, __start\n_main: ret\n__start: ret\n.subsections_via_symbols\n");
         let stub = t.stub("");
@@ -25,10 +21,7 @@ fn dynamic_executables_enter_main_and_require_it() {
 
 #[test]
 fn static_executables_enter_start_and_require_it() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm(
         "arm64",
         ".text\n.globl start, _main, __start\nstart: ret\n_main: ret\n__start: ret\n.subsections_via_symbols\n",
@@ -43,10 +36,7 @@ fn static_executables_enter_start_and_require_it() {
 
 #[test]
 fn dylibs_and_bundles_root_no_entry_symbols() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm(
         "arm64",
         ".text\n.globl _main, __start, _api\n_main: ret\n__start: ret\n_api: ret\n.subsections_via_symbols\n",
@@ -62,10 +52,7 @@ fn dylibs_and_bundles_root_no_entry_symbols() {
 
 #[test]
 fn forced_undefined_names_follow_the_undefined_treatment() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", ".text\n.globl _api\n_api: ret\n");
     for treatment in ["dynamic_lookup", "warning", "suppress"] {
         for reference in [false, true] {

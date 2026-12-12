@@ -80,10 +80,7 @@ fn exports(image: &Path) -> Vec<(String, String)> {
 /// An exported `foo` stays the original definition.
 #[test]
 fn references_reach_the_wrapper_and_real_reaches_the_original() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = compile(&t, "w.c", WRAPPED, &[]);
     assert_runs("basic", &link_both(&t, "basic", &["/wrap:foo"], &[&object]), 22);
     assert_runs("twice", &link_both(&t, "twice", &["/wrap:foo", "/wrap:foo"], &[&object]), 22);
@@ -96,10 +93,7 @@ fn references_reach_the_wrapper_and_real_reaches_the_original() {
 /// `foo` is wrapped.
 #[test]
 fn real_symbols_without_wrapping_are_undefined() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = compile(&t, "w.c", WRAPPED, &[]);
     for (stem, args) in [("unwrapped", &[][..]), ("other", &["/wrap:nothere"][..])] {
         for (_, output) in link_both(&t, stem, args, &[&object]) {
@@ -113,10 +107,7 @@ fn real_symbols_without_wrapping_are_undefined() {
 /// then; it may be bitcode, and so may the references.
 #[test]
 fn wrappers_come_from_archives_and_lto() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let main = compile(
         &t,
         "m.c",
@@ -144,10 +135,7 @@ fn wrappers_come_from_archives_and_lto() {
 /// reach the wrapper, which reaches the import or the default.
 #[test]
 fn imports_and_alternate_names_are_wrapped() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = compile(
         &t,
         "alt.c",

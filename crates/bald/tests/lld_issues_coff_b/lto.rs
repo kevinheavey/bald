@@ -24,10 +24,7 @@ fn clang(t: &P, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 /// inputs with `/debug` must link and write a PDB.
 #[test]
 fn lld_62342_bitcode_inputs_with_pdb_link() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let first = clang(
         &t,
         "l1.c",
@@ -45,10 +42,7 @@ fn lld_62342_bitcode_inputs_with_pdb_link() {
 /// Bald reports such a reference only if code generation does not define it either.
 #[test]
 fn lld_76046_lto_function_inline_asm_label_is_defined() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object = clang(
         &t,
         "lr.c",
@@ -65,10 +59,7 @@ const DATALAYOUT: &str = "target datalayout = \"e-m:w-p270:32:32-p271:32:32-p272
 /// `largest` comdats the first, smaller one is kept instead of the largest.
 #[test]
 fn lld_113974_lto_largest_comdat_keeps_largest() {
-    if !available(&["llvm-as"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-as"]).then(P::new) else { return };
     let module = |name: &str, body: &str| {
         let ir = t.path(&format!("{name}.ll"));
         std::fs::write(&ir, format!("{DATALAYOUT}$obj = comdat largest\n{body}")).unwrap();
@@ -97,10 +88,7 @@ fn lld_113974_lto_largest_comdat_keeps_largest() {
 /// and crashes. The export must be honoured.
 #[test]
 fn lld_158248_late_lto_libcall_member_export() {
-    if !available(&["llvm-ar"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-ar"]).then(P::new) else { return };
     let entry = clang(
         &t,
         "e.c",

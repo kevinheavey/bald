@@ -48,10 +48,7 @@ fn export_names(image: &Path) -> Vec<String> {
 /// Same on i686 (`-m i386pe`) and with any pattern, even a literal name.
 #[test]
 fn undefined_glob_extracts_archive_members_in_mingw_mode() {
-    if !clang_tools(&["llvm-ar"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = clang_tools(&["llvm-ar"]).then(P::new) else { return };
     compile(&t, "main", "int user(void) { return 0; }\n", &[]);
     compile(&t, "plugin", "int plugin_init_one(void) { return 1; }\n", &[]);
     run(Command::new("llvm-ar").current_dir(t.dir.path()).args(["rcs", "libplugins.a", "plugin.o"]));
@@ -80,10 +77,7 @@ fn undefined_glob_extracts_archive_members_in_mingw_mode() {
 /// `--Xlink` option overrides them wherever it appears on the command line.
 #[test]
 fn xlink_options_come_after_translated_mingw_options() {
-    if !clang_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
     compile(&t, "dbg", "int f(int x) { return x + 1; }\nint g(int y) { return f(y) * 2; }\n", &["-g"]);
     let link = |mut command: Command, out: &str, options: &[&str]| {
         run(command.args(["-m", "i386pep", "--dll", "--entry=", "-o", out, "dbg.o"]).args(options));

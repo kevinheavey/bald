@@ -6,10 +6,7 @@ use std::os::unix::process::ExitStatusExt;
 /// phdr.
 #[test]
 fn lld_142927_section_assigned_to_undefined_phdr_is_an_error() {
-    if !host_has(&["cc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["cc"]).then(TestDir::new) else { return };
     write(&t, "1.c", "int foo() { return 1; }\nint var = 3;\n");
     tool(&t, "cc", &["-c", "-ffunction-sections", "-fdata-sections", "1.c", "-o", "1.o"]);
     write(&t, "script.t", "SECTIONS {\n  .text : { *(.text.*) } :C\n  .data : { *(.data.*) }\n}\n");
@@ -22,10 +19,7 @@ fn lld_142927_section_assigned_to_undefined_phdr_is_an_error() {
 /// in compareSections. GNU ld links it, `.data` becoming an orphan.
 #[test]
 fn lld_234724_failed_only_if_ro_with_symbol_address_links() {
-    if !host_has(&["llvm-mc", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["llvm-mc", "readelf"]).then(TestDir::new) else { return };
     let object = mc(&t, "a", ".globl _start\n_start:\n  ret\n.data\n.long 1\n");
     write(&t, "t.lds", "f = 0x1000;\nSECTIONS { .foo f : ONLY_IF_RO { *(.data) } }\ns = 2;\n");
     link_ok(&t, &["-T", "t.lds", &object, "-o", "a.out"]);
@@ -38,10 +32,7 @@ fn lld_234724_failed_only_if_ro_with_symbol_address_links() {
 /// point and the program died with SIGSEGV before running.
 #[test]
 fn lld_248603_nmagic_program_reaches_its_entry_point() {
-    if !host_has(&["cc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["cc"]).then(TestDir::new) else { return };
     write(
         &t,
         "start.c",
@@ -63,10 +54,7 @@ fn lld_248603_nmagic_program_reaches_its_entry_point() {
 /// where GNU ld records the 16-byte entry size.
 #[test]
 fn lld_168720_plt_records_its_entry_size() {
-    if !host_has(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["llvm-mc"]).then(TestDir::new) else { return };
     let lib = mc(&t, "lib", ".globl f\n.type f,@function\nf: ret\n");
     link_ok(&t, &["-shared", "-soname", "libf.so", &lib, "-o", "libf.so"]);
     let main = mc(&t, "m", ".globl _start\n_start:\n  call f@PLT\n  ret\n");
@@ -90,10 +78,7 @@ fn lld_168720_plt_records_its_entry_size() {
 /// only succeeded with `--no-mmap-output-file`.
 #[test]
 fn lld_207459_mmap_output_file_needs_no_anonymous_memory_for_the_output() {
-    if !host_has(&["cc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["cc"]).then(TestDir::new) else { return };
     tool(&t, "cc", &["-xc", "-c", "-o", "empty.o", "/dev/null"]);
     let limited = |args: &[&str]| {
         Command::new("sh")
@@ -133,10 +118,7 @@ fn lld_207459_mmap_output_file_needs_no_anonymous_memory_for_the_output() {
 /// (BOLT rejects that); GNU ld keeps the version in the names.
 #[test]
 fn lld_120192_versioned_definitions_keep_unique_global_symtab_names() {
-    if !host_has(&["cc", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["cc", "readelf"]).then(TestDir::new) else { return };
     write(
         &t,
         "test.c",
@@ -170,10 +152,7 @@ fn lld_120192_versioned_definitions_keep_unique_global_symtab_names() {
 /// behind a synthetic empty FILE entry.
 #[test]
 fn lld_191478_localized_symbols_are_not_attributed_to_another_file() {
-    if !host_has(&["cc", "readelf"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = host_has(&["cc", "readelf"]).then(TestDir::new) else { return };
     for name in ["foo", "bar"] {
         write(
             &t,

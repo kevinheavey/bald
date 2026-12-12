@@ -56,10 +56,7 @@ fn symbol_section(table: &str, name: &str) -> String {
 
 #[test]
 fn marker_shaped_aliases_keep_the_target_section_in_dynsym() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "markers.s",
         ".text\n.globl get\n.type get,@function\n\
@@ -103,10 +100,7 @@ fn marker_shaped_aliases_keep_the_target_section_in_dynsym() {
 
 #[test]
 fn aliases_of_absolute_script_symbols_stay_absolute() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "absolute.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
@@ -154,10 +148,7 @@ fn aliases_of_absolute_script_symbols_stay_absolute() {
 
 #[test]
 fn implicit_script_expressions_can_read_defsym_alias_chains() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "read.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
@@ -205,10 +196,7 @@ fn implicit_script_expressions_can_read_defsym_alias_chains() {
 
 #[test]
 fn implicit_script_alias_dependencies_settle_before_the_layout_pass_limit() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "chain.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\
@@ -243,10 +231,7 @@ fn implicit_script_alias_dependencies_settle_before_the_layout_pass_limit() {
 
 #[test]
 fn an_implicit_script_can_override_an_alias_with_a_relative_assignment() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "override.s",
         ".text\n.globl get\n.type get,@function\nget: mov pointer(%rip),%rax\n ret\n\

@@ -74,15 +74,7 @@ pub fn gnu_ld_since(linker: &std::path::Path, since: (u32, u32)) -> bool {
 /// GNU `readelf`, or LLVM's drop-in when GNU binutils are absent.
 pub fn readelf() -> &'static str {
     static PICK: bald_par::Once<&'static str> = bald_par::Once::new();
-    PICK.get_or_init(|| {
-        if available("readelf") {
-            "readelf"
-        } else if available("greadelf") {
-            "greadelf"
-        } else {
-            "llvm-readelf"
-        }
-    })
+    PICK.get_or_init(|| ["readelf", "greadelf"].into_iter().find(|tool| available(tool)).unwrap_or("llvm-readelf"))
 }
 
 pub fn readelf_stdout(args: &[&str], image: &Path) -> String {

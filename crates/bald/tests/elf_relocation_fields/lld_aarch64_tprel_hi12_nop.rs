@@ -3,16 +3,13 @@
 //! zero as a `nop` (unless --no-relax, or when the registers differ).
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn a_zero_high_tprel_add_becomes_a_nop() {
-    if !available("clang") || !available("llvm-objdump") {
-        eprintln!("skipping: clang and llvm-objdump required");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-objdump"], "clang and llvm-objdump required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(
         t.path("t.s"),
         ".text\n.globl _start\n_start:\n  mrs x0, tpidr_el0\n  add x0, x0, #:tprel_hi12:v\n  add x0, x0, #:tprel_lo12_nc:v\n\

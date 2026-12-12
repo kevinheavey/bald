@@ -1,4 +1,4 @@
-use crate::support::{Ld64Pairs, MACOS13, command_string, macho_tools};
+use crate::support::{Ld64Pairs, MACOS13, command_string};
 use bald_test_support_macho::image::{LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB};
 use bald_test_support_macho::tbd::Tbd;
 
@@ -8,10 +8,7 @@ const LC_LAZY_LOAD_DYLIB: u32 = 0x8000_0023;
 
 #[test]
 fn dependency_info_records_library_and_framework_search_misses() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("arm64", "int main(void){return 0;}", &[]);
     std::fs::create_dir(t.path("missing")).unwrap();
     let symbols = "dyld_stub_binder, __tlv_bootstrap";
@@ -42,10 +39,7 @@ fn dependency_info_records_library_and_framework_search_misses() {
 
 #[test]
 fn an_unused_dead_strippable_dylib_is_dropped_unless_needed() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let provider = t.c("arm64", "int provided(void){return 7;}", &[]);
     let library = t.path("libdead.dylib");
     let flags = ["-dylib", "-install_name", "/usr/lib/libdead.dylib", "-mark_dead_strippable_dylib"];

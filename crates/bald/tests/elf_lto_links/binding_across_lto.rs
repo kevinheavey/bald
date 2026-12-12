@@ -94,10 +94,7 @@ fn have_llvmgold() -> bool {
 /// archives and with clang full/thin LTO driving GNU mode.
 #[test]
 fn gnu_lto_link_keeps_native_archive_members_in_extraction_order() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc", "ar"]).then(Case::new) else { return };
     if !have_gcc_lto(&case.dir) {
         return;
     }
@@ -142,10 +139,7 @@ fn gnu_lto_link_keeps_native_archive_members_in_extraction_order() {
 /// bald agrees.
 #[test]
 fn gnu_group_rescan_ir_member_does_not_take_an_earlier_objects_comdat_group() {
-    if !have(&["g++", "ar"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["g++", "ar"]).then(Case::new) else { return };
     if !have_gcc_lto(&case.dir) {
         return;
     }
@@ -191,10 +185,7 @@ fn gnu_group_rescan_ir_member_does_not_take_an_earlier_objects_comdat_group() {
 /// With `m.o` before the script both linkers leave `libz.a` alone.
 #[test]
 fn gnu_provide_with_a_later_defined_value_still_lets_the_archive_member_load() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc", "ar"]).then(Case::new) else { return };
     case.compile(
         "gcc",
         &[],
@@ -232,10 +223,7 @@ fn gnu_provide_with_a_later_defined_value_still_lets_the_archive_member_load() {
 /// defines `f0` in the executable; bald refuses the link.
 #[test]
 fn lld_provide_of_a_lazy_name_extracts_the_member_its_expression_reads() {
-    if !have(&["clang", "ar"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["clang", "ar"]).then(Case::new) else { return };
     case.compile("clang", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("clang", &[], "a.c", "const char *f0(void) { return \"a\"; }\nlong m_a01(void) { return 1; }\n");
     case.ar("liba.a", &["a.o"]);
@@ -264,10 +252,7 @@ fn lld_provide_of_a_lazy_name_extracts_the_member_its_expression_reads() {
 /// linkers keep the library and evaluate the PROVIDE.
 #[test]
 fn gnu_dropped_as_needed_library_reference_does_not_activate_a_provide() {
-    if !have(&["gcc"]) {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = have(&["gcc"]).then(Case::new) else { return };
     case.compile("gcc", &[], "main.c", "int main(void) { return 0; }\n");
     case.compile("gcc", &["-fPIC"], "s0.c", "extern int hook(void);\nint s0(void) { return hook(); }\n");
     ok(

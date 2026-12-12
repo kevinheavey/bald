@@ -9,10 +9,7 @@ use bald_test_support_pe::pe::{P, pe_has_section};
 /// has the literal name.
 #[test]
 fn lld_55948_backslash_libpath_finds_library() {
-    if !available(&["llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-lib"]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let dir = t.path("libs/sub");
     std::fs::create_dir_all(&dir).unwrap();
@@ -27,15 +24,12 @@ fn lld_55948_backslash_libpath_finds_library() {
 /// unknown file type; link.exe loads it as a resource like a `.res` on the command line.
 #[test]
 fn lld_56906_wholearchive_res_member_becomes_resource() {
-    if !available(&["llvm-rc", "llvm-ar"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-rc", "llvm-ar"]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let rc = t.path("r.rc");
     std::fs::write(&rc, "1 RCDATA { \"hello\" }\n").unwrap();
     let res = t.path("r.res");
-    tool("llvm-rc", &["/fo", s(&res), s(&rc)]);
+    tool("llvm-rc", &["/fo", s(&res), "--", s(&rc)]);
     let archive = t.path("lib.a");
     tool("llvm-ar", &["rcs", s(&archive), s(&res), s(&helper)]);
     let flags = console("r.exe");
@@ -47,10 +41,7 @@ fn lld_56906_wholearchive_res_member_becomes_resource() {
 /// file; link.exe accepts it, and `NO` means no metadata file is wanted.
 #[test]
 fn lld_58445_winmd_no_is_accepted() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let flags = console("w.exe");
     ok(&lld_link(&t, &with(&flags, &[s(&entry), s(&helper), "/WINMD:NO"])));
@@ -61,10 +52,7 @@ fn lld_58445_winmd_no_is_accepted() {
 #[test]
 fn lld_60623_i386_duplicate_symbol_has_no_relocation_warnings() {
     // GCC's objects (with DWARF `.eh_frame` relocations) trigger the warnings; clang's do not.
-    if !available(&["i686-w64-mingw32-gcc"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["i686-w64-mingw32-gcc"]).then(P::new) else { return };
     let source = t.path("a.c");
     std::fs::write(&source, "int main() { return 0; }\n").unwrap();
     let a = t.path("a.obj");
@@ -84,10 +72,7 @@ fn lld_60623_i386_duplicate_symbol_has_no_relocation_warnings() {
 /// tries the lower-case name once no directory holds the exact spelling.
 #[test]
 fn lld_126954_defaultlib_search_ignores_case() {
-    if !available(&["llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-lib"]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let dir = t.path("libs");
     std::fs::create_dir_all(&dir).unwrap();
@@ -102,10 +87,7 @@ fn lld_126954_defaultlib_search_ignores_case() {
 /// duplicate symbol; link.exe resolves against the explicit objects first and links.
 #[test]
 fn lld_133044_library_before_defining_object_links() {
-    if !available(&["llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-lib"]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let library = t.llvm_lib("helper.lib", &[&helper]);
     let flags = console("dup.exe");
@@ -116,10 +98,7 @@ fn lld_133044_library_before_defining_object_links() {
 /// argument; GNU ld accepts linker scripts for PE targets, and so does Bald.
 #[test]
 fn lld_185312_mingw_accepts_linker_script_option() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object = t.assemble("p", "x86_64-w64-mingw32", ".text\n.globl entry\nentry: ret\n");
     let script = t.path("s.ld");
     std::fs::write(&script, "SECTIONS\n{\n  .text : { *(.text) }\n}\n").unwrap();

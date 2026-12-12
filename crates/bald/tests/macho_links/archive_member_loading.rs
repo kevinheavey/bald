@@ -10,10 +10,7 @@ fn archive(members: &[&Path]) -> PathBuf {
 
 #[test]
 fn library_object_names_are_searched_verbatim() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     let search = format!("-L{}", t.md.dir.path().display());
     for arch in ["arm64", "x86_64"] {
         let main = t.asm(arch, MAIN);
@@ -30,10 +27,7 @@ fn library_object_names_are_searched_verbatim() {
 
 #[test]
 fn objc_does_not_force_load_metadata_only_members() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let main = t.asm(arch, MAIN);
         for section in ["__cfstring", "__objc_methname", "__objc_imageinfo"] {

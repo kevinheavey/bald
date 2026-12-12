@@ -27,11 +27,9 @@ fn compile(compiler: &str, flags: &[&str], source: &Path, object: &Path) {
 /// sequence, bald links it).
 #[test]
 fn gnu_x86_64_exported_local_dynamic_tls_in_executable_links() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc missing");
+    let Some(t) = TestDir::requiring(&["gcc"], "gcc missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write(
         &t,
         "tls.c",

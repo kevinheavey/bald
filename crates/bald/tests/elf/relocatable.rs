@@ -116,12 +116,9 @@ fn relocatable_output_keeps_merge_flags() {
 
 #[test]
 fn relocatable_output_drops_merge_flags_its_inputs_disagree_on() {
-    if !elf_x86_64_host() {
-        return;
-    }
     // As in ld: a plain input joining mergeable strings, or merge inputs of
     // different entry sizes, leave a plain section (lld refuses the others).
-    let t = TestDir::new();
+    let Some(t) = TestDir::x86_64_quiet() else { return };
     let sources = [
         ("m1.s", ".section .rodata.x,\"aMS\",@progbits,1\n.asciz \"hi\"\n"),
         ("m2.s", ".section .rodata.x,\"a\"\n.byte 1,2\n.section .rodata.y,\"aM\",@progbits,4\n.long 1\n"),
@@ -853,12 +850,9 @@ int main(void) {
 
 #[test]
 fn relocatable_output_over_an_old_file_is_deterministic() {
-    if !elf_x86_64_host() {
-        return;
-    }
     // `-r` into an existing file once left that file's bytes in the padding
     // between sections, so the same link wrote different objects.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let object =
         t.compile("a.c", "char text[3] = \"ab\";\nint f(int x) { return x + 1; }\nlong g = 5;\n", &["-O1", "-g"]);
     let link = |out: &str| {

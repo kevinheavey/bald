@@ -49,10 +49,7 @@ fn data_order(image: &Path) -> Vec<String> {
 /// 50 + trace`).
 #[test]
 fn gnu_member_arrival_uses_the_reference_that_loaded_it() {
-    if !have_mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_mingw().then(P::new) else { return };
     mingw_kernel32(&t);
     mingw_cc(
         &t,
@@ -107,10 +104,7 @@ fn gnu_member_arrival_uses_the_reference_that_loaded_it() {
 /// the second and r.o on the third.
 #[test]
 fn gnu_rescan_members_follow_the_archive_scan_that_loads_them() {
-    if !have_mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_mingw().then(P::new) else { return };
     mingw_kernel32(&t);
     let member = |name: &str, body: &str| {
         mingw_cc(&t, &format!("{name}.c"), &format!("int data_{name} = 1;\n{body}\n"));
@@ -158,10 +152,7 @@ fn gnu_rescan_members_follow_the_archive_scan_that_loads_them() {
 /// unloaded (`f1` was not yet undefined at `-ld`) and links `def.o`'s `f1`.
 #[test]
 fn gnu_backward_reference_does_not_load_a_member_a_later_object_defines() {
-    if !have_mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_mingw().then(P::new) else { return };
     mingw_kernel32(&t);
     mingw_cc(
         &t,
@@ -183,10 +174,7 @@ fn gnu_backward_reference_does_not_load_a_member_a_later_object_defines() {
 /// COMDAT `pick` in the archive map: no other eager reference loads this member.
 #[test]
 fn gnu_member_arrival_is_not_dated_by_another_export() {
-    if !have_mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_mingw().then(P::new) else { return };
     mingw_cc(&t, "m.c", "int lib_main(void); void start(void) { lib_main(); }\n");
     mingw_cc(&t, "l.c", "int data_l = 1; int lib_helper(void) { return 1; } int lib_main(void) { return 0; }\n");
     mingw_cc(&t, "o.c", "int data_o = 2; int lib_helper(void); int use(void) { return lib_helper(); }\n");

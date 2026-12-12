@@ -4,7 +4,6 @@ use std::process::Command;
 
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 
 /// A non-PIC C object's CIE names `__gcc_personality_v0` directly (augmentation
 /// `zPLR`, personality encoding `udata4`, an `R_X86_64_32` against the
@@ -16,11 +15,9 @@ use bald_test_support_base::elf_tools::available;
 /// indirect pc-relative encoding and are unaffected.
 #[test]
 fn gnu_gc_keeps_direct_personality_of_non_pic_cie() {
-    if !available("g++") || !available("gcc") {
-        eprintln!("skipping: gcc/g++ missing");
+    let Some(tmp) = TestDir::requiring(&["g++", "gcc"], "gcc/g++ missing") else {
         return;
-    }
-    let tmp = TestDir::new();
+    };
     let dir = tmp.dir.path().to_path_buf();
     std::fs::write(
         dir.join("a.cc"),

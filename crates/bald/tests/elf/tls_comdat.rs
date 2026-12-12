@@ -38,13 +38,9 @@ void _start(void) {{
 
 #[test]
 fn tls_initial_exec_via_got() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // -fpic -ftls-model=initial-exec generates GOTTPOFF: the GOT slot must
     // hold the TP-relative offset.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!(
@@ -77,14 +73,10 @@ void set_tls(int v) { ie_var = v; }
 
 #[test]
 fn tls_general_and_local_dynamic_relaxed() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // -fpic with the traditional dialect: extern TLS → TLSGD sequences,
     // function-local static TLS → TLSLD + DTPOFF32. Both must relax to LE
     // (there is no __tls_get_addr in this link — its call is consumed).
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "main.c",
         &format!(
@@ -150,15 +142,11 @@ void _start(void) {{
 
 #[test]
 fn references_into_a_discarded_comdat_copy_are_errors() {
-    if !elf_x86_64_host() {
-        eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
-        return;
-    }
     // `late.s` points a plain data section at a local label inside its copy
     // of group `cf`. When `early.s`'s copy wins, the label has no address:
     // ld.bfd and lld refuse the link rather than write 0. Debug info may
     // still refer to the discarded copy.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let early = t.compile(
         "early.s",
         ".globl _start\n_start: call cf\n mov $60, %eax\n syscall\n\

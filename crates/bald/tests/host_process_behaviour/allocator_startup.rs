@@ -2,16 +2,13 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 #[test]
 fn allocator_startup_honors_explicit_commit_overrides() {
-    if !available("strace") {
-        eprintln!("skipping: strace is unavailable");
+    let Some(t) = TestDir::requiring(&["strace"], "strace is unavailable") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     for forced in ["0", "1"] {
         let trace = t.path("allocator.trace");
         let mut command = Command::new("strace");
@@ -38,11 +35,9 @@ fn allocator_startup_honors_explicit_commit_overrides() {
 
 #[test]
 fn bulk_link_restores_initial_heap_advice_unless_explicitly_disabled() {
-    if !available("strace") || !available("as") || !available("ar") {
-        eprintln!("skipping: strace, assembler or archiver is unavailable");
+    let Some(t) = TestDir::requiring(&["strace", "as", "ar"], "strace, assembler or archiver is unavailable") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     for (name, source) in [
         ("start", ".text\n.globl _start\n_start:\nmov $60,%rax\nmov $42,%rdi\nsyscall\n"),
         ("pad", ".section .debug_blob,\"\",@progbits\n.zero 524288\n"),
@@ -165,11 +160,9 @@ fn bulk_link_restores_initial_heap_advice_unless_explicitly_disabled() {
 
 #[test]
 fn default_startup_preserves_the_original_initial_arena_advice() {
-    if !available("strace") {
-        eprintln!("skipping: strace is unavailable");
+    let Some(t) = TestDir::requiring(&["strace"], "strace is unavailable") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let trace = t.path("default.trace");
     let mut command = Command::new("strace");
     command

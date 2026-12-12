@@ -108,10 +108,7 @@ fn assert_weak_default_wins(images: &[(PathBuf, Output); 2]) {
 /// `f0() * 10`) leaves `s.obj` out and exits 26.
 #[test]
 fn bitcode_member_weak_default_keeps_an_earlier_library_out() {
-    if !have(&["llvm-lib", "llvm-dlltool", "llvm-objdump"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib", "llvm-dlltool", "llvm-objdump"]).then(P::new) else { return };
     assert_weak_default_wins(&weak_default_link(&t, &["-flto"], &[]));
 }
 
@@ -123,10 +120,7 @@ fn bitcode_member_weak_default_keeps_an_earlier_library_out() {
 /// `b.obj`'s `f0` and exits 5.
 #[test]
 fn command_line_export_binds_to_the_definition_the_inputs_loaded() {
-    if !have(&["llvm-lib", "llvm-dlltool"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib", "llvm-dlltool"]).then(P::new) else { return };
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let m = cc(
         &t,
@@ -159,10 +153,7 @@ fn command_line_export_binds_to_the_definition_the_inputs_loaded() {
 }
 
 fn member_load_order(stem: &str, directive: impl Fn(&str) -> String, result: &str, order: &str, exit: i32, what: &str) {
-    if !have(&["llvm-lib", "llvm-dlltool"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib", "llvm-dlltool"]).then(P::new) else { return };
     let kernel32 = t.import_lib("kernel32", KERNEL32).unwrap();
     let rt = cc(&t, "rt.c", RUNTIME, &[]);
     let library = constructor_library(&t);

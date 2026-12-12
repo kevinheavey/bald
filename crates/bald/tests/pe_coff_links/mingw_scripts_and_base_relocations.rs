@@ -41,10 +41,7 @@ fn section(image: &Path, name: &str) -> Option<(u64, u64)> {
 /// there. A 32-bit import address table entry is exactly a DIR32 field.
 #[test]
 fn gnu_i386_disabled_pseudo_relocations_bind_dir32_fields_through_the_loader() {
-    if !mc_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let dll = t.assemble(
         "dll",
         "i686-w64-mingw32",
@@ -85,10 +82,7 @@ fn gnu_i386_disabled_pseudo_relocations_bind_dir32_fields_through_the_loader() {
 /// valid CodeView (RSDS) entry inside it.
 #[test]
 fn gnu_pe_script_buildid_section_receives_the_debug_directory() {
-    if !mc_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let object = t.assemble(
         "m",
         "x86_64-w64-mingw32",
@@ -134,10 +128,7 @@ fn gnu_pe_script_buildid_section_receives_the_debug_directory() {
 /// 0x2000, 0x2008, 0x2010, 0x2018).
 #[test]
 fn gnu_pe_script_dot_symbols_outside_sections_stay_relocatable() {
-    if !mc_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let object = t.assemble(
         "r",
         "x86_64-w64-mingw32",
@@ -171,10 +162,7 @@ fn gnu_pe_script_dot_symbols_outside_sections_stay_relocatable() {
 /// (0x280003014) into `.quad r`.
 #[test]
 fn gnu_pe_script_location_symbol_is_an_address_in_a_section() {
-    if !mc_tools(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
     let object = t.assemble("l", "x86_64-w64-mingw32", "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.quad r\n");
     let script = t.path("l.lds");
     std::fs::write(

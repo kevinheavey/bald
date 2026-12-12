@@ -19,11 +19,9 @@ use std::process::Command;
 /// -flto` program that needs a libgcc helper is affected.
 #[test]
 fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
-    if !available("g++") {
-        eprintln!("skipping: g++ missing");
+    let Some(t) = TestDir::requiring(&["g++"], "g++ missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = t.path("d.cc");
     std::fs::write(
         &src,

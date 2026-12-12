@@ -81,10 +81,7 @@ fn lld_link_keeps(t: &P, stem: &str, args: &[&str], input: &Path, expected: &[&s
 /// a DLL without an entry keeps its exports alone.
 #[test]
 fn roots_keep_what_lld_link_keeps() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",
@@ -112,10 +109,7 @@ fn roots_keep_what_lld_link_keeps() {
 /// inline functions do not, with ICF or without.
 #[test]
 fn constructors_templates_and_alternate_names_keep_what_lld_link_keeps() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",
@@ -192,10 +186,7 @@ fn mingw_gc_sections_keeps_what_ld_lld_keeps() {
 /// into `.rdata`, right after the data before it: whole maps match.
 #[test]
 fn export_directories_lay_out_as_lld_link_lays_them_out() {
-    if !ready() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = ready().then(P::new) else { return };
     let object = cc_for(
         &t,
         "x86_64-pc-windows-msvc",

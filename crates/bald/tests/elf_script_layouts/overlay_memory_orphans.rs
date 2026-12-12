@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::available;
 use std::path::Path;
 use std::process::Command;
 
@@ -33,11 +32,9 @@ SECTIONS
 /// with 2.42).
 #[test]
 fn orphan_between_overlay_members_does_not_corrupt_the_load_region() {
-    if !available("gcc") {
-        eprintln!("skipping: gcc is missing");
+    let Some(t) = TestDir::requiring(&["gcc"], "gcc is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write(
         &t,
         "fw.c",
@@ -68,11 +65,9 @@ fn orphan_between_overlay_members_does_not_corrupt_the_load_region() {
 /// only one of the pair is such an alias.
 #[test]
 fn gnu_alias_in_an_empty_output_section_is_not_relocated_twice() {
-    if !available("gcc") || !available("nm") {
-        eprintln!("skipping: gcc or nm is missing");
+    let Some(t) = TestDir::requiring(&["gcc", "nm"], "gcc or nm is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write(
         &t,
         "app.c",
@@ -128,11 +123,9 @@ fn loads(image: &Path) -> Vec<(u64, u64, u64)> {
 /// GNU mode, is fine.
 #[test]
 fn lld_ram_section_after_an_overlay_loads_at_its_vma() {
-    if !available("clang") || !available("readelf") {
-        eprintln!("skipping: clang or readelf is missing");
+    let Some(t) = TestDir::requiring(&["clang", "readelf"], "clang or readelf is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = write(
         &t,
         "fw.c",

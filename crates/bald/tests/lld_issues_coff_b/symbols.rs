@@ -8,10 +8,7 @@ use bald_test_support_pe::pe::{P, readobj};
 /// symbol as `public_data`.
 #[test]
 fn lld_57386_export_undecorated_cxx_data() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let object = t.cc("t.cpp", "int public_data;\nint publicFunc() { return public_data; }\n");
     ok(&lld_link(
         &t,
@@ -25,10 +22,7 @@ fn lld_57386_export_undecorated_cxx_data() {
 /// command line is reported undefined; link.exe loads the member and exports it.
 #[test]
 fn lld_62971_export_resolves_from_static_library() {
-    if !available(&["llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&["llvm-lib"]).then(P::new) else { return };
     let (_, helper) = entry_and_helper(&t);
     let builtin = x64(&t, "udivti3", ".text\n.globl __udivti3\n__udivti3: ret\n");
     let library = t.llvm_lib("rt.lib", &[&builtin]);
@@ -45,10 +39,7 @@ fn lld_62971_export_resolves_from_static_library() {
 /// follow the chain.
 #[test]
 fn lld_159669_chained_alternate_names_resolve() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let (_, helper) = entry_and_helper(&t);
     let object = x64(
         &t,

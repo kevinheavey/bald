@@ -7,10 +7,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn mismatched_same_size_comdats_are_refused() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = tools_available(&["clang"]).then(AsmLinks::new) else { return };
     let objects = [("small", 4), ("large", 8)].map(|(name, size)| {
         t.obj_for(
             name,

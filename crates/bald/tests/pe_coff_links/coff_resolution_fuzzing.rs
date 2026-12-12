@@ -134,10 +134,7 @@ impl PeEntry {
 
 #[test]
 fn lto_weak_undefined_reference_covers_a_plain_reference() {
-    if !have(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&[]).then(P::new) else { return };
     let a = cc(
         &t,
         "a.c",
@@ -165,10 +162,7 @@ fn lto_weak_undefined_reference_covers_a_plain_reference() {
 /// `hooks.lib(hook.obj)` (native) defining `hook` returns `hook()`'s 42.
 #[test]
 fn lto_weak_undefined_reference_loads_the_archive_member() {
-    if !have(&["llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib"]).then(P::new) else { return };
     let main = cc(
         &t,
         "main.c",
@@ -204,10 +198,7 @@ fn lto_weak_undefined_reference_loads_the_archive_member() {
 /// earlier native one is not exported.
 #[test]
 fn losing_bitcode_dllexport_copy_still_exports_the_winner() {
-    if !have(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&[]).then(P::new) else { return };
     let header = "template <class T> struct Box { T v; T get() const { return v + 1; } };\n";
     let used = cc(&t, "use.cpp", &format!("{header}int use(int x) {{ Box<int> b{{x}}; return b.get(); }}\n"), &["-O0"]);
     let exported = cc(
@@ -234,10 +225,7 @@ fn losing_bitcode_dllexport_copy_still_exports_the_winner() {
 /// order exits 1.
 #[test]
 fn forced_duplicate_weak_definitions_take_the_last_fallback() {
-    if !have(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&[]).then(P::new) else { return };
     let w1 =
         cc(&t, "w1.c", "__attribute__((weak)) int f(void) { return 1; }\nint start(void) { return f(); }\n", &["-O1"]);
     let w2 = cc(&t, "w2.c", "__attribute__((weak)) int f(void) { return 2; }\n", &["-O1"]);
@@ -267,10 +255,7 @@ fn forced_duplicate_weak_definitions_take_the_last_fallback() {
 /// initialisation order.
 #[test]
 fn bitcode_imports_keep_their_dll_load_order() {
-    if !have(&["llvm-dlltool"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-dlltool"]).then(P::new) else { return };
     let dl = t.import_lib("dl", &["f2"]).unwrap();
     let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
     let m = cc(&t, "m.c", "int f2(void);\nint use_f2(void) { return f2(); }\n", &["-O1", "-flto"]);
@@ -326,10 +311,7 @@ fn bitcode_imports_keep_their_dll_load_order() {
 /// linkers do when `w.obj` is native).
 #[test]
 fn bitcode_weak_definition_does_not_load_an_archive_member() {
-    if !have(&["llvm-lib"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-lib"]).then(P::new) else { return };
     let a = cc(&t, "a.c", "int f0(void);\nint start(void) { return f0(); }\n", &["-O1"]);
     let w = cc(&t, "w.c", "__attribute__((weak)) int f0(void) { return 1; }\n", &["-O1", "-flto"]);
     let s = cc(&t, "s.c", "int f0(void) { return 2; }\nint other(void) { return 3; }\n", &["-O1"]);
@@ -358,10 +340,7 @@ fn bitcode_weak_definition_does_not_load_an_archive_member() {
 /// objects that LLD 23 links.
 #[test]
 fn bitcode_comdat_definition_prevails_over_a_later_bitcode_weak_one() {
-    if !have(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&[]).then(P::new) else { return };
     let a = cc(&t, "a.c", "int f1(void);\nint start(void) { return f1(); }\n", &["-O1"]);
     let c = cc(
         &t,
@@ -426,10 +405,7 @@ fn mingw_kernel32(t: &P) {
 /// exit 31).
 #[test]
 fn gnu_default_layout_places_archive_members_at_the_archive_position() {
-    if !mingw(&["llvm-dlltool", "llvm-nm"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = mingw(&["llvm-dlltool", "llvm-nm"]).then(P::new) else { return };
     mingw_kernel32(&t);
     mingw_cc(
         &t,
@@ -481,10 +457,7 @@ fn gnu_default_layout_places_archive_members_at_the_archive_position() {
 /// wins in both linkers, exit 2). The same happens when `mm.obj` is bitcode.
 #[test]
 fn earlier_import_thunk_beats_a_later_weak_definition() {
-    if !have(&["llvm-dlltool"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["llvm-dlltool"]).then(P::new) else { return };
     let dl = cc(&t, "dl.c", "__declspec(dllexport) int f2(void) { return 9; }\n", &["-O1"]);
     run(reference_lld(Flavor::LldLink)
         .current_dir(t.dir.path())
@@ -528,10 +501,7 @@ fn earlier_import_thunk_beats_a_later_weak_definition() {
 /// a plain `f0` (returns 4) exits 3, and with the objects swapped exits 4.
 #[test]
 fn forced_duplicates_keep_the_first_copy_across_ir_comdats() {
-    if !have(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&[]).then(P::new) else { return };
     let a = cc(&t, "a.c", "int f0(void);\nint start(void) { return f0(); }\n", &["-O1"]);
     let c = cc(
         &t,

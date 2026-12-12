@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, assert_ok, bald, has, hex, read_at_rva, tools};
+use bald_test_support_pe::pe::{P, assert_ok, bald, has, hex, read_at_rva};
 use std::{fs, path::Path, process::Command};
 
 /// (name, size of raw data, raw-data offset, relocation count) of each
@@ -30,11 +30,9 @@ fn fields(line: &str) -> (u64, u64, &str) {
 
 #[test]
 fn lldmap_lists_contributions_where_the_image_holds_them() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: clang windows target, llvm-readobj or llvm-lib unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "clang windows target, llvm-readobj or llvm-lib unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let a = t.cc(
         "a.c",
         "int helper(int); int libfn(int);\n\
@@ -323,11 +321,9 @@ fn gnu_style_sections_without_an_alignment_take_bfds_default() {
 /// exports.
 #[test]
 fn map_writes_link_exe_format_as_lld_link() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let object = t.cc(
         "app.c",
         "static int scaled(int x) { return x * 3; }\n\

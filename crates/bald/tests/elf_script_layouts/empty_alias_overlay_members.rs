@@ -1,5 +1,4 @@
 #![cfg(target_os = "linux")]
-use bald_test_support_base::elf_tools::available;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -22,11 +21,9 @@ fn gcc(t: &TestDir, flags: &[&str], source: &str, text: &str) -> PathBuf {
 /// wrong.
 #[test]
 fn gnu_alias_in_an_empty_progbits_output_section_is_not_relocated_twice() {
-    if !available("gcc") || !available("nm") {
-        eprintln!("skipping: gcc or nm is missing");
+    let Some(t) = TestDir::requiring(&["gcc", "nm"], "gcc or nm is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     gcc(
         &t,
         &["-O1", "-ffunction-sections", "-fdata-sections"],
@@ -68,11 +65,9 @@ fn gnu_alias_in_an_empty_progbits_output_section_is_not_relocated_twice() {
 /// reference.
 #[test]
 fn gnu_empty_later_overlay_member_symbols_are_at_the_overlay_address() {
-    if !available("gcc") || !available("nm") {
-        eprintln!("skipping: gcc or nm is missing");
+    let Some(t) = TestDir::requiring(&["gcc", "nm"], "gcc or nm is missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     gcc(
         &t,
         &["-O1", "-fno-pic"],

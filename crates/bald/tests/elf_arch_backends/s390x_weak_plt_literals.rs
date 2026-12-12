@@ -2,17 +2,15 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
+use bald_test_support_base::elf_tools::{clang_object, read_at_va, readelf_stdout, sym_addr};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::Command;
 
 #[test]
 fn s390x_weak_plt_literals_and_short_calls_use_the_allocated_entry() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for s390x PLT references");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for s390x PLT references") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let helper = clang_object(&t.path("helper.c"), "int unrelated = 17;", &["--target=s390x-linux-gnu"]);
     let library = t.path("helper.so");
     output_ok(

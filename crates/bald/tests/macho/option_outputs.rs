@@ -12,10 +12,7 @@ fn success(command: &mut Command) -> String {
 
 #[test]
 fn the_last_entry_operand_names_the_function_in_lc_main() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
     let sdk = Sdk::or_stand_in();
     let object = t.cc("entries.c", "int main(void){return 1;} int first(void){return 2;} int second(void){return 3;}");
     let cases: &[(&[&str], &str)] = &[
@@ -50,10 +47,7 @@ fn the_last_entry_operand_names_the_function_in_lc_main() {
 #[test]
 fn archive_loading_uses_the_first_spelling_and_force_overrides_start_lib() {
     use bald_test_support_macho::lld_pairs::Image;
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
     let root = t.cc("root.c", "int anchor;");
     let member = t.cc("member.c", "int marker;");
     t.archive("members.a", &[&member]);
@@ -88,10 +82,7 @@ fn force_load_opens_the_exact_native_archive_name() {
     use bald_test_support_macho::lld_pairs::Image;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
     let root = t.cc("root.c", "int anchor;");
     let member = t.cc("member.c", "int marker;");
     let archive = t.archive("ordinary.a", &[&member]);
@@ -120,10 +111,7 @@ fn force_load_opens_the_exact_native_archive_name() {
 fn runtime_search_paths_keep_distinct_native_bytes_and_drop_exact_repeats() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
     let root = t.cc("root.c", "int anchor;");
     let expected = [b"dir/\xfe".as_slice(), b"dir/\xff"];
     for linker in [std::path::PathBuf::from(env!("CARGO_BIN_EXE_bald")), ld64()] {
@@ -151,10 +139,7 @@ fn runtime_search_paths_keep_distinct_native_bytes_and_drop_exact_repeats() {
 
 #[test]
 fn library_warnings_follow_live_references_and_warning_controls() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
     let object = t.cc(
         "main.c",
         "int used(void); int unused(void); int dead(void) { return unused(); } int main(void) { return used(); }",
@@ -455,10 +440,7 @@ fn libc_eilseq() -> i32 {
 
 #[test]
 fn undefined_warnings_follow_live_imports_and_explicit_exemptions() {
-    if !have_arm64_clang() {
-        return;
-    }
-    let t = Md::new();
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
     let object = t.cc("ref.c", "extern int missing; int *refs[2] = {&missing, &missing};");
     let library = t.cc("lib.c", "int missing = 9;");
     let provider = t.path("libprovider.dylib");

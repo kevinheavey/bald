@@ -24,10 +24,7 @@ fn symbol_address(dir: &Path, exe: &str, name: &str) -> String {
 /// take over such references.
 #[test]
 fn gnu_riscv_partial_gc_does_not_move_collected_locals_into_a_same_named_section() {
-    if !have_all(&["clang", "llvm-nm", "llvm-addr2line"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = have_all(&["clang", "llvm-nm", "llvm-addr2line"]).then(TestDir::new) else { return };
     let dir = tmp.dir.path().to_path_buf();
     std::fs::write(
         dir.join("f0.c"),
@@ -61,10 +58,7 @@ fn gnu_riscv_partial_gc_does_not_move_collected_locals_into_a_same_named_section
 /// matching twin. Its local debug reference must still reach that copy.
 #[test]
 fn gnu_riscv_partial_comdat_keeps_debug_reference_to_matching_local_twin() {
-    if !have_all(&["clang", "llvm-readelf"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = have_all(&["clang", "llvm-readelf"]).then(TestDir::new) else { return };
     let dir = tmp.dir.path().to_path_buf();
     let member = ".section .text.foo,\"axG\",@progbits,foo,comdat\n\
                   .global foo\n.type foo,@function\nfoo:\n\

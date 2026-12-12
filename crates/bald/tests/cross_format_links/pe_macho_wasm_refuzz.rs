@@ -4,7 +4,7 @@ use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use bald_test_support_macho::tbd::{TARGETS, Tbd, stub_sdk};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run};
 use bald_test_support_wasm_reader::export_names;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -90,11 +90,9 @@ fn lld_mingw_lto_weak_definition_is_auto_exported() {
 /// `.weak.hook.default._Z6sharedv`); the program returns the hook's value.
 #[test]
 fn lld_lto_two_weak_defaults_next_to_a_native_inline_copy_link() {
-    if !tools() || !has("clang++") || !has("llvm-dlltool") {
-        eprintln!("skipping: clang, clang++ or llvm-dlltool missing");
+    let Some(t) = P::requiring(&["clang++", "llvm-dlltool"], "clang, clang++ or llvm-dlltool missing") else {
         return;
-    }
-    let t = P::new();
+    };
     let cc = |name: &str, source: &str, flags: &[&str]| {
         let path = t.path(name);
         std::fs::write(&path, source).unwrap();

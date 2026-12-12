@@ -24,10 +24,7 @@ fn symbol_count(output: &Path, name: &str) -> usize {
 
 #[test]
 fn executable_exports_explicit_definitions_needed_by_a_dso() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let provider = t.obj(
         "provider.s",
         ".text\n.globl get\n.type get,@function\n\
@@ -100,10 +97,7 @@ fn tls_fixture(t: &mut TestDir) -> (PathBuf, PathBuf) {
 
 #[test]
 fn command_line_aliases_of_script_tls_symbols_keep_their_type() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let (object, loader) = tls_fixture(&mut t);
     let script = t.path("aliases.ld");
     std::fs::write(&script, "typed = value;").unwrap();
@@ -123,10 +117,7 @@ fn command_line_aliases_of_script_tls_symbols_keep_their_type() {
 
 #[test]
 fn conditional_tls_types_ignore_condition_symbols_and_use_assignment_history() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let (object, loader) = tls_fixture(&mut t);
     let script = t.path("aliases.ld");
     let library = t.path("tls.so");
@@ -155,10 +146,7 @@ fn conditional_tls_types_ignore_condition_symbols_and_use_assignment_history() {
 
 #[test]
 fn resolved_defsym_references_do_not_reenter_dynsym_as_naked_imports() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let object = t.obj(
         "aliases.s",
         ".comm target,4,4\n.text\n.globl get\n.type get,@function\n\
@@ -201,10 +189,7 @@ fn resolved_defsym_references_do_not_reenter_dynsym_as_naked_imports() {
 
 #[test]
 fn command_line_aliases_of_script_ifuncs_call_the_implementation() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let object = t.obj(
         "ifunc.s",
         ".text\n.globl value\n.type value,@gnu_indirect_function\n\

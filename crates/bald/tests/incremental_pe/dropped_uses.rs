@@ -1,7 +1,7 @@
 //! Edits that stop using an import or a name.
 use crate::support::{assemble, link_incremental};
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, has, run, tools};
+use bald_test_support_pe::pe::{P, run};
 use std::process::Command;
 
 /// The image's imports, as llvm-readobj lists them.
@@ -14,10 +14,7 @@ fn imports(t: &P) -> String {
 /// still requires a full link.
 #[test]
 fn only_removing_the_last_import_from_a_dll_requires_a_full_link() {
-    if !tools() || !has("llvm-dlltool") || !has("llvm-readobj") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-dlltool", "llvm-readobj"]) else { return };
     for (dll, exports) in [("provider", "one\ntwo\n"), ("other", "three\n")] {
         std::fs::write(t.path(&format!("{dll}.def")), format!("LIBRARY {dll}.dll\nEXPORTS\n{exports}")).unwrap();
         run(Command::new("llvm-dlltool")
@@ -72,10 +69,7 @@ fn imported_names(image: &std::path::Path) -> Vec<String> {
 /// would stop the image from loading.
 #[test]
 fn an_import_whose_last_use_goes_leaves_the_import_table() {
-    if !tools() || !has("llvm-dlltool") || !has("llvm-readobj") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-dlltool", "llvm-readobj"]) else { return };
     std::fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\none\ntwo\nthree\n").unwrap();
     run(Command::new("llvm-dlltool")
         .args(["-m", "i386:x86-64", "-d"])
@@ -111,10 +105,7 @@ fn an_import_whose_last_use_goes_leaves_the_import_table() {
 /// never pulled it in.
 #[test]
 fn a_member_dropping_its_own_name_still_patches() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     assemble(&t, "entry", ".text\n.globl entry\nentry: call work\nret\n");
     // As a compiler's /DEFAULTLIB does, a directive gives the member an
     // effect a full link without it would lack.
@@ -142,10 +133,7 @@ fn a_member_dropping_its_own_name_still_patches() {
 /// while an unchanged object calls one of its functions.
 #[test]
 fn a_rebuilt_member_still_called_elsewhere_patches() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     assemble(&t, "entry", ".text\n.globl entry\nentry: call work\ncall user\nret\n");
     let user = |body: &str| assemble(&t, "user", &format!(".text\n.globl user\nuser: {body}\nret\n"));
     let member = |body: &str| {
@@ -172,10 +160,7 @@ fn a_rebuilt_member_still_called_elsewhere_patches() {
 /// the function an unchanged object calls, so the patch goes ahead.
 #[test]
 fn members_renaming_a_shared_literal_still_patch() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     assemble(&t, "entry", ".text\n.globl entry\nentry: call work\nret\n");
     let literal =
         |name: &str| format!(".section .rdata${name},\"dr\",discard,{name}\n.globl {name}\n{name}: .byte 1\n");

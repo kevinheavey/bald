@@ -66,10 +66,7 @@ fn gnu_link_both(t: &P, stem: &str, args: &[&str]) -> [PathBuf; 2] {
 /// and exits 221 (`d0 + f4()`) for bitcode first, or 217 for native first.
 #[test]
 fn forced_bitcode_definition_and_native_comdat_copy_link() {
-    if !have_msvc() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_msvc().then(P::new) else { return };
     let k32 = kernel32_lib(&t);
     let main = cc(
         &t,
@@ -115,10 +112,7 @@ fn forced_bitcode_definition_and_native_comdat_copy_link() {
 /// and `-flto=thin`.
 #[test]
 fn native_weak_reference_and_bitcode_weak_default_link() {
-    if !have_msvc() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_msvc().then(P::new) else { return };
     let k32 = kernel32_lib(&t);
     let main = cc(
         &t,
@@ -154,10 +148,7 @@ fn native_weak_reference_and_bitcode_weak_default_link() {
 /// `m2.o -la -lb -la` and `-( liba.a libb.a -)` behave the same.
 #[test]
 fn gnu_members_extracted_on_a_rescan_follow_load_order() {
-    if !have_mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_mingw().then(P::new) else { return };
     mingw_kernel32(&t, t.dir.path());
     mingw_cc(
         &t,
@@ -219,10 +210,7 @@ fn gnu_members_extracted_on_a_rescan_follow_load_order() {
 /// (`f2() * 10 + g()`).
 #[test]
 fn gnu_direct_dll_export_replaces_a_weak_default() {
-    if !have_mingw() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_mingw().then(P::new) else { return };
     let dll_dir = t.path("dlls");
     mingw_kernel32(&t, &dll_dir);
     let dll = mingw_cc(&t, "dll.c", "__declspec(dllexport) int f2(void) { return 9; }\n");
@@ -295,10 +283,7 @@ fn xlink_passes_inputs_and_unhandled_lld_link_options_through() {
 /// ld.lld's MinGW driver (`main.o -ll0 -ll1`) shows the same.
 #[test]
 fn earlier_weak_archive_member_loads_before_a_later_bitcode_definition() {
-    if !have_msvc() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have_msvc().then(P::new) else { return };
     let k32 = kernel32_lib(&t);
     let main = cc(
         &t,

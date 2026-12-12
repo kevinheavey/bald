@@ -2,7 +2,7 @@ mod map;
 
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assembler, assert_exit_in_prefix, assert_ok, bald, bald_as_lld_link, file_has_u64, has, header_field, lld_link,
+    P, assembler, assert_exit_in_prefix, assert_ok, bald, bald_as_lld_link, file_has_u64, header_field, lld_link,
     output_with_timeout, pe_section_bytes, readobj, run, run_err, stderr, tools,
 };
 use std::{
@@ -264,11 +264,9 @@ fn bald_lld_link(t: &P, entry: &str, out: &Path) -> Command {
 /// COFF weak alias both take precedence.
 #[test]
 fn alternatename_fallbacks_are_lazy_and_respect_precedence() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     const FALLBACK_MARKER: u64 = 0x1357_9bdf_2468_ace0;
     const OTHER_MARKER: u64 = 0x8877_6655_4433_2211;
     const UNUSED_MARKER: u64 = 0x0f1e_2d3c_4b5a_6978;
@@ -421,11 +419,9 @@ fn chain_links_where_lld_link_stops(t: &P, name: &str, args: &[std::ffi::OsStrin
 /// applies). Bald follows the chain either way.
 #[test]
 fn alternatename_chains_through_exports_entries_and_import_libraries() {
-    if !tools() || !has("llvm-dlltool") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-dlltool"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let body = "  .text\n  .globl d\nd: ret\n  .globl f\nf: call z\n  ret\n";
     let drectve = |extra: &str| {
         format!("{body}  .section .drectve,\"yn\"\n  .ascii \" /alternatename:z=c /alternatename:c=d{extra}\"\n")
@@ -464,11 +460,9 @@ fn alternatename_chains_through_exports_entries_and_import_libraries() {
 /// loaded for another name (`d`). Bald follows the chain either way.
 #[test]
 fn alternatename_targets_in_loaded_members_load_nothing_more() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let member = |name: &str, target: &str| {
         let source = format!("  .text\n  .globl d\nd: .quad 1\n  .globl {target}\n{target}: .quad 2\n");
         let object = assemble(&t, name, &source);
@@ -506,11 +500,9 @@ fn alternatename_targets_in_loaded_members_load_nothing_more() {
 /// their source is unused.
 #[test]
 fn alias_selected_archive_member_still_reports_late_directive_conflicts() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: LLVM PE archive tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "LLVM PE archive tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let root = t.cc(
         "alias_root.c",
         r#"
@@ -554,11 +546,9 @@ fn conflicting_alternatenames_are_rejected() {
 /// objects fail, and an archive member counts only once it is pulled.
 #[test]
 fn fail_if_mismatch_checks_only_live_objects() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let root = t.cc(
         "mismatch_root.c",
         r#"
@@ -675,11 +665,9 @@ int mainCRTStartup(void){ return 0; }
 /// extracted member's own request, and obeys `/NODEFAULTLIB:` stream order.
 #[test]
 fn default_library_directives_are_live_transitive_and_ordered() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let link = |name: &str, inputs: &[&Path], nostdlib: bool| -> [Output; 2] {
         let mut bald = bald_as_lld_link(t.dir.path());
         bald.args(["/entry:mainCRTStartup", "/subsystem:console"])

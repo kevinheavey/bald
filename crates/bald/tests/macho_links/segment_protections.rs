@@ -1,16 +1,11 @@
-use crate::support::macho_tools;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::LC_DYLD_CHAINED_FIXUPS;
-use bald_test_support_macho::lld_pairs::LldPairs;
 
 const SG_READ_ONLY: u32 = 0x10;
 
 #[test]
 fn segprot_sets_existing_and_custom_segment_protections() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", ".text\n.globl _api\n_api: ret\n.section __CUSTOM,__stuff\n.quad 1\n");
     let flags = ["-dylib", "-segprot", "__TEXT", "rwx", "r", "-segprot", "__CUSTOM", "rw", "r"];
     for image in t.both("arm64", &[&obj], &flags) {
@@ -23,10 +18,7 @@ fn segprot_sets_existing_and_custom_segment_protections() {
 /// Segment flags are independent of the placement fields.
 #[test]
 fn segprot_keeps_data_const_read_only_after_fixups() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         for count in [1, 2200] {
             let obj = t.asm(
@@ -77,10 +69,7 @@ fn segprot_keeps_data_const_read_only_after_fixups() {
 /// Import records and names force LINKEDIT fixup metadata growth.
 #[test]
 fn segprot_applies_to_renamed_segments_across_linkedit_pages() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         let mut sizes = Vec::new();
         for count in [1, 2200] {

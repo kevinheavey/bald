@@ -82,10 +82,7 @@ fn lld_row<'a>(map: &'a str, name: &str) -> Option<Vec<&'a str>> {
 /// (` .eh_frame  0x402010  0x38 ms.o`) included.
 #[test]
 fn gnu_map_lists_merged_and_eh_frame_inputs_and_their_symbols() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "ms",
         ".section .rodata.cst8,\"aM\",@progbits,8\n.globl k1, k2\nk1: .quad 1\nk2: .quad 2\n\
@@ -112,10 +109,7 @@ fn gnu_map_lists_merged_and_eh_frame_inputs_and_their_symbols() {
 /// symbols `.symtab` places there.
 #[test]
 fn lld_map_lists_common_symbols() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("c", ".globl _start\n_start: mov cvar(%rip), %eax\nret\n.comm cvar, 400, 32\n");
     case.ok("ld.lld", &["-o", "a.out", "c.o", "-Map", "a.map"]);
     let map = case.read("a.map");
@@ -128,10 +122,7 @@ fn lld_map_lists_common_symbols() {
 /// followed by `cvar`; LLD 23 prints `<internal>:(.bss)` followed by `cvar`.
 #[test]
 fn maps_list_copy_relocated_symbols() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("l", ".data\n.globl cvar\n.type cvar,@object\n.size cvar,8\ncvar: .quad 1\n");
     case.shared("libl.so", "l.o");
     case.assemble("m", ".globl _start\n_start: mov cvar, %eax\nret\n");
@@ -151,10 +142,7 @@ fn maps_list_copy_relocated_symbols() {
 /// section (`icf.o:(.text.f1)` then `f1`, `f2`, `f3`).
 #[test]
 fn lld_map_does_not_place_icf_folded_sections() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     let mut source = String::new();
     for name in ["f1", "f2", "f3"] {
         source.push_str(&format!(".section .text.{name},\"ax\"\n.globl {name}\n{name}: mov $1, %eax\nret\n"));
@@ -175,10 +163,7 @@ fn lld_map_does_not_place_icf_folded_sections() {
 /// `.symtab` (`0 0 0 1 t1`, `8 8 0 1 t2`).
 #[test]
 fn lld_map_prints_tls_symbols_as_tls_offsets() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "t",
         ".globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.globl t1, t2\nt1: .quad 1\nt2: .quad 2\n",
@@ -194,10 +179,7 @@ fn lld_map_prints_tls_symbols_as_tls_offsets() {
 /// values a script defines can be read from the map.
 #[test]
 fn lld_map_lists_script_symbol_assignments() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("s", ".text\n.globl _start\n_start: mov _etext, %eax\nret\n");
     case.write("s.ld", "SECTIONS { . = 0x10000; .text : { *(.text) _etext = .; } }\n");
     case.ok("ld.lld", &["-T", "s.ld", "-o", "a.out", "s.o", "-Map", "a.map"]);
@@ -210,10 +192,7 @@ fn lld_map_lists_script_symbol_assignments() {
 /// synthetic row.
 #[test]
 fn lld_map_lists_eh_frame_contributions() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("a", ".text\n.globl _start\n_start:\n.cfi_startproc\nret\n.cfi_endproc\n");
     case.ok("ld.lld", &["-o", "a.out", "a.o", "-Map", "a.map"]);
     let map = case.read("a.map");
@@ -225,10 +204,7 @@ fn lld_map_lists_eh_frame_contributions() {
 /// `removing unused section c.o:(COMMON)` (one line per symbol).
 #[test]
 fn print_gc_sections_reports_collected_commons() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("c", ".globl _start\n_start: ret\n.comm unused, 400, 32\n");
     for linker in ["ld", "ld.lld"] {
         let report = case.ok(linker, &["--gc-sections", "--print-gc-sections", "-o", "a.out", "c.o"]);
@@ -245,10 +221,7 @@ fn print_gc_sections_reports_collected_commons() {
 /// `.data` and `.bss` every assembler output carries.
 #[test]
 fn gnu_print_gc_sections_skips_empty_sections() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "a",
         ".section .text._start,\"ax\"\n.globl _start\n_start: ret\n.section .text.dead,\"ax\"\ndead: ret\n",
@@ -265,10 +238,7 @@ fn gnu_print_gc_sections_skips_empty_sections() {
 /// keeps its section.
 #[test]
 fn lld_why_live_matches_local_symbols() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "wl",
         ".section .text._start,\"ax\"\n.globl _start\n_start: call loc\nret\n\
@@ -283,10 +253,7 @@ fn lld_why_live_matches_local_symbols() {
 /// -L. -ly` prints `m.o`, `liby.so` and `./liby.so` (what `-ly` found).
 #[test]
 fn trace_names_a_dash_l_library_already_given_by_path() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("y", ".globl f\nf: ret\n");
     case.shared("liby.so", "y.o");
     case.assemble("m", ".globl _start\n_start: call f\nret\n");
@@ -300,10 +267,7 @@ fn trace_names_a_dash_l_library_already_given_by_path() {
 /// demangled (`bar(int)`); `--no-demangle` keeps `_Z3bari`.
 #[test]
 fn maps_demangle_symbol_names_by_default() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble("v", ".text\n.globl _Z3bari\n_Z3bari: ret\n");
     for linker in ["ld", "ld.lld"] {
         case.ok(linker, &["-shared", "-o", "a.so", "v.o", "-Map", "a.map"]);
@@ -351,10 +315,7 @@ fn macho_map_attributes_commons_to_their_object() {
 /// line flag)`.
 #[test]
 fn lld_why_live_names_a_root_inside_a_reference_cycle() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "wl",
         ".section .text._start,\"ax\"\n.globl _start\n_start: call a\nret\n\
@@ -426,10 +387,7 @@ fn lld_map_lists_an_ifunc_at_its_symtab_value() {
 /// printed 108 B), so Bald prints `CCM: 104 B` and a 104-byte region links.
 #[test]
 fn lld_memory_regions_do_not_spend_space_on_an_empty_got() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "t",
         ".globl _start\n_start: mov %fs:0, %rax\nmov tv@tpoff(%rax), %eax\nret\n\
@@ -456,10 +414,7 @@ fn lld_memory_regions_do_not_spend_space_on_an_empty_got() {
 /// `.text`, `.tdata` and `.data` in a 4 KiB `RAM`, GNU prints `RAM: 20 B`.
 #[test]
 fn gnu_tls_only_static_link_spends_no_memory_on_got_plt() {
-    if !tools() {
-        return;
-    }
-    let case = Case::new();
+    let Some(case) = tools().then(Case::new) else { return };
     case.assemble(
         "t",
         ".globl _start\n_start: mov %fs:0, %rax\nmov tv@tpoff(%rax), %eax\nret\n\

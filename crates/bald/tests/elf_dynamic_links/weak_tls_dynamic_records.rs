@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, read_at_va, readelf_stdout};
+use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::Command;
@@ -158,11 +158,9 @@ int main(int argc, char **argv) {
 
 #[test]
 fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for cross TLS objects");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for cross TLS objects") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let source = t.path("weak.c");
     std::fs::write(&source, GETTER).unwrap();
     for (target, model, record) in [
@@ -233,11 +231,9 @@ fn locally_resolved_weak_tls_does_not_gain_dynamic_records() {
 
 #[test]
 fn imported_tls_index_without_interpreter_keeps_both_records_and_the_plt() {
-    if !available("clang") {
-        eprintln!("skipping: clang required for RISC-V TLS objects");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required for RISC-V TLS objects") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let mut objects = Vec::new();
     for (name, source) in [
         ("provider", "__thread int hook = 42; void *__tls_get_addr(void *p) { return p; }"),

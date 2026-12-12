@@ -146,10 +146,7 @@ fn a_default_visibility_function_still_needs_symbolic_binding() {
 
 #[test]
 fn s390x_protected_pc64_word_is_local() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let object = t.obj_for(
         "pc64",
         "s390x-linux-gnu",

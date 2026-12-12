@@ -7,12 +7,12 @@ use bald_test_support_drivers::driver_dir;
 use std::path::Path;
 use std::process::Command;
 
-fn tools() -> bool {
+fn setup() -> Option<TestDir> {
     let ok = ["gcc", "readelf", "nm"].iter().all(|t| available(t));
     if !ok {
         eprintln!("skipping: needs gcc, readelf and nm");
     }
-    ok
+    ok.then(TestDir::new)
 }
 
 fn stdout(command: &mut Command, what: &str) -> String {
@@ -79,10 +79,7 @@ fn glibc_237_shlib_lds(verbose: &str) -> String {
 /// itself rejects bald's edited script the same way).
 #[test]
 fn glibc_237_shlib_lds_from_verbose_parses() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let verbose = Command::new(driver_dir(&t, &["ld"]).join("ld"))
         .env("BALD_CACHE", "0")
         .args(["-shared", "-O1", "-z", "relro", "--verbose"])
@@ -127,10 +124,7 @@ fn glibc_237_shlib_lds_from_verbose_parses() {
 /// agree.
 #[test]
 fn script_note_output_led_by_build_id_stays_a_note() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     std::fs::write(
         t.path("main.c"),
         "void _start(void) {\n\
@@ -221,10 +215,7 @@ fn symbol(image: &Path, name: &str) -> u64 {
 /// globals) holding whatever RAM contained.
 #[test]
 fn script_less_link_without_data_keeps_bss_start_at_bss() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     std::fs::write(
         t.path("k.c"),
         format!(

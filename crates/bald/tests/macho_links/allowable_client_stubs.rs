@@ -1,6 +1,5 @@
 use crate::retained_link_fixture::{ARCHES, RetainedLinks};
 use crate::stub_reexport_reachability::{client_flags, document, library, referrer};
-use crate::support::macho_tools;
 use bald_test_support_macho::lld_pairs::LldPairs;
 use bald_test_support_macho::macho::assert_success;
 use bald_test_support_macho::macho::ld64;
@@ -31,10 +30,7 @@ fn v5(t: &LldPairs, name: &str, targets: &[&str], client_targets: &[&str]) -> Pa
 
 #[test]
 fn client_restricted_libraries_admit_only_their_clients() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", REFERENCE);
     let yaml = t.stub(
         "allowable-clients:\n  - targets: [ arm64-macos ]\n    clients: [ Allowed ]\n\
@@ -69,10 +65,7 @@ fn client_restricted_libraries_admit_only_their_clients() {
 
 #[test]
 fn client_lists_restrict_links_whatever_their_targets() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", REFERENCE);
     for target in ["arm64-macos", "x86_64-macos"] {
         for reversed in [false, true] {
@@ -111,10 +104,7 @@ fn client_lists_restrict_links_whatever_their_targets() {
 /// with or without a YAML anchor on its install name.
 #[test]
 fn yaml_clients_ignore_empty_targets_and_keep_foreign_restrictions() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = referrer(&t, arch, "_foo");
         for anchored in [false, true] {
@@ -146,10 +136,7 @@ fn yaml_clients_ignore_empty_targets_and_keep_foreign_restrictions() {
 /// parent's clients.
 #[test]
 fn json_clients_ignore_empty_targets_and_restrict_the_library() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = referrer(&t, arch, "_foo");
         let target = format!("{arch}-macos");
@@ -179,10 +166,7 @@ fn json_clients_ignore_empty_targets_and_restrict_the_library() {
 /// client, also after a denied link.
 #[test]
 fn json_client_restriction_admits_only_its_client() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ARCHES {
         let obj = referrer(&t, arch, "_foo");
         let mut root = json_schema_library(arch);

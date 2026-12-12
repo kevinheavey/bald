@@ -7,10 +7,7 @@ use super::{TestDir, asm, assert_sane_loads_covering, lld, lld_ok, ready, sectio
 /// 0xffffffffffffffc1.
 #[test]
 fn lld_61726_misordered_script_sections_have_sane_load_sizes() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     let obj = asm(
         &t,
         "a",
@@ -35,10 +32,7 @@ fn lld_61726_misordered_script_sections_have_sane_load_sizes() {
 /// bytes from 0x10000000.
 #[test]
 fn lld_73794_descending_sections_in_one_region_have_sane_load_sizes() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     let obj = asm(
         &t,
         "a",
@@ -63,10 +57,7 @@ fn lld_73794_descending_sections_in_one_region_have_sane_load_sizes() {
 /// or a MemSiz near 2^64). The output must stay small and its PT_LOADs sane.
 #[test]
 fn lld_65159_backwards_dot_keeps_file_offsets_and_sizes_sane() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(
         &t,
         "test",
@@ -121,10 +112,7 @@ fn lld_65159_backwards_dot_keeps_file_offsets_and_sizes_sane() {
 /// not 512 bytes ending in 55 aa as with GNU ld (and LLD's own ELF output).
 #[test]
 fn lld_62728_oformat_binary_honours_at_load_addresses() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "boot", ".text\n.globl main\nmain: jmp main\n int3\n int3\n");
     write(
         &t,
@@ -145,10 +133,7 @@ fn lld_62728_oformat_binary_honours_at_load_addresses() {
 /// (LLD reported flash overflow). GNU ld writes `.text` then `.data`.
 #[test]
 fn lld_114141_region_load_address_used_by_oformat_binary() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "fl", ".text\n.globl _start\n_start: .byte 0x11,0x22,0x33,0x44\n.data\n.byte 0xaa,0xbb\n");
     write(
         &t,
@@ -166,10 +151,7 @@ fn lld_114141_region_load_address_used_by_oformat_binary() {
 /// as expressions (": expected, but got -"); GNU ld accepts them.
 #[test]
 fn lld_77286_memory_region_names_may_contain_dashes() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "m", ".globl _start\n_start: ret\n.data\n.long 1\n");
     write(
         &t,
@@ -188,10 +170,7 @@ fn lld_77286_memory_region_names_may_contain_dashes() {
 /// FOO instead of the following BAR as with GNU ld.
 #[test]
 fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "1", ".text\n.globl foo\nfoo: mov $1,%eax\n ret\n");
     asm(&t, "2", ".text\n.globl bar\nbar: mov $3,%eax\n ret\n");
     write(&t, "script.t", "SECTIONS {\n  FOO : { EXCLUDE_FILE(2.o) *(*.text*) }\n  BAR : { *(*.text*) }\n}\n");
@@ -211,10 +190,7 @@ fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
 /// size, as for the same assignment at the end or outside the section.
 #[test]
 fn lld_107064_sizeof_inside_its_section_is_the_final_size() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(
         &t,
         "input",
@@ -242,10 +218,7 @@ fn lld_107064_sizeof_inside_its_section_is_the_final_size() {
 /// written as 100 bytes of PROGBITS; GNU ld makes it NOBITS.
 #[test]
 fn lld_108482_dot_only_output_section_is_nobits() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "1", ".text\n.globl foo\nfoo: xor %eax,%eax\n ret\n");
     write(&t, "script.t", "SECTIONS {\n  .empty : {\n    . = . + 100;\n  }\n}\n");
     lld_ok(&t, &["1.o", "-T", "script.t", "-o", "a.out"]);
@@ -258,10 +231,7 @@ fn lld_108482_dot_only_output_section_is_nobits() {
 /// end up empty and are never written; GNU ld links it.
 #[test]
 fn lld_115953_empty_synthetic_sections_do_not_clash_with_a_wildcard() {
-    if !ready(&["llvm-mc"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
     asm(&t, "foo", ".text\nnop\n");
     write(
         &t,
@@ -278,10 +248,7 @@ fn lld_115953_empty_synthetic_sections_do_not_clash_with_a_wildcard() {
 /// `.text` fell to the catch-all `all` section.
 #[test]
 fn lld_119584_archive_and_non_archive_file_selectors_match() {
-    if !ready(&["llvm-mc", "llvm-ar"]) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = ready(&["llvm-mc", "llvm-ar"]).then(TestDir::new) else { return };
     asm(&t, "app", ".text\n.global _start\n.type _start, %function\n.global foo\n_start: call foo\n");
     asm(&t, "lib", ".text\n.global foo\n.type foo, %function\nfoo: nop\n");
     tool_ok(&t, "llvm-ar", &["rcs", "lib.a", "lib.o"]);

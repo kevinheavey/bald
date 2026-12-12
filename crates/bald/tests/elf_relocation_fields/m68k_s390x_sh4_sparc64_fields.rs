@@ -484,10 +484,7 @@ fn s390x_nopie_larl_plt_to_a_protected_library_function_reaches_its_plt() {
 /// does too (LLD has no SH; ld.lld mode keeps refusing).
 #[test]
 fn sh4_gnu_pie_rel32_word_naming_undefined_weak_gets_a_dynamic_record() {
-    if !sh4_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = sh4_ready().then(TestDir::new) else { return };
     let library = sh4_data_library(&t);
     let mut text = SH_RETURN.to_vec();
     text.extend_from_slice(&[0; 4]);
@@ -508,10 +505,7 @@ fn sh4_gnu_pie_rel32_word_naming_undefined_weak_gets_a_dynamic_record() {
 /// `t'"), and so does bald in both personalities.
 #[test]
 fn sh4_ldo32_against_another_modules_thread_local_is_refused() {
-    if !sh4_ready() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = sh4_ready().then(TestDir::new) else { return };
     let lib = sh4_object(&t.path("lib.o"), &[(".tdata", SHF_WAT, vec![42, 0, 0, 0], vec![])], &[("t", 0x16, 1, 4)]);
     let library = t.path("libt.so");
     success(link_as(&t, false, &library, &[&lib], &["-m", "shlelf_linux", "-shared", "-soname", "libt.so"]));

@@ -6,7 +6,6 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 const CASES: [(&str, &str, &str, &str, &str); 16] = [
@@ -91,10 +90,7 @@ fn source(target: &str, preamble: &str, first: &str, second: &str, ret: &str, ne
 
 #[test]
 fn relocated_instruction_pairs_keep_identity_outside_the_immediate() {
-    if !have(&["clang", "llvm-objdump"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "llvm-objdump"]) else { return };
     let linkers = [reference_lld_path(Flavor::LdLld), t.bald("ld.bfd")];
     for (index, (target, preamble, first, second, ret)) in CASES.into_iter().enumerate() {
         let width = if ["64", "s390x", "sparcv9"].iter().any(|arch| target.contains(arch)) { 8 } else { 4 };

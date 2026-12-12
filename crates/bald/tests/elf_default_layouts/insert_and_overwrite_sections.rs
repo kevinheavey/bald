@@ -2,7 +2,6 @@
 use crate::support::llvm_mc;
 use crate::support::{assemble, exit_code, w_in_relro_pages};
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_bin;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,11 +29,9 @@ fn link(dir: &Path, name: &str, args: &[&str]) -> Result<PathBuf, String> {
 /// program exits with `nb_e - nb_s` = 32.
 #[test]
 fn a34_insertrun2_01_lld_insert_header_align_below_input_alignment_keeps_symbols_on_input() {
-    if !available("as") {
-        eprintln!("skipping: as not found");
+    let Some(scratch) = TestDir::requiring(&["as"], "as not found") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path().to_path_buf();
     let obj = assemble(
         &dir,
@@ -71,10 +68,7 @@ fn a34_insertrun2_01_lld_insert_header_align_below_input_alignment_keeps_symbols
 /// both programs exit 42 (12 from `.data` + 30 from `.rodata`).
 #[test]
 fn a34_insertrun2_02_lld_overwrite_sections_header_align_moves_following_sections() {
-    if !available("as") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["as"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = assemble(
         &dir,
@@ -109,10 +103,7 @@ fn a34_insertrun2_02_lld_overwrite_sections_header_align_moves_following_section
 /// (PIE, static) on x86-64, AArch64 and i386 run too.
 #[test]
 fn a34_insertrun2_03_lld_overwrite_sections_with_insert_fragment_links() {
-    if !available("as") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["as"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = assemble(
         &dir,
@@ -165,10 +156,7 @@ fn a34_insertrun2_03_lld_overwrite_sections_with_insert_fragment_links() {
 /// store into `.w` print `5 13` under qemu-sparc64.
 #[test]
 fn a34_insertrun2_04_gnu_sparc64_insert_after_got_stays_writable() {
-    if !available("llvm-mc") || !available("readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path().to_path_buf();
     let obj = llvm_mc(
         &dir,

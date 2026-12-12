@@ -35,10 +35,7 @@ fn edit(t: &LldPairs, arch: &str, name: &str, source: &str) -> PathBuf {
 /// localized patch as during the initial full link.
 #[test]
 fn patched_public_names_obey_the_export_list() {
-    if !have_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = have_tools().then(LldPairs::new) else { return };
     let flags = ["--incremental", "--stats", "-adhoc_codesign", "-dead_strip", "-exported_symbol", "_api*"];
     for arch in ["arm64", "x86_64"] {
         let out = t.path(&format!("incremental-{arch}.dylib"));
@@ -58,10 +55,7 @@ fn patched_public_names_obey_the_export_list() {
 /// fresh inodes); in-place reuse may remove it instead.
 #[test]
 fn a_patch_dropping_an_explicit_export_fails_without_publishing_changed_bytes() {
-    if !have_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = have_tools().then(LldPairs::new) else { return };
     let flags = ["--incremental", "-exported_symbol", "_api"];
     for arch in ["arm64", "x86_64"] {
         let out = t.path(&format!("required-{arch}.dylib"));

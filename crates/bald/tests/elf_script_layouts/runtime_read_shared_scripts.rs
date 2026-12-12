@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::bald_bin;
 use std::path::Path;
 use std::process::Command;
@@ -37,10 +36,7 @@ fn run(dir: &Path, exe: &str) -> (Option<i32>, String) {
 /// the program below prints `22`.
 #[test]
 fn a34_scriptrun2_01_lld_insert_subalign_section_matches_its_load_segment() {
-    if !available("gcc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     let dir = scratch.dir.path();
     std::fs::write(
         dir.join("ins.ld"),
@@ -87,10 +83,7 @@ fn builtin_script_with(args: &[&str], before: &str, insert: &str) -> Option<Stri
 /// prints `22`.
 #[test]
 fn a34_scriptrun2_02_lld_separate_code_segments_sharing_a_page_share_its_file_page() {
-    if !available("gcc") || !available("ld") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc", "ld"]) else { return };
     let dir = scratch.dir.path();
     let Some(script) = builtin_script_with(&["-pie"], ".fini ", "  .tb : { S_start = .; KEEP(*(.tb.*)) }") else {
         return;
@@ -112,10 +105,7 @@ fn a34_scriptrun2_02_lld_separate_code_segments_sharing_a_page_share_its_file_pa
 /// program prints `cba` (also with the full GNU built-in script).
 #[test]
 fn a34_scriptrun2_03_lld_ctors_in_init_array_keep_their_order() {
-    if !available("gcc") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     let dir = scratch.dir.path();
     std::fs::write(
         dir.join("ia.ld"),
@@ -176,10 +166,7 @@ fn relro_and_section(exe: &Path, name: &str) -> (Option<(u64, u64)>, Option<u64>
 /// stores into the table prints `122`.
 #[test]
 fn a34_scriptrun2_04_gnu_ppc64le_now_insert_before_data_stays_writable() {
-    if !available("llvm-mc") || !available("readelf") {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = TestDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
     let dir = scratch.dir.path();
     let src = dir.join("a.s");
     std::fs::write(

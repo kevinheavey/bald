@@ -112,6 +112,10 @@ fn callback_chain(t: &TestDir) {
     std::fs::write(t.path("main.c"), MAIN).unwrap();
 }
 
+fn setup() -> Option<TestDir> {
+    (!skip()).then(TestDir::new)
+}
+
 fn skip() -> bool {
     if !elf_x86_64_host() || !available("gcc") {
         eprintln!("skipping: needs an x86-64 Linux host with gcc");
@@ -125,10 +129,7 @@ fn skip() -> bool {
 /// so the program it links fails to start.
 #[test]
 fn a_needed_librarys_reference_is_exported_and_binds_at_run_time() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     let args = ["main.c", "-o", "out", "-Ldep", "-la", "-Wl,-rpath-link,dep"];
     for linker in gnu_linkers() {
@@ -157,10 +158,7 @@ fn a_needed_librarys_reference_is_exported_and_binds_at_run_time() {
 /// `--no-copy-dt-needed-entries`, brings nothing in.
 #[test]
 fn copy_dt_needed_entries_binds_to_needed_libraries() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     std::fs::write(
         t.path("direct.c"),
@@ -336,10 +334,7 @@ fn lto_callbacks_follow_explicit_shared_inputs_and_the_gnu_plugin_policy() {
 /// when the only consumer is a transitive library. Implicit GNU policy is above.
 #[test]
 fn an_explicit_callback_export_survives_lto_for_a_transitive_library() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     let args = [
         "-flto",
@@ -375,10 +370,7 @@ fn an_explicit_callback_export_survives_lto_for_a_transitive_library() {
 /// name, so the export shows which one GNU ld loaded.
 #[test]
 fn the_dt_needed_search_order_is_gnu_lds() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     for variant in ["a", "b", "c", "d"] {
         let source = format!("extern int cb_{variant}(void);\nint lfun(void) {{ return cb_{variant}(); }}\n");
         library(&t, &format!("var_{variant}"), "l", &source, &[]);
@@ -434,10 +426,7 @@ fn the_dt_needed_search_order_is_gnu_lds() {
 /// --allow-shlib-undefined it loads nothing for DT_NEEDED, and links.
 #[test]
 fn a_needed_librarys_reference_to_an_excluded_definition_is_refused() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     std::fs::write(t.path("cb.c"), "int cb(void) { return 42; }\n").unwrap();
     checked(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "-fPIC", "cb.c"]));
@@ -469,10 +458,7 @@ fn a_needed_librarys_reference_to_an_excluded_definition_is_refused() {
 /// is an error, which --allow-shlib-undefined waives.
 #[test]
 fn a_needed_librarys_undefined_reference_is_reported() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     library(&t, "dep", "l", "extern int nowhere(void);\nint lfun(void) { return nowhere(); }\n", &[]);
     library(&t, "dep", "a", LIBA, &["-Ldep", "-ll"]);
     std::fs::write(t.path("main.c"), MAIN).unwrap();
@@ -499,10 +485,7 @@ fn a_needed_librarys_undefined_reference_is_reported() {
 /// ld.lld looks for nothing.
 #[test]
 fn a_needed_library_nowhere_to_be_found_is_warned_of() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     let args = ["main.c", "-o", "out", "-Ldep", "-la"];
     for linker in gnu_linkers() {
@@ -542,10 +525,7 @@ fn a_needed_library_nowhere_to_be_found_is_warned_of() {
 /// libb.so.1 whatever liba.so needs, and so does bald run as ld.lld.
 #[test]
 fn a_referrer_with_unseen_dependencies_keeps_an_as_needed_library() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let libb = "extern int z(void);\nint b(void) { return z() + 1; }\n";
     library(&t, "sub", "b", libb, &["-Wl,-soname,libb.so.1"]);
     library(&t, "stub", "bx", "int b(void) { return 0; }\n", &[]);
@@ -589,10 +569,7 @@ fn a_referrer_with_unseen_dependencies_keeps_an_as_needed_library() {
 /// cache repeats the warning too.
 #[test]
 fn a_missing_needed_library_is_warned_of_first_and_on_every_link() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     // OverlayFS cannot prove that its backing inode is unmapped. Probe a
     // separate inode so checking the policy never holds the actual output open.
     let patch_refusal = {
@@ -651,10 +628,7 @@ fn a_missing_needed_library_is_warned_of_first_and_on_every_link() {
 /// definition stays.
 #[test]
 fn a_collected_hidden_definition_is_not_referenced_by_a_library() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     library(&t, "stub", "gone", "int cb = 1;\n", &[]);
     library(
         &t,
@@ -693,10 +667,7 @@ fn a_collected_hidden_definition_is_not_referenced_by_a_library() {
 /// libwayland-server: its hidden `wl_buffer_interface`.
 #[test]
 fn a_failed_link_with_ld_lld_options_suggests_ld_lld() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     library(&t, "stub", "gone", "int cb = 1;\n", &[]);
     library(
         &t,
@@ -739,10 +710,7 @@ fn a_failed_link_with_ld_lld_options_suggests_ld_lld() {
 /// from bald's cache does not repeat what the full link left unsaid.
 #[test]
 fn no_warnings_keeps_a_relink_from_repeating_the_missing_library_warning() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     library(&t, "stub", "gone", "int g(void) { return 0; }\n", &[]);
     library(&t, "dep", "n", "int nfun(void) { return 0; }\n", &["-Wl,--no-as-needed", "-Lstub", "-lgone"]);
     std::fs::write(t.path("main.c"), "extern int nfun(void);\nint main(void) { return nfun(); }\n").unwrap();
@@ -782,10 +750,7 @@ fn dynamic_names(image: &Path, keep: impl Fn(&str) -> bool) -> Vec<String> {
 /// and so does bald.
 #[test]
 fn a_relaxed_tls_call_keeps_its_import_under_gc_sections() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     std::fs::write(
         t.path("tls.c"),
         "__thread int tv;\nint get(void) { return tv; }\nint main(void) { return get(); }\n",
@@ -825,10 +790,7 @@ fn a_relaxed_tls_call_keeps_its_import_under_gc_sections() {
 /// GNU ld and LLD 23 both do.
 #[test]
 fn standard_bounds_a_library_names_are_defined_and_exported() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     std::fs::create_dir_all(t.path("dep")).unwrap();
     std::fs::write(
         t.path("old.s"),
@@ -877,10 +839,7 @@ fn standard_bounds_a_library_names_are_defined_and_exported() {
 /// from the link's objects in LLD 23 (STT_NOTYPE). So does bald, as each.
 #[test]
 fn an_unresolved_weak_imports_type_follows_the_linker() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     std::fs::create_dir_all(t.path("dep")).unwrap();
     std::fs::write(
         t.path("ur.s"),
@@ -1000,10 +959,7 @@ fn a_cross_link_loads_needed_libraries_like_a_cross_gnu_ld() {
 /// nobody defines; the library's own undefined references stay allowed.
 #[test]
 fn an_explicit_no_allow_shlib_undefined_checks_a_shared_output() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     std::fs::write(
         t.path("x.c"),
@@ -1062,10 +1018,7 @@ fn an_explicit_no_allow_shlib_undefined_checks_a_shared_output() {
 /// the cb it calls.
 #[test]
 fn a_needed_entry_naming_a_path_is_kept() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     library(&t, "sub", "l", LIBL, &[]);
     let absolute = t.path("sub/libl.so").display().to_string();
     library(&t, "abs", "a", LIBA, &[absolute.as_str()]);
@@ -1091,10 +1044,7 @@ fn a_needed_entry_naming_a_path_is_kept() {
 /// matter.
 #[test]
 fn a_dropped_librarys_entries_do_not_decide_a_kept_ones() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     for variant in ["a", "d"] {
         let source = format!("extern int cb_{variant}(void);\nint lfun(void) {{ return cb_{variant}(); }}\n");
         library(&t, &format!("var_{variant}"), "l", &source, &[]);
@@ -1133,10 +1083,7 @@ fn a_dropped_librarys_entries_do_not_decide_a_kept_ones() {
 /// own definition included.
 #[test]
 fn a_versioned_reference_needs_a_definition_of_its_version() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     let lfun = "int lfun(void) { return 7; }\n";
     for (version, dir) in [("V2", "v2"), ("V1", "v1")] {
         let map = t.path(&format!("{dir}.map"));
@@ -1206,10 +1153,7 @@ fn a_versioned_reference_needs_a_definition_of_its_version() {
 /// one too, and none it does not load. So does bald run as ld.lld.
 #[test]
 fn a_hidden_definition_a_library_references_is_refused() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     std::fs::write(
         t.path("hidden.c"),
@@ -1284,10 +1228,7 @@ fn a_hidden_definition_a_library_references_is_refused() {
 /// answers another's references. So does bald run as ld.lld.
 #[test]
 fn lld_checks_a_library_only_when_its_needed_entries_are_on_the_line() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     let libb = "extern int cb(void), zz(void);\nint bfun(void) { return cb() + zz(); }\n";
     library(&t, "dep", "b", libb, &["-Wl,--no-as-needed", "-Ldep", "-ll"]);
@@ -1332,10 +1273,7 @@ fn lld_checks_a_library_only_when_its_needed_entries_are_on_the_line() {
 /// not.
 #[test]
 fn a_scripts_search_dir_is_searched_for_needed_libraries() {
-    if skip() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = setup() else { return };
     callback_chain(&t);
     let script = format!("SEARCH_DIR({})\n", t.path("dep").display());
     std::fs::write(t.path("dirs.ld"), script).unwrap();

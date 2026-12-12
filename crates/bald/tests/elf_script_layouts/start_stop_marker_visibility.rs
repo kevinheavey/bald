@@ -101,10 +101,7 @@ fn bounds(image: &Path) -> BTreeMap<String, u64> {
 
 #[test]
 fn provide_activation_and_object_definitions_are_preserved() {
-    if !available() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = available().then(TestDir::new) else { return };
     let unused = object(&t, "unused", false, false);
     let defined = object(&t, "defined", true, true);
     let script = "SECTIONS { PROVIDE(__start_foo_set = .); foo_set : { KEEP(*(foo_set)) } PROVIDE(__stop_foo_set = .); } INSERT AFTER .data;\n";

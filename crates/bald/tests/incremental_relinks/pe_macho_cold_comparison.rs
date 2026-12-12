@@ -41,10 +41,7 @@ fn gnu_link(t: &P, image: &Path, cache: &str, inputs: &[&Path]) -> String {
 /// descriptor order decides which `DllMain` runs first.
 #[test]
 fn gnu_patch_places_a_new_dll_where_a_fresh_link_discovers_it() {
-    if !coff_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = coff_tools().then(P::new) else { return };
     let alpha = t.import_lib("alpha", &["alpha_fn"]).unwrap();
     let zeta = t.import_lib("zeta", &["zeta_fn"]).unwrap();
     let main =

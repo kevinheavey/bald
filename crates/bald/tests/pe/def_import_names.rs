@@ -262,12 +262,12 @@ fn lld_link_dll(
     (dll, lib)
 }
 
-fn lld_tools() -> bool {
+fn lld_tools_fixture() -> Option<P> {
     if !tools() || !has("llvm-nm") {
         eprintln!("skipping: tools unavailable");
-        return false;
+        return None;
     }
-    true
+    Some(P::new())
 }
 
 /// lld-link 23's `name == other` sets only the import library's import:
@@ -277,10 +277,7 @@ fn lld_tools() -> bool {
 /// imports by ordinal and PRIVATE has no member.
 #[test]
 fn lld_link_import_names_match_lld_link() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     let definition = "LIBRARY t\nEXPORTS\n  foo == bar\n  bar\n  baz=qux == quxx\n  \
                       qux @7 == qux\n  var DATA\n  vd=var DATA == var\n  \
                       np=bar PRIVATE == bar\n  nn=baz @9 NONAME == zz\n  quux @ 3 == bar\n  \
@@ -322,10 +319,7 @@ fn lld_link_import_names_match_lld_link() {
 /// `/EXPORT:name,EXPORTAS,other` agree with the `.def` file's.
 #[test]
 fn lld_link_exportas_matches_lld_link() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     let definition = "LIBRARY t\nEXPORTS\n  foo EXPORTAS bar\n  bar\n  baz=qux @5 EXPORTAS b5\n  \
                       qux PRIVATE EXPORTAS q2\n  var DATA EXPORTAS v2\n  nn=baz @9 NONAME EXPORTAS zz\n  \
                       fw=kernel32.Sleep EXPORTAS Snooze\n  corge == ignored EXPORTAS \"c g\"\n  \
@@ -386,10 +380,7 @@ fn slot_consumer(t: &P, arch: Arch, name: &str, library: &Path) -> PathBuf {
 /// name for a C symbol, `_b20@4=foo`, imports `b20@4`.
 #[test]
 fn lld_link_renames_of_decorated_symbols_bind_their_exports() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     type Case<'a> = (Arch, &'a str, &'a str, &'a [&'a str], &'a [(&'a str, &'a str)]);
     let cases: [Case; 2] = [
         (
@@ -630,10 +621,7 @@ fn tied(table: &[String]) -> Vec<String> {
 /// repeated table names, and kills the `@` of the export's name only.
 #[test]
 fn gnu_style_double_equals_renames_the_export_as_gnu_ld_does() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     for arch in [X64, X86] {
         let Some(_) = gnu_ld(arch) else {
             eprintln!("skipping {}: no GNU ld for {}", arch.tag, arch.emulation);
@@ -706,10 +694,7 @@ fn gnu_style_double_equals_renames_the_export_as_gnu_ld_does() {
 /// including when --kill-at changes no name.
 #[test]
 fn gnu_style_implicit_ordinals_follow_listed_names() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     for arch in [X64, X86] {
         if gnu_ld(arch).is_none() {
             eprintln!("skipping: no GNU ld for {}", arch.tag);
@@ -746,10 +731,7 @@ fn gnu_style_implicit_ordinals_follow_listed_names() {
 /// ordinal only when it is `@` alone or `@` before a digit.
 #[test]
 fn gnu_style_fastcall_exports_follow_other_exports() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     let object = library_object(&t, X86, "");
     let definition = "LIBRARY t\nEXPORTS\n  std@4\n  @fast@8\n  foo\n  @7\n  bar DATA\n  \
                       qux @fast@8=@fast@8\n";
@@ -797,10 +779,7 @@ fn gnu_style_fastcall_exports_follow_other_exports() {
 /// name reaches the export table and the import library.
 #[test]
 fn definition_changes_relink_in_full() {
-    if !lld_tools() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = lld_tools_fixture() else { return };
     let object = library_object(&t, X64, "");
     let def = t.path("relink.def");
     let link = |definition: &str| {

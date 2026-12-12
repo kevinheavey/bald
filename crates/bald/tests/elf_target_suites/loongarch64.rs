@@ -294,10 +294,7 @@ int main(int argc, char **argv) {
 /// Each image kind, from the same C, run under qemu.
 #[test]
 fn glibc_programs_run_in_every_image_kind() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let src = la.write("hello.c", HELLO_C);
     for (name, flags) in [
         ("static", &["-static", "-O2"][..]),
@@ -318,10 +315,7 @@ fn glibc_programs_run_in_every_image_kind() {
 /// kind, and each half against the other linker's.
 #[test]
 fn shared_library_round_trips() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write("lib.c", LIB_C);
     let main = la.write("main.c", MAIN_C);
     la.gcc("bald", "liblib.so", &["-shared", "-fPIC", "-O2"], &[&lib]);
@@ -348,10 +342,7 @@ fn shared_library_round_trips() {
 /// relax to initial- or local-exec in an executable.
 #[test]
 fn thread_locals_in_every_model_and_dialect() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let src = la.write("tls.c", TLS_C);
     for (name, flags) in [
         ("trad", &["-O2", "-pthread"][..]),
@@ -378,10 +369,7 @@ fn thread_locals_in_every_model_and_dialect() {
 /// kinds match.
 #[test]
 fn shared_library_dynamic_relocations_match_gnu_ld() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write("lib.c", LIB_C);
     for dialect in ["trad", "desc"] {
         let flags = ["-shared", "-fPIC", "-O2", &format!("-mtls-dialect={dialect}")];
@@ -478,10 +466,7 @@ fn extreme_model_descriptors_reach_their_slots() {
 /// in the lazily bound table) and in `.rela.iplt` for a static link.
 #[test]
 fn ifuncs_resolve_in_dynamic_and_static_images() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let src = la.write(
         "ifunc.c",
         r#"
@@ -515,10 +500,7 @@ int main(void) { printf("ifunc=%d %d\n", which(), addr()); return which() != 2 |
 /// modules called the resolver as the function.
 #[test]
 fn a_relaxed_shared_librarys_ifunc_stays_an_ifunc() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write(
         "ifnlib.c",
         r#"
@@ -551,10 +533,7 @@ unsigned ifn(unsigned x) __attribute__((ifunc("res")));
 /// deleted inside it, as its `.symtab` size does and as GNU ld gives both.
 #[test]
 fn a_relaxed_exports_dynamic_symbol_size_shrinks() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write(
         "relaxsize.c",
         "extern int ext(int);\n\
@@ -588,10 +567,7 @@ fn a_relaxed_exports_dynamic_symbol_size_shrinks() {
 /// `.eh_frame_hdr` search table the unwinder reads.
 #[test]
 fn unwinding_crosses_a_shared_library() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write(
         "unwlib.c",
         r#"
@@ -720,10 +696,7 @@ int main() {
 /// whole-image sizes also depend on each linker's section ordering.
 #[test]
 fn relaxation_shrinks_text_and_preserves_calls_like_mold() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let src = la.write("hello.c", HELLO_C);
     let text_size = |p: &Path| -> u64 {
         readelf(&["-SW"], p)
@@ -843,10 +816,7 @@ int main(void) {
 /// tail call. The same instructions mold writes, and the program runs.
 #[test]
 fn call36_and_got_loads_relax_like_mold() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let asm = la.write("relax.s", RELAX_S);
     let main = la.write("relaxmain.c", RELAX_MAIN_C);
     let obj = la.path("relax.o");
@@ -1008,10 +978,7 @@ int main(void) {
 /// B21 — each checked by the value it produces, against GNU ld's link.
 #[test]
 fn every_addressing_form_computes_its_value() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let asm = la.write("forms.s", FORMS_S);
     let main = la.write("formsmain.c", FORMS_MAIN_C);
     let obj = la.path("forms.o");
@@ -1031,10 +998,7 @@ fn every_addressing_form_computes_its_value() {
 /// `--gc-sections`/`--icf=all` work on LoongArch objects.
 #[test]
 fn relocatable_emit_relocs_gc_and_icf() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write("lib.c", LIB_C);
     let main = la.write("main.c", MAIN_C);
     let objs: Vec<PathBuf> = [&main, &lib]
@@ -1071,10 +1035,7 @@ fn relocatable_emit_relocs_gc_and_icf() {
 /// access in a shared object; the LoongArch emulation is accepted.
 #[test]
 fn refusals_are_named() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let f = la.write("f.c", "int f(int x) { return x + 1; }\n");
     let soft = la.path("soft.o");
     let hard = la.path("hard.o");
@@ -1107,10 +1068,7 @@ fn refusals_are_named() {
 /// `--defsym` value and a position-dependent executable are fine.
 #[test]
 fn pc_relative_references_to_absolute_symbols_are_refused_in_pic_output() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let link = |args: &[&str], input: &Path| la.link_absolute(args, input);
     let assemble = |name: &str, body: &str| {
         let src = la.write(
@@ -1156,10 +1114,7 @@ fn pc_relative_references_to_absolute_symbols_are_refused_in_pic_output() {
 /// linking.
 #[test]
 fn pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libraries() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let assemble = |src: &Path| {
         let obj = src.with_extension("o");
         la.object(src, &obj, &[]);
@@ -1189,10 +1144,7 @@ fn pc_relative_references_to_preemptible_symbols_are_refused_in_shared_libraries
 /// executable are fine.
 #[test]
 fn absolute_addresses_of_movable_symbols_are_refused_in_pic_output() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let link = |args: &[&str], input: &Path| la.link_absolute(args, input);
     let assemble = |name: &str, text: &str, data: &str| {
         let src = la.write(
@@ -1243,10 +1195,7 @@ fn absolute_addresses_of_movable_symbols_are_refused_in_pic_output() {
 /// the 64-bit sequences of the extreme code model go on to reach anything.
 #[test]
 fn high_parts_out_of_reach_are_refused() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let bald = bald_test_support_base::bald_bfd_executable();
     let assemble = |name: &str, text: &str| {
         let src = la.write(
@@ -1359,10 +1308,7 @@ fn high_parts_out_of_reach_are_refused() {
 /// alignment of 2^64 or more.
 #[test]
 fn malformed_relocations_are_refused() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let bald = bald_test_support_base::bald_bfd_executable();
     for (name, text, expected) in [
         ("oob", ".data\nd: .byte 0, 0\n.reloc d+1, R_LARCH_64, _start\n", "outside its 2-byte section"),
@@ -1383,10 +1329,7 @@ fn malformed_relocations_are_refused() {
 /// text's first page, whose mapping hid them and crashed the program.
 #[test]
 fn text_at_the_image_base_keeps_what_precedes_it_mapped() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let src = la.write(
         "ttext.c",
         "extern int a1, a2, a3, a4; extern int arr[];\n\
@@ -1433,10 +1376,7 @@ fn text_at_the_image_base_keeps_what_precedes_it_mapped() {
 /// data still takes the canonical entry, here for an ordinary function.
 #[test]
 fn protected_function_pointers_in_writable_data_are_bound_by_name() {
-    if !tools() {
-        return;
-    }
-    let la = La::new();
+    let Some(la) = tools().then(La::new) else { return };
     let lib = la.write(
         "plib.c",
         "__attribute__((visibility(\"protected\"))) int pfun(void) { return 42; }\n\

@@ -72,10 +72,7 @@ fn assert_thunk(image: &Image, big: bool, address: u64, target: u64) {
 
 #[test]
 fn conditional_branches_out_of_reach_use_nearby_thunks() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = ready().then(AsmLinks::new) else { return };
     for (target, abi) in TARGETS {
         let big = target.starts_with("powerpc64-");
         for backward in [false, true] {
@@ -110,10 +107,7 @@ fn conditional_branches_out_of_reach_use_nearby_thunks() {
 
 #[test]
 fn thunks_do_not_push_another_conditional_branch_out_of_reach() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = ready().then(AsmLinks::new) else { return };
     for target in ["powerpc64le-linux-gnu", "powerpc64-linux-gnu"] {
         let big = target.starts_with("powerpc64-");
         let object = t.obj_for(

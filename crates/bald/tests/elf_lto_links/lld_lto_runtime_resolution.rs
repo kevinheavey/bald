@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -87,10 +86,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// one's COMMON is hidden and stays local, as in GNU ld.
 #[test]
 fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "d", "long s0[4] = {7000};\nlong dget(void) { return s0[0]; }\n");
     compile(
@@ -172,10 +168,7 @@ fn exclude_libs_common_case(
 /// definition instead, as GNU ld does (LLD #73693): `7000 7000 7000`.
 #[test]
 fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_commons() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "d", "long s0[1] = {7000};\nlong dget(void) { return s0[0]; }\n");
     compile(
@@ -214,10 +207,7 @@ fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_common
 /// Here the hidden reference is weak and the strong one is default.
 #[test]
 fn lld_weak_hidden_reference_lets_a_later_strong_reference_extract_past_a_shared_definition() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "d", "long s0[4] = {7000};\nlong dget(void) { return s0[0]; }\n");
     compile(&dir, "an", "extern long s0[];\nlong anget(void) { return s0[0] + 2; }\n", &[]);
@@ -268,10 +258,7 @@ fn lld_weak_hidden_reference_lets_a_later_strong_reference_extract_past_a_shared
 /// the IR copy global and both print `2020 2020`).
 #[test]
 fn lld_member_extracted_after_lto_keeps_its_weak_definition_of_an_internalized_ir_name() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(
         &dir,
@@ -327,10 +314,7 @@ fn lld_member_extracted_after_lto_keeps_its_weak_definition_of_an_internalized_i
 /// only `main` (LLD 18 agrees, full and thin LTO).
 #[test]
 fn lld_unused_bitcode_real_reference_does_not_keep_an_as_needed_library() {
-    if !tools_available(&["clang"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(
         &dir,

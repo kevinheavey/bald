@@ -12,10 +12,7 @@ const AARCH64: &str = "aarch64-linux-gnu";
 /// ("dynamic relocation in readonly segment"). The value is an absolute 0.
 #[test]
 fn lld_41851_symbol_difference_defined_before_its_operand_is_absolute() {
-    if !mc_targets(AARCH64) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(AARCH64).then(TestDir::new) else { return };
     mc(&t, AARCH64, "a", ".globl stext\nstext:\nldr w21, =__efistub_stext_offset\n", &[]);
     write(
         &t,
@@ -68,10 +65,7 @@ fn lld_43083_incompatible_library_in_search_path_is_named() {
 /// describe the instructions they sit on.
 #[test]
 fn lld_66900_emitted_relocations_match_relaxed_instructions() {
-    if !mc_targets(AARCH64) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(AARCH64).then(TestDir::new) else { return };
     mc(
         &t,
         AARCH64,
@@ -107,10 +101,7 @@ fn lld_66900_emitted_relocations_match_relaxed_instructions() {
 /// --no-allow-shlib-undefined`; LLD reports libA's reference as undefined.
 #[test]
 fn lld_88082_wrap_with_shared_library_reference_links() {
-    if !mc_targets(AARCH64) {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = mc_targets(AARCH64).then(TestDir::new) else { return };
     mc(
         &t,
         AARCH64,

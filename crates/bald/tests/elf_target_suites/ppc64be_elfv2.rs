@@ -38,10 +38,7 @@ fn run(image: &Path) {
 
 #[test]
 fn direct_calls_toc_got_function_pointers_and_partial_links_run() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tools().then(TestDir::new) else { return };
     let start = compile(&t, "powerpc64-linux-gnu-gcc", "start.s", START, &[]);
     for compiler in ["powerpc64-linux-gnu-gcc", "clang"] {
         if !available(compiler) {
@@ -97,10 +94,7 @@ long entry(void) { return pointer(second)==helper(second) ? pointer(second) : 1;
 
 #[test]
 fn abi_unspecified_inputs_do_not_override_an_explicit_elfv2_input() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tools().then(TestDir::new) else { return };
     let start = compile(&t, "powerpc64-linux-gnu-gcc", "start.s", START, &[]);
     let mut data = std::fs::read(&start).unwrap();
     data[48..52].fill(0);
@@ -201,10 +195,7 @@ int main(void) { pthread_t thread; void *result; if(pthread_create(&thread,0,wor
 
 #[test]
 fn static_ifunc_address_and_call_stubs_have_big_endian_fields() {
-    if !tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = tools().then(TestDir::new) else { return };
     let start = compile(&t, "powerpc64-linux-gnu-gcc", "start.s", START, &[]);
     for flags in [&[][..], &["-mcpu=power10", "-mpcrel"][..]] {
         let object = compile(

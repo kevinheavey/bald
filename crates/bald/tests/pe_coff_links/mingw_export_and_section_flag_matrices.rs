@@ -78,10 +78,7 @@ fn flags(image: &Path) -> BTreeMap<Vec<u8>, u32> {
 
 #[test]
 fn complete_exports_across_names_and_archive_identity() {
-    if !available(&["llvm-readobj"]) {
-        return;
-    }
-    let t = Families::new();
+    let Some(t) = available(&["llvm-readobj"]).then(Families::new) else { return };
     for arch in ARCHES {
         let prefix = arch.prefix();
         let mut names: Vec<String> = [
@@ -150,10 +147,7 @@ const RESERVED_FLAGS: u32 = 0x01f0_1f0f;
 
 #[test]
 fn image_flags_after_grouping_and_merging() {
-    if !available(&[]) {
-        return;
-    }
-    let t = Families::new();
+    let Some(t) = available(&[]).then(Families::new) else { return };
     for arch in ARCHES {
         let object = t.assemble(
             arch,
@@ -227,10 +221,7 @@ fn gnu_user_exclusions_keep_stdcall_and_fastcall_identity() {
 
 #[test]
 fn extended_relocation_bookkeeping_is_not_an_image_flag() {
-    if !available(&[]) {
-        return;
-    }
-    let t = Families::new();
+    let Some(t) = available(&[]).then(Families::new) else { return };
     for arch in ARCHES {
         let object = t.assemble(
             arch,

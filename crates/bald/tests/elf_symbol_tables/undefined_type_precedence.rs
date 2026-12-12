@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::{available, readelf_stdout};
+use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
@@ -20,10 +20,7 @@ fn metadata(image: &Path) -> Vec<String> {
 
 #[test]
 fn undefined_type_precedence_matches_each_native_frontend() {
-    if !available("cc") || !available("ld") || !available("llvm-readelf") {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::with_tools_quiet(&["cc", "ld", "llvm-readelf"]) else { return };
     let specifications = [
         ("weak", Some("function")),
         ("globl", None),
@@ -91,10 +88,7 @@ fn undefined_type_precedence_matches_each_native_frontend() {
 
 #[test]
 fn repeated_untyped_references_still_merge_hidden_and_protected_visibility() {
-    if !available("cc") || !available("ld") {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::with_tools_quiet(&["cc", "ld"]) else { return };
     let first = t.obj("first.s", ".data\n.globl external\n.quad external\n", &[]);
     let driver = bald_as(t.dir.path(), "ld.lld");
     for visibility in ["hidden", "internal", "protected"] {

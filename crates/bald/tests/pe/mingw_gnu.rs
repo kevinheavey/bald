@@ -230,10 +230,7 @@ fn undefined_wrap_and_defsym_options_apply_to_pe() {
 #[test]
 fn executables_export_all_symbols() {
     let gcc = "x86_64-w64-mingw32-gcc";
-    if !have(gcc) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(gcc).then(P::new) else { return };
     compile(
         &t,
         gcc,
@@ -808,10 +805,7 @@ fn gnu_refuses_truncated_absolute_relocations() {
 #[test]
 fn gnu_calls_to_undefined_weak_functions_link() {
     let gcc = "x86_64-w64-mingw32-gcc";
-    if !have(gcc) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(gcc).then(P::new) else { return };
     compile(
         &t,
         gcc,

@@ -3,7 +3,7 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::{gnu_ld, have, works};
+use bald_test_support_host_tools::{gnu_ld, works};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
 
@@ -73,10 +73,7 @@ fn links(t: &AsmLinks, arch: &str, lld: bool, flags: &[&str], source: &str, scri
 /// `.long 0` forces a known size even with RISC-V compressed instructions.
 #[test]
 fn narrow_script_constants_and_kernel_image_sizes_link_without_relocations() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let source = ".text\n.globl _start\n_start: .long 0\n.data\n.long sz_lo\n.long sz_hi\n";
     for arch in ["aarch64", "riscv64"] {
         for lld in [false, true] {
@@ -104,10 +101,7 @@ fn narrow_script_constants_and_kernel_image_sizes_link_without_relocations() {
 /// still need a refused narrow relocation.
 #[test]
 fn moving_and_preemptible_narrow_script_values_are_refused() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let source = ".text\n.globl _start\n_start: .long 0\n.data\n.long sz_lo\n";
     for arch in ["aarch64", "riscv64"] {
         for lld in [false, true] {
@@ -124,10 +118,7 @@ fn moving_and_preemptible_narrow_script_values_are_refused() {
 /// constant fixed, so it stores it without a dynamic relocation.
 #[test]
 fn x86_64_gnu_narrow_script_constant_is_stored_unmoved() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let source = ".text\n.globl _start\n_start: ret\n.data\n.long sz_lo\n";
     let script = format!("{SCRIPT_HEAD} sz_lo = 0x1234; }}");
     let object = t.obj_for("a", "x86_64-linux-gnu", &[], source);
@@ -142,10 +133,7 @@ fn x86_64_gnu_narrow_script_constant_is_stored_unmoved() {
 /// A field in a section `--gc-sections` drops does not trigger a late refusal.
 #[test]
 fn collected_narrow_fields_are_not_refused() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let source = ".text\n.globl _start\n_start: .long 0\n.section .dead,\"a\"\n.long sz_lo\n";
     let script = "ENTRY(_start) SECTIONS { . = 0x10000; .text : { *(.text) } .dead : { *(.dead) } sz_lo = _start; }";
     for arch in ["aarch64", "riscv64"] {

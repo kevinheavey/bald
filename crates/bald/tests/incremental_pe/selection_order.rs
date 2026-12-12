@@ -260,10 +260,7 @@ fn new_codegen_units_keep_native_patching_with_archive_dependency_tracking() {
 /// link from replanning, not the patch from reading what it recorded.
 #[test]
 fn the_first_edit_in_a_large_archive_patches() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     // More selected owners than the state keeps inline: the order is paged
     // in the derived store the patch reads.
     let fillers: Vec<String> = (0..20).map(|i| format!("filler{i}")).collect();
@@ -294,10 +291,7 @@ fn the_first_edit_in_a_large_archive_patches() {
 /// link with resources still patches.
 #[test]
 fn edits_needing_fresh_selection_patch_links_with_resources() {
-    if !tools() || !has("llvm-ar") || !has("llvm-rc") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar", "llvm-rc"]) else { return };
     std::fs::write(t.path("app.rc"), "LANGUAGE 9,1\n101 RCDATA { 1, 2, 3 }\n").unwrap();
     run(Command::new("llvm-rc").arg("/fo").arg(t.path("app.res")).arg("--").arg(t.path("app.rc")));
     assemble(&t, "one", ".text\n.globl one\none: call two\nret\n");

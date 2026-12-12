@@ -4,7 +4,6 @@
 //! range thunk for a section-symbol target takes that symbol's empty name.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::process::Command;
 
 const SHF_AARCH64_PURECODE: u64 = 0x2000_0000;
@@ -33,11 +32,9 @@ fn sections(t: &TestDir, image: &str) -> Vec<(String, u64, u64, u64)> {
 
 #[test]
 fn lld_aarch64_got_has_no_header_and_plt_is_purecode() {
-    if !available("aarch64-linux-gnu-as") {
-        eprintln!("skipping: aarch64 assembler missing");
+    let Some(t) = TestDir::requiring(&["aarch64-linux-gnu-as"], "aarch64 assembler missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     std::fs::write(t.path("lib.s"), ".globl g\n.data\ng: .quad 1\n.text\n.globl f\nf: ret\n").unwrap();
     std::fs::write(t.path("m.s"), ".globl _start\n_start: adrp x0, :got:g\nldr x0, [x0, :got_lo12:g]\nbl f\nret\n")
         .unwrap();
@@ -65,11 +62,9 @@ fn lld_aarch64_got_has_no_header_and_plt_is_purecode() {
 
 #[test]
 fn lld_aarch64_thunk_for_a_section_symbol_has_an_empty_name() {
-    if !available("aarch64-linux-gnu-as") {
-        eprintln!("skipping: aarch64 assembler missing");
+    let Some(t) = TestDir::requiring(&["aarch64-linux-gnu-as"], "aarch64 assembler missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     // `far` is local: the branch is against `.far`'s section symbol.
     std::fs::write(
         t.path("a.s"),

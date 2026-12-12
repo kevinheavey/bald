@@ -65,10 +65,7 @@ const FOLDED_PLT_SCRIPT: &str = "SECTIONS
 /// a script segfaults at load.
 #[test]
 fn gnu_folded_rela_plt_keeps_init_array_relocations_inside_dt_rela() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     write(&t, "lib.ld", FOLDED_PLT_SCRIPT);
     write(
         &t,
@@ -108,10 +105,7 @@ fn gnu_folded_rela_plt_keeps_init_array_relocations_inside_dt_rela() {
 /// dynamic symbol table (interposition, ABI checkers) see a different symbol.
 #[test]
 fn gnu_provided_start_stop_markers_keep_default_visibility() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     write(
         &t,
         "set.c",
@@ -163,10 +157,7 @@ fn lld_driver_dir(t: &TestDir) -> PathBuf {
 /// is harmless, which is why the default x86-64 link hides it.
 #[test]
 fn lld_data_segment_relro_end_with_64k_pages_keeps_relro_inside_the_load() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     write(
         &t,
         "pie.ld",
@@ -257,10 +248,7 @@ fn gnu_orphan_data_beside_insert_after_data_stays_before_edata() {
 /// and only shows as a PT_GNU_RELRO/PT_TLS outside every LOAD.
 #[test]
 fn gnu_relro_does_not_start_at_an_unmapped_tbss_page() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     write(
         &t,
         "pie.ld",

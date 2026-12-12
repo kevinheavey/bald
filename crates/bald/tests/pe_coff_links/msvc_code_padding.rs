@@ -1,5 +1,5 @@
 use bald_test_support_lld::{Flavor, reference_lld};
-use bald_test_support_pe::pe::{P, bald_as_lld_link, has, header_field, run, tools};
+use bald_test_support_pe::pe::{P, bald_as_lld_link, header_field, run};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -75,11 +75,11 @@ fn padding_before_import_thunk(image: &Path) -> u64 {
 /// room for the `jmp rel32` a hot patch writes ahead of it.
 #[test]
 fn lld_link_function_padding_reaches_import_thunks() {
-    if !tools() || !has("llvm-dlltool") || !has("llvm-objdump") {
-        eprintln!("skipping: clang, llvm-readobj, llvm-dlltool or llvm-objdump missing");
+    let Some(t) =
+        P::requiring(&["llvm-dlltool", "llvm-objdump"], "clang, llvm-readobj, llvm-dlltool or llvm-objdump missing")
+    else {
         return;
-    }
-    let t = P::new();
+    };
     std::fs::write(t.path("kernel32.def"), "LIBRARY kernel32.dll\nEXPORTS\nExitProcess@4\n").unwrap();
     run(Command::new("llvm-dlltool")
         .args(["-m", "i386", "-k", "-d"])

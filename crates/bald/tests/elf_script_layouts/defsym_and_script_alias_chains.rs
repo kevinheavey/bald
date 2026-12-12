@@ -18,10 +18,7 @@ fn link(linker: &Path, output: &Path, inputs: &[PathBuf], flags: &[&str]) {
 
 #[test]
 fn forward_aliases_follow_replaced_input_definitions() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "chain.s",
         ".text\n.globl _start,middle,target\n\
@@ -57,10 +54,7 @@ fn forward_aliases_follow_replaced_input_definitions() {
 
 #[test]
 fn size_relocations_use_the_alias_size_instead_of_its_body_size() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "size.s",
         ".text\n.globl _start\n\
@@ -88,10 +82,7 @@ fn size_relocations_use_the_alias_size_instead_of_its_body_size() {
 
 #[test]
 fn aliases_of_unique_objects_are_global_and_stay_local_to_dlopen_groups() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     let loader_source = t.path("loader.c");
     std::fs::write(
         &loader_source,
@@ -156,10 +147,7 @@ fn aliases_of_unique_objects_are_global_and_stay_local_to_dlopen_groups() {
 
 #[test]
 fn seeded_alias_cycles_keep_gnu_assignment_order_and_unseeded_cycles_fail() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "cycle.s",
         ".text\n.globl _start,middle,target\n\

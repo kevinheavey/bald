@@ -4,7 +4,7 @@
 
 use crate::retained_link_fixture::{ARCHES, RetainedLinks, args};
 use crate::stub_reexport_reachability::client_flags;
-use crate::support::{llvm_archive, macho_tools};
+use crate::support::llvm_archive;
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{assert_success, llvm_tool};
@@ -60,10 +60,7 @@ fn answer(image: &Path) -> u64 {
 /// rereading each edit, never from the decoy directory.
 #[test]
 fn thin_archive_members_follow_native_parent_and_edits() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     if !native_names(t.md.dir.path()) {
         return;
     }
@@ -91,10 +88,7 @@ fn thin_archive_members_follow_native_parent_and_edits() {
 /// `-lX` that finds the decoy's archive of the same lossy name.
 #[test]
 fn autolink_deduplication_tells_native_from_replacement_paths() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     if !native_names(t.md.dir.path()) {
         return;
     }
@@ -120,10 +114,7 @@ fn autolink_deduplication_tells_native_from_replacement_paths() {
 /// bytes, keeping a non-UTF-8 name apart from its decoy.
 #[test]
 fn dependency_info_records_native_input_and_output_names() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     if !native_names(t.md.dir.path()) {
         return;
     }

@@ -33,10 +33,7 @@ const LONG_PATH_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standal
 /// is missing"); the attributes must stay unprefixed.
 #[test]
 fn lld_57715_merged_manifest_keeps_attributes_unprefixed() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let manifest = t.path("test.manifest");
     std::fs::write(&manifest, LONG_PATH_MANIFEST).unwrap();
@@ -52,10 +49,7 @@ fn lld_57715_merged_manifest_keeps_attributes_unprefixed() {
 /// element in the merged manifest, which Windows rejects; link.exe merges it once.
 #[test]
 fn lld_58444_repeated_manifestinput_merges_once() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let manifest = t.path("app.manifest");
     std::fs::write(&manifest, LONG_PATH_MANIFEST).unwrap();
@@ -70,10 +64,7 @@ fn lld_58444_repeated_manifestinput_merges_once() {
 /// `asmv2:` prefix crashes lld-link; it must merge it or fail with a diagnostic, not crash.
 #[test]
 fn lld_123323_manifest_without_default_namespace_does_not_crash() {
-    if !available(&[]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available(&[]).then(P::new) else { return };
     let (entry, helper) = entry_and_helper(&t);
     let manifest = t.path("v2.manifest");
     std::fs::write(

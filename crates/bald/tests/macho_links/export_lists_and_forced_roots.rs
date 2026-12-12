@@ -1,4 +1,4 @@
-use crate::support::{Ld64Pairs, MACOS13, llvm_archive, macho_tools, macos11_pairs};
+use crate::support::{Ld64Pairs, MACOS13, llvm_archive};
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::exports_text;
 
@@ -9,10 +9,7 @@ const MH_WEAK_DEFINES: u32 = 0x8000;
 
 #[test]
 fn a_forced_common_is_a_definition() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ARCHES {
         let main = t.asm(arch, MAIN);
         let common = t.asm(arch, ".comm _common,8,3\n");
@@ -28,10 +25,7 @@ fn a_forced_common_is_a_definition() {
 
 #[test]
 fn forced_boundary_symbols_are_synthesized_without_input_symbols() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ARCHES {
         let main = t.asm(arch, MAIN);
         for name in [
@@ -54,10 +48,7 @@ fn forced_boundary_symbols_are_synthesized_without_input_symbols() {
 
 #[test]
 fn explicit_exports_extract_archive_members() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ARCHES {
         let main = t.asm(arch, MAIN);
         let api = t.asm(arch, ".text\n.globl _api\n_api:ret\n");
@@ -71,10 +62,7 @@ fn explicit_exports_extract_archive_members() {
 
 #[test]
 fn explicit_exports_root_executable_code() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ARCHES {
         let main = t.asm(arch, MAIN);
         let api = t.asm(arch, API);
@@ -90,10 +78,7 @@ fn explicit_exports_root_executable_code() {
 
 #[test]
 fn localized_dylib_code_can_be_dead_stripped() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for (arch, call) in [("arm64", "bl"), ("x86_64", "callq")] {
         let main = t.asm(arch, MAIN);
         let hidden =
@@ -110,10 +95,7 @@ fn localized_dylib_code_can_be_dead_stripped() {
 
 #[test]
 fn missing_explicit_exports_are_diagnosed() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ARCHES {
         let main = t.asm(arch, MAIN);
         for reference in [false, true] {
@@ -132,10 +114,7 @@ fn missing_explicit_exports_are_diagnosed() {
 
 #[test]
 fn ordinary_strong_definitions_are_exported() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.c("arm64", "int public_data=7; int public_fn(void){return public_data;}", &[]);
     for reference in [false, true] {
         let image = t.link_as(reference, "arm64", MACOS13, &[&obj], &["-dylib"], true);
@@ -146,10 +125,7 @@ fn ordinary_strong_definitions_are_exported() {
 
 #[test]
 fn export_lists_unhide_auto_hidden_but_not_private_weak_definitions() {
-    if !macho_tools() {
-        return;
-    }
-    let t = Ld64Pairs::new();
+    let Some(t) = Ld64Pairs::with_tools() else { return };
     let obj = t.asm(
         ".text\n.globl _x\n.weak_def_can_be_hidden _x\n_x: ret\n.globl _private\n.private_extern _private\n\
          .weak_definition _private\n_private: ret\n",

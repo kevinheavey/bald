@@ -1,5 +1,4 @@
 use crate::retained_link_fixture::{RetainedLinks, args};
-use crate::support::macho_tools;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::LC_SEGMENT_64;
 use bald_test_support_macho::lld_pairs::Image;
@@ -107,10 +106,7 @@ fn hex(spelling: &str) -> i128 {
 /// least the requested header room.
 #[test]
 fn size_option_grammar_and_emitted_layout_match_the_reference() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ["x86_64", "arm64"] {
         let (obj, flags) = fixture(&t, arch);
         for (options, good) in cases() {
@@ -152,10 +148,7 @@ fn size_option_grammar_and_emitted_layout_match_the_reference() {
 /// `__TEXT` there; bald does the same.
 #[test]
 fn unaligned_pagezero_sizes_round_down_to_the_page() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ["x86_64", "arm64"] {
         let (obj, flags) = fixture(&t, arch);
         let page: u64 = if arch == "arm64" { 0x4000 } else { 0x1000 };
@@ -182,10 +175,7 @@ fn unaligned_pagezero_sizes_round_down_to_the_page() {
 /// an enormous sparse image.
 #[test]
 fn unsupported_negative_layout_sizes_publish_nothing() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     for arch in ["x86_64", "arm64"] {
         let (obj, flags) = fixture(&t, arch);
         for option in ["-headerpad", "-pagezero_size"] {
@@ -212,10 +202,7 @@ fn unsupported_negative_layout_sizes_publish_nothing() {
 /// links above.
 #[test]
 fn size_spellings_edited_in_a_response_file_match_fresh_links() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     let response = t.path("sizes.rsp");
     let at = format!("@{}", response.display());
     let null_link = |text: &str, obj: &Path, flags: &[OsString], good: bool| {

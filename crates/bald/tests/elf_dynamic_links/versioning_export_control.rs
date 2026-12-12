@@ -27,8 +27,8 @@ fn dynsym_names(image: &Path) -> Vec<String> {
 
 const TOOLS: [&str; 2] = ["llvm-mc", "llvm-readelf"];
 
-fn tools() -> bool {
-    TOOLS.iter().all(|tool| available(tool))
+fn setup() -> Option<TestDir> {
+    TOOLS.iter().all(|tool| available(tool)).then(TestDir::new)
 }
 
 /// GNU ld 2.42 does not fold a plain global `foo` into its own `.symver
@@ -39,10 +39,7 @@ fn tools() -> bool {
 /// the pair into `foo@@V3`, as LLD does.
 #[test]
 fn gnu_plain_name_beside_its_own_default_version_alias_folds_into_it() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "a", ".text\n.globl foo\n.type foo,@function\nfoo:\n ret\n.symver foo,foo@@V3\n");
     std::fs::write(dir.join("v1.map"), "V1 { global: foo; }; V3 {};\n").unwrap();
@@ -59,10 +56,7 @@ fn gnu_plain_name_beside_its_own_default_version_alias_folds_into_it() {
 /// reports "undefined symbol: qux@V3".
 #[test]
 fn gnu_non_pie_weak_versioned_reference_without_the_version_is_refused() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".text\n.globl qux\n.type qux,@function\nqux:\n ret\n");
     linked(dir, "ld", &["-shared", "l.o", "-soname", "l.so", "-o", "l.so"]);
@@ -86,10 +80,7 @@ fn gnu_non_pie_weak_versioned_reference_without_the_version_is_refused() {
 /// makes the library's own `baz@V3` binding resolve to the executable.
 #[test]
 fn gnu_executable_version_overrides_match_library_versions_the_gnu_way() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".text\n.globl b1,b2\nb1:\n ret\nb2:\n ret\n.symver b1,baz@V1\n.symver b2,baz@@V3\n");
     std::fs::write(dir.join("l.map"), "V1 {}; V3 {};\n").unwrap();
@@ -120,10 +111,7 @@ fn gnu_executable_version_overrides_match_library_versions_the_gnu_way() {
 /// as bald does.
 #[test]
 fn lld_executable_default_version_absorbs_a_library_nondefault_spelling() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".text\n.globl dat_v1, other\ndat_v1:\n ret\nother:\n ret\n.symver dat_v1,dat@V1\n");
     std::fs::write(dir.join("l.map"), "V1 {}; V3 { global: other; };\n").unwrap();
@@ -145,10 +133,7 @@ fn lld_executable_default_version_absorbs_a_library_nondefault_spelling() {
 /// it and GNU exports `dat@V1`.
 #[test]
 fn gnu_export_dynamic_keeps_a_versioned_override_matched_by_its_node_locals() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".text\n.globl dat_v1, other\ndat_v1:\n ret\nother:\n ret\n.symver dat_v1,dat@V1\n");
     std::fs::write(dir.join("l.map"), "V1 {}; V3 { global: other; };\n").unwrap();
@@ -183,10 +168,7 @@ fn verdef_names(image: &Path) -> Vec<String> {
 /// bald's ld.lld mode.
 #[test]
 fn gnu_executable_unexported_versioned_definition_adds_no_verdef() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".text\n.globl ext\next:\n ret\n");
     linked(dir, "ld", &["-shared", "l.o", "-soname", "l.so", "-o", "l.so"]);
@@ -204,10 +186,7 @@ fn gnu_executable_unexported_versioned_definition_adds_no_verdef() {
 /// plain `foo` comes from `--defsym foo=bar`.
 #[test]
 fn gnu_defsym_plain_name_beside_a_nondefault_twin_is_hidden() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(
         dir,
@@ -225,10 +204,7 @@ fn gnu_defsym_plain_name_beside_a_nondefault_twin_is_hidden() {
 /// (`--defsym=foo=bar`) and for an absolute `--defsym=foo=0x1234`.
 #[test]
 fn lld_defsym_plain_name_beside_a_nondefault_twin_is_exported() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     let source = ".text\n.globl foo, bar, foo_v1\nfoo:\n ret\nbar:\n nop\n ret\nfoo_v1:\n nop\n nop\n ret\n.symver foo_v1,foo@V1\n";
     x86_64_assemble(dir, "a", source);
@@ -247,10 +223,7 @@ fn lld_defsym_plain_name_beside_a_nondefault_twin_is_exported() {
 /// library, so the call runs the library's body.
 #[test]
 fn gnu_versioned_reference_follows_a_plain_override_of_the_library_default() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".text\n.globl foo\nfoo:\n ret\n");
     std::fs::write(dir.join("l.map"), "V1 { global: foo; }; V2 {};\n").unwrap();
@@ -272,10 +245,7 @@ fn gnu_versioned_reference_follows_a_plain_override_of_the_library_default() {
 /// entry is canonical and GNU accepts, as bald does.)
 #[test]
 fn gnu_shared_defsym_to_a_library_symbol_is_refused_even_with_a_plt_slot() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     x86_64_assemble(dir, "l", ".data\n.globl baz\n.type baz,@object\n.size baz,8\nbaz:\n .quad 7\n");
     linked(dir, "ld", &["-shared", "l.o", "-soname", "l.so", "-o", "l.so"]);

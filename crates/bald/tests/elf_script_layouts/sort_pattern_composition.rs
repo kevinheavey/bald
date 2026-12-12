@@ -39,23 +39,20 @@ fn references() -> [PathBuf; 2] {
     [gnu_ld(), reference_lld_path(Flavor::LdLld)]
 }
 
-fn tools() -> bool {
+fn setup() -> Option<AsmLinks> {
     if !have(&["clang", "llvm-ar", "objcopy"]) {
-        return false;
+        return None;
     }
     if !gnu_ld().is_file() {
         eprintln!("skipping: GNU ld 2.44 is not available");
-        return false;
+        return None;
     }
-    true
+    Some(AsmLinks::new())
 }
 
 #[test]
 fn sort_patterns_compose_like_the_reference_linkers_across_retained_edits() {
-    if !tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let mut objects = Vec::new();
     for (file, definitions) in
         [("a", [("z", 1, 0), ("a", 2, 3), ("m", 3, 2)]), ("b", [("z", 4, 2), ("a", 5, 0), ("m", 6, 3)])]
@@ -104,10 +101,7 @@ fn sort_patterns_compose_like_the_reference_linkers_across_retained_edits() {
 /// is transitive and uses a stable O(n log n) sort.
 #[test]
 fn large_sorted_bucket_survives_two_partial_links() {
-    if !tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     let source: String = (0..3000).map(|i| format!(".section .item.{i:05},\"aw\",@progbits\n.long {i}\n")).collect();
     let object = t.obj("large", &source);
     t.write("large.ld", "SECTIONS { .out : { *(SORT_BY_NAME(.item.02*) SORT_BY_NAME(.item.*)) } }");
@@ -126,10 +120,7 @@ fn large_sorted_bucket_survives_two_partial_links() {
 /// qualification and representation changes at stable paths.
 #[test]
 fn sorted_debug_sections_survive_compression_and_archive_qualification() {
-    if !tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = setup() else { return };
     std::fs::create_dir(t.path("canonical")).unwrap();
     for (file, values) in [("a", [("str", 65), ("line_str", 66)]), ("b", [("str", 67), ("line_str", 68)])] {
         let source: String = values

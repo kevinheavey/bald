@@ -247,11 +247,9 @@ int mainCRTStartup(void){ return a(3) + b(2); }
 /// Only static-library members that define a referenced symbol are pulled.
 #[test]
 fn static_archive_members_are_pulled_lazily() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let used = t.cc("used.c", "int lib_used(int x){ return x*100; }\n");
     let unused = t.cc("unused.c", "int lib_unused(int x){ return x+999; }\n");
     let lib = t.llvm_lib("mylib.lib", &[&used, &unused]);
@@ -279,11 +277,9 @@ fn static_archive_members_are_pulled_lazily() {
 /// relocation; directives in a pulled member can force further members.
 #[test]
 fn include_directives_force_transitive_archive_members() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let root = t.cc(
         "include_root.c",
         r#"
@@ -362,11 +358,9 @@ int mainCRTStartup(void){ return 0; }
 /// The entry point is a link root, so it may live only in a static library.
 #[test]
 fn archive_entry_symbol_is_pulled_without_an_eager_reference() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let entry = t.cc("entry.c", "int mainCRTStartup(void){ volatile int value = 42; return value; }\n");
     let lib = t.llvm_lib("entry.lib", &[&entry]);
     let bald = t.link_bald("entry.exe", "mainCRTStartup", &[&lib]);
@@ -872,10 +866,7 @@ fn parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph() {
 
 #[test]
 fn archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones() {
-    if !tools() || !has("llvm-ar") {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
     let good = t.cc("good.c", "int good(void){return 42;}");
     let bad = t.cc("bad.c", "int bad(void){return 13;}");
     let root = t.cc("root.c", "int good(void); int entry(void){return good();}");
@@ -930,11 +921,9 @@ fn archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones()
 /// first alias on the command line still bring the member in.
 #[test]
 fn a_weak_alias_keeps_archive_definitions_out_unless_queued_first() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let weak = t.cc(
         "weak_alias.s",
         ".text\n.globl fallback\nfallback:\n movl $1, %eax\n ret\n.weak chosen\nchosen = fallback\n",
@@ -977,11 +966,9 @@ fn a_weak_alias_keeps_archive_definitions_out_unless_queued_first() {
 /// order.
 #[test]
 fn archive_members_load_in_symbol_table_order() {
-    if !tools() || !has("llvm-lib") || !has("llvm-ar") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib", "llvm-ar"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let member = |name: &str, value: u32, function: &str| {
         t.cc(
             name,
@@ -1030,11 +1017,9 @@ fn archive_members_load_in_symbol_table_order() {
 /// lld-link; Bald, as link.exe does, leaves the member out (LLD #31950).
 #[test]
 fn a_later_definition_does_not_cancel_a_queued_member() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: COFF tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let main = t.cc("late_main.c", "extern int s_ma; int entry(void) { return s_ma; }\n");
     let member = t.cc("late_ma.c", "__declspec(selectany) int s_ma = 1; int ma_marker = 0x5a5a5a5a;\n");
     let library = t.llvm_lib("late.lib", &[&member]);
@@ -1076,11 +1061,9 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
 /// (LLD #82050, fixed by #146610).
 #[test]
 fn import_libraries_never_provide_dll_main() {
-    if !tools() || !has("llvm-lib") {
-        eprintln!("skipping: tools unavailable");
+    let Some(t) = P::requiring(&["llvm-lib"], "tools unavailable") else {
         return;
-    }
-    let t = P::new();
+    };
     let Some(xinput) = t.import_lib("xinput1_4.dll", &["DllMain", "XInputGetState"]) else {
         eprintln!("skipping: llvm-dlltool unavailable");
         return;

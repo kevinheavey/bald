@@ -25,10 +25,7 @@ fn refused(t: &AsmLinks, linker: &Path, args: &[&str]) {
 
 #[test]
 fn only_tlvp_references_reach_thread_local_variables() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     for (target, arch, forms, tlvp) in [
         (
             "x86_64-apple-macos",
@@ -78,10 +75,7 @@ fn only_tlvp_references_reach_thread_local_variables() {
 
 #[test]
 fn incremental_edits_cannot_bypass_thread_local_validation() {
-    if !macho_tools() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let target = "x86_64-apple-macos";
     let stub = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: /usr/lib/libtls.dylib\n\
                 exports:\n  - targets: [ x86_64-macos ]\n    thread-local-symbols: [ _tv ]\n...\n";

@@ -355,10 +355,7 @@ fn static_programs_run_for_each_abi() {
 
 #[test]
 fn relaxation_shortens_rv32_code() {
-    if !compiler() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = compiler().then(T::new) else { return };
     let mut objs = t.program(("rv32gc", "ilp32d"), false);
     // LLVM may emit no small-data inputs. Keep the checked live global in
     // the script-owned section so GP relaxation has a real section owner.
@@ -401,10 +398,7 @@ fn relaxation_shortens_rv32_code() {
 
 #[test]
 fn static_pie_relocates_itself_with_rela_and_relr() {
-    if !compiler() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = compiler().then(T::new) else { return };
     let objs = t.program(("rv32gc", "ilp32d"), true);
     let flags = ["-static", "-pie", "--no-dynamic-linker"];
     let pie = t.bald_ok(&flags, &objs, "spie");
@@ -440,10 +434,7 @@ fn static_pie_relocates_itself_with_rela_and_relr() {
 
 #[test]
 fn relocatable_output_is_elf32_rela_and_links_again() {
-    if !compiler() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = compiler().then(T::new) else { return };
     let objs = t.program(("rv32imac", "ilp32"), false);
     let combined = t.bald_ok(&["-r"], &objs[1..], "combined.o");
     let sections = readelf_out(&["-h", "-S"], &combined);
@@ -558,10 +549,7 @@ fn shared_library_matches_lld() {
 #[test]
 #[cfg(target_os = "linux")]
 fn dynamic_executable_plt_and_tls() {
-    if !compiler() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = compiler().then(T::new) else { return };
     let target = ("rv32gc", "ilp32d");
     let lib = t.cc("lib", LIB_C, target, &["-fPIC"]);
     let libc = t.tls_libc(target);
@@ -624,10 +612,7 @@ fn dynamic_executable_plt_and_tls() {
 
 #[test]
 fn widths_abis_and_attributes_must_agree() {
-    if !compiler() {
-        return;
-    }
-    let t = T::new();
+    let Some(t) = compiler().then(T::new) else { return };
     let f = "int f(void) { return 1; }";
     let d = t.cc("d", f, ("rv32gc", "ilp32d"), &[]);
     let soft = t.cc("soft", f, ("rv32gc", "ilp32"), &[]);

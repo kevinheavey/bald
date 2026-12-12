@@ -5,15 +5,11 @@
 
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
-use bald_test_support_host_tools::have;
 
 /// An independently rooted section supplies valid markers in LLD mode too.
 #[test]
 fn start_stop_gc_default_is_gnu_and_the_last_option_wins() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let markers = t.obj(
         "markers",
         ".text\n.globl _start\n_start: lea __start_items(%rip),%rax\n\

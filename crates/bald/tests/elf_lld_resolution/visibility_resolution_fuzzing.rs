@@ -1,6 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::elf_core::output_ok;
-use bald_test_support_base::elf_tools::tools_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -78,10 +77,7 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// program object.
 #[test]
 fn lld_shared_definition_forgets_a_lazy_member_a_later_hidden_reference_cannot_extract() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "a", "int var1 = 7;\nint from_archive(void) { return 1; }\n", &["-fPIE"]);
     compile(
@@ -127,10 +123,7 @@ fn lld_shared_definition_forgets_a_lazy_member_a_later_hidden_reference_cannot_e
 /// which has its own weak `helper = 3`).
 #[test]
 fn lld_exclude_libs_keeps_a_bitcode_member_unexported_under_a_named_version_node() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     compile(&dir, "bar", "int helper = 5;\nint helper_fn(void) { return 1; }\n", &["-fPIE", "-flto"]);
     compile(
@@ -185,10 +178,7 @@ fn lld_exclude_libs_keeps_a_bitcode_member_unexported_under_a_named_version_node
 /// archive member that defines it.
 #[test]
 fn lld_bitcode_hidden_reference_after_a_shared_definition_extracts_an_archive_member() {
-    if !tools_available(&["clang", "llvm-ar"]) {
-        return;
-    }
-    let tmp = TestDir::new();
+    let Some(tmp) = TestDir::with_tools(&["clang", "llvm-ar"]) else { return };
     let dir = tmp.dir.path().to_path_buf();
     shared(&dir, "p", "int var1 = 170;\n");
     compile(

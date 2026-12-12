@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -51,11 +50,9 @@ fn section_names(t: &TestDir, file: &str) -> Vec<String> {
 /// (`--force-group-allocation`) does merge them, so this is the GNU path.
 #[test]
 fn force_group_allocation_places_members_by_script() {
-    if !available("g++") || !available("readelf") {
-        eprintln!("skipping: g++ and readelf required");
+    let Some(t) = TestDir::requiring(&["g++", "readelf"], "g++ and readelf required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     compile(
         &t,
         "g++",
@@ -82,11 +79,9 @@ fn force_group_allocation_places_members_by_script() {
 /// and `.text.dead` into one `.text`.
 #[test]
 fn lld_relocatable_overwrite_sections_gathers_inputs() {
-    if !available("cc") || !available("readelf") {
-        eprintln!("skipping: cc and readelf required");
+    let Some(t) = TestDir::requiring(&["cc", "readelf"], "cc and readelf required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     compile(
         &t,
         "cc",

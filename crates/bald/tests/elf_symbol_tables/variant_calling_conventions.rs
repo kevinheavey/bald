@@ -20,11 +20,9 @@ fn link(image: &Path, objects: &[&Path], flags: &[&str]) {
 
 #[test]
 fn variant_calling_conventions_merge_references_and_definitions_into_dynsym_and_tags() {
-    if !available("clang") {
-        eprintln!("skipping: clang required");
+    let Some(t) = TestDir::requiring(&["clang"], "clang required") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     for (triple, directive, call, attribute, tag) in [
         ("aarch64-linux-gnu", ".variant_pcs", "bl foo", "VARIANT_PCS", "AARCH64_VARIANT_PCS"),
         ("riscv64-linux-gnu", ".variant_cc", "call foo@plt", "VARIANT_CC", "RISCV_VARIANT_CC"),
@@ -74,10 +72,7 @@ fn variant_calling_conventions_merge_references_and_definitions_into_dynsym_and_
 
 #[test]
 fn repeated_untyped_references_keep_a_later_variant_calling_convention() {
-    if !available("clang") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["clang"]) else { return };
     for (triple, directive, call, attribute, tag) in [
         ("aarch64-linux-gnu", ".variant_pcs", "bl foo", "VARIANT_PCS", "AARCH64_VARIANT_PCS"),
         ("riscv64-linux-gnu", ".variant_cc", "call foo@plt", "VARIANT_CC", "RISCV_VARIANT_CC"),

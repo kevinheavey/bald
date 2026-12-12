@@ -1,5 +1,4 @@
 use crate::retained_link_fixture::{RetainedLinks, args};
-use crate::support::macho_tools;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::LC_ID_DYLIB;
 use bald_test_support_macho::lld_pairs::Image;
@@ -24,10 +23,7 @@ fn identity(image: &std::path::Path) -> (u32, u32) {
 /// good link is a null link.
 #[test]
 fn version_spellings_edited_in_a_response_file_match_fresh_links() {
-    if !macho_tools() {
-        return;
-    }
-    let t = RetainedLinks::new();
+    let Some(t) = RetainedLinks::with_tools() else { return };
     let response = t.path("versions.rsp");
     let at = format!("@{}", response.display());
     for arch in ["x86_64", "arm64"] {

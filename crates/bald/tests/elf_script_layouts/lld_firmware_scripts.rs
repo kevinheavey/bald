@@ -79,11 +79,9 @@ fn run(qemu: &str, exe: &Path) -> Option<i32> {
 /// `ready` at 0x11004, `_end` 0x11010, and it exits 0.
 #[test]
 fn lld_riscv_orphan_sbss_is_placed_before_bss_and_below_end() {
-    if !available("clang") || !available("llvm-nm") {
-        eprintln!("skipping: clang/llvm-nm missing");
+    let Some(scratch) = TestDir::requiring(&["clang", "llvm-nm"], "clang/llvm-nm missing") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path();
     let obj = clang(
         dir,
@@ -128,11 +126,9 @@ fn lld_riscv_orphan_sbss_is_placed_before_bss_and_below_end() {
 /// as LLD. The fuzzer hit it with `--gc-sections` removing every `.bss` input.
 #[test]
 fn lld_empty_bss_with_a_no_op_align_stays_allocated() {
-    if !available("clang") || !available("llvm-nm") || !available("llvm-readelf") {
-        eprintln!("skipping: clang/llvm tools missing");
+    let Some(scratch) = TestDir::requiring(&["clang", "llvm-nm", "llvm-readelf"], "clang/llvm tools missing") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path();
     let obj = clang(
         dir,
@@ -170,11 +166,9 @@ fn lld_empty_bss_with_a_no_op_align_stays_allocated() {
 /// 0x12-byte `.text` at 0x40000010) and define `psz = csz = 1`.
 #[test]
 fn lld_nmagic_script_page_size_constants_are_one() {
-    if !available("clang") || !available("llvm-nm") || !available("llvm-readelf") {
-        eprintln!("skipping: clang/llvm tools missing");
+    let Some(scratch) = TestDir::requiring(&["clang", "llvm-nm", "llvm-readelf"], "clang/llvm tools missing") else {
         return;
-    }
-    let scratch = TestDir::new();
+    };
     let dir = scratch.dir.path();
     let obj = clang(
         dir,

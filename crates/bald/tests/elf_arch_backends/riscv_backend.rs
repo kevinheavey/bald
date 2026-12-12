@@ -6,8 +6,8 @@ use bald_test_support_base::elf_tools::{available, read_at_va};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tools() -> bool {
-    available("llvm-mc") && available("llvm-readelf") && available("llvm-objdump")
+fn setup() -> Option<TestDir> {
+    (available("llvm-mc") && available("llvm-readelf") && available("llvm-objdump")).then(TestDir::new)
 }
 
 /// Assemble rv64gc code without linker-relaxation markers.
@@ -44,10 +44,7 @@ fn section(image: &Path, name: &str) -> (u64, u64) {
 /// 524287]".
 #[test]
 fn a34_riscv_01_lld_mode_does_not_rewrite_an_out_of_reach_auipc_to_lui() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(dir, "a", ".text\n.globl _start\n_start:\n1: auipc a0, %pcrel_hi(t)\n addi a0, a0, %pcrel_lo(1b)\n");
     let args = ["a.o", "-Ttext=0x100000000", "--defsym", "t=0x1234", "-o"];
@@ -66,10 +63,7 @@ fn a34_riscv_01_lld_mode_does_not_rewrite_an_out_of_reach_auipc_to_lui() {
 /// library is loaded anywhere but 0.
 #[test]
 fn a34_riscv_02_gnu_shared_pcrel_to_a_preemptible_absolute_symbol_is_refused() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     // In another object, so the assembler cannot fold the absolute value.
     assemble(dir, "a", ".text\n.globl f\nf:\n1: auipc a0, %pcrel_hi(abs1)\n addi a0, a0, %pcrel_lo(1b)\n ret\n");
@@ -88,10 +82,7 @@ fn a34_riscv_02_gnu_shared_pcrel_to_a_preemptible_absolute_symbol_is_refused() {
 /// ld.lld mode does.)
 #[test]
 fn a34_riscv_03_gnu_pic_lone_lo12_links_with_link_time_low_bits() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(
         dir,
@@ -115,10 +106,7 @@ fn a34_riscv_03_gnu_pic_lone_lo12_links_with_link_time_low_bits() {
 /// symbol with an addend").
 #[test]
 fn a34_riscv_04_gnu_pcrel_lo12_against_a_section_symbol_with_an_addend_is_refused() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(
         dir,
@@ -149,10 +137,7 @@ fn feature_note(value: u32) -> String {
 /// "file does not have GNU_PROPERTY_RISCV_FEATURE_1_CFI_SS property").
 #[test]
 fn a34_riscv_05_lld_mode_riscv_cfi_options_act_like_lld() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(dir, "a", &format!("{}.text\n.globl _start\n_start: ret\n", feature_note(1)));
     assemble(dir, "b", &format!("{}.text\n.globl g\ng: ret\n", feature_note(1)));
@@ -185,10 +170,7 @@ fn a34_riscv_05_lld_mode_riscv_cfi_options_act_like_lld() {
 /// and `_end`.
 #[test]
 fn a34_riscv_06_gnu_data_segment_saves_a_page_like_lang_size_segment() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(dir, "a", ".text\n.globl _start\n_start: ret\n.data\n.zero 0x2000\n.bss\n.zero 0xf60\n");
     linked(dir, "ld", &["a.o", "-o", "out"]);
@@ -208,10 +190,7 @@ fn a34_riscv_06_gnu_data_segment_saves_a_page_like_lang_size_segment() {
 /// read-only word path, which does not offer the import an address in a PIE.
 #[test]
 fn a34_riscv_07_lld_pie_readonly_word_to_a_library_symbol_uses_copy_and_canonical_plt() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(
         dir,
@@ -284,10 +263,7 @@ fn dynamic_slot(image: &Path, rtype: &str, symbol: &str) -> u64 {
 /// from a slot whose `R_RISCV_TLS_TPREL64` carries the +4.
 #[test]
 fn a34_riscv_08_tlsdesc_hi20_addends_follow_each_personality() {
-    if !tools() {
-        return;
-    }
-    let scratch = TestDir::new();
+    let Some(scratch) = setup() else { return };
     let dir = scratch.dir.path();
     assemble(dir, "ext", ".section .tbss,\"awT\",@nobits\n.globl ext\next: .zero 16\n");
     assemble(

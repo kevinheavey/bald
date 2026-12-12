@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -53,11 +52,9 @@ fn readelf(args: &[&str], image: &Path) -> String {
 /// kernel boots under QEMU.
 #[test]
 fn i386_section_symbol_offset_wraps_to_32_bits() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc or llvm-readelf missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc", "llvm-readelf"], "llvm-mc or llvm-readelf missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let entry = mc32(
         &t,
         "entry",
@@ -110,11 +107,9 @@ fn i386_section_symbol_offset_wraps_to_32_bits() {
 /// dynamic relocation.
 #[test]
 fn i386_gnu_writable_pc_relative_word_to_copy_relocated_object_binds_to_the_copy() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc or llvm-readelf missing");
+    let Some(t) = TestDir::requiring(&["llvm-mc", "llvm-readelf"], "llvm-mc or llvm-readelf missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let lib_obj = mc32(&t, "lib", ".globl obj\n.data\n.type obj,@object\n.size obj,4\nobj: .long 5\n");
     let lib = t.path("libobj.so");
     run_ok(bald_as(&t, "ld").args(["-m", "elf_i386", "-shared", "-o"]).arg(&lib).arg(&lib_obj), "bald -shared");
@@ -215,11 +210,11 @@ SECTIONS {
 /// `-Wa,-mrelax-relocations=no` or older assemblers, are left).
 #[test]
 fn i386_gnu_script_keeps_got_slot_relocations_named_rel_got() {
-    if !available("cc") || !available("llvm-readelf") || !available("llvm-objdump") {
-        eprintln!("skipping: cc, llvm-readelf or llvm-objdump missing");
+    let Some(t) =
+        TestDir::requiring(&["cc", "llvm-readelf", "llvm-objdump"], "cc, llvm-readelf or llvm-objdump missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let head = mc32(
         &t,
         "head",
@@ -314,11 +309,10 @@ fn i386_gnu_script_keeps_got_slot_relocations_named_rel_got() {
 /// functions) under GNU's own default script crashes the linker.
 #[test]
 fn i386_pie_iplt_slot_below_the_got_base_links() {
-    if !available("cc") || !available("llvm-readelf") || !available("llvm-objdump") || !available("llvm-nm") {
-        eprintln!("skipping: cc or llvm tools missing");
+    let Some(t) = TestDir::requiring(&["cc", "llvm-readelf", "llvm-objdump", "llvm-nm"], "cc or llvm tools missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let src = t.path("ifunc.c");
     std::fs::write(
         &src,

@@ -4,7 +4,7 @@
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
-use bald_test_support_host_tools::{have, works};
+use bald_test_support_host_tools::works;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
 
@@ -26,10 +26,7 @@ fn import_value(t: &AsmLinks, image: &str) -> u64 {
 /// while LLD and bald resolve the word.
 #[test]
 fn canonical_plt_addresses_follow_address_uses_and_the_personality() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
     let reference_lld = reference_lld_path(Flavor::LdLld);
     for (arch, call, ret) in [("riscv64", "call foo", "ret"), ("loongarch64", "bl foo", "jr $ra")] {
         let target = format!("{arch}-linux-gnu");

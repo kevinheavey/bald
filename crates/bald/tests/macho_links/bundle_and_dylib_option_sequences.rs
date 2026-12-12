@@ -6,10 +6,7 @@ use bald_test_support_lld::Flavor;
 
 #[test]
 fn bundle_and_dylib_sequences_match_ld64_lld() {
-    if !bald_test_support_host_tools::have(&["clang"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = bald_test_support_host_tools::have(&["clang"]).then(AsmLinks::new) else { return };
     let obj = t.obj_for("m", "x86_64-apple-macos", &[], ".text\n.globl _start\n_start: ret\n");
     let options = ["-dylib", "-bundle"];
     let sequences = (0..4).map(|bits| vec![options[bits & 1], options[bits >> 1]]);

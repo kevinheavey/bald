@@ -1,14 +1,9 @@
-use crate::support::macho_tools;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::LC_ID_DYLIB;
-use bald_test_support_macho::lld_pairs::LldPairs;
 
 #[test]
 fn dylib_versions_default_to_zero() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", ".text\n.globl _api\n_api: ret\n");
     for (flags, versions) in
         [(&[][..], (0, 0)), (&["-current_version", "2.3", "-compatibility_version", "1.2"][..], (0x20300, 0x10200))]
@@ -22,10 +17,7 @@ fn dylib_versions_default_to_zero() {
 
 #[test]
 fn conflicting_export_and_version_options_are_refused() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", ".text\n.globl _main\n_main: ret\n");
     let names = t.write("names.txt", "_main\n");
     let names = names.to_str().unwrap();

@@ -744,10 +744,7 @@ fn replaced_local_symbols_do_not_become_global_definitions() {
 /// symbol to its source file find the right one.
 #[test]
 fn replaced_local_symbols_stay_under_their_own_source_file() {
-    if !elf_x86_64_host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let main = t.obj("main.c", MAIN, FLAGS);
     let a = t.obj(
         "a.c",
@@ -4421,10 +4418,7 @@ fn a_static_program_is_re_placed_with_its_unwind_records() {
     if !elf_x86_64_host() || !bald_test_support_base::elf_libc::glibc_static_available() {
         return;
     }
-    if !available("g++") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["g++"]) else { return };
     let compile = |t: &TestDir, name: &str, text: &str| {
         std::fs::write(t.path(name), text).unwrap();
         let object = t.path(name).with_extension("o");

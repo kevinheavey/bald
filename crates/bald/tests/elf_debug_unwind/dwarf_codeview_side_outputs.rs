@@ -70,10 +70,7 @@ fn variable_locations(image: &Path, names: &[&str]) -> Vec<String> {
 /// happens for i686 MinGW.
 #[test]
 fn gnu_mingw_dwarf_against_collected_data_is_zeroed() {
-    if !have(&["x86_64-w64-mingw32-gcc", "llvm-dwarfdump"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["x86_64-w64-mingw32-gcc", "llvm-dwarfdump"]).then(P::new) else { return };
     let start = write(&t, "s.c", "int keep(int);\nint start(void) { return keep(0); }\n");
     let unit = write(&t, "u.c", "int config_a = 1;\nint config_b = 2;\nint keep(int x) { return x + 1; }\n");
     let mut objects = Vec::new();
@@ -113,10 +110,7 @@ fn gnu_mingw_dwarf_against_collected_data_is_zeroed() {
 /// "Archive member included" section.
 #[test]
 fn thin_archive_members_are_named_as_each_reference_names_them() {
-    if !have(&["cc", "ar"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["cc", "ar"]).then(P::new) else { return };
     std::fs::create_dir_all(t.path("lib/d1")).unwrap();
     write(&t, "lib/d1/l1.c", "int lib1(void) { return 1; }\n");
     write(&t, "m.c", "int lib1(void);\nint main(void) { return lib1(); }\n");
@@ -174,10 +168,7 @@ fn thin_archive_members_are_named_as_each_reference_names_them() {
 /// stops at `s::main () at s.rs:2`.
 #[test]
 fn lld_gdb_index_keeps_gdb_start_on_the_rust_main() {
-    if !have(&["rustc", "clang", "gdb"]) {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = have(&["rustc", "clang", "gdb"]).then(P::new) else { return };
     let source = write(&t, "s.rs", "fn main() {\n    println!(\"hi\");\n}\n");
     bald_as(&t, "ld.lld");
     let image = t.path("s");

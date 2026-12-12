@@ -522,12 +522,9 @@ fn response_files_honor_mid_token_quotes_and_gnu_whitespace() {
 
 #[test]
 fn malformed_objects_are_rejected_without_crashing() {
-    if !x86_64_host() {
-        return;
-    }
     // Truncations and smashed section-header fields (sizes, offsets, links,
     // sh_info) must be rejected without a panic or a signal.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile(
         "victim.c",
         "extern int ext(int);\nint data[4];\nint f(int x){ return ext(x) + data[x&3]; }\n",
@@ -581,14 +578,11 @@ fn section_header_at(data: &[u8], name: &str) -> usize {
 
 #[test]
 fn bad_relocation_offsets_targets_and_alignments_are_rejected() {
-    if !x86_64_host() {
-        return;
-    }
     // Each of these once linked "successfully": a wrapped offset check let
     // r_offset = 2^64-1 write before the section, a relocation table naming
     // a missing or impossible target was dropped, and a 2^40 alignment
     // padded the output toward a terabyte.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.compile(
         "victim.c",
         "int data[4];\nint g(int x){ return x; }\nint f(int x){ return g(x) + data[x&3]; }\n",

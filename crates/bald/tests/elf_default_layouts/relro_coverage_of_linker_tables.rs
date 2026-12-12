@@ -64,10 +64,7 @@ fn reloc_offsets(image: &Path, kind: &str) -> Vec<u64> {
 /// read-only.
 #[test]
 fn gnu_z_now_keeps_irelative_slots_inside_relro() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(
         t.path("m.c"),
         "#include <stdio.h>\n\
@@ -115,10 +112,7 @@ fn section(image: &Path, name: &str) -> Option<(u64, u64)> {
 /// `.got.plt`).
 #[test]
 fn gnu_lazy_relro_covers_got_plt_header() {
-    if !x86_64_tools() {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = x86_64_tools().then(TestDir::new) else { return };
     std::fs::write(t.path("h.c"), "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n").unwrap();
     must_link(&t, &["-fPIE", "-pie", "-Wl,-z,relro,-z,lazy", "h.c", "-o", "h"]);
     let image = t.path("h");

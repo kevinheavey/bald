@@ -597,12 +597,9 @@ fn icf_emits_relocations_of_the_kept_copy_only() {
 
 #[test]
 fn icf_refinement_keeps_structural_seeds_in_recursive_classes() {
-    if !x86_64_host() {
-        return;
-    }
     // Two recursive partitions with the same topology but different bytes:
     // each folds internally, and neither they nor their callers merge.
-    let mut t = TestDir::new();
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "recursive-icf.s",
         r#"

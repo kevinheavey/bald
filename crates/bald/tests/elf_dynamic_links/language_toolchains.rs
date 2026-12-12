@@ -3,7 +3,6 @@
 use crate::support::mc;
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,11 +30,9 @@ fn link(t: &TestDir, linker: Option<&Path>, out: &str, args: &[&std::ffi::OsStr]
 
 #[test]
 fn lld_gc_drops_weak_references_made_only_by_discarded_sections() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
+    let Some(t) = TestDir::requiring(&["llvm-mc", "llvm-readelf"], "llvm-mc/llvm-readelf not found") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     // What clang/rustc emit for `if (getrandom) getrandom(...)` in a function
     // nobody calls, beside one live function.
     let obj = mc(
@@ -79,11 +76,9 @@ fn lld_gc_drops_weak_references_made_only_by_discarded_sections() {
 
 #[test]
 fn lld_gc_preserves_live_weak_imports_and_non_gc_declarations() {
-    if !available("llvm-mc") || !available("llvm-readelf") {
-        eprintln!("skipping: llvm-mc/llvm-readelf not found");
+    let Some(t) = TestDir::requiring(&["llvm-mc", "llvm-readelf"], "llvm-mc/llvm-readelf not found") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     let provider = mc(&t, "provider", ".text\n.globl provided\nprovided: ret\n");
     let provider = link(&t, None, "provider.so", &["-shared".as_ref(), provider.as_os_str()]);
     let reference = reference_lld_path(Flavor::LdLld);

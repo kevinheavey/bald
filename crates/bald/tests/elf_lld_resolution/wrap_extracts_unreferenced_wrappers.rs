@@ -3,7 +3,6 @@
 
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
-use bald_test_support_host_tools::have;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 
@@ -16,10 +15,7 @@ fn names(t: &AsmLinks) -> Vec<String> {
 /// wrapper is not made into an unresolved error.
 #[test]
 fn lld_wrap_extracts_an_unreferenced_wrapper_member() {
-    if !have(&["clang", "ar"]) {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = AsmLinks::with_tools(&["clang", "ar"]) else { return };
     let main = t.obj("main", ".text\n.globl _start\n_start: ret\n");
     let wrapper = t.obj("wrapper", ".text\n.globl __wrap_foo\n__wrap_foo: ret\n");
     let original = t.obj("original", ".text\n.globl foo\nfoo: ret\n");

@@ -36,6 +36,10 @@ impl AsmLinks {
         links
     }
 
+    pub fn with_tools(tools: &[&str]) -> Option<Self> {
+        crate::have(tools).then(Self::new)
+    }
+
     /// A fixture on an x86-64 Linux ELF host with `tools` (and GNU ld 2.44
     /// when `gnu`), or `None` after a `skipping:` line.
     pub fn ready(tools: &[&str], gnu: bool) -> Option<Self> {

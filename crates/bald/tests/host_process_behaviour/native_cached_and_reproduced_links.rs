@@ -9,10 +9,7 @@ use std::process::Command;
 
 #[test]
 fn native_inputs_keep_warm_and_cold_images_equal() {
-    if !have(&["clang"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang"]).then(NativeLinks::new) else { return };
     let cache = t.root().join("cache");
     let oso_prefix = joined(&[bytes(t.root()), b"/"]);
     let oso_prefix = oso_prefix.to_str().unwrap();
@@ -91,10 +88,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn reproducer_native_names_are_distinct_and_replayable() {
-    if !have(&["clang", "tar"]) {
-        return;
-    }
-    let t = NativeLinks::new();
+    let Some(t) = have(&["clang", "tar"]).then(NativeLinks::new) else { return };
     let quoted_name = b"quoted space\\\xff\".o";
     for (flavor, target, flags, symbol) in [
         (Flavor::LdLld, "x86_64-linux-gnu", &["-r"][..], "selected"),

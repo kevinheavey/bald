@@ -2,7 +2,6 @@
 use crate::support::clang;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -77,11 +76,9 @@ VERSION
 /// personality matches it.)
 #[test]
 fn lld_script_gathered_notes_keep_the_build_id_first() {
-    if !available("clang") || !available("llvm-readelf") {
-        eprintln!("skipping: clang or llvm-readelf missing");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-readelf"], "clang or llvm-readelf missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     clang(
         &t,
         "aarch64-linux-gnu",
@@ -180,11 +177,11 @@ const ARM64_HEAD: &str = "\t.section \".head.text\",\"ax\"\n\tb primary_entry\n\
 /// remaining case.)
 #[test]
 fn discarded_dynsym_leaves_rela_dyn_unlinked() {
-    if !available("clang") || !available("llvm-readelf") || !available("llvm-objcopy") {
-        eprintln!("skipping: clang, llvm-readelf or llvm-objcopy missing");
+    let Some(t) =
+        TestDir::requiring(&["clang", "llvm-readelf", "llvm-objcopy"], "clang, llvm-readelf or llvm-objcopy missing")
+    else {
         return;
-    }
-    let t = TestDir::new();
+    };
     clang(&t, "aarch64-linux-gnu", "head.s", ARM64_HEAD, &[]);
     for personality in ["ld", "ld.lld"] {
         let out = format!("vmlinux-{personality}");
@@ -240,11 +237,9 @@ const FIRMWARE_C: &str = "extern unsigned _estack;\nint counter = 3;\nint zeroed
 /// parse (Mbed memap.py, ESP-IDF idf_size.py, CubeIDE Build Analyzer).
 #[test]
 fn gnu_link_map_uses_gnu_format() {
-    if !available("clang") {
-        eprintln!("skipping: clang missing");
+    let Some(t) = TestDir::requiring(&["clang"], "clang missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     clang(
         &t,
         "thumbv7em-none-eabi",
@@ -264,11 +259,9 @@ fn gnu_link_map_uses_gnu_format() {
 /// pointer. An ordinary object at an odd address keeps that address in both.
 #[test]
 fn link_maps_preserve_thumb_function_and_data_values() {
-    if !available("clang") {
-        eprintln!("skipping: clang missing");
+    let Some(t) = TestDir::requiring(&["clang"], "clang missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     clang(
         &t,
         "thumbv7em-none-eabi",
@@ -356,11 +349,9 @@ fn riscv_attributes(image: &Path) -> ((u64, u64), (u64, u64)) {
 /// bad header along.
 #[test]
 fn phdrs_riscv_attributes_header_covers_the_attributes_section() {
-    if !available("clang") || !available("llvm-readelf") {
-        eprintln!("skipping: clang or llvm-readelf missing");
+    let Some(t) = TestDir::requiring(&["clang", "llvm-readelf"], "clang or llvm-readelf missing") else {
         return;
-    }
-    let t = TestDir::new();
+    };
     clang(&t, "riscv64-unknown-elf", "crt0.s", RISCV_START, &["-march=rv64imac", "-mno-relax"]);
     for personality in ["ld", "ld.lld"] {
         let image = link(&t, personality, PICOLIBC_LDS, &["crt0.o"], &format!("hello-{personality}.elf"));

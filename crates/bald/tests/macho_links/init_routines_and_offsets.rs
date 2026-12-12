@@ -1,4 +1,3 @@
-use crate::support::macho_tools;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::read_at_vmaddr;
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
@@ -27,10 +26,7 @@ fn has_type(image: &Image, kind: u32) -> bool {
 
 #[test]
 fn explicit_chains_do_not_enable_init_offsets_on_older_targets() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.asm(arch, ".text\n.globl _first\n_first: ret\n");
         let (_, image) = link(&t, arch, "11", &obj, &["-init", "_first", "-fixup_chains"]);
@@ -42,10 +38,7 @@ fn explicit_chains_do_not_enable_init_offsets_on_older_targets() {
 
 #[test]
 fn legacy_init_needs_no_data_page() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for (arch, version) in [("arm64", "11"), ("x86_64", "10.14")] {
         let obj = t.asm(arch, ".text\n.globl _first\n_first: ret\n");
         let (_, ordinary) = link(&t, arch, version, &obj, &[]);
@@ -59,10 +52,7 @@ fn legacy_init_needs_no_data_page() {
 
 #[test]
 fn init_command_precedes_aligned_source_pointers() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.asm(
             arch,

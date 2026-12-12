@@ -2,7 +2,6 @@
 //! (github.com/wild-linker/wild), linked against a libSystem text stub so
 //! they run without an SDK. Each is checked against the reference ld64.lld.
 #![cfg(any(target_os = "linux", windows))]
-use crate::support::macho_tools;
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::macho::{Md, ld64, llvm_tool};
 use bald_test_support_macho::tbd::Tbd;
@@ -43,10 +42,7 @@ fn system(md: &Md) {
 /// the `__DATA_CONST` start in `__DATA`'s slot.
 #[test]
 fn wild_2236_2185_exported_const_table_and_data_const_fixups() {
-    if !macho_tools() {
-        return;
-    }
-    let md = Md::new();
+    let Some(md) = Md::with_tools() else { return };
     system(&md);
     let source = "extern \"C\" int printf(const char *, ...);\nextern const unsigned long long lookup_table[] = {0x1111111111111111ULL, 0x2222222222222222ULL, 0x3333333333333333ULL};\nint main() { printf(\"%p: %llx\\n\", (const void *)lookup_table, lookup_table[1]); return 0; }\n";
     for arch in ["arm64", "x86_64"] {
@@ -75,10 +71,7 @@ fn wild_2236_2185_exported_const_table_and_data_const_fixups() {
 /// ordinal, so `_printf` bound to the wrong library.
 #[test]
 fn wild_2126_unused_dylib_keeps_later_ordinals() {
-    if !macho_tools() {
-        return;
-    }
-    let md = Md::new();
+    let Some(md) = Md::with_tools() else { return };
     system(&md);
     Tbd::new("/usr/lib/libc++.1.dylib", "__ZdlPv").version("1").write(md.path("sdk/libc++.tbd"));
     let object = md.compile(
@@ -101,10 +94,7 @@ fn wild_2126_unused_dylib_keeps_later_ordinals() {
 /// 13), ld64.lld and Bald both reject the reference.
 #[test]
 fn wild_2930_referenced_mod_init_func_pointer() {
-    if !macho_tools() {
-        return;
-    }
-    let md = Md::new();
+    let Some(md) = Md::with_tools() else { return };
     system(&md);
     let source = "extern int printf(const char *, ...);\nstatic int ran;\nstatic void init(void) { ran = 1; }\n__attribute__((section(\"__DATA,__mod_init_func,mod_init_funcs\"), used)) void (*const ctor_ptr)(void) = init;\nint main(void) { printf(\"%d %p\\n\", ran, (const void *)&ctor_ptr); return 0; }\n";
     let object = md.compile(&["clang", "-target", "arm64-apple-macos11"], "ctor.c", source, &["-O1"]);

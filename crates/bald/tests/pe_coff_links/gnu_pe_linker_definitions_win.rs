@@ -33,10 +33,7 @@ fn gnu_ld(t: &P, args: &[&str]) {
 
 #[test]
 fn gnu_pe_script_assignment_does_not_extract_a_member_defining_it() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     assemble(&t, "a", ".text\n.globl start\nstart: movq foo(%rip), %rax\nret\n");
     assemble(&t, "m", ".data\n.globl foo\nfoo: .quad 1\n.globl bar\nbar: .quad 7\n");
     run(&t, "ar", &["rcs", "libm.a", "m.o"]);
@@ -53,10 +50,7 @@ fn gnu_pe_script_assignment_does_not_extract_a_member_defining_it() {
 
 #[test]
 fn gnu_pe_gc_drops_the_archive_copy_of_a_linker_runtime_list() {
-    if !available() {
-        return;
-    }
-    let t = P::new();
+    let Some(t) = available().then(P::new) else { return };
     assemble(&t, "a", ".text\n.globl start\nstart: leaq __CTOR_LIST__(%rip), %rax\nret\n");
     assemble(&t, "c", ".bss\n.globl __CTOR_LIST__\n__CTOR_LIST__: .space 0x100\n");
     run(&t, "ar", &["rcs", "libc.a", "c.o"]);

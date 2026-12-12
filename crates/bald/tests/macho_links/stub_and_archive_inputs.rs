@@ -8,10 +8,7 @@ const REFERENCE: &str = ".data\n.globl _ref\n_ref: .quad _foo\n";
 
 #[test]
 fn block_sequence_arm64e_stubs_serve_arm64_links() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", REFERENCE);
     let stub = t.write(
         "block.tbd",
@@ -25,10 +22,7 @@ fn block_sequence_arm64e_stubs_serve_arm64_links() {
 
 #[test]
 fn stub_dylib_filetype_links_like_a_dylib() {
-    if !macho_tools() {
-        return;
-    }
-    let t = LldPairs::new();
+    let Some(t) = crate::support::lld_pairs() else { return };
     let obj = t.asm("arm64", ".text\n.globl _foo\n_foo: ret\n");
     let library = t.path("stub.dylib");
     let built = Command::new(ld64())

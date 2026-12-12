@@ -1,4 +1,3 @@
-use crate::support::{macho_tools, macos11_pairs};
 use bald_test_support_macho::image::chained_imports;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::objdump;
@@ -20,10 +19,7 @@ fn dump(image: &Path, option: &str) -> Vec<Vec<String>> {
 /// exported symbol.
 #[test]
 fn import_alias_pointers_bind_the_provider_name() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for arch in ["arm64", "x86_64"] {
         let obj = t.asm(arch, ".data\n.globl _pointer\n_pointer:.quad _alias+16\n");
         let provider = t.asm(arch, ".data\n.globl _target\n_target:.quad 123\n");
@@ -50,10 +46,7 @@ fn import_alias_pointers_bind_the_provider_name() {
 
 #[test]
 fn weak_tlvp_slots_follow_coalescing() {
-    if !macho_tools() {
-        return;
-    }
-    let t = macos11_pairs();
+    let Some(t) = crate::support::macos11_fixture() else { return };
     for (arch, access) in
         [("arm64", "adrp x0,_v@TLVPPAGE\nldr x0,[x0,_v@TLVPPAGEOFF]"), ("x86_64", "movq _v@TLVP(%rip),%rax")]
     {

@@ -95,10 +95,7 @@ fn trace_lines(output: &Output) -> Vec<String> {
 
 #[test]
 fn current_providers_and_archive_selection_trace() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = ready().then(AsmLinks::new) else { return };
     let entry = t.obj("trace-entry", ".text\n.globl _start\n_start:call provider\nret\n");
     let provider = t.obj("trace-provider", ".text\n.globl provider,alias\nprovider:ret\n.set alias,provider\n");
     let unused = t.obj("trace-unused", ".text\n.globl unused\nunused:ret\n");
@@ -220,10 +217,7 @@ fn versioned_ir_and_repeated_trace_requests() {
 
 #[test]
 fn explicit_versioned_references_keep_display_identity() {
-    if !ready() {
-        return;
-    }
-    let t = AsmLinks::new();
+    let Some(t) = ready().then(AsmLinks::new) else { return };
     let obj = t.obj("version-provider", ".text\n.globl provider\nprovider:ret\n");
     t.write("version.map", "V1 { global: provider; };");
     t.link_to_ok(&gnu_ld(), "provider.so", &["-shared", "--version-script=version.map", &obj], false);

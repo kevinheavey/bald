@@ -2,7 +2,6 @@
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
-use bald_test_support_base::elf_tools::available;
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -77,10 +76,7 @@ fn refusal_with(t: &TestDir, object: &[u8], threads: &str, extra: &[&str]) -> St
 
 #[test]
 fn first_broken_table_is_reported() {
-    if !available("gcc") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
     output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]), "gcc -c");
     let object = std::fs::read(t.path("big.o")).unwrap();
@@ -114,10 +110,7 @@ fn first_broken_table_is_reported() {
 /// the parse; it must still refuse them, the first in section order first.
 #[test]
 fn gc_links_refuse_broken_tables() {
-    if !available("gcc") {
-        return;
-    }
-    let t = TestDir::new();
+    let Some(t) = TestDir::with_tools_quiet(&["gcc"]) else { return };
     std::fs::write(t.path("big.s"), source()).unwrap();
     output_ok(Command::new("gcc").current_dir(t.dir.path()).args(["-c", "big.s", "-o", "big.o"]), "gcc -c");
     let object = std::fs::read(t.path("big.o")).unwrap();

@@ -27,10 +27,7 @@ fn have_gcc_lto(case: &ProvideCase) -> bool {
 /// for a native `main.o`.
 #[test]
 fn gnu_lto_reference_before_a_provide_keeps_the_provide_value() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     if !have_gcc_lto(&case) {
         return;
     }
@@ -51,10 +48,7 @@ fn gnu_lto_reference_before_a_provide_keeps_the_provide_value() {
 /// `f0`). With the script after the archive both agree.
 #[test]
 fn gnu_insert_script_provide_before_an_archive_definition_keeps_its_value() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     case.provide_default(&[]);
     case.write(
         "ins.ld",
@@ -79,10 +73,7 @@ fn gnu_insert_script_provide_before_an_archive_definition_keeps_its_value() {
 /// links but leaves `bsp.o` out, so the library sees no hook (`hook -1`).
 #[test]
 fn lld_shared_library_weak_reference_activates_a_provide() {
-    if !have(&["clang", "ar"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["clang", "ar"]).then(ProvideCase::new) else { return };
     case.compile(
         "clang",
         &[],
@@ -135,10 +126,7 @@ fn lld_shared_library_weak_reference_activates_a_provide() {
 /// `--no-as-needed`, it keeps the library).
 #[test]
 fn gnu_provide_defined_before_an_as_needed_library_leaves_it_unneeded() {
-    if !have(&["gcc", "readelf"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "readelf"]).then(ProvideCase::new) else { return };
     case.compile(
         "gcc",
         &[],
@@ -177,10 +165,7 @@ fn gnu_provide_defined_before_an_as_needed_library_leaves_it_unneeded() {
 /// `--no-as-needed`, where bald agrees).
 #[test]
 fn gnu_provide_read_after_a_dropped_library_uses_the_retained_library_definition() {
-    if !have(&["gcc", "ar"]) {
-        return;
-    }
-    let case = ProvideCase::new();
+    let Some(case) = have(&["gcc", "ar"]).then(ProvideCase::new) else { return };
     case.compile(
         "gcc",
         &[],

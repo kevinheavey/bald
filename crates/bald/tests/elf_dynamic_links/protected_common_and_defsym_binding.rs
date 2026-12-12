@@ -164,10 +164,7 @@ fn defsym_aliases_inherit_gnu_visibility() {
 
 #[test]
 fn strong_defsym_aliases_of_weak_functions_bind_symbolically() {
-    if !host() {
-        return;
-    }
-    let mut t = TestDir::new();
+    let Some(mut t) = host().then(TestDir::new) else { return };
     t.compile(
         "weak.s",
         ".text\n.weak target\n.type target,@function\ntarget: mov $7,%eax\n ret\n\
