@@ -1412,6 +1412,7 @@ bald-wasm-inputs = { path = "crates/bald-wasm-inputs", version = "1.0.0" }
 bald-wasm-instructions = { path = "crates/bald-wasm-instructions", version = "4.0.0" }
 bald-wasm-load = { path = "crates/bald-wasm-load", version = "1.0.0" }
 bald-wasm-load-order = { path = "crates/bald-wasm-load-order", version = "4.0.0" }
+bald-wasm-signature-variants = { path = "crates/bald-wasm-signature-variants", version = "1.0.0" }
 bald-wasm-lto = { path = "crates/bald-wasm-lto", version = "2.0.0" }
 bald-wasm-memory-layout = { path = "crates/bald-wasm-memory-layout", version = "1.0.0" }
 bald-wasm-memory-policy = { path = "crates/bald-wasm-memory-policy", version = "2.1.0" }
