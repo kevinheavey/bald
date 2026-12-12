@@ -131,10 +131,39 @@ fn once<'d, D: AsRef<[u8]>>(
             ));
         }
     }
+    // So are the codegen units a rebuilt archive gained (rustc repartitioning
+    // an rlib's units after an edit) that the current selection names.
+    if let Some(selected) = source.selected.as_ref() {
+        let known: rustc_hash::FxHashSet<&str> = state.objects.iter().map(|o| o.name.as_str()).collect();
+        let fresh: Vec<String> = selected
+            .owner_names()
+            .filter(|name| {
+                !known.contains(name)
+                    && name.ends_with(".rcgu.o)")
+                    && name.rsplit_once('(').is_some_and(|(archive, _)| {
+                        changed.contains_key(archive) && state.archives.iter().any(|(path, _)| path == archive)
+                    })
+            })
+            .map(str::to_owned)
+            .collect();
+        for name in fresh {
+            state.objects.push(pull::fresh_owner(
+                name,
+                ObjectState::UNRECORDED,
+                bald_pe_incr_model::ObjectOrigin::ArchiveMember,
+            ));
+        }
+    }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
-    bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
+    let dropped =
+        bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(par, &state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
+    // A unit the selection dropped must have left its archive, which the
+    // patch removes; one still there but unselected would stay linked.
+    if !dropped.iter().all(|owner| gone.contains(owner)) {
+        return Err(Miss::proof("a codegen unit left the selection but not its archive".into(), Vec::new()));
+    }
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
     if selection_proven {
