@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 type Member = (usize, u64);
 
-/// A name's word in `Queue::lazy`: its provider, packed, and whether it is
+/// A name's word in `Selection::lazy`: its provider, packed, and whether it is
 /// settled; one word, as a separate table and flag cost the walk much time.
 const SETTLED: u64 = 1 << 63;
 /// A provider kept in `Queue::spilled`, at the index in the low bits.
@@ -113,6 +113,13 @@ enum Task<'s> {
 
 struct Queue<'s> {
     tasks: VecDeque<Task<'s>>,
+    selection: Selection,
+}
+
+/// Everything a checkpoint can copy directly. Pending tasks need separate
+/// handling because command-line objects borrow the current walk's inputs.
+#[derive(Clone)]
+struct Selection {
     state: IdState,
     /// The provider of each name some read library defines, first read
     /// first, or `NONE`; `SETTLED` marks names a fetch is queued for, or
@@ -137,7 +144,7 @@ struct Queue<'s> {
     anti_dependencies: FxHashSet<usize>,
 }
 
-impl Queue<'_> {
+impl Selection {
     fn grow(&mut self, id: usize) {
         if id >= self.lazy.len() {
             self.lazy.resize(id + 1, NONE);
@@ -170,57 +177,6 @@ impl Queue<'_> {
         self.lazy[id] = (self.lazy[id] & SETTLED) | packed;
     }
 
-    /// A reference to `id`: fetch its provider if a read library has one.
-    fn reference(&mut self, id: usize) -> Result<()> {
-        if self.state.is_defined(id) {
-            return Ok(());
-        }
-        self.state.reference(id)?;
-        self.grow(id);
-        if !self.settled(id) {
-            if let Some(member) = self.provider(id) {
-                self.lazy[id] |= SETTLED;
-                self.fetching.push(id);
-                self.tasks.push_back(Task::Member(member, id));
-            } else {
-                self.missed.push(id);
-            }
-        }
-        Ok(())
-    }
-
-    fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed) -> Result<()> {
-        let symbols = &parsed.symbols;
-        let weak = symbols.weak_ids.get().map_or(&[][..], Vec::as_slice);
-        self.anti_dependencies
-            .extend(parsed.anti_dependencies.iter().copied().filter(|&id| !self.state.is_defined(id)));
-        if !self.anti_dependencies.is_empty() {
-            for id in &symbols.defined {
-                self.anti_dependencies.remove(id);
-            }
-            for id in weak.iter().filter(|id| !parsed.anti_dependencies.contains(id)) {
-                self.anti_dependencies.remove(id);
-            }
-        }
-        self.state.add_definitions(symbols.defined.iter().chain(weak).copied())?;
-        if COMMAND_LINE {
-            for &id in &symbols.defined {
-                if id >= self.by_command_line.len() {
-                    self.by_command_line.resize(id + 1, false);
-                }
-                self.by_command_line[id] = true;
-            }
-        }
-        for &id in &symbols.undefined {
-            self.reference(id)?;
-        }
-        for &library in &parsed.libraries {
-            self.queue_library(library);
-        }
-        self.declared.extend_from_slice(&parsed.alternates);
-        Ok(())
-    }
-
     fn provider(&self, id: usize) -> Option<Member> {
         let word = self.lazy.get(id)? & !SETTLED;
         if word == NONE {
@@ -235,9 +191,65 @@ impl Queue<'_> {
     fn alternate_target(&self, id: usize) -> bool {
         (self.state.is_defined(id) || self.provides(id)) && !self.anti_dependencies.contains(&id)
     }
+}
+
+impl Queue<'_> {
+    /// A reference to `id`: fetch its provider if a read library has one.
+    fn reference(&mut self, id: usize) -> Result<()> {
+        let selection = &mut self.selection;
+        if selection.state.is_defined(id) {
+            return Ok(());
+        }
+        selection.state.reference(id)?;
+        selection.grow(id);
+        if !selection.settled(id) {
+            if let Some(member) = selection.provider(id) {
+                selection.lazy[id] |= SETTLED;
+                selection.fetching.push(id);
+                self.tasks.push_back(Task::Member(member, id));
+            } else {
+                selection.missed.push(id);
+            }
+        }
+        Ok(())
+    }
+
+    fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed) -> Result<()> {
+        let selection = &mut self.selection;
+        let symbols = &parsed.symbols;
+        let weak = symbols.weak_ids.get().map_or(&[][..], Vec::as_slice);
+        selection
+            .anti_dependencies
+            .extend(parsed.anti_dependencies.iter().copied().filter(|&id| !selection.state.is_defined(id)));
+        if !selection.anti_dependencies.is_empty() {
+            for id in &symbols.defined {
+                selection.anti_dependencies.remove(id);
+            }
+            for id in weak.iter().filter(|id| !parsed.anti_dependencies.contains(id)) {
+                selection.anti_dependencies.remove(id);
+            }
+        }
+        selection.state.add_definitions(symbols.defined.iter().chain(weak).copied())?;
+        if COMMAND_LINE {
+            for &id in &symbols.defined {
+                if id >= selection.by_command_line.len() {
+                    selection.by_command_line.resize(id + 1, false);
+                }
+                selection.by_command_line[id] = true;
+            }
+        }
+        for &id in &symbols.undefined {
+            self.reference(id)?;
+        }
+        for &library in &parsed.libraries {
+            self.queue_library(library);
+        }
+        self.selection.declared.extend_from_slice(&parsed.alternates);
+        Ok(())
+    }
 
     fn queue_library(&mut self, library: usize) {
-        if self.read.insert(library) {
+        if self.selection.read.insert(library) {
             self.tasks.push_back(Task::Library(library));
         }
     }
@@ -277,19 +289,7 @@ pub struct Checkpoint {
     member: (Member, usize),
     tasks: Vec<(Member, usize)>,
     libraries: Vec<(usize, usize)>,
-    state: IdState,
-    lazy: Vec<u64>,
-    spilled: Vec<Member>,
-    read: FxHashSet<usize>,
-    pulled: FxHashSet<Member>,
-    order: Vec<Member>,
-    fetching: Vec<usize>,
-    fetched: usize,
-    missed: Vec<usize>,
-    by_command_line: Vec<bool>,
-    suspects: Vec<(Member, usize)>,
-    declared: Vec<Alternate>,
-    anti_dependencies: FxHashSet<usize>,
+    selection: Selection,
 }
 
 impl Checkpoint {
@@ -378,23 +378,7 @@ impl Queue<'_> {
     /// The queue now, for `member`'s parse to resume from; none while a
     /// command-line object waits, which the checkpoint cannot hold.
     fn checkpoint(&self, inputs: &Inputs, point: &Point, member: (Member, usize)) -> Option<Checkpoint> {
-        // Every field, named: a field added to the queue must be kept here.
-        let Queue {
-            tasks: queued,
-            state,
-            lazy,
-            spilled,
-            read,
-            pulled,
-            order,
-            fetching,
-            fetched,
-            missed,
-            by_command_line,
-            suspects,
-            declared,
-            anti_dependencies,
-        } = self;
+        let Queue { tasks: queued, selection } = self;
         let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
         for (at, task) in queued.iter().enumerate() {
             match *task {
@@ -409,68 +393,20 @@ impl Queue<'_> {
             member,
             tasks,
             libraries,
-            state: state.clone(),
-            lazy: lazy.clone(),
-            spilled: spilled.clone(),
-            read: read.clone(),
-            pulled: pulled.clone(),
-            order: order.clone(),
-            fetching: fetching.clone(),
-            fetched: *fetched,
-            missed: missed.clone(),
-            by_command_line: by_command_line.clone(),
-            suspects: suspects.clone(),
-            declared: declared.clone(),
-            anti_dependencies: anti_dependencies.clone(),
+            selection: selection.clone(),
         })
     }
 
-    /// Continue from `saved`; a later round may know more names.
-    fn restore(&mut self, saved: Checkpoint) {
-        // Every field of both, named: a field added to either must be
-        // restored here.
-        let Checkpoint {
-            inputs: _,
-            point: _,
-            member: _,
-            tasks,
-            libraries,
-            state,
-            lazy,
-            spilled,
-            read,
-            pulled,
-            order,
-            fetching,
-            fetched,
-            missed,
-            by_command_line,
-            suspects,
-            declared,
-            anti_dependencies,
-        } = saved;
-        let Queue {
-            tasks: queued,
-            state: queue_state,
-            lazy: queue_lazy,
-            spilled: queue_spilled,
-            read: queue_read,
-            pulled: queue_pulled,
-            order: queue_order,
-            fetching: queue_fetching,
-            fetched: queue_fetched,
-            missed: queue_missed,
-            by_command_line: queue_by_command_line,
-            suspects: queue_suspects,
-            declared: queue_declared,
-            anti_dependencies: queue_anti_dependencies,
-        } = self;
-        let names = queue_lazy.len().max(lazy.len());
-        *queue_lazy = lazy;
-        queue_lazy.resize(names, NONE);
-        let names = queue_by_command_line.len().max(by_command_line.len());
-        *queue_by_command_line = by_command_line;
-        queue_by_command_line.resize(names, false);
+    /// Restore all selection state, retaining space for names interned since
+    /// the checkpoint. Only the tasks need their original order reconstructed.
+    fn restore(&mut self, saved: Checkpoint) -> (Point, usize) {
+        let Checkpoint { inputs: _, point, member: (_, reason), tasks, libraries, selection } = saved;
+        let Queue { tasks: queued, selection: current } = self;
+        let names = current.lazy.len();
+        let command_line_names = current.by_command_line.len();
+        *current = selection;
+        current.lazy.resize(names.max(current.lazy.len()), NONE);
+        current.by_command_line.resize(command_line_names.max(current.by_command_line.len()), false);
         let mut tasks = tasks.into_iter();
         let mut libraries = libraries.into_iter().peekable();
         queued.clear();
@@ -485,17 +421,7 @@ impl Queue<'_> {
             }
         }
         queued.extend(libraries.map(|(_, slot)| Task::Library(slot)));
-        *queue_state = state;
-        *queue_spilled = spilled;
-        *queue_read = read;
-        *queue_pulled = pulled;
-        *queue_order = order;
-        *queue_fetching = fetching;
-        *queue_fetched = fetched;
-        *queue_missed = missed;
-        *queue_suspects = suspects;
-        *queue_declared = declared;
-        *queue_anti_dependencies = anti_dependencies;
+        (point, reason)
     }
 }
 
@@ -531,21 +457,23 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     let resume = resume.filter(|(saved, _)| inputs.reach(&saved.inputs, &saved.point));
     let mut queue = Queue {
         tasks: VecDeque::new(),
-        state: IdState::new(symbol_count)?,
-        lazy: vec![NONE; symbol_count],
-        spilled: Vec::new(),
-        read: FxHashSet::default(),
-        pulled: FxHashSet::default(),
-        order: Vec::new(),
-        fetching: Vec::new(),
-        fetched: 0,
-        missed: Vec::new(),
-        by_command_line: vec![false; symbol_count],
-        suspects: Vec::new(),
-        declared: Vec::new(),
-        anti_dependencies: FxHashSet::default(),
+        selection: Selection {
+            state: IdState::new(symbol_count)?,
+            lazy: vec![NONE; symbol_count],
+            spilled: Vec::new(),
+            read: FxHashSet::default(),
+            pulled: FxHashSet::default(),
+            order: Vec::new(),
+            fetching: Vec::new(),
+            fetched: 0,
+            missed: Vec::new(),
+            by_command_line: vec![false; symbol_count],
+            suspects: Vec::new(),
+            declared: Vec::new(),
+            anti_dependencies: FxHashSet::default(),
+        },
     };
-    queue.state.add_definitions(defined)?;
+    queue.selection.state.add_definitions(defined)?;
     let (mut checkpoint, mut tried) = (None, false);
     // `point`: where a drain that may keep a checkpoint runs.
     let mut drain = |queue: &mut Queue<'s>, point: Option<&Point>| -> Result<()> {
@@ -553,19 +481,20 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             match task {
                 Task::Object(parsed) => queue.parse::<true>(parsed)?,
                 Task::Library(slot) => {
+                    let selection = &mut queue.selection;
                     // Which names a library provides and fetches does not
                     // depend on its walk order (a repeated name keeps its
                     // first entry either way); the fetches' order does.
                     let Some(library) = index(slot) else { continue };
                     let mut fetches = Vec::new();
                     for (at, &(id, member)) in library.entries.iter().enumerate() {
-                        queue.grow(id);
-                        if queue.state.is_defined(id) || queue.provides(id) {
+                        selection.grow(id);
+                        if selection.state.is_defined(id) || selection.provides(id) {
                             continue;
                         }
-                        queue.provide(id, member);
-                        if queue.state.referenced_undefined(id) && !queue.settled(id) {
-                            queue.lazy[id] |= SETTLED;
+                        selection.provide(id, member);
+                        if selection.state.referenced_undefined(id) && !selection.settled(id) {
+                            selection.lazy[id] |= SETTLED;
                             fetches.push((at, id, member));
                         }
                     }
@@ -574,34 +503,35 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                         fetches.sort_by(|a, b| name(a.0).cmp(name(b.0)));
                     }
                     for (_, id, member) in fetches {
-                        queue.fetching.push(id);
+                        selection.fetching.push(id);
                         queue.tasks.push_back(Task::Member(member, id));
                     }
                 }
                 Task::Member(member, reason) => {
-                    queue.fetched += 1;
+                    let selection = &mut queue.selection;
+                    selection.fetched += 1;
                     if banned.contains(&(member, reason)) {
                         continue;
                     }
-                    if !queue.pulled.insert(member) {
-                        if !queue.state.is_defined(reason) {
-                            queue.state.claim(reason);
+                    if !selection.pulled.insert(member) {
+                        if !selection.state.is_defined(reason) {
+                            selection.state.claim(reason);
                         }
                         continue;
                     }
-                    queue.order.push(member);
-                    if queue.state.is_defined(reason) && queue.by_command_line.get(reason).is_some_and(|&b| b) {
-                        queue.suspects.push((member, reason));
+                    selection.order.push(member);
+                    if selection.state.is_defined(reason) && selection.by_command_line.get(reason).is_some_and(|&b| b) {
+                        selection.suspects.push((member, reason));
                     }
-                    let frontier = queue.state.frontier(&queue.fetching[queue.fetched..], 0);
+                    let frontier = selection.state.frontier(&selection.fetching[selection.fetched..], 0);
                     let parsed = load(member, &reason, &frontier)?;
                     // Only the first such member: its caller keeps its loads there.
                     if parsed.requests_unloaded && !std::mem::replace(&mut tried, true) {
                         checkpoint = point.and_then(|point| queue.checkpoint(&inputs, point, (member, reason)));
                     }
                     queue.parse::<false>(&parsed)?;
-                    if !queue.state.is_defined(reason) {
-                        queue.state.claim(reason);
+                    if !queue.selection.state.is_defined(reason) {
+                        queue.selection.state.claim(reason);
                     }
                 }
             }
@@ -610,11 +540,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     };
     let resumed = match resume {
         Some((saved, parsed)) => {
-            let (point, (_, reason)) = (saved.point.clone(), saved.member);
-            queue.restore(saved);
+            let (point, reason) = queue.restore(saved);
             queue.parse::<false>(&parsed)?;
-            if !queue.state.is_defined(reason) {
-                queue.state.claim(reason);
+            if !queue.selection.state.is_defined(reason) {
+                queue.selection.state.claim(reason);
             }
             Some(point)
         }
@@ -623,7 +552,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                 queue.tasks.push_back(match step {
                     Step::Object(parsed) => Task::Object(parsed),
                     Step::Library(slot) => {
-                        queue.read.insert(slot);
+                        queue.selection.read.insert(slot);
                         Task::Library(slot)
                     }
                 });
@@ -648,7 +577,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             for &id in stage_two {
                 queue.reference(id)?;
             }
-            (queue.order.len(), FxHashSet::default(), None)
+            (queue.selection.order.len(), FxHashSet::default(), None)
         }
     };
     let mut first_round = true;
@@ -670,10 +599,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         if !fallbacks {
             break;
         }
-        let declared = sorted(&queue.declared);
+        let declared = sorted(&queue.selection.declared);
         let target = |queue: &Queue<'_>, mut name: usize| {
             for _ in 0..=declared.len() {
-                if queue.alternate_target(name) {
+                if queue.selection.alternate_target(name) {
                     return true;
                 }
                 match declared.iter().find(|&&(_, from, _)| from == name) {
@@ -685,9 +614,9 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         };
         let mut new = false;
         for &(_, from, to) in &declared {
-            if queue.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to) {
+            if queue.selection.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to) {
                 aliased.insert(from);
-                queue.settle(from);
+                queue.selection.settle(from);
                 queue.reference(to)?;
                 new = true;
             }
@@ -698,9 +627,8 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         reference_optional(&mut queue, optional)?;
         drain(&mut queue, None)?;
     }
-    let outcome =
-        Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects, stage_one };
-    Ok((outcome, checkpoint))
+    let Selection { order, state, missed, suspects, .. } = queue.selection;
+    Ok((Outcome { order, state, missed, suspects, stage_one }, checkpoint))
 }
 
 /// One fallback round's settings: fallbacks are set before the queue runs
@@ -712,19 +640,19 @@ fn fallback_round(
     (fallbacks, optional): (bool, &[usize]),
 ) -> Result<(bool, bool)> {
     let mut new = false;
-    for (_, from, to) in sorted(&queue.declared) {
-        if !fallbacks || !queue.state.referenced_undefined(from) || aliased.contains(&from) {
+    for (_, from, to) in sorted(&queue.selection.declared) {
+        if !fallbacks || !queue.selection.state.referenced_undefined(from) || aliased.contains(&from) {
             continue;
         }
         // Only to a fallback defined, available from a library read or
         // itself aliased (lld-link's resolveAlternateNames); later rounds
         // try the others again.
-        queue.grow(to);
-        if !(queue.alternate_target(to) || aliased.contains(&to)) {
+        queue.selection.grow(to);
+        if !(queue.selection.alternate_target(to) || aliased.contains(&to)) {
             continue;
         }
         aliased.insert(from);
-        queue.settle(from);
+        queue.selection.settle(from);
         queue.reference(to)?;
         new = true;
     }
@@ -736,7 +664,7 @@ fn fallback_round(
 /// provides; lld-link adds no reference for the others.
 fn reference_optional(queue: &mut Queue<'_>, optional: &[usize]) -> Result<()> {
     for &id in optional {
-        if !queue.state.is_defined(id) && queue.provider(id).is_some() {
+        if !queue.selection.state.is_defined(id) && queue.selection.provider(id).is_some() {
             queue.reference(id)?;
         }
     }

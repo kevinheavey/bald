@@ -6,7 +6,7 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::Layout;
 use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_version_tables};
 use bald_output_dyn_relocs as relocs;
-use bald_output_dyn_symbols::{DynamicSymbols, SymbolLayout, write_symbols};
+use bald_output_dyn_symbols::write_symbols;
 use bald_output_dyn_tables::plt;
 use bald_output_dyn_tables::table;
 use bald_resolve_types::Resolution;
@@ -44,46 +44,7 @@ pub fn write_dynamic<'link>(
     let got_addr = layout.synthetic.got_addr;
     let metadata = &dynamic.metadata;
     let sections = &dynamic.layout;
-    let dynamic_symbols = write_symbols(
-        par,
-        cache,
-        out,
-        files,
-        resolution,
-        SymbolLayout {
-            common_sec: layout.sections.common_sec,
-            eh_sec: layout.synthetic.eh_sec,
-            arch,
-            outsecs,
-            order: &layout.sections.order,
-            placements: &layout.sections.placements,
-            merge: &layout.sections.merge,
-            tls_vaddr,
-            lld: metadata.lld,
-            shared,
-            pic: shared || layout.image.pie,
-            gnu_unique: layout.dynamic.gnu_unique,
-            deletions: &layout.relocations.deletions,
-        },
-        DynamicSymbols {
-            iplt: &layout.synthetic.iplt,
-            iplt_resolvers: &layout.synthetic.iplt_resolvers,
-            interp_sec: sections.interp_sec,
-            dynstr_sec: sections.dynstr_sec,
-            dynstr: &metadata.dynstr,
-            dynsyms: &metadata.dynsyms,
-            sparc_registers: &metadata.sparc_registers,
-            unaligned_base: metadata.unaligned_base,
-            dynsym_name_offs: &metadata.dynsym_name_offs,
-            dynsym_undef_overrides: &metadata.dynsym_undef_overrides,
-            copies: &metadata.copies,
-            plt_map: &metadata.plt_map,
-            canonical_plts: &metadata.canonical_plts,
-            copy_aliases: &metadata.copy_aliases,
-            dynsym_sec: sections.dynsym_sec,
-        },
-        interp_path,
-    )?;
+    let dynamic_symbols = write_symbols(par, cache, out, files, resolution, layout, dynamic, interp_path)?;
     write_hash_tables(
         out,
         HashLayout {
