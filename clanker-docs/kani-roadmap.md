@@ -1,6 +1,6 @@
 # Kani roadmap for Bald
 
-This is a proposed stopping point for the linker correctness work at
+This milestone covers linker correctness properties selected at
 [5a16c1fbb6](https://github.com/kevinheavey/bald/commit/5a16c1fbb6b938441bb0a5175327eff78bf51bab).
 The unit of progress is one stated property. Keep this list fixed through the
 milestone. Give newly discovered properties a separate list unless they
@@ -50,11 +50,11 @@ reads the index. Run the actual proofs separately with
   **Partial** means some part, smaller case or helper has evidence.
   **Sufficient** means the named bounded claim has passed. **Unsuitable**
   means Kani would have to assume the behavior of interest.
-- At this snapshot S has 1 sufficient, 25 partial and 41 open. A has 13
-  sufficient, 13 partial and 12 open. The **core milestone has 105 rows,
-  14 sufficient and 91 outstanding**. Track S and A separately so easy
-  work cannot compensate for an unsolved publication or ownership problem.
-  The 6 B and 6 C rows do not enter that denominator.
+- At the original `5a16c1fbb6` snapshot, S had 1 sufficient, 25 partial
+  and 41 open properties. A had 13 sufficient, 13 partial and 12 open.
+  That gave **14 of 105 core properties**. The checker reports current
+  counts for the active rows. Track S and A separately. The 6 B and 6 C
+  rows do not enter the denominator.
 - Close a row only with a linked production path, an independent oracle,
   stated bounds and assumptions, reachable witnesses for the material
   branches and a passing Kani run with unwind checks enabled. Record the
@@ -174,6 +174,17 @@ Cases sharing a proof file and harness use one clean baseline in that
 archive. Each edit is still applied and verified separately.
 
 ## Verification runs
+
+- Based on `c2bd22d132`, Kani 0.68.0. LAY6 passed 8/8 covers.
+  For GNU and LLD compare eight selectors against four sources (a,
+  a(a), a(b), b(a)) with explicit masks. Check ordinary matches, a
+  scoped exclusion after a guaranteed miss, an unaffected section
+  and an unbound registration. Inverting GNU archive eligibility and
+  confusing LLD selector kinds failed the exclusion and selection
+  checks respectively. The proof uses parsed shapes, split names and
+  fixed literal and prefix predicates. The native matrix exercises
+  parsing and binding. Nested scopes and general paths and globs
+  remain outside this proof.
 
 - Based on `95ba1e7e51`, Kani 0.68.0. INIT7 passed 2/2 covers.
   Two arbitrary 64-bit hashes populate tables of lengths 2, 0 and
@@ -733,8 +744,9 @@ archive. Each edit is still applied and verified separately.
 
 ## What the inventory measures
 
-The scan inspected 1,472 first-party crate manifests, their Rust sources,
-build scripts and test trees. It found 207 crates hosting Kani suites,
+The initial scan at `5a16c1fbb6` inspected 1,472 first-party crate
+manifests, their Rust sources, build scripts and test trees. It found
+207 crates hosting Kani suites,
 616 direct proof functions and 15 cases from three proof macros. These
 are source counts before target configuration. The audit used function
 bodies, proof bounds, tests, caller contracts and existing verification
@@ -754,16 +766,15 @@ code need separate review. The CLI keeps its own
 `verification/`, fuzz targets, fixtures and third-party libraries do not add
 to the Kani score.
 
-The tables name the property owner and related evidence. Each Sufficient
-row is deliberately narrow. Its linked harnesses passed again at the
-snapshot above. That run used Kani 0.68.0 and CBMC 6.11.0 on Linux,
-with 16 successful harnesses and 19 reached coverage goals across the 15
-Sufficient rows. Other links identify existing proof source only.
+The initial Linux run at `5a16c1fbb6` used Kani 0.68.0 and CBMC 6.11.0.
+It passed 16 harnesses and reached 19 coverage goals for the original
+14 core properties and OPT6. Later entries under **Verification runs**
+record the bounds and revisions for additional claims.
 
-The 14 core results are the intersection of this milestone and the checks
-confirmed here. Earlier work also covers many narrower properties and CLI
-families outside the milestone. The fraction 14/105 measures completion of
-this proposal. It cannot estimate the fraction of all bugs ruled out.
+Each sufficient row covers a specific contract. A related harness may
+check only part of it. The completion fraction measures progress through
+the selected properties and cannot estimate the fraction of all bugs
+ruled out.
 
 ## Publish and replay
 
@@ -815,7 +826,7 @@ this proposal. It cannot estimate the fraction of all bugs ruled out.
 | LAY3 | S | Sufficient | [layout-script-regions::check_spent](../crates/bald-layout-script-regions/src/checks.rs#L86) | [relaxed_placements_use_only_final_extents](../crates/bald-layout-script-regions/src/proofs.rs#L25) | A MEMORY region can overflow before relaxation and fit afterwards. Feed final cursors from two placements through usage accounting and rejection. Compare to wide endpoints, including an exact fit, one byte over and deletion removing a provisional excess. |
 | LAY4 | A | Sufficient | [script-expr::binary](../crates/bald-script-expr/src/eval.rs#L227) | [add_sub_bases_and_wrapped_coordinates](../crates/bald-script-expr/tests/kani/binary.rs#L65) | For addition and subtraction across number, location and section-relative operands, check the resulting base, numeric value or diagnostic against a table derived from both dialects. Include different sections, same-section cancellation and one wrap boundary. |
 | LAY5 | A | Sufficient | [script-number::scan_for](../crates/bald-script-number/src/lib.rs#L16) | [decimal_scales](../crates/bald-script-number/src/proofs.rs#L25) · [lld_literal_boundaries](../crates/bald-script-number/src/proofs.rs#L6) · [gnu_longest_token_and_value](../crates/bald-script-number/src/proofs.rs#L88) | LLD spellings leave GNU longest-match decisions open. Enumerate short ambiguous prefixes with a radix suffix, dollar symbol continuation and a multiplier. Compare value and exact consumed length with an independent token-choice table. |
-| LAY6 | A | Open | [script-file-match::matches_for](../crates/bald-script-file-match/src/lib.rs#L171) | — | An archive member, its containing file and a stand-alone file can share a basename. Compare selection with a table of explicit selectors and exclusions in both dialects. Include an unbound registration and a second matching pattern. |
+| LAY6 | A | Sufficient | [script-file-match::matches_for](../crates/bald-script-file-match/src/matches.rs#L22) | [file_selector_and_scoped_exclusion_masks](../crates/bald-script-file-match/src/proofs.rs#L131) | An archive member, its containing file and a stand-alone file can share a basename. Compare selection with a table of explicit selectors and exclusions in both dialects. Include an unbound registration and a second matching pattern. |
 | LAY7 | A | Sufficient | [input-rank::place](../crates/bald-input-rank/src/lib.rs#L67) | [least_monotone_shift](../crates/bald-input-rank/src/proofs.rs#L3) | For three arbitrary u32 rank and last-position pairs, a wider cursor checks minimal shifts, repeated ranks and exhaustion. No claim about arbitrary script length. |
 | ELF1 | S | Sufficient | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L83) | [two_elf64_places_are_encoded_once_in_loader_order](../crates/bald-elf-relr/tests/loader_proofs.rs#L8) · [adjacent_bitmaps_use_consecutive_63_word_windows](../crates/bald-elf-relr/tests/loader_proofs.rs#L39) · [elf32_loader_recovers_exactly_three_sites](../crates/bald-elf-relr/tests/loader_proofs.rs#L56) | Cover the ELF32 path. Decode three distinct aligned sites with an independent loader walk, spanning bitmap slots 30, 31 and 32 and a forced new base. Check order, width and absence of invented sites. |
 | ELF2 | S | Sufficient | [elf-relr::encode_auth](../crates/bald-elf-relr/src/lib.rs#L43) | [authenticated_loader_recovers_unique_sites](../crates/bald-elf-relr/tests/loader_proofs.rs#L111) | Three even addresses with duplicates and unequal residues modulo eight. Decode the stream with eight-byte bitmap steps. The emitted site set must equal the sorted unique input, including a residue change immediately after a bitmap. |

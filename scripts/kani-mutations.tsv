@@ -63,6 +63,8 @@ LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + off
 LAY3	layout-script-regions/checks.rs	relaxed_placements_use_only_final_extents	r.used > r.length	r.used >= r.length	result.is_ok() == (end <= limit)
 LAY4	script-expr/eval.rs	add_sub_bases_and_wrapped_coordinates	if !self.data {	if self.data {	result.is_err() == (expected == E)
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
+LAY6	script-file-match/matches.rs	file_selector_and_scoped_exclusion_masks	member.is_none() || EXCLUDE ||	member.is_none() || !EXCLUDE ||	kept == (exclude & bit == 0)
+LAY6.lld	script-file-match/lld_match.rs	file_selector_and_scoped_exclusion_masks	if self.kind == 1 {	if self.kind == 2 {	selected == (select & bit != 0)
 LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
 MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	MaybeUninit::new(0)	MaybeUninit::new(1)	table.entries[probe].get() == expected
