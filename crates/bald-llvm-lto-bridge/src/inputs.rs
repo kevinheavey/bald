@@ -89,8 +89,8 @@ impl Inputs<'_> {
         );
         let storage = abi::RequestStorage::new(request, resolutions);
         let mut output = Output {
-            linked: super::outputs::linked_file(request.strings[1])?,
-            suppress_pgo_mismatch: request.settings[0] & bald_lto_request::NO_PGO_WARN_MISMATCH != 0,
+            linked: super::outputs::linked_file(request.strings.linked_objects)?,
+            suppress_pgo_mismatch: request.settings.flags() & bald_lto_request::NO_PGO_WARN_MISMATCH != 0,
             ..Default::default()
         };
         // SAFETY: request descriptors and buffers remain live for the call; self
@@ -111,12 +111,12 @@ impl Inputs<'_> {
             ensure!(marker.objects.len() == 1, "missing LLVM skip index");
             Ok(marker.objects.pop().unwrap())
         })?;
-        if request.settings[0] & (bald_lto_request::INDEX_ONLY | bald_lto_request::REGULAR_OBJECT)
+        if request.settings.flags() & (bald_lto_request::INDEX_ONLY | bald_lto_request::REGULAR_OBJECT)
             == bald_lto_request::INDEX_ONLY
         {
             return Ok(super::Tasks::new());
         }
-        if request.settings[0] & bald_lto_request::EMIT_ASM != 0 {
+        if request.settings.flags() & bald_lto_request::EMIT_ASM != 0 {
             // Assembly text follows its module name and a NUL.
             for (task, text) in &mut output.tasks {
                 let name = output.names.get(task).map_or(&[][..], Vec::as_slice);

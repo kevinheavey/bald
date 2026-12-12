@@ -47,8 +47,8 @@ impl<'a> RequestStorage<'a> {
         let resolutions: Vec<Bytes> = resolutions.iter().map(|b| b.as_slice().into()).collect();
         Self {
             raw: RunRequest {
-                settings: request.settings,
-                strings: std::array::from_fn(|i| request.strings[i].into()),
+                settings: request.settings.words(),
+                strings: request.strings.into_wire().map(Into::into),
                 resolutions: resolutions.as_slice().into(),
             },
             _resolutions: resolutions,

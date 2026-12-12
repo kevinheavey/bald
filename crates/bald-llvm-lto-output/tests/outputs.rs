@@ -7,8 +7,8 @@ use std::{collections::BTreeSet, fs};
 fn request(flags: u32) -> Request<'static> {
     Request {
         discarded_comdats: vec![],
-        settings: [flags, 2, 2, 0, 1],
-        strings: [&[]; bald_lto_request::STRING_COUNT],
+        settings: bald_lto_request::Settings::checked([flags, 2, 2, 0, 1]).unwrap(),
+        strings: Default::default(),
         lists: std::array::from_fn(|_| vec![]),
         modules: vec![],
     }
@@ -42,9 +42,9 @@ fn skipped_inputs_get_mapped_directories_and_a_shared_serialized_marker() {
     let prefix = path_string(&dir, "nested");
     let mut q = request(EMIT_INDEXES | EMIT_IMPORTS);
     q.lists[0] = vec![b"old/a.o", b"old/b.o"];
-    q.strings[4] = b"old";
-    q.strings[5] = prefix.as_bytes();
-    q.strings[7] = b".o;.native";
+    q.strings.old_prefix = b"old";
+    q.strings.new_prefix = prefix.as_bytes();
+    q.strings.suffix_replace = b".o;.native";
     let mut calls = 0;
     outputs::finish(&q, &BTreeSet::new(), || {
         calls += 1;
@@ -68,7 +68,7 @@ fn disabled_indexes_do_nothing_and_imports_are_optional() {
     q.modules.push(module(name.as_bytes()));
     outputs::finish(&q, &BTreeSet::new(), || panic!("indexes disabled")).unwrap();
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-    q.settings[0] = EMIT_INDEXES;
+    q.settings = bald_lto_request::Settings::checked([EMIT_INDEXES, 2, 2, 0, 1]).unwrap();
     outputs::finish(&q, &BTreeSet::new(), || panic!("no skipped modules")).unwrap();
     assert!(fs::read(format!("{name}.thinlto.bc")).unwrap().is_empty());
     assert!(!std::path::Path::new(&format!("{name}.imports")).exists());
