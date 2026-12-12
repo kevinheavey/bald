@@ -91,6 +91,16 @@ impl<K> Payload<K> {
     pub const fn new(offset: u32, size: u32) -> Self {
         Self { offset, size, kind: core::marker::PhantomData }
     }
+
+    fn write_command(&self, out: &mut [u8], offset: &mut usize, cmd: u32) {
+        // These commands retain the planned file offset even for an empty payload.
+        let dataoff = match cmd {
+            LC_DATA_IN_CODE | LC_CODE_SIGNATURE => self.offset,
+            _ => present(self.offset, self.size),
+        };
+        let command = LinkeditDataCommand { cmd, cmdsize: LINKEDIT_DATA_CMD_SIZE, dataoff, datasize: self.size };
+        put(out, offset, bytemuck::bytes_of(&command));
+    }
 }
 pub enum Rebase {}
 pub enum Bind {}
@@ -186,19 +196,10 @@ pub fn write_header_and_commands(
     }
 
     if !header.options.no_function_starts {
-        write_function_starts(out, &mut offset, linkedit);
+        linkedit.func_starts.write_command(out, &mut offset, LC_FUNCTION_STARTS);
     }
     if !header.options.no_data_in_code {
-        put(
-            out,
-            &mut offset,
-            bytemuck::bytes_of(&LinkeditDataCommand {
-                cmd: LC_DATA_IN_CODE,
-                cmdsize: LINKEDIT_DATA_CMD_SIZE,
-                dataoff: linkedit.data_in_code.offset,
-                datasize: linkedit.data_in_code.size,
-            }),
-        );
+        linkedit.data_in_code.write_command(out, &mut offset, LC_DATA_IN_CODE);
     }
     if header.options.encryptable {
         let cryptoff = text_out
@@ -229,7 +230,7 @@ pub fn write_header_and_commands(
     }
 
     if !header.options.no_code_signature {
-        write_code_signature(out, &mut offset, linkedit);
+        linkedit.code_sig.write_command(out, &mut offset, LC_CODE_SIGNATURE);
     }
     if offset != commands_end {
         anyhow::bail!(
@@ -438,18 +439,8 @@ fn write_dyld_commands(out: &mut [u8], offset: &mut usize, header: &CommandHeade
         return;
     }
     if header.chained {
-        for (cmd, dataoff, size) in [
-            (LC_DYLD_CHAINED_FIXUPS, linkedit.chained.offset, linkedit.chained.size),
-            (LC_DYLD_EXPORTS_TRIE, linkedit.export.offset, linkedit.export.size),
-        ] {
-            let command = LinkeditDataCommand {
-                cmd,
-                cmdsize: LINKEDIT_DATA_CMD_SIZE,
-                dataoff: present(dataoff, size),
-                datasize: size,
-            };
-            put(out, offset, bytemuck::bytes_of(&command));
-        }
+        linkedit.chained.write_command(out, offset, LC_DYLD_CHAINED_FIXUPS);
+        linkedit.export.write_command(out, offset, LC_DYLD_EXPORTS_TRIE);
         return;
     }
 
@@ -551,16 +542,6 @@ fn put_padded_string<const HEADER_SIZE: u32>(out: &mut [u8], offset: &mut usize,
     }
 }
 
-fn write_function_starts(out: &mut [u8], offset: &mut usize, linkedit: &CommandLinkedit) {
-    let command = LinkeditDataCommand {
-        cmd: LC_FUNCTION_STARTS,
-        cmdsize: LINKEDIT_DATA_CMD_SIZE,
-        dataoff: present(linkedit.func_starts.offset, linkedit.func_starts.size),
-        datasize: linkedit.func_starts.size,
-    };
-    put(out, offset, bytemuck::bytes_of(&command));
-}
-
 fn write_uuid_and_build_version(out: &mut [u8], offset: &mut usize, header: &CommandHeader<'_>) {
     if !header.options.no_uuid {
         put(out, offset, &LC_UUID.to_le_bytes());
@@ -622,46 +603,24 @@ fn write_dynamic_executable_commands(
 }
 
 fn write_unix_thread(out: &mut [u8], offset: &mut usize, arch: Arch, entry_addr: u64) {
-    let mut thread = Vec::new();
-    thread.extend_from_slice(&LC_UNIXTHREAD.to_le_bytes());
-    match arch {
-        Arch::Arm64 => {
-            let state_size = 8 + 8 + ARM_THREAD_STATE64_COUNT * 4;
-            thread.extend_from_slice(&state_size.to_le_bytes());
-            thread.extend_from_slice(&ARM_THREAD_STATE64.to_le_bytes());
-            thread.extend_from_slice(&ARM_THREAD_STATE64_COUNT.to_le_bytes());
-            let mut registers = [0u64; 33];
-            registers[32] = entry_addr;
-            for register in registers {
-                thread.extend_from_slice(&register.to_le_bytes());
-            }
-            thread.extend_from_slice(&0u32.to_le_bytes());
-            thread.extend_from_slice(&0u32.to_le_bytes());
-        }
-        Arch::X86_64 => {
-            let state_size = 8 + 8 + X86_THREAD_STATE64_COUNT * 4;
-            thread.extend_from_slice(&state_size.to_le_bytes());
-            thread.extend_from_slice(&X86_THREAD_STATE64.to_le_bytes());
-            thread.extend_from_slice(&X86_THREAD_STATE64_COUNT.to_le_bytes());
-            let mut registers = [0u64; 21];
-            registers[16] = entry_addr;
-            for register in registers {
-                thread.extend_from_slice(&register.to_le_bytes());
-            }
-        }
+    // The state count is in 32-bit words. The PC is the only nonzero
+    // register, at 64-bit slot 32 on arm64 and slot 16 (RIP) on x86-64.
+    let (flavor, count, pc) = match arch {
+        Arch::Arm64 => (ARM_THREAD_STATE64, ARM_THREAD_STATE64_COUNT, 32),
+        Arch::X86_64 => (X86_THREAD_STATE64, X86_THREAD_STATE64_COUNT, 16),
+    };
+    let size = 16 + count * 4;
+    let thread = &mut out[*offset..*offset + size as usize];
+    let mut at = 0;
+    for field in [LC_UNIXTHREAD, size, flavor, count] {
+        put(thread, &mut at, &field.to_le_bytes());
     }
-    put(out, offset, &thread);
+    thread[at..].fill(0);
+    at += pc * 8;
+    put(thread, &mut at, &entry_addr.to_le_bytes());
+    *offset += thread.len();
 }
 
-fn write_code_signature(out: &mut [u8], offset: &mut usize, linkedit: &CommandLinkedit) {
-    let command = LinkeditDataCommand {
-        cmd: LC_CODE_SIGNATURE,
-        cmdsize: LINKEDIT_DATA_CMD_SIZE,
-        dataoff: linkedit.code_sig.offset,
-        datasize: linkedit.code_sig.size,
-    };
-    put(out, offset, bytemuck::bytes_of(&command));
-}
 struct SegmentInputs<'a> {
     name: &'a str,
     vmaddr: u64,

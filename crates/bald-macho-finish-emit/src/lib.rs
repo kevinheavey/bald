@@ -523,18 +523,8 @@ fn emit_parts(
         assign_indirect_starts(&mut sections, stubs_section, got_section, tlvp_section, stub_slots, got_slots)?;
         let symbol_bytes: &[u8] = bytemuck::cast_slice(&nlists);
         let indirect_bytes: &[u8] = bytemuck::cast_slice(&indirect);
-        let payload = LinkeditPayload {
-            rebase: &rebase,
-            bind: &bind,
-            weak_bind: &weak_bind,
-            chained: &chained_fixups,
-            export: &export,
-            function_starts: &function_starts,
-            data_in_code: &data_in_code,
-            symtab: symbol_bytes,
-            indirect: indirect_bytes,
-            strtab: &strtab,
-        };
+        let payload =
+            LinkeditPayload { symtab: symbol_bytes, indirect: indirect_bytes, strtab: &strtab, ..before_symtab };
         let mut layout = LinkeditLayout::new(linkedit_fileoff, &payload, signature_path, signed)?;
         if options.commands.header.incremental {
             let strings_at = layout.strtab + bald_macho_linkedit::incremental_strings_room(payload.symtab.len());

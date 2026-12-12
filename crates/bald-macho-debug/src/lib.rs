@@ -1,5 +1,6 @@
 pub mod address;
 
+use bald_binary_read::Cursor;
 use bald_macho_input::MachoObject;
 use std::path::{Path, PathBuf};
 
@@ -125,17 +126,17 @@ pub fn dwarf_source_path(obj: &MachoObject) -> Option<String> {
 fn source_path<'a>(sect: impl Fn(&str) -> Option<&'a [u8]>) -> Option<String> {
     let info = sect("__debug_info")?;
 
-    let mut units = Cur::new(info);
-    while !units.bytes.remaining().is_empty() {
-        let initial = units.u32()?;
+    // All cursor reads are bounds checked and return None past the end.
+    let mut units = Cursor::new(info);
+    while !units.is_done() {
+        let initial = units.read_u32_le()?;
         let wide = initial == u32::MAX;
-        let size = if wide { units.u64()? } else { u64::from(initial) };
+        let size = if wide { units.read_u64_le()? } else { u64::from(initial) };
         if !wide && initial >= 0xffff_fff0 {
             return None;
         }
         let size = usize::try_from(size).ok()?;
-        let body = units.bytes.remaining().get(..size)?;
-        units.skip(size)?;
+        let body = units.take(size)?;
         let source = if wide { unit_source_path::<true>(&sect, body) } else { unit_source_path::<false>(&sect, body) };
         if source.is_some() {
             return source;
@@ -147,16 +148,16 @@ fn source_path<'a>(sect: impl Fn(&str) -> Option<&'a [u8]>) -> Option<String> {
 fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8]>, body: &[u8]) -> Option<String> {
     let abbrev = sect("__debug_abbrev")?;
     // Unit-local bounds prevent a truncated header from borrowing the next unit.
-    let mut p = Cur::new(body);
-    let version = p.u16()?;
+    let mut p = Cursor::new(body);
+    let version = p.read_u16_le()?;
     if !(2..=5).contains(&version) {
         return None;
     }
     let offset_size = if WIDE { 8 } else { 4 };
     let (abbrev_off, addr_size) = if version == 5 {
-        let unit_type = p.u8()?;
-        let addr_size = p.u8()?;
-        let off = p.offset(WIDE)?;
+        let unit_type = p.read_u8()?;
+        let addr_size = p.read_u8()?;
+        let off = read_offset(&mut p, WIDE)?;
         p.skip(match unit_type {
             1 | 3 => 0,
             4 | 5 => 8,
@@ -167,30 +168,30 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
         })?;
         (off, addr_size)
     } else {
-        let off = p.offset(WIDE)?;
-        (off, p.u8()?)
+        let off = read_offset(&mut p, WIDE)?;
+        (off, p.read_u8()?)
     };
     if !matches!(addr_size, 4 | 8) {
         return None;
     }
 
-    let code = p.uleb()?;
-    let mut a = Cur::new(abbrev.get(usize::try_from(abbrev_off).ok()?..)?);
+    let code = p.read_uleb128().ok()?;
+    let mut a = Cursor::new(abbrev.get(usize::try_from(abbrev_off).ok()?..)?);
     loop {
-        let c = a.uleb()?;
+        let c = a.read_uleb128().ok()?;
         if c == 0 {
             return None; // end of table without finding it
         }
-        let _tag = a.uleb()?;
-        let _has_children = a.u8()?;
+        let _tag = a.read_uleb128().ok()?;
+        let _has_children = a.read_u8()?;
         if c == code {
             break;
         }
         loop {
-            let at = a.uleb()?;
-            let form = a.uleb()?;
+            let at = a.read_uleb128().ok()?;
+            let form = a.read_uleb128().ok()?;
             if form == 0x21 {
-                a.uleb()?; // DW_FORM_implicit_const carries its value here
+                a.read_uleb128().ok()?; // DW_FORM_implicit_const carries its value here
             }
             if at == 0 && form == 0 {
                 break;
@@ -212,85 +213,53 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
     let mut dir_index = None;
     let mut string_base = None;
     loop {
-        let at = a.uleb()?;
-        let form = a.uleb()?;
-        let implicit = if form == 0x21 { Some(a.sleb()?) } else { None };
+        let at = a.read_uleb128().ok()?;
+        let form = a.read_uleb128().ok()?;
+        let implicit = if form == 0x21 { Some(a.read_sleb128().ok()?) } else { None };
         if at == 0 && form == 0 {
             break;
         }
         if at == 0x72 {
             // DW_AT_str_offsets_base
-            string_base = Some(p.offset(WIDE)?);
-            if (name.is_some() || name_index.is_some())
-                && (comp_dir.is_some() || dir_index.is_some())
-                && (string_base.is_some() || (name_index.is_none() && dir_index.is_none()))
-            {
-                break;
-            }
-            continue;
-        }
-        if at == DW_AT_NAME || at == DW_AT_COMP_DIR {
-            let index = match form {
-                0x1a => Some(p.uleb()?),
-                0x25 => Some(u64::from(p.u8()?)),
-                0x26 => Some(u64::from(p.u16()?)),
-                0x27 => Some(u64::from(u32::from_le_bytes([p.u8()?, p.u8()?, p.u8()?, 0]))),
-                0x28 => Some(u64::from(p.u32()?)),
-                _ => None,
-            };
-            if let Some(index) = index {
-                if at == DW_AT_NAME {
-                    name_index = Some(index);
-                } else {
-                    dir_index = Some(index);
+            string_base = Some(read_offset(&mut p, WIDE)?);
+        } else if at == DW_AT_NAME || at == DW_AT_COMP_DIR {
+            let (value, index) =
+                if at == DW_AT_NAME { (&mut name, &mut name_index) } else { (&mut comp_dir, &mut dir_index) };
+            match form {
+                0x1a => *index = Some(p.read_uleb128().ok()?),
+                0x25 => *index = Some(u64::from(p.read_u8()?)),
+                0x26 => *index = Some(u64::from(p.read_u16_le()?)),
+                0x27 => *index = Some(u64::from(u32::from_le_bytes([p.read_u8()?, p.read_u8()?, p.read_u8()?, 0]))),
+                0x28 => *index = Some(u64::from(p.read_u32_le()?)),
+                0x08 => *value = read_string(&mut p), // DW_FORM_string, inline
+                // DW_FORM_strp and DW_FORM_line_strp index different string sections.
+                0x0e | 0x1f => {
+                    let off = usize::try_from(read_offset(&mut p, WIDE)?).ok()?;
+                    let section = if form == 0x0e { "__debug_str" } else { "__debug_line_str" };
+                    *value = cstr_at(sect(section)?, off);
                 }
-                if (name.is_some() || name_index.is_some())
-                    && (comp_dir.is_some() || dir_index.is_some())
-                    && (string_base.is_some() || (name_index.is_none() && dir_index.is_none()))
-                {
-                    break;
-                }
-                continue;
-            }
-            let value = match form {
-                0x08 => p.cstr(), // DW_FORM_string, inline
-                0x0e => {
-                    // DW_FORM_strp: offset into __debug_str
-                    let off = usize::try_from(p.offset(WIDE)?).ok()?;
-                    cstr_at(sect("__debug_str")?, off)
-                }
-                0x1f => {
-                    // DW_FORM_line_strp: offset into __debug_line_str
-                    let off = usize::try_from(p.offset(WIDE)?).ok()?;
-                    cstr_at(sect("__debug_line_str")?, off)
-                }
-                // DW_FORM_implicit_const occupies no bytes in the DIE.
-                _ if implicit.is_some() => None,
-                // Any other form: step over it, so a later attribute still
-                // reads from its own offset.
                 _ => {
-                    skip_form(&mut p, form, offset_size, addr_size, version)?;
-                    None
+                    // Step over other forms so the next attribute reads from its own offset.
+                    // DW_FORM_implicit_const occupies no bytes in the DIE.
+                    if implicit.is_none() {
+                        skip_form(&mut p, form, offset_size, addr_size, version)?;
+                    }
+                    *value = None;
                 }
-            };
-            if at == DW_AT_NAME {
-                name = value;
-            } else {
-                comp_dir = value;
             }
-            if (name.is_some() || name_index.is_some())
-                && (comp_dir.is_some() || dir_index.is_some())
-                && (string_base.is_some() || (name_index.is_none() && dir_index.is_none()))
-            {
-                break;
+        } else {
+            if implicit.is_none() {
+                skip_form(&mut p, form, offset_size, addr_size, version)?;
             }
             continue;
         }
-        // Not it: step over the value.
-        if implicit.is_some() {
-            continue; // DW_FORM_implicit_const occupies no bytes in the DIE
+
+        if (name.is_some() || name_index.is_some())
+            && (comp_dir.is_some() || dir_index.is_some())
+            && (string_base.is_some() || (name_index.is_none() && dir_index.is_none()))
+        {
+            break;
         }
-        skip_form(&mut p, form, offset_size, addr_size, version)?;
     }
     let table = if name_index.is_some() || dir_index.is_some() {
         Some((indexed_table(sect("__debug_str_offs")?, string_base)?, sect("__debug_str")?))
@@ -317,24 +286,22 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
 }
 
 fn indexed_table(offs: &[u8], base: Option<u64>) -> Option<(&[u8], bool)> {
-    let mut position = 0usize;
-    while position < offs.len() {
-        let mut header = Cur::new(offs.get(position..)?);
-        let initial = header.u32()?;
+    let mut header = Cursor::new(offs);
+    let base = base.map(usize::try_from).transpose().ok()?;
+    while !header.is_done() {
+        let initial = header.read_u32_le()?;
         let wide = initial == u32::MAX;
-        let length = if wide { header.u64()? } else { u64::from(initial) };
-        let start = position.checked_add(if wide { 12 } else { 4 })?;
-        let end = start.checked_add(usize::try_from(length).ok()?)?;
-        let mut table = Cur::new(offs.get(start..end)?);
-        if table.u16()? != 5 || table.u16()? != 0 {
+        let length = if wide { header.read_u64_le()? } else { u64::from(initial) };
+        let start = header.position();
+        let mut table = Cursor::new(header.take(usize::try_from(length).ok()?)?);
+        if table.read_u16_le()? != 5 || table.read_u16_le()? != 0 {
             return None;
         }
-        let entries = start.checked_add(4)?;
-        let requested = base.map(usize::try_from).transpose().ok()?.unwrap_or(entries);
-        if entries <= requested && requested <= end {
-            return Some((offs.get(requested..end)?, wide));
+        let entries = start + table.position();
+        let requested = base.unwrap_or(entries);
+        if (entries..=header.position()).contains(&requested) {
+            return Some((offs.get(requested..header.position())?, wide));
         }
-        position = end;
     }
     None
 }
@@ -342,129 +309,72 @@ fn indexed_table(offs: &[u8], base: Option<u64>) -> Option<(&[u8], bool)> {
 fn indexed_string<'a>((entries, wide): (&[u8], bool), strings: &'a [u8], index: u64) -> Option<&'a str> {
     let width = if wide { 8 } else { 4 };
     let at = usize::try_from(index).ok()?.checked_mul(width)?;
-    let mut value = Cur::new(entries.get(at..)?);
-    cstr_at(strings, usize::try_from(value.offset(wide)?).ok()?)
+    let mut value = Cursor::at(entries, at)?;
+    cstr_at(strings, usize::try_from(read_offset(&mut value, wide)?).ok()?)
+}
+
+fn read_offset(p: &mut Cursor<'_>, wide: bool) -> Option<u64> {
+    if wide { p.read_u64_le() } else { p.read_u32_le().map(u64::from) }
 }
 
 fn cstr_at(sec: &[u8], off: usize) -> Option<&str> {
-    let rest = sec.get(off..)?;
+    read_string(&mut Cursor::at(sec, off)?)
+}
+
+fn read_string<'a>(p: &mut Cursor<'a>) -> Option<&'a str> {
+    let rest = p.remaining();
     let end = rest.iter().position(|&b| b == 0)?;
+    p.skip(end + 1)?;
     std::str::from_utf8(&rest[..end]).ok()
 }
 
 /// Advance past one attribute value. Returns None for any form whose size
 /// cannot be determined, which aborts the whole read rather than desynchronise.
-fn skip_form(p: &mut Cur, form: u64, offset_size: usize, addr_size: u8, version: u16) -> Option<()> {
+fn skip_form(p: &mut Cursor<'_>, form: u64, offset_size: usize, addr_size: u8, version: u16) -> Option<()> {
     let n = match form {
-        0x01 => usize::from(addr_size),      // addr (64-bit targets only, as here)
-        0x0b => 1,                           // data1
-        0x05 => 2,                           // data2
-        0x06 => 4,                           // data4
-        0x07 => 8,                           // data8
-        0x1e => 16,                          // data16
-        0x08 => return p.cstr().map(|_| ()), // string
-        0x09 => p.uleb()? as usize,          // block
-        0x0a => p.u8()? as usize,            // block1
-        0x03 => p.u16()? as usize,           // block2: a u16 length, then the bytes
-        0x04 => p.u32()? as usize,           // block4: a u32 length, then the bytes
-        0x0c => 1,                           // flag
-        0x19 => 0,                           // flag_present
-        0x0d => return p.sleb().map(|_| ()), // sdata
-        0x0f => return p.uleb().map(|_| ()), // udata
-        0x0e | 0x17 | 0x1f => offset_size,
-        0x10 => {
-            if version == 2 {
-                usize::from(addr_size)
-            } else {
-                offset_size
-            }
-        } // strp, sec_offset, line_strp, ref_addr(32-bit)
-        0x11 => 1,                           // ref1
-        0x12 => 2,                           // ref2
-        0x13 => 4,                           // ref4
-        0x14 => 8,                           // ref8
-        0x15 => return p.uleb().map(|_| ()), // ref_udata
+        0x01 => usize::from(addr_size),                   // addr (64-bit targets only, as here)
+        0x0b | 0x0c | 0x11 | 0x25 | 0x29 => 1,            // data1, flag, ref1, strx1, addrx1
+        0x05 | 0x12 | 0x26 | 0x2a => 2,                   // data2, ref2, strx2, addrx2
+        0x27 | 0x2b => 3,                                 // strx3, addrx3
+        0x06 | 0x13 | 0x28 | 0x2c => 4,                   // data4, ref4, strx4, addrx4
+        0x07 | 0x14 | 0x20 => 8,                          // data8, ref8, ref_sig8
+        0x1e => 16,                                       // data16
+        0x08 => return read_string(p).map(|_| ()),        // string
+        0x09 | 0x18 => p.read_uleb128().ok()? as usize,   // block, exprloc
+        0x0a => p.read_u8()? as usize,                    // block1
+        0x03 => p.read_u16_le()? as usize,                // block2: a u16 length, then the bytes
+        0x04 => p.read_u32_le()? as usize,                // block4: a u32 length, then the bytes
+        0x19 => 0,                                        // flag_present
+        0x0d => return p.read_sleb128().ok().map(|_| ()), // sdata
+        // udata, ref_udata, strx, addrx, loclistx, rnglistx
+        0x0f | 0x15 | 0x1a | 0x1b | 0x22 | 0x23 => return p.read_uleb128().ok().map(|_| ()),
+        0x10 if version == 2 => usize::from(addr_size), // DWARF 2 ref_addr
+        0x0e | 0x10 | 0x17 | 0x1f => offset_size,       // strp, ref_addr, sec_offset, line_strp
         0x16 => {
             // indirect: the form itself is in the data
-            let f = p.uleb()?;
+            let f = p.read_uleb128().ok()?;
             return skip_form(p, f, offset_size, addr_size, version);
         }
-        0x18 => p.uleb()? as usize,          // exprloc
-        0x1a => return p.uleb().map(|_| ()), // strx
-        0x25 => 1,                           // strx1
-        0x1b => return p.uleb().map(|_| ()), // addrx
-        0x20 => 8,                           // ref_sig8
-        0x22 => return p.uleb().map(|_| ()), // loclistx
-        0x23 => return p.uleb().map(|_| ()), // rnglistx
-        0x26 => 2,                           // strx2
-        0x27 => 3,                           // strx3
-        0x28 => 4,                           // strx4
-        0x29 => 1,                           // addrx1
-        0x2a => 2,                           // addrx2
-        0x2b => 3,                           // addrx3
-        0x2c => 4,                           // addrx4
         _ => return None,
     };
     p.skip(n)
 }
 
-/// A bounds-checked cursor. Every read returns None past the end rather than
-/// panicking: this is parsing attacker-shaped input in the general case.
-struct Cur<'a> {
-    bytes: bald_binary_read::Cursor<'a>,
-}
-
-impl<'a> Cur<'a> {
-    fn new(d: &'a [u8]) -> Self {
-        Cur { bytes: bald_binary_read::Cursor::new(d) }
-    }
-    fn skip(&mut self, n: usize) -> Option<()> {
-        self.bytes.skip(n)
-    }
-    fn u8(&mut self) -> Option<u8> {
-        self.bytes.read_u8()
-    }
-    fn u16(&mut self) -> Option<u16> {
-        self.bytes.read_u16_le()
-    }
-    fn u32(&mut self) -> Option<u32> {
-        self.bytes.read_u32_le()
-    }
-    fn u64(&mut self) -> Option<u64> {
-        self.bytes.read_u64_le()
-    }
-    fn offset(&mut self, wide: bool) -> Option<u64> {
-        if wide { self.u64() } else { self.u32().map(u64::from) }
-    }
-    fn uleb(&mut self) -> Option<u64> {
-        self.bytes.read_uleb128().ok()
-    }
-    fn sleb(&mut self) -> Option<i64> {
-        self.bytes.read_sleb128().ok()
-    }
-    fn cstr(&mut self) -> Option<&'a str> {
-        let rest = self.bytes.remaining();
-        let end = rest.iter().position(|&b| b == 0)?;
-        self.bytes.skip(end + 1)?;
-        std::str::from_utf8(&rest[..end]).ok()
-    }
-}
-
 #[cfg(test)]
 mod leb_tests {
-    use super::Cur;
+    use super::Cursor;
 
     #[test]
     fn sized_blocks_skip_their_contents() {
         // block2: length 3, three bytes, then the next value.
         let block2 = [3, 0, 0xaa, 0xbb, 0xcc, 0x42];
-        let mut p = Cur::new(&block2);
+        let mut p = Cursor::new(&block2);
         super::skip_form(&mut p, 0x03, 4, 8, 4).unwrap();
-        assert_eq!(p.u8(), Some(0x42));
+        assert_eq!(p.read_u8(), Some(0x42));
         let block4 = [2, 0, 0, 0, 0xaa, 0xbb, 0x42];
-        let mut p = Cur::new(&block4);
+        let mut p = Cursor::new(&block4);
         super::skip_form(&mut p, 0x04, 4, 8, 4).unwrap();
-        assert_eq!(p.u8(), Some(0x42));
+        assert_eq!(p.read_u8(), Some(0x42));
     }
 }
 

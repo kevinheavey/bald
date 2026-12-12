@@ -127,43 +127,6 @@ pub fn rebuild(
     providers: &FxHashMap<String, i64>,
     uses: &FxHashMap<usize, (i64, i64)>,
 ) -> Result<Tail, String> {
-    rebuild_in(
-        par,
-        file,
-        image,
-        overlay,
-        mini,
-        state,
-        renamed,
-        dyld,
-        options,
-        slots,
-        new_exports,
-        strengths,
-        weak_def_imports,
-        providers,
-        uses,
-    )
-}
-
-#[expect(clippy::too_many_arguments)]
-fn rebuild_in(
-    par: &bald_par::Par,
-    file: &File,
-    image: &OutputImage,
-    overlay: &mut Overlay<'_, '_>,
-    mini: &Mini,
-    state: &StateView<'_>,
-    renamed: &[(String, String)],
-    dyld: &Dyld,
-    options: SymbolOptions<'_>,
-    slots: &[NewSlots],
-    new_exports: Option<&[u8]>,
-    strengths: &FxHashMap<String, bool>,
-    weak_def_imports: &FxHashSet<Vec<u8>>,
-    providers: &FxHashMap<String, i64>,
-    uses: &FxHashMap<usize, (i64, i64)>,
-) -> Result<Tail, String> {
     let base = image.base();
     let symtab = image.symtab;
     let string_end = u64::from(symtab.stroff) + u64::from(symtab.strsize);
