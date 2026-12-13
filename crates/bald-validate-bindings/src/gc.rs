@@ -12,6 +12,7 @@ pub fn discarded(
     bindings: &Bindings<'_>,
     groups: &bald_validate_groups::Selection,
     width: impl Fn(u32) -> Option<usize>,
+    client: bool,
 ) -> Result<Discarded, Error> {
     let (file, row) = bindings.root();
     let mut pending = vec![(file, objects[file].symbols[row].section)];
@@ -69,6 +70,11 @@ pub fn discarded(
         pending.extend(groups.associated(id));
         for &index in refs.get(&id).into_iter().flatten() {
             let sym = objects[file].symbols[index];
+            // An undefined import cannot root any executable input
+            // section. Client resolution still owes each live demand.
+            if client && sym.section == 0 && sym.bind != 0 && !bindings.defs.contains_key(sym.name) {
+                continue;
+            }
             if let Some((owner, row)) = bindings.target(file, index, sym)? {
                 let target = objects[owner].symbols[row].section;
                 if matches!(target, crate::SHN_ABS | crate::SHN_COMMON) {
@@ -126,9 +132,14 @@ fn every_three_node_graph_matches_simple_paths() {
                 obj.relas.push(Rela { section, symbol, offset: 8 * (symbol - 2) as u64, kind: 1, addend: 0 });
             }
         }
-        let dead =
-            discarded(std::slice::from_ref(&obj), &bindings, &bald_validate_groups::Selection::default(), |_| Some(8))
-                .unwrap();
+        let dead = discarded(
+            std::slice::from_ref(&obj),
+            &bindings,
+            &bald_validate_groups::Selection::default(),
+            |_| Some(8),
+            false,
+        )
+        .unwrap();
         for b in 2..=4 {
             let live = edge(1, b)
                 || (2..=4).any(|a| edge(1, a) && (edge(a, b) || (2..=4).any(|mid| edge(a, mid) && edge(mid, b))));

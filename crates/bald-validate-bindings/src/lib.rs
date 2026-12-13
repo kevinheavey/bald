@@ -306,6 +306,9 @@ impl<'a> Bindings<'a> {
             };
             Ok::<_, Error>((section, address))
         };
+        // CRT validation has already required the exact owner, visibility
+        // and value of each generated anchor when a clone table is present.
+        let anchors = client && objects.iter().flat_map(|o| &o.sections).any(|s| s.name == b".tm_clone_table");
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
@@ -313,6 +316,9 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction("unexplained IFUNC definition".into()));
             }
             if bald_validate_startup::is_boundary(s.name) {
+                continue;
+            }
+            if anchors && local(s) && matches!(s.name, b"_GLOBAL_OFFSET_TABLE_" | b"_DYNAMIC") {
                 continue;
             }
             if local(s) && s.name == b"_GLOBAL_OFFSET_TABLE_" && out.kind == 2 {

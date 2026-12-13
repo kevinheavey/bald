@@ -106,3 +106,5 @@ pub fn inventory(
 }
 
 pub mod hosted;
+
+pub mod library;

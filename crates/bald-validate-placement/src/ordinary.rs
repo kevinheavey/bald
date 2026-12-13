@@ -42,7 +42,7 @@ pub fn family(name: &[u8]) -> Option<&'static [u8]> {
         }
         if let Some(suffix) = name.strip_prefix(base).and_then(|n| n.strip_prefix(b".")) {
             let first = suffix.split(|&b| b == b'.').next()?;
-            if first.is_empty()
+            if first.is_empty() && !suffix.starts_with(b".L")
                 || base == b".text"
                     && matches!(first, b"hot" | b"unlikely" | b"startup" | b"exit" | b"sorted" | b"cold")
                 || base == b".data" && matches!(first, b"rel" | b"relro")
@@ -216,8 +216,9 @@ impl Layout {
             };
             if s.size != expected || sections.insert(name, idx).is_some() {
                 return Err(Error::Contradiction(format!(
-                    "duplicate or wrong extent for {:?}",
-                    String::from_utf8_lossy(name)
+                    "duplicate or wrong extent for {:?}, expected {expected:#x} got {:#x}",
+                    String::from_utf8_lossy(name),
+                    s.size
                 )));
             }
         }

@@ -106,6 +106,16 @@ impl Rebases {
         Ok(word)
     }
 
+    /// A client may also have an aligned GOT word used by a local,
+    /// unrelaxed code reference. Its target and use are checked by the
+    /// ordinary instruction validator, never inferred from this addend.
+    pub fn insert_got(&mut self, place: u64, word: u64) -> Result<(), ReadError> {
+        if !place.is_multiple_of(8) || self.sites.insert(place, (word, self.mode == Mode::Relr)).is_some() {
+            return Err("duplicate or misaligned local GOT pointer".into());
+        }
+        Ok(())
+    }
+
     /// Consume the RELATIVE prefix of .rela.dyn and all RELR entries.
     /// Return the prefix length and the number of expanded packed sites.
     /// The caller checks all remaining .rela.dyn records and table tags.

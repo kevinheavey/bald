@@ -25,6 +25,7 @@ bald-validate-startup = { path = "../bald-validate-startup" }
 bald-validate-bindings = { path = "../bald-validate-bindings" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-pie = { path = "../bald-validate-pie" }
+bald-validate-mapping = { path = "../bald-validate-mapping" }
 bald-validate-placement = { path = "../bald-validate-placement" }
 bald-validate-merge = { path = "../bald-validate-merge" }
 bald-validate-archive = { path = "../bald-validate-archive" }

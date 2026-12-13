@@ -146,6 +146,45 @@ fn validate<'a>(input: &[u8], output: &'a [u8], req: Request<'_>) -> Result<Clie
 }
 
 #[test]
+fn versioned_personality_pointer_needs_no_plt_or_got_slot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let provider = Provider::build(dir, "a", 1);
+    let library = provider.validate();
+    let deps = [Dependency { library: &library, as_needed: true }];
+    let req = request(&deps);
+    let input = assemble(
+        dir,
+        r#"
+        .globl _start
+        .text
+        _start: ret
+        .section .data.rel.local.DW.ref.public,"aw",@progbits
+        .p2align 3
+        .weak DW.ref.public
+        .hidden DW.ref.public
+        .type DW.ref.public,@object
+        DW.ref.public: .quad public
+        .size DW.ref.public,8
+    "#,
+    );
+    let output = link_input(dir, req);
+    let (report, client) = validate_client(&[&input], &output, req, false).unwrap();
+    assert_eq!((report.fields, report.dynamic_fields), (1, 1));
+    let [import] = client.imports() else { panic!("expected one import") };
+    assert_eq!((import.version, import.plt, import.got), (Some(b"V1".as_slice()), None, None));
+    let image = parse_pie(&output).unwrap();
+    let rela = section(&image, b".rela.dyn");
+    assert_eq!(rela.size, 24);
+    for offset in [0, 8, 12, 16] {
+        let mut bad = output.clone();
+        bad[rela.offset as usize + offset] ^= 1;
+        let err = validate_client(&[&input], &bad, req, false).unwrap_err();
+        assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong DW.ref relocation")), "{err}");
+    }
+}
+
+#[test]
 fn first_provider_supplies_the_default_version_in_either_order() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

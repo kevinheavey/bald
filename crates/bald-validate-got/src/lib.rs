@@ -1,4 +1,4 @@
-//! Static x86-64 GOT references. Prove the observed instruction uses the
+//! Local x86-64 GOT references. Prove the observed instruction uses the
 //! resolved input target, directly or through an accounted-for GOT entry.
 #![forbid(unsafe_code)]
 
@@ -7,7 +7,7 @@ mod instruction;
 pub mod tls;
 
 use bald_validate_elf::{Elf, Rela, Section};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -32,8 +32,11 @@ pub struct Table<'a> {
     got: Option<Section<'a>>,
     plt: bool,
     incremental: bool,
+    extra_words: usize,
     referenced: bool,
     dynamic_tls: bool,
+    pie: bool,
+    local: BTreeMap<u64, (u64, bool)>,
     helper_reservation: bool,
     helper_removed: bool,
     slots: BTreeSet<usize>,
@@ -44,6 +47,14 @@ impl<'a> Table<'a> {
     /// slot rather than a fixed displacement.
     pub fn client() -> Self {
         Self { dynamic_tls: true, ..Self::default() }
+    }
+
+    /// Candidate local words from a client GOT after removing the PLT
+    /// prefix and all import slots. The client checker separately binds
+    /// each PIE word to exactly one RELATIVE or packed relocation.
+    pub fn client_with_locals(pie: bool, words: &BTreeMap<u64, u64>) -> Self {
+        let local = words.iter().map(|(&site, &word)| (site, (word, false))).collect();
+        Self { pie, local, ..Self::client() }
     }
 
     /// Check the generated metadata. Load permissions and RELRO are checked
@@ -101,7 +112,15 @@ impl<'a> Table<'a> {
         if got.is_some() && plt.is_none() {
             return Err(Error::Contradiction("missing static .got.plt".into()));
         }
-        Ok(Self { got, plt: plt.is_some(), incremental, helper_reservation, ..Self::default() })
+        // The layout independently accounts for the complete .data.rel.ro.
+        // Its incremental spare is included in .got. Truncate to a quarter
+        // of the section, then round up separately to a pair of words.
+        let extra_words = out
+            .sections
+            .iter()
+            .find(|s| s.name == b".data.rel.ro" && s.flags & 2 != 0)
+            .map_or(0, |s| (s.data.len() / 4).div_ceil(16) * 2);
+        Ok(Self { got, plt: plt.is_some(), incremental, extra_words, helper_reservation, ..Self::default() })
     }
 
     /// A live local-exec TLS relocation can request the static GOT PLT
@@ -123,7 +142,20 @@ impl<'a> Table<'a> {
     ) -> Result<Range<usize>, Error> {
         let (range, reference) = instruction::check(original, actual, base, r)?;
         let observed = match reference {
-            instruction::Reference::Direct(value) => value,
+            // Equal unbiased bits do not make a register immediate
+            // equivalent to a pointer adjusted by the PIE's load bias.
+            instruction::Reference::Immediate(_) if self.pie => {
+                return Err(Error::Contradiction("absolute GOT relaxation in PIE".into()));
+            }
+            instruction::Reference::Direct(value) | instruction::Reference::Immediate(value) => value,
+            instruction::Reference::Slot(address) if self.dynamic_tls => {
+                let (word, used) = self
+                    .local
+                    .get_mut(&address)
+                    .ok_or_else(|| Error::Contradiction(format!("not a local GOT slot at {address:#x}")))?;
+                *used = true;
+                *word
+            }
             instruction::Reference::Slot(address) => {
                 let Some(got) = self.got else {
                     return Err(Error::Contradiction("missing .got for indirect reference".into()));
@@ -147,8 +179,11 @@ impl<'a> Table<'a> {
     }
 
     /// The incremental linker reserves 16 KiB after rounding the used prefix
-    /// up to 16 bytes. No nonzero spare entry is allowed.
+    /// up to 16 bytes, plus any .data.rel.ro spare. All spare entries must be zero.
     pub fn finish(self) -> Result<(), Error> {
+        if self.local.values().any(|&(_, used)| !used) {
+            return Err(Error::Contradiction("unreferenced local client GOT slot".into()));
+        }
         if self.plt && !self.referenced {
             return Err(Error::Contradiction("unrequested static GOT".into()));
         }
@@ -158,7 +193,7 @@ impl<'a> Table<'a> {
             }
         } else if let Some(got) = self.got {
             let used = self.slots.len();
-            let capacity = if self.incremental { used.next_multiple_of(2) + 2048 } else { used };
+            let capacity = if self.incremental { used.next_multiple_of(2) + 2048 + self.extra_words } else { used };
             if got.data.len() / 8 != capacity
                 || self.slots.into_iter().ne(0..used)
                 || got.data[used * 8..].iter().any(|&b| b != 0)

@@ -76,7 +76,10 @@ pub struct Client<'a> {
     needed: Vec<usize>,
     imports: Vec<Import<'a>>,
     references: BTreeMap<(usize, usize), usize>,
+    imported_pointers: BTreeMap<(usize, usize), usize>,
     dynamic_fields: usize,
+    pie: bool,
+    local: BTreeMap<u64, u64>,
     provider_calls: Vec<ProviderCall>,
     provider_tls: Vec<ProviderTls>,
 }
@@ -84,6 +87,12 @@ pub struct Client<'a> {
 impl<'a> Client<'a> {
     pub fn needed(&self) -> &[usize] {
         &self.needed
+    }
+
+    /// Use this table for the ordinary code checks. Finishing the table
+    /// proves every candidate local GOT slot has a live code reference.
+    pub fn local_got(&self) -> bald_validate_got::Table<'static> {
+        bald_validate_got::Table::client_with_locals(self.pie, &self.local)
     }
 
     /// Distinct verified loader writes. A folded PLT stub and its GOT
@@ -109,6 +118,11 @@ impl<'a> Client<'a> {
     pub fn target(&self, file: usize, symbol: usize) -> Option<u64> {
         let &row = self.references.get(&(file, symbol))?;
         self.imports[row - 1].plt
+    }
+
+    /// The importer must leave the checked runtime pointer cell zero.
+    pub fn has_pointer(&self, file: usize, symbol: usize) -> bool {
+        self.imported_pointers.contains_key(&(file, symbol))
     }
 
     pub fn direct(&self, file: usize, symbol: usize) -> Option<u64> {
@@ -284,22 +298,32 @@ pub fn check<'a>(
     if flags != 0 {
         view.tags.require(elf::DT_FLAGS_1, u64::from(flags))?;
     }
-    let (relatives, packed) = rebases::check(objects, image, &mut view, address, mode)?;
+    let local = dispatch::local_slots(&view, reserved)?;
     view.tags.require(elf::DT_DEBUG, 0)?;
-    let versions = versions::read(&mut view, request.libraries, &expected)?;
+    let abi = if mode == bald_validate_pie::Mode::Relr {
+        versions::relr_requirement(request.libraries, &needed)?
+    } else {
+        None
+    };
+    let versions = versions::read(&mut view, request.libraries, &expected, abi)?;
+    if let Some((_, name)) = abi {
+        names.insert(name);
+    }
     let mut uses = Vec::new();
     let dynamic_fields = [b".rela.plt", b".rela.dyn"]
         .iter()
         .filter_map(|&name| view.section(name))
         .map(|s| s.data.as_chunks::<24>().0.iter().filter(|row| **row != [0; 24]).count())
-        .sum::<usize>()
-        + packed;
+        .sum::<usize>();
     let (provider_calls, provider_tls) = providers::bindings(&needed, request.libraries)?;
     let mut client = Client {
         needed,
         imports: Vec::new(),
         references: BTreeMap::new(),
+        imported_pointers: BTreeMap::new(),
         dynamic_fields,
+        local,
+        pie: image.kind == elf::ET_DYN,
         provider_calls,
         provider_tls,
     };
@@ -339,7 +363,9 @@ pub fn check<'a>(
             match access {
                 providers::Access::Got => got = true,
                 providers::Access::Plt | providers::Access::Direct => plt = true,
-                providers::Access::DynamicPointer => return Err(ReadError::Unsupported("dynamic pointer".into())),
+                providers::Access::DynamicPointer => {
+                    client.imported_pointers.insert((file, symbol), row);
+                }
             }
             client.references.insert((file, symbol), row);
         }
@@ -351,7 +377,11 @@ pub fn check<'a>(
     if view.strings.data.split(|&b| b == 0).any(|s| !s.is_empty() && !names.contains(s)) {
         return Err("unexplained client dynamic string".into());
     }
-    let slots = dispatch::check(image, &mut view, request.now, resolver, reserved, relatives)?;
+    let (relatives, packed, trailing) =
+        rebases::check(objects, image, &mut view, address, mode, &client.imported_pointers, &client.local)?;
+    client.dynamic_fields += packed;
+    let slots =
+        dispatch::check(image, &mut view, request.now, resolver, reserved, (relatives, trailing), client.local.len())?;
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         if import.address.is_some() && import.address != slot.plt {
             return Err(format!("wrong canonical PLT address for import {}", import.row).into());

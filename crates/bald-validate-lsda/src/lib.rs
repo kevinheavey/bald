@@ -48,6 +48,7 @@ pub struct Tables {
     entries: BTreeMap<usize, BTreeMap<usize, Record>>,
 }
 struct Record {
+    rust: bool,
     c_cleanup: bool,
     indirect: bool,
     range: u32,
@@ -66,7 +67,9 @@ impl Tables {
     ) -> Result<usize> {
         let symbol = obj.symbols.get(personality.symbol).ok_or("missing personality")?;
         let handler = target(obj, personality, indirect)?;
-        if !matches!(handler, b"__gxx_personality_v0" | b"__gcc_personality_v0") || symbol.bind == 0 {
+        if !matches!(handler, b"__gxx_personality_v0" | b"__gcc_personality_v0" | b"rust_eh_personality")
+            || symbol.bind == 0
+        {
             return Err("unsupported personality reference");
         }
         let symbol = obj.symbols.get(table.symbol).ok_or("missing LSDA")?;
@@ -80,7 +83,12 @@ impl Tables {
             return Err("expected an LSDA section symbol");
         }
         let offset = usize::try_from(table.addend).map_err(|_| "invalid LSDA offset")?;
-        let record = Record { c_cleanup: handler == b"__gcc_personality_v0", indirect, range };
+        let record = Record {
+            rust: handler == b"rust_eh_personality",
+            c_cleanup: handler == b"__gcc_personality_v0",
+            indirect,
+            range,
+        };
         if offset >= section.data.len() || self.entries.entry(index).or_default().insert(offset, record).is_some() {
             return Err("invalid or duplicate LSDA offset");
         }
@@ -108,7 +116,10 @@ impl Tables {
                     }
                     fields.push(Rela { offset: r.offset - start as u64, ..*r });
                 }
-                lsda(bytes, fields.iter(), record.range, record.indirect)?;
+                if record.rust && (!fields.is_empty() || !record.indirect) {
+                    return Err("unsupported Rust LSDA reference");
+                }
+                check_record(bytes, fields.iter(), record.range, record.indirect, record.rust)?;
                 end = start;
             }
             if end != 0 || obj.relas.iter().any(|r| r.section == index && r.offset >= data.len() as u64) {
@@ -154,7 +165,13 @@ impl Reader<'_> {
 
 // One function per LSDA. Omitted LPStart means that a
 // landing pad and every protected interval are offsets from the FDE PC.
-fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, indirect: bool) -> Result<()> {
+fn check_record<'a>(
+    bytes: &[u8],
+    relocs: impl Iterator<Item = &'a Rela>,
+    range: u32,
+    indirect: bool,
+    rust: bool,
+) -> Result<()> {
     let mut input = Reader { bytes, at: 0 };
     if input.byte()? != 0xff {
         return Err("explicit LSDA landing pad base");
@@ -170,7 +187,13 @@ fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, in
     }
     let actions = input.end()?;
     let mut end = 0;
-    if base.unwrap_or(actions) != bytes.len() || actions > bytes.len() {
+    // LLVM aligns individual Rust tables to four bytes. A negative
+    // filter -1 points to an empty exception specification beginning
+    // at the type table base (a single terminating ULEB128 zero).
+    let extent = base.unwrap_or(actions);
+    let specification = rust && base.is_some() && bytes.len() > extent;
+    let size = if rust { (extent + usize::from(specification)).next_multiple_of(4) } else { extent };
+    if size != bytes.len() || actions > extent || bytes[extent..].iter().any(|&b| b != 0) {
         return Err("LSDA extent disagrees with FDE boundary");
     }
     let mut pending = BTreeSet::new();
@@ -201,13 +224,20 @@ fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, in
     // displacement to another action is relative to the second SLEB.
     let mut links = BTreeMap::new();
     let mut slots = BTreeSet::new();
-    let mut limit = bytes.len();
+    let mut limit = extent;
+    let mut used_specification = false;
     while input.at < limit {
         let pos = input.at;
         if limit - pos <= 3 && bytes[pos..limit].iter().all(|&b| b == 0) && !pending.contains(&pos) {
             break; // alignment before the first type slot
         }
-        let filter = usize::try_from(input.leb(true)?).map_err(|_| "negative LSDA exception specification")?;
+        let filter = match input.leb(true)? {
+            -1 if specification => {
+                used_specification = true;
+                0
+            }
+            n => usize::try_from(n).map_err(|_| "negative LSDA exception specification")?,
+        };
         if filter != 0 {
             let slot =
                 filter.checked_mul(4).and_then(|delta| base?.checked_sub(delta)).ok_or("invalid LSDA type index")?;
@@ -223,6 +253,9 @@ fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, in
             if delta == 0 { None } else { Some(next.checked_add_signed(delta).ok_or("LSDA action overflow")?) };
         links.insert(pos, target);
         pending.remove(&pos);
+    }
+    if used_specification != specification {
+        return Err("unreferenced Rust exception specification");
     }
     if !pending.is_empty() {
         return Err("call site references a missing action");
@@ -256,6 +289,26 @@ fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, in
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, not(kani)))]
+fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, indirect: bool) -> Result<()> {
+    check_record(bytes, relocs, range, indirect, false)
+}
+
+#[test]
+#[cfg(not(kani))]
+fn rust_empty_exception_specification_is_separate_from_action_padding() {
+    let bytes = [0xff, 0x9b, 9, 1, 4, 35, 10, 47, 1, 0x7f, 0, 0, 0, 0, 0, 0];
+    let check = |data: &[u8]| check_record(data, std::iter::empty(), 60, true, true);
+    check(&bytes).unwrap();
+    assert!(check(&bytes[..12]).is_err());
+    for (pos, value) in [(2, 8), (9, 0x7e), (9, 0), (11, 1), (12, 1), (15, 1)] {
+        let mut bad = bytes;
+        bad[pos] = value;
+        assert!(check(&bad).is_err(), "{pos}");
+    }
+    check(&[0xff, 0xff, 1, 5, 0, 130, 0, 0, 0, 0, 0, 0]).unwrap();
 }
 
 #[test]

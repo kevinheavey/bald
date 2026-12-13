@@ -438,3 +438,120 @@ fn retained_constant_flags_require_a_uniform_natural_width() {
         assert!(matches!(run(&out, &objects), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn packed_constants_can_share_or_keep_a_lower_aligned_copy() {
+    let mut objects =
+        [input(b"x\0"), fixed(b"true", 4), fixed(b"true", 4), fixed(b"0123456789abcdef0123456789abcdef", 32)];
+    objects[1].sections[1].align = 1;
+    objects[3].sections[1].align = 1;
+    for o in &mut objects[1..] {
+        o.relas.push(reference(0));
+    }
+    let bytes = b"x\0true\0\0true0123456789abcdef0123456789abcdef";
+    let p = mixed(&objects, bytes).unwrap();
+    for (i, start) in [2, 8, 12].into_iter().enumerate() {
+        assert_eq!(p.resolve(i + 1, &reference(0)), Some(BASE + start));
+    }
+    let p = mixed(&objects, b"truex\x000123456789abcdef0123456789abcdef").unwrap();
+    assert_eq!(p.resolve(1, &reference(0)), Some(BASE));
+    assert_eq!(p.resolve(2, &reference(0)), Some(BASE));
+    let mut bad = *bytes;
+    bad[8] ^= 1;
+    assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))));
+    bad = *bytes;
+    bad[4] ^= 1;
+    assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn a_zero_inside_an_ordered_run_needs_two_matching_neighbors() {
+    let mut obj = input(b"xy\0");
+    obj.sections.push(fixed(&[0; 8], 8).sections[1]);
+    obj.sections.push(fixed(b"None", 4).sections[1]);
+    obj.symbols.push(Symbol { section: 3, ..obj.symbols[1] });
+    let r = Rela { symbol: 2, ..reference(0) };
+    obj.relas.push(r);
+    let mut objects = [obj, input(b"end\0")];
+    objects[1].sections[1].align = 16;
+    let mut data = [0; 36];
+    data[..2].copy_from_slice(b"xy");
+    data[16..20].copy_from_slice(b"None");
+    data[32..35].copy_from_slice(b"end");
+    let p = mixed(&objects, &data).unwrap();
+    assert_eq!(p.resolve(0, &r), Some(BASE + 8));
+    data[10] = 1;
+    assert!(matches!(mixed(&objects, &data), Err(Error::Contradiction(_))));
+    data[10] = 0;
+    objects[0].sections.swap(3, 4);
+    objects[0].symbols[2].section = 4;
+    assert!(matches!(mixed(&objects, &data), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn llvm_relative_switch_table_addends_cancel_the_row_offset() {
+    let mut obj = fixed(b"Zero", 4);
+    obj.sections[2].name = b".rodata..Lswitch.table.rustc";
+    obj.sections[2].flags = 2;
+    obj.symbols.push(Symbol { name: b".Lanon", kind: 1, size: 4, ..obj.symbols[1] });
+    let r = Rela { offset: 8, symbol: 2, kind: 2, ..reference(8) };
+    obj.relas.push(r);
+    let mut objects = [obj];
+    let p = mixed(&objects, b"Zero").unwrap();
+    assert_eq!(p.resolve(0, &r), Some(BASE));
+    for wrong in [Rela { addend: 9, ..r }, Rela { offset: 7, addend: 7, ..r }, Rela { kind: 1, ..r }] {
+        objects[0].relas[0] = wrong;
+        assert!(matches!(mixed(&objects, b"Zero"), Err(Error::Unsupported(_))));
+    }
+    objects[0].relas[0] = r;
+    objects[0].sections[2].name = b".rodata";
+    assert!(matches!(mixed(&objects, b"Zero"), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn packed_prefix_and_string_can_share_a_spelling_in_separate_input_runs() {
+    // At 3 and 10 the bytes could each be a four-byte constant and
+    // alignment fill or a five-byte string. Ordered neighbours identify
+    // the former followed by one empty string, then the latter.
+    let mut objects = [
+        fixed(b"main", 4),
+        input(b"ab\0"),
+        fixed(b"main", 4),
+        input(b"\0"),
+        input(b"z\0"),
+        input(b"main\0"),
+        input(b"p\0"),
+    ];
+    objects[2].sections[1].align = 1;
+    let r = reference(0);
+    for o in &mut objects {
+        o.relas.push(r);
+    }
+    let bytes = b"ab\0main\0z\0main\0p\0\0\0\0main";
+    let p = mixed(&objects, bytes).unwrap();
+    for (i, start) in [20, 0, 3, 7, 8, 10, 15].into_iter().enumerate() {
+        assert_eq!(p.resolve(i, &r), Some(BASE + start));
+    }
+    objects.swap(2, 6);
+    assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn rip_relative_subword_needs_the_same_atom_on_both_sides_of_the_bias() {
+    let mut obj = fixed(b"ABCD12345678WXYZ", 8);
+    obj.sections[1].align = 4;
+    obj.sections[2] = Section { name: b".text", flags: 6, data: &[0x8b, 0x0d, 0, 0, 0, 0], size: 6, ..obj.sections[2] };
+    let r = Rela { offset: 2, kind: 2, ..reference(0) };
+    obj.relas.push(r);
+    let mut objects = [obj, input(b"abc\0")];
+    let bytes = b"abc\x005678WXYZABCD1234";
+    let p = mixed(&objects, bytes).unwrap();
+    assert_eq!(p.resolve(0, &r), Some(BASE + 12));
+    for wrong in [Rela { addend: 4, ..r }, Rela { kind: 24, ..r }, Rela { offset: 1, ..r }] {
+        objects[0].relas[0] = wrong;
+        assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
+    }
+    objects[0].relas[0] = r;
+    objects[0].sections[2].data = &[0x8b, 0x0c, 0, 0, 0, 0];
+    assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
+}

@@ -7,7 +7,7 @@ use bald_validate_placement::{Location, ordinary::Layout};
 
 use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_elf::{Elf, ReadError, parse, properties};
-use bald_validate_placement::mapping;
+use bald_validate_mapping as mapping;
 use bald_validate_startup::ifunc;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -121,12 +121,18 @@ fn inventory(
     dead: &gc::Discarded,
     common: u64,
 ) -> Result<(Layout, Coverage), Error> {
+    // GNU static CRT links reserve the GOT but keep GNU text packing.
+    let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.replaced;
+    let packed = options.reserved && gnu && options.eh_frame_hdr;
+    if packed && !objects.iter().any(|obj| obj.sections.iter().any(|s| s.name == b".tm_clone_table")) {
+        return Err(Error::Unsupported("incremental GNU CRT layout requires startup objects".into()));
+    }
     let policy = bald_validate_input::Policy {
         gc: options.gc_sections,
         fold: options.icf.is_some(),
-        reserved: options.reserved,
+        reserved: options.reserved && !packed,
         lld: options.driver == Some(bald_validate_invocation::Driver::Lld),
-        gnu: options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.reserved && !options.replaced,
+        gnu: gnu && (!options.reserved || packed),
     };
     let (layout, counts) = bald_validate_input::inventory(objects, policy, dead, common)?;
     Ok((
@@ -151,7 +157,6 @@ fn archive_error(error: bald_validate_archive::Error) -> Error {
 
 /// Validate a link with frozen arguments, resolved search order and per-operand options.
 pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[u8]) -> Result<Coverage, Error> {
-    use bald_validate_invocation::Driver;
     if !cmd.checkable_options() {
         return Err(Error::Unsupported(format!("unchecked output options {:?}", cmd.unchecked)));
     }
@@ -160,6 +165,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
     // all byte, relocation and string merge obligations.
     let keep_unique: Vec<_> = cmd.keep_unique.iter().map(String::as_bytes).collect();
     let options = Options {
+        reserved: cmd.incremental,
         icf: cmd.icf,
         keep_unique: &keep_unique,
         stripped: cmd.stripped,
@@ -172,17 +178,10 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         pie: cmd.pie.then_some(if cmd.relr { bald_validate_pie::Mode::Relr } else { bald_validate_pie::Mode::Rela }),
         ..Options::default()
     };
-    if !cmd.shared && bald_validate_input::hosted::uses_dsos(cmd) {
-        if cmd.soname.is_some()
-            || cmd.version_script.is_some()
-            || !cmd.no_incremental
-            || cmd.entry.as_deref().is_some_and(|s| s != "_start")
-        {
-            return Err(Error::Unsupported("dynamic executable profile".into()));
-        }
+    if !cmd.shared && cmd.uses_dsos() {
         let mode = options.pie.unwrap_or(bald_validate_pie::Mode::Rela);
         let options = Options { pie: None, ..options };
-        return bald_validate_input::hosted::with_client(cmd, |objects, request| {
+        return bald_validate_input::hosted::with_client(cmd, image, |objects, request| {
             check(&options, objects, image, None, Some((request, cmd.pie, mode))).map(|(c, ..)| c)
         })
         .map_err(output_error)?;
@@ -191,33 +190,17 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         return Err(Error::Unsupported("dynamic interpreter or unwind table".into()));
     }
     if cmd.shared && cmd.no_incremental && cmd.entry.is_none() {
-        use bald_validate_invocation::HashStyle;
-        let hashes = match cmd.hash_style {
-            Some(HashStyle::Gnu) => bald_validate_dynsym::HashStyle::Gnu,
-            Some(HashStyle::Sysv) => bald_validate_dynsym::HashStyle::Sysv,
-            Some(HashStyle::Both) => bald_validate_dynsym::HashStyle::Both,
-            None => return Err(Error::Unsupported("specify library --hash-style".into())),
-        };
-        let request = bald_validate_dynsym::Request {
-            soname: cmd
-                .soname
-                .as_deref()
-                .ok_or_else(|| Error::Unsupported("specify library SONAME".into()))?
-                .as_bytes(),
-            hashes,
-            version_script: cmd.version_script.as_ref().map(|(_, data)| data.as_ref()),
-            version_symbols: cmd.driver == Driver::Gnu,
-        };
+        let request = bald_validate_input::hosted::library_request(cmd).map_err(output_error)?;
         let inputs: Vec<_> = cmd.inputs.iter().map(|i| i.bytes.as_ref()).collect();
         return validate_library(&options, &inputs, image, request).map(|(c, _)| c);
     }
     if cmd.soname.is_some()
         || cmd.version_script.is_some()
         || cmd.shared
-        || !cmd.no_incremental
+        || !(cmd.no_incremental || cmd.incremental_crt())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
-        return Err(Error::Unsupported("expected a nonincremental executable with _start".into()));
+        return Err(Error::Unsupported("expected an explicit executable layout with _start".into()));
     }
     let selected = bald_validate_invocation::select_static(cmd).map_err(archive_error)?;
     let coverage = validate(&options, &selected, image)?;
@@ -368,7 +351,7 @@ fn check<'a>(
     }
     bindings.complete(options.gc_sections || request.is_some())?;
     let dead = if options.gc_sections {
-        gc::discarded(&objects, &bindings, &groups, fields::width)?
+        gc::discarded(&objects, &bindings, &groups, fields::width, request.is_some())?
     } else {
         groups.discarded.clone()
     };
@@ -463,7 +446,7 @@ fn check<'a>(
         locations.extend(plan.locations);
     }
     let tls = bald_validate_tls::locate(&objects, &out, &dead, &mut locations).map_err(output_error)?;
-    if tls.is_some() && (dynamic || options.replaced || options.reserved) {
+    if tls.is_some() && (dynamic && request.is_none() || options.replaced || options.reserved) {
         return Err(Error::Unsupported("expected static TLS module".into()));
     }
     let mut startup = bald_validate_startup::locate(&objects, &out, &groups.discarded).map_err(output_error)?;
@@ -500,7 +483,7 @@ fn check<'a>(
         .map_err(output_error)?;
     let mut iplt = ifunc::Table::new(&out).map_err(output_error)?;
     let mut got = if dynamic {
-        bald_validate_got::Table::client()
+        client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
     } else {
         bald_validate_got::Table::with_driver(
             &out,
@@ -559,12 +542,14 @@ fn check<'a>(
                                 .ok_or_else(|| Error::Unsupported("missing paired TLS import".into()));
                         }
                         if !(matches!(r.kind, 1 | 2 | 4 | 24)
+                            || bald_validate_tls::is_tpoff(r.kind)
                             || fixed && matches!(r.kind, 10 | 11)
                             || bald_validate_got::is_got(r.kind))
                         {
                             return Err(Error::Unsupported("non-PC-relative client field".into()));
                         }
                         let address = match r.kind {
+                            1 if client.has_pointer(file, r.symbol) => Some(0),
                             2 => client.got(file, r.symbol),
                             4 => client.target(file, r.symbol),
                             1 | 10 | 11 if fixed => client.direct(file, r.symbol),
@@ -769,47 +754,7 @@ pub fn validate_library_with_binding<'a>(
         binding,
     )
     .map_err(output_error)?;
-    let mut relas = BTreeMap::<_, Vec<_>>::new();
-    for (file, object) in objects.iter().enumerate() {
-        for &r in &object.relas {
-            if object.sections[r.section].name != b".eh_frame" {
-                relas.entry((file, r.section)).or_default().push(r);
-            }
-        }
-    }
-    let mut fields = 0;
-    let mut checked = 0;
-    let mut got = bald_validate_got::Table::default();
-    for (&(file, idx), loc) in &locations {
-        let s = objects[file].sections[idx];
-        if s.size == 0 {
-            continue;
-        }
-        let dest = out.sections[loc.output];
-        let offset = (loc.address - dest.addr) as usize;
-        if s.kind != 8 {
-            let data = dest
-                .data
-                .get(offset..)
-                .and_then(|b| b.get(..s.data.len()))
-                .ok_or_else(|| Error::Contradiction("truncated library contribution".into()))?;
-            let mut rows = relas.remove(&(file, idx)).unwrap_or_default();
-            rows.sort_by_key(|r| r.offset);
-            fields += exports.tls().fields(file, &mut rows);
-            fields += fields::check::<Error>(s.data, data, loc.address, &rows, &mut got, |r| {
-                exports
-                    .tls()
-                    .target(file, r)
-                    .or_else(|| exports.target(file, r.symbol))
-                    .ok_or_else(|| Error::Unsupported("unknown shared target".into()))
-            })
-            .map_err(|e| e.context(&format!("library input {file}, section {idx}: changed contribution")))?;
-        }
-        checked += 1;
-    }
-    if coverage.sections != checked || fields != coverage.fields || !relas.is_empty() {
-        return Err(Error::Contradiction("missing library contribution or field".into()));
-    }
+    bald_validate_input::library::check(&objects, &out, &locations, &exports, coverage.sections, coverage.fields)?;
     coverage.frames = bald_validate_frames::check(&objects, &out, address, false)?;
     coverage.dynamic_fields = exports.preemptible().len() + exports.tls().writes();
     Ok((coverage, exports))

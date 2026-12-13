@@ -95,7 +95,7 @@ impl<'a> Strings<'a> {
             let end = (i + 1) * width as usize;
             let atom = &s.data[start as usize..end];
             let aligned = start.is_multiple_of(align);
-            self.copies.alignments.entry(atom).or_default().insert(align);
+            self.copies.record_string(atom, align, id, start);
             if atom.len() == width as usize {
                 if aligned {
                     self.aligned_empty.insert(atom);
@@ -144,8 +144,7 @@ impl<'a> Strings<'a> {
             // Padding by itself does not demand an empty string. If a
             // standalone empty exists, require its shared slot to satisfy
             // the strongest section alignment of every occurrence.
-            self.copies.alignments.retain(|atom, _| atom.iter().any(|&b| b != 0) || self.aligned_empty.contains(atom));
-            return mixed::placements(&mut self.copies, constants, out, plain);
+            return mixed::placements(&mut self.copies, constants, out, plain, &self.aligned_empty);
         }
         let mut ranges = constants.ranges(out, plain)?;
         let mut possible_empty = false;
@@ -235,13 +234,11 @@ fn target(
     address: impl FnOnce(&[u8]) -> Option<u64>,
     symbol: bald_validate_elf::Symbol<'_>,
     r: &Rela,
-    code: bool,
+    source: &Section<'_>,
 ) -> Result<u64, Error> {
+    let code = source.flags & 4 != 0;
     let section = symbol.kind == 3;
     let offset = if section {
-        if code && matches!(r.kind, 2 | 24) {
-            return Err(Error::Unsupported("ambiguous PC bias on pooled section symbol".into()));
-        }
         u64::try_from(r.addend).map_err(|_| Error::Unsupported("negative pooled section offset".into()))?
     } else {
         symbol.value
@@ -254,11 +251,34 @@ fn target(
     let base = address(atom).ok_or_else(|| Error::Unsupported("reference into string padding".into()))?;
     let addr = base + (offset - start);
     if section {
+        if code && matches!(r.kind, 2 | 24) {
+            // A RIP-relative MOV can load a subword of a constant via
+            // a section symbol. Require both A and A + 4 to land in
+            // that same atom, so the PC bias cannot select a neighbour.
+            let prefix = source.data.get(..r.offset as usize);
+            if r.kind != 2
+                || offset - start + 4 >= atom.len() as u64
+                || !matches!(prefix,Some([..,0x8b,modrm]) if modrm & 0xc7 == 5)
+            {
+                return Err(Error::Unsupported("ambiguous PC bias on pooled section symbol".into()));
+            }
+        }
         // The ordinary field decoder subtracts A to recover S.
         return Ok(addr.wrapping_sub(offset));
     }
     let addend = match (r.kind, code) {
         (2, true) => i128::from(r.addend) + 4, // RIP immediately after disp32
+        // LLVM's PC-relative switch table stores S - base. The row
+        // offset in A cancels the offset in P, without indexing S.
+        (2, false)
+            if source.flags == 2
+                && source.kind == 1
+                && source.name.starts_with(b".rodata..Lswitch.table.")
+                && r.offset.is_multiple_of(4)
+                && u64::try_from(r.addend) == Ok(r.offset) =>
+        {
+            0
+        }
         (1 | 10 | 11, _) | (2 | 24, false) => i128::from(r.addend),
         _ => return Err(Error::Unsupported("relocation type on local string label".into())),
     };
@@ -290,6 +310,7 @@ pub fn check(
                 separate.add(id, s, !dead.contains(&id), gc)?;
             } else {
                 constants.add(id, s, !dead.contains(&id), gc)?;
+                strings.mixed |= s.size > 0 && !dead.contains(&id) && s.align != s.entsize;
             }
         }
         for s in &obj.symbols {
@@ -324,7 +345,7 @@ pub fn check(
             return Err(Error::Contradiction("duplicate .rodata output".into()));
         }
         if strings.mixed {
-            strings.copies.propose_zero(objects, &constants, image, index)?;
+            strings.copies.collect_constants(objects, &constants, image, index)?;
         }
         placements = strings.placements(out, plain_rodata_size, &mut constants, gc)?;
         pool.output_size = out.size;
@@ -352,8 +373,8 @@ pub fn check(
     let address = |file, section, atom: &[u8]| {
         let (_, _, locations) = locate(file, section)?;
         let s = objects[file].sections[section];
-        if (s.flags & 32 != 0 || atom.iter().all(|&b| b == 0))
-            && let Some(&v) = strings.copies.lower.get(&(atom, s.align.max(1)))
+        if s.name != SEPARATE
+            && let Some(v) = strings.copies.lower(atom, &s)
         {
             return Some(v);
         }
@@ -382,8 +403,7 @@ pub fn check(
             }
             let (_, atoms, _) = locate(file, s.section)
                 .ok_or_else(|| Error::Unsupported("live reference to dead or empty string section".into()))?;
-            let addr =
-                target(atoms, |atom| address(file, s.section, atom), s, r, obj.sections[r.section].flags & 4 != 0)?;
+            let addr = target(atoms, |atom| address(file, s.section, atom), s, r, &obj.sections[r.section])?;
             if pool.targets.insert((file, r.section, r.offset), addr).is_some() {
                 return Err(Error::Unsupported("overlapping string references".into()));
             }
