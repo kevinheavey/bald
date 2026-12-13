@@ -148,9 +148,89 @@ impl Publication {
     }
 }
 
+/// Which LLD output the host must collect from LLVMgold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Artifact {
+    Default,
+    Assembly,
+    Bitcode,
+    IndexedBitcode,
+}
+
+impl Artifact {
+    /// Index-only leaves the regular partition available for bitcode.
+    pub fn requested(options: &[String], only: bool) -> Self {
+        if options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitLlvm])) {
+            if only { Self::IndexedBitcode } else { Self::Bitcode }
+        } else if !only && options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitAsm])) {
+            Self::Assembly
+        } else {
+            Self::Default
+        }
+    }
+
+    pub fn standalone(self) -> bool {
+        matches!(self, Self::Assembly | Self::Bitcode)
+    }
+}
+
+/// With index-only, only the regular partition contributes bitcode. LLVMgold
+/// still emits an empty module for an all-ThinLTO link without saved stages.
+pub enum IndexedBitcode {
+    Discard,
+    Module,
+    SavedStages,
+}
+
+impl IndexedBitcode {
+    pub fn register(self, directory: PathBuf, prefix: PathBuf, target: PathBuf) -> Result<Option<Registration>> {
+        register_exit(Some((directory, Output::Indexed(self, prefix, target))))
+    }
+
+    pub fn publish(self, prefix: PathBuf, target: PathBuf) -> Result<()> {
+        let sidecars = match self {
+            Self::Discard => return Ok(()),
+            Self::Module => None,
+            Self::SavedStages => {
+                // The opt hook runs only for a regular partition. Use its
+                // fresh output, never a leftover stage beside the destination.
+                let opt = prefix.with_extension("0.4.opt.bc");
+                if opt.try_exists()? {
+                    std::fs::copy(opt, &prefix)?;
+                }
+                // LLVMgold continued through native codegen. LLD stops at opt.
+                for ext in ["0.5.precodegen.bc", "lto.o"] {
+                    let path = prefix.with_extension(ext);
+                    if path.try_exists()? {
+                        std::fs::remove_file(path)?;
+                    }
+                }
+                Some((prefix.clone(), target.clone()))
+            }
+        };
+        Publication { directory: PathBuf::new(), files: vec![(prefix, target)], sidecars }.publish()
+    }
+}
+
+#[cfg_attr(not(all(target_os = "linux", target_env = "gnu")), allow(dead_code))]
+enum Output {
+    Files(Publication),
+    Indexed(IndexedBitcode, PathBuf, PathBuf),
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+impl Output {
+    fn publish(self) -> Result<()> {
+        match self {
+            Self::Files(files) => files.publish(),
+            Self::Indexed(mode, prefix, target) => mode.publish(prefix, target),
+        }
+    }
+}
+
 /// Publish staged files before reporting a successful one-shot LLVMgold exit.
-pub fn register(publication: Publication) -> Result<Option<Registration>> {
-    register_exit(Some(publication))
+pub fn register(mut publication: Publication) -> Result<Option<Registration>> {
+    register_exit(Some((std::mem::take(&mut publication.directory), Output::Files(publication))))
 }
 
 /// Report a successful one-shot LLVMgold exit that publishes its own files.
@@ -159,13 +239,13 @@ pub fn register_completion() -> Result<Option<Registration>> {
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn register_exit(publication: Option<Publication>) -> Result<Option<Registration>> {
+fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Registration>> {
     use std::ffi::{c_int, c_void};
     unsafe extern "C" {
         fn on_exit(callback: unsafe extern "C" fn(c_int, *mut c_void), argument: *mut c_void) -> c_int;
     }
     struct Completion {
-        publication: Option<Publication>,
+        publication: Option<(PathBuf, Output)>,
         active: Arc<AtomicBool>,
     }
     unsafe extern "C" fn complete(status: c_int, argument: *mut c_void) {
@@ -173,8 +253,7 @@ fn register_exit(publication: Option<Publication>) -> Result<Option<Registration
             // SAFETY: registration transfers this sole owned Box to the hook.
             let completion = unsafe { Box::from_raw(argument.cast::<Completion>()) };
             let finished = status == 0 && completion.active.load(Ordering::Relaxed);
-            if let Some(mut publication) = completion.publication {
-                let directory = std::mem::take(&mut publication.directory);
+            if let Some((directory, publication)) = completion.publication {
                 let result = if finished { publication.publish() } else { Ok(()) };
                 let _ = std::fs::remove_dir_all(directory);
                 result?;
@@ -214,7 +293,7 @@ fn register_exit(publication: Option<Publication>) -> Result<Option<Registration
 
 /// Other hosts retain the isolated worker compatibility path.
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn register_exit(_publication: Option<Publication>) -> Result<Option<Registration>> {
+fn register_exit(_publication: Option<(PathBuf, Output)>) -> Result<Option<Registration>> {
     Ok(None)
 }
 

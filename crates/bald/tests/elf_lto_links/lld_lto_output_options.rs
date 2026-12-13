@@ -79,6 +79,41 @@ fn save_temps_combines_with_emit_llvm_and_emit_asm() {
     assert!(dir.join("out.0.0.preopt.bc").is_file(), "--save-temps kept no stages beside --lto-emit-asm");
 }
 
+/// Index-only schedules ThinLTO modules and emits LLVM only for the regular
+/// partition. Saving stages must not change which modules contribute to out.
+#[test]
+fn index_only_with_llvm_output() {
+    for (a, b, jobs) in [("thin", "thin", "a-thin.o\nb-thin.o\n"), ("full", "full", ""), ("full", "thin", "b-thin.o\n")]
+    {
+        for save in [false, true] {
+            let Some(temporary) = bitcode(a) else { return };
+            let dir = temporary.path();
+            if a != b {
+                let thin = bitcode(b).unwrap();
+                std::fs::copy(thin.path().join("b-thin.o"), dir.join("b-thin.o")).unwrap();
+            }
+            let (a, b) = (format!("a-{a}.o"), format!("b-{b}.o"));
+            let mut args = vec!["-shared", &a, &b, "-o", "out", "--thinlto-index-only=jobs", "--lto-emit-llvm"];
+            if save {
+                args.push("--save-temps");
+            }
+            link(dir, &args);
+            assert_eq!(std::fs::read_to_string(dir.join("jobs")).unwrap(), jobs);
+            assert!(dir.join(format!("{b}.thinlto.bc")).is_file());
+            assert_eq!(dir.join("out.0.0.preopt.bc").is_file(), save);
+            if a == "a-thin.o" {
+                assert!(!dir.join("out").exists(), "{args:?}");
+            } else {
+                let bytes = std::fs::read(dir.join("out")).unwrap();
+                assert!(bytes.starts_with(b"BC\xc0\xde"), "{args:?}");
+                if save {
+                    assert_eq!(bytes, std::fs::read(dir.join("out.0.4.opt.bc")).unwrap());
+                }
+            }
+        }
+    }
+}
+
 /// `--lto-whole-program-visibility` lets a shared library's LTO devirtualize
 /// (here: virtual constant propagation turns `a->f()` into a load). LLD
 /// marks a `-shared` definition exported only when it is explicitly

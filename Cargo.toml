@@ -656,7 +656,7 @@ bald-loader-host = { path = "crates/bald-loader-host", version = "4.0.0" }
 bald-locale-fnmatch = { path = "crates/bald-locale-fnmatch", version = "2.0.0" }
 bald-lto = { path = "crates/bald-lto", version = "2.0.1" }
 bald-lto-abi = { path = "crates/bald-lto-abi", version = "2.0.0" }
-bald-lto-assembly = { path = "crates/bald-lto-assembly", version = "3.0.0" }
+bald-lto-assembly = { path = "crates/bald-lto-assembly", version = "3.1.0" }
 bald-lto-build-lib = { path = "crates/bald-lto-build-lib", version = "1.0.0" }
 bald-lto-built = { path = "crates/bald-lto-built", version = "1.0.0" }
 bald-lto-cache-dir = { path = "crates/bald-lto-cache-dir", version = "2.0.0" }
@@ -665,7 +665,7 @@ bald-lto-common-order = { path = "crates/bald-lto-common-order", version = "1.0.
 bald-lto-control = { path = "crates/bald-lto-control", version = "1.1.0" }
 bald-lto-plugin-messages = { path = "crates/bald-lto-plugin-messages", version = "1.0.0" }
 bald-lto-extraction-history = { path = "crates/bald-lto-extraction-history", version = "1.0.0" }
-bald-lto-index = { path = "crates/bald-lto-index", version = "3.0.0" }
+bald-lto-index = { path = "crates/bald-lto-index", version = "3.0.1" }
 bald-lto-initial-bindings = { path = "crates/bald-lto-initial-bindings", version = "1.0.0" }
 bald-lto-input-fd = { path = "crates/bald-lto-input-fd", version = "2.0.0" }
 bald-lto-process = { path = "crates/bald-lto-process", version = "2.0.0" }
