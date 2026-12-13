@@ -6,7 +6,8 @@ use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSect
 use bald_macho_names::NameId;
 use bald_macho_types::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
-    ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL,
+    ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, ARM_RELOC_BR24, ARM_RELOC_PB_LA_PTR,
+    ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL, CPU_TYPE_ARM,
     CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_LOAD_WEAK_DYLIB,
     LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD, X86_64_RELOC_TLV,
 };
@@ -24,43 +25,71 @@ pub const ARM_THREAD_STATE64: u32 = 6;
 pub const ARM_THREAD_STATE64_COUNT: u32 = 68; // 34 u64 registers, counted in u32s
 pub const X86_THREAD_STATE64: u32 = 4;
 pub const X86_THREAD_STATE64_COUNT: u32 = 42; // 21 u64 registers, counted in u32s
-#[derive(Clone, Copy, PartialEq, Eq)]
+pub const ARM_THREAD_STATE: u32 = 1;
+pub const ARM_THREAD_STATE_COUNT: u32 = 17; // r0-r12, sp, lr, pc, cpsr
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arch {
     Arm64,
     X86_64,
+    /// 32-bit ARM (armv7 family): 28-byte headers, 4-byte pointers.
+    Arm,
 }
 impl Arch {
     pub fn from_cputype(ct: i32) -> Option<Arch> {
         match ct {
             CPU_TYPE_ARM64 => Some(Arch::Arm64),
             CPU_TYPE_X86_64 => Some(Arch::X86_64),
+            CPU_TYPE_ARM => Some(Arch::Arm),
             _ => None,
         }
     }
-    /// Page size for VM/file alignment (arm64 is 16 KiB, x86-64 is 4 KiB).
+    /// Page size for VM/file alignment (arm64 is 16 KiB, others 4 KiB).
     pub fn page(self) -> u64 {
         match self {
             Arch::Arm64 => 0x4000,
-            Arch::X86_64 => 0x1000,
+            Arch::X86_64 | Arch::Arm => 0x1000,
         }
     }
     pub fn cputype(self) -> i32 {
         match self {
             Arch::Arm64 => CPU_TYPE_ARM64,
             Arch::X86_64 => CPU_TYPE_X86_64,
+            Arch::Arm => CPU_TYPE_ARM,
         }
     }
     pub fn cpusubtype(self) -> i32 {
         match self {
             Arch::Arm64 => CPU_SUBTYPE_ARM64_ALL,
             Arch::X86_64 => CPU_SUBTYPE_X86_64_ALL,
+            Arch::Arm => bald_macho_types::CPU_SUBTYPE_ARM_V7,
         }
     }
     pub fn stub_size(self) -> usize {
         match self {
             Arch::Arm64 => 12, // adrp + ldr + br
             Arch::X86_64 => 6, // jmpq *GOT(%rip)
+            Arch::Arm => 16,   // ldr r12; add r12,pc,r12; ldr pc,[r12]; literal
         }
+    }
+    /// Whether headers and pointers are the 64-bit forms.
+    pub const fn is_64(self) -> bool {
+        !matches!(self, Arch::Arm)
+    }
+    /// Pointer width in bytes: GOT, thread-pointer and selector slots.
+    pub const fn ptr_size(self) -> u64 {
+        if self.is_64() { 8 } else { 4 }
+    }
+    /// Mach-O header size: 32 bytes, or 28 without the reserved word.
+    pub const fn header_size(self) -> u64 {
+        if self.is_64() { 32 } else { 28 }
+    }
+    /// Default `__PAGEZERO` span for an executable on this arch.
+    pub const fn pagezero_size(self) -> u64 {
+        if self.is_64() { PAGEZERO_SIZE } else { 0x1000 }
+    }
+    /// Size of one segment command with `nsects` section records.
+    pub const fn segment_command_size(self, nsects: u32) -> u32 {
+        if self.is_64() { 72 + 80 * nsects } else { 56 + 68 * nsects }
     }
 }
 pub fn validate_architecture<'a>(mut inputs: impl Iterator<Item = (&'a str, i32)>) -> Result<Arch> {
@@ -160,6 +189,7 @@ pub const SOURCE_VERSION_CMD_SIZE: u32 = 16;
 pub fn chained_fixups_by_default(arch: Arch, (platform, minos, _): (u32, u32, u32)) -> bool {
     let major = minos >> 16;
     match platform {
+        2 | 3 | 4 | 11 if arch == Arch::Arm => false,
         // macOS
         1 => major >= if arch == Arch::X86_64 { 13 } else { 12 },
         2 => minos >= 0x000d_0400, // iOS back-deployment to 13.4
@@ -319,7 +349,17 @@ impl HeaderOptions {
 
     /// The image's base address: an executable's starts after __PAGEZERO.
     pub fn base(&self, mode: OutputMode) -> u64 {
-        if mode.is_dylib_like() { self.image_base } else { self.pagezero_size.unwrap_or(PAGEZERO_SIZE) }
+        self.base_for(mode, Arch::Arm64)
+    }
+
+    /// [`Self::base`] for a target arch: 32-bit executables default to a
+    /// one-page `__PAGEZERO` instead of the 64-bit 4 GiB span.
+    pub fn base_for(&self, mode: OutputMode, arch: Arch) -> u64 {
+        if mode.is_dylib_like() {
+            self.image_base
+        } else {
+            self.pagezero_size.unwrap_or_else(|| arch.pagezero_size())
+        }
     }
 }
 
@@ -737,6 +777,8 @@ pub fn is_tlvp_reloc(arch: Arch, rtype: u8) -> bool {
             matches!(rtype, ARM64_RELOC_TLVP_LOAD_PAGE21 | ARM64_RELOC_TLVP_LOAD_PAGEOFF12)
         }
         Arch::X86_64 => rtype == X86_64_RELOC_TLV,
+        // No thread-local pointers on 32-bit ARM iOS: clang rejects TLS there.
+        Arch::Arm => false,
     }
 }
 
@@ -752,6 +794,11 @@ pub fn import_ref_kind(arch: Arch, rtype: u8) -> Option<ImportRef> {
         Arch::X86_64 => match rtype {
             X86_64_RELOC_BRANCH => Some(ImportRef::Call),
             X86_64_RELOC_GOT_LOAD | X86_64_RELOC_GOT => Some(ImportRef::Got),
+            _ => None,
+        },
+        Arch::Arm => match rtype {
+            ARM_RELOC_BR24 | ARM_THUMB_RELOC_BR22 | ARM_THUMB_32BIT_BRANCH => Some(ImportRef::Call),
+            ARM_RELOC_PB_LA_PTR => Some(ImportRef::Got),
             _ => None,
         },
     }
@@ -775,6 +822,13 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             out[field + 1] = 0x25;
             let rel = slot_addr as i64 - (stub_addr as i64 + 6);
             Le::put_at::<u32>(out, field + 2, rel as u32);
+        }
+        Arch::Arm => {
+            // ld64's picsymbolstub: load the slot delta, add pc, jump through it.
+            Le::put_at::<u32>(out, field, 0xe59f_c004); // ldr r12, [pc, #4]
+            Le::put_at::<u32>(out, field + 4, 0xe08f_c00c); // add r12, pc, r12
+            Le::put_at::<u32>(out, field + 8, 0xe59c_f000); // ldr pc, [r12]
+            Le::put_at::<u32>(out, field + 12, slot_addr.wrapping_sub(stub_addr + 12) as u32);
         }
     }
 }
