@@ -30,11 +30,13 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         live_data,
         live_globals,
         memory64,
-        objects,
+        inputs,
         opts,
         section_bounds,
     } = input;
-    let bald_wasm_memory_types::ResolvedInputs { active, defs, resolution_cache, symbols, .. } = &resolved;
+    let objects = inputs.objects();
+    let active = inputs.active();
+    let bald_wasm_memory_types::ResolvedInputs { defs, resolution_cache, symbols, .. } = &resolved;
     let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
     let mut live_globals: Vec<_> = live_globals.into_iter().collect();
     bald_wasm_global_order::order(objects, &mut live_globals, resolve)?;
@@ -113,11 +115,10 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             // Native string pools only admit segments carrying the string flag.
             // Other data needs no sparse-index lookup here or during relocation.
             if objects[i].data_strings[di]
-                && let Some(pool) = strings.pool((i, di))
+                && let Some(placed) = strings.place((i, di), memory_end)?
             {
-                let added = strings.place_pool(pool, memory_end);
-                memory_end = memory_end.checked_add(added).context("string pool overflow")?;
-                data_addrs[i][di] = Some(strings.address((i, di), 0).unwrap());
+                memory_end = placed.end;
+                data_addrs[i][di] = Some(placed.address);
                 continue;
             }
             memory_end = AlignmentPower(d.alignment()).align(memory_end)?;
@@ -192,9 +193,13 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     // follows the stack by default.
     let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // An `--incremental` image leaves room after its data for a re-placing
-    // patch (`bald_wasm_room::memory_end`).
-    let room = opts.reserves_memory_room().then(|| bald_wasm_room::DataExtent::new(data_start, data_end).reserved);
-    let heap_end = stack_top.max(room.unwrap_or(data_end));
+    // patch (`bald_wasm_room::DataExtent`).
+    let reserved = if opts.reserves_memory_room() {
+        bald_wasm_room::DataExtent::for_image(data_start, data_end).context("linear memory overflow")?.reserved()
+    } else {
+        data_end
+    };
+    let heap_end = stack_top.max(reserved);
     let heap_base = if heap_referenced || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base") {
         AlignmentPower(4).align(heap_end)?
     } else {

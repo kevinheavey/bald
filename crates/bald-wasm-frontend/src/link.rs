@@ -349,7 +349,7 @@ fn link_impl<'a>(
     reports::garbage_collection(
         opts,
         selection.objects.view().objects(),
-        &selection.active,
+        selection.objects.view().active(),
         &live_code,
         &live_data,
         &live_globals,
@@ -384,7 +384,7 @@ fn link_impl<'a>(
     })?;
     let bald_wasm_gc_types::SelectionState {
         linker_names,
-        active,
+        active: (),
         address_limit,
         archive_pool,
         defs,
@@ -409,7 +409,7 @@ fn link_impl<'a>(
     reports::synthetic_garbage_collection(
         opts,
         objects,
-        &active,
+        numbering.active(),
         want_ctors || !constructors.is_empty(),
         &(weak_functions.iter()).map(|stub| objects[stub.symbol.0].symbols[stub.symbol.1].name).collect(),
         |name| bald_wasm_imports::imports::defines(&synthetic_global_ids, name) || defs.contains_key(name),
@@ -418,8 +418,6 @@ fn link_impl<'a>(
     let bald_wasm_memory_types::Memory { memory, provisional } =
         bald_wasm_memory_values::assign(bald_wasm_memory_layout::layout(bald_wasm_memory_types::MemoryInputs {
             resolved: bald_wasm_memory_types::ResolvedInputs {
-                active: bald_wasm_memory_types::Activity::for_objects(objects, active)
-                    .ok_or_else(|| anyhow::anyhow!("incomplete WebAssembly object activity mask"))?,
                 address_limit,
                 archive_pool,
                 defs,
@@ -440,7 +438,7 @@ fn link_impl<'a>(
             live_data,
             live_globals,
             memory64,
-            objects,
+            inputs: numbering.activity(),
             opts,
             section_bounds,
         })?)?;

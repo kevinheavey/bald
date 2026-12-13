@@ -5,10 +5,9 @@ use std::collections::BTreeMap;
 
 pub struct Prefix<'ctx, 'a> {
     pub opts: &'ctx bald_wasm_options::Options,
-    pub inputs: bald_wasm_object::numbering::Inputs<'ctx, 'a>,
+    pub inputs: bald_wasm_object::numbering::FinalInputs<'ctx, 'a>,
     pub data: &'ctx [(usize, usize)],
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
-    pub active: &'ctx [bool],
     pub data_end: u64,
     pub table_size: u64,
     pub libraries: &'ctx [bald_wasm_dso::dso::Library],
@@ -35,7 +34,6 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         inputs,
         data,
         function_layout,
-        active,
         data_end,
         table_size,
         libraries,
@@ -57,6 +55,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         live_tags,
     } = input;
     let objects = inputs.objects();
+    let active = inputs.active();
     let type_maps = inputs.rows();
     let mut output = b"\0asm\x01\0\0\0".to_vec();
     let mut p = vec![];

@@ -107,9 +107,13 @@ pub const FRAMING: usize = 1 + 5 + 1 + NAME.len();
 /// to a step of quarter powers of two. A patch that grows CODE within a
 /// step leaves what follows where it was, as a full link of its objects does.
 fn code_span(len: usize) -> usize {
-    let wanted = len + len / 4 + (64 << 10);
-    let power = wanted.next_power_of_two() / 2;
-    (4..=8).map(|quarters| power / 4 * quarters).find(|&span| span >= wanted).unwrap_or(wanted)
+    checked_span(len).expect("CODE room overflow")
+}
+
+fn checked_span(len: usize) -> Option<usize> {
+    let wanted = len.checked_add(len / 4)?.checked_add(64 << 10)?;
+    let power = wanted.checked_next_power_of_two()? / 2;
+    (4..=8).map(|quarters| power / 4 * quarters).find(|&span| span >= wanted)
 }
 
 /// Start of static data after applying the configured base and stack order.
@@ -117,25 +121,72 @@ pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>) -> u64 {
     global_base.or(stack_first).unwrap_or(1024)
 }
 
+/// Occupied memory and the fixed heap boundary recorded by the full link.
+/// The default is an image without any room for new data.
+///
+/// ```compile_fail,E0616
+/// let mut extent = bald_wasm_room::DataExtent::default();
+/// extent.occupied = 1;
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DataExtent {
-    pub occupied: u64,
-    pub reserved: u64,
+    occupied: u64,
+    reserved: u64,
 }
 
 impl DataExtent {
-    pub fn new(start: u64, occupied: u64) -> Self {
-        Self { occupied, reserved: memory_end(start, occupied) }
+    /// Round the heap boundary up to a quarter-power step and align to 16.
+    pub fn for_image(start: u64, occupied: u64) -> Option<Self> {
+        let span = checked_span(usize::try_from(occupied.saturating_sub(start)).ok()?)?;
+        let reserved = start.checked_add(span as u64)?.checked_next_multiple_of(16)?;
+        Self::restore(occupied, reserved)
+    }
+
+    pub fn restore(occupied: u64, reserved: u64) -> Option<Self> {
+        (occupied <= reserved).then_some(Self { occupied, reserved })
+    }
+
+    pub fn occupied(self) -> u64 {
+        self.occupied
+    }
+    pub fn reserved(self) -> u64 {
+        self.reserved
+    }
+
+    /// Place one segment without growing the reservation. A failed placement
+    /// leaves the next free address unchanged.
+    #[inline]
+    pub fn reserve_aligned(&mut self, alignment_power: u32, size: u64) -> Option<u64> {
+        let mask = 1u64.checked_shl(alignment_power)? - 1;
+        let start = self.occupied.checked_add(mask)? & !mask;
+        // Check the remaining capacity before adding, even at u64::MAX.
+        if size > self.reserved.checked_sub(start)? {
+            return None;
+        }
+        self.occupied = start + size;
+        Some(start)
     }
 }
 
-/// Where the heap starts in an `--incremental` image whose data runs from
-/// `start` to `end`: past room for a re-placing patch to place new data in,
-/// a quarter of the data more and 64 KiB, in the steps of `code_span` and
-/// 16-byte aligned. Data that grows within a step leaves the heap where a
-/// full link puts it.
-pub fn memory_end(start: u64, end: u64) -> u64 {
-    let span = code_span(usize::try_from(end.saturating_sub(start)).unwrap_or(usize::MAX)) as u64;
-    (start + span).next_multiple_of(16)
+#[test]
+fn reservations_are_atomic_even_at_the_address_limit() {
+    assert_eq!(std::mem::size_of::<DataExtent>(), 16);
+    assert_eq!(DataExtent::restore(0, 0), Some(DataExtent::default()));
+    assert_eq!(DataExtent::restore(1, 0), None);
+    assert_eq!(DataExtent::for_image(0, u64::MAX), None);
+    assert_eq!(DataExtent::for_image(u64::MAX, u64::MAX), None);
+    let mut room = DataExtent::restore(3, 12).unwrap();
+    assert_eq!(room.reserve_aligned(64, 0), None);
+    assert_eq!(room.reserve_aligned(3, 5), None);
+    assert_eq!(room.occupied(), 3);
+    assert_eq!(room.reserve_aligned(3, 0), Some(8));
+    assert_eq!(room.reserve_aligned(0, 4), Some(8));
+    assert_eq!(room.reserve_aligned(0, 1), None);
+    assert_eq!(room.occupied(), 12);
+    let mut last = DataExtent::restore(u64::MAX - 1, u64::MAX).unwrap();
+    assert_eq!(last.reserve_aligned(2, 0), None);
+    assert_eq!(last.reserve_aligned(0, 2), None);
+    assert_eq!(last.reserve_aligned(0, 1), Some(u64::MAX - 1));
 }
 
 /// The zeros in the room after a CODE section of `len` bytes.
@@ -263,7 +314,7 @@ fn data_base_precedes_stack_and_reserved_end_includes_growth() {
     assert_eq!(data_start(None, None), 1024);
     assert_eq!(data_start(None, Some(8192)), 8192);
     assert_eq!(data_start(Some(0), Some(8192)), 0);
-    let extent = DataExtent::new(1024, 1025);
+    let extent = DataExtent::for_image(1024, 1025).unwrap();
     assert_eq!(extent.occupied, 1025);
     assert!(extent.reserved > extent.occupied);
     assert!(extent.reserved.is_multiple_of(16));

@@ -522,7 +522,8 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
     timer.phase("wasm-gc");
 
     if selection.memory64 {
-        selection.table64 = table::wide(selection.objects.view().objects(), &selection.active, &live_code)?;
+        selection.table64 =
+            table::wide(selection.objects.view().objects(), selection.objects.view().active(), &live_code)?;
     }
     Ok(Live {
         selection,

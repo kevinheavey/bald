@@ -11,12 +11,55 @@ struct Destination<'a> {
     bytes: &'a mut [u8],
     offsets: Option<&'a mut FunctionOffsets>,
 }
+/// Slot zero still needs the loader's table base in a PIC initializer.
+/// A null function address never does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FunctionAddress {
+    Null,
+    Slot(u64),
+}
+
+impl FunctionAddress {
+    #[inline]
+    fn direct(stub: bool, slot: impl FnOnce() -> Option<u64>) -> Result<Self> {
+        if stub { Ok(Self::Null) } else { slot().map(Self::Slot).context("missing function table index") }
+    }
+
+    pub fn absolute(self) -> u64 {
+        match self {
+            Self::Null => 0,
+            Self::Slot(slot) => slot,
+        }
+    }
+
+    pub fn relative(self, base: u32) -> (Option<u32>, u64) {
+        match self {
+            Self::Null => (None, 0),
+            Self::Slot(slot) => (Some(base), slot),
+        }
+    }
+}
+
+#[test]
+fn direct_addresses_preserve_the_symbol_and_distinguish_zero_from_null() {
+    let absent = FunctionAddress::direct(true, || panic!("unexpected lookup")).unwrap();
+    assert_eq!(absent.relative(8), (None, 0));
+    let ids = bald_wasm_values::values::TableIndices::new(&[8], 7)
+        .with_symbols([((1, 1), 0), ((1, 2), 1)].into_iter().collect());
+    let direct = |r, value| FunctionAddress::direct(false, || ids.for_symbol(Some(r), value).copied());
+    assert_eq!(direct((1, 1), 8).unwrap().relative(8), (Some(8), 0));
+    assert_eq!(direct((1, 2), 8).unwrap().absolute(), 1);
+    assert_eq!(direct((1, 3), 8).unwrap().absolute(), 7);
+    assert_eq!(direct((1, 3), 9).unwrap_err().to_string(), "missing function table index");
+    assert_eq!(FunctionAddress::direct(false, || Some(u64::MAX)).unwrap().absolute(), u64::MAX);
+}
+
 /// Concrete image relocation state shared by section and code emitters.
 /// Resolution and stub tests are direct methods, so the relocation path
 /// makes no indirect calls.
 pub struct Patcher<'ctx, 'a> {
     pub opts: &'ctx bald_wasm_options::Options,
-    pub inputs: bald_wasm_object::numbering::Inputs<'ctx, 'a>,
+    pub inputs: bald_wasm_object::numbering::FinalInputs<'ctx, 'a>,
     pub custom_offsets: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub call_imports: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub values: &'ctx bald_wasm_values::values::SymbolValues,
@@ -131,10 +174,16 @@ impl<'p> CustomSource<'_, 'p, '_> {
 }
 impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
     #[inline]
-    pub fn contributions(self, active: impl Fn(usize) -> bool) -> impl Iterator<Item = CustomSource<'id, 'p, 'a>> {
-        self.patcher.inputs.objects().iter().enumerate().filter(move |(oi, _)| active(*oi)).flat_map(
-            move |(owner, obj)| obj.custom.iter().map(move |custom| CustomSource { owner, custom, scope: self.scope }),
-        )
+    pub fn contributions(self) -> impl Iterator<Item = CustomSource<'id, 'p, 'a>> {
+        self.patcher
+            .inputs
+            .objects()
+            .iter()
+            .enumerate()
+            .filter(move |(oi, _)| self.patcher.inputs.active()[*oi])
+            .flat_map(move |(owner, obj)| {
+                obj.custom.iter().map(move |custom| CustomSource { owner, custom, scope: self.scope })
+            })
     }
     #[inline]
     pub fn patch(self, source: &CustomSource<'id, 'p, 'a>, offsets: &Locations) -> Result<Vec<u8>> {
@@ -158,7 +207,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     /// use bald_wasm_compress::compress::locations::Locations;
     /// fn mix(a: &Patcher<'_, '_>, b: &Patcher<'_, '_>, offsets: &Locations) {
     ///     a.with_customs(|first| {
-    ///         let entry = first.contributions(|_| true).next().unwrap();
+    ///         let entry = first.contributions().next().unwrap();
     ///         b.with_customs(|second| { let _ = second.patch(&entry, offsets); });
     ///     });
     /// }
@@ -172,6 +221,10 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     }
     pub fn function_value(&self, r: Ref) -> Option<u64> {
         self.call_imports.get(&r).map(|&i| u64::from(i)).or_else(|| self.values.get(&r).copied())
+    }
+    #[inline]
+    pub fn direct_function(&self, symbol: Ref, value: u64) -> Result<FunctionAddress> {
+        FunctionAddress::direct(self.is_stub(value), || self.table_ids.for_symbol(Some(symbol), value).copied())
     }
     pub fn is_stub(&self, value: u64) -> bool {
         (u64::from(self.weak_start)..u64::from(self.weak_end)).contains(&value)

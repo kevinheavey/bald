@@ -15,7 +15,7 @@ use bald_wasm_wrap::wrap::{import_spelling, output_name};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
 pub struct ImportsInputs<'ctx, 'a> {
-    pub selection: &'ctx mut bald_wasm_gc_types::SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>>,
+    pub selection: &'ctx mut bald_wasm_gc_types::NumberedSelection<'a>,
     pub lazy_data: HashSet<&'a str>,
     pub diagnostics: &'ctx bald_args_diagnostics::Diagnostics,
     pub live_code: &'ctx bald_wasm_values::reachable::Reachable,
@@ -64,7 +64,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let inputs = selection.objects.view();
     let objects = inputs.objects();
     let type_maps = inputs.rows();
-    let active = &selection.active;
+    let active = selection.objects.view().active();
     let defs = &selection.defs;
     let libraries = &selection.libraries;
     let resolution_cache = &selection.resolution_cache;

@@ -20,9 +20,9 @@ pub struct LiveInputs<'ctx, 'a> {
 }
 
 /// Selected inputs and bindings carried through garbage collection.
-pub struct SelectionState<'a, O = Vec<bald_wasm_object::object::Object<'a>>> {
+pub struct SelectionState<'a, O = Vec<bald_wasm_object::object::Object<'a>>, A = Vec<bool>> {
     pub linker_names: BTreeSet<String>,
-    pub active: Vec<bool>,
+    pub active: A,
     pub address_limit: u64,
     pub archive_pool: Option<ArchivePool>,
     pub defs: Definitions<'a>,
@@ -42,15 +42,14 @@ pub struct SelectionState<'a, O = Vec<bald_wasm_object::object::Object<'a>>> {
     pub want_ctors: bool,
 }
 
+pub type NumberedSelection<'a> = SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>, ()>;
+
 impl<'a> SelectionState<'a> {
-    pub fn number(
-        self,
-        types: &mut bald_wasm_types::types::Types,
-    ) -> anyhow::Result<SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>>> {
-        let objects = bald_wasm_object::numbering::Numbered::intern(self.objects, &self.active, types)?;
+    pub fn number(self, types: &mut bald_wasm_types::types::Types) -> anyhow::Result<NumberedSelection<'a>> {
+        let objects = bald_wasm_object::numbering::Numbered::intern(self.objects, self.active, types)?;
         Ok(SelectionState {
             linker_names: self.linker_names,
-            active: self.active,
+            active: (),
             address_limit: self.address_limit,
             archive_pool: self.archive_pool,
             defs: self.defs,
@@ -74,7 +73,7 @@ impl<'a> SelectionState<'a> {
 
 /// A selection after reachability and type collection.
 pub struct Live<'a> {
-    pub selection: SelectionState<'a, bald_wasm_object::numbering::Numbered<'a>>,
+    pub selection: NumberedSelection<'a>,
     pub constructors: Vec<(u32, (usize, usize))>,
     pub live_code: bald_wasm_values::reachable::Reachable,
     pub live_data: bald_wasm_values::reachable::Reachable,
