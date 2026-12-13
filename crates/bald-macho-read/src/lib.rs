@@ -12,11 +12,7 @@ pub fn header_size(magic: u32) -> usize {
 /// A zippered object can name both macOS and Mac Catalyst. Check every
 /// version command rather than treating the last one as its only platform.
 pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
-    // A 32-bit header is 28 bytes; pad it so the shared 64-bit layout reads.
-    let mut padded = [0u8; 32];
-    let take = data.len().min(padded.len());
-    padded[..take].copy_from_slice(&data[..take]);
-    let header: MachHeader64 = bytemuck::pod_read_unaligned(&padded);
+    let header = read_header(data)?;
     let simulator = header.cputype == bald_macho_types::CPU_TYPE_X86_64;
     let family = |platform| match platform {
         7 => 2,
@@ -85,10 +81,28 @@ pub fn command_iter<'a>(
 /// output kind, chained-vs-classic fixups and dylib count, and a stale
 /// offset would silently stamp the UUID over something else.
 pub fn uuid_field(image: &[u8]) -> Option<usize> {
-    let header: MachHeader64 = read_at(image, 0, "Mach-O header").ok()?;
+    let header = read_header(image).ok()?;
     let (at, _, command) =
         command_iter(image, &header).ok()?.find(|(_, command, _)| command.cmd == bald_macho_types::LC_UUID)?;
     (command.len() >= 24).then_some(at + 8)
+}
+
+/// Read either Mach-O header width into a common representation.
+pub fn read_header(data: &[u8]) -> Result<MachHeader64> {
+    if !is_macho_32(data) {
+        return read_at(data, 0, "Mach-O header");
+    }
+    let h: bald_macho_types::MachHeader = read_at(data, 0, "Mach-O header")?;
+    Ok(MachHeader64 {
+        magic: h.magic,
+        cputype: h.cputype,
+        cpusubtype: h.cpusubtype,
+        filetype: h.filetype,
+        ncmds: h.ncmds,
+        sizeofcmds: h.sizeofcmds,
+        flags: h.flags,
+        reserved: 0,
+    })
 }
 
 /// Read a fixed-size Pod struct at `off`, bounds-checked. A malformed object

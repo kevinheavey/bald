@@ -115,16 +115,15 @@ const fn shapes(kind: Kind) -> [u8; 256] {
             || attr.widths & (1 << length) == 0
         {
             255
-        } else if matches!(kind, Kind::Arm64) && kind_id == ARM64_RELOC_ADDEND as usize {
-            0
-        } else if matches!(kind, Kind::Arm) && kind_id == ARM_RELOC_PAIR as usize {
+        } else if (matches!(kind, Kind::Arm64) && kind_id == ARM64_RELOC_ADDEND as usize)
+            || (matches!(kind, Kind::Arm) && kind_id == ARM_RELOC_PAIR as usize)
+        {
             0
         } else if matches!(kind, Kind::Arm)
             && (kind_id == ARM_RELOC_HALF as usize || kind_id == ARM_RELOC_HALF_SECTDIFF as usize)
         {
-            // The length bits select the movw/movt half, not a field width;
-            // the patched immediate halfword is always two bytes.
-            2
+            // The length bits select the instruction set and the movw/movt half.
+            4
         } else {
             1 << length
         };
