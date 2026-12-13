@@ -132,12 +132,16 @@ impl<'a> TableSnapshot<'a> {
         self.empty.routes.is_none().then_some((self.cache, self.generation))
     }
 
-    pub fn kept(self) -> Option<NoKept> {
-        self.empty.kept
+    /// Read the chains only when the room did not certify an empty table.
+    #[inline]
+    pub fn kept_source(self) -> Option<(&'a Path, &'a [u8; 16])> {
+        self.empty.kept.is_none().then_some((self.cache, self.generation))
     }
 
-    pub fn zeroed(self) -> Option<NoZeroed> {
-        self.empty.zeroed
+    /// Even a certified empty table is registered under this generation.
+    #[inline]
+    pub fn zeroed_source(self) -> (&'a [u8; 16], Option<&'a Path>) {
+        (self.generation, self.empty.zeroed.is_none().then_some(self.cache))
     }
 }
 
@@ -232,6 +236,10 @@ fn only_the_complete_generation_certifies_empty_placement_tables() {
             };
             write_with_tables(&cache, [3; 16], room, empty);
             assert_eq!(read_with_tables(&cache, &[3; 16]), (room, empty));
+            let (_, tables) = snapshot(&cache, &[3; 16]);
+            assert_eq!(tables.kept_source().is_none(), kept);
+            assert_eq!(tables.zeroed_source().1.is_none(), zeroed);
+            assert_eq!(tables.route_source().is_none(), routes);
             assert_eq!(read_with_tables(&cache, &[4; 16]), Default::default());
             let mut bytes = std::fs::read(path(&cache)).unwrap();
             bytes[24] ^= 16;

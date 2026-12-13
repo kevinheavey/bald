@@ -301,12 +301,11 @@ fn place(
         }
     }
     let (room, snapshot) = bald_elf_replace_room::snapshot(cache_path, &loaded.generation);
-    bald_elf_replace_zeroed::load_with_empty(cache_path, &loaded.generation, snapshot.zeroed());
+    bald_elf_replace_zeroed::load_with_empty(snapshot);
     let eager = bald_elf_replace_demand_order::positions(attempt.inputs);
     bald_elf_replace_demand::archive::note_order(attempt.inputs);
     let reach = if attempt.gc.enabled() {
-        parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(cache_path, &loaded.generation, snapshot.kept())
-            .map(std::sync::Arc::new);
+        parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(snapshot).map(std::sync::Arc::new);
         bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation)
     } else {
         None

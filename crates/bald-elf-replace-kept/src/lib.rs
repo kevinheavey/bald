@@ -111,12 +111,19 @@ impl Kept {
         bald_input_cache_io::write_side_record(&path, kept.encode(generation));
     }
 
-    pub fn read_with_empty(
-        cache: &Path,
-        generation: &[u8; 16],
-        known_empty: Option<bald_elf_replace_room::NoKept>,
-    ) -> Option<Self> {
-        if known_empty.is_some() { Some(Self::default()) } else { Self::read(cache, generation) }
+    /// Consult the room record from the same cache and generation as the chains.
+    ///
+    /// ```compile_fail,E0061
+    /// fn mix(snapshot: bald_elf_replace_room::TableSnapshot<'_>, other: &[u8; 16]) {
+    ///     bald_elf_replace_kept::Kept::read_with_empty(snapshot, other);
+    /// }
+    /// ```
+    #[inline]
+    pub fn read_with_empty(snapshot: bald_elf_replace_room::TableSnapshot<'_>) -> Option<Self> {
+        let Some((cache, generation)) = snapshot.kept_source() else {
+            return Some(Self::default());
+        };
+        Self::read(cache, generation)
     }
 
     /// The chains of the full link whose cache has `generation`, if it
@@ -129,6 +136,28 @@ impl Kept {
 #[cfg(test)]
 mod tests {
     use super::Kept;
+
+    #[test]
+    fn only_a_matching_snapshot_can_skip_the_chains() {
+        use bald_elf_replace_room::{EmptyTables, NoKept, Room, snapshot, write_with_tables};
+
+        let directory = tempfile::tempdir().unwrap();
+        let a = directory.path().join("a.cache");
+        let b = directory.path().join("b.cache");
+        let chains = Kept::new(vec![(100, 8)], vec![7], vec![200]);
+        let empty = EmptyTables { kept: Some(NoKept), ..EmptyTables::default() };
+        write_with_tables(&a, [1; 16], Room::default(), empty);
+        let first = snapshot(&a, &[1; 16]).1;
+        assert_eq!(Kept::read_with_empty(snapshot(&b, &[2; 16]).1), None);
+
+        // A stale certificate for b must not suppress the new generation's chains.
+        write_with_tables(&b, [1; 16], Room::default(), empty);
+        Kept::write(Some(&chains), &b, [2; 16]);
+        let second = snapshot(&b, &[2; 16]).1;
+        assert_eq!(Kept::read_with_empty(first), Some(Kept::default()));
+        assert_eq!(Kept::read_with_empty(second), Some(chains));
+        assert_eq!(Kept::read_with_empty(first), Some(Kept::default()));
+    }
 
     #[test]
     fn chains_round_trip_and_answer_for_addresses_and_objects() {
