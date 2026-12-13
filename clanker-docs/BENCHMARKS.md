@@ -196,18 +196,54 @@ Mach-O and WebAssembly results use the measurement methods in their sections.
 
 ### ELF canonical scorecard
 
-Every linker runs at four threads over 17 workloads: six PGO-trained and
-eleven held out. The ninth held-out row, the Rust compiler's
-`librustc_driver.so` link (`rustc-driver`), was added on 2026-12-04, after
-the results below. The tenth and eleventh, added on 2026-12-05, are Zed's
-debug executable (`zed-debug`: 10k objects, 2M GOT references, 1.4 GiB
-output) and Bevy's `dynamic_linking` library (`bevy-dylib`: 806k exports, a
-204 MB version script, 2.4 GiB output). No full run includes them yet.
+Every linker runs at four threads over 20 workloads: six PGO-trained and
+fourteen held out. The held-out set gained the Rust compiler's
+`librustc_driver.so` link (`rustc-driver`) on 2026-12-04, and Zed's debug
+executable (`zed-debug`: 10k objects, 2M GOT references, 1.4 GiB output),
+Bevy's `dynamic_linking` library (`bevy-dylib`: 806k exports, a 204 MB
+version script, 2.4 GiB output) and Mold's own debug executable
+(`mold-debug`) on 2026-12-05.
 Every row is a cold full link to a fresh output on the checkout's
 disk, `BALD_CACHE=0`, warm inputs. There is no incremental comparison because
 no rival has a compatible incremental mode. `w6-nogc` and `w8-gc` link
 [`perf/workloads/llvm-driver.cpp`](../perf/workloads/llvm-driver.cpp) against
 LLVM's static libraries.
+
+The first complete run of all 20 workloads was at `3e7b6e9bef`
+(2026-12-13), against Wild `d64f658cb6` and Mold `331ac66366`, on the
+96-CPU EPYC 9454P with ext4. The host was idle, with about 1,900 free 2 MiB
+blocks. The family-wise calculation establishes 22 wins and no losses among
+the 40 headline comparisons. Bald's interval lies wholly above 1 in 38 of
+the 40. The exception is `cxx-thinlto`, which it loses to both rivals:
+611 ms, against 597 ms for Wild (0.975 [0.964, 0.986]) and 582 ms for Mold
+(0.958 [0.940, 0.977]). That link is almost all ThinLTO backend work, and
+Bald used slightly less CPU than either rival.
+
+| Population | Wild/Bald | Mold/Bald |
+| --- | ---: | ---: |
+| Trained (6) | 1.460 [1.445, 1.475] | 1.343 [1.320, 1.366] |
+| Held out (14) | 1.414 [1.400, 1.427] | 1.380 [1.367, 1.392] |
+
+| Workload | Bald (4 threads) | Wild/Bald | Mold/Bald |
+| --- | ---: | ---: | ---: |
+| `rustc-driver` | 162 ms | 1.510 | 1.701 |
+| `zed-debug` | 1,439 ms | 1.529 | 1.854 |
+| `bevy-dylib` | 2,275 ms | 1.462 | 1.775 |
+| `mold-debug` | 399 ms | 1.429 | 1.186 |
+| `cxx-fulllto` | 3,192 ms | 1.187 | 1.146 |
+| `cxx-thinlto` | 611 ms | 0.975 | 0.958 |
+
+At each linker's default thread count, Bald won all 12 comparisons on the
+six scaling workloads: Wild/Bald 1.44 to 2.21, Mold/Bald 1.76 to 2.89. At
+96 threads, Wild/Bald was 2.95 to 4.92 and Mold/Bald 3.48 to 5.07. At one
+thread Bald loses `archive-100` to both rivals: 8.05 ms against 7.61 ms for
+Wild (0.947 [0.905, 0.991]) and 7.40 ms for Mold (0.929 [0.900, 0.959]).
+`cxx-release` is level with Mold (1.006 [0.966, 1.049]). Bald's peak memory
+is above both rivals' on the large rows: 7.0 GiB against 6.0 (Wild) and 6.8
+(Mold) on `zed-debug`, and 10.4 GiB against 8.7 and 9.0 on `bevy-dylib`.
+Intervals here are the scorecard's 96.5% intervals.
+
+Earlier results:
 
 EPYC 9V74 cloud host (five visible CPUs, four-CPU quota, 16 GiB, disk-backed
 OverlayFS), plain builds, 2026-10-17: 28 individual wins, zero losses; the
