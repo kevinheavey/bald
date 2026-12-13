@@ -181,6 +181,9 @@ jobs:
             if (Test-Path $profileDir) { Remove-Item -Recurse -Force $profileDir }
             exit 0
           }
+      # Keep PATH stable for the LLVM build script. Only pass the sccache
+      # config when we also restore and save compiler outputs. A restored
+      # Cargo build would otherwise pay for a cache miss on every changed crate.
       - uses: ./.github/actions/windows-rust-cache
         if: matrix.shard || matrix.job == 'windows-workspace'
         with:
@@ -231,10 +234,15 @@ jobs:
         env:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           BALD_INTERNAL_REPLACE_SPACING: "0"
+          CARGO_BUILD_BUILD_DIR: D:/b
           BALD_REQUIRE_NATIVE_LTO: "1"
         run: |
           . .\scripts\windows-env.ps1 -Quiet
-          cargo nextest run --config .github/windows-native-tests.toml --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
+          $config = @()
+          if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
+            $config = @('--config', '.github/windows-native-tests.toml')
+          }
+          cargo nextest run @config --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
           exit $LASTEXITCODE
       # Save a successful compilation before the tests run. A failing test
       # must still fail the job, but the next run can reuse its dependencies.
@@ -242,20 +250,25 @@ jobs:
         if: matrix.shard == '2' && steps.snapshot.outputs.name
         shell: powershell
         env:
+          CARGO_BUILD_BUILD_DIR: D:/b
           BALD_REQUIRE_PE_LTO: "1"
           LINKER_SHARD: ${{ matrix.shard }}
           COMPILE_ONLY: "1"
         run: &linker_tests |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
+          $config = @()
+          if ('${{ steps.prepare.outputs.restored }}' -ne 'true') {
+            $config = @('--config', '.github/windows-native-tests.toml')
+          }
           $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($env:COMPILE_ONLY -eq '1') {
-            cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-run --message-format=json-render-diagnostics |
+            cargo test @config --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-run --message-format=json-render-diagnostics |
               Set-Content -Encoding UTF8 "$env:RUNNER_TEMP/artifacts.jsonl"
             exit $LASTEXITCODE
           }
-          cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
+          cargo test @config --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Upload test report
         if: ${{ !cancelled() && matrix.job == 'windows-workspace' }}
@@ -265,20 +278,19 @@ jobs:
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
           retention-days: 14
-      - name: Check how much of the restored test build changed
-        if: steps.prepare.outputs.restored && (matrix.shard == '2' || matrix.job == 'windows-workspace')
+      - &test_build_stats
+        name: Check how much of the restored test build changed
+        if: steps.prepare.outputs.restored && steps.snapshot.outputs.profile == 'ci-test' && matrix.job != 'windows'
         id: stats
         shell: bash
         env:
-          # A fresh LLVM SDK alone can rebuild a hundred crates. Packing the
-          # 15 GiB workspace takes several minutes, so refresh only after
-          # roughly a quarter of a cold build (4,400 requests including tests).
-          MIN_REQUESTS: ${{ matrix.shard && '300' || '1000' }}
+          MIN_REBUILT: ${{ matrix.job == 'windows-linker-2' && '300' || '1000' }}
         run: |
-          if sccache --show-stats --stats-format=json |
-              jq -e --argjson minimum "$MIN_REQUESTS" '.stats.compile_requests | numbers | . >= $minimum' >/dev/null; then
-            echo "refresh=true" >> "$GITHUB_OUTPUT"
-          fi
+          # inputs.json is written after extraction. Count only libraries
+          # and executables Cargo has rebuilt since then, on both architectures.
+          rebuilt=$(find /d/b/ci-test -newer /d/b/inputs.json \( -name '*.rlib' -o -name '*.exe' \) | wc -l)
+          echo "Rebuilt $rebuilt $RUNNER_ARCH libraries and executables"
+          if (( rebuilt >= MIN_REBUILT )); then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
 
       - &build_exclusions
         name: Identify obsolete Windows Cargo builds
@@ -299,12 +311,8 @@ jobs:
           if ($env:PROFILE -eq 'ci-test' -and $env:JOB -ne 'windows-linker-2') {
             $temp = $env:RUNNER_TEMP
             if ($env:REFRESH -ne 'true' -and (Get-Item "$temp/windows-build.tar.zst").Length -lt 3GB) { exit 0 }
-            $config = @()
-            if ($env:RUNNER_ARCH -eq 'X64') {
-              . .\scripts\windows-env.ps1 -Quiet
-              $config = @('--config', '.github/windows-native-tests.toml')
-            }
-            cargo test @config --profile ci-test --locked --workspace --exclude bald --tests --no-run --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
+            if ($env:RUNNER_ARCH -eq 'X64') { . .\scripts\windows-env.ps1 -Quiet }
+            cargo test --profile ci-test --locked --workspace --exclude bald --tests --no-run --message-format=json-render-diagnostics > "$temp/artifacts.jsonl"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           python scripts/ci/windows-build.py report
@@ -358,12 +366,13 @@ jobs:
         if: matrix.shard
         shell: powershell
         env:
+          CARGO_BUILD_BUILD_DIR: D:/b
           BALD_REQUIRE_PE_LTO: "1"
           LINKER_SHARD: ${{ matrix.shard }}
           COMPILE_ONLY: "0"
         run: *linker_tests
       - name: Report compiler cache statistics
-        if: matrix.shard || matrix.job == 'windows-workspace'
+        if: (matrix.shard || matrix.job == 'windows-workspace') && steps.prepare.outputs.restored != 'true'
         shell: bash
         run: sccache --stop-server || true
 
@@ -455,16 +464,7 @@ jobs:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
         run: cargo nextest run --cargo-profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast
-      - name: Check how much of the restored ARM64 build changed
-        if: steps.prepare.outputs.restored
-        id: stats
-        shell: bash
-        run: |
-          # ARM64 runs rustc directly. Count libraries and test binaries
-          # written since restore, using the same threshold as x64 workspace.
-          rebuilt=$(find /d/b/ci-test -newer /d/b/inputs.json \( -name '*.rlib' -o -name '*.exe' \) | wc -l)
-          echo "Rebuilt $rebuilt ARM64 libraries and executables"
-          if (( rebuilt >= 1000 )); then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
+      - *test_build_stats
       - *build_exclusions
       - *pack_windows_build
       - *publish_windows_build
