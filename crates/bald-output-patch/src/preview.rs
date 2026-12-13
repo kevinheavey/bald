@@ -22,7 +22,7 @@ impl<'a> Preview<'a> {
     pub fn for_reads(image: &'a [u8], plan: &'a PatchPlan, reads: usize) -> anyhow::Result<Self> {
         let (arch, executable) = patched_exec_ranges(image)?;
         let validated = validate_patch_plan(image, plan)?;
-        Ok(Self::with_ranges(image, plan, reads, arch, executable, validated))
+        Ok(Self::with_ranges(image, plan, reads, arch, executable, validated.into_parts().0))
     }
 
     fn with_ranges(
@@ -31,10 +31,9 @@ impl<'a> Preview<'a> {
         reads: usize,
         arch: Arch,
         executable: Vec<(usize, usize)>,
-        validated: bald_output_patch_validate::ValidatedPatchPlan<'a>,
+        operations: Vec<ValidatedPatchOperation<'a>>,
     ) -> Self {
         let length = image.len();
-        let (operations, _) = validated.into_parts();
         let index = (reads > 8).then(|| {
             bald_range_index::Index::new(operations.iter().enumerate().filter_map(|(id, op)| {
                 let range = match op {
@@ -189,7 +188,28 @@ impl<'a> Preview<'a> {
     /// its x86-64 architecture and non-executable data section.
     pub fn for_data_proof(image: &'a [u8], plan: &'a PatchPlan, reads: usize) -> anyhow::Result<Self> {
         let validated = bald_output_patch_validate::ValidatedPatchPlan::for_data_field_proof(image, plan)?;
-        Ok(Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], validated))
+        Ok(Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], validated.into_parts().0))
+    }
+
+    pub fn disjoint_for_proof(image: &'a [u8], plan: &'a PatchPlan, reads: usize, input: &'a [u8; 12]) -> Self {
+        use bald_output_patch_validate::{ValidatedPatchPlan, ValidatedWindowPatch};
+        let (mut fields, _) = ValidatedPatchPlan::for_data_field_proof(image, plan).unwrap().into_parts();
+        let field = fields.pop().unwrap();
+        let window = ValidatedWindowPatch::fixed_absolute_for_proof(input, 10, image);
+        let operations = vec![ValidatedPatchOperation::Window(window), field];
+        Self::with_ranges(image, plan, reads, Arch::X86_64, vec![], operations)
+    }
+
+    pub fn apply_disjoint_for_proof(&self, image: &mut [u8], indexed: bool) {
+        assert!(self.index.is_some() == indexed);
+        let [ValidatedPatchOperation::Window(window), ValidatedPatchOperation::FieldWrite(write)] =
+            self.operations.as_slice()
+        else {
+            panic!("expected window and field")
+        };
+        assert!(write.output().end() < window.output().as_range().start);
+        bald_output_patch_windows::copy_window(&mut image[window.output().as_range()], window);
+        crate::apply_validated_write(image, write);
     }
 
     /// Apply exactly the validated field operations inspected by this preview.

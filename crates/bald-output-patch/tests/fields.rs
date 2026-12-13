@@ -6,6 +6,8 @@ use bald_elf_incr_route::Change;
 use bald_input_cache_patch::{FieldTarget, FieldWrite, OutputPatch, PatchFile, PatchMode, PatchPlan, PatchSec};
 use bald_output_patch::preview::Preview;
 
+mod disjoint;
+
 const DATA: usize = 192;
 const FIELD: usize = DATA + 1;
 const LEN: usize = DATA + 10;
@@ -29,8 +31,12 @@ fn image(bytes: [u8; 10]) -> [u8; LEN] {
 }
 
 fn plan(value: Option<u64>, pending: bool) -> PatchPlan {
+    plan_at(value, pending, FIELD)
+}
+
+fn plan_at(value: Option<u64>, pending: bool, at: usize) -> PatchPlan {
     let secs = if let Some(value) = value {
-        let write = FieldWrite { target: FieldTarget::Section, output_offset: FIELD as u64, width: 8, value };
+        let write = FieldWrite { target: FieldTarget::Section, output_offset: at as u64, width: 8, value };
         let mode = PatchMode::FieldWrites { writes: vec![write] };
         vec![PatchSec {
             output: Some(OutputPatch { out_off: None, size: 0, src_off: 0, mode }),
