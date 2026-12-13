@@ -638,6 +638,20 @@ fn optional_header_controls_reach_pe_image() {
     assert!(header_field(&exe, "Subsystem").contains("GUI"));
 }
 
+/// GNU ld 2.44 warns "cannot create PDB file" and still writes the image
+/// when `--pdb` names a file it cannot create; ld.lld fails the link.
+#[test]
+fn an_uncreatable_gnu_pdb_is_a_warning() {
+    let Some(t) = P::with_tools() else { return };
+    let o = t.cc_flags("x86_64-pc-windows-msvc", "nopdb.c", "int entry(void){return 0;}\n", &["-g"]);
+    let exe = t.path("nopdb.exe");
+    let output = bald("entry", &exe).arg("--pdb").arg(t.path("missing-dir/nopdb.pdb")).arg(&o).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("warning: cannot create PDB file"), "{stderr}");
+    assert!(exe.exists());
+}
+
 #[test]
 fn pdb_and_codeview_identity_match() {
     let Some(t) = P::with_tools() else { return };
