@@ -9,6 +9,7 @@ Bald, Python or another linker.
 ```sh
 cargo build --locked -p bald-validate
 target/debug/bald-validate app start.o left.o right.o
+target/debug/bald-validate --gc-sections app start.o left.o right.o
 target/debug/bald-validate --reserved relinked-app start.o left.o right.o
 target/debug/bald-validate --stripped --text 0x420000 --data 0x480000 app start.o left.o right.o
 ```
@@ -50,11 +51,30 @@ or prove it received the correct files.
   reconstructed target with the input-derived definition. A matching output
   symbol cannot excuse a misdirected call.
 
-This profile excludes archives, GC, folding, instruction rewriting, TLS,
+This profile excludes archives, folding, instruction rewriting, TLS,
 LTO, custom scripts, generated sections, dynamic binding and sectionless
 images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. Neither
 validator package uses Bald's parsers, resolver, layout or relocation code.
+
+## Section garbage collection
+
+Pass `--gc-sections` only when the linker was asked to collect sections.
+The checker starts with the winning `_start` section and allocated sections
+marked `SHF_GNU_RETAIN`. It follows input RELA records through the selected
+definition of each name or the referenced local section. A detached cycle
+is dead even when every member has an incoming edge. Unresolved weak names
+add no edge. An unresolved strong reference in discarded code is harmless.
+Duplicate strong definitions are still checked across all inputs.
+
+Placement, contribution counts, byte counts and relocation coverage refer to
+the resulting live set. Unstripped images must also omit discarded definitions.
+Use only ordinary sections with the four exact names above, direct inputs,
+and the stated roots. Extra roots from command options, special hooks,
+section groups, unwind records and name-based section merging are outside
+this profile. Input section identities use object occurrence and section
+index. A stripped image can establish only observable equivalence when two
+different inputs would produce the same bytes and addresses.
 
 ## Incremental images
 
@@ -72,7 +92,9 @@ cargo test --locked -p bald-validate -p bald-validate-elf
 python3 scripts/kani.py bald-validate
 ```
 
-The integration tests use GNU as and ld.bfd on x86-64 Linux. The Kani
+The integration tests use GNU as and ld.bfd on x86-64 Linux. The GC unit
+test compares reachability with simple paths for all 4,096 combinations
+of three nodes, their directed edges and their entry references. The Kani
 checks cover selection across three definitions, the PC32/PLT32 decoding
 predicate and the byte partition for two fields. They assume decoded records.
 See the [plan](../../clanker-docs/translation-validation-plan.md) for the
@@ -85,10 +107,13 @@ such as `/dev/shm` can serve as `TMPDIR`.
 
 ```sh
 cargo build --locked --no-default-features -p bald-elf -p bald-validate
+BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf" cargo test --locked -p bald-validate --test gc
 python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf --validator target/debug/bald-validate
 ```
 
-The driver checks every successful image against the input objects. It
+The GC command reruns the same fixtures with Bald, including a stripped
+image with the right section sizes but the wrong surviving bytes.
+The Python driver checks every successful non-GC image against the input objects. It
 separately requires patch and reuse routes from the linker's statistics.
 It also gives the checker the previous executable with the new inputs
 after body edits and a transfer of strong ownership. Only a contradiction

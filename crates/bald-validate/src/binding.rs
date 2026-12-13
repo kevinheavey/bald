@@ -1,4 +1,4 @@
-use crate::{Error, Locations};
+use crate::{Error, Locations, gc::Discarded};
 use bald_validate_elf::{Elf, Symbol};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -78,14 +78,31 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub(super) fn complete(&self) -> Result<(), Error> {
-        if let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
+    pub(super) fn complete(&self, gc: bool) -> Result<(), Error> {
+        if !gc && let Some(&name) = self.required.iter().find(|name| !self.defs.contains_key(**name)) {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
         if !self.defs.contains_key(b"_start".as_slice()) {
             return Err(Error::Unsupported("expected _start".into()));
         }
         Ok(())
+    }
+
+    pub(super) fn root(&self) -> (usize, usize) {
+        let d = self.defs[b"_start".as_slice()];
+        (d.file, d.row)
+    }
+
+    // Reachability and field checks must use the same input symbol identity.
+    pub(super) fn target(&self, file: usize, row: usize, s: Symbol<'_>) -> Result<Option<(usize, usize)>, Error> {
+        if s.bind == 0 {
+            return Ok((row != 0).then_some((file, row)));
+        }
+        match self.defs.get(s.name) {
+            Some(d) => Ok(Some((d.file, d.row))),
+            None if s.bind == 2 => Ok(None),
+            None => Err(Error::Contradiction(format!("unresolved {:?}", label(s.name)))),
+        }
     }
 
     pub(super) fn address(
@@ -95,14 +112,9 @@ impl<'a> Bindings<'a> {
         file: usize,
         row: usize,
     ) -> Result<u64, Error> {
-        let s = objects[file].symbols[row];
-        if s.bind == 0 {
-            return if row == 0 { Ok(0) } else { Ok(value(s, locations, file)?.1) };
-        }
-        match self.defs.get(s.name) {
-            Some(d) => Ok(value(objects[d.file].symbols[d.row], locations, d.file)?.1),
-            None if s.bind == 2 => Ok(0),
-            None => Err(Error::Contradiction(format!("unresolved {:?}", label(s.name)))),
+        match self.target(file, row, objects[file].symbols[row])? {
+            Some((owner, index)) => Ok(value(objects[owner].symbols[index], locations, owner)?.1),
+            None => Ok(0),
         }
     }
 
@@ -112,14 +124,15 @@ impl<'a> Bindings<'a> {
         locations: &Locations,
         out: &Elf<'_>,
         stripped: bool,
+        dead: &Discarded,
     ) -> Result<(), Error> {
-        let start = self.defs[b"_start".as_slice()];
-        let sym = objects[start.file].symbols[start.row];
-        let input = objects[start.file].sections[sym.section];
+        let (file, row) = self.root();
+        let sym = objects[file].symbols[row];
+        let input = objects[file].sections[sym.section];
         if input.name != b".text" || sym.value >= input.size {
             return Err(Error::Unsupported("entry outside input code".into()));
         }
-        if out.entry != value(sym, locations, start.file)?.1 {
+        if out.entry != value(sym, locations, file)?.1 {
             return Err(Error::Contradiction("wrong entry address".into()));
         }
         if stripped != out.symbols.is_empty() {
@@ -140,6 +153,12 @@ impl<'a> Bindings<'a> {
         }
         for (&name, d) in &self.defs {
             let expected = objects[d.file].symbols[d.row];
+            if dead.contains(&(d.file, expected.section)) {
+                if globals.contains_key(name) {
+                    return Err(Error::Contradiction(format!("discarded definition {:?}", label(name))));
+                }
+                continue;
+            }
             let (section, address) = value(expected, locations, d.file)?;
             if !globals.get(name).is_some_and(|s| {
                 (s.section, s.value, s.size, s.kind, s.bind, s.vis)
@@ -151,6 +170,9 @@ impl<'a> Bindings<'a> {
         // Match repeated local names across files as a multiset.
         for (file, obj) in objects.iter().enumerate() {
             for &s in obj.symbols.iter().filter(|s| local(s)) {
+                if dead.contains(&(file, s.section)) {
+                    continue;
+                }
                 let (section, address) = value(s, locations, file)?;
                 let count = locals
                     .get_mut(&(s.name, s.kind, s.size, section, address))
@@ -158,6 +180,9 @@ impl<'a> Bindings<'a> {
                     .ok_or_else(|| Error::Contradiction(format!("input {file}: missing local {:?}", label(s.name))))?;
                 *count -= 1;
             }
+        }
+        if !dead.is_empty() && locals.values().any(|&count| count != 0) {
+            return Err(Error::Contradiction("unexpected retained local symbol".into()));
         }
         Ok(())
     }

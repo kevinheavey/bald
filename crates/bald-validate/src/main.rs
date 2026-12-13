@@ -4,7 +4,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "bald-validate [--stripped] [--reserved] [--text ADDR] [--data ADDR] IMAGE OBJECT...";
+const USAGE: &str =
+    "bald-validate [--gc-sections] [--stripped] [--reserved] [--text ADDR] [--data ADDR] IMAGE OBJECT...";
 
 fn address(word: Option<OsString>) -> Result<u64, String> {
     let Some(s) = word.as_deref().and_then(|v| v.to_str()) else {
@@ -27,6 +28,7 @@ fn run() -> Result<u8, String> {
                 println!("{USAGE}");
                 return Ok(0);
             }
+            Some("--gc-sections") => options.gc_sections = true,
             Some("--reserved") => options.reserved = true,
             Some("--stripped") => options.stripped = true,
             Some("--text") => options.text = Some(address(args.next())?),

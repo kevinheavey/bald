@@ -12,7 +12,7 @@ const ABS32: u32 = 10;
 const ABS32S: u32 = 11;
 const PC64: u32 = 24;
 
-fn width(kind: u32) -> Option<usize> {
+pub(super) fn width(kind: u32) -> Option<usize> {
     match kind {
         ABS64 | PC64 => Some(8),
         PC32 | PLT32 | ABS32 | ABS32S => Some(4),

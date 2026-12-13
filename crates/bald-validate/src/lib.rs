@@ -4,6 +4,7 @@
 
 mod binding;
 mod fields;
+mod gc;
 mod mapping;
 
 use bald_validate_elf::{Elf, ReadError, Section, parse};
@@ -15,6 +16,8 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
     pub stripped: bool,
+    /// Collect unreachable input sections from the entry and explicit retain roots.
+    pub gc_sections: bool,
     /// The link uses the ordinary x86-64 incremental text reservation policy.
     pub reserved: bool,
     pub text: Option<u64>,
@@ -56,9 +59,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn ordinary(section: &Section<'_>) -> bool {
+fn ordinary(section: &Section<'_>, gc: bool) -> bool {
+    let flags = if gc { section.flags & !gc::RETAIN } else { section.flags };
     matches!(
-        (section.name, section.kind, section.flags),
+        (section.name, section.kind, flags),
         (b".text", 1, 6) | (b".rodata", 1, 2) | (b".data", 1, 3) | (b".bss", 8, 3)
     )
 }
@@ -84,12 +88,12 @@ struct Layout<'a> {
 }
 
 impl<'a> Layout<'a> {
-    fn add(&mut self, file: usize, obj: &Elf<'a>, reserved: bool) -> Result<(), Error> {
+    fn add(&mut self, file: usize, obj: &Elf<'a>, options: &Options, dead: &gc::Discarded) -> Result<(), Error> {
         if obj.kind != 1 || obj.sections.is_empty() || !obj.segments.is_empty() {
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.kind == 4 {
+            if s.kind == 4 && !dead.contains(&(file, s.info)) {
                 // Count advertised records independently from decoded rows.
                 self.expected.fields += s.data.len() / 24;
             }
@@ -101,13 +105,16 @@ impl<'a> Layout<'a> {
                 return Err(Error::Unsupported(format!("metadata section {idx}")));
             }
             let align = s.align.max(1);
-            if !ordinary(s) || !align.is_power_of_two() {
+            if !ordinary(s, options.gc_sections) || !align.is_power_of_two() {
                 return Err(Error::Unsupported(format!("input section {idx} {:?}", String::from_utf8_lossy(s.name))));
+            }
+            if dead.contains(&(file, idx)) {
+                continue;
             }
             let end = self.sizes.entry(s.name).or_default();
             let start =
                 end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
-            let extent = if reserved && s.name == b".text" { reserved_size(s.size)? } else { s.size };
+            let extent = if options.reserved && s.name == b".text" { reserved_size(s.size)? } else { s.size };
             *end = start.checked_add(extent).ok_or_else(|| Error::Unsupported("section extent overflow".into()))?;
             if s.size != 0 {
                 self.expected.sections += 1;
@@ -122,13 +129,13 @@ impl<'a> Layout<'a> {
         Ok(())
     }
 
-    fn locate(&self, image: &Elf<'_>) -> Result<BTreeMap<&'a [u8], usize>, Error> {
+    fn locate(&self, image: &Elf<'_>, gc: bool) -> Result<BTreeMap<&'a [u8], usize>, Error> {
         let mut sections = BTreeMap::new();
         for (idx, s) in image.sections.iter().enumerate() {
             if s.flags & 2 == 0 {
                 continue;
             }
-            if !ordinary(s) {
+            if !ordinary(s, gc) {
                 return Err(Error::Contradiction(format!("unexpected allocated output section {idx}")));
             }
             let Some((&name, &size)) = self.sizes.get_key_value(s.name) else {
@@ -168,11 +175,14 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
     let mut bindings = Bindings::default();
     for (file, bytes) in inputs.iter().enumerate() {
         let obj = parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))?;
-        layout.add(file, &obj, options.reserved).map_err(|e| e.context(&format!("input {file}")))?;
         bindings.add(file, &obj).map_err(|e| e.context(&format!("input {file}")))?;
         objects.push(obj);
     }
-    bindings.complete()?;
+    bindings.complete(options.gc_sections)?;
+    let dead = if options.gc_sections { gc::discarded(&objects, &bindings)? } else { gc::Discarded::new() };
+    for (file, obj) in objects.iter().enumerate() {
+        layout.add(file, obj, options, &dead).map_err(|e| e.context(&format!("input {file}")))?;
+    }
     let out = parse(image).map_err(|error| match error {
         ReadError::Unsupported(reason) => Error::Unsupported(reason),
         ReadError::Malformed(reason) => Error::Contradiction(reason),
@@ -181,7 +191,7 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
         return Err(Error::Unsupported("retained output relocation records".into()));
     }
     mapping::check(&out, options)?;
-    let sections = layout.locate(&out)?;
+    let sections = layout.locate(&out, options.gc_sections)?;
     let mut locations = Locations::new();
     for (&(file, idx), &offset) in &layout.offsets {
         let s = objects[file].sections[idx];
@@ -196,15 +206,17 @@ pub fn validate(options: &Options, inputs: &[&[u8]], image: &[u8]) -> Result<Cov
             locations.insert((file, idx), Location { output, address });
         }
     }
-    bindings.check_symbols(&objects, &locations, &out, options.stripped)?;
+    bindings.check_symbols(&objects, &locations, &out, options.stripped, &dead)?;
     let mut coverage = Coverage::default();
     for (file, obj) in objects.iter().enumerate() {
         let mut tables = BTreeMap::<usize, Vec<_>>::new();
         for rela in &obj.relas {
-            tables.entry(rela.section).or_default().push(*rela);
+            if !dead.contains(&(file, rela.section)) {
+                tables.entry(rela.section).or_default().push(*rela);
+            }
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.flags & 2 == 0 || s.size == 0 {
+            if s.flags & 2 == 0 || s.size == 0 || dead.contains(&(file, idx)) {
                 continue;
             }
             let loc = locations.get(&(file, idx)).ok_or_else(|| Error::Contradiction("missing placement".into()))?;
