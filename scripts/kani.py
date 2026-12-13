@@ -61,7 +61,7 @@ LONG_CRATE_SECONDS = {
     # suite. In parallel mode the other harnesses can run alongside it.
     "bald-pdb-type-index": 440,
     "bald-resolve-extract-onepass": 280,
-    "bald-elf-incr-endbr": 240,
+    "bald-elf-incr-endbr": 380,
     "bald-aarch64-memtag": 220,
     "bald-version-script-lex": 210,
     "bald-call-graph-sort": 205,

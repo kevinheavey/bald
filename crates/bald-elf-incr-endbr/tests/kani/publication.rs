@@ -11,6 +11,11 @@ use std::ops::Range;
 
 include!("../../src/transitions/prepare.rs");
 
+// The second placement also feeds bald-output-patch/tests/fields.rs. Its
+// 202-byte ELF64 image puts an eight-byte field between two neighbours.
+const FIELD: usize = 193;
+const LEN: usize = 202;
+
 pub(super) struct Context<'a, 'b> {
     cache: CacheRead<'a>,
     session: &'b Session,
@@ -249,9 +254,14 @@ mod bald_elf_incr_endbr_scalar {
         use scalar::proofs::{Jobs, PatchBlobView, PatchFile};
         let Context { file, tree, allocated, image, surviving, headers, loader } = context;
         assert!(file.secs.is_empty());
+        let offset = match image.len() {
+            8 => 0,
+            super::LEN => super::FIELD as u64,
+            _ => panic!("unexpected image"),
+        };
         scalar::proofs::prepare(
             member,
-            &PatchBlobView { jobs: Jobs(&(0, 8)) },
+            &PatchBlobView { jobs: Jobs(&(offset, 8)) },
             scalar::proofs::Context {
                 file: &PatchFile,
                 tree: &scalar::proofs::Tree(tree.0),
@@ -399,11 +409,15 @@ fn pending_routes_reach_the_file_before_clearance() {
     };
     let mut plan =
         FastPatchPlan { cache: Cache { rename: None }, output: Output { files: [file], repairs: vec![], lld: true } };
+    let placed: bool = kani::any();
+    let word = image.to_le_bytes();
+    let mut full: [u8; LEN] = kani::any();
+    full[FIELD..FIELD + 8].copy_from_slice(&word);
     let result = prepare(
         Context {
             cache: CacheRead(&old),
             session: &session,
-            image: &image.to_le_bytes(),
+            image: if placed { &full } else { &word },
             pad: [0; 4],
             nop: [0; 4],
             threading: false,
@@ -444,10 +458,15 @@ fn pending_routes_reach_the_file_before_clearance() {
         let PatchMode::FieldWrites { writes } = &output.mode else { panic!("expected a field repair") };
         assert!(writes.len() == 1);
         let write = &writes[0];
-        assert!(write.target == FieldTarget::Section && write.width == 8 && write.output_offset == 0);
+        assert!(
+            write.target == FieldTarget::Section
+                && write.width == 8
+                && write.output_offset == if placed { FIELD as u64 } else { 0 }
+        );
         image = write.value;
     }
     assert!(image == fresh);
+    kani::cover!(placed && second && !file.secs.is_empty(), "second repair in the preview fixture");
     kani::cover!(second && symbol != index && next == addend, "retargeted second edit");
     kani::cover!(second && symbol == index && next != addend, "second addend changed");
     kani::cover!(second && file.secs.is_empty(), "changed dependencies with equal value");
