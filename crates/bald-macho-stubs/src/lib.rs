@@ -8,7 +8,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             // adrp x16, slot@page; ldr x16,[x16,slot@pageoff]; br x16.
             let page_s = slot_addr & !0xfff;
             let page_p = stub_addr & !0xfff;
-            let disp = page_s as i64 - page_p as i64;
+            let disp = page_s.wrapping_sub(page_p) as i64;
             Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0010, disp >> 12));
             let off12 = ((slot_addr & 0xfff) >> 3) as u32;
             Le::put_at::<u32>(out, field + 4, 0xf940_0210 | (off12 << 10));
@@ -18,7 +18,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             // jmpq *disp(%rip): ff 25 <rel32 to the GOT slot from end of insn>.
             out[field] = 0xff;
             out[field + 1] = 0x25;
-            let rel = slot_addr as i64 - (stub_addr as i64 + 6);
+            let rel = slot_addr.wrapping_sub(stub_addr.wrapping_add(6)) as i64;
             Le::put_at::<u32>(out, field + 2, rel as u32);
         }
         Arch::Arm => {
@@ -36,7 +36,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
 /// through `_objc_msgSend`'s GOT slot.
 pub fn write_objc_stub(out: &mut [u8], field: usize, stub_addr: u64, selector_ref_addr: u64, msg_send_slot_addr: u64) {
     let write_adrp = |out: &mut [u8], field: usize, reg: u32, target: u64, pc: u64| {
-        let disp = (target & !0xfff) as i64 - (pc & !0xfff) as i64;
+        let disp = (target & !0xfff).wrapping_sub(pc & !0xfff) as i64;
         Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0000 | reg, disp >> 12));
     };
     write_adrp(out, field, 1, selector_ref_addr, stub_addr);
