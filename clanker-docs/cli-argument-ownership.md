@@ -18,6 +18,8 @@ This milestone covers argument boundaries and driver selection for GNU ELF, LLD 
 
 Command-length induction is about the grouping rule. Translating every possible malformed value into the right diagnostic, correctness of response-file tokenization, the full set of positional option effects and binary generation are separate properties. The real-link checks sample those boundaries.
 
+The response-expansion Kani harnesses in `crates/bald-response/tests/native_response_ownership.rs` run as `ld.lld` with POSIX quoting. They replace driver detection (`response_options`) and the Windows tokenizer with stubs that panic. So they say nothing about how an automatic `bald` chooses the quoting for its response files. That path had a bug: the first file read fixed the quoting, and a later file holding `/out:` selected lld-link without rereading the earlier ones. A Kani harness that kept the real expansion loop with modeled files, tokenizers and detection did not finish: CBMC lost track of the heap contents and explored every tokenizer and native-transport branch, past 10 GB in 10 minutes even for one concrete command. Instead, `automatic_response_files_share_the_quoting_their_command_selects` in `crates/bald-response/tests/environment.rs` runs the real code on every arrangement of up to three files (plain, colon-only and `/out:`) in three nesting shapes, with and without `LINK`: 168 cases. The code before the fix fails 36 of them.
+
 ## Reproducing the checks
 
 ```sh
