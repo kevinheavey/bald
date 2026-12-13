@@ -88,9 +88,20 @@ jobs:
           trap 'rm -rf "$probes"' EXIT
           python3 scripts/test_validator_cargo_edits.py
           python3 scripts/test_validator_cargo_build.py
-          python3 scripts/verify-validator-cargo-build.py --package bald-lto-build \
-            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --snapshot "$PWD/target/ci-test/examples/link_snapshot" \
-            --validator "$BALD_INTERNAL_TEST_VALIDATOR" --json "$probes/cli-links.json"
+          tools=(--linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
+                 --snapshot "$PWD/target/ci-test/examples/link_snapshot")
+          for package in bald-lto-build bald-elf; do
+            python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package "$package" \
+              --json "$probes/$package-links.json"
+          done
+          python3 scripts/capture-validator-cargo.py "${tools[@]}" --package bald-lto-build \
+            --destination "$probes/cli" --json "$probes/cli.json" --runs 0
+          pin="$(jq -er .pin "$probes/cli.json")"
+          for direction in add remove; do
+            python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
+              --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
+              --edit-function "$direction" --work "$probes/$direction"
+          done
           python3 scripts/verify-validator-archive-alias.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           python3 scripts/verify-validator-archive-edits.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/ci-test/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR"

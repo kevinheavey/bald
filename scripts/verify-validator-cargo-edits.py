@@ -140,6 +140,8 @@ def arguments(args, original, archive):
             and words.count("--no-incremental") == words.count("--no-fork") == 1,
             "expected the capture-validator-cargo.py profile")
     output = "ld.bfd" if args.package == "bald" else args.package
+    if args.output_dir:
+        output = str(args.output_dir / output)
     prefix = args.package.replace("-", "_") + "."
     files = {f["path"]: f["sha256"] for f in original["files"] if f["sha256"]}
     # Admit only the expected cc driver vocabulary. Reconstruct the new
@@ -213,6 +215,8 @@ def check_route(label, stderr, share_inputs):
 
 
 def route_allowed(label, route, fallback, share_inputs):
+    if fallback and route != "startup":
+        return False
     if label == "cold":
         return route == "startup"
     if label == "noop" or label == "restart" and not share_inputs:
@@ -254,7 +258,7 @@ def check_publication(report, stage, current, previous):
     # Older pinned histories omit the sharing flag and the decline text on
     # a full edit. Their manifests still show exactly which operand changed.
     legacy = "share_inputs" not in origin
-    decline = stage.get("fallback") or (legacy and label in ("leaf", "dependency"))
+    decline = stage.get("fallback") or (legacy and stage["route"] == "startup" and label in ("leaf", "dependency"))
     require(route_allowed(label, stage["route"], decline, origin.get("share_inputs", True)),
             f"{label}: inconsistent link route")
     prepared = report.get("prepared", {})
@@ -358,6 +362,11 @@ def publish(args, original, prepared, label, previous):
     stage = dict(stage=label, route=route, pin=pin, version=text)
     if fallback:
         stage["fallback"] = fallback
+        # The generic in-place patch failure can hide why the linker
+        # declined to re-place this particular object.
+        detail = re.search(r"^bald: incremental re-place (declined|not tried): (.+)$", run.stderr, re.M)
+        if detail:
+            stage["replacement"] = dict(outcome=detail[1], reason=detail[2])
     if args.package == "bald":
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             stage["probe_sha256"] = load_script("capture-validator-cargo.py").compare(Path(tmp), driver, work / output)
@@ -399,14 +408,18 @@ def baseline(args, stages, label, *, growing=False):
     # A replaced self-link dependency can leave an old merged atom.
     if label not in ("leaf", "dependency", "restart"):
         return None
+    # A full link is independent of all retired storage. Supplying cold
+    # slots here could justify stale bytes even after the layout was reset.
+    if label == "restart" and stages[STAGES.index("restart")]["route"] != "null-link":
+        return None
+    if label != "leaf" and stages[STAGES.index("dependency")]["route"] == "startup":
+        return None
     cold = args.work / "cold", stages[STAGES.index("cold")]["pin"]
     if growing and stages[STAGES.index("leaf")]["route"] == "replace-link":
         return cold
     if args.package != "bald" or label not in ("dependency", "restart"):
         return None
     if stages[STAGES.index("dependency")]["route"] != "replace-link":
-        return None
-    if label == "restart" and stages[STAGES.index("restart")]["route"] != "null-link":
         return None
     # A full leaf changes the original slot and table geometry. Only its
     # sealed output can justify the following dependency replacement.
@@ -422,8 +435,15 @@ def history(args):
     require(not args.work.is_relative_to(args.capture), "keep work outside the immutable original")
     if args.replay_only:
         return run_stages(args)
+    if args.output_dir:
+        require(not args.output_dir.is_relative_to(args.capture) and not args.output_dir.is_relative_to(args.work),
+                "keep the separate output directory outside the capture and work directories")
+        if args.resume:
+            require(args.output_dir.is_dir(), "missing output directory on resume")
     if not args.resume:
         args.work.mkdir()
+        if args.output_dir:
+            args.output_dir.mkdir()
     with (args.work / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return run_stages(args)
@@ -448,14 +468,14 @@ def run_stages(args):
             manifest = json.loads(data)
             check_publication(report, stage, manifest, previous_manifest)
             previous_manifest = manifest
-            stage.pop("validation", None)
-            stage.pop("stale", None)
         # Keep new observations separate from the externally pinned history.
         report["history_sha256"] = args.replay_only
         check = args.json
     else:
         initial = dict(package=args.package, pin=args.pin, linker_sha256=sha256_file(args.linker),
                        share_inputs=args.share_inputs)
+        if args.output_dir:
+            initial["output_dir"] = str(args.output_dir)
         if args.grow_leaf:
             initial["grow_leaf"] = True
         if args.edit_function:
@@ -475,6 +495,12 @@ def run_stages(args):
     require(hashlib.sha256(original_bytes).hexdigest() == args.pin, "original pin mismatch")
     original = json.loads(original_bytes)
     require(original["driver_sha256"] == initial["linker_sha256"], "expected the original Bald driver")
+    # Resume and frozen replay both recheck the whole selected prefix.
+    # Never attribute an earlier verdict to a subsequently changed checker.
+    report["validator_sha256"] = sha256_file(args.validator)
+    for stage in report["stages"]:
+        stage.pop("validation", None)
+        stage.pop("stale", None)
     previous = args.capture
     previous_manifest = None
     result = 0
@@ -501,10 +527,11 @@ def run_stages(args):
             check_publication(report, stage, manifest, previous_manifest)
             previous_manifest = manifest
             save_json(check, report)
-        after = baseline(args, report["stages"], label, growing=initial.get("grow_leaf") or initial.get("edit_function"))
+        growing = initial.get("grow_leaf") or initial.get("edit_function")
+        after = baseline(args, report["stages"], label, growing=growing)
         row = survey.replay(label, directory, stage["pin"], args, after=after)
+        require(sha256_file(args.validator) == report["validator_sha256"], "validator changed during replay")
         stage["validation"] = row
-        stage.pop("stale", None)
         if check:
             save_json(check, report)
         print(label, stage.get("route", "original capture"), row["status"], row.get("diagnostic", ""), flush=True)
@@ -512,9 +539,18 @@ def run_stages(args):
             result = 2
         elif row["status"] != "verified" or row["blockers"]:
             return 1
-        control_required = args.stale_controls or (label == "leaf" and args.expect_function_fallback)
+        # Require a second stale control when a structural fallback is
+        # followed by an archive edit. The new baseline is the full leaf.
+        control_required = args.stale_controls or args.expect_function_fallback
         if row["status"] == "verified" and control_required and label in ("leaf", "dependency"):
-            control = stage["stale"] = stale_control(args, previous, directory, after=after)
+            # A fresh dependency link discards prior slots, but the stale
+            # executable still needs its own geometry checked. Otherwise a
+            # lost baseline could masquerade as evidence against the edit.
+            prior = after
+            if label == "dependency" and stage["route"] == "startup":
+                prior = baseline(args, report["stages"], "leaf", growing=growing)
+            control = stage["stale"] = stale_control(args, previous, directory, after=prior)
+            require(sha256_file(args.validator) == report["validator_sha256"], "validator changed during control")
             if check:
                 save_json(check, report)
             print(label, "stale image", control["status"], control.get("diagnostic", ""), flush=True)
@@ -541,6 +577,8 @@ def main():
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--validator", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True, help="new directory beside the frozen inputs")
+    parser.add_argument("--output-dir", type=Path,
+                        help="new directory for the live executable and cache on a filesystem supporting in-place edits")
     parser.add_argument("--through", choices=STAGES, default=STAGES[-1])
     parser.add_argument("--grow-leaf", action="store_true", help="increase the linked version string by 32 bytes")
     parser.add_argument("--edit-function", choices=("add", "remove"),
@@ -562,10 +600,13 @@ def main():
     if args.expect_function_fallback and not (args.replay_only or args.edit_function):
         parser.error("--expect-function-fallback requires --edit-function or a frozen helper edit")
     args.work = args.work.resolve()
+    if args.output_dir:
+        args.output_dir = args.output_dir.resolve()
     if args.replay_only is not None:
         if not re.fullmatch("[0-9a-f]{64}", args.replay_only):
             parser.error("--replay-only requires a trusted SHA-256 digest of history.json")
-        if args.resume or args.share_inputs or args.linker or args.snapshot or args.grow_leaf or args.edit_function:
+        if (args.resume or args.share_inputs or args.linker or args.snapshot or args.grow_leaf
+                or args.edit_function or args.output_dir):
             parser.error("--replay-only takes no link or resume options")
     elif not args.linker or not args.snapshot or args.json:
         parser.error("linking requires --linker and --snapshot, and writes its report to WORK/history.json")

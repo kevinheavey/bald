@@ -19,7 +19,8 @@ class CargoEdits(unittest.TestCase):
         root = Path(tmp.name)
         self.args = SimpleNamespace(package="bald", work=root / "edits", capture=root / "origin",
                                     share_inputs=False, grow_leaf=False, edit_function=None, expect_function_fallback=False,
-                                    replay_only=None)
+                                    replay_only=None, output_dir=None, validator=root / "validator")
+        self.args.validator.write_bytes(b"frozen test checker")
         self.dep = "libbald_args_gnu_defaults-a.rlib"
         names = ["symbols.o", "bald.b-cgu.0.rcgu.o", "bald.b-cgu.1.rcgu.o", "bald.shim.rcgu.o",
                  self.dep, "libstd-b.rlib", "crtn.o"]
@@ -41,6 +42,21 @@ class CargoEdits(unittest.TestCase):
             bad["record"]["argv"].append(flag)
             with self.assertRaises(ValueError):
                 edits.arguments(self.args, bad, self.dep)
+
+    def test_separate_output_directory_only_redirects_the_live_executable(self):
+        args = self.args
+        old, before, redirects = edits.arguments(args, self.origin, self.dep)
+        args.output_dir = args.work.parent / "live"
+        output, after, remapped = edits.arguments(args, self.origin, self.dep)
+        self.assertEqual(output, str(args.output_dir / old))
+        before[before.index("-o") + 1] = output
+        self.assertEqual(after, before)
+        self.assertEqual(redirects, remapped)
+        args.resume = False
+        args.output_dir = args.capture / "forbidden"
+        with self.assertRaisesRegex(ValueError, "outside"):
+            edits.history(args)
+        self.assertFalse(args.work.exists())
 
     def test_relocated_negative_search_and_input_identity(self):
         _, _, redirects = edits.arguments(self.args, self.origin, self.dep)
@@ -69,6 +85,9 @@ class CargoEdits(unittest.TestCase):
         for label, message, share in [("restart", full, False), ("restart", startup, True), ("noop", full, True)]:
             with self.assertRaises(ValueError):
                 edits.check_route(label, message, share)
+        for route in ["patch-link", "replace-link", "null-link"]:
+            with self.assertRaises(ValueError):
+                edits.check_route("restart" if route == "null-link" else "leaf", full.replace("startup", route), True)
 
     def test_reserved_blobs_keep_ctime_across_publishing_and_stale_controls(self):
         require_linux_x86_64(self)
@@ -135,12 +154,23 @@ class CargoEdits(unittest.TestCase):
 
     def test_growing_leaf_uses_cold_slots_only_for_replacement(self):
         stages = [dict(stage=name, pin=name) for name in edits.STAGES]
+        stages[4]["route"] = "patch-link"
         for route in ["replace-link", "patch-link", "startup"]:
             stages[3]["route"] = route
             expected = (self.args.work / "cold", "cold") if route == "replace-link" else None
             self.assertEqual(edits.baseline(self.args, stages, "leaf", growing=True), expected)
             if route == "replace-link":
                 self.assertEqual(edits.baseline(self.args, stages, "dependency", growing=True), expected)
+
+    def test_a_full_rebuild_discards_prior_structural_evidence(self):
+        stages = [dict(stage=name, pin=name) for name in edits.STAGES]
+        stages[3]["route"] = "replace-link"
+        for dependency, restart in [("startup", "null-link"), ("replace-link", "startup")]:
+            stages[4]["route"] = dependency
+            stages[5]["route"] = restart
+            if dependency == "startup":
+                self.assertIsNone(edits.baseline(self.args, stages, "dependency", growing=True))
+            self.assertIsNone(edits.baseline(self.args, stages, "restart", growing=True))
 
     def test_after_only_for_replaced_self_dependency_and_its_noop(self):
         stages = [dict(stage=name, pin=name) for name in edits.STAGES]
@@ -217,14 +247,14 @@ class CargoEdits(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "route"):
             edits.check_publication(report, dict(stage="restart", route="startup"), fresh, after)
 
-    def test_frozen_history_uses_trusted_initial_stage_without_relinking(self):
+    def frozen(self, leaf="replace-link", dependency="replace-link", **origin_fields):
         require_linux_x86_64(self)
         args = self.args
         args.through = "restart"
         args.stale_controls = True
         args.json = args.work.parent / "report.json"
         stages = []
-        routes = [None, "startup", "null-link", "replace-link", "replace-link", "null-link"]
+        routes = [None, "startup", "null-link", leaf, dependency, "null-link"]
         for i, label in enumerate(edits.STAGES):
             root = args.capture if not i else args.work / label
             root.mkdir(parents=True)
@@ -236,12 +266,21 @@ class CargoEdits(unittest.TestCase):
             manifest = root / "manifest.json"
             manifest.write_text(json.dumps(data))
             stages.append(dict(stage=label, pin=sha256_file(manifest), route=routes[i]))
+            if i >= 3 and routes[i] == "startup":
+                stages[-1]["fallback"] = "cannot patch"
         args.pin = stages[0]["pin"]
-        origin = dict(package=args.package, pin=args.pin, linker_sha256=self.origin["driver_sha256"])
+        origin = dict(package=args.package, pin=args.pin, linker_sha256=self.origin["driver_sha256"], **origin_fields)
         path = args.work / "history.json"
         report = dict(origin=origin, stages=stages, prepared=self.prepared())
         path.write_text(json.dumps(report))
-        trusted = sha256_file(path)
+        args.replay_only = sha256_file(path)
+        return path, report
+
+    def test_frozen_history_uses_trusted_initial_stage_without_relinking(self):
+        args = self.args
+        path, report = self.frozen()
+        stages = report["stages"]
+        trusted = args.replay_only
         seen = {}
 
         def check(name, directory, pin, args, *, after):
@@ -281,9 +320,52 @@ class CargoEdits(unittest.TestCase):
             publish.assert_not_called()
         self.assertEqual(sha256_file(path), trusted)
         self.assertEqual(json.loads(args.json.read_text())["history_sha256"], trusted)
+        self.assertEqual(json.loads(args.json.read_text())["validator_sha256"], sha256_file(args.validator))
         needed = {name: pair for name, pair in seen.items() if pair is not None}
         after = (args.work / "cold", stages[1]["pin"])
         self.assertEqual(needed, dict.fromkeys(["dependency", "dependency-stale", "restart"], after))
+
+    def test_structural_fallback_rechecks_the_new_baseline_and_both_controls(self):
+        args = self.args
+        _, report = self.frozen(leaf="startup", share_inputs=True, edit_function="add")
+        args.expect_function_fallback = True
+        args.stale_controls = False
+        leaf = (args.work / "leaf", report["stages"][3]["pin"])
+
+        def validate(label, directory, pin, args, *, after):
+            self.assertEqual(after, leaf if label in ("dependency", "restart") else None)
+            frames = 11 if label in ("leaf", "dependency", "restart") else 10
+            return dict(status="verified", blockers={}, diagnostic=f"{frames} unwind records,")
+
+        with patch.object(edits.survey, "replay", side_effect=validate), patch.object(
+                edits, "stale_control", return_value=dict(status="contradiction")) as stale:
+            self.assertEqual(edits.history(args), 0)
+            self.assertEqual(stale.call_count, 2)
+            self.assertIsNone(stale.call_args_list[0].kwargs["after"])
+            stale.assert_called_with(args, args.work / "leaf", args.work / "dependency", after=leaf)
+            stale.side_effect = [dict(status="contradiction"), dict(status="verified")]
+            self.assertEqual(edits.history(args), 1)
+            stale.side_effect = lambda *a, **kw: args.validator.write_bytes(b"different checker")
+            with self.assertRaisesRegex(ValueError, "validator changed"):
+                edits.history(args)
+
+    def test_dependency_fallback_resets_layout_only_for_the_current_publication(self):
+        args = self.args
+        _, report = self.frozen(dependency="startup", share_inputs=True, edit_function="add")
+        cold = (args.work / "cold", report["stages"][1]["pin"])
+        seen = {}
+
+        def validate(label, directory, pin, args, *, after):
+            seen[label] = after
+            status = "contradiction" if label.endswith("-stale") else "verified"
+            frames = 11 if label in ("leaf", "dependency", "restart") else 10
+            return dict(status=status, blockers={}, diagnostic=f"{frames} unwind records,")
+
+        with patch.object(edits.survey, "replay", side_effect=validate):
+            self.assertEqual(edits.history(args), 0)
+        self.assertIsNone(seen["dependency"])
+        self.assertIsNone(seen["restart"])
+        self.assertEqual(seen["dependency-stale"], cold)
 
     def test_wrong_origin_rejected_before_any_subprocess(self):
         require_linux_x86_64(self)
