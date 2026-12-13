@@ -122,8 +122,9 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         globals.push((u32::from(pointer_type) | (u32::from(mutable) << 8), init));
     }
     for &(oi, gi) in live_globals {
-        let chunk = &objects[oi].defined_globals[gi];
-        let patched = patcher.patch(oi, chunk, None, code_offsets)?;
+        let source = patcher.global(oi, gi);
+        let chunk = source.chunk();
+        let patched = source.patch(code_offsets)?;
         let mut init = Vec::new();
         let mut last = 0;
         let relocated: HashSet<_> = objects[oi].relocs(chunk).iter().map(|rel| rel.offset).collect();
@@ -135,7 +136,9 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             if reference.kind == 6 {
                 bald_binary_write::write_sleb128(
                     &mut init,
-                    i64::from(*type_maps[oi].get(reference.index as usize).context("invalid initializer type index")?),
+                    i64::from(
+                        *source.type_map().get(reference.index as usize).context("invalid initializer type index")?,
+                    ),
                 );
             } else {
                 let si = objects[oi].initializer_symbol(reference)?;
@@ -150,7 +153,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             last = reference.end;
         }
         init.extend_from_slice(&patched[last..]);
-        globals.push((bald_wasm_value_types::remap_value(objects[oi].global_types[gi], &type_maps[oi])?, init));
+        globals.push((bald_wasm_value_types::remap_value(objects[oi].global_types[gi], source.type_map())?, init));
     }
     let mut got_rows: Vec<_> = got.iter().filter(|(r, _)| !dynamic_got.contains_key(r)).collect();
     got_rows.sort_unstable_by_key(|(_, index)| **index);

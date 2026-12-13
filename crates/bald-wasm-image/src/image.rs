@@ -215,12 +215,13 @@ pub fn image(
         let mut locations =
             bald_wasm_compress::compress::locations::Locations::new(objects.iter().map(|object| object.code.len()));
         for &(oi, ci) in &functions {
-            let chunk = &objects[oi].code[ci];
+            let source = patcher.code(oi, ci);
+            let chunk = source.chunk();
             ensure!(
                 !objects[oi].relocs(chunk).iter().any(|r| matches!(r.kind, 8 | 22)),
                 "function-offset relocation in compressed code is unsupported"
             );
-            let patched = patcher.patch(oi, chunk, None, &code_offsets)?;
+            let patched = source.patch(&code_offsets)?;
             let (bytes, mut location) = bald_wasm_segments::segments::rewrite_code::<true>(
                 &objects[oi],
                 ci,
@@ -699,46 +700,45 @@ pub fn image(
     // first name them.
     let mut custom_output = Vec::<(&str, Cow<'_, [u8]>)>::new();
     let mut custom_index = hashbrown::HashMap::<&str, usize>::new();
-    let mut patches = Vec::new();
-    for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
-        for custom in &object.custom {
-            if !custom_offsets.contains_key(&(oi, custom.section)) {
+    patcher.with_customs(|sections| -> Result<()> {
+        let mut patches = Vec::new();
+        for source in sections.contributions(|oi| active[oi]) {
+            if !custom_offsets.contains_key(&source.key()) {
                 continue;
             }
-            let at = *custom_index.entry(custom.name.as_str()).or_insert_with(|| {
-                custom_output.push((custom.name.as_str(), Cow::Borrowed(&[])));
+            let at = *custom_index.entry(source.name()).or_insert_with(|| {
+                custom_output.push((source.name(), Cow::Borrowed(&[])));
                 custom_output.len() - 1
             });
-            if custom_strings.pool((oi, custom.section)).is_none() {
-                patches.push((at, oi, custom));
+            if custom_strings.pool(source.key()).is_none() {
+                patches.push((at, source));
             }
         }
-    }
-    // Relocate every contribution at once (debug info is most of a -g
-    // image), then concatenate them in input order.
-    let patch = |&(_, oi, custom): &(usize, usize, &bald_wasm_object::object::Custom<'_>)| {
-        patcher.patch(oi, &custom.chunk, Some(bald_wasm_patch::tombstone(&custom.name)), &code_offsets)
-    };
-    let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
-        Some(pool) => par.install_in(pool, |par| {
-            use rayon::prelude::*;
-            par.iter(&patches).map(patch).collect()
-        }),
-        None => patches.iter().map(patch).collect(),
-    };
-    for ((at, oi, custom), bytes) in patches.into_iter().zip(patched) {
-        let bytes = bytes?;
-        let contents = &mut custom_output[at].1;
-        if contents.is_empty() {
-            *contents = Cow::Owned(bytes);
-        } else {
-            if custom.name == "__llvm_covfun" {
-                let offset = custom_offsets[&(oi, custom.section)] as usize;
-                contents.to_mut().resize(offset, 0);
+        // Relocate every contribution at once (debug info is most of a -g
+        // image), then concatenate them in input order.
+        let patch = |(_, source): &(usize, _)| sections.patch(source, &code_offsets);
+        let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
+            Some(pool) => par.install_in(pool, |par| {
+                use rayon::prelude::*;
+                par.iter(&patches).map(patch).collect()
+            }),
+            None => patches.iter().map(patch).collect(),
+        };
+        for ((at, source), bytes) in patches.into_iter().zip(patched) {
+            let bytes = bytes?;
+            let contents = &mut custom_output[at].1;
+            if contents.is_empty() {
+                *contents = Cow::Owned(bytes);
+            } else {
+                if source.name() == "__llvm_covfun" {
+                    let offset = custom_offsets[&source.key()] as usize;
+                    contents.to_mut().resize(offset, 0);
+                }
+                contents.to_mut().extend(bytes);
             }
-            contents.to_mut().extend(bytes);
         }
-    }
+        Ok(())
+    })?;
     for pool in custom_strings.pools() {
         let bytes = Cow::Borrowed(pool.bytes.as_slice());
         match custom_index.get(pool.name.as_str()) {
@@ -746,6 +746,7 @@ pub fn image(
             None => custom_output.push((pool.name.as_str(), bytes)),
         }
     }
+    drop(custom_index);
     for (section_name, bytes) in custom_output {
         p.clear();
         name(&mut p, section_name);
