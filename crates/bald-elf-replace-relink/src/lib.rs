@@ -708,10 +708,7 @@ fn place(
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;
     // What each placed object's sections refer to, for the next patch.
-    for (key, names, owner) in settled.into_inner().2 {
-        let placed = state.objects.iter_mut().filter(|object| object.key == key);
-        placed.for_each(|object| (object.used, object.owner) = (names.clone(), owner));
-    }
+    bald_elf_replace_imports_kept::record_uses(&mut state.objects, settled.into_inner().2);
     state.remember(verified);
     let write = || -> std::io::Result<()> {
         file.set_len(patched.length)?;

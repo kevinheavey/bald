@@ -3818,13 +3818,21 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-reach",
+ "bald-elf-replace-reloc",
  "bald-elf-replace-resolve-kept",
+ "bald-elf-replace-spans",
+ "bald-elf-replace-state",
  "bald-elf-types",
+ "bald-gc-edges",
  "bald-input-cache-fingerprint",
  "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-resolve-binding",
+ "bald-resolve-types",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
