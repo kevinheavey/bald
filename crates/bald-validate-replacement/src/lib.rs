@@ -124,48 +124,61 @@ fn extension(
                 }
             }
         }
-        if candidates.len() != 1 {
-            // A checked change can identify a copy even if its payload
-            // was damaged. Use that proposal only to reach the ordinary
-            // exact-content check. It cannot authorize changed bytes.
-            if candidates.is_empty() {
-                // A whole switch table has no stable payload bytes.
-                // Its independent reference can identify the contribution;
-                // the ordinary relocation checks still verify every word.
-                for &id @ (file, section) in locations.keys() {
-                    let obj = objects.get(file).ok_or("invalid ordinary input")?;
-                    let s = obj.sections.get(section).ok_or("invalid ordinary section")?;
-                    if s.size <= out.size - current as u64
-                        && !dead.contains(&id)
-                        && switch_words(id, obj, address, locations).is_some()
-                    {
-                        candidates.push(id);
-                    }
-                }
-                for &id @ (file, section) in previous.atoms.keys() {
-                    let s = objects.get(file).and_then(|o| o.sections.get(section)).ok_or("invalid retired input")?;
-                    if is_merge(s)
-                        && !dead.contains(&id)
-                        && s.size > 0
-                        && s.data.len() as u64 == s.size
-                        && s.size <= out.size - current as u64
-                    {
-                        candidates.push(id);
-                    }
+        // A stale constant can start with an unrelated, shorter payload.
+        // Do not consume that prefix on its bytes alone. Treat a local
+        // reference from the old layout as a hint only. update() checks all
+        // anchors again after recovering final code addresses.
+        let anchored = |&(f, i): &Id| {
+            let obj = &objects[f];
+            obj.relas.iter().any(|r| {
+                let Some(sym) = obj.symbols.get(r.symbol) else { return false };
+                sym.bind == 0
+                    && sym.section == i
+                    && matches!(field_anchor(f, r, sym.value, image, locations), Ok(Some(base)) if Some(base) == aligned(&obj.sections[i]))
+            })
+        };
+        let unique = (candidates.len() == 1).then(|| candidates[0]);
+        candidates.retain(anchored);
+        if candidates.is_empty() {
+            // A switch table has no stable payload bytes. An ordinary
+            // read-only constant may also have stale bytes. In either
+            // case require a unique local reference below, then check
+            // the entire contribution at its final location.
+            for &id @ (file, section) in locations.keys() {
+                let obj = objects.get(file).ok_or("invalid ordinary input")?;
+                let s = obj.sections.get(section).ok_or("invalid ordinary section")?;
+                if s.size <= out.size - current as u64
+                    && !dead.contains(&id)
+                    && (switch_words(id, obj, address, locations).is_some()
+                        || s.name.starts_with(b".rodata.")
+                            && s.kind == 1
+                            && s.flags == 2
+                            && !s.data.is_empty()
+                            && s.size == s.data.len() as u64
+                            && !obj.relas.iter().any(|r| r.section == section))
+                {
+                    candidates.push(id);
                 }
             }
-            // One local reference can disambiguate equal payloads. Treat
-            // the old source location as a hint only. Recheck all anchors
-            // after recovering final code addresses in update().
-            candidates.retain(|&(f, i)| {
-                let obj = &objects[f];
-                obj.relas.iter().any(|r| {
-                    let Some(sym) = obj.symbols.get(r.symbol) else { return false };
-                    sym.bind == 0
-                        && sym.section == i
-                        && matches!(field_anchor(f, r, sym.value, image, locations), Ok(Some(base)) if Some(base) == aligned(&obj.sections[i]))
-                })
-            });
+            for &id @ (file, section) in previous.atoms.keys() {
+                let s = objects.get(file).and_then(|o| o.sections.get(section)).ok_or("invalid retired input")?;
+                if is_merge(s)
+                    && !dead.contains(&id)
+                    && s.size > 0
+                    && s.data.len() as u64 == s.size
+                    && s.size <= out.size - current as u64
+                {
+                    candidates.push(id);
+                }
+            }
+            candidates.retain(anchored);
+            // Preserve a unique payload proposal when its reference was
+            // damaged or its containing code moved. It still needs proof.
+            if candidates.is_empty()
+                && let Some(id) = unique
+            {
+                candidates.push(id);
+            }
         }
         let [id] = candidates.as_slice() else {
             return Err(Unsupported(format!("no unique read-only extension contribution at {current:#x}")));
