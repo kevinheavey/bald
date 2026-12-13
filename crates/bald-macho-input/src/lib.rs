@@ -9,11 +9,14 @@ use bald_error_core::ErrorKind;
 use bald_macho_ids::{InputSectionId, SymbolId};
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_string_table};
 use bald_macho_types::{
-    ARM64_RELOC_ADDEND, CPU_TYPE_ARM64, LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT_64, LC_SYMTAB,
-    LOH_ARM64_ADRP_ADD, LOH_ARM64_ADRP_ADD_LDR, LOH_ARM64_ADRP_ADD_STR, LOH_ARM64_ADRP_ADRP, LOH_ARM64_ADRP_LDR,
-    LOH_ARM64_ADRP_LDR_GOT, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, LinkeditDataCommand, MH_OBJECT,
-    MachHeader64, N_ABS, N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS,
-    S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL, SECTION_TYPE, Section64, SegmentCommand64, SymtabCommand,
+    ARM_RELOC_PAIR, ARM64_RELOC_ADDEND, CPU_TYPE_ARM, CPU_TYPE_ARM64, LC_DYSYMTAB, LC_LINKER_OPTIMIZATION_HINT,
+    LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, LOH_ARM64_ADRP_ADD, LOH_ARM64_ADRP_ADD_LDR,
+    LOH_ARM64_ADRP_ADD_STR, LOH_ARM64_ADRP_ADRP, LOH_ARM64_ADRP_LDR, LOH_ARM64_ADRP_LDR_GOT,
+    DysymtabCommand, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, LinkeditDataCommand, MH_MAGIC,
+    MH_OBJECT,
+    MachHeader64, N_ABS, N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS,
+    S_LITERAL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL, SECTION_TYPE, Section,
+    Section64, SegmentCommand, SegmentCommand64, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -279,7 +282,10 @@ impl<'link> MachoObject<'link> {
     /// An explicit target can link only dylibs or synthetic sections.
     pub fn empty(cputype: i32) -> Self {
         const HEADER: &[u8] = b"\xcf\xfa\xed\xfe\x0c\0\0\x01\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
-        let mut object = parse_bytes("<linker>".into(), HEADER).expect("valid empty Mach-O object");
+        const HEADER_32: &[u8] = b"\xce\xfa\xed\xfe\x0c\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+        let mut object =
+            parse_bytes("<linker>".into(), if cputype == bald_macho_types::CPU_TYPE_ARM { HEADER_32 } else { HEADER })
+                .expect("valid empty Mach-O object");
         object.cputype = cputype;
         object.cpusubtype = match cputype {
             bald_macho_types::CPU_TYPE_X86_64 => bald_macho_types::CPU_SUBTYPE_X86_64_ALL,

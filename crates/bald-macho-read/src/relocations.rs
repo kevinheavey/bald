@@ -3,9 +3,9 @@
 use anyhow::Result;
 use bald_error::implementation::message;
 use bald_macho_types::{
-    ARM64_RELOC_ADDEND, ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF,
-    ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_PAIR, ARM_RELOC_SECTDIFF, CPU_TYPE_ARM, CPU_TYPE_X86_64,
-    RelocationInfo, X86_64_RELOC_SUBTRACTOR,
+    ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF, ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_PAIR, ARM_RELOC_SECTDIFF,
+    ARM64_RELOC_ADDEND, ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo,
+    X86_64_RELOC_SUBTRACTOR,
 };
 
 /// Which architecture's relocation grammar applies.
@@ -195,10 +195,7 @@ pub fn validate_relocation_pair(name: &str, cputype: i32, relocs: &[RelocationIn
     };
     // 32-bit ARM pairs lead with SECTDIFF/HALF and follow with PAIR.
     let arm_lead = kind == Kind::Arm
-        && matches!(
-            kind_id,
-            ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF | ARM_RELOC_HALF | ARM_RELOC_HALF_SECTDIFF
-        );
+        && matches!(kind_id, ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF | ARM_RELOC_HALF | ARM_RELOC_HALF_SECTDIFF);
     if !addend && !subtractor && !arm_lead {
         return Ok(());
     }
