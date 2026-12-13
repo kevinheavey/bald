@@ -275,10 +275,7 @@ pub fn prepare<'ctx, 'a>(
     // symbol lost and an explicitly requested alias still defines that body.
     let renamed = |(object, symbol): Ref| {
         let s = &objects[object].symbols[symbol];
-        (s.kind == 0)
-            .then(|| objects[object].exports.iter().find(|&&(_, index)| index == s.index))
-            .flatten()
-            .map(|(name, _)| name.as_str())
+        (s.kind == 0).then(|| objects[object].export_name(s.index)).flatten()
     };
     // The entry's definition before any --wrap.
     let entry_name = |name: &str| {

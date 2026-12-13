@@ -122,22 +122,43 @@ fn decode_rows<'k, V: Send>(
     Some((entries, hashes))
 }
 
-// Keep the hashbrown walk in the worker closure. The proof supplies a
+// Counting sort keeps duplicate paths in input order even across worker
+// boundaries. Each cursor starts at the first row of its shard and ends
+// just past the last. Skipped rows have hash zero and no table entry.
+fn shard_order(hashes: &[u64]) -> (Vec<usize>, [usize; SHARDS]) {
+    let mut sizes = [0; SHARDS];
+    for &hash in hashes {
+        sizes[shard_of(hash)] += 1;
+    }
+    let mut total = 0;
+    let mut ends = sizes.map(|len| {
+        let start = total;
+        total += len;
+        start
+    });
+    let mut order = vec![0; hashes.len()];
+    for (at, &hash) in hashes.iter().enumerate() {
+        let end = &mut ends[shard_of(hash)];
+        order[*end] = at;
+        *end += 1;
+    }
+    (order, ends)
+}
+
+// Share insertion between the direct and partitioned walks. The proof supplies a
 // linear table with the same lookup interface, including the equality predicate.
-macro_rules! index_shard {
-    ($entries:ident, $hashes:ident, $shard:expr, $table:ident, $replaced:ident) => {{
-        // (Told apart by hash first: an entry is read only by its shard.)
-        for (at, &hash) in $hashes.iter().enumerate().filter(|&(_, &hash)| shard_of(hash) == $shard) {
-            let Some((path, _)) = $entries[at].as_ref() else { continue };
-            let same = |&(_, place): &(u64, u32)| $entries[place as usize].as_ref().is_some_and(|(p, _)| p == path);
-            let place = u32::try_from(at).ok()?;
-            match $table.find_mut(hash, same) {
-                Some(slot) => {
-                    $replaced.push((slot.1 as usize, at));
-                    slot.1 = place;
-                }
-                None => _ = $table.insert_unique(hash, (hash, place), |&(hash, _)| hash),
+macro_rules! index_row {
+    ($entries:ident, $hashes:ident, $at:ident, $table:ident, $replaced:ident) => {{
+        let hash = $hashes[$at];
+        let Some((path, _)) = $entries[$at].as_ref() else { continue };
+        let same = |&(_, place): &(u64, u32)| $entries[place as usize].as_ref().is_some_and(|(p, _)| p == path);
+        let place = u32::try_from($at).ok()?;
+        match $table.find_mut(hash, same) {
+            Some(slot) => {
+                $replaced.push((slot.1 as usize, $at));
+                slot.1 = place;
             }
+            None => _ = $table.insert_unique(hash, (hash, place), |&(hash, _)| hash),
         }
     }};
 }
@@ -160,30 +181,50 @@ impl<'k, V: Send + Sync> Index<'k, V> {
     ) -> Option<Self> {
         let threads = threads(count);
         let (mut entries, hashes) = decode_rows(count, threads, decode)?;
-        let fill = |shard: usize| {
-            let mut table = HashTable::new();
-            let mut replaced = Vec::new();
-            index_shard!(entries, hashes, shard, table, replaced);
-            Some((table, replaced))
-        };
-        let parts: Vec<Shard> = if threads > 1 {
-            let fill = &fill;
-            std::thread::scope(|scope| {
-                let mut work: Vec<_> =
-                    (0..SHARDS).collect::<Vec<_>>().chunks(SHARDS.div_ceil(threads)).map(<[usize]>::to_vec).collect();
-                let first = work.remove(0);
-                let others: Vec<_> = work
-                    .into_iter()
-                    .map(|shards| scope.spawn(move || shards.into_iter().map(fill).collect::<Vec<_>>()))
-                    .collect();
-                let mut parts: Vec<_> = first.into_iter().map(fill).collect();
-                for other in others {
-                    parts.extend(other.join().unwrap_or_default());
-                }
-                parts
-            })
+        let parts: Vec<Shard> = if count < SHARDS * 8 {
+            // With few rows per shard, populate the tables directly.
+            // Keep duplicate callbacks in shard order as on the parallel path.
+            let mut buckets: Vec<_> = (0..SHARDS).map(|_| (HashTable::new(), Vec::new())).collect();
+            for (at, &hash) in hashes.iter().enumerate() {
+                let (table, replaced) = &mut buckets[shard_of(hash)];
+                index_row!(entries, hashes, at, table, replaced);
+            }
+            buckets.into_iter().map(Some).collect()
         } else {
-            (0..SHARDS).map(fill).collect()
+            let (order, ends) = shard_order(&hashes);
+            let fill = |shard: usize| {
+                let start = if shard == 0 { 0 } else { ends[shard - 1] };
+                let rows = &order[start..ends[shard]];
+                // Skipped rows also land in shard zero. Avoid reserving a table for them.
+                let mut table = if shard == 0 { HashTable::new() } else { HashTable::with_capacity(rows.len()) };
+                let mut replaced = Vec::new();
+                for &at in rows {
+                    index_row!(entries, hashes, at, table, replaced);
+                }
+                Some((table, replaced))
+            };
+            if threads == 1 {
+                (0..SHARDS).map(fill).collect()
+            } else {
+                let fill = &fill;
+                std::thread::scope(|scope| {
+                    let mut work: Vec<_> = (0..SHARDS)
+                        .collect::<Vec<_>>()
+                        .chunks(SHARDS.div_ceil(threads))
+                        .map(<[usize]>::to_vec)
+                        .collect();
+                    let first = work.remove(0);
+                    let others: Vec<_> = work
+                        .into_iter()
+                        .map(|shards| scope.spawn(move || shards.into_iter().map(fill).collect::<Vec<_>>()))
+                        .collect();
+                    let mut parts: Vec<_> = first.into_iter().map(fill).collect();
+                    for other in others {
+                        parts.extend(other.join().unwrap_or_default());
+                    }
+                    parts
+                })
+            }
         };
         let mut shards = Vec::with_capacity(SHARDS);
         let mut replaced = Vec::new();
@@ -285,8 +326,31 @@ mod tests {
 
     #[test]
     fn repeated_and_skipped_entries_index_alike_on_one_thread_or_several() {
+        check(0);
+        check(1);
+        check(16);
         check(1_000);
         check(40_000);
+    }
+
+    #[test]
+    fn repeated_path_across_chunks_retains_only_the_last_value() {
+        for count in [16, 512, 40_000] {
+            let index = Index::decoded(
+                count,
+                |at| {
+                    if [0, count / 2, count - 1].contains(&at) {
+                        Decision::Index((&b"duplicate.o"[..], (at, false)))
+                    } else {
+                        Decision::Skip
+                    }
+                },
+                |value| value.1 = true,
+            )
+            .unwrap();
+            assert_eq!(index.len(), 1);
+            assert_eq!(index.get("duplicate.o"), Some(&(count - 1, true)));
+        }
     }
 
     #[test]

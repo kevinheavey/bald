@@ -7,7 +7,7 @@ use bald_pe_write_types::InputSectionId;
 
 #[test]
 fn repeated_lookups_preserve_first_match_and_misses() {
-    for count in [0, 1, 8, 9, 1024] {
+    for count in [0, 1, 24, 25, 1024] {
         let rows: Vec<_> = (0..count).map(|i| (i % 97u32).to_le_bytes()).collect();
         let mut lookup = first_by_key(&rows, |row| row);
         for key in [u32::MAX, u32::MAX, 0, 96, 97, 16, 0, u32::MAX] {

@@ -103,7 +103,8 @@ pub(super) fn rewrite<'link>(
         .iter()
         .filter(|out| out.flags & bald_elf_types::SHF_ALLOC != 0)
         .map(|out| (out.addr, out.size));
-    let anchor = section_anchors(section_symbols, allocated);
+    let destinations = sites.values().map(|&(destination, _)| destination);
+    let anchor = section_anchors(section_symbols, allocated, destinations);
     for table in &mut layout.relocations.emit_relocs {
         for rela in &mut table.entries {
             let Some(&(destination, extra)) = sites.get(&{ rela.r_offset }) else {
@@ -120,6 +121,50 @@ pub(super) fn rewrite<'link>(
 // Match section symbols to allocated output ranges once. A linker script can
 // overlap ranges, in which case the earliest symbol in the symtab still wins.
 fn section_anchors(
+    symbols: impl Iterator<Item = (u32, u64)>,
+    sections: impl Iterator<Item = (u64, u64)> + Clone,
+    mut destinations: impl ExactSizeIterator<Item = u64>,
+) -> impl Fn(u64) -> (u32, u64) {
+    // A few sites need only a few bases. Resolve all of them in one
+    // symbol-table pass. Overlapping ranges need the general index.
+    let mut direct = Vec::new();
+    let sparse = destinations.len() <= 4
+        && destinations.all(|destination| {
+            let mut matches =
+                sections.clone().filter(|&(start, size)| destination >= start && destination - start < size);
+            if let Some((start, _)) = matches.next() {
+                direct.push((destination, start, 0));
+            }
+            matches.next().is_none()
+        });
+    let indexed = if sparse {
+        let mut left = direct.len();
+        if left != 0 {
+            for (index, addr) in symbols {
+                for (_, start, symbol) in &mut direct {
+                    if *start == addr && *symbol == 0 {
+                        *symbol = index;
+                        left -= 1;
+                    }
+                }
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        None
+    } else {
+        Some(indexed_anchors(symbols, sections))
+    };
+    move |destination| {
+        if let Some(lookup) = &indexed {
+            return lookup(destination);
+        }
+        direct.iter().find(|r| r.0 == destination && r.2 != 0).map_or((0, 0), |r| (r.2, r.1))
+    }
+}
+
+fn indexed_anchors(
     symbols: impl Iterator<Item = (u32, u64)>,
     sections: impl Iterator<Item = (u64, u64)>,
 ) -> impl Fn(u64) -> (u32, u64) {
@@ -164,11 +209,20 @@ fn section_anchors(
 fn section_anchors_match_symtab_order_across_overlaps_and_gaps() {
     let symbols = [(1, 15), (2, 10), (3, 15), (4, 0), (5, u64::MAX - 2), (6, 18)];
     let sections = [(0, 0), (15, 1), (10, 20), (18, 2), (15, 4), (35, 3), (u64::MAX - 2, 5)];
-    let anchor = section_anchors(symbols.into_iter(), sections.into_iter());
-    for destination in (0..40).chain(u64::MAX - 4..=u64::MAX) {
+    let destinations = (0..40).chain(u64::MAX - 4..=u64::MAX).collect::<Vec<_>>();
+    let anchor = section_anchors(symbols.into_iter(), sections.into_iter(), destinations.iter().copied());
+    for group in destinations.chunks(4) {
+        let few = section_anchors(symbols.into_iter(), sections.into_iter(), group.iter().copied());
+        for &destination in group {
+            assert_eq!(few(destination), anchor(destination), "group address {destination}");
+        }
+    }
+    for &destination in &destinations {
         let expected = symbols.into_iter().find(|&(_, base)| {
             sections.iter().any(|&(start, size)| start == base && destination >= start && destination - start < size)
         });
+        let single = section_anchors(symbols.into_iter(), sections.into_iter(), std::iter::once(destination));
+        assert_eq!(single(destination), expected.unwrap_or_default(), "single address {destination}");
         assert_eq!(anchor(destination), expected.unwrap_or_default(), "address {destination}");
     }
 }

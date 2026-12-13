@@ -275,6 +275,8 @@ pub struct Object<'a> {
     pub rejected_comdats: hashbrown::HashSet<String>,
     pub features: Vec<(FeaturePolicy, String)>,
     pub exports: Vec<(String, u32)>,
+    /// Initialized by GC, after signature resolution has removed losing exports.
+    pub export_names: bald_par::Once<hashbrown::HashMap<u32, usize>>,
     pub custom: Vec<Custom<'a>>,
     pub producers: Vec<(String, String, String)>,
     /// Debug names ready for lookup. Construct the table with
@@ -437,6 +439,22 @@ impl<'a> Object<'a> {
             .copied()
             .context("global initializer reference has no linking symbol")
     }
+    /// The first explicit name of a function, including imported functions.
+    /// Small export lists cost less to scan than to index.
+    pub fn export_name(&self, function: u32) -> Option<&str> {
+        if self.exports.len() <= 8 {
+            return self.exports.iter().find(|(_, index)| *index == function).map(|(name, _)| name.as_str());
+        }
+        let names = self.export_names.get_or_init(|| {
+            let mut names = hashbrown::HashMap::with_capacity(self.exports.len());
+            for (at, &(_, index)) in self.exports.iter().enumerate() {
+                names.entry(index).or_insert(at);
+            }
+            names
+        });
+        Some(self.exports[*names.get(&function)?].0.as_str())
+    }
+
     pub fn discarded(&self, s: &Symbol) -> bool {
         if self.comdats.is_empty() {
             return false;
@@ -544,4 +562,17 @@ fn packed_metadata_and_zero_indices() {
     r.kind = 9;
     assert_eq!(r.symbol_index(), Some(SymbolIndex(0)));
     assert_eq!(r.type_index(), None);
+}
+
+#[test]
+fn explicit_export_names_keep_the_first_alias_even_for_sparse_indices() {
+    for count in [2, 32] {
+        let mut object = Object::default();
+        object.exports.push(("first".into(), u32::MAX));
+        object.exports.extend((0..count).map(|i| (i.to_string(), i)));
+        object.exports.push(("second".into(), u32::MAX));
+        assert_eq!(object.export_name(u32::MAX), Some("first"));
+        assert_eq!(object.export_name(0), Some("0"));
+        assert_eq!(object.export_name(count), None);
+    }
 }

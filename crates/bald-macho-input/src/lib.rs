@@ -364,6 +364,34 @@ impl<'link> MachoObject<'link> {
     /// names: its own for an extern relocation, else a defined symbol at
     /// the in-object address the field holds.
     pub fn pointer_symbol(&self, bytes: &[u8], r: &RelocationInfo) -> Option<SymbolId> {
+        Self::resolve_pointer(bytes, r, |section, address| self.symbol_at(section, address))
+    }
+
+    /// One lookup per object walk. Compact unwind records tend to name
+    /// the same few personalities. Cache misses too, bypassing the map
+    /// entirely for relocations that give the symbol index directly.
+    pub fn pointer_symbols(&self) -> impl FnMut(&[u8], &RelocationInfo) -> Option<SymbolId> + '_ {
+        // The usual single personality needs neither hashing nor a heap allocation.
+        let mut first = None;
+        let mut others = None;
+        move |bytes, r| {
+            Self::resolve_pointer(bytes, r, |section, address| {
+                let key = (section, address);
+                let (initial, symbol) = *first.get_or_insert_with(|| (key, self.symbol_at(section, address)));
+                if key == initial {
+                    return symbol;
+                }
+                let known = others.get_or_insert_with(std::collections::HashMap::new);
+                *known.entry(key).or_insert_with(|| self.symbol_at(section, address))
+            })
+        }
+    }
+
+    fn resolve_pointer(
+        bytes: &[u8],
+        r: &RelocationInfo,
+        lookup: impl FnOnce(InputSectionId, u64) -> Option<SymbolId>,
+    ) -> Option<SymbolId> {
         if r.is_extern() {
             return Some(SymbolId::from_raw(r.symbolnum()));
         }
@@ -374,6 +402,10 @@ impl<'link> MachoObject<'link> {
             4 => u64::from(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?)),
             _ => return None,
         };
+        lookup(section, address)
+    }
+
+    fn symbol_at(&self, section: InputSectionId, address: u64) -> Option<SymbolId> {
         self.external_symbol_at(section, address).or_else(|| {
             self.symbols
                 .iter()
@@ -786,6 +818,24 @@ mod optimization_hint_tests {
         .collect();
         bytes.extend_from_slice(payload);
         bytes
+    }
+
+    #[test]
+    fn personality_pointers_prefer_external_definitions_and_keep_sections_distinct() {
+        let bytes = object(&[0]);
+        let mut obj = parse_bytes("personalities.o".into(), &bytes).unwrap();
+        let sym = |n_type, n_sect| Nlist64 { n_strx: 0, n_type, n_sect, n_desc: 0, n_value: 42 };
+        let external = N_SECT | bald_macho_types::N_EXT;
+        obj.symbols = vec![sym(N_SECT, 1), sym(external, 1), sym(external, 1), sym(N_SECT, 2)];
+        obj.sym_sect = [1, 1, 1, 2].map(|n| InputSectionId::from_macho_ordinal(n).unwrap()).to_vec();
+        let mut lookup = obj.pointer_symbols();
+        let reloc = |info: u32| RelocationInfo { r_address: 0, r_info: (3 << 25) | info };
+        for _ in 0..2 {
+            assert_eq!(lookup(&42u64.to_le_bytes(), &reloc(1)), Some(SymbolId::from_raw(1)));
+            assert_eq!(lookup(&42u64.to_le_bytes(), &reloc(2)), Some(SymbolId::from_raw(3)));
+            assert_eq!(lookup(&43u64.to_le_bytes(), &reloc(1)), None);
+            assert_eq!(lookup(&[], &reloc(2 | (1 << 27))), Some(SymbolId::from_raw(2)));
+        }
     }
 
     #[test]

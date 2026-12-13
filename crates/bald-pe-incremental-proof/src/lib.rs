@@ -88,6 +88,30 @@ pub fn shape(object: &CoffObject<'_>, slots: &[Slot], debug: &[DebugSlot]) -> Op
     })?;
     Some(hash(&proof).to_le_bytes())
 }
+
+/// The PDB writer emits contributions in input section order. Visit editable
+/// sections in that same order, skipping missing contributions.
+pub fn contribution_crcs(mut rows: &[(usize, u32, [usize; 2])]) -> impl FnMut(usize) -> (u32, [usize; 2]) {
+    move |section| {
+        while rows.first().is_some_and(|row| row.0 < section) {
+            rows = &rows[1..];
+        }
+        match rows.first() {
+            Some(&(index, crc, at)) if index == section => (crc, at),
+            _ => (0, [0; 2]),
+        }
+    }
+}
+
+#[test]
+fn sparse_crc_rows_keep_the_first_record_and_skip_uneditable_sections() {
+    let rows = [(1, 3, [4, 5]), (1, 7, [6, 7]), (3, 8, [9, 10]), (6, 1, [11, 12])];
+    let mut lookup = contribution_crcs(&rows);
+    for si in [0, 1, 2, 5, 6, 7] {
+        assert_eq!(lookup(si), rows.iter().find(|r| r.0 == si).map_or((0, [0; 2]), |&(_, crc, at)| (crc, at)));
+    }
+}
+
 pub fn write_slot(out: &mut Vec<u8>, slot: &Slot) {
     for n in [slot.section, slot.output, slot.len, slot.capacity, slot.fill as usize, slot.windows.len()] {
         put(out, n);

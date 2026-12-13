@@ -474,6 +474,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
             let mut entries = 0usize;
             let mut lsdas = 0usize;
             let mut personalities: Vec<(NameId, SymbolId)> = Vec::new();
+            let mut pointer_symbol = obj.pointer_symbols();
             for sec in &obj.sections {
                 if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
                     // A function with only an FDE gets a DWARF-mode entry,
@@ -532,7 +533,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                     if within == 24 {
                         lsdas += 1; // lsda field
                     } else if within == 16
-                        && let Some(symbol_id) = obj.pointer_symbol(obj.section_bytes(sec), r)
+                        && let Some(symbol_id) = pointer_symbol(obj.section_bytes(sec), r)
                     {
                         // A personality defined in this object may be named
                         // by section, by its address.

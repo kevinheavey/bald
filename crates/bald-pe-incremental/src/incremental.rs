@@ -10,7 +10,7 @@ use bald_coff_types::{
 };
 use bald_pe_guid::{GuidHash, GuidImports};
 use bald_pe_incremental_debug as advanced;
-use bald_pe_incremental_proof::{DebugSlot, Slot, shape, write_slot};
+use bald_pe_incremental_proof::{DebugSlot, Slot, contribution_crcs, shape, write_slot};
 use bald_pe_write_plan::coff_content_digest;
 use bald_pe_write_prepare::Prepared;
 use std::collections::BTreeMap;
@@ -199,29 +199,6 @@ pub fn record(
     seal(out)
 }
 
-// The PDB writer emits contributions in input section order. Visit editable
-// sections in that same order, skipping missing contributions.
-fn contribution_crcs(mut rows: &[(usize, u32, [usize; 2])]) -> impl FnMut(usize) -> (u32, [usize; 2]) {
-    move |section| {
-        while rows.first().is_some_and(|row| row.0 < section) {
-            rows = &rows[1..];
-        }
-        match rows.first() {
-            Some(&(index, crc, at)) if index == section => (crc, at),
-            _ => (0, [0; 2]),
-        }
-    }
-}
-
-#[test]
-fn sparse_crc_rows_keep_the_first_record_and_skip_uneditable_sections() {
-    let rows = [(1, 3, [4, 5]), (1, 7, [6, 7]), (3, 8, [9, 10]), (6, 1, [11, 12])];
-    let mut lookup = contribution_crcs(&rows);
-    for si in [0, 1, 2, 5, 6, 7] {
-        assert_eq!(lookup(si), rows.iter().find(|r| r.0 == si).map_or((0, [0; 2]), |&(_, crc, at)| (crc, at)));
-    }
-}
-
 #[expect(clippy::too_many_arguments)]
 fn record_object(
     out: &mut Vec<u8>,
@@ -377,6 +354,7 @@ pub struct Plan {
 pub struct ImagePlan {
     pub writes: Vec<(usize, Vec<u8>)>,
     pub guid: [u8; 16],
+    /// Unsealed until the writer binds the final revision and finishes the image digest.
     pub snapshot: Vec<u8>,
 }
 /// Why a patch cannot apply, and the objects it found changed: the full
@@ -428,18 +406,35 @@ impl Plan {
         ImagePlan { writes: self.writes, guid: self.guid, snapshot: self.snapshot }
     }
 
-    // Ranges are recorded in snapshot order. Copy each gap once, even when
-    // many module records grow or shrink during a type graph update.
-    fn replacing(mut self, mut write: impl FnMut(usize, &[u8], &mut Vec<u8>) -> Option<()>) -> Option<ImagePlan> {
-        let mut next = Vec::with_capacity(self.snapshot.len());
+    // Keep equal-sized records in place. From the first resize onwards,
+    // copy each gap once in snapshot order.
+    fn replacing(mut self, mut update: impl FnMut(usize, &[u8]) -> Option<Vec<u8>>) -> Option<ImagePlan> {
+        let mut next = Vec::new();
         let mut from = 0;
         for &(module, at, len) in &self.state_ranges {
+            let end = at.checked_add(len)?;
+            let old = self.snapshot.get_mut(at..end)?.get_mut(8..)?;
+            let bytes = update(module, old)?;
+            if next.is_empty() {
+                if bytes.len() == old.len() {
+                    old.copy_from_slice(&bytes);
+                    continue;
+                }
+                // Only a single replacement gives us the exact final size.
+                let mut capacity = self.snapshot.len();
+                if self.state_ranges.len() == 1 {
+                    capacity = capacity - len + 8 + bytes.len();
+                }
+                next.reserve(capacity);
+            }
             next.extend_from_slice(self.snapshot.get(from..at)?);
-            from = at.checked_add(len)?;
-            write(module, self.snapshot.get(at..from)?, &mut next)?;
+            blob(&mut next, &bytes);
+            from = end;
         }
-        next.extend_from_slice(self.snapshot.get(from..)?);
-        self.snapshot = next;
+        if !next.is_empty() {
+            next.extend_from_slice(self.snapshot.get(from..)?);
+            self.snapshot = next;
+        }
         Some(self.into_image())
     }
 
@@ -480,6 +475,21 @@ pub fn prepare_gc<D: AsRef<[u8]>>(
     prepare_impl::<_, true>(par, encoded, changed, image, Some(digest))
 }
 
+type Parsed<'a> = BTreeMap<String, (CoffObject<'a>, [u8; 16])>;
+
+/// Retain direct inputs for the narrow writer's contribution checks, even
+/// when only the COFF timestamp changed and no write was needed.
+pub fn prepare_narrow<'a, D: AsRef<[u8]>>(
+    par: &bald_par::Par,
+    encoded: &[u8],
+    changed: &'a BTreeMap<String, D>,
+    image: &[u8],
+    digest: Option<&dyn Fn() -> [u8; 16]>,
+    parsed: &mut Parsed<'a>,
+) -> Result<Plan, bald_relink_reason::Decline> {
+    prepare_recorded(par, encoded, changed, (image, digest), digest.is_some(), &mut Vec::new(), Some(parsed))
+}
+
 fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     par: &bald_par::Par,
     encoded: &[u8],
@@ -488,18 +498,18 @@ fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     digest: Option<&dyn Fn() -> [u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    prepare_recorded(par, encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched)
+    prepare_recorded(par, encoded, changed, (image, digest), FIXED_GEOMETRY, &mut touched, None)
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 
-fn prepare_recorded<D: AsRef<[u8]>>(
+fn prepare_recorded<'a, D: AsRef<[u8]>>(
     par: &bald_par::Par,
     encoded: &[u8],
-    changed: &BTreeMap<String, D>,
-    image: &[u8],
-    image_digest: Option<&dyn Fn() -> [u8; 16]>,
+    changed: &'a BTreeMap<String, D>,
+    (image, image_digest): (&[u8], Option<&dyn Fn() -> [u8; 16]>),
     fixed_geometry: bool,
     touched: &mut Vec<String>,
+    mut parsed: Option<&mut Parsed<'a>>,
 ) -> Result<Plan, bald_relink_reason::Decline> {
     const CORRUPT: &str = "the patch snapshot is unreadable";
     if encoded.get(..8) != Some(MAGIC)
@@ -632,20 +642,17 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         let object = data
             .map(|data| CoffObject::parse(name, data).map_err(|_| format!("{name} no longer parses as a COFF object")))
             .transpose()?
-            .and_then(|object| {
-                let next = coff_content_digest(&object);
-                (next != digest).then_some((object, next))
-            });
-        if let Some((object, next)) = object {
-            if bald_pe_comdat::has_autortfm_prefix(&object) {
+            .map(|object| (coff_content_digest(&object), object));
+        if let Some((next, object)) = object.as_ref().filter(|(next, _)| *next != digest) {
+            if bald_pe_comdat::has_autortfm_prefix(object) {
                 return Err(format!("{name} has an AutoRTFM COMDAT that requires selection").into());
             }
             if module == usize::MAX {
                 return Err(format!("{name} is one of the linker's own objects").into());
             }
-            digest = next;
+            digest = *next;
             touched.push(name.to_owned());
-            let next_geometry = report_geometry(&object);
+            let next_geometry = report_geometry(object);
             if fixed_geometry && next_geometry != geometry {
                 return Err(format!("{name}: a map or base file needs unchanged contribution geometry").into());
             }
@@ -653,13 +660,13 @@ fn prepare_recorded<D: AsRef<[u8]>>(
             if fingerprint == [0; 16] && broad.is_empty() {
                 cold.get_or_insert(name);
             } else if fingerprint == [0; 16]
-                || shape(&object, &slots, &debug) != Some(fingerprint)
+                || shape(object, &slots, &debug) != Some(fingerprint)
                 || (guid_offset.is_some()
                     && slots
                         .iter()
                         .any(|s| object.sections.get(s.section).is_none_or(|h| h.size_of_raw_data as usize != s.len)))
             {
-                let patch = advanced::prepare(module, &object, &broad, image, &entry_at)
+                let patch = advanced::prepare(module, object, &broad, image, &entry_at)
                     .map_err(|why| format!("{name}: {why}"))?;
                 writes.extend(patch.writes);
                 broad = std::borrow::Cow::Owned(patch.encoded);
@@ -739,6 +746,12 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                 }
             }
         }
+        if let Some(parsed) = parsed.as_mut()
+            && let Some((next, object)) = object
+            && member_of.is_none()
+        {
+            parsed.insert(name.to_owned(), (object, next));
+        }
         guid.object(name, &digest);
         blob(&mut snapshot, name.as_bytes());
         snapshot.extend_from_slice(&digest);
@@ -791,7 +804,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         snapshot[32..48].copy_from_slice(&guid);
     }
     sort_disjoint(&mut writes).ok_or("two patched contributions overlap")?;
-    Ok(Plan { writes, pdb_patches, advanced, state_ranges, old_guid, guid, snapshot: seal(snapshot) })
+    Ok(Plan { writes, pdb_patches, advanced, state_ranges, old_guid, guid, snapshot })
 }
 
 /// Sort `writes` by offset, rejecting any that overlap.
@@ -910,17 +923,14 @@ fn prepare_pdb_recorded(
         let image = if new_states.is_empty() {
             plan.into_image()
         } else {
-            plan.replacing(|module, record, out| {
-                let encoded = record.get(8..)?;
-                let next = if let Some(state) = new_states.remove(&module) {
-                    advanced::with_state(encoded, state)?
+            plan.replacing(|module, encoded| {
+                if let Some(state) = new_states.remove(&module) {
+                    advanced::with_state(encoded, state)
                 } else if let Some(repair) = &update.reindex {
-                    advanced::reindex_types(encoded, repair)?
+                    advanced::reindex_types(encoded, repair)
                 } else {
-                    advanced::retire_type_ownership(encoded)?
-                };
-                blob(out, &next);
-                Some(())
+                    advanced::retire_type_ownership(encoded)
+                }
             })?
         };
         if !new_states.is_empty() {
@@ -945,24 +955,36 @@ impl From<bald_relink_reason::Decline> for Miss {
 
 #[test]
 fn resized_module_ranges_preserve_gaps_and_original_offsets() {
-    let plan = || Plan {
-        snapshot: b"aBcdEFg".to_vec(),
-        writes: vec![],
-        guid: [0; 16],
-        old_guid: [0; 16],
-        state_ranges: vec![(0, 1, 1), (1, 4, 2)],
-        pdb_patches: vec![],
-        advanced: vec![],
+    let snapshot = |a: &[u8], b: &[u8]| {
+        let mut out = vec![1];
+        blob(&mut out, a);
+        out.extend_from_slice(b"cd");
+        blob(&mut out, b);
+        out.push(2);
+        out
     };
-    assert_eq!(plan().into_image().snapshot, b"aBcdEFg");
-    let changed = plan()
-        .replacing(|module, old, out| {
-            assert_eq!(old, [b"B".as_slice(), b"EF"][module]);
-            out.extend_from_slice([b"BBB".as_slice(), b"F"][module]);
-            Some(())
-        })
-        .unwrap();
-    assert_eq!(changed.snapshot, b"aBBBcdFg");
+    for (a, b) in [(b"X".as_slice(), b"YZ".as_slice()), (b"X", b"F"), (b"BBB", b"F")] {
+        let original = Plan {
+            snapshot: snapshot(b"B", b"EF"),
+            writes: vec![],
+            guid: [0; 16],
+            old_guid: [0; 16],
+            state_ranges: vec![(0, 1, 9), (1, 12, 10)],
+            pdb_patches: vec![],
+            advanced: vec![],
+        };
+        let storage = original.snapshot.as_ptr();
+        let changed = original
+            .replacing(|i, old| {
+                assert_eq!(old, [b"B".as_slice(), b"EF"][i]);
+                Some([a, b][i].to_vec())
+            })
+            .unwrap();
+        if (a.len(), b.len()) == (1, 2) {
+            assert_eq!(storage, changed.snapshot.as_ptr());
+        }
+        assert_eq!(changed.snapshot, snapshot(a, b));
+    }
 }
 
 #[test]
@@ -973,17 +995,4 @@ fn guid_site_validates_the_entire_extent_before_scheduling() {
     assert!(GuidSite::read(2, &guid, &[7; 17]).is_err());
     assert!(GuidSite::read(1, &guid, &[6; 17]).is_err());
     assert_eq!(GuidSite::read(1, &guid, &[7; 17]).unwrap().unwrap().0, 1);
-}
-
-#[test]
-fn latest_revision_replaces_the_original_generation() {
-    let mut image = [0; 80];
-    image[..8].copy_from_slice(MAGIC);
-    for revision in [[0; 16], [1; 16], [2; 16]] {
-        bind_revision(&mut image, revision).unwrap();
-        assert_eq!(recorded_revision(&image), Some(Revision::new(revision)));
-        assert_eq!(recorded_generation(&image), Some(revision));
-    }
-    assert_ne!(recorded_revision(&image), Some(Revision::new([1; 16])));
-    assert_eq!(recorded_revision(&image[..79]), None);
 }

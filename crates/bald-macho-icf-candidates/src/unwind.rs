@@ -60,6 +60,7 @@ pub(crate) fn scan<const SCREENED: bool>(
     let mut boundaries = InlineRecords::Empty;
     let mut first_order = None;
     let mut orders = Vec::new();
+    let mut pointer_symbol = object.pointer_symbols();
     for section in object.sections.iter().filter(|s| s.is_section(bald_macho_types::SectionKind::CompactUnwind)) {
         let bytes = object.section_bytes(section);
         // Ordinary frames need just two exact scalars. Walk their function
@@ -126,7 +127,7 @@ pub(crate) fn scan<const SCREENED: bool>(
             if !selected(function) {
                 continue;
             }
-            let personality = personality.and_then(|r| object.pointer_symbol(bytes, r));
+            let personality = personality.and_then(|r| pointer_symbol(bytes, r));
             let lsda = match lsda {
                 None => ScannedTable::Ready(ExceptionTable::Absent(personality)),
                 Some((id, offset)) => {

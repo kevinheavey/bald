@@ -11,6 +11,64 @@
 pub mod reuse;
 
 use bald_pe_incr_model::{OutputState, Pinned, SectionState};
+use std::collections::{BTreeMap, VecDeque};
+
+// Equal capacities retain input order. Split remainders precede existing
+// gaps of the same capacity, just as in the original best-fit search.
+enum ByCapacity {
+    Small(Vec<FreeGap>),
+    Large(BTreeMap<u64, VecDeque<FreeGap>>),
+}
+
+impl ByCapacity {
+    // At most one remainder replaces a gap. A short list stays short
+    // throughout allocation, so it never needs per-capacity queues.
+    fn append(&mut self, gap: FreeGap) {
+        match self {
+            Self::Small(rows) => {
+                rows.push(gap);
+                if rows.len() > 64 {
+                    let mut buckets = BTreeMap::<_, VecDeque<_>>::new();
+                    for row in rows.drain(..) {
+                        buckets.entry(row.0.capacity).or_default().push_back(row);
+                    }
+                    *self = Self::Large(buckets);
+                }
+            }
+            Self::Large(buckets) => buckets.entry(gap.0.capacity).or_default().push_back(gap),
+        }
+    }
+
+    fn take(&mut self, size: u64, fits: impl Fn(&FreeGap) -> bool) -> Option<FreeGap> {
+        match self {
+            Self::Small(rows) => {
+                let from = rows.partition_point(|g| g.0.capacity < size);
+                let at = from + rows[from..].iter().position(fits)?;
+                Some(rows.remove(at))
+            }
+            Self::Large(buckets) => {
+                let (len, gap, empty) = buckets.range_mut(size..).find_map(|(&len, bucket)| {
+                    let at = bucket.iter().position(&fits)?;
+                    Some((len, bucket.remove(at)?, bucket.is_empty()))
+                })?;
+                if empty {
+                    buckets.remove(&len);
+                }
+                Some(gap)
+            }
+        }
+    }
+
+    fn put_back(&mut self, rest: FreeGap) {
+        match self {
+            Self::Small(rows) => {
+                let at = rows.partition_point(|g| g.0.capacity < rest.0.capacity);
+                rows.insert(at, rest);
+            }
+            Self::Large(buckets) => buckets.entry(rest.0.capacity).or_default().push_front(rest),
+        }
+    }
+}
 
 /// A gap's key: one no section's matches.
 pub fn key(rva: u64) -> Vec<u8> {
@@ -24,19 +82,20 @@ struct FreeGap(SectionState);
 pub struct Gaps {
     /// By output, each by capacity: a first edit of a Debug object takes
     /// gaps for tens of thousands of sections.
-    gaps: rustc_hash::FxHashMap<u32, Vec<FreeGap>>,
+    gaps: rustc_hash::FxHashMap<u32, ByCapacity>,
     /// What sections left of the gaps they took.
     split: Vec<SectionState>,
 }
 
 impl FreeGap {
     #[inline(always)]
-    fn eligible(s: &SectionState, pinned: &[Pinned], outputs: &[OutputState]) -> bool {
-        if !s.key.starts_with(b"\0cold\0") {
-            return false;
-        }
+    fn eligible(s: &SectionState, pinned: &[Pinned], sorted: Option<&[u64]>, outputs: &[OutputState]) -> bool {
         let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
-        !pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva))
+        let Some(pins) = sorted else {
+            return !pinned.iter().any(|pin| (start..start + s.capacity).contains(&pin.rva));
+        };
+        let at = pins.partition_point(|&pin| pin < start);
+        pins.get(at).is_none_or(|&pin| pin - start >= s.capacity)
     }
 }
 
@@ -45,11 +104,26 @@ impl Gaps {
     /// `pinned` definitions in `outputs`: a definition there that moves
     /// leaves a jump in its place.
     pub fn new(sections: &[SectionState], pinned: &[Pinned], outputs: &[OutputState]) -> Self {
-        let mut gaps: rustc_hash::FxHashMap<u32, Vec<FreeGap>> = Default::default();
-        for gap in sections.iter().filter(|s| FreeGap::eligible(s, pinned, outputs)) {
-            gaps.entry(gap.out).or_default().push(FreeGap(gap.clone()));
+        let mut gaps: rustc_hash::FxHashMap<u32, ByCapacity> = Default::default();
+        let mut cold = sections.iter().filter(|s| s.key.starts_with(b"\0cold\0")).peekable();
+        // One large pin list may protect only a handful of gaps. Check
+        // actual gap count before paying for a sorted copy of the pins.
+        let index_pins =
+            pinned.len() > 8 && sections.len() >= 32 && cold.peek().is_some() && cold.clone().nth(31).is_some();
+        let sorted = index_pins.then(|| {
+            let mut pins: Vec<_> = pinned.iter().map(|pin| pin.rva).collect();
+            pins.sort_unstable();
+            pins
+        });
+        for gap in cold.filter(|s| FreeGap::eligible(s, pinned, sorted.as_deref(), outputs)) {
+            let by_size = gaps.entry(gap.out).or_insert_with(|| ByCapacity::Small(Vec::new()));
+            by_size.append(FreeGap(gap.clone()));
         }
-        gaps.values_mut().for_each(|gaps| gaps.sort_by_key(|s| s.0.capacity));
+        for by_size in gaps.values_mut() {
+            if let ByCapacity::Small(rows) = by_size {
+                rows.sort_by_key(|row| row.0.capacity);
+            }
+        }
         Gaps { gaps, split: Vec::new() }
     }
 
@@ -71,7 +145,7 @@ impl Gaps {
     // excluded pinned gaps and empty contributions.
     #[inline(always)]
     fn take_from(
-        gaps: &mut Vec<FreeGap>,
+        gaps: &mut ByCapacity,
         split: &mut Vec<SectionState>,
         (out, rva): (u32, u64),
         align: u64,
@@ -79,15 +153,12 @@ impl Gaps {
         holds: impl Fn(u64, u64) -> bool,
     ) -> Option<(u64, u64, Vec<u8>)> {
         // No smaller gap holds it.
-        let from = gaps.partition_point(|gap| gap.0.capacity < size);
-        let at = from
-            + gaps[from..].iter().position(|FreeGap(gap)| {
-                let base = rva + gap.off;
-                let start = base.next_multiple_of(align);
-                let capacity = (base + gap.capacity).saturating_sub(start);
-                size <= capacity && holds(start, capacity)
-            })?;
-        let FreeGap(gap) = gaps.remove(at);
+        let FreeGap(gap) = gaps.take(size, |FreeGap(gap)| {
+            let base = rva + gap.off;
+            let start = base.next_multiple_of(align);
+            let capacity = (base + gap.capacity).saturating_sub(start);
+            size <= capacity && holds(start, capacity)
+        })?;
         let base = rva + gap.off;
         let (start, end) = (base.next_multiple_of(align), base + gap.capacity);
         let capacity = (size + if size < 256 { 0 } else { size / 4 }).min(end - start);
@@ -95,8 +166,7 @@ impl Gaps {
             let len = end - start - capacity;
             let rest =
                 SectionState { key: key(start + capacity), out, off: start + capacity - rva, len, capacity: len };
-            let at = gaps.partition_point(|gap| gap.0.capacity < rest.capacity);
-            gaps.insert(at, FreeGap(rest.clone()));
+            gaps.put_back(FreeGap(rest.clone()));
             split.push(rest);
         }
         Some((start - rva, capacity, gap.key))
@@ -104,7 +174,10 @@ impl Gaps {
 
     /// The largest gap left in `out`.
     pub fn largest(&self, out: u32) -> Option<u64> {
-        self.gaps.get(&out)?.iter().map(|gap| gap.0.capacity).max()
+        match self.gaps.get(&out)? {
+            ByCapacity::Small(rows) => rows.last().map(|row| row.0.capacity),
+            ByCapacity::Large(buckets) => buckets.last_key_value().map(|(&len, _)| len),
+        }
     }
 
     /// What no section took of a split gap, which stays the object's: those
@@ -135,7 +208,51 @@ mod tests {
         };
         let pin = |rva| Pinned { key: 1, rva, thunk_room: 16 };
         assert_eq!(Gaps::new(std::slice::from_ref(&gap), &[pin(0x1800)], &[output()]).largest(0), None);
-        assert_eq!(Gaps::new(&[gap], &[pin(0x2800)], &[output()]).largest(0), Some(0x1000));
+        assert_eq!(Gaps::new(std::slice::from_ref(&gap), &[pin(0x3000), pin(0x1000)], &[output()]).largest(0), None);
+        assert_eq!(Gaps::new(&[gap], &[pin(0x2000), pin(0xfff)], &[output()]).largest(0), Some(0x1000));
+    }
+
+    #[test]
+    fn equal_sizes_preserve_order_and_prefer_a_new_remainder() {
+        let gap = |off, len| SectionState { key: key(off), out: 0, off, len, capacity: len };
+        let mut gaps = Gaps::new(&[gap(80, 8), gap(32, 8), gap(0, 16), gap(64, 8)], &[], &[]);
+        let take = |gaps: &mut Gaps, min| gaps.take((0, 0), 8, 8, |at, _| at >= min).unwrap().0;
+        assert_eq!(take(&mut gaps, 0), 80);
+        assert_eq!(take(&mut gaps, 64), 64);
+        assert_eq!(gaps.take((0, 0), 8, 8, |at, _| at == 0).unwrap().0, 0);
+        assert_eq!(take(&mut gaps, 0), 8);
+        assert_eq!(take(&mut gaps, 0), 32);
+        assert_eq!(gaps.largest(0), None);
+    }
+
+    #[test]
+    fn indexed_and_linear_gaps_agree_on_pins_ties_and_splits() {
+        for count in [8, 31, 32, 64, 65, 130] {
+            let sections: Vec<_> = (0..count)
+                .map(|i| SectionState { key: key(i * 16), out: 0, off: i * 16, len: 16, capacity: 16 })
+                .collect();
+            let output = OutputState {
+                name: vec![],
+                chars: 0,
+                rva: 0,
+                file_off: 0,
+                size: count * 16,
+                raw: count * 16,
+                reserve: (0, 0),
+                cursor: 0,
+            };
+            let pins: Vec<_> = (0..12)
+                .rev()
+                .map(|i| Pinned { key: 1, rva: if i == 0 { 16 } else { count * 16 + i }, thunk_room: 0 })
+                .collect();
+            let mut gaps = Gaps::new(&sections, &pins, &[output]);
+            for i in (0..count).filter(|&i| i != 1) {
+                for off in [i * 16, i * 16 + 8] {
+                    assert_eq!(gaps.take((0, 0), 8, 8, |_, _| true).unwrap().0, off);
+                }
+            }
+            assert_eq!(gaps.largest(0), None);
+        }
     }
 
     #[test]
