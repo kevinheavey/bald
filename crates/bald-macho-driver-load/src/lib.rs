@@ -410,6 +410,10 @@ fn drop_foreign_objects(
         let found = match Arch::from_cputype(object.cputype) {
             Some(Arch::Arm64) => "arm64".to_string(),
             Some(Arch::X86_64) => "x86_64".to_string(),
+            Some(Arch::Arm) => bald_args_macho::TargetArch::from_macho(object.cputype, object.cpusubtype)
+                .expect("ARM target")
+                .name()
+                .to_string(),
             None => format!("cputype {}", object.cputype),
         };
         dropped.push(format!(
@@ -569,9 +573,12 @@ fn load_resolved_input<'link>(
     } else {
         data
     };
-    if data.starts_with(&0xfeed_faceu32.to_le_bytes()) {
-        let found = data.get(4..8).map_or(0, |b| i32::from_le_bytes(b.try_into().unwrap()));
-        let found = if found == 7 { "i386".to_owned() } else { format!("cputype {found}") };
+    if bald_macho_read::is_macho_32(data)
+        && let Some(bytes) = data.get(4..8)
+        && let found = i32::from_le_bytes(bytes.try_into().unwrap())
+        && (found != macho::CPU_TYPE_ARM || target_cputype != macho::CPU_TYPE_ARM)
+    {
+        let found = if found == 7 { "i386".to_owned() } else { bald_macho_fat::cputype_name(found) };
         let target = bald_macho_fat::cputype_name(target_cputype);
         return skip(format!(
             "{name} has architecture {found} which is incompatible with target architecture {target}"

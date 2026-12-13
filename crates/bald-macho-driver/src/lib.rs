@@ -537,7 +537,9 @@ fn link_inner(
     // branch islands: code it would spread past an arm64 branch's reach, or
     // an image past the size the writer takes, is laid out as a plain link.
     // Compact selector stubs have no retained-patch representation yet.
-    let incremental = incremental && !macho_args.objc_stubs_small && {
+    let arm = target_cputype == bald_macho_types::CPU_TYPE_ARM;
+    anyhow::ensure!(!arm || macho_args.fixup_chains != Some(true), "chained fixups are not supported for 32-bit ARM");
+    let incremental = incremental && !arm && !macho_args.objc_stubs_small && {
         let fits =
             bald_macho_incremental_fits::incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
         if !fits && stats {
@@ -718,9 +720,7 @@ fn link_inner(
             keep_icf_stabs: macho_args.keep_icf_stabs,
             cpu_subtype: macho_args.arch.map(|arch| match arch {
                 TargetArch::Arm64e => bald_macho_types::CPU_SUBTYPE_ARM64E_ABI_V1,
-                TargetArch::X86_64h => bald_macho_types::CPU_SUBTYPE_X86_64_H,
-                TargetArch::Arm64 => bald_macho_types::CPU_SUBTYPE_ARM64_ALL,
-                TargetArch::X86_64 => bald_macho_types::CPU_SUBTYPE_X86_64_ALL,
+                _ => arch.macho().1,
             }),
             app_extension_safe: macho_args.app_extension_safe,
             dead_strippable_dylib: macho_args.dead_strippable_dylib,
@@ -730,7 +730,7 @@ fn link_inner(
             no_uuid: macho_args.no_uuid,
             no_function_starts: macho_args.no_function_starts.unwrap_or(static_output),
             no_code_signature: macho_args.no_adhoc_codesign.unwrap_or(
-                static_output
+                arm || static_output
                     || target_cputype != bald_macho_types::CPU_TYPE_ARM64
                     || !matches!(macho_args.platform.version.0, 1 | 7 | 8 | 9 | 12),
             ),
@@ -768,16 +768,17 @@ fn link_inner(
         why_live: &macho_args.why_live,
         undefined,
         static_executable,
-        no_compact_unwind: macho_args.no_compact_unwind,
+        no_compact_unwind: arm || macho_args.no_compact_unwind,
         discard_locals: discard_locals || strip_all,
         icf: match icf {
+            _ if arm => IcfMode::None,
             IcfArg::None if macho_args.deduplicate.unwrap_or(macho_args.optimize > 0) => IcfMode::Deduplicate,
             IcfArg::None => IcfMode::None,
             IcfArg::Safe => IcfMode::Safe,
             IcfArg::All => IcfMode::All,
         },
     };
-    options.record_patch &= options.icf == IcfMode::None && options.header.patchable();
+    options.record_patch &= !arm && options.icf == IcfMode::None && options.header.patchable();
     bald_macho_dependency_info::write(par, macho_args, &paths, output_name, output_transaction)?;
     timer.phase("dylibs");
     bald_macho_driver_ld64::hide_archives(&mut objects, &hidden_archives);

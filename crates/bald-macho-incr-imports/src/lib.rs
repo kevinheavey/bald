@@ -141,6 +141,7 @@ fn arch_name(arch: bald_macho_core::Arch) -> &'static str {
     match arch {
         bald_macho_core::Arch::Arm64 => "arm64",
         bald_macho_core::Arch::X86_64 => "x86_64",
+        bald_macho_core::Arch::Arm => "armv7",
     }
 }
 

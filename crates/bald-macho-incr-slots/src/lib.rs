@@ -132,6 +132,7 @@ pub fn allocate(
                         bald_macho_core::Arch::Arm64 => {
                             local::arm64_got_load(r_type) && !mini.thunks.iter().any(|thunk| thunk.name == name)
                         }
+                        bald_macho_core::Arch::Arm => false,
                     };
                     if relaxes
                         && !mini.weak_defs.contains(&name)
