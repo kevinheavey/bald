@@ -1,4 +1,4 @@
-//! Explain static x86-64 constructor and destructor arrays. Derive their
+//! Explain x86-64 constructor and destructor arrays. Derive their
 //! address order from the ordered inputs, including grouped contributions.
 //! Ordinary relocation checks then establish the exact pointer at every slot.
 #![forbid(unsafe_code)]
@@ -6,7 +6,7 @@
 pub mod crt;
 pub mod ifunc;
 
-use bald_validate_elf::{Elf, ReadError, Section};
+use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,7 +26,30 @@ pub fn is_array(section: &Section<'_>) -> bool {
 
 /// Output sections accounted for here rather than by ordinary placement.
 pub fn generated(name: &[u8]) -> bool {
-    ARRAYS.iter().any(|&(base, _)| name == base)
+    name == b".tm_clone_table" || ARRAYS.iter().any(|&(base, _)| name == base)
+}
+
+/// Bind loader hooks to the independently placed sections. Ordinary
+/// field checks cover each array entry, including PIE runtime writes.
+pub fn check_tags(image: &Elf<'_>, tags: &mut dynamic::Tags) -> Result<(), ReadError> {
+    for (name, pointer, size) in [
+        (b".init".as_slice(), elf::DT_INIT, None),
+        (b".fini", elf::DT_FINI, None),
+        (b".preinit_array", elf::DT_PREINIT_ARRAY, Some(elf::DT_PREINIT_ARRAYSZ)),
+        (b".init_array", elf::DT_INIT_ARRAY, Some(elf::DT_INIT_ARRAYSZ)),
+        (b".fini_array", elf::DT_FINI_ARRAY, Some(elf::DT_FINI_ARRAYSZ)),
+    ] {
+        let mut sections = image.sections.iter().filter(|s| s.name == name);
+        let section = sections.next();
+        if sections.next().is_some()
+            || section.is_some_and(|s| s.size == 0 || s.flags & 2 == 0)
+            || tags.take(pointer) != section.map(|s| s.addr)
+            || size.is_some_and(|tag| tags.take(tag) != section.map(|s| s.size))
+        {
+            return Err(format!("wrong dynamic startup tags for {}", String::from_utf8_lossy(name)).into());
+        }
+    }
+    Ok(())
 }
 
 fn priority(name: &[u8], base: &[u8]) -> Option<u32> {
@@ -107,6 +130,30 @@ fn inventory(objects: &[Elf<'_>], discarded: &BTreeSet<Id>) -> Result<[Vec<Contr
 /// input array must be accounted for even when GC is enabled. Return
 /// (input ID, output section, address) for the ordinary field checker.
 pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) -> Result<Vec<Placement>, ReadError> {
+    if dynamic::is_client(image) {
+        // Only the default .init/.fini entry convention is supported.
+        // Rule out a displaced _init or _fini even in a stripped client.
+        for (symbol, section) in [(b"_init", b".init"), (b"_fini", b".fini")] {
+            let first = objects.iter().enumerate().find_map(|(file, obj)| {
+                obj.sections
+                    .iter()
+                    .enumerate()
+                    .find(|&(i, s)| s.name == section && s.size != 0 && !discarded.contains(&(file, i)))
+                    .map(|(i, _)| (file, i))
+            });
+            let mut labels = objects.iter().enumerate().flat_map(|(file, obj)| {
+                obj.symbols
+                    .iter()
+                    .filter(move |s| s.name == symbol && s.bind != 0 && s.section != 0)
+                    .map(move |s| (file, s))
+            });
+            if labels.next().is_some_and(|(file, s)| Some((file, s.section)) != first || s.value != 0)
+                || labels.next().is_some()
+            {
+                return Err(ReadError::Unsupported("nondefault dynamic startup entry".into()));
+            }
+        }
+    }
     let arrays = inventory(objects, discarded)?;
     let mut placements = Vec::new();
     let mut previous_end = None;
@@ -118,8 +165,8 @@ pub fn locate(objects: &[Elf<'_>], image: &Elf<'_>, discarded: &BTreeSet<Id>) ->
             }
             return Err(format!("missing {}", String::from_utf8_lossy(name)).into());
         };
-        if image.kind != elf::ET_EXEC {
-            return Err(ReadError::Unsupported("startup arrays require a static executable".into()));
+        if image.kind != elf::ET_EXEC && !dynamic::is_client(image) {
+            return Err(ReadError::Unsupported("startup arrays require an executable".into()));
         }
         if parts.is_empty()
             || outputs.next().is_some()
@@ -258,12 +305,13 @@ pub fn boundaries<'a>(
         if !is_boundary(symbol.name) {
             continue;
         }
-        if image.kind != elf::ET_EXEC
+        if image.kind != elf::ET_EXEC && !dynamic::is_client(image)
+            || dynamic::is_client(image) && ifunc::boundary(symbol.name)
             || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
             || !matches!(symbol.vis, elf::STV_DEFAULT | elf::STV_HIDDEN)
             || (symbol.section, symbol.kind, symbol.value, symbol.size) != (0, 0, 0, 0)
         {
-            return Err(ReadError::Unsupported("expected an undefined static startup boundary".into()));
+            return Err(ReadError::Unsupported("expected an undefined startup boundary".into()));
         }
         if let std::collections::btree_map::Entry::Vacant(entry) = expected.entry(symbol.name) {
             entry.insert(match boundary(symbol.name) {

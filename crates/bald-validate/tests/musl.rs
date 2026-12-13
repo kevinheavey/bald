@@ -29,7 +29,8 @@ int main(int argc, char **argv) {
 
 fn check(source: &str, expected: &[u8], literal: &[u8], callee: &[u8]) {
     let cc = env::var_os("BALD_INTERNAL_TEST_MUSL_CC").unwrap_or_else(|| "musl-gcc".into());
-    let saved = hosted::static_link(cc, source, &[], expected);
+    let saved = hosted::link(cc, "bfd", source, &["-static"], expected);
+    assert!(saved.invocation.gcc_plugin.is_some());
     let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
     assert!(coverage.fields > 0 && coverage.frames > 0);
     let out = parse(&saved.image).unwrap();

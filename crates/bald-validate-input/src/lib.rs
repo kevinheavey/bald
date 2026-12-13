@@ -3,6 +3,8 @@
 //! to a dedicated checker, explicitly excluded, or rejected.
 #![forbid(unsafe_code)]
 
+mod probes;
+
 use bald_validate_bindings::{debug, gc};
 use bald_validate_elf::{Elf, ReadError};
 use bald_validate_placement::{Error, ordinary::Layout};
@@ -12,6 +14,7 @@ pub struct Policy {
     pub fold: bool,
     pub reserved: bool,
     pub gnu: bool,
+    pub lld: bool,
 }
 
 #[derive(Default)]
@@ -52,7 +55,12 @@ pub fn inventory(
             {
                 return Err(Error::Unsupported("folding requires ordinary code and data".into()));
             }
-            if s.flags & 2 == 0 {
+            if s.name == b".note.stapsdt" {
+                if policy.reserved || policy.fold {
+                    return Err(Error::Unsupported("SystemTap probes need ordinary placement".into()));
+                }
+                probes::check(obj, idx).map_err(|why| Error::Unsupported(format!("input {file}: {why}")))?;
+            } else if s.flags & 2 == 0 {
                 if s.name == b".llvm_addrsig" {
                     if !policy.fold {
                         bald_validate_icf::check_addrsig(obj).map_err(|e| match e {
@@ -93,6 +101,8 @@ pub fn inventory(
             }
         }
     }
-    let layout = Layout::from_inputs(ordinary, common, policy.gnu, policy.gc, policy.reserved)?;
+    let layout = Layout::from_inputs(ordinary, common, policy.gnu, policy.lld, policy.gc, policy.reserved)?;
     Ok((layout, expected))
 }
+
+pub mod hosted;

@@ -85,21 +85,33 @@ fn abi<'a>(image: &Elf<'a>) -> Result<Option<Section<'a>>, &'static str> {
     Ok(Some(s))
 }
 
-fn check_abi(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Option<u64>, ReadError> {
+fn check_abi(objects: &[Elf<'_>], image: &Elf<'_>, lld: bool) -> Result<Option<u64>, ReadError> {
     let mut expected = None;
     for (file, obj) in objects.iter().enumerate() {
         if let Some(s) = abi(obj).map_err(|why| ReadError::Unsupported(format!("input {file}: {why}")))?
-            && (image.kind != elf::ET_EXEC || expected.replace(s.data).is_some())
+            && (image.kind != elf::ET_EXEC && !crate::dynamic::is_client(image) || expected.replace(s.data).is_some())
         {
-            return Err(ReadError::Unsupported("expected one static Linux ABI tag".into()));
+            return Err(ReadError::Unsupported("expected one executable Linux ABI tag".into()));
         }
     }
     let Some(s) = abi(image)? else {
         return if expected.is_some() { Err("missing .note.ABI-tag".into()) } else { Ok(None) };
     };
+    // LLD puts the ABI and build ID in a single four-aligned segment.
+    // The build ID checker also verifies adjacency and the full digest.
+    let mut size = s.size;
+    if lld
+        && crate::dynamic::is_client(image)
+        && let Some(id) = image.sections.iter().find(|t| t.name == b".note.gnu.build-id")
+    {
+        if id.addr.checked_sub(s.addr) != Some(s.size) || id.offset.checked_sub(s.offset) != Some(s.size) {
+            return Err("noncontiguous ABI and build ID notes".into());
+        }
+        size = size.checked_add(id.size).ok_or("note size overflow")?;
+    }
     let mut notes = image.segments.iter().filter(|p| p.kind == elf::PT_NOTE && p.offset == s.offset);
     if Some(s.data) != expected
-        || !notes.next().is_some_and(|p| (p.flags, p.align, p.vaddr, p.filesz, p.memsz) == (4, 4, s.addr, 32, 32))
+        || !notes.next().is_some_and(|p| (p.flags, p.align, p.vaddr, p.filesz, p.memsz) == (4, 4, s.addr, size, size))
         || notes.next().is_some()
     {
         return Err("incorrect Linux ABI tag or PT_NOTE".into());
@@ -110,9 +122,13 @@ fn check_abi(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<Option<u64>, ReadEr
 /// Check the property value, its possible omission and both ways to find
 /// the note through program headers. The load mapping is checked separately.
 pub fn check(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<(), ReadError> {
+    check_with_driver(objects, image, false)
+}
+
+pub fn check_with_driver(objects: &[Elf<'_>], image: &Elf<'_>, lld: bool) -> Result<(), ReadError> {
     // Every selected input participates, even if none of its code survives.
     // A missing feature declaration contributes zero to the intersection.
-    let abi_offset = check_abi(objects, image)?;
+    let abi_offset = check_abi(objects, image, lld)?;
     let mut expected = Properties { features: if objects.is_empty() { 0 } else { FEATURES }, ..Properties::default() };
     for (file, obj) in objects.iter().enumerate() {
         let props = note(obj, false)
@@ -120,14 +136,17 @@ pub fn check(objects: &[Elf<'_>], image: &Elf<'_>) -> Result<(), ReadError> {
             .map(|(_, p)| p)
             .unwrap_or_default();
         expected.needed |= props.needed;
-        expected.isa |= props.isa;
+        // LLD does not propagate GNU_PROPERTY_X86_ISA_1_NEEDED.
+        if !lld {
+            expected.isa |= props.isa;
+        }
         expected.features &= props.features;
     }
     let actual = note(image, true).map_err(|why| format!("output .note.gnu.property: {why}"))?;
     if actual.map(|(_, p)| p) != (expected != Properties::default()).then_some(expected) {
         return Err(format!("wrong .note.gnu.property: expected {expected:?}").into());
     }
-    // Build IDs have a dedicated four-aligned segment. Their checker
+    // Build IDs have a four-aligned note segment. Their checker
     // verifies its uniqueness, geometry and contents.
     let build_id = image.sections.iter().find(|s| s.name == b".note.gnu.build-id").map(|s| s.offset);
     for kind in [elf::PT_GNU_PROPERTY, elf::PT_NOTE] {

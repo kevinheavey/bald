@@ -125,6 +125,7 @@ fn inventory(
         gc: options.gc_sections,
         fold: options.icf.is_some(),
         reserved: options.reserved,
+        lld: options.driver == Some(bald_validate_invocation::Driver::Lld),
         gnu: options.driver == Some(bald_validate_invocation::Driver::Gnu) && !options.reserved && !options.replaced,
     };
     let (layout, counts) = bald_validate_input::inventory(objects, policy, dead, common)?;
@@ -171,6 +172,20 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         pie: cmd.pie.then_some(if cmd.relr { bald_validate_pie::Mode::Relr } else { bald_validate_pie::Mode::Rela }),
         ..Options::default()
     };
+    if !cmd.shared && bald_validate_input::hosted::uses_dsos(cmd) {
+        if cmd.soname.is_some()
+            || cmd.version_script.is_some()
+            || !cmd.no_incremental
+            || cmd.entry.as_deref().is_some_and(|s| s != "_start")
+        {
+            return Err(Error::Unsupported("dynamic executable profile".into()));
+        }
+        let options = Options { pie: None, ..options };
+        return bald_validate_input::hosted::with_client(cmd, |objects, request| {
+            check(&options, objects, image, None, Some((request, cmd.pie))).map(|(c, ..)| c)
+        })
+        .map_err(output_error)?;
+    }
     if (cmd.shared || cmd.pie) && (cmd.interpreter.is_some() || cmd.eh_frame_hdr) {
         return Err(Error::Unsupported("dynamic interpreter or unwind table".into()));
     }
@@ -269,7 +284,7 @@ pub fn validate_client_with_layout<'a>(
         return Err(Error::Unsupported("client requires direct objects".into()));
     }
     let opts = Options { stripped, reserved, ..Options::default() };
-    let (coverage, _, client) = check(&opts, inputs, image, None, Some(request))?;
+    let (coverage, _, client) = check(&opts, inputs, image, None, Some((request, true)))?;
     Ok((coverage, client.ok_or_else(|| Error::Contradiction("missing client verdict".into()))?))
 }
 
@@ -280,8 +295,10 @@ fn check<'a>(
     inputs: &[&[u8]],
     image: &'a [u8],
     previous: Option<&Elf<'_>>,
-    request: Option<bald_validate_client::Request<'_>>,
+    request: Option<(bald_validate_client::Request<'_>, bool)>,
 ) -> Result<Verdict<'a>, Error> {
+    let fixed = matches!(request, Some((_, false)));
+    let request = request.map(|(request, _)| request);
     let dynamic = options.pie.is_some() || request.is_some();
     if options.icf.is_none() && !options.keep_unique.is_empty() {
         return Err(Error::Unsupported("--keep-unique requires explicit ICF mode".into()));
@@ -331,7 +348,14 @@ fn check<'a>(
         groups.discarded.clone()
     };
 
-    let out = if dynamic { bald_validate_elf::parse_pie(image) } else { parse(image) }.map_err(output_error)?;
+    let out = if fixed {
+        bald_validate_elf::parse_dynamic_exec(image)
+    } else if dynamic {
+        bald_validate_elf::parse_pie(image)
+    } else {
+        parse(image)
+    }
+    .map_err(output_error)?;
     if bindings.has_special_definitions()
         && (dynamic || options.reserved || options.replaced || options.emit_relocs || options.icf.is_some())
     {
@@ -354,6 +378,8 @@ fn check<'a>(
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     if dynamic && options.reserved {
         mapping::check_reserved_pie(&out, image).map_err(output_error)?;
+    } else if request.is_some() && options.driver.is_some() {
+        mapping::check_client(&out, !fixed, table_requested && has_frame).map_err(output_error)?;
     } else if dynamic {
         mapping::check_pie(&out).map_err(output_error)?;
     } else {
@@ -368,7 +394,8 @@ fn check<'a>(
         .map_err(output_error)?;
     }
     options.build_id.check(&out, image).map_err(output_error)?;
-    properties::check(&objects, &out).map_err(output_error)?;
+    properties::check_with_driver(&objects, &out, options.driver == Some(bald_validate_invocation::Driver::Lld))
+        .map_err(output_error)?;
     bald_validate_startup::stack_policy(&objects, &out, options.driver, options.execstack, options.emit_relocs)
         .map_err(output_error)?;
     let plain = layout.rodata_size();
@@ -437,9 +464,10 @@ fn check<'a>(
             bald_validate_client::check(
                 &objects,
                 &out,
-                |file, section| locations.contains_key(&(file, section)),
+                |file, section| locations.get(&(file, section)).map(|l| l.address),
                 req,
                 options.reserved,
+                lld,
             )
         })
         .transpose()
@@ -468,7 +496,7 @@ fn check<'a>(
             }
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.flags & 2 == 0
+            if s.flags & 2 == 0 && s.name != b".note.stapsdt"
                 || s.size == 0
                 || matches!(s.name, b".eh_frame" | b".note.gnu.property")
                 || bald_validate_merge::is_merge(s)
@@ -504,17 +532,26 @@ fn check<'a>(
                                 .got(file, r.symbol)
                                 .ok_or_else(|| Error::Unsupported("missing paired TLS import".into()));
                         }
-                        if !matches!(r.kind, 2 | 4 | 24) {
+                        if !(matches!(r.kind, 1 | 2 | 4 | 24)
+                            || fixed && matches!(r.kind, 10 | 11)
+                            || bald_validate_got::is_got(r.kind))
+                        {
                             return Err(Error::Unsupported("non-PC-relative client field".into()));
                         }
-                        let address =
-                            if r.kind == 2 { client.got(file, r.symbol) } else { client.target(file, r.symbol) };
+                        let address = match r.kind {
+                            2 => client.got(file, r.symbol),
+                            4 => client.target(file, r.symbol),
+                            _ => None,
+                        };
                         if let Some(address) = address {
                             return Ok(address);
                         }
                     }
                     let sym = obj.symbols[r.symbol];
                     let target = bindings.target(file, r.symbol, sym)?;
+                    if request.is_some() && !fixed && r.kind == 1 && target.is_none() {
+                        return Err(Error::Unsupported("unresolved absolute client pointer".into()));
+                    }
                     let is_tls = target.is_some_and(|(owner, row)| {
                         let chosen = objects[owner].symbols[row];
                         objects[owner].sections.get(chosen.section).is_some_and(bald_validate_tls::is_tls)
@@ -559,7 +596,7 @@ fn check<'a>(
                         return Err(Error::Unsupported("unexpected TLS relocation".into()));
                     }
                     if bald_validate_got::is_got(r.kind)
-                        && (dynamic
+                        && (dynamic && request.is_none()
                             || s.flags & 4 == 0
                             || target.is_none() && sym.bind != 2 && !bounds.contains_key(sym.name))
                     {

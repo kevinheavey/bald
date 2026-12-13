@@ -1,17 +1,12 @@
-//! GNU static CRT markers. Empty transactional-memory tables contribute
+//! GNU and LLD CRT markers. Empty transactional-memory tables contribute
 //! no bytes, but references to both ends must resolve to the same address.
 use crate::{Id, Placement};
-use bald_validate_elf::{Elf, ReadError};
+use bald_validate_elf::{Elf, ReadError, dynamic};
 use bald_validate_invocation::Driver;
 use object::elf;
 use std::collections::BTreeSet;
 
 fn table(image: &Elf<'_>, driver: Option<Driver>) -> Result<(usize, u64), ReadError> {
-    if image.sections.iter().any(|s| s.name == b".tm_clone_table")
-        || image.symbols.iter().any(|s| s.name == b"__TMC_LIST__")
-    {
-        return Err("unexpected retained clone table".into());
-    }
     let sections = || image.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0 && s.size != 0);
     let next = sections().find(|(_, s)| matches!(s.name, b".igot" | b".bss"));
     let (previous, data) = sections()
@@ -22,6 +17,23 @@ fn table(image: &Elf<'_>, driver: Option<Driver>) -> Result<(usize, u64), ReadEr
         .checked_add(data.size)
         .and_then(|v| v.checked_next_multiple_of(8))
         .ok_or("clone table alignment overflow")?;
+    if driver == Some(Driver::Lld) {
+        let mut tables = image.sections.iter().enumerate().filter(|(_, s)| s.name == b".tm_clone_table");
+        let (index, s) = tables.next().ok_or("missing empty clone table")?;
+        if tables.next().is_some()
+            || (s.kind, s.flags, s.size, s.align, s.link, s.info, s.entsize) != (elf::SHT_PROGBITS, 3, 0, 8, 0, 0, 0)
+            || s.addr != value
+            || s.offset.checked_sub(data.offset) != Some(value - data.addr)
+        {
+            return Err("wrong empty clone table placement".into());
+        }
+        return Ok((index, value));
+    }
+    if image.sections.iter().any(|s| s.name == b".tm_clone_table")
+        || image.symbols.iter().any(|s| s.name == b"__TMC_LIST__")
+    {
+        return Err("unexpected retained clone table".into());
+    }
     // Bald attaches the end label to .igot or .bss when it begins at exactly
     // this address. Also accept GNU ld's preceding owner in direct mode.
     let mut owner = previous;
@@ -32,6 +44,26 @@ fn table(image: &Elf<'_>, driver: Option<Driver>) -> Result<(usize, u64), ReadEr
         owner = index;
     }
     Ok((owner, value))
+}
+
+// The hosted CRT uses local linker-generated labels. Verify the complete
+// label, including its section owner. These values never drive placement.
+fn anchors(image: &Elf<'_>, lld: bool) -> Result<(), ReadError> {
+    let section = |name| image.sections.iter().enumerate().find(|(_, s)| s.name == name);
+    for (name, owner) in [
+        (b"_DYNAMIC".as_slice(), section(b".dynamic".as_slice())),
+        (b"_GLOBAL_OFFSET_TABLE_", section(b".got.plt").or_else(|| section(b".got"))),
+        (b"__GNU_EH_FRAME_HDR", if lld { None } else { section(b".eh_frame_hdr") }),
+    ] {
+        let mut labels = image.symbols.iter().filter(|s| s.name == name);
+        let kind = if lld || name == b"__GNU_EH_FRAME_HDR" { elf::STT_NOTYPE } else { elf::STT_OBJECT };
+        let vis = if lld { elf::STV_HIDDEN } else { elf::STV_DEFAULT };
+        let actual = labels.next().map(|s| (s.bind, s.kind, s.vis, s.size, s.section, s.value));
+        if actual != owner.map(|(i, s)| (elf::STB_LOCAL, kind, vis, 0, i, s.addr)) || labels.next().is_some() {
+            return Err(format!("wrong hosted CRT anchor {}", String::from_utf8_lossy(name)).into());
+        }
+    }
+    Ok(())
 }
 
 /// Derive the marker placements used by the ordinary relocation and
@@ -78,8 +110,14 @@ pub fn locate(
             }
         }
     }
-    if (!tables.is_empty() || frame.is_some()) && (image.kind != elf::ET_EXEC || driver == Some(Driver::Lld)) {
-        return Err(ReadError::Unsupported("expected GNU static CRT".into()));
+    if (!tables.is_empty() || frame.is_some())
+        && !dynamic::is_client(image)
+        && (image.kind != elf::ET_EXEC || driver == Some(Driver::Lld))
+    {
+        return Err(ReadError::Unsupported("expected static GNU or hosted CRT".into()));
+    }
+    if tables.is_empty() && image.sections.iter().any(|s| s.name == b".tm_clone_table") {
+        return Err("unexpected clone table".into());
     }
     let mut result = Vec::new();
     if !tables.is_empty() {
@@ -87,6 +125,9 @@ pub fn locate(
             return Err(ReadError::Unsupported("expected live clone table pair".into()));
         }
         let (owner, addr) = table(image, driver)?;
+        if dynamic::is_client(image) && !image.symbols.is_empty() {
+            anchors(image, driver == Some(Driver::Lld))?;
+        }
         result.extend(tables.into_iter().map(|id| (id, owner, addr)));
     }
     if let Some(id) = frame {
@@ -98,6 +139,18 @@ pub fn locate(
             .ok_or("missing CRT frame terminator")?;
         // The unwind parser also requires a zero-length record here.
         let addr = s.size.checked_sub(4).and_then(|v| s.addr.checked_add(v)).ok_or("invalid CRT frame extent")?;
+        // LLD associates a discarded terminator label with the beginning
+        // of the surviving frame section. No relocation can use this label
+        // or the input section as if it still denoted the final record.
+        let addr = if driver == Some(Driver::Lld) {
+            let obj = &objects[id.0];
+            if obj.relas.iter().any(|r| obj.symbols.get(r.symbol).is_some_and(|t| t.section == id.1)) {
+                return Err(ReadError::Unsupported("referenced LLD CRT frame terminator".into()));
+            }
+            s.addr
+        } else {
+            addr
+        };
         result.push((id, index, addr));
     }
     Ok(result)

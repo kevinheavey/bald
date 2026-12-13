@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod dynamic;
+pub mod hash;
 pub mod properties;
 
 use object::LittleEndian as Le;

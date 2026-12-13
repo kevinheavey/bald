@@ -3,8 +3,8 @@
 //! reader does not establish how the DSO itself was linked or loaded.
 #![forbid(unsafe_code)]
 
-use bald_validate_dynsym::{Export, Library, hash};
-use bald_validate_elf::{Elf, ReadError, Section, Symbol, parse_pie};
+use bald_validate_dynsym::{Export, Library};
+use bald_validate_elf::{Elf, ReadError, Section, Symbol, hash, parse_pie};
 use object::LittleEndian as Le;
 use object::elf;
 use object::read::elf::{Dyn, FileHeader, SectionTable, VersionIndex};

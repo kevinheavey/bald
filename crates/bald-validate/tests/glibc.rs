@@ -24,7 +24,8 @@ int main(void) {
 #[test]
 #[ignore = "requires GCC, static glibc, Bald and the link_snapshot example"]
 fn compiler_driven_static_glibc() {
-    let saved = hosted::static_link("gcc", "int main(void) { return 0; }\n", &[], b"");
+    let saved = hosted::link("gcc", "bfd", "int main(void) { return 0; }\n", &["-static"], b"");
+    assert!(saved.invocation.gcc_plugin.is_some());
     let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
     assert!(coverage.fields > 0 && coverage.frames > 0 && coverage.dynamic_fields > 0);
 }
@@ -34,7 +35,8 @@ fn compiler_driven_static_glibc() {
 fn heap_and_tls_with_real_libc_resolvers() {
     // Keep an explicit literal build ID so a damaged field reaches the
     // relevant semantic check, independent of the capture digest.
-    let saved = hosted::static_link("gcc", HEAP, &["-Wl,--build-id=0x1234abcd"], b"");
+    let saved = hosted::link("gcc", "bfd", HEAP, &["-static", "-Wl,--build-id=0x1234abcd"], b"");
+    assert!(saved.invocation.gcc_plugin.is_some());
     let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
     let out = parse(&saved.image).unwrap();
     let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();

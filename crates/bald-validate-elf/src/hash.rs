@@ -1,6 +1,13 @@
 //! Verify reachability of every symbol in one walk per hash table.
 //! No lookup can traverse a chain twice, even on malformed inputs.
-use crate::{long, word};
+
+fn word(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes[..4].try_into().unwrap())
+}
+
+fn long(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes[..8].try_into().unwrap())
+}
 
 pub fn sysv(name: &[u8]) -> u32 {
     name.iter().fold(0u32, |hash, &byte| {

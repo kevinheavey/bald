@@ -25,10 +25,11 @@ pub fn discarded(
     let mut refs = BTreeMap::<Id, Vec<usize>>::new();
     for (file, obj) in objects.iter().enumerate() {
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.flags & 2 != 0 {
+            // Kept SystemTap notes root their probe sites and COMDAT base.
+            if s.flags & 2 != 0 || s.name == b".note.stapsdt" {
                 dead.insert((file, idx));
                 if (bald_validate_startup::is_array(s)
-                    || matches!(s.name, b".init" | b".fini" | b".note.ABI-tag")
+                    || matches!(s.name, b".init" | b".fini" | b".note.ABI-tag" | b".note.stapsdt")
                     || s.name == b".eh_frame" && s.data == [0; 4]
                     || s.flags & RETAIN != 0)
                     && !groups.discarded.contains(&(file, idx))
