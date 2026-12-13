@@ -15,3 +15,7 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 [bald-pe-incr-gaps]
 "proofs::a_pin_excludes_exactly_its_half_open_gap" = 1
 "proofs::aligned_allocation_accounts_for_padding_growth_and_remainder" = 4
+
+[bald-jobserver-unix]
+"proofs::cancellation_returns_the_exact_bytes" = 4
+"proofs::transient_errors_retry_only_the_unsent_byte" = 3

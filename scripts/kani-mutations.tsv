@@ -185,3 +185,7 @@ WAS6	wasm-memory-layout/common.rs	wide_common_sizes_and_alignment_obey_both_limi
 WAS7	wasm-partial-patch/reuse.rs	patch_body_and_row	checked_add(Reloc::width_for(kind))? > body.len()	checked_add(Reloc::width_for(kind))? >= body.len()	decoded.is_some() == valid
 WAS7.count	wasm-partial-patch/reuse.rs	incomplete_or_miscounted_rows	records.len() / 21 != count	records.len() / 21 < count	result.is_some() == (end == 26 && bytes[18] == 0) || (end == 47 && bytes[18] == 1)
 OPT5	timing	trace_name_round_trips	HEX[c as usize >> 4]	HEX[c as usize >> 5]	read(&mut chars) == c
+ALT2.late	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.push(token);	if !self.stopped { self.tokens.push(token); }	final_batch.len() == remaining + usize::from(late)
+ALT2.idle	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.split_off(self.tokens.len() - count)	self.tokens.split_off(count)	batch.len() == idle
+ALT2.byte	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.push(token);	self.tokens.push(token | 1);	token == bytes[index]
+ALT2.retry	jobserver-unix/tokens.rs	transient_errors_retry_only_the_unsent_byte	error != ErrorKind::Interrupted && error != ErrorKind::WouldBlock	error != ErrorKind::Interrupted	sent == bytes.len()

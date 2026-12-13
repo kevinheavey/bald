@@ -28,10 +28,6 @@ pub struct Slots {
 /// queued jobs, whose blocked reads see it first; then the link may take it.
 const BUILD_FIRST: Duration = Duration::from_millis(1);
 
-/// Free tokens go back to the build after this long unleased: longer than
-/// the gaps between a link's parallel bursts, shorter than its serial phases.
-const IDLE_RETURN: Duration = Duration::from_millis(2);
-
 struct Shared {
     reader: File,
     writer: File,
@@ -46,13 +42,10 @@ struct Shared {
     blocking: bool,
 }
 
-#[derive(Default)]
-struct State {
-    /// Bytes read from the jobserver; each is written back unchanged.
-    tokens: Vec<u8>,
-    peak: usize,
-    stopped: bool,
-}
+include!("tokens.rs");
+
+#[cfg(kani)]
+mod proofs;
 
 impl Slots {
     pub fn join_build(build_first: bool) -> Option<Self> {
@@ -112,62 +105,25 @@ impl Slots {
 
 impl Drop for Slots {
     fn drop(&mut self) {
-        self.shared.state.with(|state| state.stopped = true);
-        self.shared.signal();
-        if let Some(helper) = self.helper.take() {
-            #[cfg(target_os = "macos")]
-            if self.shared.blocking {
-                interrupt::until_finished(&helper);
+        self.shared.shutdown(|| {
+            if let Some(helper) = self.helper.take() {
+                #[cfg(target_os = "macos")]
+                if self.shared.blocking {
+                    interrupt::until_finished(&helper);
+                }
+                let _ = helper.join();
             }
-            let _ = helper.join();
-        }
-        self.shared.gate.open();
-        let tokens = self.shared.state.with(|state| std::mem::take(&mut state.tokens));
-        self.shared.give_back(&tokens);
+        });
     }
 }
 
 impl Shared {
-    /// Read as many tokens as waiting workers want, without blocking.
-    fn take_available(&self) {
-        self.state.with(|state| {
-            if state.stopped {
-                return;
-            }
-            let mut reader = &self.reader;
-            let mut taken = 0;
-            while taken < self.gate.wanted() {
-                let mut token = [0];
-                match reader.read(&mut token) {
-                    Ok(1) => {
-                        state.tokens.push(token[0]);
-                        taken += 1;
-                        // A free token lowers `wanted` for the next read.
-                        self.gate.add_tokens(1);
-                    }
-                    Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                    _ => break,
-                }
-            }
-            state.peak = state.peak.max(state.tokens.len());
-        });
-    }
-
-    /// The helper's reads from a blocking description: one token at a time
-    /// while workers want them and the pipe shows one, without the state
-    /// lock, so shutdown can stop a read that lost its token to another
-    /// process. Interrupted reads end the round.
-    fn take_queued(&self) {
-        while self.gate.wanted() > 0 && self.queued() > 0 && !self.state.with(|state| state.stopped) {
-            let mut token = [0];
-            if !matches!((&self.reader).read(&mut token), Ok(1)) {
-                return;
-            }
-            self.state.with(|state| {
-                state.tokens.push(token[0]);
-                state.peak = state.peak.max(state.tokens.len());
-            });
-            self.gate.add_tokens(1);
+    fn read_token(&self) -> Result<Option<u8>, ErrorKind> {
+        let mut token = [0];
+        match (&self.reader).read(&mut token) {
+            Ok(1) => Ok(Some(token[0])),
+            Ok(_) => Ok(None),
+            Err(error) => Err(error.kind()),
         }
     }
 
@@ -179,36 +135,12 @@ impl Shared {
         if ok { usize::try_from(count).unwrap_or(0) } else { 0 }
     }
 
-    /// Return tokens that stayed unleased; how long until the next check.
-    fn return_idle(&self) -> Option<Duration> {
-        let idle = self.state.with(|state| match self.gate.take_idle(IDLE_RETURN) {
-            Ok(count) => {
-                let at = state.tokens.len() - count;
-                Ok(state.tokens.split_off(at))
-            }
-            // Leased tokens can come free while the helper sleeps.
-            Err(wait) => Err((!state.tokens.is_empty()).then(|| wait.unwrap_or(IDLE_RETURN))),
-        });
-        match idle {
-            Ok(tokens) => {
-                self.give_back(&tokens);
-                Some(IDLE_RETURN)
-            }
-            Err(next) => next,
-        }
+    fn write_token(&self, token: u8) -> Result<(), ErrorKind> {
+        (&self.writer).write_all(&[token]).map_err(|error| error.kind())
     }
 
-    fn give_back(&self, tokens: &[u8]) {
-        let mut writer = &self.writer;
-        for &token in tokens {
-            // The pipe has room for every token the build issued.
-            while let Err(error) = writer.write_all(&[token]) {
-                if error.kind() != ErrorKind::Interrupted && error.kind() != ErrorKind::WouldBlock {
-                    break;
-                }
-                wait_for_writable(writer.as_raw_fd());
-            }
-        }
+    fn wait_writable(&self) {
+        wait_for_writable(self.writer.as_raw_fd());
     }
 
     fn signal(&self) {
@@ -632,6 +564,48 @@ mod tests {
         bytes.sort();
         assert_eq!(bytes, [0, 0xff]);
         assert_eq!(reader.read_exact(&mut [0]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn cancellation_after_repeated_idle_returns_preserves_byte_multiplicities() {
+        for (auth, mut reader, mut writer) in jobservers() {
+            let mut issued: Vec<u8> = (0..=255).chain([0, 255, 0, 7]).collect();
+            writer.write_all(&issued).unwrap();
+            let slots = Slots::start(&auth, false).unwrap();
+            if let Some(path) = auth.strip_prefix("fifo:") {
+                std::fs::remove_file(path).unwrap();
+            }
+            let shared = slots.shared.clone();
+            let gate = &shared.gate;
+            let lease = || assert!(gate.lease_for(Duration::from_secs(2)));
+            for _ in &issued {
+                lease();
+            }
+            for count in [1, 17, 129, issued.len()] {
+                for _ in 0..count {
+                    gate.release_lease();
+                }
+                eventually(|| shared.queued() == count);
+                assert_eq!(gate.tokens(), issued.len() - count);
+                for _ in 0..count {
+                    lease();
+                }
+            }
+            assert_eq!(gate.leased(), issued.len());
+            assert_eq!(shared.queued(), 0);
+            let pending = gate.clone();
+            let waiter = std::thread::spawn(move || pending.lease_for(Duration::from_secs(10)));
+            eventually(|| gate.wanted() == 1);
+            drop(slots);
+            assert!(waiter.join().unwrap());
+            assert_eq!(gate.tokens(), 0);
+            assert_eq!(shared.queued(), issued.len());
+            let mut returned = vec![0; issued.len()];
+            reader.read_exact(&mut returned).unwrap();
+            issued.sort_unstable();
+            returned.sort_unstable();
+            assert_eq!(returned, issued);
+        }
     }
 
     #[test]
