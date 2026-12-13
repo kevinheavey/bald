@@ -19719,7 +19719,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-demand-preparation"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
@@ -19736,11 +19736,12 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-demand-state"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
  "bald-par",
+ "bald-resolve-extract-types",
  "rustc-hash",
 ]
 
@@ -19866,7 +19867,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-demand"
-version = "7.0.0"
+version = "7.0.1"
 dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
@@ -19886,7 +19887,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-demand-interest"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-name",

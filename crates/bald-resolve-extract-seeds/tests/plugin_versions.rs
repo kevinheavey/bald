@@ -269,7 +269,8 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
 
 #[test]
 fn default_alias_policy_preserves_every_native_plugin_position_order() {
-    use bald_resolve_demand_state::FirstSeen;
+    use bald_resolve_demand_state::{DemandSlot, FirstSeen};
+    use bald_resolve_extract_types::demand::Kind;
     let storage = LinkStorage::new();
     let image = library_image(None);
     let library = parse_dso(&storage, "provider.so", &image, true);
@@ -277,13 +278,19 @@ fn default_alias_policy_preserves_every_native_plugin_position_order() {
         let mut symbol = *library.defs[b"hook".as_slice()];
         symbol.version = versioned.then_some(b"V".as_slice());
         for native in [0, 3, usize::MAX] {
-            let mut seen = FirstSeen { reference: vec![native], ..FirstSeen::default() };
-            assert_eq!(seen.reference(0, b"hook", &symbol), native);
+            let mut seen = FirstSeen::new(1);
+            seen.record_batch(|batch| batch.file(native, None, [(DemandSlot(0), Kind::Reference)]));
+            assert_eq!(seen.reference(DemandSlot(0), b"hook", &symbol), native);
             for plugin in [0, 3, usize::MAX] {
-                seen.plugin_reference = vec![plugin];
-                assert_eq!(seen.reference(0, b"hook@V", &symbol), native.min(plugin));
+                seen.omit_ir_reference(DemandSlot(0));
+                seen.record_batch(|batch| batch.file(plugin, None, [(DemandSlot(0), Kind::PluginReference)]));
+                assert_eq!(seen.reference(DemandSlot(0), b"hook@V", &symbol), native.min(plugin));
                 // A default-version alias takes the IR reference too (GNU ld PR 32854).
-                assert_eq!(seen.reference(0, b"hook", &symbol), native.min(plugin), "{native}/{plugin}/{versioned}");
+                assert_eq!(
+                    seen.reference(DemandSlot(0), b"hook", &symbol),
+                    native.min(plugin),
+                    "{native}/{plugin}/{versioned}"
+                );
             }
         }
     }
@@ -334,53 +341,55 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
 
 #[test]
 fn dependency_history_respects_each_library_first_read_and_default_alias_flags() {
-    use bald_resolve_demand_state::FirstSeen;
+    use bald_resolve_demand_state::{DemandSlot, FirstSeen};
+    use bald_resolve_extract_types::demand::Kind;
     let storage = LinkStorage::new();
     let image = library_image(None);
     let library = parse_dso(&storage, "provider.so", &image, true);
     let mut symbol = *library.defs[b"hook".as_slice()];
-    let original = FirstSeen {
-        reference: vec![usize::MAX],
-        plugin_reference: vec![3],
-        weak_reference: vec![(0, 4)],
-        ..FirstSeen::default()
-    };
+    let mut original = FirstSeen::new(1);
+    original.record_batch(|batch| {
+        batch.file(3, None, [(DemandSlot(0), Kind::PluginReference)]);
+        batch.file(4, None, [(DemandSlot(0), Kind::WeakReference)]);
+    });
     let mut dependencies = original.clone();
-    dependencies.retain_ir_dependencies = true;
-    assert_eq!(original.reference_at(0, b"hook", &symbol, 2, 5), usize::MAX);
-    assert_eq!(original.reference_at(0, b"hook", &symbol, 5, 5), usize::MAX);
-    assert_eq!(dependencies.reference_at(0, b"hook", &symbol, 2, 5), usize::MAX);
-    assert_eq!(dependencies.reference_at(0, b"hook", &symbol, 5, 5), 3);
-    assert!(!original.retain_ir_dependencies);
+    dependencies.retain_ir_dependencies();
+    assert_eq!(original.reference_at(DemandSlot(0), b"hook", &symbol, 2, 5), usize::MAX);
+    assert_eq!(original.reference_at(DemandSlot(0), b"hook", &symbol, 5, 5), usize::MAX);
+    assert_eq!(dependencies.reference_at(DemandSlot(0), b"hook", &symbol, 2, 5), usize::MAX);
+    assert_eq!(dependencies.reference_at(DemandSlot(0), b"hook", &symbol, 5, 5), 3);
+    assert!(!original.retains_ir_dependencies());
     symbol.version = Some(b"V");
-    assert_eq!(dependencies.reference_at(0, b"hook", &symbol, 5, 5), 3);
-    assert_eq!(dependencies.reference_at(0, b"hook@V", &symbol, 5, 5), 3);
+    assert_eq!(dependencies.reference_at(DemandSlot(0), b"hook", &symbol, 5, 5), 3);
+    assert_eq!(dependencies.reference_at(DemandSlot(0), b"hook@V", &symbol, 5, 5), 3);
 }
 
 #[test]
 fn weak_arrival_ordering_deduplicates_and_preserves_a_library_already_kept() {
-    use bald_resolve_demand_state::FirstSeen;
+    use bald_resolve_demand_state::{DemandSlot, FirstSeen};
+    use bald_resolve_extract_types::demand::Kind;
     let storage = LinkStorage::new();
     let image = library_image(None);
     let library = parse_dso(&storage, "provider.so", &image, true);
     let symbol = library.defs[b"hook".as_slice()];
-    let mut seen = FirstSeen {
-        reference: vec![usize::MAX],
-        plugin_reference: vec![1],
-        weak_reference: vec![(0, 4), (0, 2), (0, 2)],
-        ..FirstSeen::default()
-    };
-    seen.order_weak_references();
-    assert_eq!(seen.weak_reference, [(0, 2), (0, 4)]);
-    assert_eq!(seen.reference_at(0, b"hook", symbol, 2, 5), 1);
-    assert_eq!(seen.reference_at(0, b"hook", symbol, 3, 5), usize::MAX);
-    seen.plugin_reference[0] = 4;
-    seen.weak_reference.push((0, 5));
-    seen.order_weak_references();
-    assert_eq!(seen.reference_at(0, b"hook", symbol, 3, 5), 4);
-    assert_eq!(seen.reference_at(0, b"hook", symbol, 3, 6), usize::MAX);
-    seen.reference[0] = 0;
-    assert_eq!(seen.reference_at(0, b"hook", symbol, 3, 6), 0);
+    let mut seen = FirstSeen::new(1);
+    seen.record_batch(|batch| {
+        batch.file(1, None, [(DemandSlot(0), Kind::PluginReference)]);
+        batch.file(4, None, [(DemandSlot(0), Kind::WeakReference)]);
+        batch.file(2, None, [(DemandSlot(0), Kind::WeakReference); 2]);
+    });
+    assert_eq!(seen.weak_references(), [(0, 2), (0, 4)]);
+    assert_eq!(seen.reference_at(DemandSlot(0), b"hook", symbol, 2, 5), 1);
+    assert_eq!(seen.reference_at(DemandSlot(0), b"hook", symbol, 3, 5), usize::MAX);
+    seen.omit_ir_reference(DemandSlot(0));
+    seen.record_batch(|batch| {
+        batch.file(4, None, [(DemandSlot(0), Kind::PluginReference)]);
+        batch.file(5, None, [(DemandSlot(0), Kind::WeakReference)]);
+    });
+    assert_eq!(seen.reference_at(DemandSlot(0), b"hook", symbol, 3, 5), 4);
+    assert_eq!(seen.reference_at(DemandSlot(0), b"hook", symbol, 3, 6), usize::MAX);
+    seen.record_batch(|batch| batch.file(0, None, [(DemandSlot(0), Kind::Reference)]));
+    assert_eq!(seen.reference_at(DemandSlot(0), b"hook", symbol, 3, 6), 0);
 }
 
 #[test]

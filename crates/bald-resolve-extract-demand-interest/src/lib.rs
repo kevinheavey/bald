@@ -6,7 +6,7 @@ use bald_par::Par;
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::catalog::Names;
 use bald_resolve_demand_state::hits::HitCache;
-use bald_resolve_demand_state::{FirstSeen, PluginRescan};
+use bald_resolve_demand_state::{DemandSlot, FirstSeen, PluginRescan};
 use bald_resolve_extract_types::demand::Kind as DemandKind;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_types::name_confirm;
@@ -104,6 +104,6 @@ impl Interest {
             && self
                 .names
                 .find(name_confirm(keys, reference.name), reference.name.len())
-                .is_none_or(|slot| seen.definition[slot] >= library)
+                .is_none_or(|slot| seen.definition(DemandSlot(slot)) >= library)
     }
 }

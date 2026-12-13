@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "3.0.0"
+version = "4.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-extract-types.workspace = true
 bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-par.workspace = true
