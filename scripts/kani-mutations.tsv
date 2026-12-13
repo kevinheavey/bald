@@ -200,3 +200,7 @@ ALT3.error	lto-session-wire	drain_after_first_claim_error	result = claim(frame);
 ALT4.length	debug-compress/store.rs	references_and_literals_restore_exact_bytes	(out.len() == len).then_some(out)	(out.len() <= len).then_some(out)	decoded.is_some() == valid
 ALT4.literal	debug-compress/store.rs	references_and_literals_restore_exact_bytes	out.extend_from_slice(part);	out.extend_from_slice(part); if kind == 0 { *out.last_mut().unwrap() ^= 1; }	bytes[2] == literal
 ALT4.adler	debug-compress	combine_matches_one_adler_step	u64::from(second & 0xffff) + BASE - 1	u64::from(second & 0xffff) + BASE	combined == (low | high << 16)
+ALT5.capacity	pool-policy	automatic_expansion_respects_capacity_and_volume	if capacity < self.widths.wide {	if capacity <= self.widths.wide {	route.is_some() == (cap >= 12 && admitted)
+ALT5.late	pool-policy	automatic_expansion_respects_capacity_and_volume	expanded_units >= self.min_expanded_units	expanded_units > self.min_expanded_units	widen == (units >= 1024 && bytes >= threshold)
+ALT5.budget	pool-policy	fallback_and_explicit_widths_stay_within_budget	(workers > current_workers).then_some(workers)	(workers > current_workers).then_some(workers + 1)	workers <= 4 && workers < wider && wider <= cap
+ALT5.explicit	pool-policy	fallback_and_explicit_widths_stay_within_budget	if requested_workers <= transition_floor {	if requested_workers < transition_floor {	explicit.is_some() == (n >= 64 && cap > if n < 512 { 64 } else { 32 })

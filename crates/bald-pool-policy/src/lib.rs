@@ -565,12 +565,12 @@ mod tests {
             ("w1", workload(2_001, Some(3_149_574)), [2, 4, 8, 8]),
             ("mid201", workload(201, Some(271_551)), [2, 4, 4, 4]),
         ];
-        for (name, shape, expected) in shapes {
+        for (_name, shape, expected) in shapes {
             for (capacity, workers) in [2, 4, 8, 12].into_iter().zip(expected) {
                 assert_eq!(
                     single(shape.command_inputs, shape.estimated_bytes.unwrap(), capacity),
                     workers,
-                    "{name} at capacity {capacity}"
+                    "{_name} at capacity {capacity}"
                 );
             }
         }
@@ -795,3 +795,6 @@ mod tests {
         assert_eq!(workers(2, 1, true, 1), 1);
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -1161,7 +1161,7 @@ preparation paths matched the previous implementations.
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L150) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-unix/src/proofs.rs#L8) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-unix/src/proofs.rs#L59) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [drain_after_first_claim_error](../crates/bald-lto-session-wire/src/proofs.rs#L5) | Kani checks callback order and draining after an error. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | [references_and_literals_restore_exact_bytes](../crates/bald-debug-compress/src/proofs.rs#L5) · [combine_matches_one_adler_step](../crates/bald-debug-compress/src/proofs.rs#L35) | Kani checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
-| ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
+| ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | [automatic_expansion_respects_capacity_and_volume](../crates/bald-pool-policy/src/proofs.rs#L18) · [fallback_and_explicit_widths_stay_within_budget](../crates/bald-pool-policy/src/proofs.rs#L59) | Kani checks deterministic worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L214) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
 
 ### ALT1 publication and cleanup
@@ -1336,6 +1336,31 @@ above. Codec interoperability and longer inputs rely on testing.
 python3 scripts/kani.py --parallel bald-debug-compress
 python3 scripts/kani-mutations.py ALT4
 cargo test --locked -p bald-debug-compress -- --nocapture
+```
+
+### ALT5 worker selection
+
+Kani checks production routing for 1 to 4,096 available or explicitly
+requested workers, slice-sized input counts, optional byte estimates,
+and arbitrary expanded unit and byte counts. The automatic proof checks
+admission, initial and post-expansion widths and the late 16-worker
+decision. The second checks that the SMT cap, single-pool fallback,
+refinement and explicit wide routes stay within budget. All 12 coverage
+goals were reached. The tests caught four mutations at the intended
+assertions, covering the minimum capacity, late expansion boundary,
+refinement budget and explicit transition boundary.
+
+The [release measurements](BENCHMARKS.md#automatic-workers-with-warm-and-evicted-inputs)
+compare automatic selection with five explicit limits at two CPU
+affinities. A four-CPU quota limits the automatic measurements to the
+fallback. Explicit oversubscription cannot establish the performance of
+a 12- or 16-worker route on a larger host. The policy is unchanged.
+
+```sh
+python3 scripts/kani.py --parallel bald-pool-policy
+python3 scripts/kani-mutations.py ALT5
+cargo test --locked -p bald-pool-policy
+cargo test --locked -p bald-test-support-python --test tooling cold_inputs -- --ignored --test-threads=1
 ```
 
 ### ALT6 worker wakeups under Loom
