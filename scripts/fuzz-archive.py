@@ -3,15 +3,15 @@
 (ASCII size/name fields), the long-name table, and the magic. Flags
 panic/signal/hang.
 
-Usage:  uv run --script scripts/fuzz-archive.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-archive.py [seconds] [random-seed] [--bald PATH]
 """
 
 import os, sys, random, subprocess, tempfile, time
 
-from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation
+from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-arfuzz-")
 AR_MAGIC = b"!<arch>\n"; THIN_MAGIC = b"!<thin>\n"
 

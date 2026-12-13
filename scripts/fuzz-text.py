@@ -2,15 +2,15 @@
 """Fuzz bald's text parsers: --version-script (version_script.rs) and the
 GROUP/INPUT linker-script subset (input.rs). Flags panic/signal/hang.
 
-Usage:  uv run --script scripts/fuzz-text.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz-text.py [seconds] [random-seed] [--bald PATH]
 """
 
 import os, sys, random, subprocess, tempfile, time
 
-from fuzz_support import check_seeds, finish_mutations, mutation_settings, run_mutation
+from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-textfuzz-")
 
 VS_SEEDS = [

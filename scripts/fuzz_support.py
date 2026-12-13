@@ -178,6 +178,22 @@ def run_mutations(seeds, mutate, bald, modes, work, budget, *, good=None, key_by
     return finish_mutations(cases, seen, work, linked=linked)
 
 
+def bald_binary(argv, default):
+    """Take `--bald PATH` (or `--bald=PATH`) out of `argv`, else `default`.
+
+    Lets a fuzzer test another build, such as a single-format `bald-elf`.
+    """
+    for i, arg in enumerate(argv):
+        if arg == "--bald" and i + 1 < len(argv):
+            path = argv[i + 1]
+            del argv[i:i + 2]
+            return os.path.abspath(path)
+        if arg.startswith("--bald="):
+            del argv[i]
+            return os.path.abspath(arg.split("=", 1)[1])
+    return default
+
+
 def mutation_settings(bald, argv):
     """Parse the byte-fuzzer budget and seed, checking the candidate exists."""
     budget = float(argv[1]) if len(argv) > 1 else 60.0

@@ -5,7 +5,7 @@ Feeds malformed ELF objects/archives/shared-objects to the release binary and
 flags any run that crashes (signal), panics (Rust unwind, exit 101), or hangs.
 A linker must reject bad input with a clean error and never do any of those.
 
-Usage:  uv run --script scripts/fuzz.py [seconds] [random-seed]
+Usage:  uv run --script scripts/fuzz.py [seconds] [random-seed] [--bald PATH]
 
 Builds its own corpus with the system compiler on first run.
 """
@@ -13,10 +13,10 @@ Builds its own corpus with the system compiler on first run.
 
 import os, sys, random, struct, subprocess, tempfile, shutil
 
-from fuzz_support import run_mutations, mutation_settings, mutate_bytes
+from fuzz_support import bald_binary, run_mutations, mutation_settings, mutate_bytes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BALD = os.path.join(ROOT, "target", "release", "bald")
+BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
 WORK = tempfile.mkdtemp(prefix="bald-fuzz-")
 
 
