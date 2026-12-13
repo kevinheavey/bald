@@ -158,7 +158,11 @@ impl Layout {
                 return Err(Error::Unsupported(format!("input section {id:?} {:?}", String::from_utf8_lossy(s.name))));
             }
             if !dead {
-                if gnu && gc && !reserved && matches!(name, b".text" | b".data" | b".rodata") {
+                if gnu
+                    && gc
+                    && !reserved
+                    && (matches!(name, b".text" | b".data" | b".rodata") || (name == b".bss" && bss_prefix == 0))
+                {
                     layout.groups.entry((name, rank, id.0)).or_default().push(id.1);
                 }
                 layout.add(id, s, name, reserved)?;
@@ -195,6 +199,11 @@ impl Layout {
         if !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
         }
+        // NOBITS has no file padding to inspect. Prefer ordinary placement
+        // if its rounded extent fits, otherwise try exactly one alternative
+        // with the strongest live alignment at every file boundary.
+        // locate() checks the result, including the terminal word rounding.
+        let natural_bss = self.sizes.get(b".bss".as_slice()).copied().unwrap_or_default();
         let mut current = &[][..];
         let mut cursor = 0u64;
         for ((name, _, file), members) in std::mem::take(&mut self.groups) {
@@ -206,6 +215,12 @@ impl Layout {
             let Some(out) = image.sections.iter().find(|s| s.name == name) else {
                 continue; // locate() rejects a missing nonempty output.
             };
+            if name == b".bss"
+                && out.addr.checked_add(natural_bss).and_then(|v| v.checked_next_multiple_of(8))
+                    == out.addr.checked_add(out.size)
+            {
+                continue;
+            }
             let strongest = members.iter().map(|&i| input[i].align).max().unwrap_or(1);
             for (position, i) in members.into_iter().enumerate() {
                 let member = input[i];
@@ -216,6 +231,9 @@ impl Layout {
                     .into_iter()
                     .filter_map(|align| cursor.checked_next_multiple_of(align))
                     .find(|&end| {
+                        if name == b".bss" {
+                            return true;
+                        }
                         let Some(bytes) = out.data.get(cursor as usize..end as usize) else { return false };
                         if name == b".text" { code_alignment_padding(bytes) } else { bytes.iter().all(|&b| b == 0) }
                     })

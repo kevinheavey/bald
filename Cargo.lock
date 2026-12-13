@@ -22170,6 +22170,7 @@ dependencies = [
 name = "bald-validate-client"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-dispatch",
  "bald-validate-dynsym",
  "bald-validate-elf",
  "bald-validate-got",
@@ -22181,9 +22182,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-dispatch"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "object",
+]
+
+[[package]]
 name = "bald-validate-dynsym"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-dispatch",
  "bald-validate-elf",
  "bald-validate-tls",
  "object",
@@ -22291,6 +22301,7 @@ name = "bald-validate-merge"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-pool",
 ]
 
 [[package]]
@@ -22309,6 +22320,13 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "object",
+]
+
+[[package]]
+name = "bald-validate-pool"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
 ]
 
 [[package]]

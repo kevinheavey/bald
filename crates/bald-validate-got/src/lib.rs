@@ -142,9 +142,14 @@ impl<'a> Table<'a> {
     ) -> Result<Range<usize>, Error> {
         let (range, reference) = instruction::check(original, actual, base, r)?;
         let observed = match reference {
+            // The thread displacement is invariant under load bias. A
+            // PIE-local slot, on the other hand, has a RELATIVE write.
+            instruction::Reference::Slot(_) if self.pie && r.kind == GOTTPOFF => {
+                return Err(Error::Contradiction("rebased GOT slot for a TLS displacement".into()));
+            }
             // Equal unbiased bits do not make a register immediate
             // equivalent to a pointer adjusted by the PIE's load bias.
-            instruction::Reference::Immediate(_) if self.pie => {
+            instruction::Reference::Immediate(_) if self.pie && r.kind != GOTTPOFF => {
                 return Err(Error::Contradiction("absolute GOT relaxation in PIE".into()));
             }
             instruction::Reference::Direct(value) | instruction::Reference::Immediate(value) => value,

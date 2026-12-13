@@ -145,3 +145,55 @@ comparison. These probes cannot turn an unsupported verdict into verified
 coverage. In particular exact allocator export requests are inventory-only.
 Exit 2 retains the unsupported capture, pin and measured cost up to the
 blocker. Replay later with `--replay-capture` and the report's `pin` field.
+
+## Validate a Cargo workspace rebuild
+
+This command reuses [the benchmark fixture](bench-cargo-workspace.py)
+with Clang, Cargo's test profile, debug information and incremental Rust
+compilation. Each Bald invocation requests a full link. The default run
+uses two targets. Use 16 to match the benchmark's default scale.
+
+```sh
+python3 scripts/verify-validator-cargo-workspace.py --linker "$ld" \
+    --snapshot "$snapshot" --validator "$validator" --targets 16 --jobs 2 \
+    --json /tmp/cargo-workspace.json
+```
+
+The harness checks a clean build, two edits to target zero and two edits
+to the shared library. Every target must print the current result. Local
+edits must leave the other binaries unchanged. Each rebuilt artifact must
+match a sealed final link and pass replay. The same inputs paired with the
+previous executable must give a contradiction after re-pinning. With 16
+targets this checks 50 links and 34 stale outputs. Temporary snapshots
+are removed after each stage. The JSON report records the verdicts and
+digests, without retaining input files.
+
+## Capture ripgrep in dev and release profiles
+
+Use the published `ripgrep-14.1.1.crate` archive and the locked Linux
+dependencies from crates.io. The script checks the archive against the
+[benchmark checksum](prepare-linux-cross.py) before extraction. It
+keeps ripgrep's Cargo profiles, debug settings and default features,
+and checks a Unicode match and a no-match exit in each binary.
+
+With an empty Cargo cache, prepare the dependencies once in a scratch
+directory. The capture itself runs offline.
+
+```sh
+work=$(mktemp -d)
+crate="$work/ripgrep-14.1.1.crate"
+curl -fLsS https://static.crates.io/crates/ripgrep/ripgrep-14.1.1.crate -o "$crate"
+echo "f77b8032dc584527975f34aa5a897d0ef5a785573fda778771a614ff9da501d9  $crate" | sha256sum -c - &&
+    tar -xf "$crate" -C "$work" &&
+    cargo fetch --locked --target x86_64-unknown-linux-gnu \
+        --manifest-path "$work/ripgrep-14.1.1/Cargo.toml"
+```
+
+```sh
+python3 scripts/capture-validator-cargo.py --package ripgrep --ripgrep-crate "$crate" \
+    --linker "$ld" --snapshot "$snapshot" --validator "$validator" --runs 0 \
+    --destination "$work/dev" --json "$work/dev.json"
+python3 scripts/capture-validator-cargo.py --package ripgrep --ripgrep-crate "$crate" --release \
+    --linker "$ld" --snapshot "$snapshot" --validator "$validator" --runs 0 \
+    --destination "$work/release" --json "$work/release.json"
+```

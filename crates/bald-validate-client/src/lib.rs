@@ -7,7 +7,8 @@ mod providers;
 mod rebases;
 mod versions;
 
-use bald_validate_dynsym::{HashStyle, Library, dispatch};
+use bald_validate_dispatch as dispatch;
+use bald_validate_dynsym::{HashStyle, Library};
 use bald_validate_elf::{Elf, ReadError, dynamic};
 use bald_validate_provider::binding;
 use bald_validate_provider::executable;
@@ -42,7 +43,8 @@ pub struct Import<'a> {
     pub name: &'a [u8],
     pub version: Option<&'a [u8]>,
     pub weak: bool,
-    /// (Dependency index in the request, provider dynamic symbol row).
+    /// Runtime (dependency index, provider dynamic symbol row) under
+    /// glibc lookup. The version requirement can name another provider.
     /// None denotes an unprovided weak symbol in this frozen scope.
     pub definition: Option<(usize, usize)>,
     /// For an initial-exec TLS import, the GOT write must denote
@@ -243,13 +245,17 @@ pub fn check<'a>(
     objects: &[Elf<'_>],
     image: &Elf<'a>,
     address: impl Fn(usize, usize) -> Option<u64>,
+    pooled: impl Fn(usize, usize) -> bool,
     request: Request<'_>,
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
     let Options { reserved, lld, gc, mode, mut exports } = options;
     let providers::Scope { needed, mut expected, resolver } = providers::resolve(
         objects,
-        |f, s| address(f, s).is_some(),
+        // An object defined in a live merge pool can satisfy another
+        // object's undefined reference. Such sections need not have a
+        // contiguous base address. Their own relocation tables are forbidden.
+        |f, s| address(f, s).is_some() || pooled(f, s),
         request.libraries,
         image.kind == elf::ET_EXEC,
         lld,
@@ -277,7 +283,7 @@ pub fn check<'a>(
     } else {
         None
     };
-    let versions = versions::read(&mut view, request.libraries, &expected, abi)?;
+    let versions = versions::read(&mut view, request.libraries, &expected, abi, lld)?;
     if let Some((_, name)) = abi {
         names.insert(name);
     }
@@ -336,7 +342,7 @@ pub fn check<'a>(
             || record[5..8] != [0; 3]
             || record[16..] != [0; 8]
             || (value != 0) != direct
-            || index == 0 && symbol.definition.is_some()
+            || !versions.matches_local(index, symbol.local_version)
         {
             return Err(format!("wrong client symbol metadata at row {row}").into());
         }

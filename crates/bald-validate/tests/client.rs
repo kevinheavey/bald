@@ -116,7 +116,10 @@ fn link_input(dir: &Path, req: Request<'_>) -> Vec<u8> {
 }
 
 fn link_as(dir: &Path, req: Request<'_>, mode: &str) -> Vec<u8> {
-    let mut ld = linker();
+    link_with(dir, req, mode, linker())
+}
+
+fn link_with(dir: &Path, req: Request<'_>, mode: &str, mut ld: Command) -> Vec<u8> {
     ld.args(["-z", if req.now { "now" } else { "lazy" }]);
     ld.args([mode, "-e", "_start", "-o", "app", "input.o"]);
     if req.interpreter.is_some() {
@@ -1256,4 +1259,235 @@ fn shared_data_can_bind_a_copy_or_an_earlier_definition() {
             assert_eq!(status.code(), Some(expected));
         }
     }
+}
+
+fn dual_provider(dir: &Path, versions: &str, default: bool) -> Provider {
+    let newest = if default {
+        r#"
+        .globl current
+        .type current,@function
+        current: mov $2,%eax
+        ret
+        .symver current,public@@V2,remove
+    "#
+    } else {
+        ""
+    };
+    let obj = assemble(
+        dir,
+        &format!(
+            r#"
+        .globl old,only_b,anchor
+        .type old,@function
+        old: mov $1,%eax
+        ret
+        .symver old,public@V1,remove
+        {newest}
+        .type only_b,@function
+        only_b: ret
+        .type anchor,@function
+        anchor: ret
+        .symver anchor,required@@V2,remove
+        .data
+        .long 1
+    "#
+        ),
+    );
+    fs::write(dir.join("script"), versions).unwrap();
+    let name = "libb.so";
+    run(dir, linker().args(["-shared", "-soname", name, "--version-script=script", "-o", name, "input.o"]));
+    Provider { object: obj, script: versions.into(), name: name.into(), image: fs::read(dir.join(name)).unwrap() }
+}
+
+fn weak_probe(dir: &Path, req: Request<'_>, lld: bool, called: &str, explicit: bool) -> (Vec<u8>, Vec<u8>) {
+    let (symbol, target) = if explicit { ("reference", ".symver reference,public@V2") } else { ("public", "") };
+    let input = assemble(
+        dir,
+        &format!(
+            r#"
+        .globl _start
+        .weak {symbol}
+        {target}
+        _start:
+        call {called}@PLT
+        mov {symbol}@GOTPCREL(%rip),%rax
+        test %rax,%rax
+        jz 1f
+        call *%rax
+        1: mov %eax,%edi
+        mov $60,%eax
+        syscall
+    "#
+        ),
+    );
+    let mut ld = linker();
+    if lld {
+        ld.arg0("ld.lld");
+    }
+    (input, link_with(dir, req, "-pie", ld))
+}
+
+#[test]
+fn weak_version_selection_distinguishes_the_driver_and_loader() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = Provider::build(dir, "a", 1);
+    let first = a.validate();
+    let bald = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_some();
+    for (script, default) in
+        [("V1 {}; V2 {};", true), ("V2 {}; V1 {};", true), ("V1 {}; V2 {};", false), ("V2 {}; V1 {};", false)]
+    {
+        let b = dual_provider(dir, script, default);
+        let second = b.validate();
+        let external = bald_validate_provider::read(&b.image).unwrap();
+        for lld in [false, true] {
+            if lld && !bald {
+                continue;
+            }
+            let second = if lld { &external } else { &second };
+            for reversed in [false, true] {
+                let mut deps = [&first, second].map(|library| Dependency { library, as_needed: true });
+                if reversed {
+                    deps.reverse();
+                }
+                let owner = usize::from(!reversed);
+                let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+                let driver =
+                    if lld { bald_validate_invocation::Driver::Lld } else { bald_validate_invocation::Driver::Gnu };
+                let options = Options { driver: Some(driver), ..Options::default() };
+                for called in ["only_b", "required"] {
+                    let (input, app) = weak_probe(dir, req, lld, called, false);
+                    let (_, client) = bald_validate::validate_client_with_layout(&[&input], &app, req, &options)
+                        .unwrap_or_else(|e| {
+                            panic!("{script} default={default} lld={lld} reversed={reversed} {called}: {e}")
+                        });
+                    assert_eq!(client.needed(), [owner]);
+                    let symbol = client.imports().iter().find(|i| i.name == b"public").unwrap();
+                    assert!(symbol.weak);
+                    let named = default && (!lld || reversed);
+                    assert_eq!(symbol.version, named.then_some(b"V2".as_slice()));
+                    let selected = if !named && script.starts_with("V1") {
+                        1
+                    } else if default {
+                        2
+                    } else {
+                        0
+                    };
+                    let expected = match selected {
+                        1 => second.lookup(b"public", Some(b"V1")),
+                        2 => second.lookup(b"public", Some(b"V2")),
+                        _ => None,
+                    };
+                    assert_eq!(symbol.definition, expected.map(|e| (owner, e.row)));
+                    if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+                        let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+                        assert_eq!(status.code(), Some(selected));
+                    }
+                    if named || called == "required" {
+                        // Only the LLD weak-only requirement gets VER_FLG_WEAK.
+                        let elf = parse_pie(&app).unwrap();
+                        let needs = section(&elf, b".gnu.version_r");
+                        let at = needs.offset as usize + 20;
+                        assert_eq!(app[at], if lld && called == "only_b" { 2 } else { 0 });
+                        for (offset, mask) in
+                            [(at, 2), (section(&elf, b".gnu.version").offset as usize + symbol.row * 2, 1)]
+                        {
+                            let mut bad = app.clone();
+                            bad[offset] ^= mask;
+                            assert!(matches!(
+                                bald_validate::validate_client_with_layout(&[&input], &bad, req, &options),
+                                Err(Error::Contradiction(_))
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_earlier_unversioned_definition_can_interpose_a_versioned_reference() {
+    // Native GNU ld 2.44 rejects this explicit weak GOT reference.
+    if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let input = assemble(dir, ".globl public\n.type public,@function\npublic: mov $3,%eax; ret");
+    run(dir, linker().args(["-shared", "-soname", "liba.so", "-o", "liba.so", "input.o"]));
+    let image = fs::read(dir.join("liba.so")).unwrap();
+    let a = provider_call(&input, &image, "liba.so", Binding::Preemptible).unwrap();
+    let b = dual_provider(dir, "V1 {}; V2 {};", true);
+    let b = b.validate();
+    for lld in [false, true] {
+        let deps = [Dependency { library: &a, as_needed: false }, Dependency { library: &b, as_needed: true }];
+        let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+        let (input, app) = weak_probe(dir, req, lld, "only_b", true);
+        let driver = if lld { bald_validate_invocation::Driver::Lld } else { bald_validate_invocation::Driver::Gnu };
+        let options = Options { driver: Some(driver), ..Options::default() };
+        let (_, client) = bald_validate::validate_client_with_layout(&[&input], &app, req, &options).unwrap();
+        let public = client.imports().iter().find(|i| i.name == b"public").unwrap();
+        assert_eq!(public.version, Some(b"V2".as_slice()));
+        assert_eq!(public.definition, Some((0, a.lookup(b"public", None).unwrap().row)));
+        if cfg!(target_env = "gnu") && Path::new(INTERP).exists() {
+            let status = Command::new(INTERP).arg(dir.join("app")).env_clear().status().unwrap();
+            assert_eq!(status.code(), Some(3));
+        }
+    }
+}
+
+#[test]
+fn hidden_merge_object_satisfies_another_units_undefined_reference() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let provider = Provider::build(dir, "a", 1);
+    let library = provider.validate();
+    let deps = [Dependency { library: &library, as_needed: true }];
+    let req = request(&deps);
+    // Model two rustc codegen units. The second object's global is
+    // inside a pool, so it has no ordinary contiguous section address.
+    let strings = assemble(
+        dir,
+        r#"
+.section .rodata.str1.1,"aMS",@progbits,1
+.asciz "another"
+.globl pooled
+.hidden pooled
+.type pooled,@object
+pooled: .asciz "payload"
+.size pooled,.-pooled
+"#,
+    );
+    fs::rename(dir.join("input.o"), dir.join("strings.o")).unwrap();
+    let caller = assemble(
+        dir,
+        r#"
+.text
+.globl _start
+.hidden pooled
+_start:
+  lea pooled(%rip),%rax
+  call only_a@PLT
+  ret
+"#,
+    );
+    let mut ld = linker();
+    ld.arg("strings.o");
+    let output = link_with(dir, req, "-pie", ld);
+    let (report, client) = validate_client(&[&strings, &caller], &output, req, false).unwrap();
+    assert_eq!((report.fields, client.imports().len()), (2, 1));
+    assert_eq!(client.imports()[0].name, b"only_a");
+    let image = parse_pie(&output).unwrap();
+    let ro = section(&image, b".rodata");
+    let text = section(&image, b".text");
+    let start = image.entry - text.addr;
+    let other = ro.data.windows(8).position(|s| s == b"another\0").unwrap();
+    let disp = i32::try_from((ro.addr + other as u64) as i64 - (image.entry + 7) as i64).unwrap();
+    let field = (text.offset + start + 3) as usize;
+    let mut bad = output.clone();
+    bad[field..field + 4].copy_from_slice(&disp.to_le_bytes());
+    assert!(
+        matches!(validate_client(&[&strings, &caller], &bad, req, false), Err(Error::Contradiction(s)) if s.contains("expected target"))
+    );
 }

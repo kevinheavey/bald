@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod fixed;
-mod mixed;
+
 use bald_validate_elf::{Elf, Rela, Section};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +10,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Error {
     Unsupported(String),
     Contradiction(String),
+}
+
+impl From<bald_validate_pool::Error> for Error {
+    fn from(error: bald_validate_pool::Error) -> Self {
+        match error {
+            bald_validate_pool::Error::Unsupported(s) => Self::Unsupported(s),
+            bald_validate_pool::Error::Contradiction(s) => Self::Contradiction(s),
+        }
+    }
 }
 
 #[derive(Default, Debug)]
@@ -63,7 +72,7 @@ struct Strings<'a> {
     alignment: Option<u64>,
     aligned_empty: BTreeSet<&'a [u8]>,
     mixed: bool,
-    copies: mixed::Copies<'a>,
+    copies: bald_validate_pool::Copies<'a>,
 }
 
 impl<'a> Strings<'a> {
@@ -143,10 +152,8 @@ impl<'a> Strings<'a> {
             if is_merge(out) {
                 return Err(Error::Unsupported("mixed strings with output entity size".into()));
             }
-            // Padding by itself does not demand an empty string. If a
-            // standalone empty exists, require its shared slot to satisfy
-            // the strongest section alignment of every occurrence.
-            return mixed::placements(&mut self.copies, constants, out, plain, &self.aligned_empty);
+            self.copies.check(out, plain)?;
+            return Ok(BTreeMap::new());
         }
         let mut ranges = constants.ranges(out, plain)?;
         let mut possible_empty = false;
@@ -269,6 +276,14 @@ fn target(
         return Ok(addr.wrapping_sub(offset));
     }
     let addend = match (r.kind, code) {
+        // SHUFPD has a one-byte lane selector after the disp32.
+        // Require the RIP-relative ModRM and an actual trailing byte.
+        (2, true)
+            if r.offset.checked_add(4).is_some_and(|end| end < source.data.len() as u64)
+                && matches!(source.data[..r.offset as usize], [..,0x66,0x0f,0xc6,modrm] | [..,0x66,0x40..=0x4f,0x0f,0xc6,modrm] if modrm & 0xc7 ==5) =>
+        {
+            i128::from(r.addend) + 5
+        }
         (2, true) => i128::from(r.addend) + 4, // RIP immediately after disp32
         // LLVM's PC-relative switch table stores S - base. The row
         // offset in A cancels the offset in P, without indexing S.
@@ -347,7 +362,10 @@ pub fn check(
             return Err(Error::Contradiction("duplicate .rodata output".into()));
         }
         if strings.mixed {
-            strings.copies.collect_constants(objects, &constants, image, index)?;
+            // Only independent empty strings demand a slot. The remaining
+            // zeroes are padding between aligned input strings.
+            strings.copies.drop_padding(&strings.aligned_empty);
+            constants.collect_constants(&mut strings.copies, objects, image, index)?;
         }
         placements = strings.placements(out, plain_rodata_size, &mut constants, gc)?;
         pool.output_size = out.size;
@@ -375,10 +393,11 @@ pub fn check(
     let address = |file, section, atom: &[u8]| {
         let (_, _, locations) = locate(file, section)?;
         let s = objects[file].sections[section];
-        if s.name != SEPARATE
-            && let Some(v) = strings.copies.lower(atom, &s)
-        {
-            return Some(v);
+        if s.name != SEPARATE && strings.mixed {
+            if s.flags & 32 != 0 && atom.iter().all(|&b| b == 0) && !strings.aligned_empty.contains(atom) {
+                return None;
+            }
+            return strings.copies.address(atom, &s);
         }
         locations.get(atom).copied()
     };

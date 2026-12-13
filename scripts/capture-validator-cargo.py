@@ -6,11 +6,14 @@ link is captured. Optional bootstrap builds a Bald driver before the self-link.
 Unsupported replay exits 2 and keeps the immutable inputs for further work.
 """
 import argparse
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 
 from script_support import load_script, save_json, sha256_file
@@ -20,11 +23,14 @@ survey = load_script("validator-corpus.py")
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def cargo(package, env, driver_flags=(), manifest=None):
+def cargo(package, env, driver_flags=(), manifest=None, release=False):
     # cargo rustc passes the driver options only to this package's binary.
     # Dependency and build-script links do not go through the capture shim.
+    binary = "rg" if package == "ripgrep" else package
     command = ["cargo", "rustc" if driver_flags else "build", "--locked", "--offline", "--quiet",
-               "--message-format=json-render-diagnostics", "--package", package, "--bin", package]
+               "--message-format=json-render-diagnostics", "--package", package, "--bin", binary]
+    if release:
+        command.append("--release")
     if manifest:
         command.extend(["--manifest-path", str(manifest)])
     if driver_flags:
@@ -32,7 +38,7 @@ def cargo(package, env, driver_flags=(), manifest=None):
     output = subprocess.check_output(command, cwd=ROOT, env=env, text=True, timeout=3600)
     records = map(json.loads, output.splitlines())
     app, = [Path(row["executable"]) for row in records if row["reason"] == "compiler-artifact"
-            and row["target"]["name"] == package and row["executable"]]
+            and row["target"]["name"] == binary and row["executable"]]
     return app
 
 
@@ -45,6 +51,24 @@ def std_fixture(work, env):
     subprocess.run(["cargo", "generate-lockfile", "--offline", "--manifest-path", str(manifest)],
                    cwd=ROOT, env=env, check=True, timeout=60)
     return manifest
+
+
+def ripgrep_manifest(work, crate):
+    # Use the same published source and lockfile as the cross-link benchmarks.
+    version, checksum = load_script("prepare-linux-cross.py").RIPGREP
+    source = crate.read_bytes()
+    require(hashlib.sha256(source).hexdigest() == checksum, "unexpected ripgrep crate checksum")
+    with tarfile.open(fileobj=io.BytesIO(source), mode="r:gz") as archive:
+        archive.extractall(work, filter="data")
+    return work / f"ripgrep-{version}" / "Cargo.toml", checksum
+
+
+def check_search(app):
+    for pattern, expected in [("βeta", "βeta\n"), ("missing", "")]:
+        result = subprocess.run([app, "--no-config", pattern, "-"], text=True, capture_output=True,
+                                input="alpha\nβeta\n", timeout=30)
+        require(result.returncode == (0 if expected else 1) and result.stdout == expected,
+                f"unexpected ripgrep result {result}")
 
 
 def compare(work, driver, app):
@@ -71,7 +95,10 @@ def capture(args):
     dest.parent.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items()
            if k not in ("CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS") and not k.startswith("BALD_")}
-    env.update(CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0")
+    if args.package == "ripgrep":
+        env = {k: v for k, v in env.items() if not k.startswith("CARGO_PROFILE_") and k != "CARGO_INCREMENTAL"}
+    else:
+        env.update(CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp)
         env["CARGO_TARGET_DIR"] = str(args.target_dir.resolve() if args.target_dir else work / "target")
@@ -99,7 +126,9 @@ def capture(args):
             manifest = std_fixture(work, env)
             # Keep controls independent of the digest of the complete file.
             flags.append("-Clink-arg=-Wl,--build-id=0x1234abcd")
-        app = cargo(args.package, env, flags, manifest)
+        if args.package == "ripgrep":
+            manifest, source_sha256 = ripgrep_manifest(work, args.ripgrep_crate)
+        app = cargo(args.package, env, flags, manifest, args.release)
         pin = pin_file.read_text().strip()
         require(pin == sha256_file(frozen / "manifest.json"), "manifest pin mismatch")
         saved = json.loads((frozen / "manifest.json").read_bytes())
@@ -114,6 +143,9 @@ def capture(args):
             require(version == "validator-std 42", version)
             evidence["unwind"] = subprocess.check_output([app, "--panic"], text=True, timeout=30).strip()
             require(evidence["unwind"] == "caught panic", evidence["unwind"])
+        if args.package == "ripgrep":
+            check_search(app)
+            evidence.update(profile="release" if args.release else "dev", crate_sha256=source_sha256)
         if args.package == "bald":
             require(sha256_file(driver) == seed, "seed changed before probe")
             evidence["probe_sha256"] = compare(work, driver, app)
@@ -124,7 +156,9 @@ def capture(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--package", choices=["validator-std", "bald-lto-build", "bald"], required=True)
+    parser.add_argument("--package", choices=["validator-std", "bald-lto-build", "bald", "ripgrep"], required=True)
+    parser.add_argument("--ripgrep-crate", type=Path, help="published .crate archive with the benchmark checksum")
+    parser.add_argument("--release", action="store_true", help="use ripgrep's release profile")
     parser.add_argument("--linker", type=Path, help="existing Bald binary, omit to bootstrap for --package bald")
     parser.add_argument("--target-dir", type=Path, help="reuse a dedicated scratch Cargo target between runs")
     parser.add_argument("--snapshot", type=Path, required=True, help="link_snapshot example binary")
@@ -134,6 +168,10 @@ def main():
     parser.add_argument("--runs", type=int, default=3, help="samples per metric, 0 to omit timing and GNU time")
     parser.set_defaults(timeout=300, max_ms=None, max_rss_kib=None)
     args = parser.parse_args()
+    if (args.package == "ripgrep") != bool(args.ripgrep_crate):
+        parser.error("--ripgrep-crate is required exactly for --package ripgrep")
+    if args.release and args.package != "ripgrep":
+        parser.error("--release requires --package ripgrep")
     if args.package != "bald" and not args.linker:
         parser.error("--linker required for non-bootstrap probes")
     if args.runs < 0:

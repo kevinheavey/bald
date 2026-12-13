@@ -1,7 +1,7 @@
 //! Find distinct naturally aligned constants in the output pool.
 //! The proof of membership never uses the displacement that refers to an atom.
 use crate::{Error, SectionId, flags};
-use bald_validate_elf::Section;
+use bald_validate_elf::{Elf, Section};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -13,8 +13,41 @@ pub(super) struct Fixed<'a> {
 }
 
 impl<'a> Fixed<'a> {
-    pub fn contains(&self, data: &[u8]) -> bool {
-        self.unique.contains(data)
+    /// When a zero-filled constant is indistinguishable from normal
+    /// alignment fill, a uniquely named object can propose its position.
+    /// No instruction or other dependent field is read for this purpose.
+    pub fn collect_constants(
+        &self,
+        copies: &mut bald_validate_pool::Copies<'a>,
+        objects: &[Elf<'a>],
+        image: &Elf<'_>,
+        output: usize,
+    ) -> Result<(), Error> {
+        for (&(file, section), atoms) in &self.atoms {
+            let align = objects[file].sections[section].align;
+            for (&offset, &data) in atoms {
+                copies.record_constant(data, align, (file, section), offset);
+            }
+            for s in &objects[file].symbols {
+                if s.section != section || s.kind != 1 {
+                    continue;
+                }
+                let Some(&data) = atoms.get(&s.value) else { continue };
+                if data.len() as u64 != s.size || data.iter().any(|&b| b != 0) {
+                    continue;
+                }
+                let mut candidates = image
+                    .symbols
+                    .iter()
+                    .filter(|o| o.section == output && o.kind == 1 && o.size == s.size && o.name == s.name);
+                let Some(found) = candidates.next() else { continue };
+                if candidates.next().is_some() {
+                    continue;
+                }
+                copies.propose_zero(data, found.value)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn uniform(&self, width: u64) -> bool {

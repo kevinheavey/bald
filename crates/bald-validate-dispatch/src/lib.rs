@@ -1,6 +1,7 @@
 //! Lazy and eager x86-64 PLT/GOT. Recover the actual slot from each RIP-relative
 //! displacement and match the pushed resolver index to its JUMP_SLOT.
-use crate::{long, word};
+#![forbid(unsafe_code)]
+
 use bald_validate_elf::{Elf, ReadError, Section, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Slots {
     pub plt: Option<u64>,
     pub got: Option<u64>,
+}
+
+fn word(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(bytes[..4].try_into().unwrap())
+}
+
+fn long(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 
 fn rip(place: u64, displacement: &[u8]) -> u64 {
@@ -237,7 +246,7 @@ pub fn check(
 
 /// A DSO that uses GD or LD may have a single undefined helper.
 /// Check its PLT path through the same parser as ordinary imports.
-pub(super) fn helper(view: &dynamic::Tables<'_>) -> Result<u64, ReadError> {
+pub fn helper(view: &dynamic::Tables<'_>) -> Result<u64, ReadError> {
     let plt = view.section(b".plt").ok_or("missing TLS helper PLT")?;
     let got = view.section(b".got.plt").ok_or("missing TLS helper GOT")?;
     let rows = view.section(b".rela.plt").ok_or("missing TLS helper relocation")?;

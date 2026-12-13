@@ -423,7 +423,7 @@ cargo test --locked -p 'bald-validate*'
 python3 scripts/kani.py bald-validate-got
 python3 scripts/kani.py bald-validate-bindings
 python3 scripts/kani.py bald-validate-pie
-python3 scripts/kani.py bald-validate-dynsym
+python3 scripts/kani.py bald-validate-dispatch bald-validate-provider bald-validate-client
 ```
 
 The integration tests use GNU as and ld.bfd on x86-64 Linux. The GC unit
