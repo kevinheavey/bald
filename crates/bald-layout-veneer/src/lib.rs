@@ -5,7 +5,7 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::{thunk_slots, thunk_slots_bound};
-use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
+use bald_veneer_bins::{Binned, BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
 use bald_veneer_boundaries::{BoundarySearch, group_boundary};
 use bald_veneer_calls::{VeneerLayout, aarch64_target, file_calls, group_bytes, in_range, shares_addresses};
 use bald_veneer_moves::Moves;
@@ -278,6 +278,66 @@ fn preceding_shift(groups: &IslandSection, offset: u64, stride: u64) -> u64 {
     let spans = groups.spans(stride).take_while(|&(position, _)| position <= offset);
     spans.map(|(_, bytes)| bytes).sum()
 }
+/// One candidate island and the half-open batch it serves.
+struct Batch<'a> {
+    section: &'a IslandSection,
+    osec: &'a OutputSection,
+    owners: &'a bald_veneer_ranges::AllocatedRanges,
+    pads: &'a Pads,
+    ppc64: bool,
+    stride: u64,
+    range: u64,
+    lower: u64,
+    end: u64,
+    position: u64,
+}
+impl Batch<'_> {
+    /// None requests a thunk. Otherwise bound how far we can still move
+    /// the branch's site before losing direct reach across this island.
+    fn direct_slack(&self, call: &Binned, crossing: u64) -> Option<u64> {
+        let Self { section, osec, owners, pads, ppc64, stride, range, lower, end, position } = *self;
+        let output = section.output;
+        let site_offset = call.site.wrapping_sub(osec.addr);
+        if site_offset < lower || site_offset >= end {
+            return Some(u64::MAX);
+        }
+        // Only unique destinations before this island have final addresses.
+        // Sites at or beyond it still move by the island's own bytes.
+        let after = site_offset >= position;
+        owners
+            .local_target_offset(output, osec, call.target)
+            .filter(|_| !ppc64 || call.target & 2 == 0)
+            .filter(|&target_offset| target_offset < position)
+            .and_then(|target_offset| {
+                let shift = |at| preceding_shift(section, at, stride) + pads.shift::<true>(output, at);
+                let final_site = call.site + shift(site_offset) + if after { crossing } else { 0 };
+                let final_target = osec.addr + target_offset + shift(target_offset);
+                let slack = if after { (final_target + range).saturating_sub(final_site) } else { u64::MAX };
+                in_range(final_site, final_target, range as i64).then_some(slack)
+            })
+    }
+    fn scan(&self, part: &[Binned], crossing: u64, mut need: impl FnMut(&Binned)) -> u64 {
+        let mut slack = u64::MAX;
+        for call in part {
+            match self.direct_slack(call, crossing) {
+                Some(left) => slack = slack.min(left),
+                None => need(call),
+            }
+        }
+        slack
+    }
+    /// Recompute when the new slots would carry a direct call out of range.
+    fn reserve<T>(&self, crossing: &mut u64, mut scan: impl FnMut(u64) -> (T, usize, u64)) -> (T, usize, u64) {
+        loop {
+            let (needed, count, slack) = scan(*crossing);
+            let own = self.section.bytes(self.position, count, self.stride);
+            if own.saturating_sub(*crossing) <= slack {
+                return (needed, count, own);
+            }
+            *crossing = own;
+        }
+    }
+}
 /// Build a grow-only thunk plan in a single forward scan of each executable
 /// output section. A real link keeps 1 MiB for each group's entries; the
 /// synthetic small-range tests reserve half their range instead.
@@ -473,71 +533,39 @@ fn plan_spaced(
             } else {
                 group_position
             };
-            // The bytes this group is taken to put between a site after it
-            // and a destination before it.
             let mut crossing = 0u64;
             let (needed_calls, count, keys) = loop {
-                // All calls in a batch see the same already-finalized groups, so
-                // their relocation decisions are data-parallel. `None` asks for
-                // a thunk; `Some` is the slack left to a direct branch which
-                // this group crosses (`u64::MAX` for any other).
-                let needs_thunk = |call: &bald_veneer_bins::Binned| -> Option<u64> {
-                    let site_offset = call.site.wrapping_sub(osec.addr);
-                    if site_offset < lower || site_offset >= batch_end {
-                        return Some(u64::MAX);
-                    }
-                    // Destinations before the leading cursor have their final
-                    // address: every group which can move them is already
-                    // fixed, but this one moves the sites after it. Everything
-                    // else is conservatively thunked.
-                    let after = site_offset >= group_position;
-                    allocated
-                        .local_target_offset(output, osec, call.target)
-                        .filter(|_| layout.ppc64.is_none() || call.target & 2 == 0)
-                        .filter(|&target_offset| target_offset < group_position)
-                        .and_then(|target_offset| {
-                            let final_site = call.site
-                                + preceding_shift(&section, site_offset, stride)
-                                + pads.shift::<true>(output, site_offset)
-                                + if after { crossing } else { 0 };
-                            let final_target = osec.addr
-                                + target_offset
-                                + preceding_shift(&section, target_offset, stride)
-                                + pads.shift::<true>(output, target_offset);
-                            let slack =
-                                if after { (final_target + range).saturating_sub(final_site) } else { u64::MAX };
-                            in_range(final_site, final_target, range as i64).then_some(slack)
+                let (section, owners, pads, ppc64) = (&section, &allocated, &pads, layout.ppc64.is_some());
+                let (position, end) = (group_position, batch_end);
+                let batch = Batch { section, osec, owners, pads, ppc64, stride, range, lower, end, position };
+                let calls = bins.between(output, lower, batch_end);
+                let ((needed_calls, keys), count, own) = batch.reserve(&mut crossing, |crossing| {
+                    let chunk = calls.len().div_ceil(rayon::current_num_threads()).max(1 << 14);
+                    let parts: Vec<(Vec<u32>, FxHashSet<u64>, u64)> = par
+                        .chunks(calls, chunk)
+                        .map(|part| {
+                            let (mut needed, mut keys) = (Vec::new(), FxHashSet::default());
+                            let slack = batch.scan(part, crossing, |call| {
+                                needed.push(call.index);
+                                keys.insert(call.target);
+                            });
+                            (needed, keys, slack)
                         })
-                };
-                let batch = bins.between(output, lower, batch_end);
-                let chunk = batch.len().div_ceil(rayon::current_num_threads()).max(1 << 14);
-                let parts: Vec<(Vec<u32>, FxHashSet<u64>, u64)> = par
-                    .chunks(batch, chunk)
-                    .map(|part| {
-                        let (mut needed, mut keys, mut slack) = (Vec::new(), FxHashSet::default(), u64::MAX);
-                        for call in part {
-                            match needs_thunk(call) {
-                                Some(left) => slack = slack.min(left),
-                                None => {
-                                    needed.push(call.index);
-                                    keys.insert(call.target);
-                                }
-                            }
+                        .collect();
+                    let slack = parts.iter().map(|part| part.2).min().unwrap_or(u64::MAX);
+                    let (needed_calls, keys): (Vec<Vec<u32>>, Vec<FxHashSet<u64>>) =
+                        parts.into_iter().map(|(needed, keys, _)| (needed, keys)).unzip();
+                    let keys = merge_keys(par, keys);
+                    let count = match layout.ppc64 {
+                        Some(_) => {
+                            let group = osec.addr + group_position + preceding_shift(section, group_position, stride);
+                            let slots = |&key| thunk_slots_bound(group, key, layout.ppc64_thunks);
+                            keys.iter().map(slots).sum::<u64>() as usize
                         }
-                        (needed, keys, slack)
-                    })
-                    .collect();
-                let slack = parts.iter().map(|part| part.2).min().unwrap_or(u64::MAX);
-                let (needed_calls, keys): (Vec<Vec<u32>>, Vec<FxHashSet<u64>>) =
-                    parts.into_iter().map(|(needed, keys, _)| (needed, keys)).unzip();
-                let keys = merge_keys(par, keys);
-                let count = match layout.ppc64 {
-                    Some(_) => {
-                        let group = osec.addr + group_position + preceding_shift(&section, group_position, stride);
-                        keys.iter().map(|&key| thunk_slots_bound(group, key, layout.ppc64_thunks)).sum::<u64>() as usize
-                    }
-                    None => keys.len(),
-                };
+                        None => keys.len(),
+                    };
+                    ((needed_calls, keys), count, slack)
+                });
                 // Pads between the batch's first call and its group lengthen
                 // that branch as much as the group's own entries.
                 let backward = group_position <= first_offset;
@@ -547,12 +575,6 @@ fn plan_spaced(
                 } else {
                     pads.shift::<false>(output, group_position).saturating_sub(pads.shift::<true>(output, first_offset))
                 };
-                let own = section.bytes(group_position, count, stride);
-                // A direct branch across this group must survive its bytes.
-                if own.saturating_sub(crossing) > slack {
-                    crossing = own;
-                    continue;
-                }
                 let bytes = own + pads_between;
                 if bytes <= margin {
                     break (needed_calls, count, keys);
@@ -969,4 +991,9 @@ fn group_routes(
         .collect();
     group_veneers.sort_unstable_by_key(|veneer| veneer.target);
     Ok((redirects, group_veneers))
+}
+
+#[cfg(test)]
+mod tests {
+    include!("../tests/proofs/batch.rs");
 }
