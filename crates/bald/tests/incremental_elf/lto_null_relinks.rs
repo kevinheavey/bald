@@ -99,12 +99,14 @@ fn a_replaced_plugin_links_in_full() {
         )
     };
     link();
-    assert!(relinked(&link()), "an unchanged GNU-mode LTO relink reuses the output");
+    let again = link();
+    assert!(relinked(&again), "an unchanged GNU-mode LTO relink reuses the output: {again}");
     let file = std::fs::File::options().write(true).open(&plugin).unwrap();
     file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
     // A file changed this recently could change again unseen, whatever its times say.
     std::thread::sleep(std::time::Duration::from_millis(100));
-    assert!(!relinked(&link()), "a replaced plugin links in full");
+    let replaced = link();
+    assert!(!relinked(&replaced), "a replaced plugin links in full: {replaced}");
     let last = link();
     assert!(relinked(&last), "{last}");
 }

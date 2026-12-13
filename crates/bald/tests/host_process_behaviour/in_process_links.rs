@@ -91,10 +91,18 @@ fn assert_same_outputs(inputs: &Inputs, tag: &str, expected: &[Option<Vec<u8>>])
         }
     }
     assert!(std::fs::metadata("/dev/null").unwrap().file_type().is_char_device(), "/dev/null was replaced");
-    for dir in [inputs.dir.join(tag), inputs.root.join("out").join(tag)] {
+    let mut dirs = vec![inputs.dir.join(tag), inputs.root.join("out").join(tag)];
+    while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
-            let name = entry.unwrap().file_name();
+            let entry = entry.unwrap();
+            let name = entry.file_name();
             let name = name.to_string_lossy();
+            // An output's default relink cache, `.<name>.bald-cache.d`, stays,
+            // as after a separate process; what is inside it is checked too.
+            if name.starts_with('.') && name.ends_with(".bald-cache.d") && entry.file_type().unwrap().is_dir() {
+                dirs.push(entry.path());
+                continue;
+            }
             // Working files and moved-aside outputs: `.<name>.bald-<pid>[-<n>]`.
             let working = name.starts_with('.') && name.contains(".bald-");
             assert!(!working, "{name} left in {}", dir.display());
