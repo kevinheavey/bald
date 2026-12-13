@@ -19,7 +19,6 @@ rayon.workspace = true
 bald-parallel-write.workspace = true
 bald-elf-extraction-dependencies.workspace = true
 bald-symbol-insertion-names.workspace = true
-bald-elf-common-policy.workspace = true
 bald-link-lto-generated.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-elf-expression-demand.workspace = true
