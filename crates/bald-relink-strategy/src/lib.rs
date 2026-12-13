@@ -402,7 +402,6 @@ impl<'link> Strategy<'link> {
                 Err(error)
             }
         };
-        bald_input_cache_store::finalize_output_best_effort(par, cache);
         if self.first
             && let (Some(path), Some(output)) = (self.cache.cache_path(), self.cache.output_path())
         {

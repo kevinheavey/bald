@@ -198,34 +198,33 @@ pub fn write_extraction_reports<'a>(
         out.flush()?;
     }
     if let Some(path) = reports.why_extract {
-        let mut out = std::io::BufWriter::new(
-            bald_output_io::create_failure_report(par, path, output_transaction)
-                .with_context(|| format!("cannot write --why-extract {}", path.display()))?,
-        );
-        writeln!(out, "reference\textracted\tsymbol")?;
-        for record in why {
-            match record.referrer {
-                WhyReferrer::CommandLine if reports.entry.is_some_and(|entry| entry == record.symbol) => {
-                    out.write_all(b"--entry")?
+        bald_output_io::write_failure_report(par, path, output_transaction, |out| {
+            writeln!(out, "reference\textracted\tsymbol")?;
+            for record in why {
+                match record.referrer {
+                    WhyReferrer::CommandLine if reports.entry.is_some_and(|entry| entry == record.symbol) => {
+                        out.write_all(b"--entry")?
+                    }
+                    WhyReferrer::CommandLine
+                        if reports.undefined_glob.iter().any(|pattern| {
+                            bald_symbol_pattern::Pattern::parse_lld(pattern)
+                                .is_ok_and(|pattern| pattern.matches(record.symbol))
+                        }) =>
+                    {
+                        out.write_all(b"--undefined-glob")?
+                    }
+                    WhyReferrer::CommandLine => out.write_all(b"<internal>")?,
+                    WhyReferrer::File(file) => out.write_all(&name_of(file).display_bytes())?,
                 }
-                WhyReferrer::CommandLine
-                    if reports.undefined_glob.iter().any(|pattern| {
-                        bald_symbol_pattern::Pattern::parse_lld(pattern)
-                            .is_ok_and(|pattern| pattern.matches(record.symbol))
-                    }) =>
-                {
-                    out.write_all(b"--undefined-glob")?
-                }
-                WhyReferrer::CommandLine => out.write_all(b"<internal>")?,
-                WhyReferrer::File(file) => out.write_all(&name_of(file).display_bytes())?,
+                out.write_all(b"\t")?;
+                out.write_all(&name_of(record.member).display_bytes())?;
+                out.write_all(b"\t")?;
+                out.write_all(record.symbol)?;
+                out.write_all(b"\n")?;
             }
-            out.write_all(b"\t")?;
-            out.write_all(&name_of(record.member).display_bytes())?;
-            out.write_all(b"\t")?;
-            out.write_all(record.symbol)?;
-            out.write_all(b"\n")?;
-        }
-        out.flush()?;
+            Ok(())
+        })
+        .with_context(|| format!("cannot write --why-extract {}", path.display()))?;
     }
     if reports.archive_stats.is_some() || reports.count_symbols {
         let counts = if reports.archive_stats.is_some()
