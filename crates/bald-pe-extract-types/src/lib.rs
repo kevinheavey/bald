@@ -21,17 +21,64 @@ pub const fn direct_object_key(slot: usize) -> (usize, u64) {
     (slot, u64::MAX)
 }
 
-/// Each name ID's providers (slot, member offset) past its first definer: `members[starts[i]..starts[i + 1]]`,
-/// and those of each library's `repeats`, derived.
+type Member = (usize, u64);
+type Repeats = rustc_hash::FxHashMap<usize, Vec<usize>>;
+
+/// Count rows while filtering a live archive scan, in slot order.
+pub struct ProviderRows {
+    entries: Vec<(usize, Member)>,
+    starts: Vec<usize>,
+}
+impl ProviderRows {
+    pub fn new(size: usize) -> Self {
+        Self { entries: Vec::new(), starts: vec![0; size + 1] }
+    }
+    #[inline]
+    pub fn push(&mut self, id: usize, member: Member) {
+        self.starts[id + 1] += 1;
+        self.entries.push((id, member));
+    }
+    pub fn finish(self, repeats: Repeats) -> ProviderCandidates {
+        ProviderCandidates::scatter(&self.entries, self.starts, repeats)
+    }
+}
+
+/// Each name ID's providers past its first definer, with repeats derived at lookup.
+/// The directory and members must remain in the order computed together.
+///
+/// ```compile_fail,E0616
+/// use bald_pe_extract_types::ProviderCandidates;
+/// let mut rows = ProviderCandidates::from_entries(&[(0, (4, 10)), (1, (5, 12))], 2, Default::default());
+/// rows.members.swap(0, 1);
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct ProviderCandidates {
-    pub starts: Vec<usize>,
-    pub members: Vec<(usize, u64)>,
-    pub repeats: rustc_hash::FxHashMap<usize, Vec<usize>>,
+    starts: Vec<usize>,
+    members: Vec<Member>,
+    repeats: Repeats,
 }
 impl ProviderCandidates {
+    /// Borrow the already filtered entries recorded during indexing.
+    pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: Repeats) -> Self {
+        let mut starts = vec![0; size + 1];
+        for &(id, _) in entries {
+            starts[id + 1] += 1;
+        }
+        Self::scatter(entries, starts, repeats)
+    }
+    fn scatter(entries: &[(usize, Member)], mut starts: Vec<usize>, repeats: Repeats) -> Self {
+        for id in 1..starts.len() {
+            starts[id] += starts[id - 1];
+        }
+        let (mut members, mut next) = (vec![(0, 0); entries.len()], starts.clone());
+        for &(id, member) in entries {
+            members[next[id]] = member;
+            next[id] += 1;
+        }
+        Self { starts, members, repeats }
+    }
     /// `id`'s providers beyond `first`, its first definer.
-    pub fn providers(&self, id: usize, first: Option<(usize, u64)>) -> impl Iterator<Item = (usize, u64)> + '_ {
+    pub fn providers(&self, id: usize, first: Option<Member>) -> impl Iterator<Item = Member> + '_ {
         let stored = self.starts.get(id..id + 2).map_or(&[][..], |at| &self.members[at[0]..at[1]]).iter().copied();
         let repeats = |(slot, at)| self.repeats.get(&slot).into_iter().flatten().map(move |&repeat| (repeat, at));
         stored.clone().chain(first.into_iter().chain(stored).flat_map(repeats))
@@ -39,7 +86,7 @@ impl ProviderCandidates {
 }
 
 /// As indexed: each (ID, provider) beyond the first definer, in slot order, each ID's last such slot, and repeats.
-pub type ProviderEntries = (Vec<(usize, (usize, u64))>, Vec<usize>, rustc_hash::FxHashMap<usize, Vec<usize>>);
+pub type ProviderEntries = (Vec<(usize, Member)>, Vec<usize>, Repeats);
 
 #[derive(Clone, Copy)]
 pub struct ExportRoots<'a> {

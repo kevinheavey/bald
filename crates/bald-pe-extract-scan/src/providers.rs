@@ -1,73 +1,12 @@
 //! GNU provider preference follows references forward through the input scan.
 use anyhow::{Result, ensure};
 use bald_pe_extract_types::names::ArchiveNames;
-use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
+use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, ProviderRows};
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, path::PathBuf, sync::Arc};
 type Member = (usize, u64);
 /// Each name's providers beyond its first definer, in archive order.
 pub type Candidates = bald_pe_extract_types::ProviderCandidates;
-
-// A live scan counts rows while filtering. A cached scan borrows its
-// already-filtered entries. Both preserve the archive order within each ID.
-struct CandidateRows<E> {
-    entries: E,
-    starts: Vec<usize>,
-}
-
-impl CandidateRows<Vec<(usize, Member)>> {
-    fn new(size: usize) -> Self {
-        Self { entries: Vec::new(), starts: vec![0; size + 1] }
-    }
-
-    fn push(&mut self, id: usize, member: Member) {
-        self.starts[id + 1] += 1;
-        self.entries.push((id, member));
-    }
-}
-
-impl<'a> CandidateRows<&'a [(usize, Member)]> {
-    fn borrowed(entries: &'a [(usize, Member)], size: usize) -> Self {
-        let mut starts = vec![0; size + 1];
-        for &(id, _) in entries {
-            starts[id + 1] += 1;
-        }
-        Self { entries, starts }
-    }
-}
-
-impl<E: AsRef<[(usize, Member)]>> CandidateRows<E> {
-    fn finish(self, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
-        let Self { entries, mut starts } = self;
-        for id in 1..starts.len() {
-            starts[id] += starts[id - 1];
-        }
-        let entries = entries.as_ref();
-        let (mut members, mut next) = (vec![(0, 0); entries.len()], starts.clone());
-        for &(id, member) in entries {
-            members[next[id]] = member;
-            next[id] += 1;
-        }
-        Candidates { starts, members, repeats }
-    }
-}
-
-#[test]
-fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
-    let entries = [(2, (1, 10)), (0, (2, 11)), (2, (3, 12))];
-    let mut live = CandidateRows::new(3);
-    for (id, member) in entries {
-        live.push(id, member);
-    }
-    let mut repeats = FxHashMap::default();
-    repeats.insert(0, vec![4]);
-    repeats.insert(1, vec![5, 6]);
-    for rows in [live.finish(repeats.clone()), Providers::from_entries(&entries, 3, repeats)] {
-        assert_eq!(rows.starts, [0, 1, 1, 3]);
-        assert_eq!(rows.providers(1, None).next(), None);
-        assert_eq!(rows.providers(2, Some((0, 9))).collect::<Vec<_>>(), [(1, 10), (3, 12), (4, 9), (5, 10), (6, 10)]);
-    }
-}
 
 /// A one-based object load order. Zero is reserved for natural command order.
 #[derive(Clone, Copy)]
@@ -145,7 +84,7 @@ impl Providers {
 
     /// `entries` (ID, provider), in slot order, as candidates by ID.
     pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
-        CandidateRows::borrowed(entries, size).finish(repeats)
+        Candidates::from_entries(entries, size, repeats)
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
     pub fn cached_aliases<'c>(
@@ -183,7 +122,7 @@ impl Providers {
         // Counted by ID, then placed: a flat array, not a vector per name.
         let size =
             ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
-        let (mut last, mut accepted) = (vec![usize::MAX; size], CandidateRows::new(size));
+        let (mut last, mut accepted) = (vec![usize::MAX; size], ProviderRows::new(size));
         for (&slot, archive) in ordered {
             for (&(_, offset), &id) in archive.index.iter().zip(archive.index_ids.iter()) {
                 if last[id] == slot || fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
