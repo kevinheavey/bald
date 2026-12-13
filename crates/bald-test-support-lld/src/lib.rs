@@ -9,9 +9,10 @@
 //! directory under the target directory.
 
 use std::{
+    collections::BTreeMap,
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitStatus},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -212,6 +213,24 @@ pub fn take_elf_flavor<'a>(command: &mut std::process::Command, args: &'a [&'a s
     };
     command.args(&args[index..index + 2]);
     [&args[..index], &args[index + 2..]].concat()
+}
+
+/// Run a host tool's `--version` probe. Some tools reject the flag, so
+/// callers can distinguish a nonzero exit from a missing program.
+pub fn tool_version_status(program: &str) -> Option<ExitStatus> {
+    // Integration tests in one process share the host toolchain. Explicit
+    // paths can refer to fixtures that tests replace, so always recheck them.
+    static PROBED: bald_par::Mutex<BTreeMap<String, ExitStatus>> = bald_par::Mutex::new(BTreeMap::new());
+    let host_tool = Path::new(program).parent() == Some(Path::new(""));
+    if host_tool && let Some(status) = PROBED.with(|tools| tools.get(program).copied()) {
+        return Some(status);
+    }
+    // Don't hold the lock while starting a process or remember a transient failure.
+    let status = Command::new(program).arg("--version").output().ok()?.status;
+    if host_tool && status.success() {
+        PROBED.with(|tools| tools.insert(program.to_owned(), status));
+    }
+    Some(status)
 }
 
 fn check_version(ld_lld: &Path, rust_lld: &Path) {

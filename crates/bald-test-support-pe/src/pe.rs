@@ -53,7 +53,7 @@ pub fn tools() -> bool {
 
 /// Whether `program --version` can be launched at all (its status is ignored).
 pub fn has(program: &str) -> bool {
-    Command::new(program).arg("--version").output().is_ok()
+    bald_test_support_base::tool_runs(program)
 }
 
 /// The x86-64 MinGW GNU ld the PE suites compare with: `BALD_REFERENCE_MINGW_LD`,

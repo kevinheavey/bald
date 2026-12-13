@@ -7,6 +7,10 @@ pub mod elf_tools;
 pub mod fs;
 pub mod i386;
 
+pub fn tool_runs(program: &str) -> bool {
+    bald_test_support_lld::tool_version_status(program).is_some()
+}
+
 pub fn skip<T>(reason: &str) -> Option<T> {
     eprintln!("skipping: {reason}");
     None
