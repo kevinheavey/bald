@@ -535,6 +535,9 @@ fn split_prepared_sections(
         let mut edits = Vec::new();
         for paired in paired_relocations(&fixed, obj.cputype) {
             let (i, r, addend) = (paired.index, paired.reloc, paired.explicit_addend);
+            if obj.cputype == bald_macho_types::CPU_TYPE_ARM && r.r_type() == bald_macho_types::ARM_RELOC_PAIR {
+                continue;
+            }
             if r.is_extern() {
                 continue; // a symbol index, which splitting does not move
             }
@@ -760,12 +763,8 @@ mod tests {
             distribute_relocations(relocs, values, &pieces, &mut sections);
             for (piece, expected) in pieces.iter().zip(expected) {
                 let sec = &sections[piece.2];
-                let actual: Vec<_> = sec
-                    .relocs
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| (r.r_address, r.r_info, sec.reloc_value(i)))
-                    .collect();
+                let actual: Vec<_> =
+                    sec.relocs.iter().enumerate().map(|(i, r)| (r.r_address, r.r_info, sec.reloc_value(i))).collect();
                 assert_eq!(actual, expected);
             }
         }
