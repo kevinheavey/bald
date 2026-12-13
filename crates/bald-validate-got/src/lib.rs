@@ -2,6 +2,7 @@
 //! resolved input target, directly or through an accounted-for GOT entry.
 #![forbid(unsafe_code)]
 
+pub mod fields;
 mod instruction;
 
 use bald_validate_elf::{Elf, Rela, Section};
@@ -36,6 +37,10 @@ impl<'a> Table<'a> {
     /// Check the generated metadata. Load permissions and RELRO are checked
     /// independently by the ELF mapping validator.
     pub fn new(out: &Elf<'a>, incremental: bool) -> Result<Self, Error> {
+        Self::with_driver(out, incremental, false)
+    }
+
+    pub fn with_driver(out: &Elf<'a>, incremental: bool, gnu: bool) -> Result<Self, Error> {
         let mut got = None;
         let mut plt = None;
         for (index, &s) in out.sections.iter().enumerate().filter(|(_, s)| generated(s.name)) {
@@ -50,7 +55,7 @@ impl<'a> Table<'a> {
                 || s.size != s.data.len() as u64
                 || !s.size.is_multiple_of(8)
                 || s.addr.checked_add(s.size).is_none()
-                || s.entsize != 0
+                || s.entsize != if gnu { 8 } else { 0 }
                 || s.link != 0
                 || s.info != 0
             {
@@ -66,7 +71,8 @@ impl<'a> Table<'a> {
         }
         let mut names = out.symbols.iter().filter(|s| s.name == b"_GLOBAL_OFFSET_TABLE_");
         if let Some(s) = names.next() {
-            if (s.bind, s.kind, s.vis, s.size) != (0, 0, 2, 0)
+            let expected = if gnu { (0, 1, 0, 0) } else { (0, 0, 2, 0) };
+            if (s.bind, s.kind, s.vis, s.size) != expected
                 || Some((s.section, s.value)) != plt
                 || names.next().is_some()
             {

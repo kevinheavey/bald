@@ -3,6 +3,8 @@
 //! Ordinary relocation checks then establish the exact pointer at every slot.
 #![forbid(unsafe_code)]
 
+pub mod crt;
+
 use bald_validate_elf::{Elf, ReadError, Section};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};

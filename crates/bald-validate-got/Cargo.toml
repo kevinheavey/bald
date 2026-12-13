@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 bald-validate-elf = { path = "../bald-validate-elf" }
+iced-x86 = { version = "1.21", default-features = false, features = ["decoder", "std"] }

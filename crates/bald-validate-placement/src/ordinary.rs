@@ -82,25 +82,49 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Reserve the independently checked zero-filled COMMON slots before
-    /// ordinary NOBITS contributions.
-    pub fn with_bss_prefix(size: u64) -> Self {
+    /// Derive placement in input order within each GNU script class.
+    /// Keep original input identities even when a class moves ahead of .text.
+    pub fn from_inputs(
+        mut inputs: Vec<(Input, &Section<'_>, bool)>,
+        bss_prefix: u64,
+        gnu: bool,
+        gc: bool,
+        reserved: bool,
+    ) -> Result<Self, Error> {
         let mut layout = Self::default();
-        if size != 0 {
-            layout.sizes.insert(b".bss", size);
+        if bss_prefix != 0 {
+            layout.sizes.insert(b".bss", bss_prefix);
         }
-        layout
+        let class = |name: &[u8]| {
+            let member =
+                |prefix: &[u8]| name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with(b"."));
+            if gnu && member(b".text.exit") {
+                (0, Some(b".text".as_slice()))
+            } else if gnu && member(b".text.startup") {
+                (1, Some(b".text".as_slice()))
+            } else if gnu && member(b".data.rel.local") {
+                (2, Some(b".data".as_slice()))
+            } else {
+                (2, family(name))
+            }
+        };
+        if gnu {
+            inputs.sort_by_key(|(_, s, _)| class(s.name).0);
+        }
+        for (id, s, dead) in inputs {
+            let name = class(s.name).1.unwrap_or_default();
+            if !ordinary(&Section { flags: s.flags & !0x200, ..*s }, gc, name) || !s.align.max(1).is_power_of_two() {
+                return Err(Error::Unsupported(format!("input section {id:?} {:?}", String::from_utf8_lossy(s.name))));
+            }
+            if !dead {
+                layout.add(id, s, name, reserved)?;
+            }
+        }
+        Ok(layout)
     }
 
-    pub fn add(&mut self, id: Input, s: &Section<'_>, dead: bool, gc: bool, reserved: bool) -> Result<(), Error> {
+    fn add(&mut self, id: Input, s: &Section<'_>, name: &'static [u8], reserved: bool) -> Result<(), Error> {
         let align = s.align.max(1);
-        let name = family(s.name).unwrap_or_default();
-        if !ordinary(&Section { flags: s.flags & !0x200, ..*s }, gc, name) || !align.is_power_of_two() {
-            return Err(Error::Unsupported(format!("input section {id:?} {:?}", String::from_utf8_lossy(s.name))));
-        }
-        if dead {
-            return Ok(());
-        }
         let end = self.sizes.entry(name).or_default();
         let start =
             end.checked_next_multiple_of(align).ok_or_else(|| Error::Unsupported("alignment overflow".into()))?;
