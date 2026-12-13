@@ -98,7 +98,7 @@ impl<'a> FragmentRanks<'a> {
             return None;
         }
         let spec = self.specs.get(&rank)?;
-        Some((rank.index(), spec.sections.iter().position(|pattern| pattern.matches(name))?))
+        Some((rank.index(), spec.sections().iter().position(|pattern| pattern.matches(name))?))
     }
 }
 

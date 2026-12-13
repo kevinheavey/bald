@@ -25,7 +25,7 @@ pub fn placement<'a>(
 
 fn possible(spec: &InputSpec) -> bool {
     spec.matches_flags(SHF_ALLOC)
-        && spec.sections.iter().any(|pattern| {
+        && spec.sections().iter().any(|pattern| {
             let expression = pattern.expression();
             let prefix = expression.as_bytes().split(|b| matches!(b, b'*' | b'?' | b'[' | b'\\')).next().unwrap();
             prefix.starts_with(b".rel") || b".rela".starts_with(prefix)
@@ -82,7 +82,7 @@ pub fn slots(script: &Sections, files: &[FileRef], disabled: bool) -> FxHashMap<
         };
         let prefix = if arch.uses_rela() { b".rela".as_slice() } else { b".rel".as_slice() };
         if !selectors.iter().any(|spec| {
-            spec.sections.iter().any(|pattern| {
+            spec.sections().iter().any(|pattern| {
                 pattern.exact_name().is_none_or(|name| {
                     name.strip_prefix(prefix)
                         .is_some_and(|target| memchr::memmem::find(object.shstrtab, target).is_some())

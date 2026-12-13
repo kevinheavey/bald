@@ -11,6 +11,10 @@ bald_id::define_u32_id! {
     pub struct InputSpecId;
 }
 use bald_script_sort_kind::{FileSort, SortKind};
+/// Only append patterns with their own sort and exclusions.
+/// ```compile_fail,E0616
+/// fn swap(spec: &mut bald_script_sections::InputSpec) { spec.sections.swap(0, 1); }
+/// ```
 #[derive(Clone, Debug)]
 pub struct InputSpec {
     /// Script-wide encounter order across files, preserving hot/cold pattern order.
@@ -18,35 +22,80 @@ pub struct InputSpec {
     pub file: FilePattern,
     /// `EXCLUDE_FILE(...)`: files this spec skips.
     pub exclude: Vec<FilePattern>,
-    pub sections: Vec<Pattern>,
+    sections: Vec<Pattern>,
     /// `*(COMMON)`: this spec also claims allocated common symbols.
     pub common: bool,
     /// `KEEP(...)`: the sections it matches survive `--gc-sections`.
     pub keep: bool,
     /// `SORT...(...)`: how the matched sections are ordered.
     pub sort: SortKind,
-    /// Sort and SORT_NONE scope for each section pattern.
-    pub pattern_sorts: Vec<(SortKind, bool)>,
+    pattern_sorts: Vec<(SortKind, bool)>,
     /// `SORT(file)(...)`: how the files they come from are ordered.
     pub file_sort: FileSort,
-    /// `INPUT_SECTION_FLAGS(...)`: flags an input section must have, and
-    /// flags it must not (the `!` forms).
+    /// Required and forbidden (`!`) flags from `INPUT_SECTION_FLAGS(...)`.
     pub want_flags: u64,
     pub reject_flags: u64,
 }
 impl InputSpec {
     #[inline]
-    pub fn matches(&self, file: Source<'_>, section: &[u8], flags: u64) -> bool {
-        if self.file.scopes().is_none_or(|scope| !scope.has_file_exclusions()) {
-            return self.matches_flags(flags)
-                && self.sections.iter().any(|pattern| pattern.matches(section))
-                && self.matches_file(file);
+    pub fn new(rank: InputSpecId, file: FilePattern) -> Self {
+        Self {
+            rank,
+            file,
+            exclude: vec![],
+            sections: vec![],
+            common: false,
+            keep: false,
+            sort: SortKind::None,
+            pattern_sorts: vec![],
+            file_sort: FileSort::None,
+            want_flags: 0,
+            reject_flags: 0,
         }
+    }
+    /// Default selector for an ordering fragment. Only .bss also claims COMMON.
+    #[inline(always)]
+    pub fn wildcard(rank: InputSpecId, common: bool) -> Self {
+        Self {
+            rank,
+            file: FilePattern::any(),
+            exclude: vec![],
+            sections: vec![Pattern::Any],
+            common,
+            keep: false,
+            sort: SortKind::None,
+            pattern_sorts: vec![(SortKind::None, false)],
+            file_sort: FileSort::None,
+            want_flags: 0,
+            reject_flags: 0,
+        }
+    }
+    pub fn sections(&self) -> &[Pattern] {
+        &self.sections
+    }
+    /// Pattern sort and SORT_NONE flag. The omitted tail inherits the description's sort.
+    pub fn pattern_sorts(&self) -> &[(SortKind, bool)] {
+        &self.pattern_sorts
+    }
+    #[inline]
+    pub fn update_sorts(&mut self, mut update: impl FnMut(&Pattern, &mut SortKind, &bool)) {
+        if self.pattern_sorts.len() < self.sections.len() {
+            self.pattern_sorts.resize(self.sections.len(), (self.sort, false));
+        }
+        for (pattern, (kind, none)) in self.sections.iter().zip(&mut self.pattern_sorts) {
+            update(pattern, kind, none);
+        }
+    }
+    #[inline]
+    pub fn matches(&self, file: Source<'_>, section: &[u8], flags: u64) -> bool {
+        let Some(scope) = self.file.scopes().filter(|s| s.has_file_exclusions()) else {
+            return self.matches_flags(flags)
+                && self.sections.iter().any(|p| p.matches(section))
+                && self.matches_file(file);
+        };
         self.matches_flags(flags)
             && self.matches_file(file)
-            && self.sections.iter().enumerate().any(|(index, pattern)| {
-                pattern.matches(section) && self.file.scopes().is_none_or(|scope| scope.section_matches(index, file))
-            })
+            && self.sections.iter().enumerate().any(|(i, p)| p.matches(section) && scope.section_matches(i, file))
     }
     #[inline]
     pub fn matches_file<'f>(&self, file: impl Into<Source<'f>>) -> bool {
@@ -54,36 +103,31 @@ impl InputSpec {
             return true;
         }
         let file = file.into();
-        if self.exclude.iter().any(|p| p.matches_exclusion(file)) {
-            return false;
-        }
-        self.file.matches(file)
+        !self.exclude.iter().any(|p| p.matches_exclusion(file)) && self.file.matches(file)
     }
     pub fn matches_flags(&self, flags: u64) -> bool {
         flags & self.want_flags == self.want_flags && flags & self.reject_flags == 0
     }
     #[inline]
     pub fn file_sensitive(&self) -> bool {
-        !self.file.is_any()
-            || !self.exclude.is_empty()
-            || self.file.scopes().is_some_and(|scope| scope.has_file_exclusions())
+        !self.file.is_any() || !self.exclude.is_empty() || self.file.scopes().is_some_and(|s| s.has_file_exclusions())
     }
     pub fn add_section(&mut self, name: &str, exclusions: Vec<FilePattern>) {
-        let pattern = Pattern::parse(name);
-        self.add_pattern(pattern, exclusions);
+        self.add_pattern(Pattern::parse(name), exclusions, Some((SortKind::None, false)));
     }
-    pub fn add_pattern(&mut self, pattern: Pattern, exclusions: Vec<FilePattern>) {
+    /// An omitted sort inherits from the description until the next explicit sort or edit.
+    pub fn add_pattern(&mut self, pattern: Pattern, exclusions: Vec<FilePattern>, sort: Option<(SortKind, bool)>) {
         if pattern.matches(b"COMMON") {
             self.add_common(exclusions.clone());
         }
         if !exclusions.is_empty() {
             self.file.scopes_mut().add_section(self.sections.len(), exclusions);
         }
-        if self.pattern_sorts.len() < self.sections.len() {
+        if let Some(sort) = sort {
             self.pattern_sorts.resize(self.sections.len(), (self.sort, false));
+            self.pattern_sorts.push(sort);
         }
         self.sections.push(pattern);
-        self.pattern_sorts.push((SortKind::None, false));
     }
     pub fn add_common(&mut self, exclusions: Vec<FilePattern>) {
         if !exclusions.is_empty() || self.file.scopes().is_some() {
@@ -96,54 +140,24 @@ impl InputSpec {
         self.matches_file(file) && self.file.scopes().is_none_or(|scope| scope.common_matches(file))
     }
 }
-const _: () = core::assert!(
-    std::mem::size_of::<InputSpec>()
-        == std::mem::size_of::<FilePattern>() + 3 * std::mem::size_of::<Vec<Pattern>>() + 32
-);
+const _: () = assert!(size_of::<InputSpec>() == size_of::<FilePattern>() + 3 * size_of::<Vec<Pattern>>() + 32);
 fn spec_index(commands: &[Command], source_order: bool) -> (SpecIndex, bool, bool) {
     let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
     let mut idx = bald_script_spec_index::SpecIndexBuilder::default();
     let mut unconditional = rustc_hash::FxHashSet::default();
-    let mut sensitive = false;
-    let mut common = false;
+    let (mut sensitive, mut common) = (false, false);
     for (ci, cmd) in commands.iter().enumerate() {
-        match cmd {
-            Command::Discard(specs) => {
-                for (ii, spec) in specs.iter().enumerate() {
-                    sensitive |= spec.file_sensitive();
-                    common |= spec.common;
-                    idx.add(
-                        SpecAt {
-                            ordinary: true,
-                            priority: if classes || source_order { spec.rank.index() } else { ci },
-                            cmd_index: ci as u32,
-                            item_index: ii,
-                        },
-                        &spec.sections,
-                    );
-                }
+        let output = cmd.output();
+        let overwrite = output.is_some_and(|os| os.overwrite);
+        let dedup = classes && output.is_some_and(|os| os.only_if_write.is_none());
+        for (item_index, spec) in cmd.indexed_specs() {
+            if dedup && !unconditional.insert((overwrite, spec.rank)) {
+                continue;
             }
-            Command::Output(os) => {
-                for (ii, c) in os.body.iter().enumerate() {
-                    if let SecCommand::Input(spec) = c {
-                        if classes && os.only_if_write.is_none() && !unconditional.insert((os.overwrite, spec.rank)) {
-                            continue;
-                        }
-                        sensitive |= spec.file_sensitive();
-                        common |= spec.common;
-                        idx.add(
-                            SpecAt {
-                                ordinary: !os.overwrite,
-                                priority: if classes || source_order { spec.rank.index() } else { ci },
-                                cmd_index: ci as u32,
-                                item_index: ii,
-                            },
-                            &spec.sections,
-                        );
-                    }
-                }
-            }
-            Command::Assign(_) | Command::Assert(..) => {}
+            sensitive |= spec.file_sensitive();
+            common |= spec.common;
+            let priority = if classes || source_order { spec.rank.index() } else { ci };
+            idx.add(SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index }, &spec.sections);
         }
     }
     (idx.finish(), sensitive, common)
@@ -276,9 +290,7 @@ pub enum Place<'a> {
     Into { name: &'a [u8], rank: InputSpecId, sort: SortKind, keep: bool },
 }
 impl Sections {
-    /// The symbol assignments, when they are all this holds: no output
-    /// section, `MEMORY`, `PHDRS` or `.` assignment. GNU ld adds such an
-    /// implicit script's symbols to the link.
+    /// GNU ld accepts an implicit assignment-only script with no location counter edits, MEMORY or PHDRS.
     pub fn only_assignments(&self) -> Option<Vec<&Assign>> {
         if !self.regions.is_empty() || !self.phdrs.is_empty() {
             return None;
@@ -291,9 +303,7 @@ impl Sections {
             })
             .collect()
     }
-    /// The files input specs name literally (`crt0.o(.text)`), in script
-    /// order. ld loads each when its statement walk reaches the spec, so
-    /// one named by a script ahead of it on the command line loads first.
+    /// Literal input files such as `crt0.o(.text)` in script order, the order ld loads them during its statement walk.
     pub fn named_files_bytes(&self) -> Vec<&[u8]> {
         if !self.file_sensitive {
             return Vec::new();
@@ -309,25 +319,19 @@ impl Sections {
 }
 impl SecCommand {
     pub fn input(&self) -> Option<&InputSpec> {
-        match self {
-            SecCommand::Input(spec) => Some(spec),
-            SecCommand::Assign(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-        }
+        let Self::Input(input) = self else { return None };
+        Some(input)
     }
     pub fn assign(&self) -> Option<&Assign> {
-        match self {
-            SecCommand::Assign(assign) => Some(assign),
-            SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-        }
+        let Self::Assign(assign) = self else { return None };
+        Some(assign)
     }
 }
 impl Command {
     #[inline]
     pub fn output(&self) -> Option<&OutputSection> {
-        match self {
-            Command::Output(output) => Some(output),
-            Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => None,
-        }
+        let Self::Output(output) = self else { return None };
+        Some(output)
     }
     pub fn phdrs(&self) -> &[bald_script_name::Name] {
         match self {
@@ -338,12 +342,15 @@ impl Command {
     }
     /// The input descriptions of a `/DISCARD/` or output section, in order.
     pub fn input_specs(&self) -> impl Iterator<Item = &InputSpec> {
+        self.indexed_specs().map(|(_, spec)| spec)
+    }
+    fn indexed_specs(&self) -> impl Iterator<Item = (usize, &InputSpec)> {
         let (specs, body): (&[InputSpec], &[SecCommand]) = match self {
             Command::Discard(specs) => (specs, &[]),
             Command::Output(output) => (&[], &output.body),
             Command::Assign(_) | Command::Assert(..) => (&[], &[]),
         };
-        specs.iter().chain(body.iter().filter_map(SecCommand::input))
+        specs.iter().enumerate().chain(body.iter().enumerate().filter_map(|(i, c)| Some((i, c.input()?))))
     }
 }
 fn command_bloom(cmd: &Command) -> u64 {
@@ -658,10 +665,7 @@ impl Sections {
     fn spec_at(&self, at: SpecAt) -> Option<(&InputSpec, Option<&OutputSection>)> {
         match &self.commands[at.cmd_index as usize] {
             Command::Discard(specs) => Some((&specs[at.item_index], None)),
-            Command::Output(os) => match &os.body[at.item_index] {
-                SecCommand::Input(spec) => Some((spec, Some(os))),
-                SecCommand::Assign(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-            },
+            Command::Output(os) => Some((os.body[at.item_index].input()?, Some(os))),
             Command::Assign(_) | Command::Assert(..) => None,
         }
     }
@@ -818,10 +822,7 @@ impl Sections {
         self.commands.iter().any(|cmd| match cmd {
             Command::Assign(a) => a.expr.marks_relro_end(),
             Command::Assert(e, _) => e.marks_relro_end(),
-            Command::Output(os) => os.body.iter().any(|c| match c {
-                SecCommand::Assign(a) => a.expr.marks_relro_end(),
-                SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => false,
-            }),
+            Command::Output(os) => os.body.iter().filter_map(SecCommand::assign).any(|a| a.expr.marks_relro_end()),
             Command::Discard(_) => false,
         })
     }

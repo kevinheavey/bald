@@ -93,7 +93,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
         for body in &output.body {
             match body {
                 SecCommand::Input(spec) => {
-                    for pattern in &spec.sections {
+                    for pattern in spec.sections() {
                         let mut inputs = Vec::new();
                         for (oi, object) in objects.iter().enumerate() {
                             for (si, h) in object.sections.iter().enumerate() {

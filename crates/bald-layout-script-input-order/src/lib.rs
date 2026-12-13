@@ -612,7 +612,7 @@ pub fn sort_pattern_contributions<'link, T>(
             items.iter().all(|item| pattern(item) == first)
         };
         if uniform {
-            let kind = first.and_then(|index| spec.pattern_sorts.get(index)).map_or(spec.sort, |&(kind, _)| kind);
+            let kind = first.and_then(|index| spec.pattern_sorts().get(index)).map_or(spec.sort, |&(kind, _)| kind);
             if bald_script_sort_policy::tie(kind, std::cmp::Ordering::Less).is_gt() {
                 items.reverse();
             }
@@ -637,7 +637,7 @@ pub fn sort_pattern_contributions<'link, T>(
         let (bf, bn, ba) = descriptor(&items[b]);
         compare_file_sources(file_sort, Some(af), Some(bf)).then_with(|| patterns[a].cmp(&patterns[b])).then_with(
             || {
-                let kind = spec.pattern_sorts.get(patterns[a]).map_or(spec.sort, |&(kind, _)| kind);
+                let kind = spec.pattern_sorts().get(patterns[a]).map_or(spec.sort, |&(kind, _)| kind);
                 compare_source_sections(kind, (an, aa), (bn, ba), (0, a), (0, b))
             },
         )

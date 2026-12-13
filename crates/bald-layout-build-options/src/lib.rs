@@ -77,7 +77,7 @@ where
                     output.body.iter().all(|command| {
                         command.input().is_none_or(|spec| {
                             !spec.common
-                                && spec.sections.iter().all(|pattern| {
+                                && spec.sections().iter().all(|pattern| {
                                     match pattern.exact_name() {
                                         Some(name) => [0, opts.target.arch.e_machine()].into_iter().all(|machine| {
                                             ["module.o", "crtbegin.o"].into_iter().all(|file| {

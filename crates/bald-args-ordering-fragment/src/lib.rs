@@ -64,19 +64,7 @@ pub fn apply(elf: &mut bald_args_elf::ElfArgs) -> Result<()> {
                 output.overwrite_orphan = true;
                 let rank = InputSpecId::from_usize_unchecked(flags.len());
                 flags.push((false, SortKind::None, FileSort::None));
-                output.body.push(SecCommand::Input(InputSpec {
-                    rank,
-                    file: bald_script_file_match::FilePattern::any(),
-                    exclude: Vec::new(),
-                    sections: vec![bald_symbol_pattern::Pattern::Any],
-                    common: output.name.as_bytes() == b".bss",
-                    keep: false,
-                    sort: SortKind::None,
-                    pattern_sorts: vec![(SortKind::None, false)],
-                    file_sort: FileSort::None,
-                    want_flags: 0,
-                    reject_flags: 0,
-                }));
+                output.body.push(SecCommand::Input(InputSpec::wildcard(rank, output.name.as_bytes() == b".bss")));
             }
         });
         fragment.replace_spec_flags(flags);

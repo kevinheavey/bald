@@ -28,3 +28,29 @@ fn cached_prefixes_match_byte_slice_semantics_at_every_short_boundary() {
         );
     }
 }
+
+#[test]
+fn nested_exclusions_choose_the_matching_patterns_sort() {
+    use bald_script_pattern_order::{index, kind};
+    use bald_script_sort_kind::{SectionOrder, SortKind};
+
+    let text = "SECTIONS { .out : { *(
+        SORT_BY_NAME(SORT_BY_ALIGNMENT(EXCLUDE_FILE(*skip.o) .one))
+        SORT_BY_ALIGNMENT(.two)
+        SORT_NONE(.one)
+    ) } }";
+    for lld in [false, true] {
+        let sections = bald_script_parse::parse_linking_for(text, None, false, lld).unwrap().sections.unwrap();
+        let spec = specs(&sections)[0].unwrap();
+        let nested = if lld {
+            SortKind::Lld { outer: SectionOrder::Name, inner: Some(SectionOrder::Alignment) }
+        } else {
+            SortKind::ByNameThenAlignment
+        };
+        assert_eq!(spec.pattern_sorts(), [(nested, false), (SortKind::ByAlignment, false), (SortKind::None, true)]);
+        assert_eq!(kind(spec, "take.o".into(), b".one"), nested);
+        assert_eq!(index(spec, "skip.o".into(), b".one"), Some(2));
+        assert_eq!(kind(spec, "skip.o".into(), b".one"), SortKind::None);
+        assert_eq!(kind(spec, "skip.o".into(), b".two"), SortKind::ByAlignment);
+    }
+}

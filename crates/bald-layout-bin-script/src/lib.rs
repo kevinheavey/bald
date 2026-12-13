@@ -300,7 +300,7 @@ pub fn apply_script_order(
     };
     for rank in 0..nspecs {
         let spec = InputSpecId::from_usize_unchecked(rank);
-        let patterns = specs[rank].filter(|spec| sc.lld && spec.sections.len() > 1);
+        let patterns = specs[rank].filter(|spec| sc.lld && spec.sections().len() > 1);
         let mixed = patterns.or_else(|| specs[rank].filter(|spec| bald_script_pattern_order::mixed(spec)));
         let (kind, file_sort) = (sc.sort_kind(spec), sc.file_sort(spec));
         let range = ends[rank] as usize..ends[rank + 1] as usize;
@@ -684,7 +684,7 @@ pub fn apply_script_order(
                             range: begin..items.len(),
                             kind: sc.sort_kind(rank),
                             pattern_order: sc.lld,
-                            patterns: (bald_script_pattern_order::mixed(spec) || sc.lld && spec.sections.len() > 1)
+                            patterns: (bald_script_pattern_order::mixed(spec) || sc.lld && spec.sections().len() > 1)
                                 .then(|| Box::new(spec.clone())),
                             files: sc.file_sort(rank),
                             keys,

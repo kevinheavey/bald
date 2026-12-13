@@ -45,7 +45,7 @@ fn selected_by_command(script: &Sections) -> bool {
         spec.common
             && (!spec.file.is_any()
                 || !spec.exclude.is_empty()
-                || !spec.sections.is_empty()
+                || !spec.sections().is_empty()
                 || spec.file.scopes().is_some_and(|scope| scope.common_is_selected()))
     };
     script.commands().iter().enumerate().any(|(index, command)| match command {

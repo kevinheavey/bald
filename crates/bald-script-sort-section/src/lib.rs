@@ -22,16 +22,13 @@ pub fn apply(sections: &mut Sections, by_alignment: bool) {
                 let SecCommand::Input(spec) = item else {
                     continue;
                 };
-                if spec.pattern_sorts.len() < spec.sections.len() {
-                    spec.pattern_sorts.resize(spec.sections.len(), (spec.sort, false));
-                }
-                for (pattern, (kind, none)) in spec.sections.iter().zip(&mut spec.pattern_sorts) {
+                spec.update_sorts(|pattern, kind, none| {
                     if matches!(pattern, Pattern::Exact(name) if name == ".init" || name == ".fini") {
-                        continue;
+                        return;
                     }
                     *kind = bald_script_sort_policy::with_command_line(*kind, *none, by_alignment);
-                }
-                spec.sort = bald_script_sort_policy::summary(&spec.pattern_sorts);
+                });
+                spec.sort = bald_script_sort_policy::summary(spec.pattern_sorts());
                 ranks.push((spec.rank, spec.sort));
             }
         }

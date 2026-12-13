@@ -6,7 +6,7 @@ pub fn statement(objects: &[CoffObject<'_>], inputs: &mut [(usize, usize)], spec
     inputs.sort_by_key(|&(oi, si)| (objects[oi].origin.rank(), oi, si));
     if spec.file_sort == FileSort::None
         && spec.sort == bald_script_sort_kind::SortKind::None
-        && spec.pattern_sorts.iter().all(|&(kind, _)| kind == bald_script_sort_kind::SortKind::None)
+        && spec.pattern_sorts().iter().all(|&(kind, _)| kind == bald_script_sort_kind::SortKind::None)
     {
         return;
     }

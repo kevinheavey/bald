@@ -12,8 +12,8 @@ fn unquoted_section_patterns_use_llvm_classes_and_validation() {
             panic!("missing output")
         };
         let SecCommand::Input(spec) = &section.body[0] else { panic!("missing selector") };
-        assert!(spec.sections[0].matches(yes), "{pattern}");
-        assert!(!spec.sections[0].matches(no), "{pattern}");
+        assert!(spec.sections()[0].matches(yes), "{pattern}");
+        assert!(!spec.sections()[0].matches(no), "{pattern}");
     }
     for pattern in [".q[b-a]", ".q[", ".q[]", "[a"] {
         let source = format!("SECTIONS {{ .out : {{ *({pattern}) }} }}");

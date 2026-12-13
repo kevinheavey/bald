@@ -21,8 +21,8 @@ fn raw_section_names_remain_distinct_from_unicode_decoys() {
             let SecCommand::Input(input) = &output.body[0] else {
                 panic!("missing input");
             };
-            assert!(input.sections[0].matches(name));
-            assert!(!input.sections[0].matches(b".raw_other"));
+            assert!(input.sections()[0].matches(name));
+            assert!(!input.sections()[0].matches(b".raw_other"));
             let Command::Assign(assignment) = &sections.commands()[1] else {
                 panic!("missing query");
             };
@@ -53,7 +53,7 @@ fn adjacent_raw_outputs_and_globs_keep_native_identity() {
         let SecCommand::Input(input) = &first.body[0] else {
             panic!("missing input pattern");
         };
-        assert!(input.sections[0].matches(b".input_\xffsuffix"));
-        assert!(!input.sections[0].matches(".input_�suffix".as_bytes()));
+        assert!(input.sections()[0].matches(b".input_\xffsuffix"));
+        assert!(!input.sections()[0].matches(".input_�suffix".as_bytes()));
     }
 }
