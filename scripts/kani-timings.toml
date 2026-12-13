@@ -1,16 +1,9 @@
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements and move the worker-count
-# cost from args-spelling to args-threads. The two serial suites lack
-# individual times. Reserve roughly half of each shard's unexplained
-# time for them, pending a new profile. PE gap, ordered state and Mach-O
+# cost from args-spelling to args-threads. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
-# Local Kani 0.68.0: 930 s for loop discovery and 719 s for the ten
-# PE harnesses in two groups with two workers (2409 s total serially).
-bald-args-pe-options = 1650
 bald-layout-dyn-strings = 1100
-# The response harnesses run serially. Estimate the whole suite.
-bald-response = 1200
 # Local suite time with two concurrent cache decoder checks.
 bald-layout-bin-merge-scan = 140
 bald-output-record-copy = 120
@@ -23,15 +16,12 @@ bald-layout-dyn-gnu-order = 630
 bald-pdb-msf = 300
 bald-gc-mark = 750
 bald-dynamic = 150
-bald-pauth-relr = 150
-bald-elf-replace-relr = 140
 bald-output-dyn-relocs = 120
 bald-layout-settle = 80
 bald-elf-replace-imports-kept = 65
 bald-layout-veneer = 55
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
-bald-pdb-type-index = 440
 bald-resolve-extract-onepass = 280
 bald-elf-incr-endbr = 380
 bald-aarch64-memtag = 220
@@ -55,7 +45,6 @@ bald-resolve-comdat = 110
 bald-pdb-index = 110
 # Local estimates for the repair, installation and page-boundary suites.
 bald-output-patch-validate = 350
-bald-output-patch = 1000
 bald-input-relocations = 245
 bald-elf-incr-endbr-scalar = 195
 # Two concurrent archive rollback and undo log checks.
@@ -85,7 +74,6 @@ bald-input-selection = 116
 bald-args-pe-defaults = 110
 bald-elf-replace-spans = 110
 bald-wasm-replace-check = 110
-bald-wasm-compress = 106
 bald-elf-incr-loader = 100
 bald-macho-incr-slots-state = 100
 bald-elf-replace-unwind = 100
@@ -123,7 +111,6 @@ bald-macho-incr-imports = 8
 bald-macho-incr-live = 8
 bald-macho-incr-slots = 8
 bald-macho-incr-tables = 8
-bald-macho-thunks = 8
 bald-macho-unwind-write = 8
 bald-output-apply-util = 8
 bald-pe-directory-merge = 8
@@ -140,11 +127,26 @@ bald-x86-got-relax = 8
 bald-validate-history = 210
 bald-timing = 65
 
-# Hosted run 49137010382. For each harness, sum the seconds from
+# Hosted runs 49137010382 and 49150304998, mean suite time rounded
+# to five seconds. Use just the latter for the paired PE checks and
+# the extended output patch proofs, which changed between runs.
+bald-args-pe-options = 1340
+bald-elf-replace-relr = 65
+bald-macho-thunks = 70
+bald-output-patch = 295
+bald-pauth-relr = 60
+bald-pdb-type-index = 125
+bald-response = 1110
+bald-wasm-compress = 50
+bald-wasm-image-layout = 100
+
+# Hosted run 49137010382, with OPT5, X14, X16 and completed X25–X36
+# cases from 49150304998. For each harness, sum the seconds from
 # "checking" to "caught" across its cases, including the shared baseline.
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+a_forwarded_call_preserves_the_original_name = 5
 a_relaid_entry_keeps_the_weak_call_to_the_moved_callee = 25
 accepted_members_follow_serial_demand = 195
 actual_layout_keeps_resolved_table_identities = 130
@@ -152,6 +154,7 @@ add_sub_bases_and_wrapped_coordinates = 75
 align_interval_counts_only_surviving_bytes = 45
 all_consumers_receive_one_aligned_shift = 20
 all_descriptor_widths_match_wide_endpoints = 15
+an_inactive_byte_cannot_acquire_a_new_value = 15
 auth_partition_survives_equal_size_relayout = 55
 authenticated_loader_recovers_unique_sites = 30
 backward_branch_survives_group_insertion = 20
@@ -186,6 +189,7 @@ direct_writer_initializes_the_shared_branch_route = 60
 directory_recovers_each_byte = 30
 directory_word_reads_use_the_checked_decoder = 15
 dirty_pages_observe_overlapping_writes_and_reject_overruns = 40
+disjoint_patch_preview_matches_application_and_fresh_bytes = 190
 disjoint_repairs_agree_with_ownership = 80
 disp32_wraps_before_addend_but_addr32nb_checks_both = 10
 each_archive_save_preserves_the_prior_record_and_earlier_log = 20
@@ -204,6 +208,7 @@ encoded_pair_is_readable_exactly_when_all_cursors_fit = 10
 encoded_pointer_width_and_application = 5
 escaped_references_preserve_expansion_order = 30
 escaped_word_stops_at_the_outer_tail = 10
+every_inactive_byte_has_a_verified_origin = 5
 every_index_row_has_its_own_table_and_ordinal = 10
 every_planned_slice_matches_the_serial_prefix = 70
 every_scan_candidate_matches_the_footer_decoder = 10
@@ -215,7 +220,7 @@ flags_require_consensus = 5
 folded_tails_follow_the_first_word = 20
 generated_ring_visits_just_the_roots_group = 15
 gnu_longest_token_and_value = 30
-grouped_and_conditional_drain_matches_transitive_closure = 70
+grouped_and_conditional_drain_matches_transitive_closure = 130
 grouped_comparisons_cover_each_shard_boundary = 5
 headers_preserve_definition_identity = 65
 heap_operand_obeys_signed_width_and_byte_limit = 50
@@ -250,7 +255,7 @@ optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
 ordinary_amd64_rel32_writes_only_representable_displacements = 70
 ordinary_child_response_has_two_words = 95
-ordinary_drain_consumes_every_reachable_seed = 80
+ordinary_drain_consumes_every_reachable_seed = 225
 outer_escaped_response_tokens = 90
 outer_files_produce_exact_response_frames = 250
 outer_plain_response_tokens = 75
@@ -296,6 +301,7 @@ short_tail_preserves_order_and_neighbor = 40
 shrink_forces_rela_even_after_rebound = 50
 six_ranlib_rows_share_the_indexed_string_table = 50
 sixteen_pages_follow_free_ordinals = 45
+slot_suffix_is_exact = 5
 source_order_beats_worker_completion = 25
 spans_order_nonempty_sections_by_file_offset = 20
 split_runs_write_only_complete_export_lists = 115
@@ -309,13 +315,18 @@ three_pieces_tile_the_suffix_or_decline = 20
 three_runs_extend_only_the_reserved_suffix = 65
 three_runs_preserve_base_and_versioned_owners = 30
 thumb_branch_roundtrip = 5
+tls_exception_matches_only_the_mapped_template = 5
+tls_move_retains_last_verified_value = 5
 torn_append_selects_the_latest_sealed_record = 40
 total_score_order = 5
+trace_name_round_trips = 20
 two_edits_replace_the_sites_and_addends_seen_by_the_next_image = 55
+two_groups_reach_the_same_least_closed_set = 75
 two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85
 two_runs_publish_each_hash_and_byte_once = 20
 two_section_layout = 15
+unwind_gap_covers_exactly_the_inactive_interval = 5
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
 visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60
