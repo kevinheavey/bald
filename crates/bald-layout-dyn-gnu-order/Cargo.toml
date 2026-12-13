@@ -17,7 +17,15 @@ bald-parallel-write.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+anyhow.workspace = true
+bald-dso-gnu-hash.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-types.workspace = true
+bald-layout-merge-types.workspace = true
+bald-output-dyn-meta.workspace = true
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-test-support-par.workspace = true
+bytemuck.workspace = true
 
 [lints]
 workspace = true

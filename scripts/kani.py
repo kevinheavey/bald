@@ -41,6 +41,8 @@ LONG_CRATE_SECONDS = {
     "bald-response": 1200,
     # Local suite time with two concurrent cache decoder checks.
     "bald-layout-bin-merge-scan": 140,
+    # Serial per-harness runs with loop bounds for the two lookup fixtures.
+    "bald-layout-dyn-gnu-order": 420,
     # Rounded local timings for the slowest harness in each enlarged
     # suite. In parallel mode the other harnesses can run alongside it.
     "bald-pdb-type-index": 440,
@@ -231,6 +233,12 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
 
     for harness, report in zip(parts[1::2], parts[2::2], strict=True):
         args = [*command, "--exact", "--harness", harness]
+        lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
+                             "lookup::colliding_exports_resolve_to_original_definitions")
+        if lookup:
+            # Automatic assertion reachability traces exceed 5 GiB on the eight-row
+            # case. Require all explicit witnesses after the end-to-end checks.
+            args.append("--no-assertion-reach-checks")
         bounds = []
         for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
             if harness == "input_admission_controls_the_stack_header_and_warning_origin":
@@ -239,6 +247,16 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
                     bounds.append(f"{loop}:4")
                 elif "closure@bald_elf_stack_policy::contributes::" in function:
                     bounds.append(f"{loop}:2")
+            elif lookup:
+                # The string table needs up to 17 byte visits, but only the
+                # null symbol precedes the buckets. Compare one byte per
+                # name. At most four matches and five entries in a chain.
+                if "closure@bald_dso_gnu_hash::Lookup<'_>::new::" in function or function == "memcmp":
+                    bounds.append(f"{loop}:2")
+                elif function.endswith("::find_hashed"):
+                    bounds.append(f"{loop}:5")
+                elif "GnuHash::<'_>::candidates::" in function or "GnuHash<'_>::candidates::" in function:
+                    bounds.append(f"{loop}:6")
             elif harness.startswith("coff_address_requests_") or harness == "address_key_split_matches_the_standard_library":
                 # Only bytewise operations on the option literals need a larger bound.
                 byte_loops = ("memcmp", "core::slice::memchr::memchr_naive",
@@ -248,7 +266,16 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
                     bounds.append(f"{loop}:24")
         if bounds:
             args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
-        result = subprocess.run(args, cwd=ROOT, env=env)
+        if lookup:
+            result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(result.stdout, end="", flush=True)
+            if ("3 of 3 cover properties satisfied" not in result.stdout
+                    or "Complete - 1 successfully verified harnesses, 0 failures, 1 total." not in result.stdout
+                    or "out of memory" in result.stdout.lower()):
+                print(f"kani: incomplete verification of {harness}", file=sys.stderr)
+                return 1
+        else:
+            result = subprocess.run(args, cwd=ROOT, env=env)
         if result.returncode:
             return result.returncode
     return 0
@@ -312,6 +339,8 @@ def main() -> int:
         if crate == "bald-args-pe-options":
             rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                          dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
+        elif crate == "bald-layout-dyn-gnu-order":
+            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, cbmc_args=("--arrays-uf-never",))
         elif crate == "bald-elf-stack-policy":
             rc = verify_with_loop_bounds(command, env)
         elif crate in bounded_checks:

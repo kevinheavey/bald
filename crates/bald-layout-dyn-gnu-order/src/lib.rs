@@ -9,9 +9,18 @@
 use bald_elf_hash::{GnuHashShape, elf_hash_cstr, gnu_hash_cstr};
 use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_types::{CopyAlias, DynStringOffset, DynamicSymbolHash, DynsymMap};
+#[cfg(not(all(test, kani)))]
 use bald_par::Par;
 use bald_parallel_write::SharedMut;
+#[cfg(not(all(test, kani)))]
 use rayon::prelude::*;
+#[cfg(all(test, kani))]
+use serial::{Collect, Par};
+
+#[cfg(test)]
+mod lookup;
+#[cfg(all(test, kani))]
+mod serial;
 
 /// The positional tables over `.dynsym`, which index `i` reaches as
 /// `dynsyms[i - 1]` for its first `dynsyms.len()` symbols and as an alias
@@ -234,7 +243,7 @@ fn fine_order(positions: &mut [u32], buckets: &[u32], group: usize, shift: u32) 
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(kani)))]
 mod tests {
     #[test]
     fn permutation_preserves_prefixes_suffixes_and_chunk_boundaries() {
