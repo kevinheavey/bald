@@ -4,6 +4,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 import runpy
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -166,6 +167,42 @@ class Selection(unittest.TestCase):
                          ["note\nbook", "crates/base/src/old name.rs"])
         with self.assertRaises(SystemExit):
             parse(b"crates/base/src/lib.rs\n")
+
+
+class PushBatch(unittest.TestCase):
+    def test_batch_includes_reverts_moves_and_merge_results(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                                *args], cwd=root, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            old = root / "old name"
+            old.write_text("original")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            base = git("rev-parse", "HEAD")
+            git("checkout", "-qb", "side")
+            (root / "merged").touch()
+            git("add", ".")
+            git("commit", "-qm", "side")
+            side = git("rev-parse", "HEAD")
+            git("checkout", "-q", "main")
+            transient = root / "temporary"
+            transient.touch()
+            git("add", ".")
+            git("commit", "-qm", "first push")
+            transient.unlink()
+            old.rename(root / "new name")
+            git("add", "-A")
+            git("commit", "-qm", "second push")
+            git("merge", "-q", "--no-edit", "side")
+            paths = selector["batch_paths"]
+            self.assertEqual(paths(root, base), ["merged", "new name", "old name", "temporary"])
+            for unknown in ("", "bad", "0" * 40, side, git("rev-parse", "HEAD")):
+                self.assertIsNone(paths(root, unknown))
 
 
 class RequiredCovers(unittest.TestCase):
