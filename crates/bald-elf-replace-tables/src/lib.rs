@@ -60,6 +60,16 @@ pub fn rewrite(
             align: template.align,
         };
         writes.put(segment_at(image, index), segment.encode().to_vec());
+        // The protected reserve belongs to .got until the template
+        // takes a suffix. No file byte may also belong to .tdata.
+        if (state.relro.vaddr..state.relro.end()).contains(&template.start) {
+            let got = image.elf.sections[image.elf.find(b".got").ok_or("missing protected GOT")?];
+            let size = template.start.checked_sub(got.addr).ok_or("template precedes the GOT")?;
+            if size > got.size || got.offset.checked_add(size) != Some(offset) {
+                return Err("template is outside the GOT reserve".into());
+            }
+            moved.push((b".got", (got.addr, got.offset, size)));
+        }
         moved.push((b".tdata", (template.start, offset, template.initialized)));
         let zeroed = template.size - template.zeroed;
         moved.push((b".tbss", (template.start + template.zeroed, offset + template.initialized, zeroed)));

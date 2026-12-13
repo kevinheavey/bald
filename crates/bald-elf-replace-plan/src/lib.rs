@@ -559,7 +559,11 @@ fn template(
     let (offsets, laid) = bald_elf_replace_tls::Rebuilt::lay_out(&shapes);
     // Where the loader protects it once relocated, as a full link's is.
     let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
-    let start = area.take(laid.initialized.max(1), laid.align)?;
+    // The template has its own .tdata section. Keep it above every
+    // ordinary allocation, which .got or .bald.data must still describe
+    // as one contiguous prefix. Leave the GOT a whole number of words.
+    let old_align = image.elf.find(b".tdata").map_or(1, |i| image.elf.sections[i].align);
+    let start = area.take_tail(laid.initialized.max(1), laid.align.max(old_align).max(8))?;
     for (&((_, i), k, _), offset) in sections.iter().zip(offsets) {
         plan.thread_local.insert((k, i), start + offset);
     }

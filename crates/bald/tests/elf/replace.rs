@@ -5692,3 +5692,60 @@ fn a_damaged_record_of_refusals_holds_back_no_later_patch() {
     let log = relink(&t);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
+
+/// Resizing initialized TLS takes space from the writable patch segment
+/// or from the protected GOT reserve. The template owns its file bytes
+/// exclusively, even when ordinary data grows on the next patch.
+#[test]
+fn moved_tls_template_has_disjoint_section_bytes() {
+    use bald_test_support_host_tools::elf_image::{Image, PT_TLS, SHT_NOBITS};
+    for mode in ["-static", "-pie"] {
+        let Some(mut t) = TestDir::x86_64_quiet() else { return };
+        let access = if mode == "-pie" { "mov thing@GOTPCREL(%rip),%rax" } else { "" };
+        for (i, n) in [4, 1, 32, 2].into_iter().enumerate() {
+            t.objects.clear();
+            t.compile(
+                "unit.s",
+                &format!(
+                    r#".file "unit.c"
+.globl _start
+_start:
+.cfi_startproc
+{access}
+mov $60,%eax
+xor %edi,%edi
+syscall
+.cfi_endproc
+.data
+.globl thing
+thing: .fill {n},8,5
+.section .tdata,"awT",@progbits
+.fill {n},4,3
+.section .note.GNU-stack,"",@progbits
+"#
+                ),
+                &[],
+            );
+            let (output, result) = t.link(&["--no-fork", "--no-relax", mode, "--incremental", "--stats"]);
+            let log = String::from_utf8_lossy(&result.stderr);
+            assert!(result.status.success(), "{log}");
+            assert_eq!(route(&log), if i == 0 { "full" } else { "replace" }, "{log}");
+            let image = Image::read(&output);
+            let section = image.expect(".tdata");
+            let tls = image.segments.iter().find(|p| p.kind == PT_TLS).unwrap();
+            assert_eq!((tls.vaddr, tls.offset, tls.filesz), (section.addr, section.offset, section.size));
+            assert_eq!(image.words(".tdata"), vec![3; n]);
+            if i > 0 {
+                image.expect(if mode == "-pie" { ".got" } else { ".bald.data" });
+            }
+            for other in &image.sections {
+                if other.kind != SHT_NOBITS && other.size != 0 && other.name != ".tdata" {
+                    assert!(
+                        other.offset + other.size <= tls.offset || tls.offset + tls.filesz <= other.offset,
+                        "{mode} {tls:?} overlaps {other:?}"
+                    );
+                }
+            }
+        }
+    }
+}

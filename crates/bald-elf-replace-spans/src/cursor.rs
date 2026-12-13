@@ -38,6 +38,19 @@ impl Cursor {
         self.take_aligned(aligned, size)
     }
 
+    /// Reserve a suffix so the growing prefix can never run into it.
+    /// The caller records the returned boundary for the next patch.
+    pub fn take_tail(&mut self, size: u64, align: u64) -> Result<u64, String> {
+        if align.is_power_of_two()
+            && let Some(at) = self.end.checked_sub(size).map(|last| last & !(align - 1))
+            && at >= self.next
+        {
+            self.end = at;
+            return Ok(at);
+        }
+        Err(self.full(size, self.next))
+    }
+
     fn take_aligned(&mut self, aligned: Option<u64>, size: u64) -> Result<u64, String> {
         let at = aligned.ok_or("aligning the next patch address exceeds the address space")?;
         if let Some(next) = at.checked_add(size)
