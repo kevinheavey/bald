@@ -1,5 +1,5 @@
 use bald_elf_types::{Arch, PT_LOAD, SHT_NOBITS, SHT_PROGBITS};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_layout_placement::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_phdr::{DeclaredPhdrInputs, declared_phdrs};
 use bald_layout_script_segments::{SegmentPolicy, layout};
@@ -45,7 +45,7 @@ fn check(lld: bool, prefix: &str, kind: u32, gap: u64, tail_gap: u64) {
     .into_iter()
     .enumerate()
     .map(|(i, (name, addr, size, sh_type, flags))| OutputSection {
-        script_command: std::num::NonZeroU32::new(i as u32 + 1),
+        script_command: Some(SectionOrigin::command(i)),
         ..bald_test_support_output_section::section(name, flags, sh_type, size, 1, addr)
     })
     .collect();
@@ -123,7 +123,7 @@ fn removed_empty_loads_do_not_align_file_placement() {
             .into_iter()
             .enumerate()
             .map(|(i, (name, addr, size))| OutputSection {
-                script_command: std::num::NonZeroU32::new(i as u32 + 1),
+                script_command: Some(SectionOrigin::command(i)),
                 ..bald_test_support_output_section::section(name, 6, SHT_PROGBITS, size, 1, addr)
             })
             .collect();

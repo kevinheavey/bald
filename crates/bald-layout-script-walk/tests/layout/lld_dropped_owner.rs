@@ -35,8 +35,7 @@ fn absent_backend_keeps_previous_owner_but_real_empty_and_retained_outputs_own_d
             })
             .collect();
         let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)];
-        let anchors: Vec<_> =
-            outputs.iter().map(|output| i64::from(output.script_command.unwrap().get() - 1)).collect();
+        let anchors: Vec<_> = outputs.iter().map(|output| output.script_index().unwrap() as i64).collect();
         let generated = [LinkerMade { sh_type: 1, name: b".got.plt", id: Some(order[1]), size: 0, align: 8, flags: 3 }];
         let pass = walk(
             &mut outputs,

@@ -1,6 +1,5 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_WRITE, SHT_PROGBITS};
 use bald_layout_script_types::{OutSecs, ScriptSecPlan};
-use std::num::NonZeroU32;
 
 #[test]
 fn final_order_keeps_only_insert_descriptions_whose_keep_matched_an_input() {
@@ -16,7 +15,7 @@ fn final_order_keeps_only_insert_descriptions_whose_keep_matched_an_input() {
     let mut order = Vec::new();
     for (command, name) in [b".kept".as_slice(), b".unmatched", b".unkept"].into_iter().enumerate() {
         let id = outputs.add_unique(name, SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
-        outputs.secs[id].script_command = NonZeroU32::new(command as u32 + 1);
+        outputs.secs[id].set_script_index(command);
         if command != 1 {
             outputs.secs[id].inputs.add_ordinary();
         }

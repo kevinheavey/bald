@@ -1,4 +1,4 @@
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_layout_script_phdr_members::phdr_members_with_anchors;
 use bald_output_section_bits::HostedInputs;
 use bald_script_sections::Sections;
@@ -14,9 +14,9 @@ fn parse(declarations: &str, body: &str) -> Sections {
     .sections
     .unwrap()
 }
-fn output(name: &[u8], command: Option<u32>, size: u64) -> OutputSection {
+fn output(name: &[u8], command: Option<usize>, size: u64) -> OutputSection {
     OutputSection {
-        script_command: command.and_then(std::num::NonZeroU32::new),
+        script_command: command.map(SectionOrigin::command),
         ..bald_test_support_output_section::section(name, if name == b".text" { 6 } else { 3 }, 1, size, 1, 0x10000)
     }
 }
@@ -37,7 +37,7 @@ fn rejected_tag_seeds_the_prefix_independently_of_declaration_order() {
             parse(declarations, ".text : { *(.text) } .drop : ONLY_IF_RW { *(.text) } :bad .data : { *(.data) } :good");
         let script = script.freeze();
         script.decide_constraints(&[(false, vec![1])]);
-        assert_eq!(members(&script, &[output(b".text", Some(1), 1), output(b".data", Some(3), 1)]), expected);
+        assert_eq!(members(&script, &[output(b".text", Some(0), 1), output(b".data", Some(2), 1)]), expected);
     }
 }
 
@@ -48,7 +48,7 @@ fn ordinary_forward_prefix_belongs_to_the_first_tagged_load() {
         ".text : { *(.text) } .rodata : { *(.rodata) } :bad .data : { *(.data) } :good",
     );
     assert_eq!(
-        members(&script, &[output(b".text", Some(1), 1), output(b".rodata", Some(2), 1), output(b".data", Some(3), 1)]),
+        members(&script, &[output(b".text", Some(0), 1), output(b".rodata", Some(1), 1), output(b".data", Some(2), 1)]),
         vec![vec![0, 1], vec![2]]
     );
 }
@@ -60,14 +60,14 @@ fn only_a_future_rejected_tag_can_seed_the_prefix() {
         let script = script.freeze();
         script.decide_constraints(&[(false, vec![1])]);
         assert_eq!(
-            members(&script, &[output(b".text", Some(1), 1)]),
+            members(&script, &[output(b".text", Some(0), 1)]),
             if tag == "bad" { vec![vec![0]] } else { vec![vec![]] }
         );
         let script = parse("bad PT_LOAD;", &format!(".drop : ONLY_IF_RW {{ *(.text) }} :{tag} .text : {{ *(.text) }}"));
         let script = script.freeze();
         script.decide_constraints(&[(false, vec![0])]);
         assert!(
-            phdr_members_with_anchors(&script, &[output(b".text", Some(2), 1)], &[OutputSectionId::from_u32(0)], &[])
+            phdr_members_with_anchors(&script, &[output(b".text", Some(1), 1)], &[OutputSectionId::from_u32(0)], &[])
                 .unwrap_err()
                 .to_string()
                 .contains("no sections assigned to phdrs")
@@ -82,7 +82,7 @@ fn trailing_empty_none_does_not_change_the_leading_prefix() {
         ".text : { *(.text) } .data : { *(.data) } :bad .empty : { *(.missing) } :NONE",
     );
     assert_eq!(
-        members(&script, &[output(b".text", Some(1), 1), output(b".data", Some(2), 1)]),
+        members(&script, &[output(b".text", Some(0), 1), output(b".data", Some(1), 1)]),
         vec![vec![0, 1], vec![]]
     );
 }
@@ -100,10 +100,10 @@ fn stripped_zero_input_seeds_state_and_keep_retains_its_anchor() {
             );
             let script = script.freeze();
             script.decide_constraints(&[(false, vec![1])]);
-            let mut zero = output(b".zero", Some(1), 0);
+            let mut zero = output(b".zero", Some(0), 0);
             zero.inputs = if present { HostedInputs::ORDINARY } else { HostedInputs::NONE };
             zero.inputs.set_boundary(present && keep);
-            let outputs = [zero, output(b".text", Some(3), 1), output(b".data", Some(4), 1)];
+            let outputs = [zero, output(b".text", Some(2), 1), output(b".data", Some(3), 1)];
             let order: Vec<_> =
                 (usize::from(!(present && keep))..3).map(OutputSectionId::from_usize_unchecked).collect();
             let expected = if !present {
@@ -127,9 +127,9 @@ fn positional_default_prefix_ignores_appended_orphan_anchors() {
     script.default_precedes = true;
     let outputs = [
         output(b".text", None, 1),
-        output(b".first", Some(1), 1),
-        output(b".middle", Some(2), 1),
-        output(b".last", Some(3), 1),
+        output(b".first", Some(0), 1),
+        output(b".middle", Some(1), 1),
+        output(b".last", Some(2), 1),
     ];
     let order: Vec<_> = (0..4).map(OutputSectionId::from_usize_unchecked).collect();
     assert_eq!(

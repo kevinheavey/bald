@@ -1,7 +1,6 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_insert_contract::{bounds, empty_group_position, empty_label};
 use bald_layout_script_types::OutSecs;
-use std::num::NonZeroU32;
 
 #[test]
 fn absent_default_anchor_keeps_an_inputless_group_between_its_neighbors() {
@@ -35,7 +34,7 @@ fn removed_addressed_marker_advances_image_bounds_but_keeps_the_emitted_owner() 
         outputs.secs[bss].size = 0x150;
         let marker = outputs.add_unique(b".image_end", SHF_ALLOC | SHF_WRITE, SHT_NOBITS);
         outputs.secs[marker].addr = 0x5000;
-        outputs.secs[marker].script_command = NonZeroU32::new(1);
+        outputs.secs[marker].set_script_index(0);
         // The final section table omitted the empty description.
         let values =
             bounds::evaluate(Some(&script), &outputs.secs, &[bss], Arch::X86_64, (0x4000, 1, false, 1)).unwrap();
@@ -53,7 +52,7 @@ fn zero_dot_advance_does_not_supply_load_permissions() {
             .unwrap();
     let mut outputs = OutSecs::default();
     let reserve = outputs.add_unique(b".reserve", SHF_ALLOC | SHF_WRITE, SHT_NOBITS);
-    outputs.secs[reserve].script_command = NonZeroU32::new(1);
+    outputs.secs[reserve].set_script_index(0);
     assert!(empty_label(Some(&script), &outputs.secs[reserve]));
     outputs.secs[reserve].size = 1;
     assert!(!empty_label(Some(&script), &outputs.secs[reserve]));

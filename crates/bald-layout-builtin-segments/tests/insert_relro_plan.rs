@@ -1,13 +1,12 @@
 use bald_elf_types::Arch;
 use bald_layout_builtin_segments::has_relro;
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_script_decls::Insert;
 use bald_script_sections::{Command, Sections};
-use std::num::NonZeroU32;
 
-fn output(name: &[u8], command: Option<NonZeroU32>) -> OutputSection {
+fn output(name: &[u8], command: Option<usize>) -> OutputSection {
     OutputSection {
-        script_command: command,
+        script_command: command.map(SectionOrigin::command),
         lma: Default::default(),
         inputs: Default::default(),
         ..bald_test_support_output_section::section(name, if command.is_some() { 3 } else { 6 }, 1, 8, 8, 0)
@@ -16,7 +15,7 @@ fn output(name: &[u8], command: Option<NonZeroU32>) -> OutputSection {
 
 #[test]
 fn header_plan_uses_the_same_insert_relro_context_as_address_assignment() {
-    let outputs = [output(b".text", None), output(b".init_array", NonZeroU32::new(1))];
+    let outputs = [output(b".text", None), output(b".init_array", Some(0))];
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
     assert!(has_relro(&outputs, &order, false, (false, None, Arch::X86_64)));
     for (anchor, after, expected) in [(".text", true, false), (".got", false, true)] {
@@ -68,7 +67,7 @@ fn tls_nobits_does_not_create_insert_relro_but_tls_data_does() {
 
 #[test]
 fn gnu_insert_relro_matches_target_default_script_boundaries() {
-    let outputs = [output(b".text", None), output(b".w", NonZeroU32::new(1))];
+    let outputs = [output(b".text", None), output(b".w", Some(0))];
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
     // GNU ld 2.44: SPARC moves RELRO_END across .got for -z now,
     // while its writable PLT keeps the cutoff ahead of .data in both modes.
@@ -117,7 +116,7 @@ fn gnu_insert_relro_matches_target_default_script_boundaries() {
 
 #[test]
 fn eager_flags_keep_ppc64_and_sh4_lazy_slots_outside_insert_relro() {
-    let mut outputs = [output(b".text", None), output(b".w", NonZeroU32::new(1))];
+    let mut outputs = [output(b".text", None), output(b".w", Some(0))];
     outputs[1].inputs.set_lazy_binding_slots::<true>();
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
     let script = Sections::from_parsed(
@@ -160,7 +159,7 @@ fn eager_ppc64_default_slot_storage_is_relro_but_explicit_data_placement_is_not(
                 ..Default::default()
             }))]);
             script.inserts = vec![Insert::relative(0..1, true, ".data".into()).unwrap()];
-            outputs[1].script_command = NonZeroU32::new(1);
+            outputs[1].set_script_index(0);
             assert!(!has_relro(&outputs, &order, now, (false, Some(&script), arch)));
         }
     }
@@ -180,7 +179,7 @@ fn ppc64_address_assignment_preserves_eager_binding_until_insert_relro_classific
                 let early = now && placement != "norelro";
                 let mut outputs = [
                     output(b".dynamic", None),
-                    output(b".plt", explicit.then(|| NonZeroU32::new(1).unwrap())),
+                    output(b".plt", explicit.then_some(0)),
                     output(b".got", None),
                     output(b".data", None),
                 ];

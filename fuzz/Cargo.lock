@@ -37,7 +37,7 @@ checksum = "c3d036a3c4ab069c7b410a2ce876bd74808d2d0888a82667669f8e783a898bf1"
 
 [[package]]
 name = "bald-aarch64-auth-relr"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-merge-types"
-version = "6.1.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -4115,7 +4115,7 @@ version = "2.1.0"
 
 [[package]]
 name = "bald-plt-unwind-types"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -5052,7 +5052,7 @@ dependencies = [
 
 [[package]]
 name = "bald-tlsdesc-types"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]

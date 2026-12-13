@@ -1,6 +1,6 @@
 use bald_address_domains::FileOffset;
 use bald_address_domains::Lma;
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_layout_placement::Segment;
 use bald_layout_script_phdr::{DeclaredPhdrInputs, declared_phdrs, phdr_count};
 use bald_layout_script_phdr_members::phdr_members;
@@ -20,7 +20,7 @@ fn script(declarations: &str, tags: &str, lld: bool) -> Sections {
 }
 fn output(offset: u64) -> OutputSection {
     OutputSection {
-        script_command: std::num::NonZeroU32::new(1),
+        script_command: Some(SectionOrigin::command(0)),
         offset: FileOffset::new(offset),
         ..bald_test_support_output_section::section(b".text", 6, 1, 12, 4, 0x400000)
     }
@@ -86,7 +86,7 @@ fn forward_membership_skips_rejected_descriptions() {
             sections.decide_constraints(&[(writable, vec![0])]);
             assert!(sections.dropped(0));
             let mut text = output(4096);
-            text.script_command = std::num::NonZeroU32::new(2);
+            text.set_script_index(1);
             assert_eq!(phdr_members(&sections, &[text], &ORDER).unwrap(), [vec![], vec![0]]);
         }
     }
@@ -234,7 +234,7 @@ fn default_prefix_stays_with_the_first_tagged_load() {
             appended.size = 1;
             appended.addr = 0x601000;
             appended.lma = Lma::at_vma(appended.addr);
-            appended.script_command = std::num::NonZeroU32::new(2);
+            appended.set_script_index(1);
             outputs.push(appended);
         }
         let order: Vec<_> = (0..outputs.len()).map(OutputSectionId::from_usize_unchecked).collect();
@@ -289,7 +289,7 @@ fn load_memory_extent_follows_physical_group_order() {
     let mut low = output(4096);
     low.name = b".extra".to_vec().into_boxed_slice();
     low.size = 1;
-    low.script_command = std::num::NonZeroU32::new(2);
+    low.set_script_index(1);
     let mut segment = load(4096);
     segment.filesz = 4108;
     segment.memsz = 4108;
@@ -313,7 +313,7 @@ fn physical_load_holes_survive_independent_virtual_region_placement() {
         probe.addr = 0x500000;
         probe.lma = Lma::new(0x800000);
         probe.sh_type = if nobits { 8 } else { 1 };
-        probe.script_command = std::num::NonZeroU32::new(3);
+        probe.set_script_index(2);
         let mut segment = load(4096);
         segment.last = 1;
         segment.filesz = if nobits { 12 } else { 0x400001 };
@@ -337,13 +337,13 @@ fn load_memory_extent_uses_placed_lmas_instead_of_output_order() {
     let mut text = output(0x7a4a000);
     text.addr = 0x8049000;
     text.lma = Lma::at_vma(text.addr);
-    text.script_command = std::num::NonZeroU32::new(1);
+    text.set_script_index(0);
     let mut extra = output(4096);
     extra.name = b".extra".to_vec().into_boxed_slice();
     extra.size = 1;
     extra.addr = 0x601000;
     extra.lma = Lma::at_vma(extra.addr);
-    extra.script_command = std::num::NonZeroU32::new(2);
+    extra.set_script_index(1);
     let outputs = [text, extra];
     let length = 0x804900c - 0x601000;
     let mut text_segment = load(0x7a4a000);
@@ -466,7 +466,7 @@ fn lld_memory_extent_spans_member_load_addresses_with_distinct_load_owners() {
     let mut outputs = [output(4096), output(8192)];
     outputs[0].lma = Lma::new(0x900000);
     outputs[1].name = b".data".to_vec().into_boxed_slice();
-    outputs[1].script_command = std::num::NonZeroU32::new(2);
+    outputs[1].set_script_index(1);
     outputs[1].addr = 0x401000;
     outputs[1].lma = Lma::new(0xa00000);
     outputs[1].size = 4;
@@ -537,7 +537,7 @@ fn lld_file_extents_include_the_gap_before_a_final_nobits_member() {
                 first.flags = if allocated { 2 } else { 0 };
                 let mut last = output(0x128);
                 last.name = b".last".to_vec().into_boxed_slice();
-                last.script_command = std::num::NonZeroU32::new(2);
+                last.set_script_index(1);
                 last.addr += 0x28;
                 last.lma = Lma::at_vma(last.addr);
                 last.size = 4;

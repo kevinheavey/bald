@@ -59,13 +59,41 @@ const _: [(); std::mem::size_of::<(u32, u32)>()] = [(); std::mem::size_of::<Link
 
 bald_id::id_indexes!(OutputSectionId => OutputSection);
 
+/// A biased script command or combined backend owner in the same four-byte slot.
+/// Only `OutputSection::combine_with` constructs a tagged host.
+///
+/// ```compile_fail,E0308
+/// fn replace(section: &mut bald_layout_merge_types::OutputSection) {
+///     section.script_command = std::num::NonZeroU32::new(1 << 31);
+/// }
+/// ```
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionOrigin(std::num::NonZeroU32);
+
+const _: [(); 4] = [(); std::mem::size_of::<Option<SectionOrigin>>()];
+
+impl SectionOrigin {
+    const HOST: u32 = 1 << 31;
+
+    #[inline]
+    pub fn command(index: usize) -> Self {
+        assert!(index < (Self::HOST - 1) as usize, "script command overlaps combined host tag");
+        Self(std::num::NonZeroU32::new(index as u32 + 1).unwrap())
+    }
+
+    fn host(id: OutputSectionId) -> Self {
+        assert!(id.get() < Self::HOST - 1);
+        Self(std::num::NonZeroU32::new(Self::HOST | (id.get() + 1)).unwrap())
+    }
+}
+
 #[derive(Clone)]
 pub struct OutputSection {
     pub name: Box<[u8]>,
     pub flags: u64,
     pub sh_type: u32,
-    /// Script command index plus one, or a combined backend owner (high bit).
-    pub script_command: Option<std::num::NonZeroU32>,
+    pub script_command: Option<SectionOrigin>,
     pub align: u64,
     pub size: u64,
     /// SHF_MERGE record size retained by partial links; final links emit zero.
@@ -138,23 +166,23 @@ impl OutputSection {
 
     /// Script commands and combined hosts share one biased index and a host tag.
     pub fn set_script_index(&mut self, command: usize) {
-        assert!(command < (1 << 31) - 1, "script command overlaps combined host tag");
-        self.script_command = std::num::NonZeroU32::new(command as u32 + 1);
+        self.script_command = Some(SectionOrigin::command(command));
     }
 
     pub fn script_index(&self) -> Option<usize> {
-        self.script_command.filter(|command| command.get() & (1 << 31) == 0).map(|command| (command.get() - 1) as usize)
+        self.script_command
+            .filter(|origin| origin.0.get() & SectionOrigin::HOST == 0)
+            .map(|origin| (origin.0.get() - 1) as usize)
     }
     /// Combined payloads retain independent writer spans without another ELF header.
     pub fn combined_host(&self) -> Option<OutputSectionId> {
         self.script_command
-            .filter(|id| id.get() & (1 << 31) != 0)
-            .and_then(|id| (id.get() & !(1 << 31)).checked_sub(1))
+            .filter(|origin| origin.0.get() & SectionOrigin::HOST != 0)
+            .and_then(|origin| (origin.0.get() & !SectionOrigin::HOST).checked_sub(1))
             .map(OutputSectionId::from_u32)
     }
     pub fn combine_with<const TAIL: bool>(&mut self, host: OutputSectionId) {
-        assert!(host.index() < (1 << 31) - 1);
-        self.script_command = std::num::NonZeroU32::new((host.index() as u32 + 1) | (1 << 31));
+        self.script_command = Some(SectionOrigin::host(host));
         self.inputs.set_combined_tail(TAIL);
         self.script_name_primary = false;
     }

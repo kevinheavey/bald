@@ -1,7 +1,6 @@
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_layout_script_phdr::LldLoadLmas;
 use bald_script_sections::{Command, Sections};
-use std::num::NonZeroU32;
 
 fn script(phdrs: &str, body: &str) -> Sections {
     bald_script_parse::parse_linking_for(
@@ -13,7 +12,7 @@ fn script(phdrs: &str, body: &str) -> Sections {
 fn output(script: &Sections, command: usize) -> OutputSection {
     let Command::Output(description) = &script.commands()[command] else { panic!() };
     OutputSection {
-        script_command: NonZeroU32::new(command as u32 + 1),
+        script_command: Some(SectionOrigin::command(command)),
         ..bald_test_support_output_section::section(description.name.as_bytes(), 6, 1, 1, 1, 0)
     }
 }

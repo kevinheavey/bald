@@ -953,8 +953,8 @@ pub fn apply_backend_inputs(
             }
         }
     }
-    if let Some(command) = outsecs[plan.out_sec].script_command
-        && let Command::Output(description) = &sc.commands()[command.get() as usize - 1]
+    if let Some(command) = outsecs[plan.out_sec].script_index()
+        && let Command::Output(description) = &sc.commands()[command]
     {
         bald_layout_script_flags::apply(
             &mut outsecs[plan.out_sec],

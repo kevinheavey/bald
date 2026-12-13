@@ -1,9 +1,8 @@
 use crate::support::{self, WalkOptions};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Command;
-use std::num::NonZeroU32;
 
 #[test]
 fn preplacement_dot_values_are_offsets_and_later_reads_follow_the_owner() {
@@ -21,7 +20,7 @@ fn preplacement_dot_values_are_offsets_and_later_reads_follow_the_owner() {
         let script = bald_script_parse::parse_linking_for(&text, None, false, true).unwrap().sections.unwrap();
         let command = script.commands().iter().position(|c| matches!(c, Command::Output(_))).unwrap();
         let mut outputs = vec![OutputSection {
-            script_command: NonZeroU32::new(command as u32 + 1),
+            script_command: Some(SectionOrigin::command(command)),
             inputs: bald_output_section_bits::HostedInputs::MERGED,
             ..bald_test_support_output_section::section(b".text", 6, 1, 4, 1, 0)
         }];

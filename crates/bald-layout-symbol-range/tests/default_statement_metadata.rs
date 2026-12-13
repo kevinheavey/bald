@@ -1,5 +1,5 @@
 use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_PROGBITS};
-use bald_layout_merge_types::OutputSection;
+use bald_layout_merge_types::{OutputSection, SectionOrigin};
 use bald_layout_symbol_range::{default_statement_metadata, empty_tls_base, readonly_dot};
 
 fn section(seed: usize, index: usize, len: usize) -> OutputSection {
@@ -15,7 +15,7 @@ fn section(seed: usize, index: usize, len: usize) -> OutputSection {
     ][(seed >> (index % 5)) & 7];
     let addr = 0x400000 + ((seed * 19 + index * 7) % 32) as u64 * 64;
     let mut output = OutputSection {
-        script_command: if seed & 1 == 0 { None } else { std::num::NonZeroU32::new(((len - index) % 4 + 1) as u32) },
+        script_command: (seed & 1 != 0).then(|| SectionOrigin::command((len - index) % 4)),
         rank: [0, 12, 13, 14, 26, 27, 28, u16::MAX][(seed + index * 3) % 8],
         inputs: Default::default(),
         ..bald_test_support_output_section::section(

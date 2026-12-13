@@ -1,7 +1,6 @@
 use crate::support::{self, WalkOptions};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_script_sections::Command;
-use std::num::NonZeroU32;
 
 #[test]
 fn declared_loads_keep_member_lmas_independently_of_phdr_at() {
@@ -102,7 +101,7 @@ fn declared_loads_keep_member_lmas_independently_of_phdr_at() {
                     .position(|command| matches!(command, Command::Output(section) if section.name == name))
                     .unwrap();
                 OutputSection {
-                    script_command: NonZeroU32::new(command as u32 + 1),
+                    script_command: Some(SectionOrigin::command(command)),
                     ..bald_test_support_output_section::section(
                         name,
                         if name == b".probe" { if probe_at == "NONALLOC" { 0 } else { probe_flags } } else { 2 },

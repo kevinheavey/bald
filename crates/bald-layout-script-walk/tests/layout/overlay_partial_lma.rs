@@ -1,8 +1,7 @@
 use crate::support::{self, WalkOptions};
 use bald_address_domains::Lma;
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_script_sections::Command;
-use std::num::NonZeroU32;
 
 #[test]
 fn partial_overlay_load_addresses_follow_each_frontend_phase() {
@@ -27,7 +26,7 @@ fn partial_overlay_load_addresses_follow_each_frontend_phase() {
                     .position(|command| matches!(command, Command::Output(section) if section.name == name))
                     .unwrap();
                 OutputSection {
-                    script_command: NonZeroU32::new(command as u32 + 1),
+                    script_command: Some(SectionOrigin::command(command)),
                     ..bald_test_support_output_section::section(name, 2, 1, size, 1, 0)
                 }
             })

@@ -10,13 +10,16 @@ fn script_indices_and_combined_hosts_have_disjoint_encodings() {
         assert_eq!(section.script_index(), Some(index));
         assert_eq!(section.combined_host(), None);
         let host = OutputSectionId::from_usize_unchecked(index);
+        section.script_name_primary = true;
         section.combine_with::<true>(host);
+        assert!(section.inputs.combined_tail());
+        assert!(!section.script_name_primary);
         assert_eq!(section.script_index(), None);
         assert_eq!(section.combined_host(), Some(host));
+        section.combine_with::<false>(host);
+        assert!(!section.inputs.combined_tail());
+        assert_eq!(section.combined_host(), Some(host));
     }
-    section.script_command = std::num::NonZeroU32::new(1 << 31);
-    assert_eq!(section.combined_host(), None);
-    assert_eq!(section.script_index(), None);
 }
 
 #[test]

@@ -24,7 +24,7 @@ fn image(gap: u64) -> (bald_script_sections::Sections, Vec<OutputSection>, Scrip
     outputs[0].align = 8;
     outputs[1].addr = 0x3d90;
     outputs[1].size = 0x30;
-    outputs[1].script_command = std::num::NonZeroU32::new(1);
+    outputs[1].set_script_index(0);
     outputs[2].addr = 0x3dc0 + gap;
     outputs[2].size = 8;
     outputs[2].align = 8;
