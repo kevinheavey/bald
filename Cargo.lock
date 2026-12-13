@@ -15282,7 +15282,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-export"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-input-name",
  "bald-version-script",
@@ -15772,7 +15772,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-lto-roots"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -17823,7 +17823,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-option-files"
-version = "7.0.0"
+version = "7.0.1"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -20659,6 +20659,7 @@ dependencies = [
  "bald-resolve-names",
  "bytemuck",
  "rustc-hash",
+ "bald-version-script",
 ]
 
 [[package]]
@@ -22263,7 +22264,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",

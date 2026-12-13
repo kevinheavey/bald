@@ -167,6 +167,15 @@ pub struct VersionScript {
     default_node: Option<usize>,
     memo: GlobalMemo,
 }
+/// The spelling used to classify one row of a link's globals.
+pub trait GlobalName {
+    fn global_name(&self) -> &[u8];
+}
+impl GlobalName for &[u8] {
+    fn global_name(&self) -> &[u8] {
+        self
+    }
+}
 /// Shared classifications: 0 unknown, 1 hidden, 2 base, 3 + node.
 #[derive(Debug, Default)]
 struct GlobalMemo(bald_par::Once<(usize, MemoSlots)>);
@@ -456,15 +465,23 @@ impl VersionScript {
     pub fn has_named_version(&self) -> bool {
         self.nodes.iter().any(|n| n.name.is_some())
     }
-    /// Classify a name, memoizing this table's answers only when `remember`.
-    pub fn classify_global<T, const REMEMBER: bool>(
+    /// Classify the global at `index`, filling a vacant slot only for a writer.
+    /// The table's allocation, order and names must remain stable for the link.
+    /// A clone of the script starts with a fresh memo for a different link.
+    ///
+    /// ```compile_fail,E0061
+    /// let script = bald_version_script::VersionScript::default();
+    /// let globals = [b"a".as_slice(), b"b".as_slice()];
+    /// script.classify_global::<true>(&globals, 0, globals[1]);
+    /// ```
+    pub fn classify_global<const REMEMBER: bool>(
         &self,
-        globals: &[T],
+        globals: &[impl GlobalName],
         index: usize,
-        name: &[u8],
     ) -> Option<ExportVersion> {
-        // Amortize a shared searcher's construction only across large tables.
-        let classify = || self.classify_with(name, globals.len() >= 4096, MatchPolicy::Default);
+        // Only a miss needs to touch the name. Amortize the shared searcher
+        // over large tables.
+        let classify = || self.classify_with(globals[index].global_name(), globals.len() >= 4096, MatchPolicy::Default);
         let key = globals.as_ptr() as usize;
         let bytes = globals.len() * 4;
         let zeroed = || (key, MemoSlots((bytes != 0).then(|| memmap2::MmapMut::map_anon(bytes).ok()).flatten()));
@@ -936,20 +953,4 @@ impl Parser<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-
-    #[test]
-    fn small_links_do_not_construct_a_shared_searcher() {
-        let patterns = (0..8).map(|i| format!("*anchor_{i}*;")).collect::<String>();
-        let script = crate::VersionScript::parse(&format!("{{ global: {patterns} local: *; }};")).unwrap();
-        let expected = script.classify(b"anchor_7");
-        assert!(expected.is_some());
-        let classify = |count| script.classify_global::<_, false>(&vec![(); count], 0, b"anchor_7");
-        for count in [8, 4095] {
-            assert_eq!(classify(count), expected);
-            assert!(!script.nodes[0].filters[0].has_shared_searcher());
-        }
-        assert_eq!(classify(4096), expected);
-        assert!(script.nodes[0].filters[0].has_shared_searcher());
-    }
-}
+include!("../tests/unit/global_searcher.rs");

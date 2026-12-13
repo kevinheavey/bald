@@ -4330,6 +4330,7 @@ dependencies = [
  "bald-resolve-names",
  "bytemuck",
  "rustc-hash",
+ "bald-version-script",
 ]
 
 [[package]]
@@ -5091,7 +5092,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",

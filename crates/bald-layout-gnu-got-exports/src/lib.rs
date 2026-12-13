@@ -72,7 +72,7 @@ pub fn append(
             }
         }
         if let Some(script) = version_script {
-            let Some(version) = script.classify_global::<_, false>(&resolution.globals, id.index(), g.name()) else {
+            let Some(version) = script.classify_global::<false>(&resolution.globals, id.index()) else {
                 continue;
             };
             if let bald_version_script::ExportVersion::Node(node) = version {

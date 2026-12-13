@@ -367,9 +367,7 @@ impl<'a> StartStop<'a> {
         for &(id, name) in &self.markers {
             let global = &resolution.globals[id.index()];
             if matches!(global.visibility(), 0 | 3)
-                && script.is_none_or(|script| {
-                    script.classify_global::<_, true>(&resolution.globals, id.index(), global.name()).is_some()
-                })
+                && script.is_none_or(|script| script.classify_global::<true>(&resolution.globals, id.index()).is_some())
             {
                 rooted[name as usize] = true;
             }

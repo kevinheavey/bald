@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-gc-edges.workspace = true
 bald-global-name.workspace = true
+bald-version-script.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
