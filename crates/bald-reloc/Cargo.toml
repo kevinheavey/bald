@@ -29,5 +29,8 @@ bald-layout-types.workspace = true
 bald-reloc-scan.workspace = true
 bald-elf-arch-dynamic.workspace = true
 
+[dev-dependencies]
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
+
 [lints]
 workspace = true
