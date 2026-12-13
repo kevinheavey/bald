@@ -2,9 +2,9 @@
 
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
-each claim. The 21 new or widened harnesses reached all 61 explicit
-coverage goals. Native tests exercise larger interfaces that the verifier
-does not model.
+each claim. The original 21 harnesses reached all 61 explicit coverage
+goals. The current catalog covers 24 harnesses with 70 goals. Native
+tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
 
@@ -231,11 +231,34 @@ validate against the current objects at every stage.
   stale RELA addend, a stale bitmap, changes in
   retired or unused space and a damaged ancestor of a valid final image.
 
+## Rollback and retry
+
+X22 and X23 cover a Mach-O archive with one unlinked member, fixed
+names and arbitrary 64-bit content and symbol digests. X23 checks each
+call to `Saved::edit` that builds the two undo records. It preserves the
+earlier record on the second call. X22 starts with those records, rolls
+back two edits to the same member, then accepts a content-only retry.
+It checks the member against the last committed name and digests after
+rollback and the expected new state after retry. The caller supplies
+the refusal decision. The model reserves log capacity and omits final
+snapshot destruction. A native test also compares serialized snapshots
+with fresh records across an earlier commit, a refusal and a retry,
+including linked section data and an unlinked member rename.
+
+X24 carries a six-byte ELF image through two accepted edits of a
+four-byte relocation separated by a stale preimage. Any nonempty proper
+subset of the four bytes may survive a later overlapping relocation.
+The proof checks rejection for a stale surviving byte, applies the
+production fragment emitter directly and compares each resulting image
+with a fresh overlay. It checks the destination, guards, disjointness
+and exact set of changed bytes. The vector wrapper, selection of
+relocations and filesystem are outside this model.
+
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one production edit to each of the 21 harnesses in the measurement
-table. X01 through X21 currently require 63 explicit witnesses. The
+one production edit to each of the 24 harnesses. X01 through X21
+require 63 explicit witnesses and X22 through X24 require seven more. The
 sort equivalence proof now feeds two even addresses to the production
 ELF64 encoder and checks the reordered sites, first word and encoded
 length. Its two new witnesses cover a descending pair with an unaligned
@@ -272,6 +295,8 @@ witnesses and a successful completion record for that proof.
 python3 scripts/kani.py bald-elf-relr bald-output-dyn-relocs bald-reloc bald-layout-settle
 python3 scripts/kani.py bald-elf-replace-relr bald-pauth-relr
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
+python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
+cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-gc-mark bald-elf-replace-imports-kept
 python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
 cargo test --locked -p bald-layout-dyn-info -p bald-dynamic --lib

@@ -106,6 +106,12 @@ impl<'a> Saved<'a> {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
+#[cfg(test)]
+mod history;
+
 #[cfg(test)]
 mod tests {
     #[test]
