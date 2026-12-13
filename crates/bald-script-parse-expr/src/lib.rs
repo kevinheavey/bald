@@ -312,19 +312,7 @@ impl<'a> ExprParser for Parser<'a> {
             .checked_add(1)
             .ok_or_else(|| "linker script contains too many input specifications".to_string())?;
         self.st.spec_flags.push((false, SortKind::None, FileSort::None));
-        let mut spec = InputSpec {
-            rank: InputSpecId::from_u32(rank),
-            file: FilePattern::any(),
-            exclude: Vec::new(),
-            sections: Vec::new(),
-            common: false,
-            keep: false,
-            sort: SortKind::None,
-            pattern_sorts: Vec::new(),
-            file_sort: FileSort::None,
-            want_flags: 0,
-            reject_flags: 0,
-        };
+        let mut spec = InputSpec::new(InputSpecId::from_u32(rank), FilePattern::any());
         self.skip_ws();
         if self.peek() != Some(b'(') {
             let mut quoted = self.peek() == Some(b'"');
@@ -378,7 +366,7 @@ impl<'a> ExprParser for Parser<'a> {
             if require_list {
                 return Err("KEEP requires an input section list".into());
             }
-            spec.add_pattern(bald_symbol_pattern::Pattern::Any, Vec::new());
+            spec.add_pattern(bald_symbol_pattern::Pattern::Any, Vec::new(), Some((SortKind::None, false)));
             spec.common = true;
             return Ok(spec);
         }
@@ -389,7 +377,7 @@ impl<'a> ExprParser for Parser<'a> {
         loop {
             self.skip_ws();
             if self.eat(")") {
-                if pending_exclusion || !self.st.lld && spec.sections.is_empty() && !spec.common {
+                if pending_exclusion || !self.st.lld && spec.sections().is_empty() && !spec.common {
                     return Err("expected an input section pattern".into());
                 }
                 bald_script_parse_selectors::record_group(&mut spec, &mut plain_start, self.st.lld);
@@ -404,7 +392,11 @@ impl<'a> ExprParser for Parser<'a> {
             if self.peek() == Some(b'"') {
                 let bytes = self.quoted_bytes()?;
                 let pattern = bald_symbol_pattern::Pattern::parse_section_bytes(bytes, self.st.lld)?;
-                spec.add_pattern(pattern, bald_script_parse_selectors::take_exclusions(&mut exclusions, self.st.lld));
+                spec.add_pattern(
+                    pattern,
+                    bald_script_parse_selectors::take_exclusions(&mut exclusions, self.st.lld),
+                    Some((SortKind::None, false)),
+                );
                 pending_exclusion = false;
                 continue;
             }
@@ -442,8 +434,8 @@ impl<'a> ExprParser for Parser<'a> {
                             spec.add_pattern(
                                 bald_symbol_pattern::Pattern::parse_section_bytes(&name, self.st.lld)?,
                                 exclusions,
+                                Some((kind, chain[0] == SortWord::SortNone)),
                             );
-                            *spec.pattern_sorts.last_mut().unwrap() = (kind, chain[0] == SortWord::SortNone);
                         }
                     }
                     bald_script_parse_selectors::record_group(&mut spec, &mut plain_start, self.st.lld);
@@ -459,17 +451,18 @@ impl<'a> ExprParser for Parser<'a> {
                     spec.add_pattern(
                         bald_symbol_pattern::Pattern::parse_section_bytes(w.as_bytes(), self.st.lld)?,
                         bald_script_parse_selectors::take_exclusions(&mut exclusions, self.st.lld),
+                        Some((SortKind::None, false)),
                     );
                     pending_exclusion = false;
                 }
             }
         }
-        spec.sort = match bald_script_sort_policy::summary(&spec.pattern_sorts) {
+        spec.sort = match bald_script_sort_policy::summary(spec.pattern_sorts()) {
             SortKind::None => common_sort,
             kind => kind,
         };
         self.st.spec_flags[InputSpecId::from_u32(rank).index()].1 = spec.sort;
-        spec.common |= spec.sections.iter().any(|pattern| pattern.matches(b"COMMON"));
+        spec.common |= spec.sections().iter().any(|pattern| pattern.matches(b"COMMON"));
         Ok(spec)
     }
     fn input_exclusions(&mut self) -> Result<Vec<FilePattern>> {

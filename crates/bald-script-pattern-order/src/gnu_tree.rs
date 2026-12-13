@@ -23,7 +23,7 @@ pub fn order<'a>(
     // ldlang.c's prefix tree registers the statement for every pattern.
     // Each visited registration calls the whole statement's matching loop.
     let prefixes: Vec<_> = spec
-        .sections
+        .sections()
         .iter()
         .map(|pattern| {
             if let Some(exact) = pattern.exact_name() {
@@ -53,13 +53,13 @@ pub fn order<'a>(
             .filter(|(prefix, exact)| if *exact { name == prefix } else { name.starts_with(prefix) })
             .count();
         for _ in 0..visits {
-            for (index, pattern) in spec.sections.iter().enumerate() {
+            for (index, pattern) in spec.sections().iter().enumerate() {
                 if !pattern.matches(name)
                     || spec.file.scopes().is_some_and(|scope| !scope.section_matches(index, source))
                 {
                     continue;
                 }
-                let kind = spec.pattern_sorts.get(index).map_or(spec.sort, |&(kind, _)| kind);
+                let kind = spec.pattern_sorts().get(index).map_or(spec.sort, |&(kind, _)| kind);
                 let id = nodes.len();
                 nodes.push(Node { item, left: NONE, right: NONE });
                 if root == NONE {

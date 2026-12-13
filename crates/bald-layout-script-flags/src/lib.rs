@@ -179,7 +179,7 @@ pub fn invalid_name_table(script: Option<&Sections>, lld: bool) -> bool {
         matches!(script.place(script.linker_file(), b".shstrtab", 0), Some(Place::Discard))
             && script.commands().iter().any(|command| {
                 matches!(command, Command::Discard(specs) if specs.iter().any(|spec| {
-                    spec.sections.iter().any(|pattern| pattern.exact_name() == Some(b".shstrtab".as_slice()))
+                    spec.sections().iter().any(|pattern| pattern.exact_name() == Some(b".shstrtab".as_slice()))
                 }))
             })
     })

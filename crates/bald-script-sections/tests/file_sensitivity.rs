@@ -5,19 +5,11 @@ use bald_script_sort_kind::{FileSort, SortKind};
 use bald_symbol_pattern::Pattern;
 
 fn spec() -> InputSpec {
-    InputSpec {
-        rank: InputSpecId::from_u32(0),
-        file: FilePattern::parse("*"),
-        exclude: vec![],
-        sections: vec![Pattern::parse(".text"), Pattern::parse(".data")],
-        common: false,
-        keep: false,
-        sort: SortKind::None,
-        pattern_sorts: vec![],
-        file_sort: FileSort::None,
-        want_flags: 0,
-        reject_flags: 0,
+    let mut spec = InputSpec::new(InputSpecId::from_u32(0), FilePattern::parse("*"));
+    for name in [".text", ".data"] {
+        spec.add_pattern(Pattern::parse(name), vec![], None);
     }
+    spec
 }
 
 fn sensitive(spec: InputSpec) -> bool {

@@ -16,7 +16,7 @@ pub fn take_exclusions(exclude: &mut Vec<FilePattern>, lld: bool) -> Vec<FilePat
 }
 
 pub fn record_group(spec: &mut InputSpec, start: &mut usize, lld: bool) {
-    let end = spec.sections.len();
+    let end = spec.sections().len();
     if lld && end > *start + 1 {
         spec.file.scopes_mut().add_group(*start, end);
     }

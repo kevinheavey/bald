@@ -1,21 +1,9 @@
 use bald_script_sections::{Command, InputSpec, InputSpecId, Place, Sections};
 use bald_script_sort_kind::{FileSort, SortKind};
-use bald_symbol_pattern::Pattern;
 
 fn sections(pattern: &str) -> Sections {
-    let spec = InputSpec {
-        rank: InputSpecId::from_u32(0),
-        file: bald_script_file_match::FilePattern::parse("*"),
-        exclude: vec![],
-        sections: vec![Pattern::parse(pattern)],
-        common: false,
-        keep: false,
-        sort: SortKind::None,
-        pattern_sorts: vec![],
-        file_sort: FileSort::None,
-        want_flags: 0,
-        reject_flags: 0,
-    };
+    let mut spec = InputSpec::new(InputSpecId::from_u32(0), bald_script_file_match::FilePattern::parse("*"));
+    spec.add_section(pattern, vec![]);
     Sections::from_parsed(
         vec![Command::Discard(vec![spec].into())],
         vec![(false, SortKind::None, FileSort::None)],

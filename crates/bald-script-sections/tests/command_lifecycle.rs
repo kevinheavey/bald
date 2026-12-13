@@ -5,19 +5,12 @@ fn from_commands(commands: Vec<Command>) -> Sections {
 }
 
 fn spec(rank: u32, file: &str, pattern: &str) -> bald_script_sections::InputSpec {
-    bald_script_sections::InputSpec {
-        rank: bald_script_sections::InputSpecId::from_u32(rank),
-        file: bald_script_file_match::FilePattern::parse(file),
-        exclude: vec![],
-        sections: vec![bald_symbol_pattern::Pattern::parse(pattern)],
-        common: false,
-        keep: false,
-        sort: Default::default(),
-        pattern_sorts: vec![],
-        file_sort: Default::default(),
-        want_flags: 0,
-        reject_flags: 0,
-    }
+    let mut spec = bald_script_sections::InputSpec::new(
+        bald_script_sections::InputSpecId::from_u32(rank),
+        bald_script_file_match::FilePattern::parse(file),
+    );
+    spec.add_section(pattern, vec![]);
+    spec
 }
 
 /// Every query over derived state answers as a script built from scratch

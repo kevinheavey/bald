@@ -37,8 +37,8 @@ fn mixed_sort_none_patterns_stay_unsorted_in_both_frontends() {
         // GNU's update_wild_statements leaves by_none alone; wild_sort then
         // appends such sections at the tree's right end (checked against
         // GNU ld 2.44 with --sort-section=alignment).
-        assert_eq!(spec.pattern_sorts[0].0, SortKind::None);
-        assert_eq!(spec.pattern_sorts[1].0, SortKind::ByNameThenAlignment);
+        assert_eq!(spec.pattern_sorts()[0].0, SortKind::None);
+        assert_eq!(spec.pattern_sorts()[1].0, SortKind::ByNameThenAlignment);
     }
 }
 
@@ -71,14 +71,18 @@ fn omitted_sort_entries_inherit_until_the_first_edit() {
         sections.edit_commands(|commands| {
             let Command::Output(out) = &mut commands[0] else { panic!() };
             let SecCommand::Input(spec) = &mut out.body[0] else { panic!() };
-            spec.pattern_sorts.truncate(1);
+            let patterns = spec.sections().to_vec();
+            *spec = bald_script_sections::InputSpec::new(spec.rank, spec.file.clone());
+            for (i, pattern) in patterns.into_iter().enumerate() {
+                spec.add_pattern(pattern, vec![], (i == 0).then_some((SortKind::None, true)));
+            }
             spec.sort = SortKind::ByName;
         });
         bald_script_sort_section::apply(&mut sections, true);
         let Command::Output(out) = &sections.commands()[0] else { panic!() };
         let SecCommand::Input(spec) = &out.body[0] else { panic!() };
         assert_eq!(
-            spec.pattern_sorts,
+            spec.pattern_sorts(),
             [
                 (SortKind::None, true),
                 (SortKind::ByName, false),
@@ -89,12 +93,16 @@ fn omitted_sort_entries_inherit_until_the_first_edit() {
         sections.edit_commands(|commands| {
             let Command::Output(out) = &mut commands[0] else { panic!() };
             let SecCommand::Input(spec) = &mut out.body[0] else { panic!() };
-            spec.pattern_sorts.clear();
+            let patterns = spec.sections().to_vec();
+            *spec = bald_script_sections::InputSpec::new(spec.rank, spec.file.clone());
+            for pattern in patterns {
+                spec.add_pattern(pattern, vec![], None);
+            }
             spec.sort = SortKind::ByName;
             spec.add_section(".new", Vec::new());
-            assert_eq!(spec.pattern_sorts.len(), 5);
-            assert_eq!(spec.pattern_sorts[0], (SortKind::ByName, false));
-            assert_eq!(spec.pattern_sorts[4], (SortKind::None, false));
+            assert_eq!(spec.pattern_sorts().len(), 5);
+            assert_eq!(spec.pattern_sorts()[0], (SortKind::ByName, false));
+            assert_eq!(spec.pattern_sorts()[4], (SortKind::None, false));
         });
     }
 }
