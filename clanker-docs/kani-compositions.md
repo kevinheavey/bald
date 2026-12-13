@@ -231,6 +231,24 @@ validate against the current objects at every stage.
   stale RELA addend, a stale bitmap, changes in
   retired or unused space and a damaged ancestor of a valid final image.
 
+## Production fault replay
+
+The [composition catalog](../scripts/kani-compositions.tsv) assigns
+one production edit to each of the 21 harnesses in the measurement
+table. X01 through X21 currently require 63 explicit witnesses. The
+sort equivalence proof now feeds two even addresses to the production
+ELF64 encoder and checks the reordered sites, first word and encoded
+length. Its two new witnesses cover a descending pair with an unaligned
+base and a duplicate pair. The table retains its original measurements.
+
+Use `python3 scripts/kani-mutations.py --exact X07 X12` to replay the
+encoder and publication faults, or omit selectors to include both
+catalogs. The clean harness must reach every cover and meet its recorded
+minimum. A mutant must fail at the stated assertion in the named proof
+file. A build failure, exhausted unwind bound or incomplete solver
+result cannot satisfy that requirement. The selector follows both the
+production source and proof crate on changes.
+
 ## Reproducing the checks
 
 The writer landed in `7037658b15`, settlement in `19d214a42d` and the

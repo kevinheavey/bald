@@ -2,7 +2,7 @@
 """Replay one production edit at a time in a temporary archive of HEAD.
 
 Use --check to lint the working tree without Kani. Otherwise select roadmap
-IDs or individual named cases, e.g. scripts/kani-mutations.py DRV6 PUB4.
+IDs or individual named cases, e.g. scripts/kani-mutations.py DRV6 PUB4 X03.
 Without selectors the whole catalog runs. Use --exact for a nonempty list
 of individual cases, or --list to inspect a selection. Shards keep edits
 with the same baseline together. No developer files are edited.
@@ -16,7 +16,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from kani import CRATE_SECONDS, KANI_VERSION, ROOT, installed_version, kani_environment
+from kani import CRATE_SECONDS, KANI_VERSION, ROOT, harness_options, installed_version, kani_environment
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,7 @@ class Case:
     before: str
     after: str
     assertion: str
+    covers: int = 1
 
 
 def catalog(root):
@@ -42,6 +43,25 @@ def catalog(root):
     if not required:
         raise ValueError("No sufficient properties found in roadmap")
     cases = {}
+
+    def add(name, location, proof, harness, before, after, assertion, covers=1):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or not re.fullmatch(r"\w+", harness):
+            raise ValueError(f"{name} invalid case or harness name")
+        if not re.fullmatch(r"crates/bald-[a-z0-9-]+/(?:src|tests)/[a-zA-Z0-9_/]+\.rs", str(proof)):
+            raise ValueError(f"{name} invalid proof path")
+        crate, _, subpath = location.partition("/")
+        source = Path("crates") / f"bald-{crate}" / "src" / (subpath or "lib.rs")
+        if not re.fullmatch(r"[a-z0-9-]+(?:/[a-z0-9_/]+\.rs)?", location):
+            raise ValueError(f"{name} invalid source path")
+        if not all((root / path).is_file() and (root / path).resolve().is_relative_to(root.resolve())
+                   for path in (proof, source)):
+            raise ValueError(f"{name} invalid source or proof")
+        if not re.search(rf"\bfn\s+{re.escape(harness)}\b", (root / proof).read_text()):
+            raise ValueError(f"{name} missing harness {harness}")
+        if name in cases or before == after or not assertion or (root / source).read_text().count(before) != 1:
+            raise ValueError(f"{name} duplicate case, stale edit or missing assertion")
+        cases[name] = Case(name, source, proof, harness, before, after, assertion, covers)
+
     with (root / "scripts/kani-mutations.tsv").open(newline="") as stream:
         rows = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
         if next(rows) != ["case", "source", "harness", "before", "after", "expected assertion"]:
@@ -50,22 +70,25 @@ def catalog(root):
             key = name.partition(".")[0]
             if harness not in claims.get(key, {}):
                 raise ValueError(f"{name} has no roadmap link to {harness}")
-            proof = Path(claims[key][harness])
-            crate, _, subpath = location.partition("/")
-            source = Path("crates") / f"bald-{crate}" / "src" / (subpath or "lib.rs")
-            if not re.fullmatch(r"[a-z0-9-]+(?:/[a-z0-9_/]+\.rs)?", location):
-                raise ValueError(f"{name} invalid source path")
-            if not all((root / path).is_file() and (root / path).resolve().is_relative_to(root.resolve())
-                       for path in (proof, source)):
-                raise ValueError(f"{name} invalid source or proof")
-            if not re.search(rf"\bfn\s+{re.escape(harness)}\b", (root / proof).read_text()):
-                raise ValueError(f"{name} missing harness {harness}")
-            if name in cases or before == after or not assertion or (root / source).read_text().count(before) != 1:
-                raise ValueError(f"{name} duplicate case, stale edit or missing assertion")
-            cases[name] = Case(name, source, proof, harness, before, after, assertion)
+            add(name, location, Path(claims[key][harness]), harness, before, after, assertion)
             required.discard(key)
     if required:
         raise ValueError(f"Missing mutations for {sorted(required)}")
+
+    # The fixed roadmap excludes these later cross-stage properties.
+    # Require one distinct harness for each numbered composition.
+    with (root / "scripts/kani-compositions.tsv").open(newline="") as stream:
+        rows = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
+        if next(rows) != ["case", "source", "proof", "harness", "before", "after", "expected assertion", "covers"]:
+            raise ValueError("Unexpected composition catalog format")
+        targets = set()
+        for i, (name, location, proof, harness, before, after, assertion, covers) in enumerate(rows, 1):
+            if name != f"X{i:02}" or (proof, harness) in targets or int(covers) < 1:
+                raise ValueError(f"{name} missing or duplicate composition")
+            targets.add((proof, harness))
+            add(name, location, Path(proof), harness, before, after, assertion, int(covers))
+        if len(targets) != 21:
+            raise ValueError("Incomplete composition catalog")
     return cases
 
 
@@ -98,7 +121,9 @@ def select(cases, selectors, exact, index, count):
         # outliers use rounded per-run times from local Kani 0.68 replays.
         crate = group[0].proof.parts[1]
         seconds = CRATE_SECONDS.get(crate, 35)
-        if crate == "bald-response":
+        if group[0].harness == "pending_routes_reach_the_file_before_clearance":
+            seconds = 1007
+        elif crate == "bald-response":
             seconds = 325 if group[0].name == "DRV3" else 65
         elif crate == "bald-layout-bin-merge-scan":
             seconds = 50
@@ -126,12 +151,17 @@ def incomplete(log):
                      log, re.IGNORECASE)
 
 
-def baseline(status, log):
+def baseline_covers(status, log):
+    if status or incomplete(log) or "Complete - 1 successfully verified harnesses, 0 failures, 1 total." not in log:
+        return 0
     covers = re.findall(r"(\d+) of (\d+) cover properties satisfied", log)
-    return (
-        status == 0 and not incomplete(log) and "Complete - 1 successfully verified harnesses, 0 failures, 1 total." in log
-        and bool(covers) and all(int(hit) == int(total) > 0 for hit, total in covers)
-    )
+    if len(covers) != 1 or covers[0][0] != covers[0][1]:
+        return 0
+    return int(covers[0][0])
+
+
+def baseline(status, log, required=1):
+    return baseline_covers(status, log) >= required
 
 
 def caught(case, status, log):
@@ -146,16 +176,42 @@ def caught(case, status, log):
     return False
 
 
+def verify(root, env, command, case):
+    def run(args):
+        return subprocess.run(args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    crate = case.proof.parts[1]
+    cmd = [*command, "--output-format", "terse", "--jobs", "1"]
+    if crate == "bald-gc-mark":
+        # Loop identifiers can change when a mutation is compiled.
+        listing = run([*command, "-Z", "unstable-options", "--output-format", "old", "--cbmc-args", "--show-loops"])
+        if listing.returncode or incomplete(listing.stdout):
+            return subprocess.CompletedProcess(command, 2, listing.stdout)
+        options, _ = harness_options("closure::" + case.harness, listing.stdout,
+                                     ("--arrays-uf-never", "--no-sat-preprocessor"))
+        if "--unwindset" not in options:
+            return subprocess.CompletedProcess(command, 2, "Missing GC loop bounds")
+        cmd.extend(["--solver", "minisat", *options])
+    elif crate == "bald-output-patch":
+        cmd.extend(["--solver", "minisat", "-Z", "unstable-options", "--cbmc-args",
+                    "--no-sat-preprocessor", "--arrays-uf-never"])
+    elif case.harness == "directory_recovers_each_byte":
+        cmd.append("--no-assertion-reach-checks")
+    return run(cmd)
+
+
 def replay(root, case, verified):
     crate = case.proof.parts[1]
     # These proofs need integration tests or cfg(test) helpers.
     test_crates = {
         "bald-elf-relr", "bald-input-cache-index", "bald-input-cache-merge-scan",
         "bald-parallel-write", "bald-pool-topology", "bald-response",
+        "bald-dynamic", "bald-elf-replace-imports-kept", "bald-gc-mark", "bald-layout-settle",
+        "bald-layout-veneer", "bald-output-dyn-relocs", "bald-output-patch", "bald-pauth-relr",
+        "bald-pdb-msf", "bald-reloc",
     }
     target = "--tests" if crate in test_crates else "--lib"
-    cmd = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--output-format", "terse",
-           "--harness", case.harness, "--jobs", "1"]
+    command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
     env = kani_environment()
     env.update(CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(root / "target"))
     path = root / case.source
@@ -166,13 +222,15 @@ def replay(root, case, verified):
     key = case.proof, case.harness
     for changed in (False, True):
         if not changed and key in verified:
+            if verified[key] < case.covers:
+                return "insufficient baseline coverage"
             print(f"{case.name} reusing verified baseline", flush=True)
             continue
         try:
             if changed:
                 path.write_text(original.replace(case.before, case.after))
             try:
-                result = subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                result = verify(root, env, command, case)
             except OSError as error:
                 return f"could not run verifier: {error}"
         finally:
@@ -181,16 +239,17 @@ def replay(root, case, verified):
         log = result.stdout
         if changed and baseline(result.returncode, log):
             return "survived"
-        ok = caught(case, result.returncode, log) if changed else baseline(result.returncode, log)
+        ok = caught(case, result.returncode, log) if changed else baseline(result.returncode, log, case.covers)
         if not ok:
             print(log[-4000:])
             return "inconclusive mutation" if changed else "inconclusive baseline"
-    verified.add(key)
+        if not changed:
+            verified[key] = baseline_covers(result.returncode, log)
     print(f"{case.name} caught at {case.assertion}", flush=True)
 
 
 def run_cases(root, cases):
-    verified = set()
+    verified = {}
     failures = {}
     passed = []
     for case in cases:

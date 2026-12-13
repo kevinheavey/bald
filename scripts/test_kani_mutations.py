@@ -44,8 +44,34 @@ class Mutations(unittest.TestCase):
         shards = [select(self.cases, [], False, i, 3) for i in range(1, 4)]
         self.assertEqual(shards, [[self.a, self.c], [self.b], []])
 
+    def test_compositions_cover_distinct_harnesses_and_share_base(self):
+        cases = runner["catalog"](runner["ROOT"])
+        composed = [case for name, case in cases.items() if name.startswith("X")]
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 21)
+        groups = [select(cases, [], False, i, 12) for i in range(1, 13)]
+        self.assertCountEqual([c.name for group in groups for c in group], list(cases))
+        group = next(group for group in groups if cases["X12"] in group)
+        self.assertIn(cases["PUB2.publish"], group)
+
+    def test_gc_requires_discovered_loop_bounds(self):
+        case = runner["catalog"](runner["ROOT"])["X14"]
+
+        def verify(stdout):
+            listing = subprocess.CompletedProcess([], 0, stdout)
+            with patch.object(subprocess, "run", side_effect=[listing, success]) as invoke:
+                result = runner["verify"](Path("."), {}, ["cargo", "kani"], case)
+            return result, invoke.call_args.args[0]
+
+        result, _ = verify("No loops")
+        self.assertNotEqual(result.returncode, 0)
+        result, args = verify("Loop id.2:\n  file lib.rs function drain_pre::go\n")
+        self.assertEqual(result, success)
+        self.assertIn("id.2:4", args)
+        self.assertIn("--no-sat-preprocessor", args)
+
     def test_incomplete(self):
         self.assertTrue(runner["baseline"](0, success))
+        self.assertFalse(runner["baseline"](0, success, required=3))
         self.assertTrue(runner["caught"](self.a, 1, failure))
         self.assertFalse(runner["baseline"](0, success.replace("2 of", "1 of")))
         self.assertFalse(runner["caught"](self.a, 1, failure.replace("correct", "wrong")))

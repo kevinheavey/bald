@@ -99,6 +99,65 @@ def installed_version() -> str | None:
     return None
 
 
+def harness_options(harness, report, cbmc_args):
+    """Use the same compiler-specific loop bounds on clean and mutated code."""
+    backend = ["-Z", "unstable-options"]
+    args = []
+    lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
+                         "lookup::colliding_exports_resolve_to_original_definitions")
+    covers = 3 if lookup else 0
+    if harness == "proofs::directory_recovers_each_byte":
+        covers = 2
+    if covers:
+        # Automatic assertion reachability traces exceed 5 GiB on both
+        # the eight-row lookup and the 4 KiB MSF image. Require every
+        # explicit witness after the end-to-end checks.
+        args.append("--no-assertion-reach-checks")
+    bounds = []
+    for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
+        if harness == "input_admission_controls_the_stack_header_and_warning_origin":
+            # Three files, with one section each.
+            if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
+                bounds.append(f"{loop}:4")
+            elif "closure@bald_elf_stack_policy::contributes::" in function:
+                bounds.append(f"{loop}:2")
+        elif harness in ("closure::grouped_and_conditional_drain_matches_transitive_closure",
+                         "closure::one_group_scan_preserves_order_and_pending_frontier",
+                         "closure::ordinary_drain_consumes_every_reachable_seed"):
+            # One seed, at most one ordinary successor per section, two
+            # conditional edges. Each drain visits at most three batches.
+            if function == "expand_pre" or function.startswith("drain_pre::{closure"):
+                bounds.append(f"{loop}:2")
+            elif function.startswith("drain_pre::go"):
+                # Batch iteration, splitting (>64), then the outer walk.
+                limit = {"0": 2, "1": 1, "2": 4}[loop.rsplit(".", 1)[1]]
+                bounds.append(f"{loop}:{limit}")
+            elif function.startswith("bald_gc_unwind::expand_live_dependents") or "bald_gc_unwind::Fde" in function:
+                bounds.append(f"{loop}:3")
+            elif function == "fde_fixpoint":
+                bounds.append(f"{loop}:4")
+        elif lookup:
+            # The string table needs up to 17 byte visits, but only the
+            # null symbol precedes the buckets. Compare one byte per
+            # name. At most four matches and five entries in a chain.
+            if "closure@bald_dso_gnu_hash::Lookup<'_>::new::" in function or function == "memcmp":
+                bounds.append(f"{loop}:2")
+            elif function.endswith("::find_hashed"):
+                bounds.append(f"{loop}:5")
+            elif "GnuHash::<'_>::candidates::" in function or "GnuHash<'_>::candidates::" in function:
+                bounds.append(f"{loop}:6")
+        elif harness.startswith("coff_address_requests_") or harness == "address_key_split_matches_the_standard_library":
+            # Only bytewise operations on the option literals need a larger bound.
+            byte_loops = ("memcmp", "core::slice::memchr::memchr_naive",
+                          "core::slice::ascii::<impl [u8]>::eq_ignore_ascii_case_simple",
+                          "core::num::<impl u64>::from_ascii_bytes_radix_impl", "bald_args_spelling::auto_radix_digits")
+            if function in byte_loops or "::to_ascii_lowercase::" in function:
+                bounds.append(f"{loop}:24")
+    if bounds:
+        args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
+    return args, covers
+
+
 def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_args=()) -> int:
     # Discover the loop IDs for this compiler build. Unwinding assertions remain enabled.
     backend = ["-Z", "unstable-options"]
@@ -115,58 +174,8 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_arg
 
     for harness, report in zip(parts[1::2], parts[2::2], strict=True):
         args = [*command, "--exact", "--harness", harness]
-        lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
-                             "lookup::colliding_exports_resolve_to_original_definitions")
-        covers = 3 if lookup else 0
-        if harness == "proofs::directory_recovers_each_byte":
-            covers = 2
-        if covers:
-            # Automatic assertion reachability traces exceed 5 GiB on both
-            # the eight-row lookup and the 4 KiB MSF image. Require every
-            # explicit witness after the end-to-end checks.
-            args.append("--no-assertion-reach-checks")
-        bounds = []
-        for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
-            if harness == "input_admission_controls_the_stack_header_and_warning_origin":
-                # Three files, with one section each.
-                if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
-                    bounds.append(f"{loop}:4")
-                elif "closure@bald_elf_stack_policy::contributes::" in function:
-                    bounds.append(f"{loop}:2")
-            elif harness in ("closure::grouped_and_conditional_drain_matches_transitive_closure",
-                             "closure::one_group_scan_preserves_order_and_pending_frontier",
-                             "closure::ordinary_drain_consumes_every_reachable_seed"):
-                # One seed, at most one ordinary successor per section, two
-                # conditional edges. Each drain visits at most three batches.
-                if function == "expand_pre" or function.startswith("drain_pre::{closure"):
-                    bounds.append(f"{loop}:2")
-                elif function.startswith("drain_pre::go"):
-                    # Batch iteration, splitting (>64), then the outer walk.
-                    limit = {"0": 2, "1": 1, "2": 4}[loop.rsplit(".", 1)[1]]
-                    bounds.append(f"{loop}:{limit}")
-                elif function.startswith("bald_gc_unwind::expand_live_dependents") or "bald_gc_unwind::Fde" in function:
-                    bounds.append(f"{loop}:3")
-                elif function == "fde_fixpoint":
-                    bounds.append(f"{loop}:4")
-            elif lookup:
-                # The string table needs up to 17 byte visits, but only the
-                # null symbol precedes the buckets. Compare one byte per
-                # name. At most four matches and five entries in a chain.
-                if "closure@bald_dso_gnu_hash::Lookup<'_>::new::" in function or function == "memcmp":
-                    bounds.append(f"{loop}:2")
-                elif function.endswith("::find_hashed"):
-                    bounds.append(f"{loop}:5")
-                elif "GnuHash::<'_>::candidates::" in function or "GnuHash<'_>::candidates::" in function:
-                    bounds.append(f"{loop}:6")
-            elif harness.startswith("coff_address_requests_") or harness == "address_key_split_matches_the_standard_library":
-                # Only bytewise operations on the option literals need a larger bound.
-                byte_loops = ("memcmp", "core::slice::memchr::memchr_naive",
-                              "core::slice::ascii::<impl [u8]>::eq_ignore_ascii_case_simple",
-                              "core::num::<impl u64>::from_ascii_bytes_radix_impl", "bald_args_spelling::auto_radix_digits")
-                if function in byte_loops or "::to_ascii_lowercase::" in function:
-                    bounds.append(f"{loop}:24")
-        if bounds:
-            args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
+        options, covers = harness_options(harness, report, cbmc_args)
+        args.extend(options)
         if covers:
             result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             print(result.stdout, end="", flush=True)
