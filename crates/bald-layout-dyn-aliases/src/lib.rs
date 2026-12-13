@@ -42,9 +42,8 @@ pub fn build_copy_aliases<'link>(
     policy: AliasPolicy<'_>,
 ) -> Result<Aliases<'link>> {
     if copies.is_empty() {
-        return Ok(Aliases::with_capacity(0, false));
+        return Ok(Aliases::with_capacity(0));
     }
-    let mut weak_copies = false;
     type AliasRecord<'link> = (&'link [u8], &'link DsoSym<'link>, Option<Option<GlobalId>>);
     type CopiedName<'link> = (&'link [u8], Option<&'link [u8]>, &'link DsoSym<'link>);
     #[derive(Default)]
@@ -52,7 +51,6 @@ pub fn build_copy_aliases<'link>(
         copied_names: Vec<CopiedName<'link>>,
         records: Vec<AliasRecord<'link>>,
         led: bool,
-        strong: bool,
         weak: bool,
         strong_alias: Option<(&'link [u8], &'link DsoSym<'link>)>,
     }
@@ -90,9 +88,7 @@ pub fn build_copy_aliases<'link>(
                 source.name
             );
         }
-        weak_copies |= original.weak;
         let address = by_dso.entry(dso).or_default().entry(original.value).or_default();
-        address.strong |= !original.weak;
         address.weak |= original.weak;
         address.copied_names.push((split_symver(global.name()).0, original.version, original));
         if !address.led && !policy.displaced.contains(&copy.global) {
@@ -169,7 +165,6 @@ pub fn build_copy_aliases<'link>(
                 dsos[dso.index()].name
             );
         }
-        let has_strong = group.strong || group.strong_alias.is_some() || group.records.iter().any(|(_, s, _)| !s.weak);
         let protected_alias = group
             .strong_alias
             .filter(|(_, symbol)| policy.allow_protected && symbol.protected)
@@ -177,8 +172,11 @@ pub fn build_copy_aliases<'link>(
         for (name, symbol, cached) in group.records.iter().copied().chain(protected_alias) {
             let explicit_base =
                 name == copy_base && explicit_version.is_some_and(|(version, _)| symbol.version == Some(version));
-            if (policy.lld || symbol.weak && has_strong || !symbol.weak && dsos[dso.index()].defs[copy_name].weak)
-                && name != copy_name
+            // Every name at the address binds to the copy, in both drivers:
+            // GNU ld exports only a strong copy's weak aliases and a weak
+            // copy's strong one, so the library's reads through any other
+            // name miss the program's writes.
+            if name != copy_name
                 && !explicit_base
                 && alias_binds_to_copy(name, dso, dsos, resolution, effective, policy.retained_dsos, cached)
             {
@@ -206,7 +204,7 @@ pub fn build_copy_aliases<'link>(
         pending.iter().map(|(name, ..)| name.len()),
         "COPY alias",
     )?;
-    let mut aliases = Aliases::with_capacity(pending.len(), weak_copies);
+    let mut aliases = Aliases::with_capacity(pending.len());
     for (name, copy_index, sym_type, weak, size, version) in pending {
         let offset = DynStringOffset::from_usize_unchecked(tables.dynstr.len());
         if policy.cache_hashes {

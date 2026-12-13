@@ -84,7 +84,7 @@ fn ir_common_copy_export_binding_preserves_alias_geometry() {
                             &resolution,
                             &mut old_sections,
                             &effective,
-                            (lld, true),
+                            lld,
                         )
                         .unwrap();
                         resolution.globals[0].undef_type = if marked { IR_COMMON_PROVIDER } else { 0 };
@@ -95,7 +95,7 @@ fn ir_common_copy_export_binding_preserves_alias_geometry() {
                             &resolution,
                             &mut new_sections,
                             &effective,
-                            (lld, true),
+                            lld,
                         )
                         .unwrap();
                         assert_eq!(new_aliases, old_aliases);

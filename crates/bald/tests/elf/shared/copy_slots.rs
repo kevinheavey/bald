@@ -1,9 +1,11 @@
 use super::*;
 use bald_test_support_dynamic::driver::with_bald_in_dir;
 
-/// LLD groups strong aliases by address and copies their largest extent.
-/// GNU gives distinct strong names separate COPY slots. In either mode
-/// the library's GOT must see the executable's writes to the array.
+/// Strong aliases share one slot per library address, which copies their
+/// largest extent, in both modes. GNU ld gives distinct strong names
+/// separate COPY slots, so the library's reads of one miss the program's
+/// writes to the other; the library's GOT must see the executable's writes
+/// to the array.
 #[test]
 fn a_copy_slot_holds_the_largest_object_at_its_address() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
@@ -40,14 +42,7 @@ fn a_copy_slot_holds_the_largest_object_at_its_address() {
             let mut copies: Vec<&str> =
                 (records.lines()).filter(|l| l.contains("_COPY")).filter_map(|l| l.split_whitespace().nth(4)).collect();
             copies.sort_unstable();
-            let expected = if lld {
-                vec!["arr"]
-            } else if exe == "m" {
-                vec!["arr", "first"]
-            } else {
-                vec!["first"]
-            };
-            assert_eq!(copies, expected, "{records}");
+            assert_eq!(copies, ["arr"], "{records}");
         }
     }
 }
