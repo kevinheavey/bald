@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod except;
+pub mod hosted;
 use bald_validate_elf::{Elf, Section};
 use except::Handlers;
 use std::collections::BTreeMap;

@@ -553,9 +553,6 @@ fn check<'a>(
                         if r.kind == bald_validate_got::GOTTPOFF && (dynamic || s.flags & 4 == 0) {
                             return Err(Error::Unsupported("expected static GOTTPOFF code".into()));
                         }
-                        if !is_tls || sym.kind != 6 {
-                            return Err(Error::Unsupported("expected a TLS winner".into()));
-                        }
                         // GOTTPOFF's -4 is the RIP bias for the input GOT
                         // load, never an addend to the thread displacement.
                         let offset = if r.kind == bald_validate_got::GOTTPOFF {
@@ -563,6 +560,16 @@ fn check<'a>(
                         } else {
                             *r
                         };
+                        if !dynamic
+                            && target.is_none()
+                            && (sym.section, sym.bind, sym.kind, sym.value, sym.size) == (0, 2, 6, 0, 0)
+                        {
+                            return bald_validate_tls::Module::weak_tpoff(tls.as_ref(), lld, &offset)
+                                .map_err(output_error);
+                        }
+                        if !is_tls || sym.kind != 6 {
+                            return Err(Error::Unsupported("expected a TLS winner".into()));
+                        }
                         return tls
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLS module".into()))?

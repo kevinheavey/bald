@@ -242,6 +242,20 @@ lookup through the requested GNU or SysV tables. The API
 The claim covers dynamic exports. It excludes the static symbol table's
 naming convention for private aliases.
 
+## Separate checks for hosted C++ and LTO
+
+[`hosted::check_handler`](../bald-validate-frames/src/hosted.rs)
+checks one PIC handler in a hosted PIE. It covers the mapped function
+outside call fields, the search index and unwind records, cleanup and
+catch tables and the dynamic pointer imports. It excludes PLT targets,
+library selection, version lookup and the remainder of the application.
+The real throw and catch test exercises both typed and catch-all handlers.
+
+[LLVM full and ThinLTO](../bald-validate-lto/README.md) use a separate
+native-object boundary. Check the original bitcode symbol declarations
+and prevailing definitions, then validate the link from saved native
+objects. The compiler's translation of function bodies remains trusted.
+
 ## Relocatable and retained records
 
 ```sh

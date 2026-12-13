@@ -43,7 +43,24 @@ impl Module {
             return Err(Unsupported("expected a local-exec reference within the TLS module".into()));
         }
         let tp = self.thread_pointer.ok_or_else(|| Unsupported("fixed offset in a dynamic TLS module".into()))?;
-        let offset = i128::from(address) - i128::from(tp);
+        Self::checked(i128::from(address) - i128::from(tp), r)
+    }
+
+    /// The GNU static relocation uses S = 0 for an unresolved weak TLS
+    /// symbol. LLD instead substitutes zero for the displacement itself.
+    /// Both conventions still apply the field addend and signed range.
+    pub fn weak_tpoff(module: Option<&Self>, lld: bool, r: &Rela) -> Result<u64, ReadError> {
+        if !is_tpoff(r.kind) {
+            return Err(Unsupported("expected a weak TLS offset".into()));
+        }
+        let tp = match module {
+            None => 0,
+            Some(m) => m.thread_pointer.ok_or_else(|| Unsupported("weak offset in a dynamic TLS module".into()))?,
+        };
+        Self::checked(if lld { 0 } else { -i128::from(tp) }, r)
+    }
+
+    fn checked(offset: i128, r: &Rela) -> Result<u64, ReadError> {
         let value = offset + i128::from(r.addend);
         if i64::try_from(value).is_err() || r.kind == 23 && i32::try_from(value).is_err() {
             return Err(Malformed(format!("TPOFF field overflow at {:#x}", r.offset)));
