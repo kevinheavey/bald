@@ -38,6 +38,7 @@ import argparse
 import collections
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -167,8 +168,13 @@ def main():
     under_test = work / "bald-under-test"
     # A fresh mtime too: make would relink an ld-new older than its objects.
     shutil.copy(bald, under_test)
+    # Bald picks its personality from its name, and `ld-new` (like plain
+    # `ld`) is LLD mode: run it as `ld.bfd`, its GNU ld mode.
+    driver = work / "ld.bfd"
+    driver.write_text(f"#!/bin/bash\nexec -a ld.bfd {shlex.quote(str(under_test))} \"$@\"\n")
+    driver.chmod(0o755)
     print("candidate: Bald")
-    check(tree, under_test, out("bald.sum"), out("check-bald.out"))
+    check(tree, driver, out("bald.sum"), out("check-bald.out"))
 
     excluded = set(filter(None, args.exclude.split(",")))
     gnu, candidate = results(out("gnu.sum")), results(out("bald.sum"))
