@@ -331,6 +331,9 @@ fn comdat_exports_and_their_associations_must_agree_before_coalescing() {
         // Even the losing handler introduces an archive demand before GC.
         assert_eq!(select_with(mode, &args, None).unwrap(), [&entry[..], &left, &right, &extra]);
     }
+    let reverse = object(dir, "reverse.o", ".globl _start\n_start: .quad right,left\n");
+    let args = [file(&reverse), file(&lib)];
+    assert_eq!(select_with(Mode::BaldLld, &args, None).unwrap(), [&reverse[..], &left, &right, &extra]);
     object(dir, "right.o", &source("right", "ret", "other"));
     let bad = archive(dir, "bad.a", &["left.o", "right.o"]);
     assert!(matches!(select(&[&entry,&bad]),Err(Error::Unsupported(s)) if s.contains("different exports")));
