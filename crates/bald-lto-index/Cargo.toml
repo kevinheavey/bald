@@ -28,3 +28,10 @@ workspace = true
 [target.'cfg(unix)'.dependencies]
 bald-lto-process.workspace = true
 bald-lto-session-wire.workspace = true
+
+[[test]]
+name = "plugin_hosts"
+harness = false
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
+bald-lto = { workspace = true, features = ["lto"] }

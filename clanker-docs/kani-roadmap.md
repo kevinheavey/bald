@@ -980,6 +980,16 @@ the fraction of all bugs ruled out.
 
 ## Optional refinements
 
+OPT5 is covered by a native property test. Its **Open** status tracks
+Kani only. The [trace test](../crates/bald-timing/tests/trace.rs) sends
+2,048 four-character names and an empty name through the real timer and
+output transaction. It rotates each ASCII control, quote, backslash
+and UTF-8 boundary cases, including both sides of the surrogate gap.
+An independent JSON parser checks the link event and every phase name
+in order. Emitting a raw quote failed parsing. Substituting a tab for
+a newline survived parsing and failed the name comparison. This sample
+does not exhaust Unicode strings.
+
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | OPT1 | B | Partial | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | [remove_preserves_queue_and_positions](../crates/bald-call-graph-sort/tests/proofs/queue.rs#L4) | One valid six-edge heap is already covered. Extend to a removal followed by a replacement and a pop, comparing survivors and reverse indices to a flat list. Take this only when queue update code changes. |
@@ -991,6 +1001,48 @@ the fraction of all bugs ruled out.
 
 ## Use other evidence
 
+The following native checks ran on Linux x86-64 based on `f85ed480bd`.
+They do not contribute to the Kani count.
+
+- **ALT1**. [Fault injection and child exits](../crates/bald-atomic-write/src/failures.rs)
+  exercise metadata, exchange and rename errors on a real filesystem.
+  For each API the parent reopens the file after the child stops at creation,
+  partial write, complete write and publication before cleanup. Compare
+  the entire old or new file and any remaining temporary file. Ignoring
+  a rename error or writing the destination early failed these checks.
+  This establishes visibility after process exit on the live filesystem.
+  Power loss and persistence after reboot remain untested.
+- **ALT2**. [Two jobserver clients](../crates/bald-jobserver-unix/src/lib.rs#L576)
+  compete for two distinct bytes in one FIFO. The child shuts down with
+  both leased and a third request pending. It must finish within the
+  deadline and return each byte once. Losing a byte failed the count.
+  This covers cancellation, excluding abrupt death.
+- **ALT3**. [LLVMgold host comparison](../crates/bald-lto-index/tests/plugin_hosts.rs)
+  offers two bitcode modules separated by an unclaimed input. Local
+  and isolated hosts must agree on the claimed indices, symbol names
+  and every generated object byte. With `disable-output`, an isolated
+  child exits before replying. The caller must report that exit.
+  Misassigned symbols, duplicated objects and a bare EOF each failed
+  their corresponding comparison.
+  Tested with LLVM 18 on x86-64 Linux. The test needs llvm-config,
+  llvm-as and LLVMgold. Other plugins and target machines are outside it.
+- **ALT4**. [Reference decoder](../crates/bald-debug-compress/tests/levels.rs#L66)
+  checks five Zstandard streams with one to three frames, including empty input.
+  The zstd 1.5.7 CLI recovered every byte and rejected 15 damaged
+  streams with truncation, checksum or magic errors. Keeping just the
+  first frame failed on the first multi-frame input. Hosts without
+  the CLI skip this independent check.
+- **ALT6**. [Two waiting workers](../crates/bald-output-populate/src/lib.rs#L529)
+  exercise a single stop or release signal before or after waiting,
+  at both start and progress gates. A further 100 races exercise
+  notification during entry to the wait. Waking only one blocked
+  worker failed the deadline. These schedules do not exhaust all
+  possible interleavings.
+
+The ALT2 and ALT6 tests each passed 50 repeated runs. The optimized
+x86-64 instructions for the file replacement, jobserver and output
+preparation paths matched the previous implementations.
+
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | — | Crash durability depends on filesystem rename and persistence semantics. Use fault injection at each filesystem call, reopen after failure and compare complete old or new contents. A model that assumes an atomic rename cannot establish durability. |
@@ -998,7 +1050,7 @@ the fraction of all bugs ruled out.
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | — | Actual plugin process behavior belongs in local-versus-isolated LLVM integration tests. Compare outputs and failure reporting with a child exit. The pure ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
-| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/lib.rs#L223) | — | Actual absence of lost wakeups depends on scheduling. Use interleaving tests for stop, resume and progress notification, including a notification before waiting. A single schedule cannot close this claim. |
+| ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/lib.rs#L227) | — | Actual absence of lost wakeups depends on scheduling. Use interleaving tests for stop, resume and progress notification, including a notification before waiting. A single schedule cannot close this claim. |
 
 ## Additional initialization sites
 

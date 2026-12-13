@@ -24,16 +24,20 @@ pub fn replace_with_exchange(path: &Path, write: impl FnOnce(&mut File) -> io::R
 }
 
 fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    let exchange = EXCHANGE;
+    #[cfg(test)]
+    use failures::{exchange, rename, symlink_metadata};
+    #[cfg(not(test))]
+    use {bald_output_rename::rename, bald_path_exchange::exchange, std::fs::symlink_metadata};
+
     let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     write(file.as_file_mut())?;
     // Exchanging regular files preserves atomic publication without ext4's
     // rename-over-existing writeback. The temporary name now holds the old
     // file, which its guard removes. Other platforms retain ordinary rename.
-    if exchange
-        && std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-        && bald_path_exchange::exchange(file.path(), path).is_ok()
+    if EXCHANGE
+        && symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && exchange(file.path(), path).is_ok()
     {
         return Ok(());
     }
@@ -41,7 +45,7 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
     // mapped (POSIX semantics on Windows, as on Unix), so older readers keep
     // their view. tempfile's persist uses MoveFileEx there, which refuses.
     let temporary = file.into_temp_path();
-    bald_output_rename::rename(&temporary, path)?;
+    rename(&temporary, path)?;
     // The name is gone; nothing is left for the guard to remove.
     drop(temporary.keep());
     Ok(())
@@ -101,3 +105,6 @@ mod tests {
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 }
+
+#[cfg(test)]
+mod failures;

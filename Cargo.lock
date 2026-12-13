@@ -21971,7 +21971,10 @@ dependencies = [
  "bald-arena-counter",
  "bald-output-io",
  "bald-par",
+ "bald-test-support-par",
  "libc",
+ "serde_json",
+ "tempfile",
  "windows-sys",
 ]
 

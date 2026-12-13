@@ -211,7 +211,11 @@ impl Control {
     fn wait_for_start(&self) {
         self.progress.1.wait_while(
             &self.progress.0,
-            |_| self.deferred_start.load(Ordering::Acquire) && !self.stopped(),
+            |_| {
+                #[cfg(test)]
+                tests::checking_predicate();
+                self.deferred_start.load(Ordering::Acquire) && !self.stopped()
+            },
             |_| (),
         );
     }
@@ -224,6 +228,8 @@ impl Control {
         self.progress.1.wait_while(
             &self.progress.0,
             |_| {
+                #[cfg(test)]
+                tests::checking_predicate();
                 let end = self.end.load(Ordering::Acquire);
                 let hold = if reused { FastHold::RELEASED } else { self.fast_hold.limit() };
                 !self.stopped()
@@ -507,13 +513,82 @@ mod tests {
         }
     }
 
+    thread_local! {
+        static CHECKING: std::cell::Cell<Option<mpsc::Sender<()>>> = const { std::cell::Cell::new(None) };
+    }
+
+    // Called with the progress mutex held. Report only the first check
+    // per thread, even if the condition variable wakes spuriously.
+    pub(super) fn checking_predicate() {
+        if let Some(tx) = CHECKING.take() {
+            tx.send(()).unwrap();
+        }
+    }
+
     #[test]
-    fn notification_before_or_during_wait_is_never_lost() {
-        for index in 0..100 {
-            let control = Arc::new(Control::new(0));
-            if index % 2 == 0 {
-                control.settle_at(4096);
+    fn a_single_notification_releases_both_waiters() {
+        const TIMEOUT: Duration = Duration::from_secs(5);
+        for start in [true, false] {
+            for stop in [true, false] {
+                for early in [true, false] {
+                    let control = Control::new(0);
+                    let control = Arc::new(if start { control.with_deferred_start() } else { control });
+                    let notify = || {
+                        if stop {
+                            control.stop();
+                        } else if start {
+                            control.resume();
+                        } else {
+                            control.settle_at(4096);
+                        }
+                    };
+                    if early {
+                        notify();
+                    }
+                    let (checking, entered) = mpsc::channel();
+                    let (done, completed) = mpsc::channel();
+                    for reused in [false, true] {
+                        let control = control.clone();
+                        let done = done.clone();
+                        let checking = checking.clone();
+                        std::thread::spawn(move || {
+                            if !early {
+                                CHECKING.set(Some(checking));
+                            }
+                            if start {
+                                control.wait_for_start();
+                            } else {
+                                control.wait_for_progress(0, reused);
+                            }
+                            assert_eq!(control.stopped(), stop);
+                            done.send(()).unwrap();
+                        });
+                    }
+                    drop(done);
+                    drop(checking);
+                    if !early {
+                        entered.recv_timeout(TIMEOUT).unwrap();
+                        entered.recv_timeout(TIMEOUT).unwrap();
+                        // Both predicates have run and released the lock into
+                        // wait. A second notification could hide a lost wake.
+                        control.progress.0.with(|_| ());
+                        assert_eq!(completed.try_recv(), Err(mpsc::TryRecvError::Empty));
+                        notify();
+                    }
+                    for _ in 0..2 {
+                        completed
+                            .recv_timeout(TIMEOUT)
+                            .unwrap_or_else(|err| panic!("start={start}, stop={stop}, early={early}: {err}"));
+                    }
+                }
             }
+        }
+    }
+
+    #[test]
+    fn a_notification_racing_with_wait_is_never_lost() {
+        for _ in 0..100 {
+            let control = Arc::new(Control::new(0));
             let receiver = waiter(&control, 0, false);
             control.settle_at(4096);
             receiver.recv_timeout(Duration::from_secs(2)).unwrap();
