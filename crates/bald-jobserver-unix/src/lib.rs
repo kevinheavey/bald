@@ -517,8 +517,10 @@ mod tests {
     fn jobservers() -> Vec<(String, std::fs::File, std::fs::File)> {
         let (read, write) = std::io::pipe().unwrap();
         let pipe = format!("{},{}", read.as_raw_fd(), write.as_raw_fd());
-        let mut forms =
-            vec![(pipe, std::fs::File::from(OwnedFd::from(read)), std::fs::File::from(OwnedFd::from(write)))];
+        vec![(pipe, std::fs::File::from(OwnedFd::from(read)), std::fs::File::from(OwnedFd::from(write))), fifo()]
+    }
+
+    fn fifo() -> (String, std::fs::File, std::fs::File) {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!("bald-jobserver-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
@@ -528,8 +530,7 @@ mod tests {
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         let reader = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).unwrap();
         let writer = OpenOptions::new().write(true).open(&path).unwrap();
-        forms.push((format!("fifo:{}", path.display()), reader, writer));
-        forms
+        (format!("fifo:{}", path.display()), reader, writer)
     }
 
     #[test]
@@ -569,6 +570,68 @@ mod tests {
             drop(pool);
             drop(slots);
         }
+    }
+
+    #[test]
+    fn cancelling_a_competing_process_returns_each_token_once() {
+        const CHILD: &str = "BALD_TEST_COMPETING_FIFO";
+        if let Ok(auth) = std::env::var(CHILD) {
+            let client = Slots::start(&auth, true).unwrap();
+            let gate = client.shared.gate.clone();
+            // One free byte, then the one returned by the other process.
+            for _ in 0..2 {
+                assert!(gate.lease_for(Duration::from_secs(10)));
+            }
+            assert_eq!(gate.leased(), 2);
+            let pending = gate.clone();
+            let waiter = std::thread::spawn(move || pending.lease_for(Duration::from_secs(60)));
+            eventually(|| gate.wanted() == 1);
+            assert_eq!(client.shared.queued(), 0);
+            // Cancel with both bytes leased and an unsatisfied request.
+            // Shutdown must wake the waiter before its own deadline.
+            drop(client);
+            assert!(waiter.join().unwrap());
+            assert_eq!(gate.tokens(), 0);
+            return;
+        }
+
+        let (auth, mut reader, mut writer) = fifo();
+        let peer = Slots::start(&auth, true).unwrap();
+        writer.write_all(&[0, 0xff]).unwrap();
+        assert!(peer.shared.gate.lease_for(Duration::from_secs(10)));
+        assert_eq!(peer.shared.queued(), 1);
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::cancelling_a_competing_process_returns_each_token_once"])
+            .env(CHILD, &auth)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut released = false;
+        let status = loop {
+            if !released && peer.shared.queued() == 0 {
+                released = true;
+                peer.shared.gate.release_lease();
+            }
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                std::fs::remove_file(auth.strip_prefix("fifo:").unwrap()).unwrap();
+                panic!("jobserver client did not shut down");
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        std::fs::remove_file(auth.strip_prefix("fifo:").unwrap()).unwrap();
+        assert!(status.success() && released);
+        drop(peer);
+        // Count duplicates as failures too. The FIFO reader is nonblocking.
+        let mut bytes = [0; 2];
+        reader.read_exact(&mut bytes).unwrap();
+        bytes.sort();
+        assert_eq!(bytes, [0, 0xff]);
+        assert_eq!(reader.read_exact(&mut [0]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
     }
 
     #[test]
