@@ -43,6 +43,14 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-address-domains.workspace = true
+bald-elf-hash.workspace = true
+bald-input-storage.workspace = true
+bald-layout-merge-types.workspace = true
+bald-output-dyn-meta.workspace = true
+bald-output-dyn-symbols.workspace = true
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
+bytemuck.workspace = true
 bald-test-support-par.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-input-name = { path = "../bald-input-name" }

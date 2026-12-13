@@ -103,6 +103,88 @@ pub struct SharedObject<'link> {
     /// GNU_PROPERTY_AARCH64_FEATURE_1_AND for `-z gcs-report-dynamic`, else zero.
     pub aarch64_features: u32,
 }
+fn headers<'a>(name: &str, data: &'a [u8]) -> Result<(&'a Ehdr, &'a [Shdr])> {
+    let ehdr: &Ehdr = &cast_slice(data, 0, 1, "ELF header")?[0];
+    if ehdr.e_ident[..4] != ELF_MAGIC {
+        return Err(msg(format!("{name}: not an ELF file")));
+    }
+    if ehdr.e_ident[4] != ELFCLASS64 || ehdr.e_ident[5] != ELFDATA2LSB {
+        return Err(msg(format!("{name}: only 64-bit little-endian ELF shared objects are supported")));
+    }
+    if ehdr.e_type != ET_DYN {
+        let e_type = ehdr.e_type;
+        return Err(msg(format!("{name}: not a shared object (e_type={e_type})")));
+    }
+    if Arch::from_machine(ehdr.e_machine).is_none() {
+        let machine = ehdr.e_machine;
+        return Err(unsupported_machine(name, machine));
+    }
+    if !valid_section_header_entsize(ehdr.e_shoff, ehdr.e_shentsize) {
+        let size = ehdr.e_shentsize;
+        return Err(msg(format!(
+            "{name}: invalid ELF64 section header entry size {size} (expected {})",
+            std::mem::size_of::<Shdr>()
+        )));
+    }
+    // Extended section counts live in section header zero.
+    let shnum = if ehdr.e_shnum == 0 && ehdr.e_shoff != 0 {
+        let first: &[Shdr] = cast_slice(data, ehdr.e_shoff, 1, "section header 0")
+            .with_context(|| format!("{name}: bad section header 0"))?;
+        first[0].sh_size as usize
+    } else {
+        ehdr.e_shnum as usize
+    };
+    let sections: &'a [Shdr] = cast_slice(data, ehdr.e_shoff, shnum, "section headers")
+        .with_context(|| format!("{name}: bad section headers"))?;
+    Ok((ehdr, sections))
+}
+
+struct Tables<'a> {
+    syms: &'a [Sym],
+    strtab: &'a [u8],
+    hash: Option<bald_dso_gnu_hash::GnuHash<'a>>,
+}
+
+fn dynsym<'a>(
+    name: &str,
+    data: &'a [u8],
+    ehdr: &Ehdr,
+    sections: &[Shdr],
+    shdr: &Shdr,
+    versions: Option<usize>,
+    lld: bool,
+) -> Result<Tables<'a>> {
+    let entry_size = std::mem::size_of::<Sym>() as u64;
+    if shdr.sh_entsize != entry_size {
+        let size = shdr.sh_entsize;
+        return Err(msg(format!("{name}: invalid dynsym entry size {size} (expected {})", std::mem::size_of::<Sym>())));
+    }
+    if !shdr.sh_size.is_multiple_of(entry_size) {
+        return Err(msg(format!("{name}: dynsym contains a partial entry")));
+    }
+    let count = usize::try_from(shdr.sh_size / entry_size)
+        .map_err(|error| integer_context_message(error, format!("{name}: dynsym has too many entries")))?;
+    if versions.is_some_and(|n| n != count) {
+        return Err(msg(format!("{name}: versym count does not match dynsym")));
+    }
+    // LLD also refuses 0: the null entry is always local.
+    if shdr.sh_info as usize > count || lld && shdr.sh_info == 0 {
+        let first_global = shdr.sh_info;
+        return Err(msg(format!("{name}: invalid dynsym sh_info {first_global} for {count} symbols")));
+    }
+    let syms: &[Sym] =
+        cast_slice(data, shdr.sh_offset, count, "dynsym").with_context(|| format!("{name}: bad dynsym"))?;
+    let strtab = linked_strtab(data, sections, StrtabOwner::Dynsym(shdr), name)?;
+    let strtab = validate_elf_string_table(name, strtab, ".dynstr")?;
+    let hash = (sections.iter().find(|s| s.sh_type == SHT_GNU_HASH))
+        .and_then(|h| cast_slice::<u8>(data, h.sh_offset, usize::try_from(h.sh_size).ok()?, "").ok())
+        .and_then(|bytes| {
+            let elf32 = ehdr.e_ident[bald_elf_types::EI_WIDENED_ELF32] == bald_elf_types::ELFCLASS32;
+            bald_dso_gnu_hash::GnuHash::parse(bytes, count, elf32)
+        });
+    Ok(Tables { syms, strtab, hash })
+}
+
 impl<'link> SharedObject<'link> {
     /// A copy with `defs` in place of this library's definitions, sparing
     /// the clone of a large table that is about to be filtered.
@@ -298,38 +380,7 @@ impl<'link> SharedObject<'link> {
         as_needed: bool,
         lld: bool,
     ) -> Result<Self> {
-        let ehdr: &Ehdr = &cast_slice(data, 0, 1, "ELF header")?[0];
-        if ehdr.e_ident[..4] != ELF_MAGIC {
-            return Err(msg(format!("{name}: not an ELF file")));
-        }
-        if ehdr.e_ident[4] != ELFCLASS64 || ehdr.e_ident[5] != ELFDATA2LSB {
-            return Err(msg(format!("{name}: only 64-bit little-endian ELF shared objects are supported")));
-        }
-        if ehdr.e_type != ET_DYN {
-            let e_type = ehdr.e_type;
-            return Err(msg(format!("{name}: not a shared object (e_type={e_type})")));
-        }
-        if Arch::from_machine(ehdr.e_machine).is_none() {
-            let machine = ehdr.e_machine;
-            return Err(unsupported_machine(&name, machine));
-        }
-        if !valid_section_header_entsize(ehdr.e_shoff, ehdr.e_shentsize) {
-            let size = ehdr.e_shentsize;
-            return Err(msg(format!(
-                "{name}: invalid ELF64 section header entry size {size} (expected {})",
-                std::mem::size_of::<Shdr>()
-            )));
-        }
-        // Extended section counts live in section header zero.
-        let shnum = if ehdr.e_shnum == 0 && ehdr.e_shoff != 0 {
-            let first: &[Shdr] = cast_slice(data, ehdr.e_shoff, 1, "section header 0")
-                .with_context(|| format!("{name}: bad section header 0"))?;
-            first[0].sh_size as usize
-        } else {
-            ehdr.e_shnum as usize
-        };
-        let sections: &'link [Shdr] = cast_slice(data, ehdr.e_shoff, shnum, "section headers")
-            .with_context(|| format!("{name}: bad section headers"))?;
+        let (ehdr, sections) = headers(&name, data)?;
         let phdrs: &[bald_elf_abi::Phdr] = if ehdr.e_phnum == 0 {
             &[]
         } else {
@@ -363,38 +414,9 @@ impl<'link> SharedObject<'link> {
         for shdr in sections {
             match shdr.sh_type {
                 SHT_DYNSYM => {
-                    let entry_size = std::mem::size_of::<Sym>() as u64;
-                    if shdr.sh_entsize != entry_size {
-                        let size = shdr.sh_entsize;
-                        return Err(msg(format!(
-                            "{name}: invalid dynsym entry size {size} (expected {})",
-                            std::mem::size_of::<Sym>()
-                        )));
-                    }
-                    if !shdr.sh_size.is_multiple_of(entry_size) {
-                        return Err(msg(format!("{name}: dynsym contains a partial entry")));
-                    }
-                    let count = usize::try_from(shdr.sh_size / entry_size).map_err(|error| {
-                        integer_context_message(error, format!("{name}: dynsym has too many entries"))
-                    })?;
-                    if versym.is_some_and(|versions| versions.len() != count) {
-                        return Err(msg(format!("{name}: versym count does not match dynsym")));
-                    }
-                    // LLD also refuses 0: the null entry is always local.
-                    if shdr.sh_info as usize > count || lld && shdr.sh_info == 0 {
-                        let first_global = shdr.sh_info;
-                        return Err(msg(format!("{name}: invalid dynsym sh_info {first_global} for {count} symbols")));
-                    }
-                    let syms: &[Sym] = cast_slice(data, shdr.sh_offset, count, "dynsym")
-                        .with_context(|| format!("{name}: bad dynsym"))?;
-                    let strtab = linked_strtab(data, sections, StrtabOwner::Dynsym(shdr), &name)?;
-                    let strtab = validate_elf_string_table(&name, strtab, ".dynstr")?;
-                    let hash = (sections.iter().find(|s| s.sh_type == SHT_GNU_HASH))
-                        .and_then(|h| cast_slice::<u8>(data, h.sh_offset, usize::try_from(h.sh_size).ok()?, "").ok())
-                        .and_then(|bytes| {
-                            let elf32 = ehdr.e_ident[bald_elf_types::EI_WIDENED_ELF32] == bald_elf_types::ELFCLASS32;
-                            bald_dso_gnu_hash::GnuHash::parse(bytes, count, elf32)
-                        });
+                    let Tables { syms, strtab, hash } =
+                        dynsym(&name, data, ehdr, sections, shdr, versym.map(<[u16]>::len), lld)?;
+                    let count = syms.len();
                     let top = verdef_names.keys().max().map_or(0, |&index| usize::from(index) + 1);
                     let mut versions = vec![None; top];
                     verdef_names.iter().for_each(|(&index, &name)| versions[usize::from(index)] = Some(name));
@@ -888,17 +910,7 @@ impl DynsymPart<'_> {
 
 #[cfg(test)]
 mod string_tests {
-    #[test]
-    fn dso_strings_preserve_offsets_empty_names_and_unterminated_tails() {
-        for table in [&b"\0name\0\xfftail\0"[..], &b"unterminated"[..], &b""[..]] {
-            for offset in (0..=table.len() as u64).chain([u64::MAX]) {
-                let expected = usize::try_from(offset)
-                    .ok()
-                    .and_then(|offset| table.get(offset..))
-                    .filter(|rest| !rest.is_empty())
-                    .map(|rest| &rest[..rest.iter().position(|&byte| byte == 0).unwrap_or(rest.len())]);
-                assert_eq!(super::c_str(table, offset), expected);
-            }
-        }
-    }
+    include!("../tests/headers/strings.rs");
+    #[cfg(kani)]
+    include!("../tests/headers/lookup.rs");
 }
