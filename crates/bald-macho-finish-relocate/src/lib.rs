@@ -123,6 +123,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             match arch {
                 Arch::Arm64 => apply_relocs_arm64(output, &context, object_index, section_index, placement),
                 Arch::X86_64 => apply_relocs_x86_64(output, &context, object_index, section_index, placement),
+                Arch::Arm => bald_macho_reloc::arm::apply(output, &context, object_index, section_index, placement),
             }?;
             Ok(())
         })?;

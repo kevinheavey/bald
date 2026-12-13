@@ -21,7 +21,7 @@ fn parsed<'a>(data: &'a [u8], name: &str) -> MachoObject<'a> {
         align_pow2: 3,
         flags: 0,
         relocs: vec![],
-        rewritten: None,
+        extras: None,
     }];
     object
 }

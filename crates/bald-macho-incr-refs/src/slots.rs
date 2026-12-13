@@ -55,6 +55,7 @@ fn objc(
     let width = match arch {
         bald_macho_core::Arch::Arm64 => 32,
         bald_macho_core::Arch::X86_64 => 13,
+        bald_macho_core::Arch::Arm => unreachable!("armv7 has no retained selector slots"),
     };
     let base = link.imports.objc_stub.values().copied().min().unwrap();
     let mut names = vec![None; link.imports.objc_stub.len()];

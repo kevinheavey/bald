@@ -3,7 +3,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_incr_place::place::{Mini, THUNK_SIZE};
-use bald_macho_types::pairs::{Pairing, paired_relocations};
+use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12, ARM64_RELOC_UNSIGNED,
 };

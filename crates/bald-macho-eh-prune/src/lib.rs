@@ -51,6 +51,7 @@ pub fn prune_eh_frame(
         };
         let bytes = obj.section_bytes(&obj.sections[si]).to_vec();
         let relocs = std::mem::take(&mut obj.sections[si].relocs);
+        let reloc_values = obj.sections[si].reloc_values();
         let subtractor = if obj.cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR };
 
         // Entry boundaries, and for each whether it is a CIE.
@@ -250,7 +251,8 @@ pub fn prune_eh_frame(
 
         // Relocations follow their entry to its new place.
         let mut kept_relocs: Vec<RelocationInfo> = Vec::with_capacity(relocs.len());
-        for (mut r, k) in relocs.into_iter().zip(reloc_entries) {
+        let mut kept_values = Vec::with_capacity(reloc_values.len());
+        for (index, (mut r, k)) in relocs.into_iter().zip(reloc_entries).enumerate() {
             if !keep.get(k).copied().unwrap_or(false) {
                 continue;
             }
@@ -258,12 +260,16 @@ pub fn prune_eh_frame(
             let new_start = moved[k];
             r.r_address = (new_start + (r.r_address as usize - start)) as i32;
             kept_relocs.push(r);
+            if !reloc_values.is_empty() {
+                kept_values.push(reloc_values[index]);
+            }
         }
 
         let sec = &mut obj.sections[si];
         sec.size = out.len() as u64;
-        sec.rewritten = Some(out);
+        sec.extras_mut().rewritten = Some(out);
         sec.relocs = kept_relocs;
+        sec.extras_mut().reloc_values = kept_values;
     })
 }
 

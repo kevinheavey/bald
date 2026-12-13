@@ -4,7 +4,7 @@ use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming, ObjectId, Sy
 use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
 use bald_macho_names::{NameTable, ObjectNames};
-use bald_macho_types::pairs::paired_relocations;
+use bald_macho_read::pairs::paired_relocations;
 use bald_par::{Par, ParIteratorExt};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
@@ -230,10 +230,10 @@ pub fn merge_objc_image_info(
             let mut record = vec![0; 8];
             record[4..].copy_from_slice(&flags.to_le_bytes());
             section.size = 8;
-            section.rewritten = Some(record);
+            section.extras_mut().rewritten = Some(record);
         } else {
             section.size = 0;
-            section.rewritten = Some(Vec::new());
+            section.extras_mut().rewritten = Some(Vec::new());
         }
     }
     Ok(())

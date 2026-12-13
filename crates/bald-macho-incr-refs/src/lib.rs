@@ -14,7 +14,7 @@ use bald_macho_incr_state::GlobalState;
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
-use bald_macho_types::pairs::{Pairing, paired_relocations};
+use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12,
     ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM64, RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD,

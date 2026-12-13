@@ -141,6 +141,7 @@ fn arch_name(arch: bald_macho_core::Arch) -> &'static str {
     match arch {
         bald_macho_core::Arch::Arm64 => "arm64",
         bald_macho_core::Arch::X86_64 => "x86_64",
+        bald_macho_core::Arch::Arm => "armv7",
     }
 }
 
@@ -547,7 +548,7 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
                 let got = import.got.at;
                 if let bald_macho_incr_slots::Cell::Regular { stub: Some(stub) } = import.kind {
                     let mut code = vec![0; image.head.arch().stub_size()];
-                    bald_macho_core::write_stub(&mut code, image.head.arch(), 0, stub, got);
+                    bald_macho_stubs::write_stub(&mut code, image.head.arch(), 0, stub, got);
                     writes.push((image.file_offset(stub).ok_or("a stub lies outside the file")?, code));
                 }
                 if !import.got.new {

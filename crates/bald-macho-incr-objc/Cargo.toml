@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-stubs.workspace = true
 bald-binary-read.workspace = true
 bald-macho-core.workspace = true
 bald-macho-incr-image.workspace = true

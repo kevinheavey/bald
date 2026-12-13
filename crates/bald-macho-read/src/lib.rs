@@ -1,12 +1,20 @@
 use anyhow::{Context, Result, bail};
+pub mod hints;
+pub mod pairs;
 pub mod relocations;
 
-use bald_macho_types::{LoadCommand, MH_MAGIC_64, MachHeader64};
+use bald_macho_types::{LoadCommand, MACH_HEADER_SIZE, MH_MAGIC, MH_MAGIC_64, MachHeader64};
+
+/// Header size in bytes for a header's magic: 32-bit images drop the
+/// reserved word.
+pub fn header_size(magic: u32) -> usize {
+    if magic == MH_MAGIC { MACH_HEADER_SIZE } else { 32 }
+}
 
 /// A zippered object can name both macOS and Mac Catalyst. Check every
 /// version command rather than treating the last one as its only platform.
 pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
-    let header: MachHeader64 = read_at(data, 0, "Mach-O header")?;
+    let header = read_header(data)?;
     let simulator = header.cputype == bald_macho_types::CPU_TYPE_X86_64;
     let family = |platform| match platform {
         7 => 2,
@@ -33,14 +41,16 @@ pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
 /// Validate the complete declared command table before reading any command
 /// payload. The returned prefix includes the header and ends at sizeofcmds.
 fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> {
-    let end = array_bounds::<1>(data, 32, header.sizeofcmds as usize, "load commands")?;
+    let start = header_size(header.magic);
+    let end = array_bounds::<1>(data, start, header.sizeofcmds as usize, "load commands")?;
     let commands = &data[..end];
-    let mut offset = 32;
+    let mut offset = start;
     for _ in 0..header.ncmds {
         let command: LoadCommand = read_at(commands, offset, "load command")?;
         let size = command.cmdsize as usize;
-        if size < 8 || !size.is_multiple_of(8) {
-            bail!("bad 64-bit Mach-O load command size {size}");
+        let align = if header.magic == MH_MAGIC { 4 } else { 8 };
+        if size < 8 || !size.is_multiple_of(align) {
+            bail!("bad Mach-O load command size {size}");
         }
         offset = array_bounds::<1>(commands, offset, size, "load command")?;
     }
@@ -53,7 +63,7 @@ pub fn command_iter<'a>(
     header: &MachHeader64,
 ) -> Result<impl Iterator<Item = (usize, LoadCommand, &'a [u8])> + use<'a>> {
     let commands = load_commands(data, header)?;
-    let mut offset = 32;
+    let mut offset = header_size(header.magic);
     let mut remaining = header.ncmds;
     Ok(std::iter::from_fn(move || {
         if remaining == 0 {
@@ -73,10 +83,28 @@ pub fn command_iter<'a>(
 /// output kind, chained-vs-classic fixups and dylib count, and a stale
 /// offset would silently stamp the UUID over something else.
 pub fn uuid_field(image: &[u8]) -> Option<usize> {
-    let header: MachHeader64 = read_at(image, 0, "Mach-O header").ok()?;
+    let header = read_header(image).ok()?;
     let (at, _, command) =
         command_iter(image, &header).ok()?.find(|(_, command, _)| command.cmd == bald_macho_types::LC_UUID)?;
     (command.len() >= 24).then_some(at + 8)
+}
+
+/// Read either Mach-O header width into a common representation.
+pub fn read_header(data: &[u8]) -> Result<MachHeader64> {
+    if !is_macho_32(data) {
+        return read_at(data, 0, "Mach-O header");
+    }
+    let h: bald_macho_types::MachHeader = read_at(data, 0, "Mach-O header")?;
+    Ok(MachHeader64 {
+        magic: h.magic,
+        cputype: h.cputype,
+        cpusubtype: h.cpusubtype,
+        filetype: h.filetype,
+        ncmds: h.ncmds,
+        sizeofcmds: h.sizeofcmds,
+        flags: h.flags,
+        reserved: 0,
+    })
 }
 
 /// Read a fixed-size Pod struct at `off`, bounds-checked. A malformed object
@@ -106,15 +134,79 @@ pub fn validate_string_table(name: &str, table: &[u8], what: &str) -> Result<()>
 }
 
 pub fn is_macho(data: &[u8]) -> bool {
-    bald_binary_read::read_u32_le(data, 0) == Some(MH_MAGIC_64)
+    matches!(bald_binary_read::read_u32_le(data, 0), Some(MH_MAGIC | MH_MAGIC_64))
 }
 
-/// The Mach-O filetype of a byte slice (0 if not a 64-bit Mach-O).
+/// Whether `data` starts with a 32-bit Mach-O header.
+pub fn is_macho_32(data: &[u8]) -> bool {
+    bald_binary_read::read_u32_le(data, 0) == Some(MH_MAGIC)
+}
+
+/// The Mach-O filetype of a byte slice (0 if not a Mach-O).
 pub fn filetype(data: &[u8]) -> u32 {
-    if !is_macho(data) || data.len() < 32 {
+    if !is_macho(data) || data.len() < 16 {
         return 0;
     }
     // Unaligned: a universal file's slice may start at any offset.
-    let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
-    hdr.filetype
+    bald_binary_read::read_u32_le(data, 12).unwrap_or(0)
+}
+
+/// Decode a segment's section table, widening 32-bit addresses and sizes.
+pub fn section_headers(
+    command: &[u8],
+    is32: bool,
+) -> Result<impl Iterator<Item = Result<bald_macho_types::Section64>> + '_> {
+    use bald_macho_types::{Section, Section64, SegmentCommand, SegmentCommand64};
+    let (start, stride, count) = if is32 {
+        let segment: SegmentCommand = read_at(command, 0, "LC_SEGMENT")?;
+        (56, 68, segment.nsects as usize)
+    } else {
+        let segment: SegmentCommand64 = read_at(command, 0, "LC_SEGMENT_64")?;
+        (72, 80, segment.nsects as usize)
+    };
+    let bytes = count.checked_mul(stride).context("section headers overflow")?;
+    array_bounds::<1>(command, start, bytes, "section headers")?;
+    Ok((0..count).map(move |i| {
+        let off = start + i * stride;
+        if !is32 {
+            return read_at(command, off, "Mach-O section header");
+        }
+        let s: Section = read_at(command, off, "Mach-O section header")?;
+        Ok(Section64 {
+            sectname: s.sectname,
+            segname: s.segname,
+            addr: u64::from(s.addr),
+            size: u64::from(s.size),
+            offset: s.offset,
+            align: s.align,
+            reloff: s.reloff,
+            nreloc: s.nreloc,
+            flags: s.flags,
+            reserved1: s.reserved1,
+            reserved2: s.reserved2,
+            reserved3: 0,
+        })
+    }))
+}
+
+/// Bounds-check the whole table before the caller reserves space for it.
+pub fn symbols<'a>(
+    data: &'a [u8],
+    start: usize,
+    count: usize,
+    is32: bool,
+    what: &str,
+) -> Result<impl Iterator<Item = Result<bald_macho_types::Nlist64>> + 'a> {
+    if is32 {
+        array_bounds::<12>(data, start, count, what)?;
+    } else {
+        array_bounds::<16>(data, start, count, what)?;
+    }
+    Ok((0..count).map(move |i| {
+        if is32 {
+            Ok(bald_macho_types::Nlist64::from(&read_at::<bald_macho_types::Nlist>(data, start + i * 12, "symbol")?))
+        } else {
+            read_at(data, start + i * 16, "symbol")
+        }
+    }))
 }

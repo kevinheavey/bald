@@ -140,7 +140,12 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                     .checked_add(symbol.n_value.checked_sub(input_section.addr)?)?;
                 Some(Export {
                     name: object.sym_name(symbol),
-                    addr: address.checked_sub(base)?,
+                    // dyld binds directly to the export, without consulting n_desc.
+                    addr: address.checked_sub(base)?
+                        | u64::from(
+                            object.cputype == bald_macho_types::CPU_TYPE_ARM
+                                && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0,
+                        ),
                     weak: symbol.is_weak_def(),
                     kind: if sections[placement.out_sec.index()].flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES {
                         bald_macho_dyld::ExportKind::ThreadLocal

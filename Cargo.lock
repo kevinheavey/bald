@@ -497,6 +497,7 @@ name = "bald-args-macho"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-macho-types",
  "bald-par",
  "bald-symbol-pattern",
 ]
@@ -10535,12 +10536,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-arm"
+version = "1.0.0"
+
+[[package]]
 name = "bald-macho-atoms"
 version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-read",
  "bald-macho-section-name",
  "bald-macho-types",
  "bald-par",
@@ -10595,6 +10601,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-live-state",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -10630,12 +10637,12 @@ name = "bald-macho-core"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-aarch64-encoding",
  "bald-args-macho",
  "bald-arithmetic",
  "bald-binary-read",
  "bald-error",
  "bald-incremental-slots",
+ "bald-macho-arm",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-names",
@@ -11462,6 +11469,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-incr-tables",
  "bald-macho-stub-prepare",
+ "bald-macho-stubs",
  "bald-macho-tbd-syntax",
  "bald-macho-types",
  "bald-par",
@@ -11549,6 +11557,7 @@ dependencies = [
  "bald-macho-link-image",
  "bald-macho-link-synthetics",
  "bald-macho-names",
+ "bald-macho-stubs",
  "rustc-hash",
 ]
 
@@ -11625,6 +11634,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-names",
  "bald-macho-patch-snapshot",
+ "bald-macho-read",
  "bald-macho-reloc-target",
  "bald-macho-types",
  "rustc-hash",
@@ -11718,6 +11728,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-place",
+ "bald-macho-read",
  "bald-macho-thunks",
  "bald-macho-types",
  "rustc-hash",
@@ -11842,6 +11853,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
  "bald-error",
+ "bald-macho-arm",
  "bald-macho-commands",
  "bald-macho-core",
  "bald-macho-discover",
@@ -11850,6 +11862,8 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-reloc-target",
+ "bald-macho-stubs",
+ "bald-macho-types",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
@@ -11862,6 +11876,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
+ "bald-macho-arm",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-names",
@@ -11887,6 +11902,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-loh",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -11931,6 +11947,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-live-state",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-reloc-target",
  "bald-macho-section-name",
  "bald-macho-types",
@@ -12208,19 +12225,19 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-error",
+ "bald-macho-arm",
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-eh-prune",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-literal-fold",
- "bald-macho-partial-reuse",
  "bald-macho-rel-debug",
+ "bald-macho-rel-rewrite",
  "bald-macho-rel-support",
  "bald-macho-rel-symbols",
  "bald-macho-types",
  "bald-par",
- "bald-ragged-table",
  "bald-relink-reuse",
  "bald-symbol-pattern",
  "bald-test-support-lld",
@@ -12240,6 +12257,27 @@ dependencies = [
  "bald-macho-rel-support",
  "bald-macho-types",
  "gimli",
+]
+
+[[package]]
+name = "bald-macho-rel-rewrite"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-macho-arm",
+ "bald-macho-core",
+ "bald-macho-eh-prune",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-partial-reuse",
+ "bald-macho-rel-support",
+ "bald-macho-rel-symbols",
+ "bald-macho-types",
+ "bald-par",
+ "bald-ragged-table",
+ "bald-relink-reuse",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -12308,12 +12346,14 @@ dependencies = [
  "bald-aarch64-encoding",
  "bald-binary-read",
  "bald-error",
+ "bald-macho-arm",
  "bald-macho-chain-encoding",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-loh",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-reloc-target",
  "bald-macho-thunks",
  "bald-macho-types",
@@ -12406,6 +12446,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-stubs"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-aarch64-encoding",
+ "bald-binary-read",
+ "bald-macho-core",
+]
+
+[[package]]
 name = "bald-macho-symbol-plan"
 version = "1.0.0"
 dependencies = [
@@ -12495,6 +12545,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",

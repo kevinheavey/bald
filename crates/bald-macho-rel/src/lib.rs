@@ -32,11 +32,10 @@
 use bald_error::implementation::integer_context as int_context;
 use bald_symbol_pattern::bytes::BytePattern;
 mod layout;
-mod reachability;
-mod relocations;
 use anyhow::{Context, Result};
 use bald_macho_core::validate_architecture;
 use bald_macho_input::MachoObject;
+use bald_macho_rel_rewrite::reachability;
 use bald_macho_rel_support::{OutputSpec, build_output};
 use bald_macho_rel_symbols::{SymbolInputs, SymbolPlan, build as build_symbols, merge as merge_globals};
 
@@ -129,7 +128,7 @@ pub fn build_reusing(
         discard_locals,
         keep_private_externs,
     })?;
-    relocations::rewrite(
+    bald_macho_rel_rewrite::rewrite(
         objects,
         arch,
         &live,

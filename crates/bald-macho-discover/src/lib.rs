@@ -654,7 +654,7 @@ mod tests {
                             r_info: (1 << 27) | (2 << 25) | (u32::from(kind) << 28),
                         })
                         .collect(),
-                    rewritten: None,
+                    extras: None,
                 });
                 object
             })
@@ -757,7 +757,7 @@ mod tests {
             align_pow2: 3,
             flags: 0,
             relocs,
-            rewritten: None,
+            extras: None,
         });
         let globals = [(defined, Def::Common { addr: 0 })].into_iter().collect();
         let commons =
@@ -815,7 +815,7 @@ mod tests {
             align_pow2: 2,
             flags,
             relocs,
-            rewritten: None,
+            extras: None,
         };
         let local = |offset, ordinal: u32| RelocationInfo { r_address: offset, r_info: ordinal | (3 << 25) };
         object.sections = vec![

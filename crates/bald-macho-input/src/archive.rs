@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_string_table};
-use bald_macho_types::{LC_LINKER_OPTION, LC_SYMTAB, MH_OBJECT, MachHeader64, Nlist64, SymtabCommand};
+use bald_macho_types::{LC_LINKER_OPTION, LC_SYMTAB, MH_MAGIC, MH_OBJECT, Nlist, Nlist64, SymtabCommand};
 
 pub struct ArchiveSymbols<'data> {
     pub defined: Vec<&'data [u8]>,
@@ -22,10 +22,11 @@ pub fn scan_archive_symbols<'data>(
 }
 
 fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'data>>> {
-    if !is_macho(data) || data.len() < 32 {
-        bail!("{name}: not a 64-bit Mach-O object");
+    if !is_macho(data) || data.len() < 28 {
+        bail!("{name}: not a Mach-O object");
     }
-    let header: MachHeader64 = read_at(data, 0, "Mach-O header")?;
+    let header = bald_macho_read::read_header(data)?;
+    let is32 = header.magic == MH_MAGIC;
     if header.filetype != MH_OBJECT {
         bail!("{name}: not a Mach-O relocatable object (filetype {})", header.filetype);
     }
@@ -46,13 +47,22 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
     let Some(table) = symtab else {
         return Ok(None);
     };
-    let symbols_end = array_bounds::<16>(data, table.symoff as usize, table.nsyms as usize, "symbol table")?;
+    let (entry_size, symbols_end) = if is32 {
+        (12, array_bounds::<12>(data, table.symoff as usize, table.nsyms as usize, "symbol table")?)
+    } else {
+        (16, array_bounds::<16>(data, table.symoff as usize, table.nsyms as usize, "symbol table")?)
+    };
     let strings_end = array_bounds::<1>(data, table.stroff as usize, table.strsize as usize, "string table")?;
     let strings = &data[table.stroff as usize..strings_end];
     validate_string_table(name, strings, "string table")?;
     let mut result = ArchiveSymbols { defined: Vec::new(), undefined: Vec::new() };
-    for record in data[table.symoff as usize..symbols_end].as_chunks::<16>().0 {
-        let symbol: Nlist64 = bytemuck::pod_read_unaligned(record);
+    let records = &data[table.symoff as usize..symbols_end];
+    for chunk in records.chunks(entry_size) {
+        let symbol: Nlist64 = if is32 {
+            Nlist64::from(&bytemuck::pod_read_unaligned::<Nlist>(chunk))
+        } else {
+            bytemuck::pod_read_unaligned(chunk)
+        };
         let offset = symbol.n_strx as usize;
         if offset >= strings.len() {
             bail!("{name}: symbol name offset {offset} is outside its string table");

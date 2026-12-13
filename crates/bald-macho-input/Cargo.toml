@@ -18,7 +18,6 @@ bald-macho-read.workspace = true
 bytemuck.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
-bald-binary-read.workspace = true
 bald-macho-types.workspace = true
 bald-macho-ids.workspace = true
 memchr.workspace = true
@@ -27,6 +26,7 @@ memchr.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-binary-read.workspace = true
 bald-macho-names = { path = "../bald-macho-names" }
 bald-macho-fat = { path = "../bald-macho-fat" }
 bald-macho-dylib = { path = "../bald-macho-dylib" }

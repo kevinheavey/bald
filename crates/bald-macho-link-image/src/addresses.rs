@@ -24,6 +24,7 @@ pub struct AddressOptions<'a> {
     pub entry: &'a str,
     pub demangle: bool,
     pub stub_size: usize,
+    pub arch: bald_macho_core::Arch,
 }
 
 pub struct AddressImage<'a> {
@@ -70,7 +71,7 @@ pub fn section_addr(out_secs: &[OutSec], section: Option<OutputSectionId>) -> u6
 
 pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAddresses<'slots>> {
     let AddressRequest {
-        options: AddressOptions { mode, entry, demangle, stub_size },
+        options: AddressOptions { mode, entry, demangle, stub_size, arch },
         image: AddressImage { out_secs, placements, objects, synthetic },
         imports:
             AddressImports {
@@ -100,12 +101,19 @@ pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAd
     for (index, name) in objc_stub_names.iter().enumerate() {
         imports.objc_stub.insert(*name, objc_stubs + (index * synthetic.objc_encoding.stride()) as u64);
     }
-    for (index, name) in got_names.iter().enumerate() {
-        imports.got.insert(*name, got + (index * 8) as u64);
+    if let Some((section, targets)) = &synthetic.thumb_tails {
+        let base = out_secs[section.index()].addr;
+        for (i, &name) in targets.iter().enumerate() {
+            imports.thumb_tails.insert(name, base + (i * bald_macho_arm::THUMB_TAIL_SIZE) as u64);
+        }
     }
-    let local_got = got + (got_names.len() * 8) as u64;
+    let width = arch.ptr_size();
+    for (index, name) in got_names.iter().enumerate() {
+        imports.got.insert(*name, got + index as u64 * width);
+    }
+    let local_got = got + got_names.len() as u64 * width;
     for (index, (name, _, owner)) in local_slots.slots().enumerate() {
-        let slot = local_got + (index * 8) as u64;
+        let slot = local_got + index as u64 * width;
         match owner {
             Some(symbol) => imports.local_got_symbol.insert(symbol, slot),
             None => imports.local_got.insert(name, slot),
@@ -152,7 +160,16 @@ pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAd
                 let name = names.find(candidate.as_bytes())?;
                 globals
                     .get(&name)
-                    .map(|&definition| final_addr(out_secs, placements, objects, definition))
+                    .map(|&definition| {
+                        let mut address = final_addr(out_secs, placements, objects, definition);
+                        if arch == bald_macho_core::Arch::Arm
+                            && let Def::Section { obj, value, .. } = definition
+                            && objects[obj.index()].thumb_at(value)
+                        {
+                            address |= 1;
+                        }
+                        address
+                    })
                     .or_else(|| imports.stub.get(&name).copied())
             })
             .ok_or_else(|| {
@@ -160,4 +177,38 @@ pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAd
             })?
     };
     Ok(ResolvedAddresses { imports, common_symbols, section_order, entry, stubs, local_got, tlvp, tlvp_slots })
+}
+
+/// Only live Thumb B.W sites require a state switch without linking.
+/// Keep __stubs at its uniform ABI stride, including in mixed ARM/Thumb
+/// images where calls and tail jumps can refer to the same symbol.
+pub fn thumb_tail_targets(
+    sections: &[OutSec],
+    objects: &[MachoObject],
+    names: &bald_macho_names::ObjectNames,
+    stubs: &[NameId],
+    objc: &[NameId],
+) -> Vec<NameId> {
+    use bald_macho_ids::{InputSymbolId, SymbolId};
+    use bald_macho_types::{ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22};
+    if stubs.is_empty() && objc.is_empty() {
+        return Vec::new();
+    }
+    let mut tails = rustc_hash::FxHashSet::default();
+    for &(atom, _) in sections.iter().flat_map(|s| &s.parts) {
+        let obj = &objects[atom.object().index()];
+        let sec = &obj.sections[atom.section().index()];
+        for r in &sec.relocs {
+            if !r.is_extern() || !matches!(r.r_type(), ARM_THUMB_RELOC_BR22 | ARM_THUMB_32BIT_BRANCH) {
+                continue;
+            }
+            let at = r.r_address as usize;
+            if let Some(bytes) = obj.section_bytes(sec).get(at..at + 4)
+                && bald_macho_arm::is_thumb_tail(u32::from_le_bytes(bytes.try_into().unwrap()))
+            {
+                tails.insert(names.get(InputSymbolId::new(atom.object(), SymbolId::from_raw(r.symbolnum()))));
+            }
+        }
+    }
+    stubs.iter().chain(objc).copied().filter(|n| tails.remove(n)).collect()
 }

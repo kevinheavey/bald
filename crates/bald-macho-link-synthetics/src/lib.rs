@@ -26,6 +26,7 @@ pub enum ObjcEncoding {
     X86,
     Arm64Small,
     Arm64Full,
+    Arm,
 }
 impl ObjcEncoding {
     fn select(arch: Arch, small: bool) -> Self {
@@ -33,6 +34,7 @@ impl ObjcEncoding {
             Arch::Arm64 if small => Self::Arm64Small,
             Arch::Arm64 => Self::Arm64Full,
             Arch::X86_64 => Self::X86,
+            Arch::Arm => Self::Arm,
         }
     }
     #[inline]
@@ -41,12 +43,13 @@ impl ObjcEncoding {
             Self::X86 => OBJC_STUB_SIZE_X86_64,
             Self::Arm64Small => 12,
             Self::Arm64Full => OBJC_STUB_SIZE,
+            Self::Arm => bald_macho_arm::OBJC_STUB_SIZE,
         }
     }
     const fn align(self) -> u32 {
         match self {
             Self::X86 => 0,
-            Self::Arm64Small => 2,
+            Self::Arm64Small | Self::Arm => 2,
             Self::Arm64Full => 5,
         }
     }
@@ -136,6 +139,7 @@ pub struct SyntheticRequest<'a> {
     pub got_names: &'a [NameId],
     pub local_got_names: &'a [NameId],
     pub commons: &'a FxHashMap<NameId, CommonDefinition>,
+    pub thumb_tails: Vec<NameId>,
     pub stub_size: usize,
     pub arch: Arch,
     pub got_const: bool,
@@ -169,6 +173,7 @@ pub struct SyntheticSections {
     pub objc_selrefs: Option<OutputSectionId>,
     pub objc_selrefs_base: u64,
     pub stubs: Option<OutputSectionId>,
+    pub thumb_tails: Option<(OutputSectionId, Vec<NameId>)>,
     pub got: Option<OutputSectionId>,
     pub common: Option<OutputSectionId>,
     pub common_layout: Vec<(NameId, u64, bool, usize)>,
@@ -209,7 +214,7 @@ fn table_size(count: usize, entry_size: usize, name: &str) -> Result<u64> {
 }
 
 fn validate_output_section_capacity(current: usize, requested: usize) -> Result<()> {
-    let maximum_additions = requested.checked_add(9).context("Mach-O synthetic-section count overflows usize")?;
+    let maximum_additions = requested.checked_add(10).context("Mach-O synthetic-section count overflows usize")?;
     let final_section_bound =
         current.checked_add(maximum_additions).context("Mach-O output-section count overflows usize")?;
     u32::try_from(final_section_bound).map_err(|e| int_context(e, "Mach-O output-section count exceeds u32"))?;
@@ -228,6 +233,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         local_got_names,
         commons,
         stub_size,
+        thumb_tails,
         arch,
         got_const,
         unwind: UnwindCounts { entries: cu_entry_count, lsdas: cu_lsda_count },
@@ -259,6 +265,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                 got_const && (!got_names.is_empty() || !local_got_names.is_empty() || incremental)
             }
             ("__DATA", "__thread_ptrs") => !tlvp_names.is_empty(),
+            ("__TEXT", "__thumb_thunks") => !thumb_tails.is_empty(),
             ("__TEXT", "__stubs") => !stub_names.is_empty() || incremental,
             ("__TEXT", "__unwind_info") => cu_entry_count != 0 && !no_unwind_info,
             _ => false,
@@ -336,8 +343,12 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                     &routing,
                     "__DATA",
                     "__objc_selrefs",
-                    3,
-                    table_size(objc_stub_names.len(), 8, "Objective-C selector-reference section")?,
+                    arch.ptr_size().trailing_zeros(),
+                    table_size(
+                        objc_stub_names.len(),
+                        arch.ptr_size() as usize,
+                        "Objective-C selector-reference section",
+                    )?,
                 )?,
             )
         };
@@ -355,6 +366,17 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             )
         },
     );
+    let tails = add_section_if(
+        out_secs,
+        !thumb_tails.is_empty(),
+        section(
+            "__TEXT",
+            "__thumb_thunks",
+            S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS,
+            2,
+            table_size(thumb_tails.len(), bald_macho_arm::THUMB_TAIL_SIZE, "Thumb tail veneers")?,
+        ),
+    );
     let got_slots =
         got_names.len().checked_add(local_got_names.len()).context("Mach-O GOT slot count exceeds usize")?;
     let got = add_section_if(
@@ -364,13 +386,13 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             "__DATA",
             "__got",
             S_NON_LAZY_SYMBOL_POINTERS,
-            3,
-            table_size(got_slots + slot_reserve(incremental, got_slots), 8, "GOT section")?,
+            arch.ptr_size().trailing_zeros(),
+            table_size(got_slots + slot_reserve(incremental, got_slots), arch.ptr_size() as usize, "GOT section")?,
         ),
     );
     let (common, common_layout) = add_common(out_secs, commons, names, &routing)?;
     if routing.active() {
-        for id in [got, stubs, unwind, tlvp].into_iter().flatten() {
+        for id in [got, stubs, tails, unwind, tlvp].into_iter().flatten() {
             let own = &out_secs[id.index()];
             anyhow::ensure!(
                 !out_secs.iter().enumerate().any(|(index, other)| index != id.index()
@@ -403,6 +425,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         objc_selrefs,
         objc_selrefs_base,
         stubs,
+        thumb_tails: tails.map(|id| (id, thumb_tails)),
         got,
         common,
         common_layout,
