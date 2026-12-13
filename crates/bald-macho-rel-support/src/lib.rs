@@ -119,6 +119,7 @@ pub fn field_is_plain_integer(arch: Arch, rtype: u8) -> bool {
     match arch {
         // arm64 stores PAGE21/PAGEOFF12/BRANCH26 in instruction immediates.
         Arch::Arm64 => matches!(rtype, ARM64_RELOC_UNSIGNED | ARM64_RELOC_SUBTRACTOR),
+        Arch::Arm => rtype == bald_macho_types::ARM_RELOC_VANILLA,
         // Every x86-64 type that can appear without a symbol writes a plain
         // 4- or 8-byte value; GOT/TLV forms are symbol-only by definition.
         Arch::X86_64 => matches!(
@@ -138,6 +139,7 @@ pub fn is_subtractor(arch: Arch, rtype: u8) -> bool {
     match arch {
         Arch::Arm64 => rtype == ARM64_RELOC_SUBTRACTOR,
         Arch::X86_64 => rtype == X86_64_RELOC_SUBTRACTOR,
+        Arch::Arm => false,
     }
 }
 
@@ -344,10 +346,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         }
     }
     let section_count = u32::try_from(out.len()).map_err(|e| int_context(e, "Mach-O -r section count exceeds u32"))?;
-    let seg_cmd_size = section_count
-        .checked_mul(80)
-        .and_then(|size| size.checked_add(72))
-        .context("Mach-O -r segment command size exceeds u32")?;
+    let seg_cmd_size = arch.segment_command_size(section_count);
     let lo_size = linker_options.iter().try_fold(0u32, |total, option| {
         total.checked_add(linker_option_size(option)?).context("Mach-O -r linker-option commands exceed u32")
     })?;
@@ -367,7 +366,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         .checked_add(linker_option_count)
         .context("Mach-O -r load-command count exceeds u32")?;
 
-    let header_end = 32u64.checked_add(u64::from(sizeofcmds)).context("Mach-O -r header size exceeds u64")?;
+    let header_end = arch.header_size() + u64::from(sizeofcmds);
     let alignment = 1u64.checked_shl(max_align).context("Mach-O -r maximum alignment exponent is too large")?;
     let data_start = checked_align_up(header_end, alignment, "-r data start")?;
     for &i in order {
@@ -405,7 +404,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     let symoff = checked_align_up(cursor, 8, "-r symbol table start")?;
     let symbol_count = u32::try_from(syms.len()).map_err(|e| int_context(e, "Mach-O -r symbol count exceeds u32"))?;
     let dysymtab = symbol_partitions(syms);
-    let symbol_bytes = u64::from(symbol_count).checked_mul(16).context("Mach-O -r symbol table size exceeds u64")?;
+    let symbol_bytes = u64::from(symbol_count) * (8 + arch.ptr_size());
     let stroff = symoff.checked_add(symbol_bytes).context("Mach-O -r string-table offset exceeds u64")?;
     let string_size =
         u32::try_from(strtab.bytes.len()).map_err(|e| int_context(e, "Mach-O -r string table exceeds 4 GiB"))?;
@@ -420,7 +419,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     // output, so it survives only if every input made it.
     let subsections = !objects.is_empty() && objects.iter().all(|o| o.flags & MH_SUBSECTIONS_VIA_SYMBOLS != 0);
     let header = MachHeader64 {
-        magic: MH_MAGIC_64,
+        magic: if arch.is_64() { MH_MAGIC_64 } else { bald_macho_types::MH_MAGIC },
         cputype: arch.cputype(),
         // Preserved, not recomputed: arm64e is a different pointer ABI from
         // arm64 and the distinction lives only in this field.
@@ -432,7 +431,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         reserved: 0,
     };
     let mut off = 0usize;
-    bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&header));
+    bald_macho_core::put(&mut buf, &mut off, &bytemuck::bytes_of(&header)[..arch.header_size() as usize]);
 
     // One anonymous LC_SEGMENT_64 holding every section, as an object file has.
     let seg = SegmentCommand64 {
@@ -448,7 +447,24 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         nsects: section_count,
         flags: 0,
     };
-    bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&seg));
+    if arch.is_64() {
+        bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&seg));
+    } else {
+        let seg = bald_macho_types::SegmentCommand {
+            cmd: bald_macho_types::LC_SEGMENT,
+            cmdsize: seg.cmdsize,
+            segname: seg.segname,
+            vmaddr: 0,
+            vmsize: u32::try_from(seg.vmsize)?,
+            fileoff: file_offset(seg.fileoff)?,
+            filesize: file_offset(seg.filesize)?,
+            maxprot: seg.maxprot,
+            initprot: seg.initprot,
+            nsects: seg.nsects,
+            flags: seg.flags,
+        };
+        bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&seg));
+    }
     for &i in order {
         let s = &out[i.index()];
         let sect = Section64 {
@@ -468,7 +484,24 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
             reserved2: 0,
             reserved3: 0,
         };
-        bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&sect));
+        if arch.is_64() {
+            bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&sect));
+        } else {
+            let sect = bald_macho_types::Section {
+                sectname: sect.sectname,
+                segname: sect.segname,
+                addr: u32::try_from(sect.addr)?,
+                size: u32::try_from(sect.size)?,
+                offset: sect.offset,
+                align: sect.align,
+                reloff: sect.reloff,
+                nreloc: sect.nreloc,
+                flags: sect.flags,
+                reserved1: 0,
+                reserved2: 0,
+            };
+            bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&sect));
+        }
     }
 
     let (platform, minos, sdk) = platform_version;
@@ -515,7 +548,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         }
         buf[loh_off as usize..loh_off as usize + hints.len()].copy_from_slice(&hints);
     }
-    debug_assert_eq!(off, 32 + sizeofcmds as usize);
+    debug_assert_eq!(off, header_end as usize);
 
     // Contents, relocations, symbols, strings.
     for &i in order {
@@ -539,13 +572,15 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
                 .copy_from_slice(bytes);
         }
     }
-    let sym_bytes: &[u8] = bytemuck::cast_slice(syms);
-    let symbol_start = symoff as usize;
-    let symbol_end =
-        symbol_start.checked_add(sym_bytes.len()).context("Mach-O -r symbol output range exceeds usize")?;
-    buf.get_mut(symbol_start..symbol_end)
-        .context("Mach-O -r symbol output range exceeds the file")?
-        .copy_from_slice(sym_bytes);
+    let symbol_output = &mut buf[symoff as usize..stroff as usize];
+    if arch.is_64() {
+        symbol_output.copy_from_slice(bytemuck::cast_slice(syms));
+    } else {
+        for (slot, symbol) in symbol_output.as_chunks_mut::<12>().0.iter_mut().zip(syms) {
+            u32::try_from(symbol.n_value).map_err(|e| int_context(e, "Mach-O -r symbol value exceeds 32 bits"))?;
+            slot.copy_from_slice(bytemuck::bytes_of(&bald_macho_types::Nlist::from(symbol)));
+        }
+    }
     let string_start = stroff as usize;
     let string_end =
         string_start.checked_add(strtab.bytes.len()).context("Mach-O -r string output range exceeds usize")?;
