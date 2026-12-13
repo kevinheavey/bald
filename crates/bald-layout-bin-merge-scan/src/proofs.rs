@@ -22,3 +22,5 @@ fn wide_terminators_are_whole_code_units() {
     assert_eq!(count, 1 + i32::from(zero(0)) + i32::from(zero(1)) + i32::from(zero(2)));
     kani::cover!(bytes[0] == 0 && bytes[1] != 0 && zero(1) && zero(2), "interior zero and empty string");
 }
+
+include!("../tests/proofs/mixed.rs");

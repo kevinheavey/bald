@@ -88,3 +88,7 @@ mod tests;
 
 #[cfg(all(kani, test))]
 mod proofs;
+
+// Expose the real input row to the decoder’s round-trip proof.
+#[cfg(kani)]
+pub type ProofSection<'a> = MergeScanSec<'a>;

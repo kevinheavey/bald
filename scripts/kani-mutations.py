@@ -90,7 +90,10 @@ def caught(case, status, log):
 def replay(root, case, verified):
     crate = case.proof.parts[1]
     # These proofs need integration tests or cfg(test) helpers.
-    test_crates = {"bald-elf-relr", "bald-input-cache-index", "bald-parallel-write", "bald-pool-topology", "bald-response"}
+    test_crates = {
+        "bald-elf-relr", "bald-input-cache-index", "bald-input-cache-merge-scan",
+        "bald-parallel-write", "bald-pool-topology", "bald-response",
+    }
     target = "--tests" if crate in test_crates else "--lib"
     cmd = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--output-format", "terse",
            "--harness", case.harness, "--jobs", "1"]

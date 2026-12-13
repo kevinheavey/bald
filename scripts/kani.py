@@ -39,6 +39,8 @@ LONG_CRATE_SECONDS = {
     "bald-layout-dyn-strings": 1100,
     # The response harnesses run serially. Estimate the whole suite.
     "bald-response": 1200,
+    # Local suite time with two concurrent cache decoder checks.
+    "bald-layout-bin-merge-scan": 140,
     # Rounded local timings for the slowest harness in each enlarged
     # suite. In parallel mode the other harnesses can run alongside it.
     "bald-pdb-type-index": 440,
@@ -319,10 +321,11 @@ def main() -> int:
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
                 rc = 1
-        elif args.parallel and crate == "bald-response":
-            # The frame and tokenizer checks can each use several GiB.
-            # Keep them from competing for memory on the same runner.
-            rc = subprocess.run([*command, "--jobs", "1", "--output-format=terse"], cwd=ROOT, env=env).returncode
+        elif args.parallel and crate in {"bald-response", "bald-layout-bin-merge-scan"}:
+            # The response frame and tokenizer each use several GiB.
+            # The four merge decoder checks each peak near 2.2 GiB.
+            jobs = "1" if crate == "bald-response" else "2"
+            rc = subprocess.run([*command, "--jobs", jobs, "--output-format=terse"], cwd=ROOT, env=env).returncode
         else:
             rc = subprocess.run([*command, *flags], cwd=ROOT, env=env).returncode
         results.append((label, rc, time.monotonic() - start))
