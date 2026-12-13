@@ -129,12 +129,20 @@ impl<'a> Scope<'a> {
                 {
                     return Err(Unsupported("nonisolated input after shared library".into()));
                 }
-                // A hidden winner already pulled before the first DSO
-                // cannot be preempted or exported into the dynamic scope.
+                // An earlier strong regular function outranks every DSO.
+                // Its public definition must then be checked as an export.
+                // The check above has excluded late archive demands.
+                // Hidden winners stay private.
                 if operand.lazy
-                    && obj.definitions.iter().any(|(name, _)| self.defined.contains(name) && !obj.hidden.contains(name))
+                    && let Some(&(name, _)) = obj
+                        .definitions
+                        .iter()
+                        .find(|(name, _)| self.defined.contains(name) && !obj.regular_winners.contains(name))
                 {
-                    return Err(Unsupported("archive pull competes with a shared definition".into()));
+                    return Err(Unsupported(format!(
+                        "archive pull competes with a shared definition at {pos}: {:?}",
+                        String::from_utf8_lossy(name)
+                    )));
                 }
             }
         }

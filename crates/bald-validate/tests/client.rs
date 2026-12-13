@@ -1086,4 +1086,52 @@ fn copied_data_must_match_each_provider_object_and_every_use() {
             assert_eq!(status.code(), Some(code));
         }
     }
+
+    // Ordinary inputs and copies share both writable storage and RELRO.
+    // The GNU script puts the copies first in BSS and last in RELRO.
+    let deps = [Dependency { library: &checked, as_needed: true }];
+    let req = Request { search: Some(Search::Runpath(b"$ORIGIN")), ..request(&deps) };
+    let input = assemble(
+        dir,
+        r#"
+        .globl _start
+        _start:
+        mov ro(%rip),%edi
+        add big(%rip),%edi
+        add small(%rip),%edi
+        add local(%rip),%edi
+        add scratch(%rip),%edi
+        mov $60,%eax
+        syscall
+        .bss
+        .balign 8
+        .globl scratch
+        scratch: .zero 8
+        .section .data.rel.ro,"aw",@progbits
+        .balign 8
+        .globl local
+        local: .quad 5
+    "#,
+    );
+    let app = link_input(dir, req);
+    let (report, client) = validate_client(&[&input], &app, req, false).unwrap();
+    assert_eq!((report.sections, report.dynamic_fields), (3, 3));
+    let image = parse_pie(&app).unwrap();
+    let data = section(&image, b".data.rel.ro");
+    assert_eq!(data.data[..8], 5u64.to_le_bytes());
+    let mut bad = app.clone();
+    bad[data.offset as usize + 8] = 1;
+    let err = validate_client(&[&input], &bad, req, false).unwrap_err();
+    assert!(matches!(err,Error::Contradiction(msg) if msg.contains("padding")));
+
+    // Rewrite the dynamic destination and its loader write to the same
+    // address as the ordinary input. The two owners still overlap.
+    let row = client.imports().iter().find(|i| i.name == b"ro").unwrap().row;
+    let rela = section(&image, b".rela.dyn");
+    let offset = rela.data.as_chunks::<24>().0.iter().position(|r| r[12..16] == (row as u32).to_le_bytes()).unwrap();
+    let mut bad = app.clone();
+    for at in [rela.offset as usize + 24 * offset, section(&image, b".dynsym").offset as usize + 24 * row + 8] {
+        bad[at..at + 8].copy_from_slice(&data.addr.to_le_bytes());
+    }
+    assert!(matches!(validate_client(&[&input], &bad, req, false), Err(Error::Contradiction(_))));
 }

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod copy;
+pub mod executable;
 
 use bald_validate_dynsym::{Export, Library};
 use bald_validate_elf::{Elf, ReadError, Section, Symbol, hash, parse_pie};

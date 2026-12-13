@@ -13,9 +13,11 @@ pub fn discarded(
     groups: &bald_validate_groups::Selection,
     width: impl Fn(u32) -> Option<usize>,
     client: bool,
+    exports: impl Iterator<Item = Id>,
 ) -> Result<Discarded, Error> {
     let (file, row) = bindings.root();
     let mut pending = vec![(file, objects[file].symbols[row].section)];
+    pending.extend(exports);
     for name in [b"_init", b"_fini"] {
         if let Some(def) = bindings.defs.get(name.as_slice()) {
             let symbol = objects[def.file].symbols[def.row];
@@ -138,6 +140,7 @@ fn every_three_node_graph_matches_simple_paths() {
             &bald_validate_groups::Selection::default(),
             |_| Some(8),
             false,
+            std::iter::empty(),
         )
         .unwrap();
         for b in 2..=4 {

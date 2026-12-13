@@ -228,6 +228,10 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
+    pub fn winners(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.defs.values().map(|d| (d.file, d.row))
+    }
+
     pub fn root(&self) -> (usize, usize) {
         let d = self.defs[b"_start".as_slice()];
         (d.file, d.row)
@@ -351,6 +355,24 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction(format!("duplicate output symbol {:?}", label(s.name))));
             }
         }
+        // GNU PIE PLT32 references can make a hidden definition a
+        // default-visibility local. Charge its exact tuple to the local
+        // multiset, preserving any other local with the same spelling.
+        let mut hidden_calls = BTreeSet::new();
+        if client && out.kind == 3 && !lld {
+            for (file, obj) in objects.iter().enumerate() {
+                for r in &obj.relas {
+                    let s = obj.symbols[r.symbol];
+                    if r.kind == 4
+                        && s.bind != 0
+                        && obj.sections[r.section].flags & 2 != 0
+                        && !dead.contains(&(file, r.section))
+                    {
+                        hidden_calls.insert(s.name);
+                    }
+                }
+            }
+        }
         for (&name, d) in &self.defs {
             let expected = objects[d.file].symbols[d.row];
             if expected.section == SHN_COMMON {
@@ -364,6 +386,17 @@ impl<'a> Bindings<'a> {
             }
             let vis = self.visibility.get(name).copied().unwrap_or_default();
             let (section, address) = placed(expected, d.file)?;
+            if vis == 2 && hidden_calls.contains(name) {
+                if globals.contains_key(name) {
+                    return Err(Error::Contradiction(format!("global hidden PIE call {:?}", label(name))));
+                }
+                let count = locals
+                    .get_mut(&(name, expected.kind, expected.size, section, address, 0))
+                    .filter(|n| **n > 0)
+                    .ok_or_else(|| Error::Contradiction(format!("wrong output definition {:?}", label(name))))?;
+                *count -= 1;
+                continue;
+            }
             let bind = if lld && vis == 2 { 0 } else { expected.bind };
             if !globals.get(name).is_some_and(|s| {
                 (s.section, s.value, s.size, s.kind, s.bind, s.vis)

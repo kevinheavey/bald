@@ -119,7 +119,8 @@ impl Tables {
                 if record.rust && (!fields.is_empty() || !record.indirect) {
                     return Err("unsupported Rust LSDA reference");
                 }
-                check_record(bytes, fields.iter(), record.range, record.indirect, record.rust)?;
+                let aligned = obj.sections[index].align >= 4 && start.is_multiple_of(4);
+                check_record(bytes, fields.iter(), record.range, record.indirect, record.rust, aligned)?;
                 end = start;
             }
             if end != 0 || obj.relas.iter().any(|r| r.section == index && r.offset >= data.len() as u64) {
@@ -171,6 +172,7 @@ fn check_record<'a>(
     range: u32,
     indirect: bool,
     rust: bool,
+    aligned: bool,
 ) -> Result<()> {
     let mut input = Reader { bytes, at: 0 };
     if input.byte()? != 0xff {
@@ -192,7 +194,13 @@ fn check_record<'a>(
     // at the type table base (a single terminating ULEB128 zero).
     let extent = base.unwrap_or(actions);
     let specification = rust && base.is_some() && bytes.len() > extent;
-    let size = if rust { (extent + usize::from(specification)).next_multiple_of(4) } else { extent };
+    // Clang rounds a cleanup-only record up to four bytes. Its call
+    // table length excludes the zero padding, which cannot hold actions.
+    let size = if rust || aligned && base.is_none() && bytes.len().is_multiple_of(4) {
+        (extent + usize::from(specification)).next_multiple_of(4)
+    } else {
+        extent
+    };
     if size != bytes.len() || actions > extent || bytes[extent..].iter().any(|&b| b != 0) {
         return Err("LSDA extent disagrees with FDE boundary");
     }
@@ -293,14 +301,14 @@ fn check_record<'a>(
 
 #[cfg(all(test, not(kani)))]
 fn lsda<'a>(bytes: &[u8], relocs: impl Iterator<Item = &'a Rela>, range: u32, indirect: bool) -> Result<()> {
-    check_record(bytes, relocs, range, indirect, false)
+    check_record(bytes, relocs, range, indirect, false, false)
 }
 
 #[test]
 #[cfg(not(kani))]
 fn rust_empty_exception_specification_is_separate_from_action_padding() {
     let bytes = [0xff, 0x9b, 9, 1, 4, 35, 10, 47, 1, 0x7f, 0, 0, 0, 0, 0, 0];
-    let check = |data: &[u8]| check_record(data, std::iter::empty(), 60, true, true);
+    let check = |data: &[u8]| check_record(data, std::iter::empty(), 60, true, true, true);
     check(&bytes).unwrap();
     assert!(check(&bytes[..12]).is_err());
     for (pos, value) in [(2, 8), (9, 0x7e), (9, 0), (11, 1), (12, 1), (15, 1)] {
@@ -364,4 +372,17 @@ fn split_handler_keeps_unused_type_info_on_the_cold_path() {
     let mut invalid = bytes;
     invalid[12] = 0x7e; // second byte of an action
     assert!(lsda(&invalid, std::iter::once(&r), 51, true).is_err());
+}
+
+#[test]
+#[cfg(not(kani))]
+fn clang_cleanup_padding_ends_at_the_next_four_byte_boundary() {
+    let mut bytes = [0xff, 0xff, 1, 5, 0, 0x80, 1, 0, 0, 0, 0, 0];
+    let check = |data: &[u8], aligned| check_record(data, std::iter::empty(), 128, true, false, aligned);
+    check(&bytes[..9], false).unwrap();
+    check(&bytes, true).unwrap();
+    assert!(check(&bytes, false).is_err());
+    assert!(check(&bytes[..11], true).is_err());
+    bytes[10] = 1;
+    assert!(check(&bytes, true).is_err());
 }

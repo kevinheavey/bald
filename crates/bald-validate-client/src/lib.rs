@@ -1,6 +1,6 @@
 //! Check a GNU-style frozen, direct list of small ELF providers against the
 //! imported function calls of a PIE. No preload, transitive dependencies,
-//! IFUNC or runtime plug-ins.
+//! IFUNC evaluation or runtime plug-ins.
 #![forbid(unsafe_code)]
 
 mod providers;
@@ -8,7 +8,8 @@ mod rebases;
 mod versions;
 
 use bald_validate_dynsym::{HashStyle, Library, dispatch};
-use bald_validate_elf::{Elf, ReadError, dynamic, hash};
+use bald_validate_elf::{Elf, ReadError, dynamic};
+use bald_validate_provider::executable;
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -138,9 +139,8 @@ impl<'a> Client<'a> {
     }
 }
 
-pub fn generated_for_client(image: &Elf<'_>) -> impl Fn(&[u8]) -> bool {
-    let copies = bald_validate_provider::copy::sections(image);
-    move |name| generated(name) || copies.contains(name)
+pub fn shared_storage(image: &Elf<'_>) -> Result<Vec<bald_validate_provider::copy::Storage>, ReadError> {
+    bald_validate_provider::copy::sections(image)
 }
 
 pub fn generated(name: &[u8]) -> bool {
@@ -237,41 +237,12 @@ fn search<'a>(
     Ok(())
 }
 
-fn hashes(view: &dynamic::Tables<'_>, expected: HashStyle, imports: &[Import<'_>]) -> Result<(), ReadError> {
-    if view.sysv.is_some() != (expected != HashStyle::Gnu) || view.gnu.is_some() != (expected != HashStyle::Sysv) {
-        return Err("wrong client hash style".into());
-    }
-    if let Some(table) = view.sysv {
-        hash::check_sysv(table.data, imports.len() + 1, |row| imports[row - 1].name)?;
-    }
-    if let Some(table) = view.gnu {
-        // A canonical address must be searchable by other modules.
-        // GNU ld also hashes import rows with a folded PLT GOT entry.
-        let folded = view.section(b".plt.got");
-        let hashed = |i: &Import<'_>| {
-            i.address.is_some()
-                || folded.is_some_and(|s| i.plt.is_some_and(|va| (s.addr..s.addr + s.size).contains(&va)))
-        };
-        if let Some(first) = imports.iter().find(|i| hashed(i)).map(|i| i.row) {
-            if !imports[first - 1..].iter().all(hashed) {
-                return Err("wrong hashed client rows".into());
-            }
-            hash::check_gnu(table.data, first..imports.len() + 1, |row| imports[row - 1].name)?;
-            return Ok(());
-        }
-        // No exported symbols. GNU ld points at row one, Bald at the end.
-        let data = table.data;
-        if data.len() != 28
-            || word(data) != 1
-            || !matches!(word(&data[4..]) as usize, n if n == 1 || n == imports.len() + 1)
-            || word(&data[8..]) != 1
-            || word(&data[12..]) >= 32
-            || data[16..] != [0; 12]
-        {
-            return Err("wrong client GNU hash".into());
-        }
-    }
-    Ok(())
+pub struct Options<'a> {
+    pub reserved: bool,
+    pub lld: bool,
+    pub gc: bool,
+    pub mode: bald_validate_pie::Mode,
+    pub exports: executable::Exports<'a>,
 }
 
 /// All direct objects precede the supplied libraries. Call after mapping
@@ -281,17 +252,19 @@ pub fn check<'a>(
     image: &Elf<'a>,
     address: impl Fn(usize, usize) -> Option<u64>,
     request: Request<'_>,
-    reserved: bool,
-    lld: bool,
-    mode: bald_validate_pie::Mode,
+    options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
+    let Options { reserved, lld, gc, mode, mut exports } = options;
     let providers::Scope { needed, mut expected, resolver } = providers::resolve(
         objects,
         |f, s| address(f, s).is_some(),
         request.libraries,
         image.kind == elf::ET_EXEC,
         lld,
+        gc,
     )?;
+    exports.check_scope(&needed)?;
+    let mut published = Vec::new();
     let mut view = dynamic::read(image, generated)?;
     bald_validate_startup::check_tags(image, &mut view.tags)?;
     let mut names = BTreeSet::new();
@@ -337,6 +310,12 @@ pub fn check<'a>(
     for (row, record) in view.symbols.data.as_chunks::<24>().0.iter().enumerate().skip(1) {
         let name = string(view.strings.data, u64::from(word(record)))?;
         let (index, version) = versions.lookup(row)?;
+        if !published.is_empty() || expected.is_empty() && exports.len_rows() > 0 {
+            exports.consume(image, &address, name, record, index)?;
+            names.insert(name);
+            published.push((name, true));
+            continue;
+        }
         let Some(symbol) = expected.remove(&(name, version)) else {
             return Err(format!("unexpected import or version at row {row}").into());
         };
@@ -391,6 +370,9 @@ pub fn check<'a>(
         }
         uses.push((plt, got));
     }
+    if exports.len_rows() != 0 {
+        return Err("missing executable export".into());
+    }
     if !expected.is_empty() {
         return Err("missing client import".into());
     }
@@ -398,11 +380,14 @@ pub fn check<'a>(
         return Err("unexplained client dynamic string".into());
     }
     let (relatives, packed, trailing) =
-        rebases::check(objects, image, &mut view, address, mode, &client.imported_pointers, &client.local)?;
-    let trailing = copies.check(image, &view, trailing, lld)?;
+        rebases::check(objects, image, &mut view, &address, mode, &client.imported_pointers, &client.local)?;
+    let trailing = copies.check(image, &view, trailing, lld, objects, address)?;
     client.dynamic_fields += packed;
     let slots =
         dispatch::check(image, &mut view, request.now, resolver, reserved, (relatives, trailing), client.local.len())?;
+    if slots.iter().skip(client.imports.len()).any(|s| s.plt.is_some() || s.got.is_some()) {
+        return Err("unexpected loader write to executable export".into());
+    }
     for (import, slot) in client.imports.iter_mut().zip(slots) {
         if import.address.is_some() && !copies.contains(import.row) && import.address != slot.plt {
             return Err(format!("wrong canonical PLT address for import {}", import.row).into());
@@ -410,7 +395,20 @@ pub fn check<'a>(
         import.plt = slot.plt;
         import.got = slot.got;
     }
-    hashes(&view, request.hashes, &client.imports)?;
+    let folded = view.section(b".plt.got");
+    let rows = client
+        .imports
+        .iter()
+        .map(|i| {
+            (
+                i.name,
+                i.address.is_some()
+                    || folded.is_some_and(|s| i.plt.is_some_and(|va| (s.addr..s.addr + s.size).contains(&va))),
+            )
+        })
+        .chain(published)
+        .collect::<Vec<_>>();
+    executable::hashes(&view, request.hashes, &rows)?;
     for (import, expected) in client.imports.iter().zip(uses) {
         if (import.plt.is_some(), import.got.is_some()) != expected {
             return Err(format!("wrong PLT or GOT use for import {}", import.row).into());

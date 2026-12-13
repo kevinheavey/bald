@@ -87,3 +87,29 @@ pub fn library_request(cmd: &Invocation) -> Result<bald_validate_dynsym::Request
     };
     Ok(request)
 }
+
+/// Flags which remain to check after ruling out explicit dynamic inputs.
+pub fn executable(cmd: &Invocation, image: &[u8]) -> Result<(), ReadError> {
+    if cmd.soname.is_some()
+        || cmd.version_script.is_some()
+        || cmd.shared
+        || !(cmd.no_incremental || cmd.incremental_crt())
+        || cmd.entry.as_deref().is_some_and(|s| s != "_start")
+    {
+        return Err(Unsupported("expected an explicit executable layout with _start".into()));
+    }
+    if cmd.pie
+        && let Some(hashes) = cmd.hash_style
+    {
+        use bald_validate_invocation::HashStyle;
+        let elf = bald_validate_elf::parse_pie(image).map_err(|e| ReadError::Malformed(e.to_string()))?;
+        for (name, required) in
+            [(b".hash".as_slice(), hashes != HashStyle::Gnu), (b".gnu.hash", hashes != HashStyle::Sysv)]
+        {
+            if elf.sections.iter().any(|s| s.name == name) != required {
+                return Err(ReadError::Malformed("PIE hash tables disagree with invocation".into()));
+            }
+        }
+    }
+    Ok(())
+}

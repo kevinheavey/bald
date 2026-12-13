@@ -184,3 +184,34 @@ pub fn locate(
     check_layout(dest, &classes, empty)?;
     Ok(ResultMap { folded: locations.len() - classes.len(), locations })
 }
+
+/// Map displacement offsets to direct call/jump targets in the linked
+/// contribution. Require matching instructions decoded from the function
+/// start in both the original and the relocated bytes.
+pub fn direct_targets(base: u64, before: &[u8], after: &[u8]) -> BTreeMap<u64, u64> {
+    significance::branches(before)
+        .intersection(&significance::branches(after))
+        .filter_map(|&offset| {
+            let i = usize::try_from(offset).ok()?;
+            if before[i - 1] != after[i - 1] {
+                return None;
+            }
+            let disp = i32::from_le_bytes(*after.get(i..)?.first_chunk()?);
+            let target = base.checked_add(offset)?.checked_add(4)?.checked_add_signed(disp.into())?;
+            Some((offset, target))
+        })
+        .collect()
+}
+
+#[test]
+fn direct_targets_require_real_instruction_boundaries_in_both_images() {
+    let call = [0x90, 0xe8, 0xfa, 0xff, 0xff, 0xff];
+    let embedded = [0xb8, 0xe8, 0xfa, 0xff, 0xff, 0xff];
+    let jump = [0x90, 0xe9, 0xfa, 0xff, 0xff, 0xff];
+    assert_eq!(direct_targets(10, &call, &call), BTreeMap::from([(2, 10)]));
+    assert_eq!(direct_targets(12, &jump, &jump), BTreeMap::from([(2, 12)]));
+    assert!(direct_targets(10, &call, &embedded).is_empty());
+    assert!(direct_targets(10, &embedded, &call).is_empty());
+    assert!(direct_targets(10, &call, &jump).is_empty());
+    assert!(direct_targets(0, &call, &[0x90, 0xe8, 0xf9, 0xff, 0xff, 0xff]).is_empty());
+}

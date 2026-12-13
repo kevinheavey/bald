@@ -233,11 +233,11 @@ fn client(pie: bool) -> Elf<'static> {
 #[test]
 fn hosted_startup_dynamic_and_unwind_views_match_their_loads() {
     for pie in [false, true] {
-        let run = |e: &Elf<'_>| mapping::check_client(e, pie, true);
+        let run = |e: &Elf<'_>| mapping::check_client(e, pie, true, None);
         let mut elf = client(pie);
         run(&elf).unwrap();
-        assert!(mapping::check_client(&elf, !pie, true).is_err());
-        assert!(mapping::check_client(&elf, pie, false).is_err());
+        assert!(mapping::check_client(&elf, !pie, true, None).is_err());
+        assert!(mapping::check_client(&elf, pie, false, None).is_err());
         assert!(mapping::check_pie(&elf).is_err());
         assert!(check(&elf).is_err());
         for i in 0..elf.segments.len() {
@@ -262,5 +262,28 @@ fn hosted_startup_dynamic_and_unwind_views_match_their_loads() {
         elf.segments[3].filesz += 8;
         elf.segments[3].memsz += 8;
         assert!(matches!(run(&elf), Err(ReadError::Malformed(_))));
+    }
+}
+
+#[test]
+fn empty_crt_markers_can_align_the_end_of_client_data_only() {
+    for pie in [false, true] {
+        let mut elf = client(pie);
+        elf.sections.last_mut().unwrap().size = 4;
+        elf.sections.push(Section { kind: SHT_NOBITS, align: 1, ..section(b".bss", 3, 0x4010, 1) });
+        elf.segments[5].memsz += 1;
+        let mut bytes = vec![0; 0x4010];
+        let run = |e: &Elf<'_>, image: &[u8]| mapping::check_client(e, pie, true, Some(image));
+        run(&elf, &bytes).unwrap();
+        assert!(mapping::check_client(&elf, pie, true, None).is_err());
+        bytes[0x400c] = 1;
+        assert!(run(&elf, &bytes).is_err());
+        bytes[0x400c] = 0;
+        elf.segments[5].filesz -= 1;
+        assert!(run(&elf, &bytes).is_err());
+        elf.segments[5].filesz += 1;
+        elf.segments[5].memsz += 8;
+        elf.sections.last_mut().unwrap().addr += 8;
+        assert!(run(&elf, &bytes).is_err());
     }
 }

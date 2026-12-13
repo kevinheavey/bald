@@ -1,0 +1,68 @@
+//! GNU PIE local TLS relaxations, hidden function binding and loader scope.
+#![cfg(all(target_arch = "x86_64", target_os = "linux", not(kani)))]
+#![forbid(unsafe_code)]
+
+mod hosted;
+
+use bald_validate::{Error, validate_invocation};
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn local_dynamic_and_general_dynamic_references_in_an_executable() {
+    let source = r#"
+__thread volatile int first = 5;
+static __thread volatile int second = 7;
+
+extern int read_hidden(void);
+__asm__(".pushsection .text.read_hidden,\"ax\",@progbits\n"
+        ".globl read_hidden\n"
+        ".hidden read_hidden\n"
+        ".type read_hidden,@function\n"
+        "read_hidden: mov $11,%eax; ret\n"
+        ".size read_hidden,.-read_hidden\n"
+        ".popsection\n");
+int main(void) {
+    return first + second + read_hidden() - 23;
+}
+"#;
+    let saved = hosted::link("gcc", "bfd", source, &["-fPIC", "-pie", "-Wl,--build-id=0x1234abcd"], b"");
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+    let reject = |at: u64, message: &str| {
+        let mut bad = saved.image.clone();
+        bad[at as usize] ^= 1;
+        let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains(message)), "{err}");
+    };
+    let (row, hidden) = out.symbols.iter().enumerate().find(|(_, s)| s.name == b"read_hidden").unwrap();
+    assert_eq!((hidden.bind, hidden.vis), (0, 0));
+    reject(section(b".symtab").offset + 24 * row as u64 + 16, "wrong output definition");
+
+    let strings = section(b".dynstr").data;
+    let symtab = section(b".dynsym");
+    let row = symtab
+        .data
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .position(|row| {
+            let name = u32::from_le_bytes(row[..4].try_into().unwrap()) as usize;
+            strings[name..].starts_with(b"__tls_get_addr\0")
+        })
+        .unwrap();
+    reject(symtab.offset + 24 * row as u64 + 4, "wrong client symbol metadata");
+
+    let main = out.symbols.iter().find(|s| s.name == b"main").unwrap();
+    let text = out.sections[main.section];
+    let start = text.offset + main.value - text.addr;
+    let bytes = &saved.image[start as usize..(start + main.size) as usize];
+    let immediate = |prefix: &[u8]| {
+        let pos = bytes.windows(prefix.len()).position(|w| w == prefix).unwrap();
+        start + (pos + prefix.len()) as u64
+    };
+    // The global reference carries the TP-relative displacement. The
+    // local dynamic sequence subtracts a separately checked module bias.
+    reject(immediate(&[0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0x48, 0x81, 0xc0]), "TLS rewrite");
+    reject(immediate(&[0x31, 0xc0, 0x64, 0x48, 0x8b, 0, 0x48, 0x2d]), "TLSLD rewrite");
+}
