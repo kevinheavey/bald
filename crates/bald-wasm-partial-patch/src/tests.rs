@@ -65,8 +65,11 @@ impl Fixture {
         let selected = bald_wasm_object::numbering::Selected::new(&self.objects, &[true]).unwrap();
         let mut numbering = selected.intern(|_, _| {}).unwrap();
         if numbering.groups().len() == 129 {
-            let reverse: Vec<_> = (0..=128).rev().collect();
-            numbering.reorder(&reverse, &reverse);
+            let mut reverse = numbering.flat_order();
+            for ty in (0..=128).rev() {
+                reverse.register(ty);
+            }
+            numbering.reorder(reverse);
         }
         let patcher = Patcher {
             table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[9, 128, 4096], self.table_base, false)

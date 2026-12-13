@@ -83,6 +83,11 @@ struct Pieces {
 }
 type Groups<'a> = BTreeMap<&'a str, Vec<((usize, usize), &'a [u8])>>;
 
+pub struct Placement {
+    pub address: u64,
+    pub end: u64,
+}
+
 pub struct Strings {
     pools: Vec<Pool>,
     index: PieceIndex,
@@ -222,15 +227,30 @@ impl Strings {
     pub fn pools(&self) -> &[Pool] {
         &self.pools
     }
-    /// Assign the first base once. Return the bytes consumed by this placement.
+    /// Place the pool and resolve the first byte of this segment together.
+    /// A suffix may start inside a pool that was placed by another segment.
+    ///
+    /// ```compile_fail,E0308
+    /// fn wrong(strings: &mut bald_wasm_strings::strings::Strings) {
+    ///     let _ = strings.place(0usize, 4096);
+    /// }
+    /// ```
     #[inline]
-    pub fn place_pool(&mut self, pool: usize, base: u64) -> u64 {
-        let pool = &mut self.pools[pool];
-        if pool.base.is_some() {
-            return 0;
-        }
-        pool.base = Some(base);
-        pool.bytes.len() as u64
+    pub fn place(&mut self, key: (usize, usize), end: u64) -> Result<Option<Placement>> {
+        let Some(index) = self.index.get(key) else {
+            return Ok(None);
+        };
+        let pieces = &self.pieces[index];
+        let pool = &mut self.pools[pieces.pool];
+        let (base, end) = if let Some(base) = pool.base {
+            (base, end)
+        } else {
+            let next = end.checked_add(pool.bytes.len() as u64).context("string pool overflow")?;
+            pool.base = Some(end);
+            (end, next)
+        };
+        // merge admits only nonempty NUL-terminated inputs, starting at zero.
+        Ok(Some(Placement { address: base + pieces.offsets[0].1, end }))
     }
     pub fn pool(&self, key: (usize, usize)) -> Option<usize> {
         self.index.get(key).map(|index| self.pieces[index].pool)
@@ -269,18 +289,27 @@ mod tests {
         assert!(matches!(dense.index, PieceIndex::Dense(_)));
         assert_eq!(dense.pool((0, 0)), Some(0));
         assert_eq!(dense.address((0, 0), 0), None); // Layout has not assigned a base.
-        for i in 0..dense.pools().len() {
+        assert!(dense.place((1, 1), u64::MAX).unwrap().is_none());
+        assert_eq!(dense.place(keys[1], u64::MAX).err().unwrap().to_string(), "string pool overflow");
+        assert_eq!(dense.pools()[0].base, None);
+        for (i, key) in [keys[0], keys[2]].into_iter().enumerate() {
             let base = 4096 + i as u64 * 1024;
-            assert_eq!(dense.place_pool(i, base), dense.pools()[i].bytes.len() as u64);
-            assert_eq!(dense.place_pool(i, 0), 0);
+            let placed = dense.place(key, base).unwrap().unwrap();
+            assert_eq!(placed.address, base);
+            assert_eq!(placed.end, base + dense.pools()[i].bytes.len() as u64);
+            assert_eq!(dense.place(key, 0).unwrap().unwrap().end, 0);
             assert_eq!(dense.pools()[i].base, Some(base));
         }
+        let suffix = dense.place(keys[1], u64::MAX).unwrap().unwrap();
+        assert_eq!((suffix.address, suffix.end), (4102, u64::MAX));
         for (rows, columns) in [(0, 0), (1_000_000, 0), (0, 1_000_000)] {
             let mut other = make(rows, columns);
             assert_eq!(matches!(other.index, PieceIndex::Sparse(_)), rows != 0 || columns != 0);
-            for (i, pool) in other.pools.iter_mut().enumerate() {
-                assert_eq!(pool.bytes, dense.pools[i].bytes);
-                pool.base = dense.pools[i].base;
+            for (i, key) in [keys[1], keys[2]].into_iter().enumerate() {
+                let base = dense.pools[i].base.unwrap();
+                let placed = other.place((key.0 + rows, key.1 + columns), base).unwrap().unwrap();
+                assert_eq!(Some(placed.address), dense.address(key, 0));
+                assert_eq!(other.pools[i].bytes, dense.pools[i].bytes);
             }
             for (&key, input) in keys.iter().zip(inputs) {
                 let shifted = (key.0 + rows, key.1 + columns);

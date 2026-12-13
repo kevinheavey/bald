@@ -105,8 +105,7 @@ fn custom(output: &mut Vec<u8>, label: &str, body: &[u8]) {
 
 pub struct Final<'a, 'b> {
     pub opts: &'a Options,
-    pub inputs: bald_wasm_object::numbering::Inputs<'a, 'b>,
-    pub active: &'a [bool],
+    pub inputs: bald_wasm_object::numbering::FinalInputs<'a, 'b>,
     pub resolve: &'a dyn Fn(Ref) -> Ref,
     pub symbols: &'a [Ref],
     pub values: &'a values::SymbolValues,
@@ -224,7 +223,7 @@ impl Final<'_, '_> {
             let symbol = &objects[oi].symbols[si];
             // output_name only strips __real_; an ABI spelling and any
             // alias that can produce it therefore already begin with __.
-            if !symbol.name.starts_with("__") || !self.active[oi] || linker(oi) || symbol.local() {
+            if !symbol.name.starts_with("__") || !self.inputs.active()[oi] || linker(oi) || symbol.local() {
                 continue;
             }
             let output_name = wrap::output_name(self.opts, symbol.name);
@@ -234,7 +233,7 @@ impl Final<'_, '_> {
                 abi_used[i] |= self.values.get(&(oi, si)).is_some();
             }
         }
-        for (oi, object) in (objects.iter().enumerate()).filter(|&(oi, _)| self.active[oi] && !linker(oi)) {
+        for (oi, object) in (objects.iter().enumerate()).filter(|&(oi, _)| self.inputs.active()[oi] && !linker(oi)) {
             for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
                 let rank = object.symbol_rank(oi, si);
                 first_seen
@@ -646,7 +645,7 @@ impl Final<'_, '_> {
                 )?;
             }
         }
-        for (oi, object) in objects.iter().enumerate().filter(|(i, _)| self.active[*i]) {
+        for (oi, object) in objects.iter().enumerate().filter(|(i, _)| self.inputs.active()[*i]) {
             for input in &object.custom {
                 if let Some(&base) = self.custom_offsets.get(&(oi, input.section)) {
                     for rel in object.relocs(&input.chunk) {

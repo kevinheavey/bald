@@ -2,33 +2,50 @@
 //! Keep the existing dense rows, but construct and borrow them with that input.
 
 use crate::object::Object;
-use bald_wasm_types::types::Types;
+use bald_wasm_types::types::{FlatOrder, TypeGroups, Types};
 
 /// The original object order and the rows produced while interning its active
 /// type groups. No constructor accepts precomputed rows.
 pub struct Numbered<'a> {
     objects: Vec<Object<'a>>,
+    active: Vec<bool>,
     rows: Vec<Vec<u32>>,
 }
 
 impl<'a> Numbered<'a> {
-    pub fn intern(objects: Vec<Object<'a>>, active: &[bool], types: &mut Types) -> anyhow::Result<Self> {
+    pub fn intern(objects: Vec<Object<'a>>, active: Vec<bool>, types: &mut Types) -> anyhow::Result<Self> {
         anyhow::ensure!(objects.len() == active.len(), "incomplete WebAssembly object activity mask");
         let mut rows = vec![Vec::new(); objects.len()];
         for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
             rows[i] = types.intern_input(&o.type_info)?;
         }
-        Ok(Self { objects, rows })
+        Ok(Self { objects, rows, active })
     }
 
     #[inline]
-    pub fn view(&self) -> Inputs<'_, 'a> {
-        Inputs { objects: &self.objects, rows: &self.rows }
+    pub fn view(&self) -> FinalInputs<'_, 'a> {
+        FinalInputs { objects: &self.objects, rows: &self.rows, active: &self.active }
     }
 
     #[inline]
     pub fn for_layout(&mut self) -> Layout<'_, 'a> {
-        Layout { objects: &self.objects, rows: &mut self.rows }
+        Layout { objects: &self.objects, rows: &mut self.rows, active: &self.active }
+    }
+}
+
+/// Memory placement only needs the activity and objects. It can borrow them
+/// independently of the rows that image layout will renumber.
+#[derive(Clone, Copy)]
+pub struct Activity<'view, 'a> {
+    objects: &'view Vec<Object<'a>>,
+    mask: &'view [bool],
+}
+impl<'view, 'a> Activity<'view, 'a> {
+    pub fn objects(self) -> &'view Vec<Object<'a>> {
+        self.objects
+    }
+    pub fn active(self) -> &'view [bool] {
+        self.mask
     }
 }
 
@@ -36,6 +53,7 @@ impl<'a> Numbered<'a> {
 pub struct Layout<'view, 'a> {
     objects: &'view Vec<Object<'a>>,
     rows: &'view mut [Vec<u32>],
+    active: &'view Vec<bool>,
 }
 
 impl<'view, 'a> Layout<'view, 'a> {
@@ -45,44 +63,63 @@ impl<'view, 'a> Layout<'view, 'a> {
     }
 
     #[inline]
-    pub fn view(&self) -> Inputs<'_, 'a> {
-        Inputs { objects: self.objects, rows: self.rows }
+    pub fn view(&self) -> FinalInputs<'_, 'a> {
+        FinalInputs { objects: self.objects, rows: self.rows, active: self.active }
     }
 
     #[inline]
-    pub fn renumber(&mut self, new: &[u32]) {
-        for row in &mut *self.rows {
-            for ty in row {
-                *ty = new[*ty as usize];
-            }
+    pub fn active(&self) -> &'view [bool] {
+        self.active
+    }
+
+    pub fn activity(&self) -> Activity<'view, 'a> {
+        Activity { objects: self.objects, mask: self.active }
+    }
+
+    pub fn renumber(&mut self, types: &mut TypeGroups, order: FlatOrder) -> Option<Vec<u32>> {
+        let new = types.retain_in_order(order)?;
+        remap_rows(self.rows, &new);
+        Some(new)
+    }
+}
+
+#[inline]
+fn remap_rows(rows: &mut [Vec<u32>], new: &[u32]) {
+    for row in rows {
+        for ty in row {
+            *ty = new[*ty as usize];
         }
     }
 }
 
-/// A patcher cannot be built from one link's objects and another's rows,
-/// even when they have equal lengths and lifetimes.
+/// The active mask is the same allocation that selected the interned rows.
+/// Borrowing the two vectors directly keeps this as small as two slices.
 ///
 /// ```compile_fail,E0451
-/// use bald_wasm_object::numbering::Inputs;
-/// fn mix<'v, 'a>(a: Inputs<'v, 'a>, b: Inputs<'v, 'a>) -> Inputs<'v, 'a> {
-///     Inputs { objects: a.objects(), rows: b.rows() }
+/// use bald_wasm_object::numbering::FinalInputs;
+/// fn mix<'v, 'a>(a: FinalInputs<'v, 'a>, b: FinalInputs<'v, 'a>) -> FinalInputs<'v, 'a> {
+///     FinalInputs { objects: a.objects(), rows: a.rows(), active: b.active }
 /// }
 /// ```
 #[derive(Clone, Copy)]
-pub struct Inputs<'view, 'a> {
-    objects: &'view [Object<'a>],
+pub struct FinalInputs<'view, 'a> {
+    objects: &'view Vec<Object<'a>>,
     rows: &'view [Vec<u32>],
+    active: &'view Vec<bool>,
 }
 
-impl<'view, 'a> Inputs<'view, 'a> {
+impl<'view, 'a> FinalInputs<'view, 'a> {
     #[inline]
-    pub fn objects(self) -> &'view [Object<'a>] {
+    pub fn objects(self) -> &'view Vec<Object<'a>> {
         self.objects
     }
-
     #[inline]
     pub fn rows(self) -> &'view [Vec<u32>] {
         self.rows
+    }
+    #[inline]
+    pub fn active(self) -> &'view [bool] {
+        self.active
     }
 }
 
@@ -133,7 +170,7 @@ impl<'view, 'a> Partial<'view, 'a> {
 
     #[inline]
     pub fn view(&self) -> PartialInputs<'_, 'a> {
-        PartialInputs { inputs: Inputs { objects: self.selected.objects, rows: &self.rows }, live: self.live() }
+        PartialInputs { objects: self.selected.objects, rows: &self.rows, live: self.live() }
     }
 
     #[inline]
@@ -141,21 +178,36 @@ impl<'view, 'a> Partial<'view, 'a> {
         self.types.groups()
     }
 
-    pub fn reorder(&mut self, order: &[u32], new: &[u32]) {
-        self.types.retain_in_order(order);
-        for row in &mut self.rows {
-            for ty in row {
-                *ty = new[*ty as usize];
-            }
+    pub fn flat_order(&self) -> FlatOrder {
+        self.types.flat_order()
+    }
+
+    /// ```compile_fail,E0061
+    /// fn mix(numbering:&mut bald_wasm_object::numbering::Partial<'_, '_>){
+    ///     numbering.reorder(&[0,1],&[1,0]);
+    /// }
+    /// ```
+    pub fn reorder(&mut self, mut order: FlatOrder) {
+        order.complete();
+        if let Some(new) = self.types.retain_in_order(order) {
+            remap_rows(&mut self.rows, &new);
         }
     }
 }
 
 /// A partial writer also needs the existing live list to copy custom sections
 /// without scanning inactive objects or looking up the same object twice.
+///
+/// ```compile_fail,E0451
+/// use bald_wasm_object::numbering::PartialInputs;
+/// fn mix<'v, 'a>(a: PartialInputs<'v, 'a>, b: PartialInputs<'v, 'a>) -> PartialInputs<'v, 'a> {
+///     PartialInputs { objects: a.objects(), rows: b.rows(), live: a.live() }
+/// }
+/// ```
 #[derive(Clone, Copy)]
 pub struct PartialInputs<'v, 'a> {
-    inputs: Inputs<'v, 'a>,
+    objects: &'v [Object<'a>],
+    rows: &'v [Vec<u32>],
     live: &'v [(usize, &'v Object<'a>)],
 }
 
@@ -167,11 +219,11 @@ impl<'v, 'a> PartialInputs<'v, 'a> {
 
     #[inline]
     pub fn objects(self) -> &'v [Object<'a>] {
-        self.inputs.objects()
+        self.objects
     }
 
     #[inline]
     pub fn rows(self) -> &'v [Vec<u32>] {
-        self.inputs.rows()
+        self.rows
     }
 }

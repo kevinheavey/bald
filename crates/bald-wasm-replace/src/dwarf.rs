@@ -30,7 +30,7 @@ pub(crate) fn plan(
     placings: &[Placing<'_>],
     resolver: &mut Resolver<'_, '_>,
     offset: &dyn Fn(u32) -> Option<u64>,
-    writes: &mut Vec<(u64, Vec<u8>)>,
+    mut writes: bald_wasm_replace_old::features::DebugWrites<'_>,
 ) -> Result<Debugged, String> {
     let mut sections: HashMap<String, Debug> = HashMap::new();
     for (i, &s) in image.sections.iter().enumerate() {

@@ -51,7 +51,7 @@ impl Final<'_, '_> {
                 }))
                 .collect::<HashMap<_, _>>()
         };
-        for (oi, object) in self.inputs.objects().iter().enumerate().filter(|(oi, _)| self.active[*oi]) {
+        for (oi, object) in self.inputs.objects().iter().enumerate().filter(|(oi, _)| self.inputs.active()[*oi]) {
             for (si, s) in object.symbols.iter().enumerate() {
                 let r = (oi, si);
                 if self.values.get(&r).is_some() || object.discarded(s) || (!s.local() && (self.resolve)(r) != r) {
@@ -88,7 +88,7 @@ impl Final<'_, '_> {
         let mut groups: BTreeMap<&str, Vec<(u8, u32)>> = BTreeMap::new();
         let mut code = HashMap::new();
         let mut data = HashMap::new();
-        for (oi, object) in self.inputs.objects().iter().enumerate().filter(|(oi, _)| self.active[*oi]) {
+        for (oi, object) in self.inputs.objects().iter().enumerate().filter(|(oi, _)| self.inputs.active()[*oi]) {
             for group in &object.comdats {
                 for &(kind, index) in &group.entries {
                     match kind {

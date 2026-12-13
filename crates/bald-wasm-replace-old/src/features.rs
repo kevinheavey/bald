@@ -4,31 +4,47 @@ use bald_wasm_object::object::{FeaturePolicy, Object};
 use bald_wasm_replace_image::{Image, edit::Writes};
 use std::collections::BTreeSet;
 
-/// Apply the later feature displacement first, while positions still
-/// refer to the old image. Then account for the earlier name section.
-pub struct MetadataShifts {
-    features: (Option<usize>, u64),
-    names: (Option<usize>, u64),
-}
-impl MetadataShifts {
-    #[inline]
-    pub fn apply(self, writes: &mut [(u64, Vec<u8>)]) {
-        for (end, shift) in [self.features, self.names] {
-            bald_wasm_replace_image::shifted(writes, end, shift);
-        }
+/// Debug edits can append to the plan, leaving its existing replacement tail intact.
+pub struct DebugWrites<'a>(&'a mut Writes);
+
+impl DebugWrites<'_> {
+    pub fn push(&mut self, write: (u64, Vec<u8>)) {
+        self.0.push(write);
+    }
+    pub fn extend(&mut self, writes: Writes) {
+        self.0.extend(writes);
     }
 }
 
-pub fn merge<'a>(
+pub struct MetadataShifts<'a> {
+    writes: &'a mut Writes,
+    features: (Option<usize>, u64),
+    names: (Option<usize>, u64),
+}
+impl MetadataShifts<'_> {
+    /// Apply the later feature displacement first, while positions still
+    /// refer to the old image. Then account for the earlier name section.
+    #[inline]
+    pub fn plan_debug<T>(self, plan: impl FnOnce(DebugWrites<'_>) -> Result<T, String>) -> Result<T, String> {
+        let start = self.writes.len();
+        let result = plan(DebugWrites(self.writes))?;
+        for (end, shift) in [self.features, self.names] {
+            bald_wasm_replace_image::shifted(&mut self.writes[start..], end, shift);
+        }
+        Ok(result)
+    }
+}
+
+pub fn merge<'a, 'w>(
     image: &Image<'_>,
     bytes: &[u8],
-    writes: &mut Writes,
+    writes: &'w mut Writes,
     (size, names_end): (u64, Option<usize>),
     inputs: impl Iterator<Item = &'a Object<'a>>,
     enabled: bool,
-) -> Result<(u64, MetadataShifts), String> {
+) -> Result<(u64, MetadataShifts<'w>), String> {
     let delta = size.wrapping_sub(bytes.len() as u64);
-    let mut shifts = MetadataShifts { features: (None, 0), names: (names_end, delta) };
+    let mut shifts = MetadataShifts { writes, features: (None, 0), names: (names_end, delta) };
     if !enabled {
         return Ok((size, shifts));
     }
@@ -76,19 +92,49 @@ pub fn merge<'a>(
             return Err("features precede names".into());
         }
         // Appending code has already copied the tail following the name section.
-        let (_, tail) = writes.last_mut().ok_or("missing name section edit")?;
+        let (_, tail) = shifts.writes.last_mut().ok_or("missing name section edit")?;
         let offset = tail.len() - (bytes.len() - start);
         tail.splice(offset..offset + end - start, replacement);
     } else {
         replacement.extend_from_slice(&bytes[end..]);
-        writes.push((start as u64, replacement));
+        shifts.writes.push((start as u64, replacement));
     }
     Ok((size + growth as u64, shifts))
 }
 
 #[test]
-fn name_growth_does_not_shift_a_write_past_the_old_feature_boundary() {
-    let mut writes = [(8, vec![]), (10, vec![]), (19, vec![]), (20, vec![])];
-    MetadataShifts { features: (Some(20), 2), names: (Some(10), 5) }.apply(&mut writes);
-    assert_eq!(writes.map(|w| w.0), [8, 15, 24, 27]);
+fn only_new_debug_edits_shift_in_old_feature_then_name_order() {
+    for (features, names, expected) in [
+        ((None, 0), (Some(10), 5), [8, 15, 24, 25]),
+        ((Some(20), 2), (None, 0), [8, 10, 19, 22]),
+        ((Some(20), 2), (Some(10), 5), [8, 15, 24, 27]),
+    ] {
+        let prefix = vec![(12, vec![1]), (22, vec![2])];
+        let mut writes = prefix.clone();
+        let shifts = MetadataShifts { writes: &mut writes, features, names };
+        let result = shifts.plan_debug(|mut debug| {
+            debug.push((8, vec![]));
+            debug.extend(vec![(10, vec![]), (19, vec![]), (20, vec![])]);
+            Ok(42)
+        });
+        assert_eq!(result, Ok(42));
+        assert_eq!(writes[..2], prefix);
+        assert!(writes[2..].iter().map(|w| w.0).eq(expected));
+    }
+}
+
+#[test]
+fn stripping_or_failing_skips_displacement() {
+    let mut writes = vec![(22, vec![1])];
+    fn shifts(writes: &mut Writes) -> MetadataShifts<'_> {
+        MetadataShifts { writes, features: (Some(20), 2), names: (Some(10), 5) }
+    }
+    let _ = shifts(&mut writes);
+    assert_eq!(writes, [(22, vec![1])]);
+    let result = shifts(&mut writes).plan_debug(|mut debug| {
+        debug.push((30, vec![2]));
+        Err::<(), _>("bad DWARF".into())
+    });
+    assert_eq!(result.unwrap_err(), "bad DWARF");
+    assert_eq!(writes, [(22, vec![1]), (30, vec![2])]);
 }

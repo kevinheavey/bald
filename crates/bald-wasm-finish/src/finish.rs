@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Finish<'ctx, 'a> {
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
-    pub active: Vec<bool>,
+    pub inputs: bald_wasm_object::numbering::FinalInputs<'ctx, 'a>,
     pub archive_pool: Option<bald_wasm_inputs::inputs::ArchivePool>,
     pub data_end: u64,
     pub features: BTreeSet<String>,
@@ -17,7 +17,6 @@ pub struct Finish<'ctx, 'a> {
     pub global_imports: Vec<bald_wasm_object::object::Import<'a>>,
     pub got: BTreeMap<(usize, usize), u32>,
     pub imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
-    pub objects: &'ctx Vec<bald_wasm_object::object::Object<'a>>,
     pub opts: &'ctx Options,
     pub output: Vec<u8>,
     pub output_data_count: u32,
@@ -38,7 +37,7 @@ pub struct Finish<'ctx, 'a> {
 pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
     let Finish {
         function_layout,
-        active,
+        inputs,
         archive_pool,
         data_end,
         features,
@@ -47,7 +46,6 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         global_imports,
         got,
         imports,
-        objects,
         opts,
         mut output,
         output_data_count,
@@ -64,6 +62,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         wrapper_ids,
         synthetic_wrapper_ids,
     } = input;
+    let objects = inputs.objects();
+    let active = inputs.active();
     let synthetic = [
         ("__wasm_call_ctors", function_layout.ctors_id),
         ("__wasm_init_memory", function_layout.init_memory_id()),
@@ -256,7 +256,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         crate::metadata::names(par, &mut output, opts, &maps, &literal, archive_pool.as_deref());
     }
     timer.phase("wasm-names");
-    crate::metadata::append(&mut output, objects, &active, features, opts);
+    crate::metadata::append(&mut output, objects, active, features, opts);
     if opts.print_map || opts.map.is_some() {
         let segment_index = crate::segments::AddressIndex::new(&output_segments);
         let mut rows: Vec<_> = objects

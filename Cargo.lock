@@ -22669,7 +22669,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-archive"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "bald-input-archive",
@@ -22817,7 +22817,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-const-expr",
@@ -22828,7 +22828,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22871,7 +22871,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dso"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -23093,7 +23093,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -23355,7 +23355,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "5.1.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -23550,7 +23550,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "7.1.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -23859,7 +23859,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-state"
-version = "2.0.2"
+version = "3.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-cache-codec",
@@ -23908,7 +23908,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-resolution"
-version = "2.0.1"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-input-archive",
@@ -23919,7 +23919,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-room"
-version = "1.2.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-wasm-runtime"
@@ -24021,7 +24021,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
@@ -24053,7 +24053,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",

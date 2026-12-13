@@ -73,11 +73,11 @@ pub fn prepare<'ctx, 'a>(
         ..
     } = input;
     let objects = numbering.objects();
+    let active = numbering.active();
     let type_maps = numbering.view().rows();
     let MemoryState {
         resolved:
             bald_wasm_memory_types::ResolvedInputs {
-                ref active,
                 ref defs,
                 ref global_imports,
                 ref resolution_cache,

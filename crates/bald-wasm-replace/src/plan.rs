@@ -217,13 +217,13 @@ pub fn plan<'a>(
     let replacing = placings.len();
     crate::pull::pull(opts, &image, (state, &old), &mut placings, pull_from)?;
     // The rest is new: it goes in the memory room, zeros needing no bytes.
-    let (mut free, room_end) = state.memory;
+    let mut memory = state.memory;
     let mut new_data = Vec::new();
     for (oi, placing) in placings.iter_mut().enumerate() {
         for di in 0..placing.segments.len() {
-            let align = 1u64 << placing.object.data[di].alignment().min(32);
+            let alignment_power = placing.object.data[di].alignment().min(32);
             if let Some(base) = placing.segments[di] {
-                if !base.base().is_multiple_of(align) {
+                if !base.base().is_multiple_of(1u64 << alignment_power) {
                     return Err("a retained segment needs greater alignment".into());
                 }
                 continue;
@@ -232,11 +232,9 @@ pub fn plan<'a>(
                 continue;
             }
             let chunk = &placing.object.data[di];
-            let at = free.next_multiple_of(align);
-            free = at + chunk.bytes.len() as u64;
-            if free > room_end {
-                return Err("the memory room is used up".into());
-            }
+            let at = memory
+                .reserve_aligned(alignment_power, chunk.bytes.len() as u64)
+                .ok_or("the memory room is used up")?;
             placing.segments[di] = Some(SegmentPlacement::New(at));
             if chunk.bytes.iter().any(|&b| b != 0) || !chunk.relocs.is_empty() {
                 new_data.push((at, oi, di));
@@ -418,21 +416,19 @@ pub fn plan<'a>(
         placings.iter().map(|p| &p.object),
         opts.keep_metadata("target_features") && opts.features.is_none(),
     )?;
-    let debug_writes = writes.len();
     let (customs, made) = if opts.sections.strips_debug() {
         (vec![Vec::new(); replacing], Vec::new())
     } else {
-        crate::dwarf::plan(&image, bytes, state, replaced, &placings[..replacing], &mut resolver, &offset, &mut writes)?
+        metadata_shifts.plan_debug(|writes| {
+            crate::dwarf::plan(&image, bytes, state, replaced, &placings[..replacing], &mut resolver, &offset, writes)
+        })?
     };
-    // A rewritten name section moves what follows it, the sections a
-    // patch appended among them: their writes go where they went.
-    metadata_shifts.apply(&mut writes[debug_writes..]);
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs);
-    state.memory.0 = free;
+    state.memory = memory;
     Ok(Plan { writes, size, state })
 }
 

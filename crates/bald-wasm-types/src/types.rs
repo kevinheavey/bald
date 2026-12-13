@@ -182,7 +182,42 @@ pub struct Types {
 /// multiple type indices, so its position need not be a member index.
 pub struct TypeGroups(Vec<Vec<u8>>);
 
+/// Register flat signatures in first-use order. Each registration assigns
+/// its inverse at the same time. Unused signatures retain the dead sentinel.
+pub struct FlatOrder {
+    order: Vec<u32>,
+    inverse: Vec<u32>,
+}
+
+impl FlatOrder {
+    #[inline]
+    pub fn register(&mut self, ty: u32) {
+        let slot = &mut self.inverse[ty as usize];
+        if *slot == u32::MAX {
+            *slot = self.order.len() as u32;
+            self.order.push(ty);
+        }
+    }
+
+    #[inline]
+    pub fn contains(&self, ty: u32) -> bool {
+        self.inverse[ty as usize] != u32::MAX
+    }
+
+    /// Relocatable output preserves signatures referenced only by metadata.
+    pub fn complete(&mut self) {
+        for ty in 0..self.inverse.len() {
+            self.register(ty as u32);
+        }
+    }
+}
+
 impl TypeGroups {
+    #[inline]
+    pub fn flat_order(&self) -> FlatOrder {
+        FlatOrder { order: Vec::with_capacity(self.0.len()), inverse: vec![u32::MAX; self.0.len()] }
+    }
+
     #[inline]
     pub fn groups(&self) -> &[Vec<u8>] {
         &self.0
@@ -196,9 +231,15 @@ impl TypeGroups {
     /// Both writers bypass this permutation for modern, recursive inputs.
     /// Each retained flat signature appears once in registration order.
     #[inline]
-    pub fn retain_in_order(&mut self, order: &[u32]) {
+    pub fn retain_in_order(&mut self, mapping: FlatOrder) -> Option<Vec<u32>> {
+        let FlatOrder { order, inverse } = mapping;
+        assert_eq!(inverse.len(), self.0.len());
+        if order.len() == self.0.len() && order.iter().enumerate().all(|(i, &ty)| ty == i as u32) {
+            return None;
+        }
         let mut groups = std::mem::take(&mut self.0);
         self.0 = order.iter().map(|&i| std::mem::take(&mut groups[i as usize])).collect();
+        Some(inverse)
     }
 }
 
@@ -290,7 +331,14 @@ mod tests {
         let last = types.groups()[2].as_ptr();
         let mut output = types.finish();
         assert_eq!(output.groups().as_ptr(), storage);
-        output.retain_in_order(&[2, 0]);
+        let mut order = output.flat_order();
+        order.register(2);
+        order.register(2);
+        order.register(0);
+        assert_eq!(output.retain_in_order(order).unwrap(), [1, u32::MAX, 0]);
+        let mut identity = output.flat_order();
+        identity.complete();
+        assert!(output.retain_in_order(identity).is_none());
         assert_eq!(output.groups()[0].as_ptr(), last);
         assert_eq!(output.into_groups(), [vec![0x60, 0, 1, 0x7e], vec![0x60, 0, 0]]);
     }

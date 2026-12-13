@@ -66,7 +66,7 @@ pub struct State {
     pub output: (u64, u64),
     /// Memory a patch may place new data in: from the first free address
     /// to where the heap starts.
-    pub memory: (u64, u64),
+    pub memory: bald_wasm_room::DataExtent,
     /// Whether a re-placing patch wrote the output since its full link: it
     /// no longer is the image a full link writes.
     pub replaced: bool,
@@ -80,8 +80,8 @@ impl State {
         let mut out = MAGIC.to_vec();
         word(&mut out, self.output.0);
         word(&mut out, self.output.1);
-        word(&mut out, self.memory.0);
-        word(&mut out, self.memory.1);
+        word(&mut out, self.memory.occupied());
+        word(&mut out, self.memory.reserved());
         word(&mut out, u64::from(self.replaced));
         write_usize(&mut out, self.objects.len());
         for object in &self.objects {
@@ -124,7 +124,7 @@ impl State {
     fn decode(bytes: &[u8]) -> Option<Self> {
         let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
         let output = (input.word()?, input.word()?);
-        let memory = (input.word()?, input.word()?);
+        let memory = bald_wasm_room::DataExtent::restore(input.word()?, input.word()?)?;
         let replaced = input.word()? != 0;
         let objects = input.list::<32, _>(|input| {
             let name = input.string()?;
@@ -171,25 +171,19 @@ impl State {
     }
 }
 
-/// The memory room of an image whose data starts at `global_base`, or after
-/// a stack of `stack_first` bytes, or at 1024, and ends at `data_end`
-/// (`bald_wasm_room::memory_end`).
-fn memory_room(global_base: Option<u64>, stack_first: Option<u64>, data_end: u64) -> (u64, u64) {
-    let start = bald_wasm_room::data_start(global_base, stack_first);
-    let extent = bald_wasm_room::DataExtent::new(start, data_end);
-    (extent.occupied, extent.reserved)
-}
-
 pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,
     objects: Option<Vec<(String, Object)>>,
     (global_base, stack_first, data_end): (Option<u64>, Option<u64>, Option<u64>),
 ) {
-    let memory = data_end.map_or((0, 0), |end| memory_room(global_base, stack_first, end));
+    let memory = match data_end {
+        Some(end) => bald_wasm_room::DataExtent::for_image(bald_wasm_room::data_start(global_base, stack_first), end),
+        None => Some(bald_wasm_room::DataExtent::default()),
+    };
     let stamp = bald_input_cache_io::stat_path(output).map(|(_, identity)| (identity.size, identity.mtime_ns));
-    match objects.zip(stamp) {
-        Some((objects, output)) => {
+    match objects.zip(stamp).zip(memory) {
+        Some(((objects, output), memory)) => {
             let objects = (objects.into_iter())
                 .map(|(name, object)| Object { name: bald_input_name::stable_input_name(&name).into_owned(), ..object })
                 .collect();
@@ -209,7 +203,7 @@ mod tests {
     fn states_round_trip_and_reject_truncation() {
         let state = State {
             output: (69_000_000, 1234),
-            memory: (1 << 20, 3 << 20),
+            memory: bald_wasm_room::DataExtent::restore(1 << 20, 3 << 20).unwrap(),
             replaced: true,
             objects: vec![Object {
                 name: "rg.abc.rcgu.o".into(),
@@ -230,6 +224,13 @@ mod tests {
             }],
         };
         let bytes = state.encode();
+        assert_eq!(&bytes[24..32], &(1u64 << 20).to_le_bytes());
+        assert_eq!(&bytes[32..40], &(3u64 << 20).to_le_bytes());
+        let mut inverted = bytes.clone();
+        inverted[24..40].rotate_left(8);
+        assert!(State::decode(&inverted).is_none());
+        let disabled = State::default();
+        assert_eq!(State::decode(&disabled.encode()), Some(disabled));
         assert_eq!(State::decode(&bytes), Some(state));
         for cut in [1, 9, bytes.len() / 2, bytes.len() - 1] {
             assert!(State::decode(&bytes[..cut]).is_none(), "{cut}");

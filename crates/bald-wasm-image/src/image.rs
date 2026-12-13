@@ -72,10 +72,10 @@ pub fn image(
         want_ctors,
     } = input;
     let objects = numbering.objects();
+    let active = numbering.active();
     let bald_wasm_memory_types::MemoryState {
         resolved:
             bald_wasm_memory_types::ResolvedInputs {
-                active,
                 address_limit,
                 archive_pool,
                 defs,
@@ -124,7 +124,7 @@ pub fn image(
     let import_order = bald_wasm_import_names::type_import_order::interleave(
         opts,
         objects,
-        &active,
+        active,
         &symbols,
         &imports,
         &tag_imports,
@@ -135,7 +135,6 @@ pub fn image(
         bald_wasm_used_types::Uses {
             function_layout,
             opts,
-            active: &active,
             functions: &functions,
             live_tags: &live_tags,
             live_globals: &live_globals,
@@ -244,7 +243,6 @@ pub fn image(
         opts,
         inputs: patcher.inputs,
         data: &data,
-        active: &active,
         data_end,
         table_size,
         libraries: &libraries,
@@ -267,7 +265,6 @@ pub fn image(
     })?;
     let (output_global_count, abi_exports) = bald_wasm_image_sections::emit(bald_wasm_image_sections::Input {
         function_layout,
-        active: &active,
         features: &features,
         synthetic_globals,
         stack_top,
@@ -295,21 +292,19 @@ pub fn image(
         output: &mut output,
         p: &mut p,
     })?;
-    let target_address = |r: Ref, addend: i64| {
+    let target_address = |r: Ref, addend: i64| -> Result<_> {
         let symbol = &objects[r.0].symbols[r.1];
         use bald_wasm_shared::shared::Address;
         // A GOT entry already holds the symbol's address. No string-pool
         // mapping or direct address computation applies to the addend.
         if let Some(&global) = dynamic_got.get(&r) {
-            return Address::GotPlus { global, offset: (addend as u64) & address_limit };
+            return Ok(Address::GotPlus { global, offset: (addend as u64) & address_limit });
         }
         let (global, value) = if symbol.kind == 0 {
             // A missing weak function's null address is absolute, even with
             // a nonzero loader table base.
             match values.get(&r) {
-                Some(&value) if !patcher.is_stub(value) => {
-                    (Some(table_base), *table_ids.for_symbol(Some(r), value).expect("missing function table index"))
-                }
+                Some(&value) => patcher.direct_function(r, value)?.relative(table_base),
                 // An address-only weak reference has no stub at all.
                 _ => (None, 0),
             }
@@ -329,10 +324,10 @@ pub fn image(
                 .unwrap_or(offset);
         }
         let offset = offset & address_limit;
-        match global {
+        Ok(match global {
             None => Address::Absolute(offset),
             Some(global) => Address::BasePlus { global, offset },
-        }
+        })
     };
     // Ordinary data acquired addresses monotonically in layout order. Pooled
     // strings and common symbols are appended separately and still need sorting.
@@ -430,7 +425,7 @@ pub fn image(
                     );
                     tls_stores.push((
                         data_addrs[oi][di].expect("missing data address") - tls_base + rel.offset as u64,
-                        target_address(resolve((oi, rel.index())), rel.addend),
+                        target_address(resolve((oi, rel.index())), rel.addend)?,
                     ));
                 }
             }
@@ -528,17 +523,17 @@ pub fn image(
             // Without shared memory the TLS block is ordinary module data:
             // __tls_base and TLS GOT entries are __memory_base-relative.
             let tls_base = bald_wasm_shared::shared::Address::BasePlus { global: memory_base, offset: tls_base };
-            let initializers: Vec<_> = (startup_tls_base.then_some((tls.global, tls_base)))
-                .into_iter()
-                .chain(
-                    got.iter()
-                        .filter(|(r, _)| {
-                            !dynamic_got.contains_key(r)
-                                && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
-                        })
-                        .map(|(&r, &index)| (index, target_address(r, 0))),
-                )
-                .collect();
+            let mut initializers = Vec::new();
+            if startup_tls_base {
+                initializers.push((tls.global, tls_base));
+            }
+            for (&r, &index) in &got {
+                if !dynamic_got.contains_key(&r)
+                    && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
+                {
+                    initializers.push((index, target_address(r, 0)?));
+                }
+            }
             let mut stores = vec![];
             for &(oi, di) in &data {
                 let d = &objects[oi].data[di];
@@ -550,7 +545,7 @@ pub fn image(
                         );
                         stores.push((
                             data_addrs[oi][di].expect("missing data address") + rel.offset as u64,
-                            target_address(resolve((oi, rel.index())), rel.addend),
+                            target_address(resolve((oi, rel.index())), rel.addend)?,
                         ));
                     }
                 }
@@ -593,7 +588,7 @@ pub fn image(
                             );
                             stores.push((
                                 data_addrs[oi][di].expect("missing data address") + rel.offset as u64,
-                                target_address(target, rel.addend),
+                                target_address(target, rel.addend)?,
                             ));
                         }
                     }
@@ -701,7 +696,7 @@ pub fn image(
     let mut custom_index = hashbrown::HashMap::<&str, usize>::new();
     patcher.with_customs(|sections| -> Result<()> {
         let mut patches = Vec::new();
-        for source in sections.contributions(|oi| active[oi]) {
+        for source in sections.contributions() {
             if !custom_offsets.contains_key(&source.key()) {
                 continue;
             }
@@ -756,7 +751,6 @@ pub fn image(
         bald_wasm_emit::emit::Final {
             opts,
             inputs: patcher.inputs,
-            active: &active,
             resolve: &resolve,
             symbols: &symbols,
             values: &values,
@@ -835,7 +829,7 @@ pub fn image(
         par,
         bald_wasm_finish::finish::Finish {
             function_layout,
-            active: active.into_mask(),
+            inputs: numbering.view(),
             archive_pool,
             data_end,
             features,
@@ -844,7 +838,6 @@ pub fn image(
             global_imports,
             got,
             imports,
-            objects,
             opts,
             output,
             output_data_count,

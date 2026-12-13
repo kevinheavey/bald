@@ -8,7 +8,6 @@ use bald_wasm_object::object::{Import, Stub};
 pub struct Uses<'r, 'a> {
     pub opts: &'r bald_wasm_options::Options,
     pub function_layout: &'r bald_wasm_memory_types::FinalFunctions,
-    pub active: &'r [bool],
     pub functions: &'r [(usize, usize)],
     pub live_tags: &'r std::collections::BTreeSet<(usize, usize)>,
     pub live_globals: &'r [(usize, usize)],
@@ -37,7 +36,6 @@ pub fn retain<'a>(
     let Uses {
         opts,
         function_layout,
-        active,
         functions,
         live_tags,
         live_globals,
@@ -53,20 +51,13 @@ pub fn retain<'a>(
         void_type,
     } = uses;
     let objects = numbering.objects();
+    let active = numbering.active();
     let type_maps = numbering.view().rows();
     let inputs = || (objects.iter().zip(active)).filter(|(_, active)| **active);
     if inputs().any(|(object, _)| object.modern_types()) {
         return Ok(());
     }
-    let mut order = Vec::with_capacity(types.groups().len());
-    let mut new = vec![u32::MAX; types.groups().len()];
-    fn add(new: &mut [u32], order: &mut Vec<u32>, ty: u32) {
-        let slot = &mut new[ty as usize];
-        if *slot == u32::MAX {
-            *slot = order.len() as u32;
-            order.push(ty);
-        }
-    }
+    let mut order = types.flat_order();
     // Each input's live functions, found by bisection: `functions` is
     // sorted, and a walk would cost more than the rest of this pass.
     let mut groups = Vec::new();
@@ -79,7 +70,7 @@ pub fn retain<'a>(
     for &(oi, group) in &groups {
         objects[oi].type_relocs(|ci, index| {
             if group.binary_search(&(oi, ci)).is_ok() {
-                add(&mut new, &mut order, type_maps[oi][index as usize]);
+                order.register(type_maps[oi][index as usize]);
             }
         });
     }
@@ -88,82 +79,80 @@ pub fn retain<'a>(
     for (oi, object) in objects.iter().enumerate().filter(|(oi, o)| active[*oi] && o.custom_type_relocs) {
         for custom in object.custom.iter().filter(|c| !c.chunk.discarded && opts.keep_custom(&c.name)) {
             object.relocs(&custom.chunk).each_of_kind::<6>(|index| {
-                add(&mut new, &mut order, type_maps[oi][index as usize]);
+                order.register(type_maps[oi][index as usize]);
             });
         }
     }
     if let Some(import_order) = import_order {
         for &(kind, index) in import_order {
             let (_, ty) = if kind == 0 { &imports[index as usize] } else { &tag_imports[index as usize] };
-            add(&mut new, &mut order, *ty);
+            order.register(*ty);
         }
     } else {
         for &(_, ty) in imports.iter().chain(tag_imports.iter()) {
-            add(&mut new, &mut order, ty);
+            order.register(ty);
         }
     }
     for global in global_imports.iter() {
         if let Some(ty) = bald_wasm_value_types::concrete(global.ty) {
-            add(&mut new, &mut order, ty);
+            order.register(ty);
         }
     }
     for table in tables.imports.iter().map(|(_, ty)| ty).chain(&tables.definitions) {
         if let Some(ty) = bald_wasm_value_types::concrete(table.element) {
-            add(&mut new, &mut order, ty);
+            order.register(ty);
         }
     }
     for &(oi, gi) in live_globals {
         let object = &objects[oi];
         if let Some(ty) = bald_wasm_value_types::concrete(object.global_types[gi]) {
-            add(&mut new, &mut order, type_maps[oi][ty as usize]);
+            order.register(type_maps[oi][ty as usize]);
         }
         object.relocs(&object.defined_globals[gi]).each_of_kind::<6>(|index| {
-            add(&mut new, &mut order, type_maps[oi][index as usize]);
+            order.register(type_maps[oi][index as usize]);
         });
         for reference in object.global_refs[gi].iter().filter(|r| r.kind == 6) {
             if object.relocs(&object.defined_globals[gi]).iter().any(|r| r.offset == reference.start) {
                 continue;
             }
-            add(&mut new, &mut order, type_maps[oi][reference.index as usize]);
+            order.register(type_maps[oi][reference.index as usize]);
         }
     }
     if function_layout.ctors_id.is_some() {
-        add(&mut new, &mut order, *void_type);
+        order.register(*void_type);
     }
     if function_layout.tls_id.is_some() {
-        add(&mut new, &mut order, *tls_type);
+        order.register(*tls_type);
     }
     for &(oi, ci) in &functions[..function_layout.signature_prefix] {
-        add(&mut new, &mut order, type_maps[oi][objects[oi].functions[ci] as usize]);
+        order.register(type_maps[oi][objects[oi].functions[ci] as usize]);
     }
     for stub in stubs.iter() {
-        add(&mut new, &mut order, stub.ty);
+        order.register(stub.ty);
     }
     if function_layout.runtime_void_count() != 0 {
-        add(&mut new, &mut order, *void_type);
+        order.register(*void_type);
     }
     for &(oi, group) in &groups {
         let (row, types) = (&type_maps[oi], &objects[oi].functions);
         // Most inputs use only types that earlier ones did.
-        if row.iter().all(|&ty| new[ty as usize] != u32::MAX) {
+        if row.iter().all(|&ty| order.contains(ty)) {
             continue;
         }
         for &(_, ci) in group {
-            add(&mut new, &mut order, row[types[ci] as usize]);
+            order.register(row[types[ci] as usize]);
         }
     }
     for &(ty, _) in wrappers.iter() {
-        add(&mut new, &mut order, ty);
+        order.register(ty);
     }
     for &(oi, ti) in live_tags {
-        add(&mut new, &mut order, type_maps[oi][objects[oi].tags[ti] as usize]);
+        order.register(type_maps[oi][objects[oi].tags[ti] as usize]);
     }
-    if order.len() == types.groups().len() && order.iter().enumerate().all(|(i, &ty)| ty == i as u32) {
+    let Some(new) = numbering.renumber(types, order) else {
         return Ok(());
-    }
-    types.retain_in_order(&order);
+    };
     let map = |ty: &mut u32| *ty = new[*ty as usize];
-    numbering.renumber(&new);
     imports.iter_mut().for_each(|(_, ty)| map(ty));
     tag_imports.iter_mut().for_each(|(_, ty)| map(ty));
     stubs.iter_mut().for_each(|stub| map(&mut stub.ty));
