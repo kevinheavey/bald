@@ -54,7 +54,7 @@ pub fn run() {
     let explicit_count = explicit.len();
     let mut chunk = Chunk::new(&body, 0);
     chunk.relocs = 0..explicit_count;
-    let object = Object {
+    let mut object = Object {
         name: "initializer.o".into(),
         symbols: vec![Symbol { kind: 2, flags: 0x10, index: 0, offset: 0, size: 0, alignment: 0, name: "target" }],
         globals: vec![Import { module: "env", name: "target", ty: 0x7f }],
@@ -64,12 +64,16 @@ pub fn run() {
         relocations: Wide::finish(explicit),
         ..Object::default()
     };
+    if shape == "ordinary" {
+        object.code = std::mem::take(&mut object.defined_globals);
+    }
     let objects = vec![object];
     let mut resolution = Resolution { canonical: Default::default(), cache: ResolutionCache::new([1]) };
     resolution.canonical.entry("target").or_insert((0, 0));
     let ids = IndexedValues::from_entries([1], [((0, 0), 7)]);
     let values = IndexedValues::from_entries([1], [((0, 0), 123)]);
-    let types = vec![vec![42]];
+    let selected = bald_wasm_object::numbering::Selected::new(&objects, &[true]).unwrap();
+    let numbering = selected.intern(|_, _| {}).unwrap();
     let got = HashMap::new();
     let code = HashMap::new();
     let addresses = IndexedValues::new([0]);
@@ -79,10 +83,9 @@ pub fn run() {
         table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[9, 128, 4096], 9, false).unwrap(),
         code_starts: &HashMap::new(),
         replan: None,
-        objects: &objects,
+        inputs: numbering.view(),
         resolution: &resolution,
         symbol_ids: &ids,
-        type_maps: &types,
         got: &got,
         values: &values,
         code_locations: &code,
@@ -90,8 +93,11 @@ pub fn run() {
         segment_offsets: &segments,
         section_offsets: &sections,
     };
-    let global = (shape != "ordinary").then_some(0);
-    let run = || patcher.patch::<false>(0, black_box(&objects[0].defined_globals[0]), black_box(global), 0).unwrap();
+    let global = shape != "ordinary";
+    let run = || {
+        let patcher = black_box(&patcher);
+        if black_box(global) { patcher.global(0, 0) } else { patcher.code(0, 0) }.unwrap()
+    };
     let (output, relocs) = run();
     let mut expected = body.clone();
     for &offset in &offsets {

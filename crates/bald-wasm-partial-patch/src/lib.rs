@@ -4,17 +4,16 @@ use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_compress::compress::Location;
 use bald_wasm_const_expr::global::GlobalRef;
-use bald_wasm_object::object::{Chunk, Object, Reloc};
+use bald_wasm_object::object::{Chunk, Custom, Object, Reloc};
 use bald_wasm_partial_types::Resolution;
 use bald_wasm_values::values::IndexedValues;
 use hashbrown::HashMap;
 
 pub struct Patcher<'view, 'a> {
     pub replan: Option<&'view bald_relink_reuse::Session>,
-    pub objects: &'view [Object<'a>],
+    pub inputs: bald_wasm_object::numbering::PartialInputs<'view, 'a>,
     pub resolution: &'view Resolution<'a>,
     pub symbol_ids: &'view IndexedValues<u32>,
-    pub type_maps: &'view [Vec<u32>],
     pub got: &'view HashMap<Ref, u32>,
     pub values: &'view IndexedValues<u32>,
     pub table_slots: &'view bald_wasm_partial_types::table::FunctionSlots,
@@ -26,15 +25,87 @@ pub struct Patcher<'view, 'a> {
     pub segment_offsets: &'view IndexedValues<usize>,
     pub section_offsets: &'view HashMap<Ref, u64>,
 }
-impl Patcher<'_, '_> {
-    pub fn patch<const DEBUG: bool>(
+/// A live object from this patcher's selection, including all contributions
+/// to be grouped using its COMDAT metadata.
+pub struct CustomObject<'p, 'view, 'a> {
+    patcher: &'p Patcher<'view, 'a>,
+    owner: usize,
+    object: &'view Object<'a>,
+}
+
+impl<'p, 'view, 'a> CustomObject<'p, 'view, 'a> {
+    #[inline]
+    pub fn source(&self) -> (usize, &'view Object<'a>) {
+        (self.owner, self.object)
+    }
+
+    #[inline]
+    pub fn sections(self) -> impl Iterator<Item = CustomSection<'p, 'view, 'a>> {
+        self.object.custom.iter().map(move |section| CustomSection {
+            patcher: self.patcher,
+            owner: self.owner,
+            section,
+        })
+    }
+}
+
+pub struct CustomSection<'p, 'view, 'a> {
+    patcher: &'p Patcher<'view, 'a>,
+    owner: usize,
+    section: &'view Custom<'a>,
+}
+
+impl<'view, 'a> CustomSection<'_, 'view, 'a> {
+    #[inline]
+    pub fn section(&self) -> &'view Custom<'a> {
+        self.section
+    }
+
+    #[inline]
+    pub fn patch(self) -> Result<(Vec<u8>, Vec<Reloc>)> {
+        self.patcher.patch::<true>(self.owner, &self.section.chunk, None, 0)
+    }
+}
+
+impl<'view, 'a> Patcher<'view, 'a> {
+    /// Select the chunk and its relocation table from one object.
+    ///
+    /// ```compile_fail,E0624
+    /// use bald_wasm_partial_patch::Patcher;
+    /// fn mismatch(p: &Patcher<'_, '_>) {
+    ///     let _ = p.patch::<false>(0, &p.inputs.objects()[1].code[0], None, 0);
+    /// }
+    /// ```
+    #[inline]
+    pub fn code(&self, owner: usize, index: usize) -> Result<(Vec<u8>, Vec<Reloc>)> {
+        self.patch::<false>(owner, &self.inputs.objects()[owner].code[index], None, 0)
+    }
+
+    #[inline]
+    pub fn global(&self, owner: usize, index: usize) -> Result<(Vec<u8>, Vec<Reloc>)> {
+        self.patch::<false>(owner, &self.inputs.objects()[owner].defined_globals[index], Some(index), 0)
+    }
+
+    #[inline]
+    pub fn data(&self, owner: usize, index: usize, place: u64) -> Result<(Vec<u8>, Vec<Reloc>)> {
+        self.patch::<false>(owner, &self.inputs.objects()[owner].data[index], None, place)
+    }
+
+    #[inline]
+    pub fn custom_objects(&self) -> impl Iterator<Item = CustomObject<'_, 'view, 'a>> {
+        self.inputs.live().iter().map(move |&(owner, object)| CustomObject { patcher: self, owner, object })
+    }
+
+    fn patch<const DEBUG: bool>(
         &self,
         oi: usize,
         chunk: &Chunk<'_>,
         global: Option<usize>,
         place: u64,
     ) -> Result<(Vec<u8>, Vec<Reloc>)> {
-        let Self { objects, resolution, symbol_ids, type_maps, got, values, code_locations, .. } = *self;
+        let Self { inputs, resolution, symbol_ids, got, values, code_locations, .. } = *self;
+        let objects = inputs.objects();
+        let type_maps = inputs.rows();
         let resolve = |r| resolution.resolve(objects, r);
         let mut edits: Vec<(Reloc, usize)> = objects[oi]
             .relocs(chunk)
@@ -174,7 +245,7 @@ impl Patcher<'_, '_> {
     /// for an undefined or common symbol. Relinking recomputes these values;
     /// tools that read the object, like llvm-nm and llvm-dwarfdump, show them.
     fn address(&self, target: Ref, rel: &Reloc, place: u64) -> Result<u64> {
-        let symbol = &self.objects[target.0].symbols[target.1];
+        let symbol = &self.inputs.objects()[target.0].symbols[target.1];
         let segment = (target.0, symbol.index as usize);
         let value = if symbol.undefined() || symbol.common() {
             // A common symbol stays one, with no address until a final link.

@@ -26,10 +26,10 @@ impl Patcher<'_, '_> {
             if rel.kind == 6 {
                 // Both the encoded field and retained relocation index use
                 // the mapped type, not its physical input-table coordinate.
-                key.word(u64::from(self.type_maps[oi][rel.index()]));
+                key.word(u64::from(self.inputs.rows()[oi][rel.index()]));
                 continue;
             }
-            let target = self.resolution.resolve(self.objects, (oi, rel.index()));
+            let target = self.resolution.resolve(self.inputs.objects(), (oi, rel.index()));
             let id = self.symbol_ids.get(&target).copied();
             key.optional(id.map(u64::from));
             if id.is_none() {
@@ -39,7 +39,7 @@ impl Patcher<'_, '_> {
             }
             match rel.kind {
                 9 => {
-                    let section = self.objects[target.0].symbols[target.1].index as usize;
+                    let section = self.inputs.objects()[target.0].symbols[target.1].index as usize;
                     key.optional(self.section_offsets.get(&(target.0, section)).copied());
                 }
                 7 | 13 => {
@@ -54,7 +54,7 @@ impl Patcher<'_, '_> {
                 }
                 0 | 10 | 20 | 26 => key.optional(self.values.get(&target).copied().map(u64::from)),
                 3 | 4 | 5 | 11 | 14 | 15 | 16 | 17 | 21 | 23 | 25 | 27 => {
-                    let symbol = &self.objects[target.0].symbols[target.1];
+                    let symbol = &self.inputs.objects()[target.0].symbols[target.1];
                     let zero = symbol.undefined() || symbol.common();
                     key.word(u64::from(zero));
                     if !zero {
@@ -85,12 +85,12 @@ impl Patcher<'_, '_> {
                     }
                 }
                 8 | 22 => {
-                    let symbol = &self.objects[target.0].symbols[target.1];
+                    let symbol = &self.inputs.objects()[target.0].symbols[target.1];
                     key.word(u64::from(symbol.undefined()));
                     if symbol.undefined() {
                         continue;
                     }
-                    let object = &self.objects[target.0];
+                    let object = &self.inputs.objects()[target.0];
                     let location = object.symbols[target.1]
                         .index
                         .checked_sub(object.imports.len() as u32)

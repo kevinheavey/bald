@@ -39,7 +39,8 @@ pub fn plan<'view, 'a>(
     features: std::collections::BTreeSet<String>,
 ) -> Result<Plan<'view, 'a>> {
     let import_names = bald_wasm_import_names::import_names(objects, active, defs)?;
-    let live: Vec<_> = objects.iter().enumerate().filter(|(i, _)| active[*i]).collect();
+    let selected = bald_wasm_object::numbering::Selected::new(objects, active)?;
+    let live = selected.live();
     let memory64 = MemoryWidth(opts.memory64.unwrap_or_else(|| live.iter().any(|(_, o)| o.memory64)));
     ensure!(live.iter().all(|(_, o)| o.memory64 == memory64.0), "memory width mismatch in partial link");
     let need_table = live.iter().any(|(_, o)| {
@@ -57,18 +58,16 @@ pub fn plan<'view, 'a>(
         live.iter().any(|(_, o)| o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT && t.ty == 4)),
     );
     let ptr_type = if memory64.0 { 0x7e } else { 0x7f };
-    let mut types = bald_wasm_types::types::Types::default();
-    let mut type_maps = vec![vec![]; objects.len()];
     let mut canonical = defs.clone();
-    for &(oi, object) in &live {
-        type_maps[oi] = types.intern_input(&object.type_info)?;
+    let mut numbering = selected.intern(|oi, object| {
         for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local() && s.kind != 3) {
             let old = canonical.entry(s.name).or_insert((oi, si));
             if objects[old.0].symbols[old.1].undefined() && objects[old.0].symbols[old.1].weak() && !s.weak() {
                 *old = (oi, si);
             }
         }
-    }
+    })?;
+    let live = numbering.live();
     let resolution = Resolution {
         canonical,
         cache: bald_wasm_values::values::ResolutionCache::new(
@@ -79,7 +78,7 @@ pub fn plan<'view, 'a>(
     let mut refs = Vec::new();
     let mut seen = HashSet::new();
     let mut extra_flags = HashMap::<Ref, u32>::new();
-    for &(oi, object) in &live {
+    for &(oi, object) in live {
         for (si, s) in object.symbols.iter().enumerate() {
             let r = resolve((oi, si));
             let other = &objects[r.0].symbols[r.1];
@@ -151,12 +150,13 @@ pub fn plan<'view, 'a>(
                     .any(|c| c.section == s.index as usize && !c.chunk.discarded && opts.keep_custom(&c.name))
         })
         .collect();
-    let mut types = types.finish();
-    type_order::reorder(opts, objects, active, &refs, &mut types, &mut type_maps);
+    type_order::reorder(opts, active, &refs, &mut numbering);
+    let live = numbering.live();
+    let type_maps = numbering.view().rows();
     let tables = bald_wasm_tables::tables::Tables::layout(
         objects,
         &refs,
-        &type_maps,
+        type_maps,
         Some(&import_names),
         need_table.then_some((
             true,
@@ -180,7 +180,7 @@ pub fn plan<'view, 'a>(
     let mut globals = vec![];
     let mut tags = vec![];
     let mut data = vec![];
-    for &(oi, object) in &live {
+    for &(oi, object) in live {
         functions.extend(object.code.iter().enumerate().filter(|(_, c)| !c.discarded).map(|(i, _)| (oi, i)));
         globals.extend(object.defined_globals.iter().enumerate().filter(|(_, c)| !c.discarded).map(|(i, _)| (oi, i)));
         tags.extend(object.discarded_tags.iter().enumerate().filter(|(_, d)| !**d).map(|(i, _)| (oi, i)));
@@ -221,7 +221,7 @@ pub fn plan<'view, 'a>(
     // GOT accesses have function/data symbols, rather than global symbols, in
     // relocation metadata. Preserve the corresponding typed global imports.
     let mut got = HashMap::new();
-    for &(oi, object) in &live {
+    for &(oi, object) in live {
         for chunk in object.code.iter().chain(&object.data).chain(&object.defined_globals).filter(|c| !c.discarded) {
             for rel in object.relocs(chunk) {
                 if !matches!(rel.kind, 7 | 13) {
@@ -313,13 +313,11 @@ pub fn plan<'view, 'a>(
         code_locations.insert((oi, ci), location);
     }
     Ok(Plan {
-        live,
+        numbering,
         memory64,
         need_table,
         table64,
         features,
-        types,
-        type_maps,
         refs,
         extra_flags,
         tables,

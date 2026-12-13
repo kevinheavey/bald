@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::binary::{blob, memory_type, name, section, uint, uint_len};
 use bald_wasm_object::object::ComdatKind;
-use bald_wasm_object::object::{Object, Reloc};
+use bald_wasm_object::object::Reloc;
 use bald_wasm_partial_patch::Patcher;
 use bald_wasm_partial_types::{ImportKind, Plan};
 use bald_wasm_reports::reports::{self, Location, MapSymbol};
@@ -43,19 +43,16 @@ impl Output {
 pub fn emit(
     par: &bald_par::Par,
     opts: &bald_wasm_options::Options,
-    objects: &[Object<'_>],
     active: &[bool],
     _roots: &[String],
     plan: Plan<'_, '_>,
 ) -> Result<Vec<u8>> {
     let Plan {
-        live,
+        numbering,
         memory64,
         need_table,
         table64,
         features,
-        types,
-        type_maps,
         refs,
         extra_flags,
         mut tables,
@@ -76,13 +73,17 @@ pub fn emit(
         code_locations,
         resolution,
     } = plan;
+    let inputs = numbering.view();
+    let objects = inputs.objects();
+    let type_maps = inputs.rows();
+    let live = inputs.live();
     let resolve = |r| resolution.resolve(objects, r);
     let data_ids = &data_layout.ids;
     let (data_bases, segment_addresses, data_end) = data_layout.addresses(objects)?;
     ensure!(memory64.0 || data_end <= 1 << 32, "relocatable output data exceeds 4 GiB");
     // Relocatable output reserves data and the requested heap, with no stack.
     let limits = opts.memory_type(data_end, memory64.0)?;
-    let section_offsets = common::section_offsets(opts, &live);
+    let section_offsets = common::section_offsets(opts, live);
     let mut code_starts = HashMap::new();
     let mut code_cursor = uint_len(functions.len() as u32) as u64;
     for &(oi, ci) in &functions {
@@ -100,7 +101,7 @@ pub fn emit(
             }
             Ok(())
         };
-        for &(oi, object) in &live {
+        for &(oi, object) in live {
             let chunks = object.code.iter().chain(&object.data).chain(&object.defined_globals).chain(
                 object.custom.iter().filter(|section| opts.keep_custom(&section.name)).map(|section| &section.chunk),
             );
@@ -137,10 +138,9 @@ pub fn emit(
         code_starts: &code_starts,
         section_offsets: &section_offsets,
         replan: opts.replan.as_deref(),
-        objects,
+        inputs,
         resolution: &resolution,
         symbol_ids: &symbol_ids,
-        type_maps: &type_maps,
         got: &got,
         values: &values,
         code_locations: &code_locations,
@@ -168,8 +168,8 @@ pub fn emit(
     let memory_import = opts.memory_interface.import();
     let mut memory = Vec::new();
     memory_type(&mut memory, limits);
-    uint(&mut p, types.groups().len() as u32);
-    for ty in types.groups() {
+    uint(&mut p, numbering.groups().len() as u32);
+    for ty in numbering.groups() {
         p.extend(ty);
     }
     out.section(1, &p);
@@ -244,7 +244,7 @@ pub fn emit(
         for &(oi, gi) in &globals {
             let ty = bald_wasm_value_types::remap_value(objects[oi].global_types[gi], &type_maps[oi])?;
             bald_wasm_value_types::write_global(&mut p, ty);
-            let (bytes, mut relocs) = patcher.patch::<false>(oi, &objects[oi].defined_globals[gi], Some(gi), 0)?;
+            let (bytes, mut relocs) = patcher.global(oi, gi)?;
             for r in &mut relocs {
                 r.offset += p.len();
             }
@@ -254,7 +254,7 @@ pub fn emit(
         out.relocated::<6>("GLOBAL", &p, rels);
     }
     let mut exports = BTreeMap::new();
-    for &(oi, object) in &live {
+    for &(oi, object) in live {
         // Small export lists keep the allocation-free scan. Large lists
         // index the first symbol for each function once instead of scanning
         // the whole symbol table separately for every export.
@@ -344,7 +344,7 @@ pub fn emit(
     uint(&mut p, functions.len() as u32);
     let mut rels = vec![];
     for &(oi, ci) in &functions {
-        let (bytes, mut relocs) = patcher.patch::<false>(oi, &objects[oi].code[ci], None, 0)?;
+        let (bytes, mut relocs) = patcher.code(oi, ci)?;
         let (bytes, location) = bald_wasm_segments::segments::rewrite_code::<false>(
             &objects[oi],
             ci,
@@ -374,8 +374,7 @@ pub fn emit(
             p.resize(base + group.size, 0);
             for &(oi, di) in &group.inputs {
                 let start = base + data_layout.offsets[&(oi, di)];
-                let (bytes, mut relocs) =
-                    patcher.patch::<false>(oi, &objects[oi].data[di], None, segment_addresses[&(oi, di)])?;
+                let (bytes, mut relocs) = patcher.data(oi, di, segment_addresses[&(oi, di)])?;
                 p[start..start + bytes.len()].copy_from_slice(&bytes);
                 for r in &mut relocs {
                     r.offset += start;
@@ -391,13 +390,15 @@ pub fn emit(
     let mut customs: Vec<(&str, Vec<u8>, Vec<Reloc>)> = vec![];
     let mut custom_slots = HashMap::new();
     let mut custom_bases = HashMap::new();
-    for &(oi, object) in &live {
+    for source in patcher.custom_objects() {
+        let (oi, object) = source.source();
         let comdat_sections = common::custom_comdats(object);
-        for custom in &object.custom {
+        for contribution in source.sections() {
+            let custom = contribution.section();
             if custom.chunk.discarded || !opts.keep_custom(&custom.name) {
                 continue;
             }
-            let (bytes, mut relocs) = patcher.patch::<true>(oi, &custom.chunk, None, 0)?;
+            let (bytes, mut relocs) = contribution.patch()?;
             // A COMDAT section must remain independently discardable after -r.
             let key = (custom.name.as_str(), comdat_sections.contains(&custom.section).then_some((oi, custom.section)));
             let slot = *custom_slots.entry(key).or_insert_with(|| {
@@ -434,7 +435,7 @@ pub fn emit(
     linking.push(5);
     blob(&mut linking, &p);
     let mut ctors = vec![];
-    for &(oi, object) in &live {
+    for &(oi, object) in live {
         for &(priority, si) in &object.constructors {
             if !object.discarded(&object.symbols[si]) {
                 ctors.push((priority, symbol_ids[&resolve((oi, si))]));
@@ -452,7 +453,7 @@ pub fn emit(
         blob(&mut linking, &p);
     }
     let mut groups = BTreeMap::new();
-    for &(oi, object) in &live {
+    for &(oi, object) in live {
         for group in &object.comdats {
             if groups.contains_key(group.name) {
                 continue;
@@ -526,10 +527,10 @@ pub fn emit(
                     let mut size = s.size;
                     let mut alignment = s.alignment;
                     if s.common() {
-                        if let Some(sizes) = common_sizes.get_or_init(|| common::sizes(objects, &live, &refs)) {
+                        if let Some(sizes) = common_sizes.get_or_init(|| common::sizes(objects, live, &refs)) {
                             (size, alignment) = sizes[s.name];
                         } else {
-                            for &(_, object) in &live {
+                            for &(_, object) in live {
                                 for other in &object.symbols {
                                     if other.common() && other.name == s.name {
                                         size = size.max(other.size);
