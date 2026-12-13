@@ -243,8 +243,7 @@ pub fn validate_patch_plan<'a>(
 ) -> Result<ValidatedPatchPlan<'a>> {
     use bald_input_cache_patch::PatchMode;
 
-    anyhow::ensure!(plan.files.iter().all(|file| file.route_changes.is_empty()), "unverified relocation route change");
-    anyhow::ensure!(plan.files.iter().all(|file| file.protected_tails.is_empty()), "unproven synthetic code tail");
+    check_pending(plan)?;
     loader::check(map, plan)?;
     let mut destinations = Vec::<Range<usize>>::new();
     let originals = code_writes(map, &plan.originals)?;
@@ -361,18 +360,9 @@ pub fn validate_patch_plan<'a>(
                 }
                 PatchMode::FieldWrites { writes } => {
                     for write in writes {
-                        let width = usize::from(write.width);
-                        if width == 0 || width > std::mem::size_of::<u64>() {
-                            anyhow::bail!("invalid field repair width");
-                        }
-                        let start = usize::try_from(write.output_offset)
-                            .map_err(|error| int_context(error, "field repair offset exceeds address space"))?;
-                        let end = checked_end(start, width, map.len(), "field repair range")?;
-                        destinations.push(start..end);
-                        operations.push(ValidatedPatchOperation::FieldWrite(ValidatedWrite {
-                            output: ValidatedRange { start, end },
-                            bytes: write.value.to_le_bytes(),
-                        }));
+                        let field = field_repair(write, map.len())?;
+                        destinations.push(field.output().as_range());
+                        operations.push(ValidatedPatchOperation::FieldWrite(field));
                     }
                 }
                 PatchMode::Resize { new_size, slot, transplants, .. } => {
@@ -742,5 +732,22 @@ fn compile_transplant(
     Ok(ValidatedWrite { output: ValidatedRange { start: output_start, end: output_end }, bytes })
 }
 
+fn check_pending(plan: &bald_input_cache_patch::PatchPlan) -> Result<()> {
+    anyhow::ensure!(plan.files.iter().all(|file| file.route_changes.is_empty()), "unverified relocation route change");
+    anyhow::ensure!(plan.files.iter().all(|file| file.protected_tails.is_empty()), "unproven synthetic code tail");
+    Ok(())
+}
+
+fn field_repair(write: &bald_input_cache_patch::FieldWrite, limit: usize) -> Result<ValidatedWrite> {
+    let width = usize::from(write.width);
+    anyhow::ensure!(width != 0 && width <= std::mem::size_of::<u64>(), "invalid field repair width");
+    let start = usize::try_from(write.output_offset)
+        .map_err(|error| int_context(error, "field repair offset exceeds address space"))?;
+    let end = checked_end(start, width, limit, "field repair range")?;
+    Ok(ValidatedWrite { output: ValidatedRange { start, end }, bytes: write.value.to_le_bytes() })
+}
+
 #[cfg(kani)]
 mod proofs;
+#[cfg(kani)]
+include!("../tests/kani/field.rs");

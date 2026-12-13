@@ -14183,6 +14183,7 @@ dependencies = [
  "bald-elf-arm",
  "bald-elf-byteorder",
  "bald-elf-code-fill",
+ "bald-elf-incr-route",
  "bald-elf-types",
  "bald-error",
  "bald-input-cache-patch",

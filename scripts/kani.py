@@ -83,6 +83,7 @@ LONG_CRATE_SECONDS = {
     "bald-pdb-index": 110,
     # Local estimates for the repair, installation and page-boundary suites.
     "bald-output-patch-validate": 350,
+    "bald-output-patch": 220,
     "bald-input-relocations": 245,
     "bald-elf-incr-endbr-scalar": 165,
     "bald-pdb-msf-write": 90,
@@ -373,6 +374,12 @@ def main() -> int:
             # Serialize test binaries before checking their harnesses in pairs.
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
             rc = subprocess.run([*command, *jobs], cwd=ROOT, env=dict(env, CARGO_BUILD_JOBS="1")).returncode
+        elif crate == "bald-output-patch":
+            # Use explicit arrays for the 202-byte field preview. Avoid
+            # variable elimination over the possible overlapping reads.
+            rc = subprocess.run([*command, *flags, "--solver", "minisat", "-Z", "unstable-options",
+                                 "--cbmc-args", "--no-sat-preprocessor", "--arrays-uf-never"],
+                                cwd=ROOT, env=env).returncode
         elif crate == "bald-pe-incr-suffix-order":
             # CBMC 6.11's array field splitting loses the moved span when
             # Vec::retain removes the first of two owners. Model whole arrays.
