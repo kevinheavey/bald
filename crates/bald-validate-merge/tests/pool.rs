@@ -216,3 +216,57 @@ fn reordered_constants_after_strings_require_exact_contents_and_alignment() {
     assert!(matches!(run(&bytes[..15]), Err(Error::Contradiction(_))));
     assert!(matches!(run(b"xabc\0\0\0\0ABCDABCD"), Err(Error::Contradiction(_))));
 }
+
+fn fixed(data: &[u8], width: u64) -> Elf<'_> {
+    let mut obj = input(data);
+    obj.sections[1] =
+        Section { name: b".rodata.constants", flags: 0x12, align: width, entsize: width, ..obj.sections[1] };
+    obj
+}
+
+fn mixed(objects: &[Elf<'_>], data: &[u8]) -> Result<Pool, Error> {
+    let mut out = output(data);
+    out.sections[1] = Section { flags: 2, align: 16, entsize: 0, ..out.sections[1] };
+    check(objects, &out, &BTreeSet::new(), 0, false)
+}
+
+#[test]
+fn interleaved_constants_keep_distinct_widths_and_string_suffixes() {
+    let data = b"\0z\0\0\0\0\x80?orange\0\x000123456789abcdef@@X\0ABCD";
+    let mut objects = [
+        input(b"\0z\0orange\0ange\0X\0"),
+        fixed(b"ABCD\0\0\x80?ABCD", 4),
+        fixed(b"0123456789abcdef", 16),
+        fixed(b"@@", 2),
+    ];
+    for (obj, addend) in objects.iter_mut().zip([10, 10, 7, 1]) {
+        obj.relas.push(reference(addend));
+    }
+    let p = mixed(&objects, data).unwrap();
+    assert_eq!((p.sections, p.bytes, p.output_size), (4, 47, 40));
+    // Both the suffix and the second occurrence of ABCD were folded.
+    for (file, offset) in [10, 38, 23, 33].into_iter().enumerate() {
+        let r = &objects[file].relas[0];
+        assert_eq!(p.resolve(file, r).unwrap().wrapping_add_signed(r.addend), BASE + offset);
+    }
+    for i in 0..data.len() {
+        let mut bad = *data;
+        bad[i] ^= 0x80;
+        assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))), "{i}");
+    }
+}
+
+#[test]
+fn aligned_blocks_must_leave_unambiguous_slots() {
+    let obj = [input(b"ab\0zzz\0"), fixed(b"ABCD", 4)];
+    mixed(&obj, b"ab\0\0zzz\0ABCD").unwrap();
+    for data in [b"ab\0!zzz\0ABCD".as_slice(), b"ab\0\0\0\0\0\0zzz\0ABCD", b"ab\0\0zzz\0ABCD\0"] {
+        assert!(matches!(mixed(&obj, data), Err(Error::Contradiction(_))));
+    }
+    let empty = [input(b"ab\0\0zzz\0"), fixed(b"ABCD", 4)];
+    assert!(matches!(mixed(&empty, b"ab\0\0zzz\0ABCD"), Err(Error::Unsupported(_))));
+    let collision = [fixed(b"1234ABCD", 8), fixed(b"ABCD", 4)];
+    for data in [b"1234ABCD".as_slice(), b"1234ABCDABCD"] {
+        assert!(matches!(mixed(&collision, data), Err(Error::Unsupported(_))));
+    }
+}

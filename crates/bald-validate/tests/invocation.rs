@@ -76,7 +76,6 @@ void _start(void) {
             cwd,
             Command::new("gcc").env("BALD_INTERNAL_TEST_GC_LINKER", &linker).arg("-B").arg(cwd).args([
                 "-fuse-ld=bfd",
-                "-fno-use-linker-plugin",
                 "-nostdlib",
                 "-static",
                 "-Wl,--build-id=none,-e,_start,--no-incremental,--gc-sections,--no-fork",

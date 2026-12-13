@@ -86,17 +86,18 @@ impl<'a> Strings<'a> {
     }
 
     // Consume every byte after the independently checked plain contributions.
-    // The only non-string bytes here are zeroes up to the next alignment.
+    // The only bytes outside known atoms are zeroes up to the next alignment.
     fn placements(
         &self,
         out: &Section<'_>,
         plain: u64,
-        align: u64,
+        constants: &mut fixed::Fixed<'a>,
         gc: bool,
     ) -> Result<BTreeMap<&'a [u8], u64>, Error> {
+        let align = self.alignment.unwrap_or(1);
         if out.kind != 1
             || !matches!((flags(out, gc), out.entsize), (2, 0) | (0x32, 1))
-            || plain != 0 && is_merge(out)
+            || (plain != 0 || !constants.atoms.is_empty()) && is_merge(out)
             || out.align.max(1) < align
             || !out.align.max(1).is_power_of_two()
             || !out.addr.is_multiple_of(out.align.max(1))
@@ -106,17 +107,39 @@ impl<'a> Strings<'a> {
         {
             return Err(Error::Contradiction("wrong .rodata string pool metadata or extent".into()));
         }
+        let mut ranges = constants.ranges(out, plain)?;
+        let mut possible_empty = false;
         let mut whole = BTreeMap::new();
         let mut cursor = plain;
         while cursor < out.size {
+            let mut limit = out.size;
+            if let Some((&at, &width)) = ranges.first_key_value() {
+                // A run ending in a constant can start on that constant's
+                // alignment even when its first atoms are strings. Accept
+                // only the minimum zero fill and never use it as an address.
+                if let Some(start) = cursor.checked_next_multiple_of(width)
+                    && start <= at
+                    && (start == at || out.data[start as usize] != 0)
+                    && out.data[cursor as usize..start as usize].iter().all(|&b| b == 0)
+                {
+                    possible_empty |= cursor.checked_next_multiple_of(align).is_some_and(|n| n < start);
+                    if start == at {
+                        ranges.pop_first();
+                        cursor = at + width;
+                        continue;
+                    }
+                    cursor = start;
+                }
+                limit = at;
+            }
             let start = cursor
                 .checked_next_multiple_of(align)
-                .filter(|&n| n < out.size)
+                .filter(|&n| n < limit)
                 .ok_or_else(|| Error::Contradiction("trailing string pool padding".into()))?;
             if out.data[cursor as usize..start as usize].iter().any(|&b| b != 0) {
                 return Err(Error::Contradiction(format!("nonzero string pool padding at {cursor:#x}")));
             }
-            let tail = &out.data[start as usize..];
+            let tail = &out.data[start as usize..limit as usize];
             let end = tail
                 .iter()
                 .position(|&b| b == 0)
@@ -129,6 +152,10 @@ impl<'a> Strings<'a> {
                 return Err(if count > 1 { Error::Unsupported(reason) } else { Error::Contradiction(reason) });
             }
             cursor = start + atom.len() as u64;
+        }
+
+        if possible_empty && self.aligned_empty && !whole.contains_key([0].as_slice()) {
+            return Err(Error::Unsupported("ambiguous empty string in alignment padding".into()));
         }
 
         // A standalone occurrence accounts for the complete string. Otherwise
@@ -246,16 +273,7 @@ pub fn check(
         if outputs.next().is_some() {
             return Err(Error::Contradiction("duplicate .rodata output".into()));
         }
-        let prefix = constants.prefix(
-            out,
-            plain_rodata_size,
-            strings.alignment.is_some(),
-            strings.counts.contains_key([0].as_slice()),
-            gc,
-        )?;
-        if let Some(align) = strings.alignment {
-            placements = strings.placements(&prefix, plain_rodata_size, align, gc)?;
-        }
+        placements = strings.placements(out, plain_rodata_size, &mut constants, gc)?;
         pool.output_size = out.size;
         for atoms in strings.atoms.values().chain(constants.atoms.values()) {
             pool.sections += 1;

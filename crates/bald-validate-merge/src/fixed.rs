@@ -1,4 +1,4 @@
-//! Check a dense tail of unique, naturally aligned fixed-width constants.
+//! Find distinct naturally aligned constants in the output pool.
 //! The proof of membership never uses the displacement that refers to an atom.
 use crate::{Error, SectionId, flags};
 use bald_validate_elf::Section;
@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct Fixed<'a> {
-    width: Option<u64>,
+    widths: BTreeSet<u64>,
     unique: BTreeSet<&'a [u8]>,
     pub atoms: BTreeMap<SectionId, BTreeMap<u64, &'a [u8]>>,
     pub locations: BTreeMap<&'a [u8], u64>,
@@ -28,9 +28,7 @@ impl<'a> Fixed<'a> {
         if !live || s.size == 0 {
             return Ok(());
         }
-        if *self.width.get_or_insert(width) != width {
-            return Err(Error::Unsupported("mixed constant widths".into()));
-        }
+        self.widths.insert(width);
         let atoms = self.atoms.entry(id).or_default();
         for (i, atom) in s.data.chunks(width as usize).enumerate() {
             atoms.insert(i as u64 * width, atom);
@@ -39,58 +37,39 @@ impl<'a> Fixed<'a> {
         Ok(())
     }
 
-    /// Return the prefix still to be checked as ordinary data and strings.
-    pub fn prefix<'b>(
-        &mut self,
-        out: &Section<'b>,
-        plain: u64,
-        strings: bool,
-        empty: bool,
-        gc: bool,
-    ) -> Result<Section<'b>, Error> {
-        let Some(width) = self.width else { return Ok(*out) };
-        let bytes = (self.unique.len() as u64)
-            .checked_mul(width)
-            .ok_or_else(|| Error::Unsupported("constant pool size".into()))?;
-        let start = out
-            .size
-            .checked_sub(bytes)
-            .filter(|&n| n >= plain)
-            .ok_or_else(|| Error::Contradiction("short constant pool".into()))?;
-        if out.kind != 1
-            || out.align < width
-            || !out.addr.is_multiple_of(width)
-            || !start.is_multiple_of(width)
-            || out.size != out.data.len() as u64
-            || out.addr.checked_add(out.size).is_none()
-            || !matches!((flags(out, gc), out.entsize), (2, 0))
-        {
-            return Err(Error::Contradiction("constant pool metadata or extent".into()));
-        }
-        let (prefix, tail) = out.data.split_at(start as usize);
-        for (i, value) in tail.chunks(width as usize).enumerate() {
-            let at = start + i as u64 * width;
-            let &atom =
-                self.unique.get(value).ok_or_else(|| Error::Contradiction(format!("unknown constant at {at:#x}")))?;
-            if self.locations.insert(atom, out.addr + at).is_some() {
-                return Err(Error::Contradiction(format!("duplicate constant at {at:#x}")));
+    /// One exact aligned occurrence per distinct constant. Do not select
+    /// between multiple candidates using the instruction's displacement.
+    /// The caller checks all gaps against strings and alignment padding.
+    pub fn ranges(&mut self, out: &Section<'_>, plain: u64) -> Result<BTreeMap<u64, u64>, Error> {
+        let mut ranges = BTreeMap::new();
+        let mut ambiguous = false;
+        for &width in &self.widths {
+            let start = plain
+                .checked_next_multiple_of(width)
+                .filter(|&n| n <= out.size)
+                .ok_or_else(|| Error::Contradiction("short constant pool".into()))?;
+            if out.align < width || !out.addr.is_multiple_of(width) {
+                return Err(Error::Contradiction("misaligned constant pool".into()));
             }
+            for (i, data) in out.data[start as usize..].chunks_exact(width as usize).enumerate() {
+                let Some(&atom) = self.unique.get(data) else { continue };
+                let at = start + i as u64 * width;
+                ambiguous |= self.locations.insert(atom, out.addr + at).is_some();
+                if ranges.insert(at, width).is_some() {
+                    ambiguous = true;
+                }
+            }
+        }
+        if self.locations.len() != self.unique.len() {
+            return Err(Error::Contradiction("missing aligned constant".into()));
         }
         let mut end = plain;
-        if strings {
-            if empty {
-                return Err(Error::Unsupported("ambiguous empty strings before constant pool".into()));
+        for (&at, &width) in &ranges {
+            if ambiguous || at < end {
+                return Err(Error::Unsupported("ambiguous or overlapping constant locations".into()));
             }
-            // A nonempty string ends one byte after the last nonzero byte.
-            end = prefix[plain as usize..]
-                .iter()
-                .rposition(|&b| b != 0)
-                .map(|n| plain + n as u64 + 2)
-                .ok_or_else(|| Error::Contradiction("missing strings before constants".into()))?;
+            end = at + width;
         }
-        if end.checked_next_multiple_of(width) != Some(start) || prefix[end as usize..].iter().any(|&b| b != 0) {
-            return Err(Error::Contradiction("invalid padding before constant pool".into()));
-        }
-        Ok(Section { data: &prefix[..end as usize], size: end, ..*out })
+        Ok(ranges)
     }
 }

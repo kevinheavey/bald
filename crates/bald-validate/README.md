@@ -93,6 +93,13 @@ images. A pass does not certify arbitrary ELF metadata, loader behavior or
 execution. The binary reader uses the low-level ELF API of `object`. No
 validator package uses Bald's parsers, resolver, layout or relocation code.
 
+The native-only GNU profile accepts GCC's usual initial `-plugin` and
+`-plugin-opt` sequence. It requires the installed GCC plugin and wrapper
+from the same directory and matching linker operands for pass-through
+libraries. A capture saves both tool files. The checker trusts the compiler
+toolchain's native-only contract and never loads the plugin. Reject LTO
+objects, including unselected archive members, before checking the image.
+
 ## Static musl executable
 
 Run this on x86-64 Linux with musl-tools installed. Override
@@ -105,15 +112,18 @@ BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
     cargo test --locked --profile ci-test -p bald-validate --test musl -- --ignored
 ```
 
-The test compiles a C program with GCC, musl's normal startup files, the
-compiler runtime and libc. The link runs once in GNU mode with the plugin,
-fork and incremental paths disabled. Replay uses the captured temporary
+The tests compile C programs with GCC, musl's normal startup files, the
+compiler runtime and libc. The link runs once in GNU mode with GCC's
+normal linker plugin options and with fork and incremental paths disabled. Replay uses the captured temporary
 object after the compiler has removed it. GNU placement handles exit code
 before startup code before ordinary text, and writable `.data.rel.local`.
 Check GCC's empty clone table markers and the final unwind terminator.
 Mutations change the entry, a live libc instruction, a string, a GOT word
-and the destination of the call to `puts`. Execution is a separate smoke
-test. Coverage depends on the SDK's generated inputs.
+and the destination of the call to `puts` or `printf`. Execution is a separate smoke
+test. Coverage depends on the SDK's generated inputs. The printf case also
+checks a floating-point constant in a pool with mixed widths. Fixed atoms
+(2, 4, 8, 16 or 32 bytes) require a unique aligned occurrence and must
+not overlap. Only necessary zero alignment padding between blocks is admitted.
 
 ## Identical code folding
 

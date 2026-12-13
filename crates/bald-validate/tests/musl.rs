@@ -14,6 +14,22 @@ use std::process::Command;
 #[test]
 #[ignore = "requires musl-gcc, Bald and the link_snapshot example"]
 fn compiler_driven_static_musl() {
+    let source = "#include <stdio.h>\nint main(void) { puts(\"Hello from musl\"); }\n";
+    check(source, b"Hello from musl\n", b"Hello from musl\0", b"puts");
+}
+
+#[test]
+#[ignore = "requires musl-gcc, Bald and the link_snapshot example"]
+fn static_printf_with_mixed_mergeable_constants() {
+    let source = r#"#include <stdio.h>
+int main(int argc, char **argv) {
+    printf("number %d %s %.2f\n", argc, "from musl", 1.25);
+}
+"#;
+    check(source, b"number 1 from musl 1.25\n", b"number %d %s %.2f\n\0", b"printf");
+}
+
+fn check(source: &str, expected: &[u8], literal: &[u8], callee: &[u8]) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let tool = dir.join("ld.bfd");
@@ -24,7 +40,6 @@ fn compiler_driven_static_musl() {
     let ld = shim.join("ld.bfd");
     fs::write(&ld, "#!/bin/sh\nexec \"$SNAPSHOT\" run frozen \"$DRIVER\" \"$@\" >pin\n").unwrap();
     fs::set_permissions(&ld, fs::Permissions::from_mode(0o755)).unwrap();
-    let source = "#include <stdio.h>\nint main(void) { puts(\"Hello from musl\"); }\n";
     fs::write(dir.join("main.c"), source).unwrap();
     let cc = env::var_os("BALD_INTERNAL_TEST_MUSL_CC").unwrap_or_else(|| "musl-gcc".into());
     let status = Command::new(cc)
@@ -33,25 +48,17 @@ fn compiler_driven_static_musl() {
         .env("DRIVER", tool)
         .arg("-B")
         .arg(&shim)
-        .args([
-            "-static",
-            "-O2",
-            "-fuse-ld=bfd",
-            "-fno-use-linker-plugin",
-            "-Wl,--no-incremental,--no-fork",
-            "main.c",
-            "-o",
-            "app",
-        ])
+        .args(["-static", "-O2", "-fuse-ld=bfd", "-Wl,--no-incremental,--no-fork", "main.c", "-o", "app"])
         .status()
         .unwrap();
     assert!(status.success());
     let result = Command::new(dir.join("app")).output().unwrap();
     assert!(result.status.success());
-    assert_eq!(result.stdout, b"Hello from musl\n");
+    assert_eq!(result.stdout, expected);
 
     let pin = fs::read_to_string(dir.join("pin")).unwrap();
     let saved = replay(&dir.join("frozen"), pin.trim()).unwrap();
+    assert!(saved.invocation.gcc_plugin.is_some());
     assert_eq!(saved.image, fs::read(dir.join("app")).unwrap());
     let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
     assert!(coverage.fields > 0 && coverage.frames > 0);
@@ -66,9 +73,16 @@ fn compiler_driven_static_musl() {
         assert!(matches!(&e, Error::Contradiction(s) if s.contains(reason)), "{e}");
     };
     // These are semantic checks after replay, independent of the manifest digest.
-    let literal = b"Hello from musl\0";
+    if callee == b"printf" {
+        let rodata = out.sections.iter().find(|s| s.name == b".rodata").unwrap();
+        let value = 1.25_f64.to_le_bytes();
+        let index = rodata.data.as_chunks::<8>().0.iter().position(|slot| *slot == value).unwrap();
+        let mut bad = saved.image.clone();
+        bad[rodata.offset as usize + 8 * index] ^= 1;
+        reject(&bad, "missing aligned constant");
+    }
     let at = saved.image.windows(literal.len()).position(|s| s == literal).unwrap();
-    for index in [at, offset(address(b"puts")), offset(out.entry)] {
+    for index in [at, offset(address(callee)), offset(out.entry)] {
         let mut bad = saved.image.clone();
         bad[index] ^= 1;
         reject(&bad, "");
@@ -84,7 +98,7 @@ fn compiler_driven_static_musl() {
         .enumerate()
         .find(|(i, ins)| {
             let disp = i32::from_le_bytes(ins[1..].try_into().unwrap());
-            ins[0] == 0xe8 && (main.value + *i as u64 + 5).wrapping_add_signed(i64::from(disp)) == address(b"puts")
+            ins[0] == 0xe8 && (main.value + *i as u64 + 5).wrapping_add_signed(i64::from(disp)) == address(callee)
         })
         .unwrap()
         .0;

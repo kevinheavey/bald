@@ -104,11 +104,21 @@ struct Object<'a> {
 }
 
 impl<'a> Object<'a> {
-    fn read(bytes: &'a [u8]) -> Result<Self, Error> {
+    fn read(bytes: &'a [u8], native_only: bool) -> Result<Self, Error> {
         use object::elf;
         let elf = parse(bytes).map_err(|error| Error::Unsupported(error.to_string()))?;
         if elf.kind != elf::ET_REL || elf.sections.is_empty() || !elf.segments.is_empty() {
             return Err(Error::Unsupported("expected an ELF relocatable object".into()));
+        }
+        if native_only
+            && elf.sections.iter().any(|s| {
+                s.name.starts_with(b".gnu.lto")
+                    || s.name.starts_with(b".gnu.offload")
+                    || s.name.starts_with(b".llvm.lto")
+                    || matches!(s.name, b".llvmbc" | b".llvmcmd")
+            })
+        {
+            return Err(Error::Unsupported("linker plugin requires native-only inputs".into()));
         }
         let mut obj = Self { bytes, ..Self::default() };
         let groups = bald_validate_groups::signatures(&elf).map_err(|error| Error::Unsupported(error.to_string()))?;
@@ -231,14 +241,15 @@ fn members<'a>(input: &Input<'a>) -> Result<Vec<Object<'a>>, Error> {
         // Older rlibs store raw, non-object Rust metadata. The index must
         // still describe only the ELF providers. A metadata filename alone
         // can never hide an actual object. Whole-archive requires objects.
-        if !input.whole_archive
+        if !input.native_only
+            && !input.whole_archive
             && matches!(member.name(), b"lib.rmeta" | b"rust.metadata.bin")
             && data.starts_with(b"rust\0\0\0")
             && data.len() > 8
         {
             continue;
         }
-        let obj = Object::read(data).map_err(|error| match error {
+        let obj = Object::read(data, input.native_only).map_err(|error| match error {
             Error::Unsupported(reason) => Error::Unsupported(format!(
                 "archive member {:?} at {offset:#x}: {reason}",
                 String::from_utf8_lossy(member.name())
@@ -277,6 +288,8 @@ pub enum Mode {
 #[derive(Clone, Copy, Default)]
 pub struct Input<'a> {
     pub bytes: &'a [u8],
+    /// A compiler plugin may inspect even unselected archive members.
+    pub native_only: bool,
     pub whole_archive: bool,
     pub group: Option<usize>,
     pub thin: &'a [Arc<[u8]>],
@@ -297,7 +310,7 @@ fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>) -> Result<Operand,
         if !input.thin.is_empty() {
             return Err(Error::Unsupported("thin snapshots on a direct object".into()));
         }
-        objects.push(Object::read(input.bytes)?);
+        objects.push(Object::read(input.bytes, input.native_only)?);
     }
     Ok(Operand { objects: start..objects.len(), lazy: archive && !input.whole_archive, group: input.group })
 }
