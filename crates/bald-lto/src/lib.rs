@@ -451,8 +451,7 @@ fn report_message(level: c_int, text: String) -> c_int {
 
 #[cfg(all(test, unix))]
 use bald_lto_input_fd::anon_fd;
-#[cfg(unix)]
-use bald_lto_input_fd::claim_fd;
+use bald_lto_input_fd::module::Module;
 
 /// How long the plugin needs each claimed input's staging descriptor.
 ///
@@ -663,17 +662,18 @@ impl<'link> LtoPlugin<'link> {
     pub fn claim(&mut self, name: &str, data: &'link [u8]) -> Result<Option<usize>> {
         self.claim_with_used(name, data, true)
     }
-    #[cfg(unix)]
     pub fn claim_with_used(&mut self, name: &str, data: &'link [u8], known_used: bool) -> Result<Option<usize>> {
-        // Normal inputs already have exact standalone backing files. Reuse
-        // them instead of copying every IR object into a memfd; the fallback
-        // still supports non-file callers of this crate.
-        let original = data;
-        let data = if let Some(policy) = &mut self.section_policy { policy.prepare(data)? } else { data };
+        self.claim_module(name, Module::memory(data), known_used)
+    }
+    #[cfg(unix)]
+    pub fn claim_module(&mut self, name: &str, module: Module<'link>, known_used: bool) -> Result<Option<usize>> {
+        let original = module.bytes();
+        let data = if let Some(policy) = &mut self.section_policy { policy.prepare(original)? } else { original };
         let file_size = i64::try_from(data.len())
             .map_err(|_| anyhow::anyhow!("{name}: LTO input is too large for the plugin ABI"))?;
         let claim = self.hooks.claim_file.ok_or_else(|| anyhow::anyhow!("LTO plugin registered no claim-file hook"))?;
-        let fd = claim_fd(name, data)?;
+        let retain = matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish);
+        let (fd, source) = module.descriptor(data, retain)?;
         let cfile_name = CString::new(bald_input_file_name::decode(name).as_ref())?;
         let idx = self.claims.syms.len();
         self.claims.syms.push(Vec::new());
@@ -720,14 +720,14 @@ impl<'link> LtoPlugin<'link> {
         {
             policy.complete_common_sizes(original, &mut self.claims.syms[idx])?;
         }
-        if is_claimed && matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish) {
-            self.claims.reopen.retain(idx, name);
+        if is_claimed && retain {
+            self.claims.reopen.retain(idx, source);
         }
         Ok(is_claimed.then_some(idx))
     }
 
     #[cfg(windows)]
-    pub fn claim_with_used(&mut self, name: &str, _data: &'link [u8], _used: bool) -> Result<Option<usize>> {
+    pub fn claim_module(&mut self, name: &str, _data: Module<'link>, _used: bool) -> Result<Option<usize>> {
         let _ = self;
         bail!("GNU LTO input {name} is unavailable on Windows")
     }

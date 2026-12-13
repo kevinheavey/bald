@@ -22,7 +22,7 @@ fn all_loaded_ir_copies_constrain_common_library_preemption() {
         let claimed = [claim(0, LDPK_WEAKDEF, visibility), claim(1, LDPK_COMMON, 0)];
         let result = build_resolutions(&claimed, &native, options()).unwrap();
         assert_eq!(
-            result.values[1].1,
+            result.rows()[1].1,
             [match visibility {
                 0 => LDPR_RESOLVED_DYN,
                 // Protected keeps the COMMON local while remaining exportable.
@@ -31,7 +31,7 @@ fn all_loaded_ir_copies_constrain_common_library_preemption() {
             }]
         );
         if visibility != 0 {
-            assert_eq!(result.values[0].1, [LDPR_PREEMPTED_IR]);
+            assert_eq!(result.rows()[0].1, [LDPR_PREEMPTED_IR]);
         }
     }
 }
@@ -43,8 +43,9 @@ fn native_hidden_reference_keeps_common_defined_for_regular_code() {
     native.local_references.insert(b"x");
     native.dynamic.insert(b"x");
     native.dynamic_commons.insert(b"x");
-    let result = build_resolutions(&[claim(0, LDPK_COMMON, 0)], &native, options()).unwrap();
-    assert_eq!(result.values[0].1, [LDPR_PREVAILING_DEF]);
+    let inputs = [claim(0, LDPK_COMMON, 0)];
+    let result = build_resolutions(&inputs, &native, options()).unwrap();
+    assert_eq!(result.rows()[0].1, [LDPR_PREVAILING_DEF]);
 }
 
 #[test]
@@ -55,7 +56,8 @@ fn native_member_discovered_after_codegen_does_not_preempt_ir_common_early() {
             native.after_plugin.insert(1);
         }
         native.record(LazySym::StrongDef(b"x"), "lib.a(member.o)", Place::at(1), true);
-        let result = build_resolutions(&[claim(0, LDPK_COMMON, 0)], &native, options()).unwrap();
-        assert_eq!(result.values[0].1, [if late { LDPR_PREVAILING_DEF_IRONLY } else { LDPR_PREEMPTED_REG }]);
+        let inputs = [claim(0, LDPK_COMMON, 0)];
+        let result = build_resolutions(&inputs, &native, options()).unwrap();
+        assert_eq!(result.rows()[0].1, [if late { LDPR_PREVAILING_DEF_IRONLY } else { LDPR_PREEMPTED_REG }]);
     }
 }

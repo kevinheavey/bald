@@ -2,6 +2,30 @@ use std::ffi::c_int;
 #[cfg(unix)]
 use std::ffi::{CStr, c_char};
 
+/// A plugin's position in this link's host list.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct PluginId(pub usize);
+
+/// A file handle in a single plugin's namespace. Declined claims may leave gaps.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct LocalHandle(pub usize);
+
+/// A claim retains the plugin that issued the handle, including when another
+/// plugin independently returned that same local handle.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct ClaimId {
+    pub owner: PluginId,
+    pub local: LocalHandle,
+}
+
+impl PluginId {
+    pub fn claim(self, local: LocalHandle) -> ClaimId {
+        ClaimId { owner: self, local }
+    }
+}
+
 // Symbol kinds (ld_plugin_symbol.def).
 pub const LDPK_DEF: u8 = 0;
 pub const LDPK_WEAKDEF: u8 = 1;
@@ -44,6 +68,7 @@ pub const LDPL_ERROR: c_int = 2;
 pub const LDPL_FATAL: c_int = 3;
 
 /// One symbol reported by the plugin for a claimed file.
+#[derive(Debug)]
 pub struct PluginSym {
     pub name: Vec<u8>,
     pub kind: u8,

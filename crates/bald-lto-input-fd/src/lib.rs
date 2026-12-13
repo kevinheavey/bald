@@ -1,8 +1,11 @@
-#![cfg(unix)]
+pub mod module;
+#[cfg(unix)]
 use anyhow::{Result, bail};
 #[cfg(target_os = "linux")]
 use std::ffi::CString;
+#[cfg(unix)]
 use std::ffi::c_void;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd};
 /// An unnamed writable fd to stage a claimed file's bytes in.
 ///
@@ -22,20 +25,15 @@ pub fn anon_fd() -> Result<OwnedFd> {
     Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(raw) })
 }
 
-/// Descriptor for a plugin claim, avoiding a second copy when the bytes
-/// already have an exact standalone backing file.
-///
-/// Direct LTO objects are mmaped from their input path, so the plugin can read
-/// that file directly. Archive members may retain a display name such as
-/// `libfoo.a(member.o)`; the memfd fallback gives those bytes an independent
-/// descriptor without requiring a filesystem extraction.
-pub fn claim_fd(name: &str, data: &[u8]) -> Result<OwnedFd> {
-    if let Ok(file) = std::fs::File::open(bald_input_file_name::path(name).as_ref())
-        && file.metadata().is_ok_and(|metadata| metadata.len() == data.len() as u64)
-    {
-        return Ok(file.into());
-    }
+/// A display name is never a path. Callers without verified backing
+/// always supply the claim bytes themselves.
+#[cfg(unix)]
+pub fn claim_fd(_name: &str, data: &[u8]) -> Result<OwnedFd> {
+    stage(data)
+}
 
+#[cfg(unix)]
+fn stage(data: &[u8]) -> Result<OwnedFd> {
     let fd = anon_fd()?;
     let mut written = 0usize;
     while written < data.len() {
@@ -59,38 +57,36 @@ pub fn claim_fd(name: &str, data: &[u8]) -> Result<OwnedFd> {
 /// `release_input_file`. Holding one per claim until the plugin finished ran
 /// out of descriptors once a link claimed many archive members (GNU ld PR
 /// 28040); reopening keeps offset 0, so module names stay the same.
+#[cfg(unix)]
 #[derive(Default)]
-pub struct Reopen(Vec<(Box<str>, Option<OwnedFd>)>);
+pub struct Reopen(Vec<Option<(module::Source, Option<OwnedFd>)>>);
 
+#[cfg(unix)]
 impl Reopen {
-    /// Note that claim `idx`, named `name`, may be reopened later.
-    pub fn retain(&mut self, idx: usize, name: &str) {
+    pub fn retain(&mut self, idx: usize, source: module::Source) {
         if self.0.len() <= idx {
             self.0.resize_with(idx + 1, Default::default);
         }
-        self.0[idx].0 = name.into();
+        self.0[idx] = Some((source, None));
     }
 
-    /// A descriptor holding `data` from offset 0, the bytes of retained claim
-    /// `idx`; `None` when that claim was not retained.
     pub fn open(&mut self, idx: usize, data: &[u8]) -> Result<Option<std::os::fd::RawFd>> {
-        let Some((name, fd)) = self.0.get_mut(idx).filter(|(name, _)| !name.is_empty()) else { return Ok(None) };
+        let Some(Some((source, fd))) = self.0.get_mut(idx) else { return Ok(None) };
         let fd = match fd {
             Some(fd) => fd,
-            None => fd.insert(claim_fd(name, data)?),
+            None => fd.insert(source.reopen(data)?),
         };
         Ok(Some(fd.as_raw_fd()))
     }
 
-    /// Close the descriptor `open` gave claim `idx`.
     pub fn release(&mut self, idx: usize) {
-        if let Some((_, fd)) = self.0.get_mut(idx) {
+        if let Some(Some((_, fd))) = self.0.get_mut(idx) {
             *fd = None;
         }
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 pub fn anon_fd() -> Result<OwnedFd> {
     let mut tmpl: Vec<u8> = b"/tmp/bald-lto-input.XXXXXX\0".to_vec();
     let raw = unsafe { libc::mkstemp(tmpl.as_mut_ptr().cast()) };
@@ -113,6 +109,7 @@ pub fn anon_fd() -> Result<OwnedFd> {
 /// Plugins and the code generation they run open files of their own while
 /// the linker holds its inputs open. GNU ld and lld raise the limit the same
 /// way. A failure leaves it as it was.
+#[cfg(unix)]
 pub fn raise_fd_limit() {
     static RAISED: bald_par::OnceFlag = bald_par::OnceFlag::new();
     RAISED.call_once(|| {
@@ -127,7 +124,7 @@ pub fn raise_fd_limit() {
     });
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     #[test]
     fn raises_the_soft_descriptor_limit_to_the_hard_one() {

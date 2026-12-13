@@ -110,9 +110,8 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
         )),
     ];
     let claimed = [bald_lto_resolution::ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
+        id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
+        mode: bald_lto_resolution::ClaimMode::Loaded,
         name: "common_ir.o",
         position: bald_lto_comdat::Place::at(0),
         excluded: false,

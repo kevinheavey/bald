@@ -1,7 +1,7 @@
 //! Claim and compile once in the same process, retaining generated files until consumed.
 use anyhow::{Context, Result, bail, ensure};
 use bald_lto::{GeneratedInputs, InputFdPolicy, LtoPlugin};
-use bald_lto_abi::PluginSym;
+use bald_lto_abi::{LocalHandle, PluginSym};
 use bald_lto_session_wire::{
     bytes, count, number, read_bytes, read_number, read_string, read_strings, read_wide, ready, response, strings, wide,
 };
@@ -88,10 +88,10 @@ impl Remote {
             Err(_) => error,
         }
     }
-    pub fn claim_many(&mut self, inputs: &[(&str, &[u8], bool)]) -> Result<Vec<Option<usize>>> {
+    pub fn claim_many(&mut self, inputs: &[(&str, &[u8], bool)]) -> Result<Vec<Option<LocalHandle>>> {
         self.claim_many_inner(inputs).map_err(|error| self.exited(error))
     }
-    fn claim_many_inner(&mut self, inputs: &[(&str, &[u8], bool)]) -> Result<Vec<Option<usize>>> {
+    fn claim_many_inner(&mut self, inputs: &[(&str, &[u8], bool)]) -> Result<Vec<Option<LocalHandle>>> {
         let io = self.channel.as_mut().context("isolated LTO session is closed")?;
         number(&mut io.output, CLAIM)?;
         bald_lto_session_wire::write_claims(&mut io.output, inputs)?;
@@ -99,7 +99,7 @@ impl Remote {
         response(&mut io.input)?;
         (0..inputs.len()).map(|_| self.read_claim()).collect()
     }
-    fn read_claim(&mut self) -> Result<Option<usize>> {
+    fn read_claim(&mut self) -> Result<Option<LocalHandle>> {
         let io = self.channel.as_mut().context("isolated LTO session is closed")?;
         self.offers += 1;
         let handle = read_number(&mut io.input)?;
@@ -127,7 +127,7 @@ impl Remote {
         self.symbols[handle] = syms;
         self.keys[handle] = keys;
         self.section_policy |= read_number(&mut io.input)? != 0;
-        Ok(Some(handle))
+        Ok(Some(LocalHandle(handle)))
     }
     pub fn set_section_roots(&mut self, roots: &[String]) -> Result<()> {
         self.set_section_roots_inner(roots).map_err(|error| self.exited(error))
@@ -168,7 +168,9 @@ impl Remote {
         })
     }
     pub fn close(&mut self, cleanup: bool) -> Result<()> {
-        let Some(mut io) = self.channel.take() else { return Ok(()) };
+        let Some(mut io) = self.channel.take() else {
+            return Ok(());
+        };
         let result = (|| {
             number(&mut io.output, CLOSE)?;
             number(&mut io.output, usize::from(cleanup))?;

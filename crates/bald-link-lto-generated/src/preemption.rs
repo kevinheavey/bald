@@ -1,21 +1,14 @@
 //! GNU keeps native definitions settled before the plugin adds backend objects.
 use bald_elf_types::STB_WEAK;
 use bald_lto_abi::LDPR_PREEMPTED_REG;
-use bald_lto_resolution::{ClaimedFile, NativeSymbols, Resolutions};
+use bald_lto_resolution::{NativeSymbols, Resolutions};
 use rustc_hash::FxHashSet;
 
-pub fn native_names<'a>(
-    claimed: &'a [ClaimedFile<'_>],
-    resolutions: &Resolutions,
-    native: &NativeSymbols<'_>,
-) -> FxHashSet<&'a [u8]> {
-    claimed
+pub fn native_names<'a>(resolutions: &Resolutions<'a>, native: &NativeSymbols<'_>) -> FxHashSet<&'a [u8]> {
+    resolutions
+        .rows()
         .iter()
-        .zip(&resolutions.values)
-        .flat_map(|(file, (handle, answers))| {
-            debug_assert_eq!(file.handle, *handle);
-            file.symbols.iter().zip(answers)
-        })
+        .flat_map(|(file, answers)| file.symbols.iter().zip(answers))
         .filter_map(|(symbol, &answer)| {
             (answer == LDPR_PREEMPTED_REG && native.defines(&symbol.name, true)).then_some(symbol.name.as_slice())
         })

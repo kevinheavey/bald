@@ -124,7 +124,7 @@ pub fn exclusions(
         return Vec::new();
     }
     let mut events: FxHashMap<&[u8], Vec<(usize, Event<bool>)>> = FxHashMap::default();
-    for symbol in claimed.iter().filter(|file| !file.probed).flat_map(|file| &file.symbols) {
+    for symbol in claimed.iter().filter(|file| !file.probed()).flat_map(|file| &file.symbols) {
         if symbol.kind == LDPK_COMMON {
             events.entry(&symbol.name).or_default();
         }
@@ -132,7 +132,7 @@ pub fn exclusions(
     if events.is_empty() {
         return Vec::new();
     }
-    for file in claimed.iter().filter(|file| !file.probed) {
+    for file in claimed.iter().filter(|file| !file.probed()) {
         for symbol in &file.symbols {
             let Some(rows) = events.get_mut(symbol.name.as_slice()) else { continue };
             let event = match symbol.kind {
@@ -223,9 +223,8 @@ mod tests {
         use bald_lto_resolution::ClaimedFile;
         let file = |position, excluded, size| {
             let mut file = ClaimedFile {
-                handle: position,
-                probed: false,
-                plugin: 0,
+                id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(position)),
+                mode: bald_lto_resolution::ClaimMode::Loaded,
                 name: "input.bc",
                 position: Default::default(),
                 symbols: vec![PluginSym {

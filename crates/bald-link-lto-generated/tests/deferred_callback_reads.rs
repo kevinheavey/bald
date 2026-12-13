@@ -51,9 +51,8 @@ fn library(provider: &[u8], references: &[&[u8]]) -> Vec<u8> {
 }
 fn claim(at: usize, name: &[u8], kind: u8, visibility: u8, excluded: bool) -> ClaimedFile<'static> {
     let mut file = ClaimedFile {
-        handle: at,
-        probed: false,
-        plugin: 0,
+        id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(at)),
+        mode: bald_lto_resolution::ClaimMode::Loaded,
         name: "ir.o",
         position: Default::default(),
         excluded,
@@ -78,10 +77,14 @@ fn original_strong_callback_reads_preserve_exportability_without_adding_regular_
                         .unwrap();
                         let inputs = [RawInput::Dso(Box::new(dso))];
                         let mut read = claim(at, if external_provider { b"provider" } else { b"cb" }, kind, 0, false);
-                        read.handle = 0;
-                        read.probed = probed;
+                        read.id.local = bald_lto_abi::LocalHandle(0);
+                        read.mode = if probed {
+                            bald_lto_resolution::ClaimMode::GccProbe
+                        } else {
+                            bald_lto_resolution::ClaimMode::Loaded
+                        };
                         let mut definition = claim(6, b"cb", LDPK_DEF, visibility, excluded);
-                        definition.handle = 1;
+                        definition.id.local = bald_lto_abi::LocalHandle(1);
                         let claims = [read, definition];
                         let mut native = NativeSymbols::default();
                         if registered {
@@ -115,7 +118,7 @@ fn original_strong_callback_reads_preserve_exportability_without_adding_regular_
                         };
                         let result = build_resolutions(&claims, &native, options).unwrap();
                         assert_eq!(
-                            result.values[1].1,
+                            result.rows()[1].1,
                             [if retained && !excluded && matches!(visibility, 0 | 3) {
                                 LDPR_PREVAILING_DEF_IRONLY_EXP
                             } else {

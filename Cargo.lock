@@ -9779,6 +9779,7 @@ dependencies = [
  "bald-lto-extraction-history",
  "bald-lto-index",
  "bald-lto-initial-bindings",
+ "bald-lto-input-fd",
  "bald-lto-rescan",
  "bald-lto-resolution",
  "bald-lto-saved-objects",
@@ -9913,14 +9914,16 @@ name = "bald-link-lto-summaries"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-input-file-name",
+ "bald-input-load",
  "bald-input-scan",
- "bald-input-storage",
  "bald-input-types",
  "bald-link-lto-generated",
  "bald-link-lto-plugin",
  "bald-llvm-irsymtab",
  "bald-lto-abi",
  "bald-lto-index",
+ "bald-lto-input-fd",
  "bald-lto-symbols",
  "rustc-hash",
 ]
@@ -10185,7 +10188,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -10206,7 +10209,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-abi"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "libc",
 ]
@@ -10325,7 +10328,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-index"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-env",
@@ -10337,6 +10340,7 @@ dependencies = [
  "bald-lto-abi",
  "bald-lto-assembly",
  "bald-lto-control",
+ "bald-lto-input-fd",
  "bald-lto-process",
  "bald-lto-session-wire",
  "bald-par",
@@ -10357,10 +10361,10 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-input-fd"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
- "bald-input-file-name",
+ "bald-input-name",
  "bald-par",
  "libc",
 ]

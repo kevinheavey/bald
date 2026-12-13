@@ -40,7 +40,7 @@ pub fn preserve_definitions<'link: 'names, 'names>(
                 (
                     ranks.map_or(file.position.index, |ranks| ranks[file.position.index]),
                     symbol,
-                    !file.probed && !file.excluded,
+                    !file.probed() && !file.excluded,
                 )
             })
         })
@@ -101,7 +101,7 @@ pub fn prepare(claimed: &[ClaimedFile<'_>], native: &mut NativeSymbols<'_>) {
     if native.lld || native.dynamic.is_empty() {
         return;
     }
-    for symbol in claimed.iter().filter(|file| !file.probed && !file.excluded).flat_map(|file| &file.symbols) {
+    for symbol in claimed.iter().filter(|file| !file.probed() && !file.excluded).flat_map(|file| &file.symbols) {
         if matches!(symbol.kind, LDPK_COMMON | LDPK_WEAKDEF)
             && (symbol.visibility == 0 || symbol.kind == LDPK_WEAKDEF)
             && !symbol.has_comdat
@@ -163,7 +163,7 @@ fn settle<'link: 'names, 'names>(
             (name, rows)
         })
         .collect();
-    for (claim, file) in claimed.iter().enumerate().filter(|(_, file)| !file.probed) {
+    for (claim, file) in claimed.iter().enumerate().filter(|(_, file)| !file.probed()) {
         for (index, symbol) in file.symbols.iter().enumerate() {
             let name = lookup_name(&symbol.name, false);
             let Some(rows) = events.get_mut(name) else { continue };

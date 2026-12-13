@@ -11,9 +11,8 @@ use bald_lto_resolution::{ClaimedFile, NativeSymbols, Winner};
 
 fn claimed(kind: u8, position: usize) -> ClaimedFile<'static> {
     ClaimedFile {
-        handle: 0,
-        probed: false,
-        plugin: 0,
+        id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
+        mode: bald_lto_resolution::ClaimMode::Loaded,
         name: "ir.o",
         position: Place::at(position),
         symbols: vec![PluginSym { name: b"ir_hook".to_vec(), kind, visibility: 0, size: 0, has_comdat: false }],
@@ -229,7 +228,8 @@ fn common_reopens_an_earlier_library_only_after_an_ordinary_ir_weak_definition()
         let dso = parse_library(&storage, "data.so", &image, true);
         let mut inputs = retained_inputs([RawInput::Dso(Box::new(dso))], [1]);
         let mut weak = claimed(weak_kind, weak_at);
-        weak.probed = probed;
+        weak.mode =
+            if probed { bald_lto_resolution::ClaimMode::GccProbe } else { bald_lto_resolution::ClaimMode::Loaded };
         weak.symbols[0].name = b"target".to_vec();
         let mut common = claimed(LDPK_COMMON, common_at);
         common.symbols[0].name = b"target".to_vec();
@@ -340,7 +340,8 @@ fn only_an_original_weak_ir_reference_before_the_library_reopens_a_later_common(
         let mut reference = claimed(LDPK_WEAKUNDEF, reference_at);
         reference.symbols[0].name = b"target".to_vec();
         reference.symbols[0].visibility = visibility;
-        reference.probed = probed;
+        reference.mode =
+            if probed { bald_lto_resolution::ClaimMode::GccProbe } else { bald_lto_resolution::ClaimMode::Loaded };
         let mut common = claimed(LDPK_COMMON, common_at);
         common.symbols[0].name = b"target".to_vec();
         let mut native = NativeSymbols::default();

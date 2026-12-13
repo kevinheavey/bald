@@ -33,3 +33,16 @@ fn friendly_duplicate_member_names_keep_link_owned_offset_identity() {
     let copied = first.to_owned();
     assert_eq!(lto_module_name(&copied, false), copied);
 }
+
+#[test]
+fn literal_offset_text_cannot_override_the_member_header() {
+    use bald_input_archive::lto::parts;
+    let storage = bald_input_storage::LinkStorage::new();
+    let name = storage.retain("lib.a(at 7:x.o)".to_string()).as_str();
+    assert_eq!(parts(name, 5), None);
+    assert_eq!(parts("(at 7:x.o)", 0), None);
+    storage.note_lto_archive_member(name, 5, 88);
+    assert_eq!(parts(name, 5), Some(("lib.a", "at 7:x.o", 88)));
+    assert_eq!(lto_module_name(name, false), "lib.a(at 7:x.o at 88)");
+    assert_eq!(lto_module_name(name, true), "lib.a(at 7:x.o)88");
+}

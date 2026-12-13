@@ -3,7 +3,8 @@
 use crate::remote::Remote;
 use anyhow::Result;
 use bald_lto::{GeneratedInputs, LtoPlugin};
-use bald_lto_abi::PluginSym;
+use bald_lto_abi::{LocalHandle, PluginSym};
+use bald_lto_input_fd::module::Module;
 use std::{ffi::c_int, rc::Rc};
 
 enum Kind<'a> {
@@ -53,37 +54,42 @@ impl<'a> Host<'a> {
             false
         }
     }
-    pub fn claim_many(&mut self, inputs: &[(&str, &'a [u8])]) -> Result<Vec<Option<usize>>> {
+    pub fn claim_many(&mut self, inputs: &[(&str, &'a [u8])]) -> Result<Vec<Option<LocalHandle>>> {
         self.claim_many_with_used(&inputs.iter().map(|&(name, data)| (name, data, true)).collect::<Vec<_>>())
     }
     /// Keep each archive member's actual-use indication across the worker boundary.
-    pub fn claim_many_with_used(&mut self, inputs: &[(&str, &'a [u8], bool)]) -> Result<Vec<Option<usize>>> {
+    pub fn claim_many_with_used(&mut self, inputs: &[(&str, &'a [u8], bool)]) -> Result<Vec<Option<LocalHandle>>> {
         match &mut self.kind {
-            Kind::Local(plugin) => {
-                inputs.iter().map(|&(name, data, used)| plugin.claim_with_used(name, data, used)).collect()
-            }
+            Kind::Local(plugin) => inputs
+                .iter()
+                .map(|&(name, data, used)| Ok(plugin.claim_with_used(name, data, used)?.map(LocalHandle)))
+                .collect(),
             #[cfg(unix)]
             Kind::Isolated(plugin) => plugin.claim_many(inputs),
         }
     }
-    pub fn claim(&mut self, name: &str, data: &'a [u8]) -> Result<Option<usize>> {
-        self.claim_with_used(name, data, true)
+    pub fn claim(&mut self, name: &str, data: &'a [u8]) -> Result<Option<LocalHandle>> {
+        self.claim_module(name, Module::memory(data), true)
     }
-    pub fn claim_with_used(&mut self, name: &str, data: &'a [u8], known_used: bool) -> Result<Option<usize>> {
+    pub fn claim_module(&mut self, name: &str, module: Module<'a>, known_used: bool) -> Result<Option<LocalHandle>> {
         match &mut self.kind {
-            Kind::Local(plugin) => plugin.claim_with_used(name, data, known_used),
+            Kind::Local(plugin) => Ok(plugin.claim_module(name, module, known_used)?.map(LocalHandle)),
             #[cfg(unix)]
-            Kind::Isolated(plugin) => Ok(plugin.claim_many(&[(name, data, known_used)])?[0]),
+            Kind::Isolated(plugin) => Ok(plugin.claim_many(&[(name, module.bytes(), known_used)])?[0]),
         }
     }
-    pub fn take_symbols(&mut self, handle: usize) -> Vec<PluginSym> {
+    /// A link-wide claim cannot be used as a host-local handle.
+    /// ```compile_fail,E0308
+    /// fn wrong(host: &mut bald_lto_index::host::Host<'_>, id: bald_lto_abi::ClaimId) { host.take_symbols(id); }
+    /// ```
+    pub fn take_symbols(&mut self, LocalHandle(handle): LocalHandle) -> Vec<PluginSym> {
         match &mut self.kind {
             Kind::Local(plugin) => plugin.take_symbols(handle),
             #[cfg(unix)]
             Kind::Isolated(plugin) => std::mem::take(&mut plugin.symbols[handle]),
         }
     }
-    pub fn comdat_keys(&self, handle: usize) -> &[(usize, Vec<u8>)] {
+    pub fn comdat_keys(&self, LocalHandle(handle): LocalHandle) -> &[(usize, Vec<u8>)] {
         match &self.kind {
             Kind::Local(plugin) => plugin.comdat_keys(handle),
             #[cfg(unix)]

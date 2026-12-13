@@ -9,7 +9,7 @@ fn main() {}
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn main() -> anyhow::Result<()> {
     use bald_lto::{InputFdPolicy, LtoPlugin};
-    use bald_lto_abi::{LDPK_DEF, LDPK_WEAKDEF, LDPO_EXEC, LDPR_PREVAILING_DEF};
+    use bald_lto_abi::{LDPK_DEF, LDPK_WEAKDEF, LDPO_EXEC, LDPR_PREVAILING_DEF, LocalHandle};
     use bald_lto_index::host::Host;
     use std::{fs, path::PathBuf, process::Command, rc::Rc};
 
@@ -56,18 +56,18 @@ fn main() -> anyhow::Result<()> {
     let inputs =
         [("alpha.bc", a.as_slice()), ("other", b"other data" as &[u8]), ("beta.bc", &b), ("no exports.bc", &private)];
     fn claim<'a>(host: &mut Host<'a>, inputs: &[(&str, &'a [u8])]) -> anyhow::Result<Vec<(usize, Vec<i32>)>> {
-        assert_eq!(host.claim_many(&inputs[..3])?, [Some(0), None, Some(2)]);
-        assert_eq!(host.claim(inputs[3].0, inputs[3].1)?, Some(3));
-        assert!(host.take_symbols(3).is_empty());
+        assert_eq!(host.claim_many(&inputs[..3])?, [Some(LocalHandle(0)), None, Some(LocalHandle(2))]);
+        assert_eq!(host.claim(inputs[3].0, inputs[3].1)?, Some(LocalHandle(3)));
+        assert!(host.take_symbols(LocalHandle(3)).is_empty());
         let mut resolutions = vec![(3, vec![])];
         for (idx, name, kind, visibility) in [(2, b"beta".as_slice(), LDPK_WEAKDEF, 2), (0, b"alpha", LDPK_DEF, 0)] {
-            let symbols = host.take_symbols(idx);
+            let symbols = host.take_symbols(LocalHandle(idx));
             assert_eq!(symbols.len(), 1);
             let s = &symbols[0];
             assert_eq!(s.name, name);
             assert_eq!((s.kind, s.visibility, s.has_comdat), (kind, visibility, idx == 2));
             if idx == 2 {
-                assert_eq!(host.comdat_keys(idx), [(0, b"group".to_vec())]);
+                assert_eq!(host.comdat_keys(LocalHandle(idx)), [(0, b"group".to_vec())]);
             }
             resolutions.push((idx, vec![LDPR_PREVAILING_DEF]));
         }

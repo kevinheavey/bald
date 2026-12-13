@@ -171,3 +171,26 @@ fn lld_thinlto_empty_old_suffix_renames_each_object_once() {
     assert!(results[0].0.starts_with("main.o.native\nlibm.a(member.o.native at "));
     assert_eq!(results[1], results[0], "empty OLD suffix differs from LLD 23");
 }
+
+#[test]
+fn thinlto_uses_the_header_offset_even_for_offset_like_names() {
+    skip_unless!(available("clang") && available("llvm-ar"));
+    let dir = &scratch_dir();
+    let linker = bald_as(dir, "ld.lld");
+    std::fs::write(dir.join("member.c"), "int foo(void) { return 41; }").unwrap();
+    run_ok(dir, Path::new("clang"), &["-flto=thin", "-c", "member.c", "-o", "at 7:x.o"]);
+    run_ok(dir, Path::new("llvm-ar"), &["rcs", "lib.a", "at 7:x.o"]);
+    let archive = std::fs::read(dir.join("lib.a")).unwrap();
+    let offset = archive.windows(9).position(|bytes| bytes == b"at 7:x.o/").unwrap();
+    let member = format!("lib.a(at 7:x.o at {offset})");
+    std::fs::copy(dir.join("at 7:x.o"), dir.join("(at 7:x.o)")).unwrap();
+    for (args, expected) in [
+        (&["lib.a"][..], member.as_str()),
+        (&["--whole-archive", "lib.a"], member.as_str()),
+        (&["(at 7:x.o)"], "(at 7:x.o)"),
+    ] {
+        let args = [&["-e", "foo", "--thinlto-index-only=list.txt"][..], args].concat();
+        run_ok(dir, &linker, &args);
+        assert_eq!(std::fs::read_to_string(dir.join("list.txt")).unwrap().trim_end(), expected);
+    }
+}

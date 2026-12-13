@@ -46,7 +46,7 @@ fn explicit_shared_references_preserve_only_exportable_ir() {
                                 LDPR_PREVAILING_DEF_IRONLY
                             };
                             assert_eq!(
-                                answer.values[0].1,
+                                answer.rows()[0].1,
                                 [expected],
                                 "shared_at={shared_at} lld={lld} visibility={visibility} excluded={excluded} local={local} root={root}"
                             );
