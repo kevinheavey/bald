@@ -1,0 +1,215 @@
+# Deliberate differences found by scripts/verify-cli-edge-values.py.
+# Tab-separated: grammar, option, value (* for every value), outcome.
+
+# Options Bald refuses by name as unimplemented, with a message saying so.
+elf	--bp-compression-sort-section=	*	rejects
+elf	--lto-known-safe-vtables	*	rejects
+elf	--randomize-section-padding=	-1	rejects
+elf	--randomize-section-padding=	0	rejects
+elf	--randomize-section-padding=	010	rejects
+elf	--randomize-section-padding=	1	rejects
+elf	--randomize-section-padding=	2147483648	rejects
+elf	--randomize-section-padding=	4096	rejects
+elf	--randomize-section-padding=	4294967295	rejects
+elf	--randomize-section-padding=	4294967296	rejects
+elf	--randomize-section-padding=	65536	rejects
+gnu-elf	--split-by-file=	*	rejects
+gnu-elf	--split-by-reloc=	*	rejects
+gnu-elf	--task-link=	*	rejects
+macho	--bp-compression-sort-section=	*	rejects
+macho	--codegen-data-generate-path	*	rejects
+macho	--codegen-data-generate-path=	*	rejects
+mingw	--native-def	*	rejects
+mingw	--native-def=	*	rejects
+
+# Bald validates a value the reference ignores or defers: /DELAY takes only UNLOAD and NOBIND, -O a number, ld64's treatment and version keywords, GNU --format a known BFD target.
+coff	/delay:	*	rejects
+gnu-elf	--format=	*	rejects
+gnu-elf	--remap-inputs=	=	rejects
+gnu-pe	--subsystem=		rejects
+gnu-pe	--subsystem=	0b101	rejects
+gnu-pe	--subsystem=	:	rejects
+macho	-commons	*	rejects
+macho	-dyld_env	=	rejects
+macho	-max_default_common_align	*	rejects
+macho	-objc_abi_version	*	rejects
+macho	-unaligned_pointers	*	rejects
+mingw	-O	+1	rejects
+mingw	-O	,	rejects
+mingw	-O	,1	rejects
+mingw	-O	-	rejects
+mingw	-O	--	rejects
+mingw	-O	-o	rejects
+mingw	-O	0X10	rejects
+mingw	-O	0b101	rejects
+mingw	-O	0x	rejects
+mingw	-O	0x10	rejects
+mingw	-O	0x100000000	rejects
+mingw	-O	0xffffffff	rejects
+mingw	-O	0xffffffffffffffff	rejects
+mingw	-O	1,	rejects
+mingw	-O	1,2	rejects
+mingw	-O	1.2	rejects
+mingw	-O	1.2.3	rejects
+mingw	-O	1.2.3.4.5	rejects
+mingw	-O	18446744073709551615	rejects
+mingw	-O	18446744073709551616	rejects
+mingw	-O	1k	rejects
+mingw	-O	9223372036854775808	rejects
+mingw	-O	:	rejects
+mingw	-O	=	rejects
+mingw	-O	@	rejects
+mingw	-O	a,b	rejects
+mingw	-O	a:b	rejects
+mingw	-O	a=b	rejects
+mingw	-O	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	rejects
+mingw	-O	nodir/x	rejects
+mingw	-O	x	rejects
+mingw	-O	é	rejects
+
+# ld64 options LLD lacks and Bald implements (-alias_list, -reexported_symbols_list, -watchos_simulator_version_min) or ties to its mode (-init needs -dylib).
+macho	-alias_list	*	rejects
+macho	-init	*	rejects
+macho	-reexported_symbols_list	*	rejects
+macho	-watchos_simulator_version_min	0	accepts
+macho	-watchos_simulator_version_min	010	accepts
+macho	-watchos_simulator_version_min	1	accepts
+macho	-watchos_simulator_version_min	1.2	accepts
+macho	-watchos_simulator_version_min	1.2.3	accepts
+macho	-watchos_simulator_version_min	4096	accepts
+
+# Empty values Bald refuses where lld-link skips them.
+coff	/debugtype:		rejects
+coff	/defaultlib:		rejects
+coff	/lto-cs-profile-file:		rejects
+coff	/lto-sample-profile:		rejects
+coff	/mapinfo:		rejects
+coff	/pdbstripped:		rejects
+
+# Sizes and addresses Bald refuses because the image could not represent them (the reference writes a broken image or treats all-ones as unset), and MinGW values in the a,b form LLD splits but Bald does not take.
+coff	/align:	0x100000000	rejects
+coff	/align:	2147483648	rejects
+coff	/align:	4294967296	rejects
+coff	/align:	9223372036854775808	rejects
+coff	/base:	0xffffffffffffffff	headers
+coff	/base:	18446744073709551615	headers
+coff	/base:	18446744073709551616	headers
+gnu-elf	--Ttext-segment=	-1	rejects
+gnu-elf	--Ttext-segment=	0xffffffffffffffff	rejects
+gnu-elf	--Ttext-segment=	18446744073709551615	rejects
+gnu-elf	--Ttext-segment=	18446744073709551616	rejects
+gnu-elf	--Ttext-segment=	9223372036854775808	rejects
+gnu-elf	--Ttext-segment=	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	rejects
+gnu-elf	--image-base=	-1	rejects
+gnu-elf	--image-base=	0xffffffffffffffff	rejects
+gnu-elf	--image-base=	18446744073709551615	rejects
+gnu-elf	--image-base=	18446744073709551616	rejects
+gnu-elf	--image-base=	9223372036854775808	rejects
+gnu-elf	--image-base=	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	rejects
+gnu-pe	--file-alignment=	-1	rejects
+gnu-pe	--file-alignment=	0	rejects
+gnu-pe	--file-alignment=	0b101	rejects
+gnu-pe	--file-alignment=	0x	rejects
+gnu-pe	--file-alignment=	0x100000000	rejects
+gnu-pe	--file-alignment=	0xffffffff	rejects
+gnu-pe	--file-alignment=	0xffffffffffffffff	rejects
+gnu-pe	--file-alignment=	18446744073709551615	rejects
+gnu-pe	--file-alignment=	18446744073709551616	rejects
+gnu-pe	--file-alignment=	2147483648	rejects
+gnu-pe	--file-alignment=	4294967295	rejects
+gnu-pe	--file-alignment=	4294967296	rejects
+gnu-pe	--file-alignment=	9223372036854775808	rejects
+gnu-pe	--image-base=	0b101	headers
+gnu-pe	--section-alignment=	0	rejects
+gnu-pe	--section-alignment=	0b101	rejects
+gnu-pe	--section-alignment=	0x	rejects
+gnu-pe	--section-alignment=	0x100000000	rejects
+gnu-pe	--section-alignment=	0xffffffff	rejects
+gnu-pe	--section-alignment=	2147483648	rejects
+gnu-pe	--section-alignment=	4294967295	rejects
+gnu-pe	--section-alignment=	4294967296	rejects
+gnu-pe	--section-alignment=	9223372036854775808	rejects
+macho	-headerpad	0x100000000	rejects
+macho	-headerpad	2147483648	rejects
+macho	-headerpad	4294967295	rejects
+macho	-headerpad	4294967296	rejects
+mingw	--file-alignment	1,	rejects
+mingw	--file-alignment	1,2	rejects
+mingw	--file-alignment=	1,	rejects
+mingw	--file-alignment=	1,2	rejects
+mingw	--image-base	0xffffffffffffffff	headers
+mingw	--image-base	18446744073709551615	headers
+mingw	--image-base	18446744073709551616	headers
+mingw	--image-base	1,	rejects
+mingw	--image-base	1,2	rejects
+mingw	--image-base=	0xffffffffffffffff	headers
+mingw	--image-base=	18446744073709551615	headers
+mingw	--image-base=	18446744073709551616	headers
+mingw	--image-base=	1,	rejects
+mingw	--image-base=	1,2	rejects
+mingw	--section-alignment	0x100000000	rejects
+mingw	--section-alignment	1,	rejects
+mingw	--section-alignment	1,2	rejects
+mingw	--section-alignment	2147483648	rejects
+mingw	--section-alignment	4294967296	rejects
+mingw	--section-alignment	9223372036854775808	rejects
+mingw	--section-alignment=	0x100000000	rejects
+mingw	--section-alignment=	1,	rejects
+mingw	--section-alignment=	1,2	rejects
+mingw	--section-alignment=	2147483648	rejects
+mingw	--section-alignment=	4294967296	rejects
+mingw	--section-alignment=	9223372036854775808	rejects
+wasm	--global-base=	-1	rejects
+wasm	--global-base=	4294967296	rejects
+wasm	--table-base=	-1	rejects
+wasm	--table-base=	4294967296	rejects
+
+# Bald caps thread counts at 4096.
+elf	--threads	*	rejects
+mingw	--threads	*	rejects
+mingw	--threads=	*	rejects
+wasm	--threads=	*	rejects
+
+# GNU numbers follow pre-C23 strtoul, which has no 0b prefix (binutils 2.44 links with glibc's C23 strtoul).
+gnu-elf	--gpsize=	0b101	rejects
+gnu-elf	--hash-size=	0b101	rejects
+gnu-elf	--verbose=	0b101	rejects
+gnu-pe	--heap=	0b101	rejects
+gnu-pe	--major-image-version=	0b101	headers
+gnu-pe	--major-os-version=	0b101	headers
+gnu-pe	--major-subsystem-version=	0b101	headers
+gnu-pe	--minor-image-version=	0b101	headers
+gnu-pe	--minor-os-version=	0b101	headers
+gnu-pe	--minor-subsystem-version=	0b101	headers
+gnu-pe	--stack=	0b101	rejects
+
+# A bare @ is a word to Bald; LLD reads it as a response file named by nothing, the current directory.
+elf	--Map	@	accepts
+elf	--dynamic-linker	@	accepts
+elf	--entry	@	accepts
+elf	--fini	@	accepts
+elf	--keep-unique	@	accepts
+elf	--library-path	@	accepts
+elf	--output	@	accepts
+elf	--rpath-link	@	accepts
+elf	--soname	@	accepts
+elf	--undefined-glob	@	accepts
+elf	--warn-backrefs-exclude	@	accepts
+elf	--why-live	@	accepts
+elf	--wrap	@	accepts
+
+# Bald is permissive where the reference refuses: GNU --stub-group-size outside ARM-family emulations, an empty GNU --out-implib, wasm's --lto-O=N spelling, ld64.lld's --thinlto-object-suffix-replace without ThinLTO inputs, MinGW --Xlink of a dash.
+gnu-elf	--out-implib=		accepts
+gnu-elf	--stub-group-size=	*	accepts
+macho	--thinlto-object-suffix-replace=	*	accepts
+mingw	--Xlink	-	accepts
+mingw	--Xlink=	-	accepts
+wasm	--lto-CGO=	0	accepts
+wasm	--lto-CGO=	1	accepts
+wasm	--lto-O=	0	accepts
+wasm	--lto-O=	1	accepts
+
+# Survey artifacts: --keep-icf-stabs takes no value, so the value becomes an unknown flag; a 300-byte PDB or ledger name fails when the output is published, after the reference has warned and linked.
+gnu-pe	--pdb=	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	rejects
+macho	--keep-icf-stabs	*	rejects
+macho	-dependency_info	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	rejects
