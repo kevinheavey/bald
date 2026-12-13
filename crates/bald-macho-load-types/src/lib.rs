@@ -29,6 +29,13 @@ impl<'a> ArchiveName<'a> {
     }
 }
 
+impl<'a> From<macho_input::SymbolName<'a>> for ArchiveName<'a> {
+    #[inline]
+    fn from(symbol: macho_input::SymbolName<'a>) -> Self {
+        Self { bytes: symbol.bytes(), hash: symbol.raw_hash() }
+    }
+}
+
 impl PartialEq for ArchiveName<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.bytes == other.bytes
@@ -52,11 +59,9 @@ pub fn macho_archive_symbols<'a>(
             continue;
         }
         if s.is_defined_sect() || s.is_common() || s.is_absolute() || s.n_type_field() == bald_macho_types::N_INDR {
-            let (bytes, hash) = o.sym_name_hashed(s);
-            symbols.defined.push(ArchiveName { bytes, hash });
+            symbols.defined.push(o.sym_name_hashed(s).into());
         } else if s.is_undef() {
-            let (bytes, hash) = o.sym_name_hashed(s);
-            symbols.undefined.push(ArchiveName { bytes, hash });
+            symbols.undefined.push(o.sym_name_hashed(s).into());
         }
     }
     if o.has_indirect_symbols {

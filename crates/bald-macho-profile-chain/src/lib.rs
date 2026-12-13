@@ -27,7 +27,7 @@ enum Atom {
 /// C3 necessarily merges each equal-sized monotone path fitting the cap.
 /// Forward, non-overlapping input indices also preserve profile discovery
 /// order for head-density ties. Other inputs return before changing `visit`.
-pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], prefix: usize, cap: u64) -> Option<()> {
+pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], cap: u64) -> Option<()> {
     let mut profiles = object.sections.iter().filter(|s| {
         s.in_segment(bald_macho_types::Segment::Llvm) && s.is_section(bald_macho_types::SectionKind::CgProfile)
     });
@@ -40,7 +40,7 @@ pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], prefix: usize, cap:
         return None;
     }
     let mut state = vec![Atom::Excluded; object.sections.len()];
-    for atom in &visit[prefix..] {
+    for atom in visit.iter() {
         if atom.object().index() != 0 {
             return None;
         }
@@ -94,9 +94,8 @@ pub fn order(object: &MachoObject<'_>, visit: &mut [AtomId], prefix: usize, cap:
     // Path order by tail equals head order because accepted paths are disjoint
     // and forward. This is the same discovery-index tie used by general C3.
     paths.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let fallback: Vec<_> =
-        visit[prefix..].iter().copied().filter(|atom| state[atom.section().index()] != Atom::OnPath).collect();
-    let mut at = prefix;
+    let fallback: Vec<_> = visit.iter().copied().filter(|atom| state[atom.section().index()] != Atom::OnPath).collect();
+    let mut at = 0;
     for (_, _, range) in paths {
         visit[at..at + range.len()].copy_from_slice(&nodes[range.clone()]);
         at += range.len();

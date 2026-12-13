@@ -4,12 +4,13 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "2.0.0"
+version = "3.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 bald-name-table.workspace = true
+bald-macho-input.workspace = true
 bald-demangle.workspace = true
 hashbrown.workspace = true
 bald-macho-ids.workspace = true

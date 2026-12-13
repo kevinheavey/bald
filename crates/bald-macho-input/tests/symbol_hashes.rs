@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_input::parse_bytes;
+use bald_macho_input::{SymbolName, parse_bytes};
 use bald_macho_names::NameTable;
 use bald_macho_types::{CPU_TYPE_ARM64, LC_SYMTAB, MH_MAGIC_64, MH_OBJECT, N_EXT};
 use bald_name_table::hash_bytes as name_hash;
@@ -34,23 +34,27 @@ fn parsed_hashes_match_raw_names_and_the_interner() {
     bytes[string_start..].copy_from_slice(strings);
     let mut object = parse_bytes("names.o".into(), &bytes).unwrap();
     let mut names = NameTable::default();
+    assert_eq!(size_of::<SymbolName<'_>>(), size_of::<(&[u8], u64)>());
     for symbol in &object.symbols {
-        let (name, hash) = object.sym_name_hashed(symbol);
+        let spelling = object.sym_name_hashed(symbol);
+        let (name, hash) = (spelling.bytes(), spelling.raw_hash());
         assert_eq!(hash, name_hash(name));
-        let id = names.intern_hashed_unchecked(name, hash);
+        let id = names.intern_hashed_unchecked(spelling);
+        assert_eq!(names.get(id).as_ptr(), name.as_ptr());
         assert_eq!(id, names.intern_unchecked(name));
         let copied = *symbol;
-        assert_eq!(object.sym_name_hashed(&copied), (name, hash));
+        assert_eq!(object.sym_name_hashed(&copied), spelling);
     }
     assert_eq!(names.len(), 3);
     // Synthetic records have no parsed metadata slot.
     object.symbols.push(object.symbols[2]);
-    assert_eq!(object.sym_name_hashed(object.symbols.last().unwrap()), (b"_\xff".as_slice(), name_hash(b"_\xff")));
+    assert_eq!(object.sym_name_hashed(object.symbols.last().unwrap()), SymbolName::new(b"_\xff"));
 
     // Both bulk and indexed lookup must honor a shorter parsed prefix.
     let bulk = object.symbol_names();
     assert_eq!(bulk.len(), object.symbols.len());
-    for (index, &(name, hash)) in bulk.iter().enumerate() {
+    for (index, &symbol) in bulk.iter().enumerate() {
+        let (name, hash) = (symbol.bytes(), symbol.raw_hash());
         assert_eq!(hash, name_hash(name));
         assert_eq!(object.symbol_hash(index), hash);
     }

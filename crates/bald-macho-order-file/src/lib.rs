@@ -4,7 +4,23 @@ use bald_macho_input::MachoObject;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::FxHashMap;
 
-pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> (Vec<AtomId>, usize) {
+/// The order file fixes the prefix. Profiling may rearrange only the rest.
+pub struct AtomOrder {
+    atoms: Vec<AtomId>,
+    pinned: usize,
+}
+
+impl AtomOrder {
+    pub fn atoms(&self) -> &[AtomId] {
+        &self.atoms
+    }
+
+    pub fn unpinned_mut(&mut self) -> &mut [AtomId] {
+        &mut self.atoms[self.pinned..]
+    }
+}
+
+pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> AtomOrder {
     let files = objects.iter().any(|object| object.layout_order != 0).then(|| {
         let mut files: Vec<_> = (0..objects.len()).collect();
         files.sort_by_key(|&index| (objects[index].layout_order, index));
@@ -29,10 +45,10 @@ pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> (Ve
             .collect()
     };
     let Some(order) = order_file else {
-        return (default(), 0);
+        return AtomOrder { atoms: default(), pinned: 0 };
     };
     if order.is_empty() {
-        return (default(), 0);
+        return AtomOrder { atoms: default(), pinned: 0 };
     }
     let mut rank: FxHashMap<&[u8], usize> = FxHashMap::with_capacity_and_hasher(order.len(), Default::default());
     let mut qualified: FxHashMap<(&[u8], &[u8]), usize> = FxHashMap::default();
@@ -111,8 +127,8 @@ pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> (Ve
     } else {
         ranked.sort_unstable();
     }
-    let prefix = ranked.len();
-    (ranked.into_iter().map(|(_, atom)| atom).chain(rest).collect(), prefix)
+    let pinned = ranked.len();
+    AtomOrder { atoms: ranked.into_iter().map(|(_, atom)| atom).chain(rest).collect(), pinned }
 }
 
 /// The last component of `path`, as LLVM's `sys::path::filename` takes it:

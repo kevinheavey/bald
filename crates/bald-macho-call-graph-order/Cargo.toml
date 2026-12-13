@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-order-file.workspace = true
 anyhow.workspace = true
 bald-call-graph-chain.workspace = true
 bald-call-graph-sort.workspace = true

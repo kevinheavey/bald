@@ -147,6 +147,34 @@ impl MachoSection {
     }
 }
 
+/// A symbol spelling together with its raw-byte interning hash. Only this
+/// parser can attach a cached hash. Copied and synthetic symbols hash their
+/// own spelling.
+///
+/// ```compile_fail,E0451
+/// let _ = bald_macho_input::SymbolName { bytes: b"_name", hash: 7 };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SymbolName<'a> {
+    bytes: &'a [u8],
+    hash: u64,
+}
+
+impl<'a> SymbolName<'a> {
+    #[inline]
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, hash: bald_name_table::hash_bytes(bytes) }
+    }
+    #[inline]
+    pub fn bytes(self) -> &'a [u8] {
+        self.bytes
+    }
+    #[inline]
+    pub fn raw_hash(self) -> u64 {
+        self.hash
+    }
+}
+
 pub struct MachoObject<'link> {
     /// Shared digests for copied inputs and verified predecessor pages.
     pub signature_reuse: Option<std::sync::Arc<bald_macho_sign_reuse::Reuse>>,
@@ -227,19 +255,9 @@ impl<'link> MachoObject<'link> {
         })
     }
 
-    /// Every symbol's name and `sym_name_hashed` hash, in symbol order,
-    /// borrowed from the input rather than the object so they outlive a
-    /// later mutable borrow of it.
-    pub fn symbol_names(&self) -> Vec<(&'link [u8], u64)> {
-        let data: &'link [u8] = self.data;
-        (self.symbols.iter().enumerate())
-            .map(|(index, symbol)| {
-                let name = self.sym_name_in(data, symbol);
-                let hash =
-                    (self.sym_name_hashes.get(index).copied()).unwrap_or_else(|| bald_name_table::hash_bytes(name));
-                (name, hash)
-            })
-            .collect()
+    /// Borrow the input, leaving the object free for concurrent atom splitting.
+    pub fn symbol_names(&self) -> Vec<SymbolName<'link>> {
+        self.symbols.iter().map(|sym| self.sym_name_hashed(sym)).collect()
     }
 }
 
@@ -349,25 +367,21 @@ impl<'link> MachoObject<'link> {
         }
     }
 
-    pub fn sym_name_hashed(&self, sym: &Nlist64) -> (&[u8], u64) {
+    #[inline]
+    pub fn sym_name_hashed(&self, sym: &Nlist64) -> SymbolName<'link> {
         let bytes = self.sym_name(sym);
-        let hash = (self.parsed_index(sym))
-            .and_then(|index| self.sym_name_hashes.get(index).copied())
-            .unwrap_or_else(|| bald_name_table::hash_bytes(bytes));
-        (bytes, hash)
+        match self.parsed_index(sym).and_then(|i| self.sym_name_hashes.get(i)) {
+            Some(&hash) => SymbolName { bytes, hash },
+            None => SymbolName::new(bytes),
+        }
     }
 
     pub fn sym_name(&self, sym: &Nlist64) -> &'link [u8] {
-        self.sym_name_in(self.data, sym)
-    }
-
-    /// `sym_name`, borrowed from `data`, which must be this object's input.
-    fn sym_name_in<'data>(&self, data: &'data [u8], sym: &Nlist64) -> &'data [u8] {
         let base = self.strtab_off + sym.n_strx as usize;
         if sym.n_strx == 0 || base >= self.strtab_off + self.strtab_len {
             return b"";
         }
-        let rest = &data[base..self.strtab_off + self.strtab_len];
+        let rest = &self.data[base..self.strtab_off + self.strtab_len];
         let end = (self.parsed_index(sym))
             .and_then(|index| self.sym_name_lens.get(index))
             .map(|&len| len as usize)

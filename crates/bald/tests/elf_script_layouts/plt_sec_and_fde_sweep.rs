@@ -204,7 +204,7 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
         ".subsections_via_symbols\n\
          .cg_profile _hot_mid, _hot_leaf, 9999901\n.cg_profile _main, _hot_mid, 50001\n",
     );
-    t.write("p.s", source);
+    t.write("p.s", &source);
     command_in("llvm-mc", t.path(""))
         .args(["-triple=arm64-apple-macos13", "-filetype=obj", "p.s", "-o", "p.o"])
         .checked_output();
@@ -239,20 +239,28 @@ fn ld64_lld_order_file_keeps_call_graph_profile_sort_for_the_rest() {
     let got = link(bald, "bald");
     assert_eq!(got, reference, "ld64.lld orders the functions the order file leaves by the call-graph profile");
     // Explicit atoms remove their incident profile edges before clustering.
-    // Qualified entries, repeated names, empty and full prefixes use the same rule.
-    for order in [
-        "_hot_mid\n",
-        "_hot_leaf\n_cold3\n",
-        "p.o:_hot_mid\n_hot_mid\n",
-        "",
-        "_main\n_cold3\n_cold2\n_cold1\n_hot_leaf\n_hot_mid\n",
-    ] {
+    let check = |order: &str| {
         t.write("order.txt", order);
         let reference = link(reference_lld(Flavor::Ld64Lld), "ref-extra");
         let mut bald = Command::new(bald_as(t.dir.path(), "ld64.lld"));
         bald.env("BALD_CACHE", "0");
         assert_eq!(link(bald, "bald-extra"), reference, "order file {order:?}");
+    };
+    let all = "_main\n_cold3\n_cold2\n_cold1\n_hot_leaf\n_hot_mid\n";
+    // Backward edges force the general graph path.
+    for order in ["_hot_mid\n", "_hot_leaf\n_cold3\n", "p.o:_hot_mid\n_hot_mid\n", "", all] {
+        check(order);
     }
+    // A forward path qualifies for streaming even when a hotter edge
+    // would enter the pinned prefix. No code can move when all are pinned.
+    source.truncate(source.find(".cg_profile").unwrap());
+    source.push_str(".cg_profile _cold1, _cold2, 9999901\n.cg_profile _hot_leaf, _hot_mid, 50001\n");
+    t.write("p.s", source);
+    command_in("llvm-mc", t.path(""))
+        .args(["-triple=arm64-apple-macos13", "-filetype=obj", "p.s", "-o", "p.o"])
+        .checked_output();
+    check("_cold2\n");
+    check(all);
 }
 
 /// The third LLD driver was left out. ld64.lld 23 applies
