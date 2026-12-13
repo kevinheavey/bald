@@ -5,12 +5,14 @@
 //! 8-byte stub (see `bald_aarch64_errata`). Stubs are grouped after the
 //! last input section of their output section when every site reaches it,
 //! which moves no code of that section at all, and otherwise directly after
-//! the site's own input section. Groups shift the raw binning before
-//! range-extension islands are planned, so thunk planning sees them as
-//! ordinary code. Because inserting stubs moves later code, and erratum
-//! 843419 depends on page offsets, the caller relays out and scans again
-//! until no new site appears. As in lld, a site once patched stays patched,
-//! so the set only grows and the fixed point is reached.
+//! the site's own input section, or right before it when only that reaches
+//! (a site near the start of an input larger than the range). Groups shift
+//! the raw binning before range-extension islands are planned, so thunk
+//! planning sees them as ordinary code. Because inserting stubs moves later
+//! code, and erratum 843419 depends on page offsets, the caller relays out
+//! and scans again until no new site appears. As in lld, a site once
+//! patched stays patched, so the set only grows and the fixed point is
+//! reached.
 
 use anyhow::Result;
 use bald_aarch64_errata::{mapping_symbol, scan_835769, scan_843419};
@@ -108,6 +110,19 @@ struct Group {
     bytes: u64,
     start: u64,
     reserved: bool,
+    /// The stubs go right before `anchor` rather than `start` bytes into
+    /// it: a site near the start of an input section larger than the
+    /// branch range reaches no stub after it (lld routes that branch
+    /// through a range-extension thunk instead).
+    before: bool,
+}
+
+impl Group {
+    /// Where the group's bytes start in an output section whose input
+    /// `anchor` is placed at `anchor` bytes, after the group is applied.
+    fn start_at(&self, anchor: u64) -> u64 {
+        if self.before { anchor - self.bytes } else { anchor + self.start }
+    }
 }
 
 /// Every site found so far and where its stub goes.
@@ -243,6 +258,7 @@ impl Patches {
                         bytes: capacity - size,
                         start: size,
                         reserved: true,
+                        before: false,
                     });
                 } else {
                     ordinary.extend_from_slice(run);
@@ -281,25 +297,38 @@ impl Patches {
                     bytes: size,
                     start: group_start,
                     reserved: false,
+                    before: false,
                 });
                 continue;
             }
             // A section too large for one group puts each site's stub after
             // the section holding the site, padded to keep the alignment of
-            // the sections after it.
+            // the sections after it, or right before that section when only
+            // that reaches every site of an input larger than the range.
             for run in here.chunk_by(|a, b| a.2.input == b.2.input) {
                 let site = run[0].2;
                 let (file, section) = (site.input.file().index(), site.input.section().index());
                 let group_start =
                     pool_capacity(files, layout, file, section).unwrap_or(files[file].section_geometry(section).0);
-                let end = binned.placements[file][section].offset + group_start;
+                let binned_start = binned.placements[file][section].offset;
+                let section_start = osec.addr + layout.placements[file][section].offset;
+                let after = section_start + group_start + bytes(run.len(), binned_start + group_start);
+                let before_bytes = bytes(run.len(), binned_start);
+                // Stubs before the section move its sites up by their bytes.
+                // Only Cortex-A53 stubs go there; 32-bit ARM's and PPC32's
+                // out of reach stay an error.
+                let a53 = !self.arm && self.stub_size == bald_aarch64_errata::STUB_SIZE;
+                let before = a53
+                    && !run.iter().all(|&(_, address, _)| after.abs_diff(address) < reach)
+                    && run.iter().all(|&(_, address, _)| address + before_bytes - section_start < reach);
                 self.groups.push(Group {
                     anchor: site.input,
                     output,
                     sites: run.iter().map(|&(.., site)| site).collect(),
-                    bytes: bytes(run.len(), end),
+                    bytes: if before { before_bytes } else { bytes(run.len(), binned_start + group_start) },
                     start: group_start,
                     reserved: false,
+                    before,
                 });
             }
         }
@@ -322,11 +351,18 @@ impl Patches {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
                 let placement = bin.placements[file][section];
                 debug_assert_eq!(placement.out_sec.output_section(), Some(group.output));
-                let position = placement.offset + group.start;
+                // A group before its anchor moves the anchor itself. Its
+                // script room is made by `apply_leads`, once landing pads
+                // and thunk islands at the same place went in ahead of it.
+                let position = if group.before { placement.offset } else { placement.offset + group.start };
                 // A script body makes room for the group, or replaying it
                 // puts the next input section or the trailing data on the
                 // stubs, and then sizes the section.
-                let scripted = bin.insert_in_script(group.output, position, group.bytes);
+                let scripted = if group.before {
+                    bin.scripts_input(group.output, file, section)
+                } else {
+                    bin.insert_in_script(group.output, position, group.bytes)
+                };
                 (group.output, position, group.bytes, scripted)
             })
             .collect();
@@ -359,13 +395,24 @@ impl Patches {
         });
     }
 
+    /// Make script room for the groups before their anchors, after thunk
+    /// islands and landing pads were applied: those planned at a group's
+    /// start precede it (see [`Self::stub_ends`]), so the stubs end right
+    /// where the anchor starts, as `resolve` finds them.
+    pub fn apply_leads(&self, bin: &mut Bin) {
+        for group in self.groups.iter().filter(|group| group.before && !group.reserved) {
+            let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
+            bin.insert_at_input(group.output, (file, section, 0), group.bytes);
+        }
+    }
+
     /// Starts of patch groups after applying them, before thunk islands move them.
     pub fn stub_starts(&self, _files: &[FileRef], placements: &[&mut [Placement]]) -> Vec<(OutputSectionId, u64)> {
         self.groups
             .iter()
             .map(|group| {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
-                let end = placements[file][section].offset + group.start;
+                let end = group.start_at(placements[file][section].offset);
                 (group.output, bald_arithmetic::align_up_pow2(end, 4))
             })
             .collect()
@@ -375,13 +422,19 @@ impl Patches {
     /// layout these patches were applied to, by output section. A thunk
     /// group after the last input section goes past the stubs there, as one
     /// at any other boundary follows the stubs before the next input section.
-    /// Each end comes with where its group starts, the anchor's end.
-    pub fn stub_ends(&self, _files: &[FileRef], placements: &[&mut [Placement]]) -> Vec<(OutputSectionId, u64, u64)> {
+    /// Each end comes with where its group starts, the anchor's end, and
+    /// whether the group instead precedes its anchor: a thunk island or a
+    /// landing pad at that anchor's start goes before such stubs.
+    pub fn stub_ends(
+        &self,
+        _files: &[FileRef],
+        placements: &[&mut [Placement]],
+    ) -> Vec<(OutputSectionId, u64, u64, bool)> {
         (self.groups.iter())
             .map(|group| {
                 let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
-                let start = placements[file][section].offset + group.start;
-                (group.output, start, start + group.bytes)
+                let start = group.start_at(placements[file][section].offset);
+                (group.output, start, start + group.bytes, group.before)
             })
             .collect()
     }
@@ -393,7 +446,7 @@ impl Patches {
         for group in &self.groups {
             let (file, section) = (group.anchor.file().index(), group.anchor.section().index());
             let osec = &layout.outsecs[group.output];
-            let start = osec.addr + layout.placements[file][section].offset + group.start;
+            let start = osec.addr + group.start_at(layout.placements[file][section].offset);
             let mut stub = bald_arithmetic::align_up_pow2(start, 4);
             if stub + group.sites.len() as u64 * self.stub_size > start + group.bytes {
                 return Err(bald_error::internal(format!(

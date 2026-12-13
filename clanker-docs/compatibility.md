@@ -790,10 +790,15 @@ been run on a native Windows loader.
 - **`--fix-cortex-a53-843419`** works as in lld, with GNU ld's `full`
   (default), `=adr` and `=adrp` forms. Stub room is reserved for every site,
   so `=adr` does not shrink the image as ld's does. Sections without mapping
-  symbols are not scanned.
+  symbols are not scanned. A site near the start of an input section larger
+  than the branch range gets its stub right before that section, where lld
+  puts it after the section and reaches it through range-extension thunks.
 - **`--fix-cortex-a53-835769`** works as in GNU ld (lld lacks it).
 - **Branch protection.** `GNU_PROPERTY_AARCH64_FEATURE_1_AND` is also merged
-  from `.ARM.attributes`' `aeabi_feature_and_bits`, as mold does.
+  from `.ARM.attributes`' `aeabi_feature_and_bits`, as mold does. A group
+  of veneer landing pads (`bti c; b`) before an input is padded to its output
+  section's alignment, as thunk islands are, so it can take more room than
+  lld's, which only aligns that input.
 - **PAuth.** LLD 23 rejects mixed signed and unsigned references to one
   symbol (bald keeps separate slots), lacks relocation 598 and authenticated
   IFUNCs, uses a base-relative record for fixed absolute targets, signs
