@@ -74,7 +74,100 @@ pub fn tombstone(name: &str) -> Tombstone {
 fn truncate(width: usize, value: u64) -> u64 {
     if width <= 5 { value & u64::from(u32::MAX) } else { value }
 }
-impl Patcher<'_, '_> {
+/// A chunk selected from this link's inputs. Its relocation range and local
+/// type indices are meaningful only within the same object.
+///
+/// ```compile_fail,E0624
+/// use bald_wasm_patch::Patcher;
+/// use bald_wasm_compress::compress::locations::Locations;
+/// fn wrong(p: &Patcher<'_, '_>, offsets: &Locations) {
+///     let _ = p.patch(0, &p.objects[1].code[0], None, offsets);
+/// }
+/// ```
+pub struct PatchSource<'p, 'ctx, 'a> {
+    patcher: &'p Patcher<'ctx, 'a>,
+    owner: usize,
+    chunk: &'ctx Chunk<'a>,
+}
+impl PatchSource<'_, '_, '_> {
+    #[inline]
+    pub fn chunk(&self) -> &Chunk<'_> {
+        self.chunk
+    }
+    #[inline]
+    pub fn type_map(&self) -> &[u32] {
+        &self.patcher.type_maps[self.owner]
+    }
+    #[inline]
+    pub fn patch(&self, code_offsets: &Locations) -> Result<Vec<u8>> {
+        self.patcher.patch(self.owner, self.chunk, None, code_offsets)
+    }
+    #[inline]
+    pub fn in_place(&self, code_offsets: &Locations, bytes: &mut [u8]) -> Result<()> {
+        self.patcher.in_place(self.owner, self.chunk, None, code_offsets, bytes)
+    }
+}
+// Invariant in the fresh lifetime introduced by with_customs. It prevents
+// mixing inputs from different scopes without a per-contribution pointer.
+type Scope<'id> = std::marker::PhantomData<fn(&'id ()) -> &'id ()>;
+#[derive(Clone, Copy)]
+pub struct CustomSections<'id, 'p, 'a> {
+    patcher: &'p Patcher<'p, 'a>,
+    scope: Scope<'id>,
+}
+pub struct CustomSource<'id, 'p, 'a> {
+    owner: usize,
+    custom: &'p bald_wasm_object::object::Custom<'a>,
+    scope: Scope<'id>,
+}
+impl<'p> CustomSource<'_, 'p, '_> {
+    #[inline]
+    pub fn name(&self) -> &'p str {
+        &self.custom.name
+    }
+    #[inline]
+    pub fn key(&self) -> (usize, usize) {
+        (self.owner, self.custom.section)
+    }
+}
+impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
+    #[inline]
+    pub fn contributions(self, active: impl Fn(usize) -> bool) -> impl Iterator<Item = CustomSource<'id, 'p, 'a>> {
+        self.patcher.objects.iter().enumerate().filter(move |(oi, _)| active(*oi)).flat_map(move |(owner, obj)| {
+            obj.custom.iter().map(move |custom| CustomSource { owner, custom, scope: self.scope })
+        })
+    }
+    #[inline]
+    pub fn patch(self, source: &CustomSource<'id, 'p, 'a>, offsets: &Locations) -> Result<Vec<u8>> {
+        self.patcher.patch(source.owner, &source.custom.chunk, Some(tombstone(source.name())), offsets)
+    }
+}
+impl<'ctx, 'a> Patcher<'ctx, 'a> {
+    #[inline]
+    pub fn code(&self, owner: usize, ci: usize) -> PatchSource<'_, 'ctx, 'a> {
+        PatchSource { patcher: self, owner, chunk: &self.objects[owner].code[ci] }
+    }
+    #[inline]
+    pub fn global(&self, owner: usize, gi: usize) -> PatchSource<'_, 'ctx, 'a> {
+        PatchSource { patcher: self, owner, chunk: &self.objects[owner].defined_globals[gi] }
+    }
+    /// Bind queued contributions to this patcher's object and type-map tables.
+    /// Each queue entry stores just the ordinal and borrowed section.
+    ///
+    /// ```compile_fail,E0521
+    /// use bald_wasm_patch::Patcher;
+    /// use bald_wasm_compress::compress::locations::Locations;
+    /// fn mix(a: &Patcher<'_, '_>, b: &Patcher<'_, '_>, offsets: &Locations) {
+    ///     a.with_customs(|first| {
+    ///         let entry = first.contributions(|_| true).next().unwrap();
+    ///         b.with_customs(|second| { let _ = second.patch(&entry, offsets); });
+    ///     });
+    /// }
+    /// ```
+    #[inline]
+    pub fn with_customs<'p, R>(&'p self, f: impl for<'id> FnOnce(CustomSections<'id, 'p, 'a>) -> R) -> R {
+        f(CustomSections { patcher: self, scope: std::marker::PhantomData })
+    }
     pub fn resolve(&self, r: Ref) -> Ref {
         self.resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(self.objects, self.defs, r))
     }
@@ -85,7 +178,7 @@ impl Patcher<'_, '_> {
         (u64::from(self.weak_start)..u64::from(self.weak_end)).contains(&value)
             || self.signature_stub_ids.contains(&value)
     }
-    pub fn in_place(
+    fn in_place(
         &self,
         oi: usize,
         c: &Chunk<'_>,
@@ -439,7 +532,7 @@ impl Patcher<'_, '_> {
             _ => None,
         }
     }
-    pub fn patch(
+    fn patch(
         &self,
         oi: usize,
         c: &Chunk<'_>,
@@ -463,6 +556,11 @@ impl Patcher<'_, '_> {
         self.apply(oi, chunk, Some(di), None, code_offsets, Destination { bytes: &mut bytes, offsets: Some(offsets) })?;
         Ok(bytes)
     }
+}
+
+#[test]
+fn custom_source_keeps_the_size_of_the_original_queue_entry() {
+    assert_eq!(size_of::<CustomSource<'_, '_, '_>>(), size_of::<(usize, &bald_wasm_object::object::Custom<'_>)>());
 }
 
 #[test]
