@@ -76,6 +76,49 @@ class Selection(unittest.TestCase):
         self.assertEqual(self.selected(), {"crates": [], "mutations": []})
         self.assertEqual(self.selected("README.md"), self.selected())
 
+    def test_timing_and_line_number_updates_keep_the_affected_checks(self):
+        scope = selector["scope_roadmap"]
+        paths = ["clanker-docs/kani-roadmap.md", "scripts/kani-timings.toml", "crates/client/tests/kani.rs"]
+        before = "| X1 | S | Sufficient | src | [proof](../crates/client/tests/kani.rs#L10) | text |"
+        after = before.replace("#L10", "#L12")
+        self.assertEqual(self.selected(*scope(paths, before, after)),
+                         {"crates": ["client"], "mutations": ["X1"]})
+        self.assertEqual(self.selected("scripts/kani-timings.toml"), self.selected())
+        for edit in (after.replace("proof", "other"), after.replace("client", "other"),
+                     after.replace("Sufficient", "Partial")):
+            self.assertEqual(scope(paths, before, edit), paths)
+
+    def test_workspace_versions_follow_only_the_corresponding_local_manifests(self):
+        scope = selector["scope_workspace"]
+        paths = ["Cargo.toml", "crates/base/Cargo.toml", "crates/via/Cargo.toml"]
+        before = """
+            [workspace.dependencies]
+            base = { path = "crates/base", version = "1" }
+            via = { path = "crates/via", version = "1" }
+            external = "1.0"
+        """
+        after = before.replace('version = "1"', 'version = "2"')
+        scoped = scope(paths, before, after)
+        self.assertEqual(scoped, paths[1:])
+        self.assertEqual(self.selected(*scoped), {
+            "crates": ["client", "dev", "outside"], "mutations": ["X1", "X1.width"],
+        })
+        self.assertEqual(scope(paths[:-1], before, after), paths[:-1])
+        self.assertEqual(scope(paths, before, before), paths)
+        profile = "\n[profile.release]\ndebug = "
+        self.assertEqual(scope(paths, before + profile + "true", after + profile + "1"), paths)
+        for other in (after.replace('"1.0"', '"2.0"'),
+                      after.replace("crates/via", "crates/elsewhere"),
+                      after.replace('path =', 'features = ["extra"], path ='),
+                      after.replace(', version = "2"', ''),
+                      after + '\n[workspace.package]\nversion = "2"'):
+            with self.subTest(other=other):
+                self.assertEqual(scope(paths, before, other), paths)
+        for location in ('registry = "external"', 'path = "vendor/base"', 'path = "crates/base", package = "alias"'):
+            with self.subTest(location=location):
+                self.assertEqual(scope(paths, before.replace('path = "crates/base"', location),
+                                       after.replace('path = "crates/base"', location)), paths)
+
     def test_local_lock_changes_follow_the_edited_manifest(self):
         paths = ["Cargo.lock", "crates/base/Cargo.toml"]
         scope = selector["scope_lockfile"]

@@ -190,9 +190,14 @@ checks this index and the catalog. It follows workspace dependencies to
 select affected proofs and replays the associated mutations. Preview the
 selection with `git diff --name-only --no-renames -z BASE HEAD | python3
 scripts/kani-changes.py --base BASE` at the target revision. Replace
-`BASE` with the starting commit. An edit to a local dependency list in
-Cargo.lock follows the changed package manifest. A change to an external
-dependency or an unavailable base calls for a full run.
+`BASE` with the starting commit. Local version bumps in workspace path
+dependencies and local entries in Cargo.lock follow the corresponding
+changed package manifests. Other workspace settings, external dependency
+changes and an unavailable base still call for a full run.
+
+Update shard estimates in [kani-timings.toml](../scripts/kani-timings.toml).
+Timing changes and line-number corrections to roadmap links leave the
+selection unchanged. The planner still validates the roadmap and catalog.
 
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.

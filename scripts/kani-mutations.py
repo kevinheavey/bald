@@ -16,7 +16,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from kani import KANI_VERSION, LONG_CRATE_SECONDS, ROOT, SHORT_CRATES, installed_version, kani_environment
+from kani import CRATE_SECONDS, KANI_VERSION, ROOT, installed_version, kani_environment
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ def select(cases, selectors, exact, index, count):
         # instead estimate all harnesses together. For these and large
         # outliers use rounded per-run times from local Kani 0.68 replays.
         crate = group[0].proof.parts[1]
-        seconds = LONG_CRATE_SECONDS.get(crate, 8 if crate in SHORT_CRATES else 35)
+        seconds = CRATE_SECONDS.get(crate, 35)
         if crate == "bald-response":
             seconds = 325 if group[0].name == "DRV3" else 65
         elif crate == "bald-layout-bin-merge-scan":
