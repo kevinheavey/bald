@@ -22,6 +22,61 @@ then prioritize possible changes to resolution and runtime bytes over debug
 metadata and availability. Even a complete inventory establishes no semantic
 coverage.
 
+## Link and validate the seven benchmark workloads
+
+Use a trusted prepared corpus from [the preparation script](prepare-large-cpp-corpus.py)
+and the [snapshot tool](../crates/bald-validate-capture/README.md).
+Choose a scratch filesystem with room for one sealed workload and its output.
+The gate runs one workload at a time and never executes a linked image.
+
+```sh
+python3 scripts/validator-corpus.py --inputs /path/to/corpus/bench \
+    --linker "$bald" --snapshot "$snapshot" --validator "$validator" \
+    --timeout 1800 --runs 3 --json /tmp/validation.json
+```
+
+The default requires all seven. Repeat `--workload` to diagnose a subset.
+Unselected rows stay unmeasured. A missing workload, failed capture, unsupported
+result, contradiction, failed control or measurement failure makes the command
+fail. The JSON report separates the inventory, validator verdict, costs,
+control and overall result for each workload. `requested` and
+`workload_results` give the denominator and outcomes of this invocation.
+A report containing `in_progress` is an incomplete checkpoint. The harness
+saves completed rows before starting each subsequent workload.
+
+To limit local storage, replace `--inputs /path/to/corpus/bench` with
+`--archive /path/to/bench.tar.gz`. This reads the archive once per selected
+workload. For a single workload, `--archive - --workload clang-release` reads
+the archive from standard input. The script extracts just that workload under
+`TMPDIR`, checks the size and MD5 of the complete compressed stream and
+verifies all extracted files against the repository's SHA-256 pins before
+invoking the linker. Allow space for the extracted files, their independent
+snapshot and two copies of the linked image during sealing.
+
+The gate uses the [Mold comparison driver](../clanker-docs/BENCHMARKS.md)
+`ld.lld --no-incremental @rsp --no-fork -o FRESH_PATH`. It retains the
+original response files byte for byte. The wrapper requests a cold link,
+disables forking and redirects output. Each observed input, including
+responses, must resolve to a file with its pinned digest in this workload.
+The Rust validator replays the sealed link without consulting the original
+filesystem. For the control, the harness changes a startup instruction in
+`Scrt1.o` or `crti.o`, pins the resulting inputs separately and requires
+a contradiction for an unrelocated byte. The output and build ID stay intact.
+
+Reports retain digests and diagnostics. Temporary snapshots disappear after
+the check. The miniature integration test below exercises the same gate
+with synthetic pins and supplies no benchmark coverage.
+
+The [corpus workflow](../.github/workflows/validator-corpus.yml) runs on
+a dedicated Linux x86-64 runner labeled `bald-validator-corpus`. Set
+the repository variable `BALD_VALIDATOR_CORPUS` to the prepared, read-only
+`bench` directory on that runner to enable its weekly schedule. Dispatch
+manually only on main. Provide the Rust build dependencies, Python 3.11
+or newer, GNU time and writable temporary space for the largest workload,
+its output and the sealed copy. The workflow retains the JSON report
+including completed rows on interruption. An unconfigured or skipped
+workflow provides no application evidence.
+
 ## Seal one compiler probe
 
 Build the [snapshot harness and validator](../crates/bald-validate-capture/README.md).

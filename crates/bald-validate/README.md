@@ -53,6 +53,10 @@ the executable.
 
 ## Contract
 
+On Linux x86-64 the checker accepts System V and GNU ELF identification
+with ABI version zero, zero identification padding and no processor flags.
+Later GNU ABI extensions are unsupported.
+
 Use little-endian ELF64 ET_REL inputs, static ET_EXEC output by default, ordinary
 input-order layout, separate page mappings and `_start` in text. For Bald
 use `--no-incremental --build-id=none -static -e _start`. The test driver

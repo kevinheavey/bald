@@ -1,25 +1,33 @@
 #!/usr/bin/env python3
 """Inventory the pinned Linux corpus and measure independently sealed final links.
 
+Use --linker with --inputs or --archive to check the requested pinned workloads.
 Each --capture is a local snapshot with an out-of-band pin. It cannot
 promote one of the seven benchmark workloads by borrowing its name.
 """
 import argparse
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 import gzip
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shlex
 import shutil
 import statistics
+import struct
 import subprocess
+import sys
+import tarfile
 import tempfile
 
 import bench_env
 import bench_exec
 import large_cpp_corpus as corpus
+from elf_facts import Elf, NotElf
 from script_support import save_json, sha256_file
 
 WORKLOADS = {
@@ -39,6 +47,26 @@ def ranked(rows):
     ranked_hits = sorted(hits.items(), key=lambda p: (-len(p[1]), order[p[0][1]], p[0][0]))
     return [dict(reason=reason, risk=risk, affected=len(apps), applications=sorted(apps))
             for (reason, risk), apps in ranked_hits]
+
+
+def survey_options(row, rsp):
+    words = shlex.split(rsp.read_text())
+    row["response_options"] = Counter(
+        word + " " + words[i + 1] if word == "-z" and i + 1 < len(words) else word.partition("=")[0]
+        for i, word in enumerate(words) if word.startswith("-")
+    )
+    _, row["lld_option_evidence"] = corpus.captured_flavor(rsp)
+    row["status"] = "inputs inventoried"
+    row["blockers"]["no sealed final link"] = "low"
+    # Triage hints only, never a verdict. Retain every option above
+    # even if several unsupported features occur in the same link.
+    for word in words:
+        if word.startswith(("-plugin", "--plugin", "--thinlto-", "--lto-", "-mllvm")):
+            row["blockers"]["compiler plugin or LTO"] = "high"
+        if word.startswith(("--dynamic-list", "--export-dynamic-symbol", "--exclude-libs")):
+            row["blockers"]["dynamic export rules"] = "high"
+        if word == "--gdb-index" or word.startswith("--compress-debug-sections"):
+            row["blockers"]["generated debug metadata"] = "medium"
 
 
 def inventory(root, selected):
@@ -62,23 +90,7 @@ def inventory(root, selected):
         try:
             row["inventory_sha256"] = corpus.verify_inventory(root, "mold-readme", [name])
             rsp = root / name / "rsp"
-            words = shlex.split(rsp.read_text())
-            row["response_options"] = Counter(
-                word + " " + words[i + 1] if word == "-z" and i + 1 < len(words) else word.partition("=")[0]
-                for i, word in enumerate(words) if word.startswith("-")
-            )
-            _, row["lld_option_evidence"] = corpus.captured_flavor(rsp)
-            row["status"] = "inputs inventoried"
-            row["blockers"]["no sealed final link"] = "low"
-            # Triage hints only, never a verdict. Retain every option above
-            # even if several unsupported features occur in the same link.
-            for word in words:
-                if word.startswith(("-plugin", "--plugin", "--thinlto-", "--lto-", "-mllvm")):
-                    row["blockers"]["compiler plugin or LTO"] = "high"
-                if word.startswith(("--dynamic-list", "--export-dynamic-symbol", "--exclude-libs")):
-                    row["blockers"]["dynamic export rules"] = "high"
-                if word == "--gdb-index" or word.startswith("--compress-debug-sections"):
-                    row["blockers"]["generated debug metadata"] = "medium"
+            survey_options(row, rsp)
         except (OSError, RuntimeError, ValueError) as error:
             row.update(status="blocked", diagnostic=str(error))
             row["blockers"]["missing or stale corpus inputs"] = "high"
@@ -188,28 +200,207 @@ def replay(name, directory, pin, args, *, after=None, history=()):
     return row
 
 
+class ArchiveReader:
+    """Hash the original compressed bytes, including gzip trailers and tar padding."""
+    def __init__(self, source):
+        self.source = source
+        self.size = 0
+        self.md5 = hashlib.md5(usedforsecurity=False)
+
+    def read(self, size):
+        chunk = self.source.read(size)
+        self.size += len(chunk)
+        if self.size > corpus.ARCHIVE_BYTES:
+            raise ValueError("archive exceeds pinned size")
+        self.md5.update(chunk)
+        return chunk
+
+    def verify(self):
+        while self.read(1024 * 1024):
+            pass
+        if (self.size, self.md5.hexdigest()) != (corpus.ARCHIVE_BYTES, corpus.ARCHIVE_MD5):
+            raise ValueError("incorrect upstream archive size or digest")
+
+
+def unpack(source, name, scratch, pins):
+    """Retain only this workload, checking every file against the SHA-256 pins before use."""
+    expected = {key: value for key, value in pins.items() if key.startswith(name + "/")}
+    reader = ArchiveReader(source)
+    with tarfile.open(fileobj=reader, mode="r|gz") as bundle:
+        for member in bundle:
+            parts = Path(member.name).parts
+            if parts[:2] != ("bench", name) or member.isdir():
+                continue
+            key = "/".join(parts[1:])
+            if key not in expected or not (member.isfile() or member.islnk() or member.issym()):
+                raise ValueError(f"unexpected archive member: {member.name}")
+            bundle.extract(member, scratch, filter="data")
+    reader.verify()
+    root = scratch / "bench"
+    if corpus.inventory(root, "mold-readme", [name]) != expected:
+        raise ValueError("extracted workload differs from the pinned corpus")
+    return root
+
+
+def seal_workload(row, args, root, scratch, pins, linker_sha256):
+    """Run the Mold comparison personality with the original response file."""
+    name = row["workload"]
+    cwd = (root / name).resolve(strict=True)
+    driver = scratch / "ld.lld"
+    driver.symlink_to(args.linker.resolve(strict=True))
+    frozen, output, pin_file = scratch / "frozen", scratch / "app", scratch / "pin"
+    # A relative output stays relative even for a replay using --chroot .
+    argv = ["--no-incremental", "@rsp", "--no-fork", "-o", os.path.relpath(output, cwd)]
+    row.update(driver=driver.name, argv=argv)
+    # bench_exec drains the process group on timeout, including the linker.
+    command = ["/bin/sh", "-c", 'exec "$@" > "$PIN"', "record", str(args.snapshot.resolve(strict=True)),
+               "run", str(frozen), str(driver), *argv]
+    _, code, drained, diagnostic = bench_exec.run(command, cwd=cwd, environment={"PIN": str(pin_file)},
+                                                   timeout=args.timeout)
+    if code or not drained:
+        raise RuntimeError(f"snapshot failed ({code}, drained={drained}): {diagnostic.strip()}")
+    pin = pin_file.read_text().strip()
+    path = frozen / "manifest.json"
+    if sha256_file(path) != pin:
+        raise ValueError("snapshot pin mismatch")
+    manifest = json.loads(path.read_bytes())
+    record = dict(cwd=str(cwd), argv=argv, environment={})
+    if (manifest["record"] != record or manifest["driver"] != str(driver)
+            or manifest["driver_sha256"] != linker_sha256 or manifest["output_sha256"] != sha256_file(output)):
+        raise ValueError("snapshot disagrees with the requested final link")
+    # An unchanged inventory alone would allow a host library to satisfy a
+    # lookup. Bind all positive observations, including nested response files,
+    # scripts and thin members, to this workload at their actual paths.
+    saw_rsp = False
+    for observation in manifest["files"]:
+        digest = observation["sha256"]
+        if digest is None:
+            continue
+        relative = Path(observation["path"]).resolve(strict=True).relative_to(cwd)
+        if pins.get(f"{name}/{relative}") != digest:
+            raise ValueError(f"unpinned input: {relative}")
+        saw_rsp |= relative == Path("rsp") and digest == row["rsp_sha256"]
+    if not saw_rsp:
+        raise ValueError("original response file missing from snapshot")
+    output.unlink()
+    return frozen, pin, manifest
+
+
+def stale_startup(frozen, manifest, args):
+    """Change one live startup instruction while retaining the original image and build ID."""
+    inputs = manifest["files"]
+    for name, section in [("Scrt1.o", ".text"), ("crti.o", ".init")]:
+        matches = [f for f in inputs if f["sha256"] and Path(f["path"]).name == name]
+        if matches:
+            target, = matches
+            break
+    else:
+        raise ValueError("missing expected startup object for the negative control")
+    data = bytearray((frozen / target["sha256"]).read_bytes())
+    text, = [s for s in Elf(data).sections if s["name"] == section and s["size"] and s["flags"] & 4]
+    data[text["offset"]] ^= 1
+    damaged = frozen.with_name("stale")
+    damaged.mkdir()
+    for blob in frozen.iterdir():
+        if blob.name != "manifest.json":
+            os.link(blob, damaged / blob.name)
+    target["sha256"] = hashlib.sha256(data).hexdigest()
+    with (damaged / target["sha256"]).open("xb") as file:
+        file.write(data)
+    path = damaged / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    # Never benchmark a control, even if the checker mistakenly accepts it.
+    options = argparse.Namespace(validator=args.validator, timeout=args.timeout, runs=0)
+    return replay(f"stale {name} {section}", damaged, sha256_file(path), options)
+
+
+def check_workloads(report, args):
+    with gzip.open(corpus.MOLD_MANIFEST) as file:
+        pins = json.load(file)["files"]
+    selected = [r for r in report["workloads"] if r["workload"] in (args.workload or WORKLOADS)]
+    report.update(linker_sha256=sha256_file(args.linker), snapshot_sha256=sha256_file(args.snapshot),
+                  requested=[r["workload"] for r in selected])
+    for row in selected:
+        # Preserve earlier verdicts across interruption of a large replay.
+        # Only main() publishes a final report after rechecking all tools.
+        report.update(in_progress=row["workload"], workload_blockers=ranked(selected))
+        save_json(args.json, report)
+        phase = "archive extraction"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                scratch = Path(tmp).resolve()
+                root = args.inputs
+                if args.archive:
+                    source = nullcontext(sys.stdin.buffer) if args.archive == Path("-") else args.archive.open("rb")
+                    row["blockers"].clear()
+                    with source as stream:
+                        root = unpack(stream, row["workload"], scratch, pins)
+                    row["inventory_sha256"] = report["manifest_sha256"]
+                    survey_options(row, root / row["workload"] / "rsp")
+                if row["status"] != "inputs inventoried":
+                    print(row["workload"], row["status"], row.get("diagnostic", ""), flush=True)
+                    continue
+                row["status"] = "blocked"
+                row["blockers"].pop("no sealed final link")
+                row["option_hints"] = row["blockers"]
+                row["blockers"] = {}
+                phase = "capture"
+                frozen, pin, manifest = seal_workload(row, args, root, scratch, pins, report["linker_sha256"])
+                phase = "replay"
+                result = row["replay"] = replay(row["application"], frozen, pin, args)
+                row["blockers"].update(result["blockers"])
+                if result["status"] != "verified":
+                    row["status"] = result["status"]
+                else:
+                    phase = "negative control"
+                    control = row["control"] = stale_startup(frozen, manifest, args)
+                    if control["status"] != "contradiction" or "unrelocated byte" not in control["diagnostic"]:
+                        row["blockers"]["expected stale startup byte contradiction"] = "high"
+                    if not row["blockers"]:
+                        row["status"] = "verified"
+        except (OSError, RuntimeError, ValueError, EOFError, tarfile.TarError, NotElf, struct.error, IndexError) as error:
+            row.update(status="blocked", diagnostic=str(error))
+            row["blockers"][f"failed {phase}"] = "high"
+        detail = row.get("diagnostic") or ", ".join(row["blockers"]) or "stale startup rejected"
+        print(row["workload"], row["status"], detail, flush=True)
+    if sha256_file(args.linker) != report["linker_sha256"] or sha256_file(args.snapshot) != report["snapshot_sha256"]:
+        raise RuntimeError("linker or snapshot tool changed during measurement")
+    report.pop("in_progress")
+    report.update(workload_blockers=ranked(selected), workload_results=Counter(r["status"] for r in selected))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", type=Path, required=True)
-    parser.add_argument("--inputs", type=Path, help="prepared Mold README corpus root")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--inputs", type=Path, help="prepared Mold README corpus root")
+    inputs.add_argument("--archive", type=Path, help="pinned bench.tar.gz file, or - for a single workload on stdin")
     parser.add_argument("--workload", action="append", choices=WORKLOADS)
     parser.add_argument("--capture", nargs=3, metavar=("NAME", "DIR", "SHA256"), action="append", default=[])
     parser.add_argument("--after", nargs=3, metavar=("NAME", "DIR", "SHA256"), action="append", default=[],
                         help="prior capture for NAME, repeat oldest first")
+    parser.add_argument("--linker", type=Path, help="run the pinned workload gate with this Bald executable")
+    parser.add_argument("--snapshot", type=Path, help="link_snapshot example binary for --linker")
     parser.add_argument("--validator", type=Path)
     parser.add_argument("--runs", type=int, default=3, help="samples per metric, 0 to skip measurements")
     parser.add_argument("--timeout", type=int, default=120, help="seconds per replay")
     parser.add_argument("--max-ms", type=float, help="limit median wall time per capture")
     parser.add_argument("--max-rss-kib", type=int, help="limit peak RSS per capture")
     args = parser.parse_args()
+    if args.archive == Path("-") and len(args.workload or []) != 1:
+        parser.error("streaming from stdin requires exactly one --workload")
+    if args.archive or args.linker or args.snapshot:
+        if not ((args.inputs or args.archive) and args.linker and args.snapshot and args.validator):
+            parser.error("workload replay requires --inputs or --archive, plus --linker, --snapshot and --validator")
     if args.capture and not args.validator:
         parser.error("--capture requires --validator")
-    if args.workload and not args.inputs:
-        parser.error("--workload requires --inputs")
+    if args.workload and not (args.inputs or args.archive):
+        parser.error("--workload requires --inputs or --archive")
     if args.runs < 0 or args.timeout < 1:
         parser.error("expected a nonnegative sample count and positive timeout")
     for value in (args.max_ms, args.max_rss_kib):
-        if value is not None and (not math.isfinite(value) or value <= 0 or args.runs < 3 or not args.capture):
+        if value is not None and (not math.isfinite(value) or value <= 0 or args.runs < 3
+                                  or not (args.capture or args.linker)):
             parser.error("budgets require a positive limit and at least three samples per capture")
     names = [name for name, _, _ in args.capture]
     if len(set(names)) != len(names) or set(names).intersection(WORKLOADS):
@@ -225,22 +416,27 @@ def main():
     report = dict(archive_md5=corpus.ARCHIVE_MD5, manifest_sha256=sha256_file(corpus.MOLD_MANIFEST),
                   workloads=applications, workload_blockers=ranked(applications))
     captures = []
-    if args.capture:
+    if args.capture or args.linker:
         digest = sha256_file(args.validator)
+        report.update(validator_sha256=digest, max_ms=args.max_ms, max_rss_kib=args.max_rss_kib)
+        if args.linker:
+            check_workloads(report, args)
         for name, directory, pin in args.capture:
             row = replay(name, Path(directory), pin, args, history=histories[name])
             captures.append(row)
             print(name, row["status"], row.get("samples", {}), flush=True)
         if sha256_file(args.validator) != digest:
             parser.error("validator changed during measurement")
-        report.update(validator_sha256=digest, captures=captures, capture_blockers=ranked(captures),
-                      max_ms=args.max_ms, max_rss_kib=args.max_rss_kib)
+        report.update(captures=captures, capture_blockers=ranked(captures))
     save_json(args.json, report)
-    print(f"{sum(r['status'] == 'inputs inventoried' for r in applications)}/7 application input sets inventoried;"
+    print(f"{sum('inventory_sha256' in r for r in applications)}/7 application input sets inventoried;"
+          f" {sum(r['status'] == 'verified' for r in applications)}/7 workload checks passed;"
           f" {sum(r['status'] == 'verified' for r in captures)}/{len(captures)} local snapshots verified")
+    if args.linker and report["workload_results"]["verified"] != len(report["requested"]):
+        return 1
     if any(row["status"] == "blocked" for row in applications) or any(row["blockers"] for row in captures):
         return 1
-    return 0 if args.inputs or captures else 2
+    return 0 if args.inputs or args.archive or captures else 2
 
 
 if __name__ == "__main__":

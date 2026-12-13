@@ -5,10 +5,15 @@ on:
     paths: &paths
       - '**/Cargo.toml'
       - 'Cargo.lock'
-      - 'crates/bald-validate*/**'
+      - 'crates/**'
+      - '.cargo/**'
+      - 'rust-toolchain.toml'
+      - 'scripts/large_cpp_corpus.py'
+      - 'scripts/corpora/**'
       - 'scripts/*validator*'
       - 'scripts/verify-static-*.py'
       - '.github/workflows/validator-smoke.yml'
+      - '.github/workflows/validator-corpus.yml'
       - '.github/workflows/deep-validation.yml'
       - '.github/actions/pinned-ubuntu/**'
   push:
@@ -53,7 +58,19 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'timeout 45s prlimit --as=1073741824 --'
         run: |
           cargo test --locked -p bald-validate-elf --test records
+          cargo test --locked -p bald-validate-invocation --test rooted
           cargo test --locked -p bald-validate-merge --test pool
           cargo test --locked -p bald-validate-replacement --tests
           cargo test --locked -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --lib
           cargo test --locked -p bald-validate --test static_link --test inventory
+          cargo test --locked -p bald-validate --test client composition
+      - name: Check actual Bald output and edits against the same validator
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
+        run: |
+          cargo build --locked --no-default-features -p bald-elf -p bald-validate
+          export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
+          cargo test --locked -p bald-validate --test client composition
+          python3 scripts/verify-validator-archive-alias.py \
+            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/bald-validate"

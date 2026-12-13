@@ -1,10 +1,12 @@
 """Controls for the application ledger and isolated replay measurements."""
 import gzip
 import hashlib
+import io
 import json
 import os
 import shutil
 import sys
+import tarfile
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -48,6 +50,34 @@ class Corpus(unittest.TestCase):
             self.assertIn("generated debug metadata", row["blockers"])
             (self.root / "clang-debug/rsp").write_text("--gdb-index")
             self.assertEqual(survey.inventory(self.root, ["clang-debug"])[0]["status"], "blocked")
+
+    def test_selected_stream_checks_archive_and_files(self):
+        source = io.BytesIO()
+        with tarfile.open(fileobj=source, mode="w:gz") as archive:
+            for name in ["clang-release", "clang-debug"]:
+                member = tarfile.TarInfo(f"bench/{name}/rsp")
+                member.size = 3
+                archive.addfile(member, io.BytesIO(b"obj"))
+        data = source.getvalue()
+        files = {"clang-release/rsp": hashlib.sha256(b"obj").hexdigest()}
+
+        def extract(stream, pins):
+            tmp = TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            return survey.unpack(io.BytesIO(stream), "clang-release", Path(tmp.name), pins)
+
+        with patch.multiple(survey.corpus, ARCHIVE_BYTES=len(data), ARCHIVE_MD5=hashlib.md5(data).hexdigest()):
+            root = extract(data, files)
+            self.assertEqual((root / "clang-release/rsp").read_bytes(), b"obj")
+            self.assertFalse((root / "clang-debug").exists())
+            with self.assertRaisesRegex(ValueError, "pinned corpus"):
+                extract(data, {"clang-release/rsp": "0" * 64})
+            with self.assertRaisesRegex(ValueError, "unexpected archive member"):
+                extract(data, {})
+            with self.assertRaisesRegex(ValueError, "digest"):
+                extract(data[:-1] + bytes([data[-1] ^ 1]), files)
+            with self.assertRaisesRegex(ValueError, "size"):
+                extract(data + b"!", files)
 
     def test_distinct_applications_then_risk(self):
         rows = [dict(application="clang", blockers={"a": "medium", "b": "high"}),
@@ -188,12 +218,91 @@ class Corpus(unittest.TestCase):
 
 
 class CompilerProbe(unittest.TestCase):
-    def test_driver_response_and_thin_member_survive_relocation(self):
+    def tools(self):
         require_linux_x86_64(self)
         keys = ["BALD_INTERNAL_TEST_GC_LINKER", "BALD_INTERNAL_TEST_SNAPSHOT", "BALD_INTERNAL_TEST_VALIDATOR"]
         if not any(os.getenv(key) for key in keys):
             self.skipTest("set linker, snapshot and validator paths to run a real compiler probe")
-        linker, snapshot, validator = [Path(os.environ[key]).resolve(strict=True) for key in keys]
+        return [Path(os.environ[key]).resolve(strict=True) for key in keys]
+
+    def test_pinned_workload_gate(self):
+        # These miniature replacements test the seven-row harness. The actual
+        # CLI has no way to supply a replacement for the repository's pins.
+        linker, snapshot, validator = self.tools()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for workload in survey.WORKLOADS:
+                cwd = root / workload
+                cwd.mkdir()
+                firefox = workload.startswith("firefox")
+                obj = "entry.o" if firefox else "Scrt1.o"
+                subprocess.run(["as", "--64", "-o", obj], input=".globl _start\n_start: nop\nret\n",
+                               cwd=cwd, text=True, check=True)
+                if firefox:
+                    subprocess.run(["as", "--64", "-o", "crti.o"], input='.section .init,"ax"\n nop\nret\n',
+                                   cwd=cwd, text=True, check=True)
+                    obj += " crti.o"
+                (cwd / "nested").write_text(obj)
+                (cwd / "rsp").write_text("-static --build-id=sha1 @nested")
+            manifest = root / survey.corpus.inventory_name("mold-readme")
+            output = root / "report.json"
+            command = ["survey", "--linker", str(linker), "--snapshot", str(snapshot), "--validator", str(validator),
+                       "--inputs", str(root), "--json", str(output), "--runs", "0"]
+
+            def run(expected, *names, base=command):
+                survey.corpus.save_inventory(root, "mold-readme")
+                args = [*base, *(arg for name in names for arg in ["--workload", name])]
+                with (patch.object(survey.corpus, "MOLD_MANIFEST", manifest), patch.object(sys, "argv", args),
+                      patch.object(sys, "stdout", io.StringIO())):
+                    self.assertEqual(survey.main(), expected)
+                return json.loads(output.read_text())
+
+            with patch.dict(survey.corpus.SUITES, {"mold-readme": tuple(survey.WORKLOADS)}):
+                report = run(0)
+                self.assertEqual(report["workload_results"], {"verified": 7})
+                self.assertEqual(report["workload_blockers"], [])
+                for row in report["workloads"]:
+                    self.assertEqual(row["argv"][:3], ["--no-incremental", "@rsp", "--no-fork"])
+                    self.assertNotEqual(row["replay"]["pin"], row["control"]["pin"])
+                    self.assertEqual(row["replay"]["output_sha256"], row["control"]["output_sha256"])
+                    self.assertEqual(row["control"]["status"], "contradiction")
+                    self.assertIn("unrelocated byte", row["control"]["diagnostic"])
+
+                stream = io.BytesIO()
+                with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+                    archive.add(root / "clang-release", "bench/clang-release")
+                data = stream.getvalue()
+                streamed = command.copy()
+                index = streamed.index("--inputs")
+                streamed[index:index + 2] = ["--archive", "-"]
+                with (patch.multiple(survey.corpus, ARCHIVE_BYTES=len(data), ARCHIVE_MD5=hashlib.md5(data).hexdigest()),
+                      patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(data)))):
+                    report = run(0, "clang-release", base=streamed)
+                    self.assertEqual(report["workload_results"], {"verified": 1})
+
+                with patch.object(survey, "seal_workload", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    run(1, "clang-debug")
+                partial = json.loads(output.read_text())
+                self.assertEqual(partial["in_progress"], "clang-debug")
+                self.assertNotIn("workload_results", partial)
+
+                # A byte-identical object from a neighbouring workload still
+                # isn't the input named by this workload's pinned inventory.
+                (root / "clang-debug/nested").write_text("../clang-release/Scrt1.o")
+                (root / "clang-release/rsp").write_text("-static --bogus @nested")
+                report = run(1, "clang-debug", "clang-release", "godot-release")
+                self.assertEqual(report["workload_results"], {"blocked": 2, "verified": 1})
+                self.assertEqual(sum(r["status"] == "unmeasured" for r in report["workloads"]), 4)
+                self.assertIn("failed capture", report["workloads"][0]["blockers"])
+                self.assertIn("--bogus", report["workloads"][1]["diagnostic"])
+
+                with patch.object(survey, "stale_startup", return_value=dict(status="verified")):
+                    report = run(1, "godot-release")
+                self.assertEqual(report["workload_results"], {"blocked": 1})
+                self.assertIn("stale startup", report["workload_blockers"][0]["reason"])
+
+    def test_driver_response_and_thin_member_survive_relocation(self):
+        linker, snapshot, validator = self.tools()
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "ld.bfd").symlink_to(linker)

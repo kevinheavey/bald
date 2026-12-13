@@ -10,6 +10,8 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
+mod composition;
+
 const INTERP: &str = "/lib64/ld-linux-x86-64.so.2";
 const SEARCH: &str = "$ORIGIN/libs:/lib";
 
