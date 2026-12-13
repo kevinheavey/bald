@@ -83,6 +83,8 @@ enum Quoting {
     Undecided,
 }
 
+include!("expansion.rs");
+
 impl Arguments {
     /// Restore a process handoff's expanded tokens without reading response files.
     pub fn from_expanded(program: Option<std::ffi::OsString>, data: Vec<u8>) -> bald_error_core::Result<Self> {
@@ -318,11 +320,6 @@ impl Arguments {
         Ok(true)
     }
 
-    /// Expanded arguments, excluding argv[0].
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.expanded.iter().map(|&span| self.text(span))
-    }
-
     pub fn isolated(&self) -> Option<&bald_env::isolated::Request> {
         self.isolated.as_ref()
     }
@@ -384,53 +381,8 @@ impl Arguments {
         spans
     }
 
-    fn text(&self, span: Span) -> &str {
-        match span.source {
-            Source::Buffer(buffer) => &self.buffers[buffer][span.start..span.end],
-            Source::Decoded => {
-                // SAFETY: each decoded token is validated before its span is
-                // recorded, and spans never cross token boundaries.
-                unsafe { std::str::from_utf8_unchecked(&self.decoded[span.start..span.end]) }
-            }
-        }
-    }
-
-    /// Response expansion precedes option interpretation, including values and
-    /// tokens after `--`. Unreadable `@` spellings remain ordinary arguments.
-    /// An explicit stack keeps a 2000-deep chain off the call stack.
-    fn expand_all(&mut self, spans: Vec<Span>, response_depth: usize) -> Result<()> {
-        let spans = self.escape_nested(spans, response_depth);
-        // No response token: reuse the owned argument array.
-        if self.expanded.is_empty() && !spans.iter().any(|&span| self.text(span).starts_with('@')) {
-            self.expanded = spans;
-            return Ok(());
-        }
-        let mut stack = vec![(spans, 0, response_depth)];
-        while let Some((spans, start, depth)) = stack.pop() {
-            // Copy ordinary runs together, with one capacity check per run.
-            let rest = &spans[start..];
-            let Some(index) = rest.iter().position(|&span| self.text(span).starts_with('@')) else {
-                self.expanded.extend_from_slice(rest);
-                continue;
-            };
-            self.expanded.extend_from_slice(&rest[..index]);
-            let child = self.expand_response(rest[index], depth)?;
-            stack.push((spans, start + index + 1, depth));
-            stack.extend(child.map(|(spans, depth)| (spans, 0, depth)));
-        }
-        Ok(())
-    }
-
-    fn escape_nested(&mut self, mut spans: Vec<Span>, response_depth: usize) -> Vec<Span> {
-        if self.native_argv && response_depth != 0 {
-            for span in &mut spans {
-                if let Some(text) = bald_native_argv::escape_response(self.text(*span)) {
-                    *span = self.push_joined(&[text])[0];
-                }
-            }
-        }
-        spans
-    }
+    response_expansion!(tokens);
+    response_expansion!(files);
 
     /// Read one `@file`: the words it holds, at the next depth, or `None`
     /// when the word stays a literal.
@@ -778,6 +730,27 @@ mod tests {
     fn response_reference(path: &std::path::Path) -> String {
         let escaped = path.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
         format!("\"@{escaped}\"")
+    }
+    #[test]
+    #[cfg(unix)]
+    fn cli_expands_escaped_nested_files_or_retains_their_literal() {
+        let child = response_file("x y");
+        let reference = response_reference(&child).replacen('@', r"\@", 1);
+        let outer = response_file(&format!("l {reference} r"));
+        let word = format!("@{}", outer.display());
+        let run = |expected: &[&str]| {
+            let mut args = Arguments { program: Some(Program::Environment("ld.lld".into())), ..Default::default() };
+            let spans = args.push_joined(&["a", &word, "z"]);
+            args.expand_cli(spans).unwrap();
+            assert_eq!(args.iter().collect::<Vec<_>>(), expected);
+        };
+        run(&["a", "l", "x", "y", "r", "z"]);
+        std::fs::write(&child, "").unwrap();
+        run(&["a", "l", "r", "z"]);
+        std::fs::remove_file(&child).unwrap();
+        run(&["a", "l", &format!("@{}", child.display()), "r", "z"]);
+        std::fs::remove_file(&outer).unwrap();
+        run(&["a", &word, "z"]);
     }
     #[test]
     fn windows_quoting_preserves_paths_and_apostrophes() {

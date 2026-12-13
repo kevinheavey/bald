@@ -37,6 +37,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # and CFI suites use rounded local estimates pending hosted timings.
 LONG_CRATE_SECONDS = {
     "bald-layout-dyn-strings": 1100,
+    # The response harnesses run serially. Estimate the whole suite.
+    "bald-response": 1200,
     # Rounded local timings for the slowest harness in each enlarged
     # suite. In parallel mode the other harnesses can run alongside it.
     "bald-pdb-type-index": 440,
@@ -315,6 +317,10 @@ def main() -> int:
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
                 rc = 1
+        elif args.parallel and crate == "bald-response":
+            # The frame and tokenizer checks can each use several GiB.
+            # Keep them from competing for memory on the same runner.
+            rc = subprocess.run([*command, "--jobs", "1", "--output-format=terse"], cwd=ROOT, env=env).returncode
         else:
             rc = subprocess.run([*command, *flags], cwd=ROOT, env=env).returncode
         results.append((label, rc, time.monotonic() - start))
