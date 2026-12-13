@@ -697,6 +697,9 @@ pub fn prepare<'link>(
     if !opts.lld && !opts.image.headerless && script.script_phdrs.is_none() {
         bald_layout_segments::validate_tls_adjacent_in(&outsecs, &order, opts.script.is_some(), opts.script)?;
     }
+    if opts.lld && !opts.image.headerless && script.script_phdrs.is_none() {
+        validate_tls_nobits_after_data(&outsecs, &order)?;
+    }
     if opts.lld
         && opts.script.is_none_or(|script| script.insert().is_some())
         && let Err(error) = bald_elf_section_contracts::validate_image_base(&outsecs, &order, requested_image_base)
@@ -861,4 +864,70 @@ pub fn prepare<'link>(
         },
         emit_reloc_secs,
     })
+}
+
+/// ld.lld places thread-local sections where a script or `--section-start`
+/// puts them, but PT_TLS's file image runs up to its last initialized
+/// section: a `.tbss` below that is initialized from the file's bytes at
+/// its place instead of zeros, in every thread. Refuse it.
+fn validate_tls_nobits_after_data(outsecs: &[OutputSection], order: &[OutputSectionId]) -> Result<()> {
+    let tls = || {
+        order.iter().map(|section| &outsecs[*section]).filter(|s| {
+            s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS != 0 && s.size != 0
+        })
+    };
+    let Some(data) = tls().filter(|s| !s.is_nobits()).max_by_key(|s| s.addr + s.size) else {
+        return Ok(());
+    };
+    if let Some(bss) = tls().find(|s| s.is_nobits() && s.addr < data.addr + data.size) {
+        return Err(bald_error::invalid_invocation(format!(
+            "TLS sections are not adjacent: NOBITS section {} lies below the initialized TLS data of {}",
+            String::from_utf8_lossy(&bss.name),
+            String::from_utf8_lossy(&data.name)
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tls_nobits_tests {
+    use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
+    use bald_layout_merge_types::OutputSectionId;
+    use bald_test_support_output_section::section;
+
+    #[test]
+    fn ld_lld_refuses_only_tbss_inside_the_initialized_image() {
+        let tls = SHF_ALLOC | SHF_WRITE | SHF_TLS;
+        let check = |sections: &[(&[u8], u64, u32, u64)]| {
+            let sections: Vec<_> =
+                (sections.iter()).map(|&(name, flags, ty, addr)| section(name, flags, ty, 16, 1, addr)).collect();
+            let order: Vec<_> = (0..sections.len()).map(OutputSectionId::from_usize_unchecked).collect();
+            super::validate_tls_nobits_after_data(&sections, &order).map_err(|e| format!("{e:#}"))
+        };
+        let data = SHF_ALLOC | SHF_WRITE;
+        // Initialized data between TLS sections is only copied into each block.
+        assert_eq!(
+            check(&[
+                (b".tdata", tls, SHT_PROGBITS, 0x1000),
+                (b".gap", data, SHT_PROGBITS, 0x1010),
+                (b".tdata2", tls, SHT_PROGBITS, 0x1020),
+                (b".tbss", tls, SHT_NOBITS, 0x1030),
+            ]),
+            Ok(())
+        );
+        assert_eq!(
+            check(&[(b".tdata", tls, SHT_PROGBITS, 0x1000), (b".tbss", tls, SHT_NOBITS, 0x9000)]),
+            Ok(())
+        );
+        // `--section-start=.tbss=` below `.tdata`: its zeros come from the file.
+        assert_eq!(
+            check(&[
+                (b".tbss", tls, SHT_NOBITS, 0x1000),
+                (b".data", data, SHT_PROGBITS, 0x1010),
+                (b".tdata", tls, SHT_PROGBITS, 0x3000),
+            ]),
+            Err("TLS sections are not adjacent: NOBITS section .tbss lies below the initialized TLS data of .tdata"
+                .into())
+        );
+    }
 }
