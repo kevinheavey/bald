@@ -20,6 +20,9 @@ pub struct DynamicRelocCounts {
     /// The first dynamic relocation aimed at a section without SHF_WRITE:
     /// the output needs DT_TEXTREL, or `-z text` rejects it.
     pub first_textrel: Option<(usize, SectionRelocationId)>,
+    /// A dynamic relocation in a read-only section names an IFUNC: GNU ld
+    /// warns that the loader may call the resolver before relocating text.
+    pub ifunc_textrel: bool,
 }
 #[expect(clippy::too_many_arguments)]
 pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>(
@@ -171,8 +174,9 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                         } else {
                             false
                         };
-                        if dynamic && !writable && counts.first_textrel.is_none() {
-                            counts.first_textrel = Some((file_idx, site));
+                        if dynamic && !writable {
+                            counts.first_textrel.get_or_insert((file_idx, site));
+                            counts.ifunc_textrel |= ifunc_target(files, object, resolution, target);
                         }
                     }
                 }
@@ -190,6 +194,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
         if counts.first_textrel.is_none() {
             counts.first_textrel = file.first_textrel;
         }
+        counts.ifunc_textrel |= file.ifunc_textrel;
     }
     Ok(counts)
 }
@@ -232,4 +237,20 @@ pub fn without_textrel(
         &bald_aarch64_memtag::relocations::Tags::default(),
         None,
     )
+}
+
+/// Whether `target` is a global defined by an STT_GNU_IFUNC, preemptible or
+/// not. As in GNU ld (`elf_x86_allocate_dynrelocs`), a local IFUNC does not
+/// count.
+#[cold]
+fn ifunc_target(
+    files: &[FileRef],
+    object: &bald_input_types::ObjectFile,
+    resolution: &Resolution,
+    target: InputSymbolId,
+) -> bool {
+    let Some(local) = target.sym.index().checked_sub(object.first_global) else { return false };
+    let global = resolution.file_globals[target.file.index()][local];
+    let bald_resolve_types::Definition::Section(r) = resolution.globals[global.index()].def else { return false };
+    files[r.file.index()].symbols.get(r.sym.index()).is_some_and(|sym| sym.sym_type() == bald_elf_types::STT_GNU_IFUNC)
 }

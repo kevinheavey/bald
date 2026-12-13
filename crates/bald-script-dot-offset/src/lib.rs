@@ -39,6 +39,14 @@ enum Base {
     Location,
 }
 
+/// Whether `e`, assigned to `.`, is a section's `ASSERT(..)`, which the
+/// parser writes as `. = . + 0 * ASSERT(..)`: it checks `.`, never moves it.
+pub fn is_section_assert(e: &Expr) -> bool {
+    let Expr::Bin(BinOp::Add, dot, scaled) = e else { return false };
+    matches!((&**dot, &**scaled), (Expr::Dot, Expr::Bin(BinOp::Mul, zero, assert))
+        if **zero == Expr::Num(0) && matches!(**assert, Expr::Assert(..)))
+}
+
 /// Evaluate an assignment, accounting for GNU location-counter semantics.
 #[inline]
 pub fn eval_assignment(
@@ -48,7 +56,9 @@ pub fn eval_assignment(
     dot: bool,
     script: &Sections,
 ) -> bald_error_core::Result<(u64, bald_script_expr::eval::SymbolSection)> {
-    if dot && !env.lld() {
+    // GNU's location-counter rules (no `ADDR` of the section being laid
+    // out) govern moves of `.`, not a section's ASSERT.
+    if dot && !env.lld() && !is_section_assert(e) {
         return bald_script_expr::eval::eval_dot(e, env, section);
     }
     let result = bald_script_expr::eval::eval_in_section(e, env, section)?;

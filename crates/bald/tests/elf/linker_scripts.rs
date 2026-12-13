@@ -2650,6 +2650,47 @@ fn defined_holds_for_a_definition_in_a_dropped_section() {
 }
 
 #[test]
+fn an_assert_inside_an_empty_output_section_checks_without_moving_dot() {
+    // ld-scripts/assert.t: `ASSERT(. == ADDR(.empty), ..)` inside an output
+    // section with no inputs. bald took the statement (`. = . + 0 * ASSERT`)
+    // for a move of the counter and refused the link; ld checks it, and a
+    // false one still fails.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("o.s", ".globl _start\n.text\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    let body = |test: &str| {
+        format!(
+            "SECTIONS {{ .text : {{ *(.text) }} .empty : {{ ASSERT({test}, \"dot\"); }} \
+             ASSERT(!SIZEOF(.empty), \"empty\") }}\n"
+        )
+    };
+    let good = t.write("good.ld", body(". == ADDR(.empty)"));
+    let (_, out) = t.link(&["-T", good.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let bad = t.write("bad.ld", body(". == 5"));
+    let (_, out) = t.link(&["-T", bad.to_str().unwrap()]);
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("dot"));
+}
+
+#[test]
+fn an_empty_nobits_section_that_assigns_dot_adds_no_load() {
+    // ld-elf/pr26907: `.bss : { . = .; *(.bss) }` keeps an empty NOBITS
+    // section at the address of the `.data` after it. BFD sorts an empty
+    // NOBITS section with the loaded ones, so it joins the one LOAD; bald
+    // sorted it after `.data` and gave it a LOAD of its own, of size zero.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "o.s",
+        ".globl _start\n.text\n_start: .quad 0\n.data\n.quad 0\n.section .bss,\"aw\",@nobits\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let script = t.write("s.ld", "SECTIONS { .text : { *(.text) } .bss : { . = .; *(.bss) } .data : { *(.data) } }\n");
+    let (exe, out) = t.link(&["-T", script.to_str().unwrap(), "--no-warn-rwx-segments"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let headers = readelf_stdout(&["-lW"], &exe);
+    assert_eq!(headers.lines().filter(|l| l.trim_start().starts_with("LOAD")).count(), 1, "{headers}");
+}
+
+#[test]
 fn phdrs_at_on_a_header_load_names_the_headers_load_address() {
     // `FILEHDR PHDRS AT(x)` gives the address of the header prefix: its
     // sections load past the headers, x plus their distance, as in ld. bald

@@ -19,8 +19,9 @@ pub fn max_page_size(
     if let Some(base) = args.common.image_base.filter(|base| page != 0 && base % page != 0) {
         if args.elf.linking.ld_lld {
             diagnostics.warn(format_args!("--image-base: address isn't multiple of page size: {base:#x}"));
-        } else {
-            // The segment starts at the page below (GNU ld PR 11628).
+        } else if args.elf.layout.magic == bald_args_elf::Magic::Normal {
+            // The segment starts at the page below (GNU ld PR 11628). `-n`
+            // and `-N` images are not paged, and GNU ld says nothing.
             diagnostics.warn(format_args!("address of `text-segment' isn't multiple of maximum page size"));
         }
     }
