@@ -1,17 +1,17 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_core::{
-    ARM_THREAD_STATE64_COUNT, Arch, BUILD_VERSION_CMD_SIZE, DYLD_INFO_CMD_SIZE, DYSYMTAB_CMD_SIZE,
-    LINKEDIT_DATA_CMD_SIZE, MAIN_CMD_SIZE, OutSec, OutputMode, SYMTAB_CMD_SIZE, SegOut, X86_THREAD_STATE64_COUNT,
-    checked_align_up, command_string_size, rpaths_size, seg_rank,
+    ARM_THREAD_STATE_COUNT, ARM_THREAD_STATE64_COUNT, Arch, BUILD_VERSION_CMD_SIZE, DYLD_INFO_CMD_SIZE,
+    DYSYMTAB_CMD_SIZE, LINKEDIT_DATA_CMD_SIZE, MAIN_CMD_SIZE, OutSec, OutputMode, SYMTAB_CMD_SIZE, SegOut,
+    X86_THREAD_STATE64_COUNT, checked_align_up, command_string_size, rpaths_size, seg_rank,
 };
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::OutputSectionId;
 use bald_macho_input::MachoObject;
 use bald_macho_types::{
-    CPU_SUBTYPE_ARM64E, S_ATTR_PURE_INSTRUCTIONS, S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES,
-    S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE, SG_READ_ONLY, UUID_CMD_SIZE, VERSION_MIN_CMD_SIZE, VM_PROT_READ,
-    VM_PROT_WRITE, version_min_command,
+    CPU_SUBTYPE_ARM64E, ENCRYPTION_INFO_64_CMD_SIZE, ENCRYPTION_INFO_CMD_SIZE, ROUTINES_CMD_SIZE,
+    S_ATTR_PURE_INSTRUCTIONS, S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE,
+    SG_READ_ONLY, UUID_CMD_SIZE, VERSION_MIN_CMD_SIZE, VM_PROT_READ, VM_PROT_WRITE, version_min_command,
 };
 use std::path::Path;
 
@@ -64,11 +64,14 @@ pub struct LayoutRequest<'a> {
     pub mode: OutputMode,
 }
 
-fn segment_command_size(section_count: usize) -> Result<u32> {
-    u32::try_from(section_count)
-        .map_err(|e| int_context(e, "Mach-O segment section count exceeds u32"))?
-        .checked_mul(80)
-        .and_then(|size| size.checked_add(72))
+fn segment_command_size(arch: Arch, section_count: usize) -> Result<u32> {
+    let nsects =
+        u32::try_from(section_count).map_err(|e| int_context(e, "Mach-O segment section count exceeds u32"))?;
+    // 72 + 80/section in 64-bit, 56 + 68/section in 32-bit.
+    let (fixed, per_section) = if arch.is_64() { (72u32, 80u32) } else { (56, 68) };
+    nsects
+        .checked_mul(per_section)
+        .and_then(|size| size.checked_add(fixed))
         .context("Mach-O segment command size exceeds u32")
 }
 
@@ -86,7 +89,7 @@ fn validate_output_segment_capacity(dylib: bool, data_segments: usize) -> Result
 /// Lay out the output sections and compute the image segment boundaries.
 pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
-    let base = opts.header.base(mode);
+    let base = opts.header.base_for(mode, arch);
     let dylib = mode.is_dylib_like();
     let bundle = mode.is_bundle();
     let dynamic_exe = mode.is_dynamic_executable();
@@ -235,7 +238,7 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         .collect();
     let data_out: Vec<OutputSectionId> = data_groups.iter().flatten().copied().collect();
 
-    let text_segment_size = segment_command_size(text_out.len())?;
+    let text_segment_size = segment_command_size(arch, text_out.len())?;
     let install_name = opts.install_name.map(|s| s.to_string()).unwrap_or_else(|| output.display().to_string());
     let id_dylib_size = command_string_size::<24>(install_name.len(), "install name")?;
     let unixthread_size = 8
@@ -243,6 +246,7 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         + match arch {
             Arch::Arm64 => ARM_THREAD_STATE64_COUNT,
             Arch::X86_64 => X86_THREAD_STATE64_COUNT,
+            Arch::Arm => ARM_THREAD_STATE_COUNT,
         } * 4; // cmd + state header + registers
     const DYLD_PATH: &str = "/usr/lib/dyld";
     let dylinker_size = command_string_size::<12>(DYLD_PATH.len(), "dynamic-linker path")?;
@@ -251,14 +255,22 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         checked_command_sum(total, size, "Mach-O dependency load commands exceed u32")
     })?;
     let data_cmds_size = data_groups.iter().try_fold(0u32, |total, group| {
-        checked_command_sum(total, segment_command_size(group.len())?, "Mach-O data-segment commands exceed u32")
+        checked_command_sum(total, segment_command_size(arch, group.len())?, "Mach-O data-segment commands exceed u32")
     })?;
     let fixed_command_sizes = [
-        text_segment_size,        // __TEXT
-        data_cmds_size,           // __DATA_CONST, __DATA
-        segment_command_size(0)?, // __LINKEDIT
-        if opts.init_routine { bald_macho_core::ROUTINES_64_CMD_SIZE } else { 0 },
-        if opts.header.encryptable { bald_macho_types::ENCRYPTION_INFO_64_CMD_SIZE } else { 0 },
+        text_segment_size,              // __TEXT
+        data_cmds_size,                 // __DATA_CONST, __DATA
+        segment_command_size(arch, 0)?, // __LINKEDIT
+        if opts.init_routine {
+            if arch.is_64() { bald_macho_core::ROUTINES_64_CMD_SIZE } else { ROUTINES_CMD_SIZE }
+        } else {
+            0
+        },
+        if opts.header.encryptable {
+            if arch.is_64() { ENCRYPTION_INFO_64_CMD_SIZE } else { ENCRYPTION_INFO_CMD_SIZE }
+        } else {
+            0
+        },
         SYMTAB_CMD_SIZE,
         if opts.header.no_dysymtab { 0 } else { DYSYMTAB_CMD_SIZE },
         if opts.header.no_version_command {
@@ -310,10 +322,10 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         );
     // arm64e's authenticated pointers exist only as chained fixups, which
     // replace LC_DYLD_INFO_ONLY with two linkedit_data_commands.
-    let chained = mode.has_dyld() && (opts.chained_fixups || arm64e);
+    let chained = arch.is_64() && mode.has_dyld() && (opts.chained_fixups || arm64e);
     let dyld_meta_size = if chained { 2 * LINKEDIT_DATA_CMD_SIZE } else { DYLD_INFO_CMD_SIZE };
     let rpaths_sz = rpaths_size(opts.rpaths)?;
-    let page_zero_size = if opts.header.pagezero_size == Some(0) { 0 } else { segment_command_size(0)? };
+    let page_zero_size = if opts.header.pagezero_size == Some(0) { 0 } else { segment_command_size(arch, 0)? };
     let mode_command_sizes: &[u32] = if dylib {
         &[dyld_meta_size, load_dylibs_size, rpaths_sz, if bundle { 0 } else { id_dylib_size }]
     } else if dynamic_exe {
@@ -347,7 +359,8 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         };
         explicit.max(max)
     };
-    let header_and_cmds = 32u64
+    let header_and_cmds = arch
+        .header_size()
         .checked_add(u64::from(sizeofcmds))
         .and_then(|size| size.checked_add(headerpad))
         .context("Mach-O header and command padding exceed u64")?;

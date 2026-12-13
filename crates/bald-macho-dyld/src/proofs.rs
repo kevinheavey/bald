@@ -43,7 +43,8 @@ fn two_rebases_use_a_run_only_for_adjacent_locations_in_the_same_segment() {
     assert!(
         encode_sorted_rebases(
             &mut bytes,
-            super::SortedRebases::new(&mut [entry(0, offset), entry(segment, other)]).unwrap()
+            super::SortedRebases::new(&mut [entry(0, offset), entry(segment, other)]).unwrap(),
+            8,
         )
         .is_ok()
     );

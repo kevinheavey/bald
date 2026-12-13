@@ -1,3 +1,5 @@
+pub mod arm;
+
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 
@@ -8,10 +10,10 @@ use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_loh::{relocation_field, relocation_field32};
 use bald_macho_names::{NameId, ObjectNames};
+use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, own_reloc_target, reloc_target, section_in_addr,
 };
-use bald_macho_types::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21,
     ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,

@@ -22,6 +22,7 @@ fn object(cpu: i32) -> MachoObject<'static> {
             alignment_offset: 0,
             flags: 0,
             input_section: InputSectionId::from_usize_unchecked(index),
+            reloc_values: vec![],
             relocs: Vec::new(),
             rewritten: None,
         })

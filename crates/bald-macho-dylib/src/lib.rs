@@ -10,7 +10,7 @@ use bald_macho_read::{array_bounds, command_iter, filetype, read_at, validate_st
 use bald_macho_types::{
     DyldInfoCommand, DylibCommand, LC_DYLD_EXPORTS_TRIE, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_ID_DYLIB,
     LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_DYLIB, MH_DYLIB_STUB, MH_EXECUTE,
-    MachHeader64, Nlist64, SymtabCommand,
+    MachHeader64, SymtabCommand,
 };
 /// A shared library on the link line: its install name (recorded as an
 /// `LC_LOAD_DYLIB` dependency) and the set of symbols it exports.
@@ -118,7 +118,8 @@ fn dylib_slice<'a, const EXECUTABLE: bool>(
 }
 
 fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
-    let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
+    let hdr: MachHeader64 = bald_macho_read::read_header(data)?;
+    let arm = hdr.magic == bald_macho_types::MH_MAGIC;
     if hdr.cputype != cputype {
         bail!("{name}: Mach-O dylib architecture does not match the requested CPU");
     }
@@ -209,22 +210,20 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
     // An export command is authoritative even when it exports nothing.
     // Only older dylibs without one use the external-defined symbol table.
     if let Some((symoff, nsyms, stroff, strsize)) = symtab.filter(|_| !has_export_trie) {
+        let segment = if arm { bald_macho_types::LC_SEGMENT } else { bald_macho_types::LC_SEGMENT_64 };
         for (_, lc, command) in command_iter(data, &hdr)? {
-            if lc.cmd == bald_macho_types::LC_SEGMENT_64 {
-                let segment: bald_macho_types::SegmentCommand64 = read_at(command, 0, "segment")?;
-                array_bounds::<80>(command, 72, segment.nsects as usize, "dylib sections")?;
-                for index in 0..segment.nsects as usize {
-                    let section: bald_macho_types::Section64 = read_at(command, 72 + index * 80, "section")?;
-                    section_kinds.push(section.flags & bald_macho_types::SECTION_TYPE);
+            if lc.cmd == segment {
+                for section in bald_macho_read::section_headers(command, arm)? {
+                    section_kinds.push(section?.flags & bald_macho_types::SECTION_TYPE);
                 }
             }
         }
-        array_bounds::<16>(data, symoff, nsyms, "dylib symbol table")?;
         let strtab_end = array_bounds::<1>(data, stroff, strsize, "dylib string table")?;
         let strtab = &data[stroff..strtab_end];
         validate_string_table(name, strtab, "dylib string table")?;
-        for i in 0..nsyms {
-            let sym: Nlist64 = read_at(data, symoff + i * 16, "dylib symbol")?;
+        let entries = bald_macho_read::symbols(data, symoff, nsyms, arm, "dylib symbol table")?;
+        for (i, sym) in entries.enumerate() {
+            let sym = sym?;
             if sym.n_strx as usize >= strtab.len() {
                 let offset = sym.n_strx;
                 bail!("{name}: dylib symbol {i} name offset {offset} is outside its string table");

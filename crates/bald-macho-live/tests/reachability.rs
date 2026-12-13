@@ -29,6 +29,7 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
             align_pow2: 2,
             flags: 0,
             relocs: vec![],
+            reloc_values: vec![],
             rewritten: None,
         })
         .collect();
@@ -68,6 +69,7 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
             align_pow2: 2,
             flags: 0,
             relocs: vec![],
+            reloc_values: vec![],
             rewritten: None,
         })
         .collect();
