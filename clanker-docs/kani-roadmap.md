@@ -1153,12 +1153,64 @@ preparation paths matched the previous implementations.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | — | Crash durability depends on filesystem rename and persistence semantics. Use fault injection at each filesystem call, reopen after failure and compare complete old or new contents. A model that assumes an atomic rename cannot establish durability. |
+| ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L141) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L146) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L150) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-unix/src/proofs.rs#L8) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-unix/src/proofs.rs#L59) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L56) | — | Actual plugin process behavior belongs in local-versus-isolated LLVM integration tests. Compare outputs and failure reporting with a child exit. The pure ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L66) | — | Library compression behavior needs an independent decompressor over real frames and corrupt fixtures. Do not replace the codec by an identity function to count a proof. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L313) | — | The fastest worker policy depends on the host and workload. Measure representative links across core counts and cache states. Keep deterministic mask arithmetic separate. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L214) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
+
+### ALT1 publication and cleanup
+
+The [production publication code](../crates/bald-atomic-write/src/lib.rs#L50)
+makes the decisions for both APIs. Kani 0.68.0 checked a single publication
+against a model with a missing destination, regular file, directory or
+symlink. It varied creation, writing, metadata lookup, exchange and rename
+results independently. The model treats a failed write as a partial image
+and successful rename and exchange as atomic. It assumes failed operations
+leave the destination unchanged and an armed guard can remove its file.
+
+The proofs check that only a completed write can reach publication,
+that exchange is attempted only for a known regular file, and that
+fallback and error propagation agree with the final destination.
+After exchange the guard removes the old generation. After rename a
+different creator can immediately reuse the source name. The guard must
+leave it alone. The client now disables cleanup directly because
+`TempPath::keep` can set attributes at that name on Windows.
+
+Both proofs reached all their goals (7 ordinary, 11 exchange). Kani
+caught five mutations covering ignored writer and rename errors, an
+armed guard after rename, exchange on a non-regular destination and
+skipping fallback on exchange failure.
+
+On Linux x86-64 all 13 native tests passed 50 consecutive runs on
+OverlayFS and a separate run on tmpfs.
+
+- [Faults and interruptions](../crates/bald-atomic-write/src/failures.rs)
+  include failing rename after failed metadata lookup and recreating the
+  temporary name with a read-only file. A child exits at each of four
+  stages with either API and both absent and existing destinations.
+- The [reader race](../crates/bald-atomic-write/tests/exchange.rs) now
+  exercises both APIs. The [overlap test](../crates/bald-atomic-write/tests/overlap.rs)
+  pauses two writers after 4,095 bytes, then releases them in turn.
+  Eight cases cover both APIs for each writer and acceptance or rejection
+  of the second image. Fresh opens see the latest successful publication.
+  Handles opened earlier retain their complete generation. A syscall trace
+  confirmed six ordinary renames and six successful exchanges in one run.
+
+In isolated copies, the native tests also caught truncating the image,
+ignoring the writer's error, exchanging a symlink and leaving the guard
+armed after rename.
+
+The native checks cover the live filesystem. Power loss, persistence after
+reboot and platform-specific behavior on other hosts remain outside this run.
+Reproduce the proofs, mutation checks and native suite with
+
+```sh
+python3 scripts/kani.py --parallel bald-atomic-write
+python3 scripts/kani-mutations.py ALT1
+cargo test --locked -p bald-atomic-write
+```
 
 ### ALT2 cancellation and token accounting
 

@@ -19,3 +19,7 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 [bald-jobserver-unix]
 "proofs::cancellation_returns_the_exact_bytes" = 4
 "proofs::transient_errors_retry_only_the_unsent_byte" = 3
+
+[bald-atomic-write]
+"proofs::ordinary_publication_preserves_the_previous_generation_on_error" = 7
+"proofs::exchange_or_fallback_publishes_once_and_cleans_up" = 11

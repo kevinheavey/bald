@@ -189,3 +189,8 @@ ALT2.late	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tok
 ALT2.idle	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.split_off(self.tokens.len() - count)	self.tokens.split_off(count)	batch.len() == idle
 ALT2.byte	jobserver-unix/tokens.rs	cancellation_returns_the_exact_bytes	self.tokens.push(token);	self.tokens.push(token | 1);	token == bytes[index]
 ALT2.retry	jobserver-unix/tokens.rs	transient_errors_retry_only_the_unsent_byte	error != ErrorKind::Interrupted && error != ErrorKind::WouldBlock	error != ErrorKind::Interrupted	sent == bytes.len()
+ALT1.write	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	write(&mut file)?;	let _ = write(&mut file);	temporary.name.get() == Entry::Complete
+ALT1.rename	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	rename(&temporary)?;	let _ = rename(&temporary);	result == expected
+ALT1.cleanup	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	disarm(temporary);	drop((temporary, disarm));	scratch.get() == if moved { Entry::Reused } else { Entry::Missing }
+ALT1.regular	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	matches!(regular(), Ok(true))	regular().is_ok()	exchanged == eligible
+ALT1.fallback	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	exchange(&file).is_ok()	{ exchange(&file)?; true }	renamed == (ready && !swapped)
