@@ -49,7 +49,7 @@ jobs:
             [[ "$MUTATIONS" == true ]] || planner+=(--proofs-only)
             matrix=$("${planner[@]}" --all)
           elif [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && git fetch --no-tags --depth=1 origin "$BASE"; then
-            matrix=$(git diff --no-renames --name-only -z "$BASE" HEAD | "${planner[@]}")
+            matrix=$(git diff --no-renames --name-only -z "$BASE" HEAD | "${planner[@]}" --base "$BASE")
           else
             echo "Base unavailable. Checking the whole repository."
             matrix=$("${planner[@]}" --all)

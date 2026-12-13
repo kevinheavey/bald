@@ -9,7 +9,7 @@ use std::mem::ManuallyDrop;
 
 // Model the file reader's answer. Other fixture names are sentinels: reading
 // them would mean the parser did I/O on a successful or already fixed route.
-fn input_evidence(state: &ParseState<'_>) -> Option<InputFormat> {
+fn input_evidence(_: &bald_par::Par, state: &ParseState<'_>) -> Option<InputFormat> {
     let [input] = state.input.inputs.as_slice() else { panic!("expected one positional input") };
     let InputKind::File(name) = &input.kind else { panic!("expected a file") };
     match name.as_ref() {
@@ -35,13 +35,27 @@ pub fn empty_format(_: std::fmt::Arguments<'_>) -> String {
 }
 pub fn discard_error(_: &mut anyhow::Error) {}
 
+type Detect = fn(&bald_par::Par, &ParseState<'_>) -> Option<InputFormat>;
+
+// CBMC also considers unrelated two-argument callbacks for this indirect
+// call. Prove which function the parser supplied before calling it directly.
+pub fn checked_detector(detect: Detect, par: &bald_par::Par, state: &ParseState<'_>) -> Option<InputFormat> {
+    assert!(std::ptr::fn_addr_eq(detect, input_evidence as Detect));
+    input_evidence(par, state)
+}
+
 #[kani::proof]
+#[kani::stub(bald_args_parse_macho::dylib_versions::call_detector, checked_detector)]
 #[kani::stub(bald_args_values::parse_dylib_version, numeric)]
 #[kani::stub(std::fmt::format, empty_format)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, discard_error)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(32)]
 fn version_failures_preserve_the_recognized_format_for_diagnostic_dispatch() {
+    bald_par::Par::enter(check_version_dispatch);
+}
+
+fn check_version_dispatch(par: &bald_par::Par) {
     let mut state = ManuallyDrop::new(ParseState::default());
     let (linking, bad, native): (bool, bool, bool) = kani::any();
     let initial = match kani::any::<u8>() {
@@ -63,7 +77,11 @@ fn version_failures_preserve_the_recognized_format_for_diagnostic_dispatch() {
     assert!(versions.take_option("-current_version", &mut [if bad { "bad" } else { "1" }].into_iter()));
     let mut frontend = initial;
     let target = if linking {
-        Target::for_link(&mut frontend, input_evidence).for_driver(if native { Driver::Native } else { Driver::Elf })
+        Target::for_link(&mut frontend, input_evidence, par).for_driver(if native {
+            Driver::Native
+        } else {
+            Driver::Elf
+        })
     } else {
         Target::Options
     };

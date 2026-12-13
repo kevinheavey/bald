@@ -18,6 +18,12 @@ pub enum Target<'a> {
 
 type Detect = fn(&bald_par::Par, &ParseState<'_>) -> Option<InputFormat>;
 
+// Keep the indirect call isolated for the input priority proof.
+#[inline(always)]
+fn call_detector(detect: Detect, par: &bald_par::Par, state: &ParseState<'_>) -> Option<InputFormat> {
+    detect(par, state)
+}
+
 impl<'a> Target<'a> {
     pub fn for_link(frontend: &'a mut Option<InputFormat>, detect: Detect, par: &'a bald_par::Par) -> Self {
         match *frontend {
@@ -40,7 +46,7 @@ impl<'a> Target<'a> {
             Self::Options => false,
             Self::Macho => true,
             Self::Inputs(frontend, detect, par) => {
-                *frontend = detect(par, state);
+                *frontend = call_detector(detect, par, state);
                 *frontend == Some(InputFormat::Macho)
             }
         }

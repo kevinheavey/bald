@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
 """Select Kani suites and mutation cases for a change, without running Cargo.
 
-git diff --name-only --no-renames -z BASE HEAD | python3 scripts/kani-changes.py
+git diff --name-only --no-renames -z BASE HEAD | python3 scripts/kani-changes.py --base BASE
 
 Report both ends of a move. A deleted file is attributed to its former
 crate by path. If a whole crate disappeared, the new dependency graph
@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tomllib
 
@@ -83,6 +84,23 @@ def select(root, paths, suites, cases):
     return {"crates": sorted(suites), "mutations": sorted(cases)}
 
 
+def scope_lockfile(paths, before, after):
+    # A manifest edit already checks the package and its consumers. Only
+    # discount the corresponding local entries. Keep the global fallback
+    # for registry, git, vendored, indirect and lockfile format changes.
+    manifests = {path.split("/")[1] for path in paths
+                 if path.startswith("crates/") and path.count("/") == 2 and path.endswith("/Cargo.toml")}
+
+    def unrelated(lock):
+        data = tomllib.loads(lock)
+        data["package"] = [p for p in data["package"] if "source" in p or p["name"] not in manifests]
+        return data
+
+    if manifests and unrelated(before) == unrelated(after):
+        return [path for path in paths if path != "Cargo.lock"]
+    return paths
+
+
 def changed_paths(raw):
     if raw and not raw.endswith(b"\0"):
         raise SystemExit("expected NUL-terminated paths from git diff -z")
@@ -112,6 +130,7 @@ def matrix(selection, cases, split_cases):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="commit at the base of the supplied diff, for Cargo.lock comparison")
     parser.add_argument("--matrix", action="store_true", help="emit the Actions job matrix")
     parser.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
     parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
@@ -122,7 +141,13 @@ def main():
     if args.all:
         selection = {"crates": suites, "mutations": sorted(cases)}
     else:
-        selection = select(ROOT, changed_paths(sys.stdin.buffer.read()), suites, cases)
+        paths = changed_paths(sys.stdin.buffer.read())
+        if "Cargo.lock" in paths and args.base:
+            old = subprocess.run(["git", "cat-file", "blob", f"{args.base}:Cargo.lock"],
+                                 cwd=ROOT, stdout=subprocess.PIPE, text=True)
+            if old.returncode == 0:
+                paths = scope_lockfile(paths, old.stdout, (ROOT / "Cargo.lock").read_text())
+        selection = select(ROOT, paths, suites, cases)
     if args.proofs_only:
         selection["mutations"] = []
     result = matrix(selection, cases, mutations["select"]) if args.matrix else selection

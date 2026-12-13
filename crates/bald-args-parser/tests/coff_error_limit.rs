@@ -1,10 +1,5 @@
 #![cfg(kani)]
 
-#[allow(dead_code)]
-mod coff_limit {
-    include!("../src/coff_limit.rs");
-}
-
 use bald_args_diagnostics::Diagnostics;
 use bald_args_state::ParseState;
 use std::mem::ManuallyDrop;
@@ -36,7 +31,7 @@ fn only_owned_error_limits_replace_the_winning_value_and_error() {
         let (word, value, selects_coff) = choice();
         let owned = word != "file.obj" && (named || selected || selects_coff);
         let had_error = invalid.is_some();
-        assert_eq!(coff_limit::handle(word, named, &mut state, &diagnostics), owned);
+        assert_eq!(bald_args_coff_error_limit::handle(word, named, &mut state, &diagnostics), owned);
         if owned {
             invalid = if value.is_none() { Some(word) } else { None };
             expected_limit = value.unwrap_or(20);
