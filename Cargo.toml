@@ -338,7 +338,7 @@ bald-elf-reserved-symbols = { path = "crates/bald-elf-reserved-symbols", version
 bald-elf-reuse = { path = "crates/bald-elf-reuse", version = "4.0.0" }
 bald-elf-rpath = { path = "crates/bald-elf-rpath", version = "1.0.0" }
 bald-elf-s390x = { path = "crates/bald-elf-s390x", version = "1.0.0" }
-bald-elf-script-constraints = { path = "crates/bald-elf-script-constraints", version = "7.0.0" }
+bald-elf-script-constraints = { path = "crates/bald-elf-script-constraints", version = "8.0.0" }
 bald-elf-section-contracts = { path = "crates/bald-elf-section-contracts", version = "6.0.0" }
 bald-elf-section-edits = { path = "crates/bald-elf-section-edits", version = "1.0.0" }
 bald-elf-section-table = { path = "crates/bald-elf-section-table", version = "2.1.0" }
@@ -1305,7 +1305,7 @@ bald-script-pattern-order = { path = "crates/bald-script-pattern-order", version
 bald-script-rejected = { path = "crates/bald-script-rejected", version = "5.0.0" }
 bald-script-relocation-inputs = { path = "crates/bald-script-relocation-inputs", version = "6.0.0" }
 bald-script-relro-types = { path = "crates/bald-script-relro-types", version = "1.0.0" }
-bald-script-sections = { path = "crates/bald-script-sections", version = "6.0.0" }
+bald-script-sections = { path = "crates/bald-script-sections", version = "6.1.0" }
 bald-script-sort-kind = { path = "crates/bald-script-sort-kind", version = "1.0.0" }
 bald-script-sort-policy = { path = "crates/bald-script-sort-policy", version = "1.0.0" }
 bald-script-sort-section = { path = "crates/bald-script-sort-section", version = "5.0.0" }

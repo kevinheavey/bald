@@ -82,6 +82,7 @@ fn forward_membership_skips_rejected_descriptions() {
             .unwrap()
             .sections
             .unwrap();
+            let sections = sections.freeze();
             sections.decide_constraints(&[(writable, vec![0])]);
             assert!(sections.dropped(0));
             let mut text = output(4096);

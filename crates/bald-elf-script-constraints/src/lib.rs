@@ -9,12 +9,13 @@ pub fn present(sections: &Sections) -> bool {
 
 pub fn decide(
     par: &bald_par::Par,
-    sections: &Sections,
+    sections: bald_script_sections::Frozen<&Sections>,
     files: &[FileRef<'_>],
     synthetic: bald_layout_bin_names::SyntheticPolicy,
     relocatable: bool,
     live: Option<(&[Option<Vec<bool>>], &bald_resolve_types::Resolution<'_>)>,
 ) {
+    let sections = &sections;
     if !present(sections) {
         return;
     }

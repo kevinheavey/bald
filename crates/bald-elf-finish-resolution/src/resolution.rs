@@ -113,14 +113,15 @@ pub fn run<'link>(
         Vec::new()
     };
     let force_undefined = if wrapper_roots.is_empty() { force_undefined } else { &wrapper_roots };
+    let script_layout = resolve.script.as_deref();
     let late_constraints =
-        gc.enabled && resolve.symbols.ld_lld && resolve.script.is_some_and(bald_elf_script_constraints::present);
-    if let Some(sections) = resolve.script {
+        gc.enabled && resolve.symbols.ld_lld && script_layout.is_some_and(bald_elf_script_constraints::present);
+    if let Some(sections) = &resolve.script {
         if let Some(first) = files.first() {
             bald_layout_bin_names::bind_linker_file(sections, first.origin.source(first.name));
         }
         if !late_constraints {
-            bald_elf_script_constraints::decide(par, sections, files, synthetic, resolve.relocatable, None);
+            bald_elf_script_constraints::decide(par, *sections, files, synthetic, resolve.relocatable, None);
         }
     }
     let overlap_gc = gc.enabled
@@ -130,9 +131,9 @@ pub fn run<'link>(
         && (resolve.wrap.is_empty() || !resolve.symbols.ld_lld)
         && !files.iter().any(|file| file.versioned_globals);
     let just_symbols = Vec::new();
-    let mut script_symbols = resolve.script.map(|sections| sections.symbols()).unwrap_or_default();
+    let mut script_symbols = script_layout.map(|sections| sections.symbols()).unwrap_or_default();
     script_symbols.extend(layout_control.order_symbols().map(|name| (name.as_bytes(), false, false)));
-    let mut script_reads = resolve.script.map(bald_script_gc_roots::script_reads).unwrap_or_default();
+    let mut script_reads = script_layout.map(bald_script_gc_roots::script_reads).unwrap_or_default();
     if !script_reads.provides.is_empty() {
         script_reads.extend_always(undefined.iter().map(|name| name.as_bytes()));
         script_reads.extend_always(require_defined.names.iter().map(String::as_bytes));
@@ -154,13 +155,12 @@ pub fn run<'link>(
             bald_elf_reserved_symbols::eh_frame_hdr(
                 &mid,
                 files,
-                resolve.script,
+                script_layout,
                 &mut script_symbols,
                 resolve.allow_multiple_definitions,
             )?;
         }
-        let rejected = resolve
-            .script
+        let rejected = script_layout
             .filter(|script| late_constraints || script.has_dropped())
             .map(|script| {
                 if late_constraints {
@@ -202,7 +202,7 @@ pub fn run<'link>(
                 }
             }
         }
-        default_bounds(resolve.script, &mut result, resolve.relocatable);
+        default_bounds(script_layout, &mut result, resolve.relocatable);
         if let Some(policy) = archive_visibility.filter(|_| !resolve.symbols.ld_lld || !resolve.relocatable) {
             bald_elf_common_policy::hide_excluded(
                 par,
@@ -290,7 +290,7 @@ pub fn run<'link>(
                         gc.entry,
                         (
                             resolve.symbols.ld_lld,
-                            resolve.script.is_some_and(|script| script.insert().is_none() && !script.default_precedes),
+                            script_layout.is_some_and(|script| script.insert().is_none() && !script.default_precedes),
                             resolve.relocatable,
                             record,
                         ),
@@ -437,12 +437,12 @@ pub fn run<'link>(
             resolve.symbols.ld_lld && !resolve.relocatable,
             resolve.no_undefined,
             resolve.unresolved,
-            resolve.script,
+            script_layout,
         );
     }
     let undefined = with_roots.as_deref().unwrap_or(undefined);
     bald_script_gc_roots::discarded_alias_values(&mut resolution, files, &discarded, resolve.symbols.ld_lld);
-    if !late_constraints && let Some(script) = resolve.script {
+    if !late_constraints && let Some(script) = script_layout {
         bald_gc_start_stop::unbracket_script(
             files,
             &discarded,
@@ -476,10 +476,10 @@ pub fn run<'link>(
             },
         )?;
     }
-    if late_constraints && let Some(script) = resolve.script {
+    if late_constraints && let Some(script) = &resolve.script {
         bald_elf_script_constraints::decide(
             par,
-            script,
+            *script,
             files,
             synthetic,
             resolve.relocatable,
@@ -498,14 +498,14 @@ pub fn run<'link>(
         );
     }
     if resolve.allocate_common {
-        discard_common(par, diag, resolve.script, files, &discarded, &mut resolution)?;
+        discard_common(par, diag, script_layout, files, &discarded, &mut resolution)?;
     }
     bald_elf_section_edits::check_script_discarded_references(
         par,
         (diag, resolve.symbols.ld_lld, resolve.relocatable),
         resolve.noinhibit_exec,
         resolve.shared && !resolve.no_undefined,
-        (!resolve.relocatable || !resolve.symbols.ld_lld).then_some(resolve.script),
+        (!resolve.relocatable || !resolve.symbols.ld_lld).then_some(script_layout),
         files,
         &discarded,
         &mut resolution,
@@ -514,7 +514,7 @@ pub fn run<'link>(
         &mut resolution,
         files,
         &discarded,
-        resolve.script,
+        script_layout,
         resolve.symbols.ld_lld,
         resolve.relocatable,
     )?;
@@ -534,7 +534,7 @@ pub fn run<'link>(
         gc_sections: gc.enabled,
         pic: resolve.pic,
         relocatable: resolve.relocatable,
-        script: resolve.script,
+        script: script_layout,
         files,
         discarded: &discarded,
         unresolved: resolve.unresolved,
@@ -571,7 +571,7 @@ pub fn run<'link>(
         bald_gc_state::report::collected_sections(files, (&before, &discarded), &commons, !gc.lld, &mut writer)?;
         writer.flush()?;
     }
-    if let Some(script) = resolve.script {
+    if let Some(script) = script_layout {
         let kinds =
             bald_elf_absolute_assignments::absolute_assignments(script, files, &resolution, resolve.symbols.ld_lld);
         resolution.moving_absolute_assigned = kinds.moving_absolute(resolve.symbols.ld_lld);

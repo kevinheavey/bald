@@ -5,6 +5,7 @@ fn check(ordinary: bool, present: bool, keep: bool) {
     let input = if ordinary { ".zero" } else { ".got" };
     let selector = if keep { format!("KEEP(*({input}))") } else { format!("*({input})") };
     let script=bald_script_parse::parse(&format!("PHDRS {{ bad PT_LOAD; good PT_LOAD; }} SECTIONS {{ .empty 0x8000 : {{ {selector} }} .drop : ONLY_IF_RW {{ *(.text) }} :bad .text 0x10000 : {{ *(.text) }} .data : {{ *(.data) }} :good }}")).unwrap().sections.unwrap();
+    let script = script.freeze();
     script.decide_constraints(&[(false, vec![1])]);
     let mut out = OutSecs::default();
     let empty = out.get_script_sec(b".empty", SHF_ALLOC, SHT_PROGBITS, 0);

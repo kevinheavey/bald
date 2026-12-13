@@ -265,7 +265,7 @@ pub fn finish_link_expanded<'link>(
                 symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
                 undef_action: args.elf.linking.undef_action,
                 wrap: &args.elf.dynamic.wrap,
-                script: args.elf.script.script_sections.as_deref(),
+                script: args.elf.script.script_sections.as_ref().map(|script| script.freeze_shared()),
             },
             lto_undefined: &lto_undefined,
             archive_visibility: archive_visibility.as_ref(),
