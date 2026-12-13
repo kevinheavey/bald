@@ -475,8 +475,7 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
          __attribute__((visibility(\"hidden\"))) int lt1(void) __attribute__((ifunc(\"resolve\")));\n\
          int (*lib1p1)(void) = lt1;\nint libtest(void) { return lt1() + lib1p1(); }\n",
     );
-    let lib = t.path("libil.so");
-    assert_success(&link_with(driver(&t, "gcc"), &["-m32", "-shared"], &[&lib_object], &lib));
+    let lib = driver_link_inputs(&t, "gcc", &["-m32", "-shared"], &[&lib_object], "libil.so");
     let main = gcc_with(
         &t,
         &["-m32", "-O2"],
@@ -484,11 +483,7 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
         "#include <stdio.h>\nextern int (*lib1p1)(void);\nint libtest(void);\n\
          int main(void) { printf(\"%d %d\\n\", lib1p1(), libtest()); return 0; }\n",
     );
-    let exe = t.path("m");
-    assert_success(&link_with(driver(&t, "gcc"), &["-m32"], &[&main, &lib], &exe));
-    let out = run_with_library_path(&exe, t.dir.path());
-    assert!(out.status.success(), "{out:?}");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "11 22\n");
+    assert_i386_output(&t, &[&main, &lib], "m", "11 22\n");
 }
 
 /// PR ld/13675: i386 code padding used multi-byte NOPs (`0f 1f ...`), which
