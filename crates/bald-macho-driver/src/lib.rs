@@ -18,26 +18,12 @@ use bald_macho_relink_probe::cached_foreign_relink;
 use bald_output_io::{OutputMode, OutputTransaction, write_artifact, write_file};
 use bald_timing::Timer;
 use rustc_hash::FxHashSet;
-use std::path::Path;
 pub struct LinkRequest<'view, 'arg> {
     pub load: LoadRequest<'view, 'arg>,
-    /// `-o` as named, which reports name whatever path the bytes go to.
-    pub output_name: &'view Path,
     pub output_transaction: &'view OutputTransaction,
-    pub strip_all: bool,
-    pub strip_debug: bool,
-    pub discard_locals: bool,
-    pub icf: IcfArg,
-    pub soname: Option<&'view str>,
     pub force_common: bool,
-    pub rpaths: &'view [String],
-    pub map_file: Option<&'view Path>,
-    /// `-static`: an executable that loads no dylib, not even libSystem.
-    pub static_executable: bool,
     /// No thread count was configured, so a large link may use every core.
     pub widen_pool: bool,
-    /// `--stats`: say why a relink could not reuse the output.
-    pub stats: bool,
 }
 /// Loaded input relocations from which a link runs on every core; see
 /// `link_inner`.
@@ -68,18 +54,19 @@ pub fn link(
 /// Validate before cache replay, LTO or writing any artifacts.
 fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Result<OutputKind> {
     let args = request.load.options;
-    let relocatable = request.load.relocatable;
+    let common = request.load.common;
+    let relocatable = common.relocatable;
     if let Some(message) = args.platform_error(relocatable) {
         return Err(bald_error::message(ErrorKind::InvalidInput, message));
     }
-    let kind = OutputKind::from_flags(request.load.shared, args.bundle);
+    let kind = OutputKind::from_flags(common.shared, args.bundle);
     let executable = !relocatable && kind == OutputKind::Executable;
-    let static_output = executable && request.static_executable;
+    let static_output = executable && args.static_executable;
     let conflict = if args.stack_size.is_some() && !executable {
         Some("-stack_size requires an executable output")
     } else if args.pagezero_size.is_some_and(|size| size != 0) && !executable {
         Some("-pagezero_size requires an executable output when nonzero")
-    } else if !request.rpaths.is_empty() && (relocatable || static_output) {
+    } else if !common.rpath.is_empty() && (relocatable || static_output) {
         Some("-rpath requires a dynamic final linked image")
     } else if !args.dyld_env.is_empty() && (!executable || static_output) {
         Some("-dyld_env can only be used when creating executable output with dyld")
@@ -89,7 +76,7 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
         Some("-r and -dead_strip cannot be used together")
     } else if relocatable && args.client_name.is_some() {
         Some("-client_name requires a final linked image")
-    } else if request.load.init.is_some() && (kind != OutputKind::Dylib || relocatable) {
+    } else if common.init.is_some() && (kind != OutputKind::Dylib || relocatable) {
         Some("-init requires -dylib")
     } else {
         None
@@ -98,7 +85,7 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
         return Err(bald_error::message(ErrorKind::InvalidInvocation, message));
     }
     if relocatable {
-        if request.map_file.is_some() {
+        if common.map_file.is_some() {
             return Err(bald_error::message(ErrorKind::UnsupportedFeature, "-map is not supported with Mach-O -r"));
         }
         args.validate_partial_options().map_err(anyhow::Error::msg).with_kind(ErrorKind::UnsupportedFeature)?;
@@ -116,41 +103,23 @@ fn link_inner(
     kind: OutputKind,
     timer: &mut Timer,
 ) -> Result<()> {
-    let LinkRequest {
-        load: load_request,
-        output_name,
-        output_transaction,
-        strip_all,
-        strip_debug,
-        discard_locals,
-        icf,
-        soname,
-        force_common,
-        rpaths,
-        map_file,
-        static_executable,
-        widen_pool,
-        stats,
-    } = request;
-    let LoadRequest {
-        output,
-        inputs,
-        lib_dirs,
-        entry,
-        shared,
-        relocatable,
-        incremental,
-        init,
-        trace,
-        why_load,
-        options: macho_args,
-        undefined,
-        reexports,
-        ..
-    } = load_request;
+    let LinkRequest { load: load_request, output_transaction, force_common, widen_pool } = request;
+    let LoadRequest { common, entry, incremental, options: macho_args, undefined, reexports } = load_request;
+    let inputs = common.inputs.as_slice();
+    let output = common.output.as_path();
+    let output_name = common.output_name.as_path();
+    let map_file = common.map_file.as_deref();
+    let init = common.init.as_deref();
+    let soname = common.soname.as_deref();
+    let shared = common.shared;
+    let relocatable = common.relocatable;
+    let stats = common.stats;
+    let static_executable = macho_args.static_executable;
+    let strip_debug = common.strip_debug || common.strip_all;
+    let discard_locals = common.discard_locals || common.strip_all;
     bald_macho_driver_ld64::validate_namespace(macho_args, shared)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
-    let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, rpaths)[..];
+    let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, &common.rpath)[..];
     let executable = kind == OutputKind::Executable;
     let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
@@ -158,7 +127,7 @@ fn link_inner(
     let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
     bald_macho_driver_load::enable_copy_hashes(
         input_context,
-        !relocatable && !incremental && icf == IcfArg::None && !index_only && !emit_llvm,
+        !relocatable && !incremental && common.icf == IcfArg::None && !index_only && !emit_llvm,
     );
     // Null-link proofs cover the image, not LTO side files or full-link diagnostics.
     if bald_env::macho_zero_ar_date()
@@ -173,8 +142,8 @@ fn link_inner(
         && !macho_args.strict_auto_link
         && !macho_args.warn_dylib_install_name
         && !macho_args.no_pie
-        && !trace
-        && !why_load
+        && common.trace == 0
+        && !macho_args.why_load
         && macho_args.why_live.is_empty()
     {
         // An attempt counts from here (`Record::refused_as`), and its patch reads the
@@ -306,9 +275,9 @@ fn link_inner(
                                         },
                                         symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {
                                             header_symbol: kind.header_symbol(),
-                                            discard_locals: discard_locals || strip_all,
+                                            discard_locals,
                                             oso_prefix: macho_args.oso_prefix.as_deref(),
-                                            debug_map: !(strip_debug || strip_all),
+                                            debug_map: !strip_debug,
                                             exported: macho_args.exported_symbols.as_deref(),
                                             unexported: macho_args.unexported_symbols.as_deref(),
                                             aliases: &macho_args.aliases,
@@ -517,7 +486,7 @@ fn link_inner(
             &mut objects,
             platform_version,
             macho_args.demangle,
-            discard_locals,
+            common.discard_locals,
             macho_args.keep_private_externs,
             (force_common, macho_args.max_default_common_align.unwrap_or(15)),
             reuse.as_deref(),
@@ -563,7 +532,7 @@ fn link_inner(
                 .filter(|name| name.bytes().any(|byte| b"*?[".contains(&byte)))
                 .cloned()
                 .collect::<Vec<_>>(),
-            library_paths: lib_dirs,
+            library_paths: &common.lib_dirs,
             framework_paths: &macho_args.framework_dirs,
             no_default_search: macho_args.no_default_search,
             syslibroot: &macho_args.syslibroot,
@@ -661,26 +630,23 @@ fn link_inner(
     if macho_args.objc_stubs_small && target_cputype == bald_macho_types::CPU_TYPE_X86_64 {
         diagnostics.warn(format_args!("-objc_stubs_small is not supported on x86_64; using fast stubs"));
     }
+    let replan =
+        bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Macho);
     let mut options = MachoOpts {
+        args: macho_args,
         lto_hidden_definitions: &lto_hidden_definitions,
         lto_strong_references: &lto_strong_references,
         lto_facts: &lto_facts,
         lto_references: &lto_references,
-        replan: bald_relink_reuse::Session::open_derived(
-            input_context.cache_read(),
-            bald_relink_reuse::ReuseStore::Macho,
-        ),
+        replan: replan.as_deref(),
         #[cfg(unix)]
         early_output: Some(&output_file),
         #[cfg(not(unix))]
         early_output: None,
         retain_link: input_context.storage().is_one_shot(),
         record_patch: cfg!(unix) && !side_outputs && input_context.cache_read().is_enabled(),
-        warn_unused_dylibs: macho_args.warn_unused_dylibs,
         kind,
         entry,
-        demangle: macho_args.demangle,
-        platform_version: macho_args.platform.version,
         install_name: soname.or(macho_args.final_output.as_deref()).or_else(|| output_name.to_str()),
         // A non-PIE image is not slid, and so has no chained rebases.
         chained_fixups: !ld64.no_pie
@@ -695,22 +661,12 @@ fn link_inner(
         reexported_symbols: macho_args.reexported_symbols.as_deref(),
         order_file: order_file.as_deref(),
         rpaths,
-        ast_paths: &macho_args.ast_paths,
-        dead_strip: macho_args.dead_strip,
-        undefined_treatment: macho_args.undefined,
-        flat_namespace: macho_args.flat_namespace,
-        compatibility_version: macho_args.compatibility_version,
-        current_version: macho_args.current_version,
         sectcreate: &sectcreate,
-        sectalign: &macho_args.sectalign,
-        segprot: &macho_args.segprot,
         aliases: &macho_args.aliases,
-        headerpad: macho_args.headerpad,
-        headerpad_max: macho_args.headerpad_max,
-        strip_debug: strip_debug || strip_all,
+        strip_debug,
         init,
         emit_map: map_file.is_some(),
-        header: HeaderOptions {
+        header: &HeaderOptions {
             call_graph_profile_sort: !macho_args.no_call_graph_profile_sort,
             objc_stubs_small: macho_args.objc_stubs_small,
             encryptable: macho_args.encryptable.unwrap_or(matches!(macho_args.platform.version.0, 2 | 3 | 4 | 11)),
@@ -726,7 +682,7 @@ fn link_inner(
             dead_strippable_dylib: macho_args.dead_strippable_dylib,
             stack_size: macho_args.stack_size.unwrap_or(0),
             // Only a dylib carries LC_SUB_FRAMEWORK; see `bald_macho_driver_ld64::apply`.
-            umbrella: (macho_args.umbrella.clone()).filter(|_| kind == OutputKind::Dylib),
+            umbrella: macho_args.umbrella.as_deref().filter(|_| kind == OutputKind::Dylib),
             no_uuid: macho_args.no_uuid,
             no_function_starts: macho_args.no_function_starts.unwrap_or(static_output),
             no_code_signature: macho_args.no_adhoc_codesign.unwrap_or(
@@ -747,30 +703,24 @@ fn link_inner(
             init_offsets: macho_args.init_offsets,
             no_data_in_code: macho_args.no_data_in_code.unwrap_or(static_output),
             string_commands: ld64.string_commands,
-            segment_protections: macho_args.segprot.clone(),
+            segment_protections: &macho_args.segprot,
             data_const: macho_args.data_const,
             data_const_default: bald_macho_driver_ld64::data_const_by_default(macho_args.platform.version, ld64.no_pie),
-            section_renames: macho_args.section_renames.clone(),
-            segment_renames: macho_args.segment_renames.clone(),
+            section_renames: &macho_args.section_renames,
+            segment_renames: &macho_args.segment_renames,
             export_dynamic: macho_args.export_dynamic,
             deduplicate_strings: macho_args.deduplicate_strings,
             separate_cstring_literals: macho_args.separate_cstring_literals,
-            local_symbols: macho_args.local_symbols.clone(),
+            local_symbols: macho_args.local_symbols.as_ref().map(|(keep, patterns)| (*keep, patterns.as_slice())),
         },
         oso_prefix: oso_prefix.as_deref(),
-        dynamic_lookup: &macho_args.dynamic_lookup,
-        no_weak_imports: macho_args.no_weak_imports,
         max_default_common_align: macho_args.max_default_common_align.unwrap_or(15),
-        dead_strip_dylibs: macho_args.dead_strip_dylibs,
         loader_exports: &loader_exports,
         loader_weak_exports: &loader_weak_exports,
         previous_dylibs: &parsed_dylibs.previous_dylibs,
-        why_live: &macho_args.why_live,
         undefined,
-        static_executable,
-        no_compact_unwind: macho_args.no_compact_unwind,
-        discard_locals: discard_locals || strip_all,
-        icf: match icf {
+        discard_locals,
+        icf: match common.icf {
             IcfArg::None if macho_args.deduplicate.unwrap_or(macho_args.optimize > 0) => IcfMode::Deduplicate,
             IcfArg::None => IcfMode::None,
             IcfArg::Safe => IcfMode::Safe,
@@ -827,12 +777,11 @@ fn link_inner(
         bald_macho_map::input_library_names(map, libraries);
     }
     bald_macho_driver_load::report_copy_hashes(input_context, stats);
-    if let Some(reuse) = &options.replan {
+    if let Some(reuse) = replan {
         if stats {
             reuse.report();
         }
         // Saving hashes and writes every retained plan: a forked link does it after returning.
-        let reuse = reuse.clone();
         input_context.defer_before_cache(move |_, _| reuse.save());
     }
     for warning in &linked.warnings {

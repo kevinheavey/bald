@@ -221,7 +221,7 @@ pub struct DylibUse {
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct HeaderOptions {
+pub struct HeaderOptions<'a> {
     /// ld64.lld profile-guided atom ordering; enabled by the driver by default.
     pub call_graph_profile_sort: bool,
     /// Arm64 12-byte selector stubs which branch to the dispatcher.
@@ -237,7 +237,7 @@ pub struct HeaderOptions {
     /// `-stack_size`: LC_MAIN's stack size; 0 keeps the system default.
     pub stack_size: u64,
     /// `-umbrella`: LC_SUB_FRAMEWORK, naming the umbrella framework.
-    pub umbrella: Option<String>,
+    pub umbrella: Option<&'a str>,
     /// `-no_uuid`: no LC_UUID.
     pub no_uuid: bool,
     /// `-no_function_starts`: no LC_FUNCTION_STARTS.
@@ -267,24 +267,24 @@ pub struct HeaderOptions {
     /// LC_DYLD_ENVIRONMENT.
     pub string_commands: Vec<(u32, String)>,
     /// Segment protection overrides, including the header-bearing __TEXT.
-    pub segment_protections: Vec<(String, i32, i32)>,
+    pub segment_protections: &'a [(String, i32, i32)],
     /// `-data_const` (lld's sections move to __DATA_CONST) or
     /// `-no_data_const` (nothing does); without either, `data_const_default`.
     pub data_const: Option<bool>,
     pub data_const_default: bool,
     /// `-rename_section`, then `-rename_segment`.
-    pub section_renames: Vec<[String; 4]>,
-    pub segment_renames: Vec<(String, String)>,
+    pub section_renames: &'a [[String; 4]],
+    pub segment_renames: &'a [(String, String)],
     /// `-export_dynamic`: an executable's globals are dead-strip roots.
     pub export_dynamic: bool,
     /// `--deduplicate-strings` / `--no-deduplicate-strings`, when given.
     pub deduplicate_strings: Option<bool>,
     pub separate_cstring_literals: bool,
     /// `-non_global_symbols_(no_)strip_list`: (keep the matches, patterns).
-    pub local_symbols: Option<(bool, Vec<BytePattern>)>,
+    pub local_symbols: Option<(bool, &'a [BytePattern])>,
 }
 
-impl HeaderOptions {
+impl HeaderOptions<'_> {
     /// Load commands these add to the fixed set, less those they remove.
     pub fn command_count_change(&self, mode: OutputMode) -> i32 {
         i32::from(matches!(mode, OutputMode::Dylib) && self.umbrella.is_some())
@@ -330,8 +330,10 @@ pub struct LtoFacts {
     pub references: Vec<(Vec<u8>, bool)>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct MachoOpts<'a> {
+    /// Immutable command-line settings shared across alias and dead-strip passes.
+    pub args: &'a bald_args_macho::MachoArgs,
     pub lto_facts: &'a LtoFacts,
     /// Original hidden IR definitions still own their external names after optimization.
     pub lto_hidden_definitions: &'a FxHashSet<Vec<u8>>,
@@ -339,13 +341,9 @@ pub struct MachoOpts<'a> {
     pub lto_strong_references: &'a [Vec<u8>],
     /// Binding seen before optimization, including references LTO removed.
     pub lto_references: &'a [(Vec<u8>, bool)],
-    pub replan: Option<std::sync::Arc<bald_relink_reuse::Session>>,
+    pub replan: Option<&'a bald_relink_reuse::Session>,
     pub kind: OutputKind,
-    pub warn_unused_dylibs: bool,
     pub entry: &'a str,
-    pub demangle: bool,
-    /// LC_BUILD_VERSION: (platform id, minimum OS, SDK version).
-    pub platform_version: (u32, u32, u32),
     /// LC_ID_DYLIB install name for a dylib (defaults to the output path).
     pub install_name: Option<&'a str>,
     /// Emit `LC_DYLD_CHAINED_FIXUPS` + `LC_DYLD_EXPORTS_TRIE` instead of the
@@ -380,30 +378,12 @@ pub struct MachoOpts<'a> {
     pub record_patch: bool,
     /// `-rpath`: directories dyld searches for `@rpath/...` dependencies.
     pub rpaths: &'a [Vec<u8>],
-    pub ast_paths: &'a [String],
-    /// `-dead_strip`: drop atoms nothing reaches.
-    pub dead_strip: bool,
     /// `-x` (or `-s`): omit local symbols from the output symbol table.
     pub discard_locals: bool,
-    /// Treatment of an unresolved name after the input files have been searched.
-    pub undefined_treatment: bald_args_macho::UndefinedTreatment,
-    /// `-flat_namespace`: clears MH_TWOLEVEL.
-    pub flat_namespace: bool,
-    /// `-compatibility_version` / `-current_version` for LC_ID_DYLIB.
-    pub compatibility_version: Option<u32>,
-    pub current_version: Option<u32>,
     /// `-sectcreate`: (segment, section, contents) to emit verbatim.
     pub sectcreate: &'a [(String, String, Vec<u8>)],
-    /// `-sectalign`: (segment, section, power-of-two alignment) minimums.
-    pub sectalign: &'a [(String, String, u32)],
-    /// `-segprot`: (segment, maxprot, initprot) overrides.
-    pub segprot: &'a [(String, i32, i32)],
     /// `-alias`: (existing symbol, new name) pairs.
     pub aliases: &'a [(String, String)],
-    /// `-headerpad`: bytes reserved after the load commands.
-    pub headerpad: Option<u64>,
-    /// `-headerpad_max_install_names`: reserve MAXPATHLEN per install name.
-    pub headerpad_max: bool,
     /// `-S`: leave the debug map out. The DWARF it points at is unaffected —
     /// this only drops the stabs that say where to find it.
     pub strip_debug: bool,
@@ -411,27 +391,15 @@ pub struct MachoOpts<'a> {
     /// initialisers the inputs already carry.
     pub init: Option<&'a str>,
     pub emit_map: bool,
-    pub header: HeaderOptions,
-    /// `-U`: names left for dyld to find by flat lookup.
-    pub dynamic_lookup: &'a [String],
-    /// `-dead_strip_dylibs`: drop dylibs nothing is imported from.
-    pub dead_strip_dylibs: bool,
+    pub header: &'a HeaderOptions<'a>,
     /// `-bundle_loader`: the loading executable's exports.
     pub loader_exports: &'a [Vec<u8>],
     pub previous_dylibs: &'a [bald_macho_types::PreviousDylib],
     pub loader_weak_exports: &'a [Vec<u8>],
-    /// `-why_live`: symbols to report the reference chains of.
-    pub why_live: &'a [String],
     /// `-u`: names that must be defined; dead stripping keeps them.
     pub undefined: &'a [String],
-    /// `-static`: an executable may load no dylib.
-    pub static_executable: bool,
-    /// `-no_compact_unwind`: no __unwind_info.
-    pub no_compact_unwind: bool,
     /// `-oso_prefix`: removed from the front of each debug-map object path.
     pub oso_prefix: Option<&'a str>,
-    /// `-no_weak_imports`: a weak import is an error.
-    pub no_weak_imports: bool,
     /// `-max_default_common_align` as a power of two (ld64's default 15):
     /// a common symbol without an alignment is aligned to its size, to this.
     pub max_default_common_align: u8,

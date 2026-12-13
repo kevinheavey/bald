@@ -62,7 +62,7 @@ pub struct CommandHeader<'a> {
     pub cputype: i32,
     pub cpusubtype: i32,
     pub arch: Arch,
-    pub options: &'a bald_macho_core::HeaderOptions,
+    pub options: &'a bald_macho_core::HeaderOptions<'a>,
 }
 
 pub struct CommandSegments {
@@ -175,7 +175,7 @@ pub fn write_header_and_commands(
     }
     write_dylib_identity(out, &mut offset, header)?;
     if matches!(header.mode, OutputMode::Dylib)
-        && let Some(umbrella) = &header.options.umbrella
+        && let Some(umbrella) = header.options.umbrella
     {
         let cmdsize = command_string_size::<12>(umbrella.len(), "umbrella name")?;
         put(out, &mut offset, &LC_SUB_FRAMEWORK.to_le_bytes());
@@ -690,7 +690,7 @@ mod tests {
     use super::*;
     use bald_binary_read::endian::{ByteOrder, Le};
 
-    static NO_OPTIONS: bald_par::Lazy<bald_macho_core::HeaderOptions> =
+    static NO_OPTIONS: bald_par::Lazy<bald_macho_core::HeaderOptions<'static>> =
         bald_par::Lazy::new(bald_macho_core::HeaderOptions::default);
 
     fn static_commands(sizeofcmds: u32) -> CommandInputs<'static> {

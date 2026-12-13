@@ -49,8 +49,9 @@ pub fn prepare<'link>(
     dylib_uses: &[bald_macho_core::DylibUse],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'link>> {
+    let args = opts.args;
     let profiled = opts.header.call_graph_profile_sort && bald_macho_profile_chain::present(&objects);
-    let splits_atoms = opts.icf.folds_code() || opts.dead_strip || opts.order_file.is_some() || profiled;
+    let splits_atoms = opts.icf.folds_code() || args.dead_strip || opts.order_file.is_some() || profiled;
     let total_sections = objects.iter().try_fold(0usize, |total, object| {
         u32::try_from(object.sections.len()).map_err(|e| int_context(e, "Mach-O object section count exceeds u32"))?;
         let section_bound = if splits_atoms {
@@ -81,10 +82,10 @@ pub fn prepare<'link>(
         dylibs.len(),
     )?;
     let arch = validate_architecture(objects.iter().map(|object| (object.name.as_str(), object.cputype)))?;
-    let mode = OutputMode::resolve(opts.kind, !dylibs.is_empty() && !opts.static_executable);
+    let mode = OutputMode::resolve(opts.kind, !dylibs.is_empty() && !args.static_executable);
     // As Apple ld: without libSystem an executable is static, which macOS
     // runs only when that is what was asked for.
-    if matches!(mode, OutputMode::StaticExecutable) && !opts.static_executable {
+    if matches!(mode, OutputMode::StaticExecutable) && !args.static_executable {
         anyhow::bail!("an executable must link with libSystem (-lSystem); pass -static for a static executable");
     }
     let dylib = mode.is_dylib_like();
@@ -100,17 +101,17 @@ pub fn prepare<'link>(
     // Most symbols repeat a name: half the count bounds a large link's
     // distinct names without regrowing.
     let mut names = NameTable::with_capacity(total_symbols / 2);
-    let routing = bald_macho_section_renames::Routing::new(&opts.header)?;
+    let routing = bald_macho_section_renames::Routing::new(opts.header)?;
     let atom_options = atoms::AtomOptions {
         icf: opts.icf,
-        flat_namespace: opts.flat_namespace && dylib,
-        dead_strip: opts.dead_strip,
+        flat_namespace: args.flat_namespace && dylib,
+        dead_strip: args.dead_strip,
         entry: (!dylib).then_some(opts.entry),
-        static_executable: opts.static_executable,
+        static_executable: args.static_executable,
         init: opts.init,
         aliases: opts.aliases,
         explicit_alias_roots,
-        why_live: opts.why_live,
+        why_live: &args.why_live,
         undefined: opts.undefined,
         exported: opts.exported_symbols,
         unexported: opts.unexported_symbols,
@@ -152,7 +153,7 @@ pub fn prepare<'link>(
         }
     }
     if !dylib {
-        for name in bald_macho_core::entry_candidates(opts.entry, opts.static_executable) {
+        for name in bald_macho_core::entry_candidates(opts.entry, args.static_executable) {
             names.intern_unchecked(name.as_bytes());
         }
     }
@@ -161,7 +162,7 @@ pub fn prepare<'link>(
     let mut dylib_plan = bald_macho_dylib_plan::plan_with_previous(
         dylibs,
         dylib_uses,
-        (opts.loader_exports, opts.dynamic_lookup),
+        (opts.loader_exports, &args.dynamic_lookup),
         &mut names,
         opts.previous_dylibs,
     );
@@ -206,7 +207,7 @@ pub fn prepare<'link>(
                 &folds,
                 live.as_ref(),
                 (opts.header.incremental, &bounded),
-                &opts.header,
+                opts.header,
             )
         },
         |par| {
@@ -222,9 +223,9 @@ pub fn prepare<'link>(
                     import_ordinal: &dylib_plan.import_ordinal,
                     names: &mut names,
                     object_names: &object_names,
-                    demangle: opts.demangle,
+                    demangle: args.demangle,
                     live: live.as_ref(),
-                    track_resolved_imports: (opts.dead_strip || opts.dead_strip_dylibs)
+                    track_resolved_imports: (args.dead_strip || args.dead_strip_dylibs)
                         && !dylib_plan.dylibs.is_empty(),
                     max_default_common_align: opts.max_default_common_align,
                 },
@@ -309,24 +310,24 @@ pub fn prepare<'link>(
         }
         if let std::collections::hash_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(id) {
             if bald_macho_names::unreported_undefined(name) {
-                if opts.undefined_treatment.dynamic() {
+                if args.undefined.dynamic() {
                     slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
                 }
                 continue;
             }
-            if !opts.undefined_treatment.dynamic() {
+            if !args.undefined.dynamic() {
                 let name = String::from_utf8_lossy(name);
                 return Err(resolution(format!("undefined symbol {name}, referenced from {source}")));
             }
-            if opts.undefined_treatment == bald_args_macho::UndefinedTreatment::Warning {
-                let name = bald_macho_names::diagnostic_symbol(name, opts.demangle);
+            if args.undefined == bald_args_macho::UndefinedTreatment::Warning {
+                let name = bald_macho_names::diagnostic_symbol(name, args.demangle);
                 warnings.push(format!("undefined symbol {name}, referenced from {source}"));
             }
             slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
         }
     }
     if matches!(
-        opts.undefined_treatment,
+        args.undefined,
         bald_args_macho::UndefinedTreatment::Error | bald_args_macho::UndefinedTreatment::Warning
     ) {
         let mut warned = FxHashSet::default();
@@ -339,14 +340,14 @@ pub fn prepare<'link>(
                     || dylib_plan.import_ordinal.contains_key(&id)
                     || import_aliases.contains_key(&id)
             }) {
-                if !opts.undefined_treatment.dynamic() {
-                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), opts.demangle);
+                if !args.undefined.dynamic() {
+                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), args.demangle);
                     return Err(resolution(format!(
                         "undefined symbol {name}, referenced from -exported_symbol(s_list)"
                     )));
                 }
                 if warned.insert(name.as_bytes()) {
-                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), opts.demangle);
+                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), args.demangle);
                     warnings.push(format!("undefined symbol {name}, referenced from -exported_symbol(s_list)"));
                 }
             }
@@ -370,7 +371,7 @@ pub fn prepare<'link>(
         names,
         object_names,
         import_ordinal: dylib_plan.import_ordinal,
-        flat_ok: opts.undefined_treatment.dynamic(),
+        flat_ok: args.undefined.dynamic(),
         objects,
         dylibs: dylib_plan.dylibs,
         folds,

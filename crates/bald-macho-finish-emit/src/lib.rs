@@ -52,7 +52,7 @@ pub struct EmitSymbolOptions<'a> {
 }
 #[derive(Clone, Copy)]
 pub struct EmitCommandOptions<'a> {
-    pub header: &'a bald_macho_core::HeaderOptions,
+    pub header: &'a bald_macho_core::HeaderOptions<'a>,
     pub flat_namespace: bool,
     pub compatibility_version: Option<u32>,
     pub current_version: Option<u32>,
@@ -462,8 +462,7 @@ fn emit_parts(
                 unexported: options.symbols.unexported,
                 aliases: options.symbols.aliases,
                 oso_prefix: options.symbols.oso_prefix,
-                local_symbols: (options.commands.header.local_symbols.as_ref())
-                    .map(|(keep, patterns)| (*keep, patterns.as_slice())),
+                local_symbols: options.commands.header.local_symbols,
             },
         );
         let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab?;

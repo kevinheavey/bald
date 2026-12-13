@@ -146,7 +146,7 @@ pub struct SyntheticRequest<'a> {
     /// An `--incremental` image: `__stubs` and `__got` keep free entries
     /// for imports a later patch adds.
     pub incremental: bool,
-    pub header: &'a bald_macho_core::HeaderOptions,
+    pub header: &'a bald_macho_core::HeaderOptions<'a>,
 }
 
 /// The free entries an incremental image's stub or GOT table keeps beyond
