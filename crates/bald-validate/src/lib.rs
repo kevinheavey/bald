@@ -253,6 +253,7 @@ pub fn validate_invocation(cmd: &bald_validate_invocation::Invocation, image: &[
         .iter()
         .map(|arg| Input {
             bytes: &arg.bytes,
+            native_only: cmd.gcc_plugin.is_some(),
             thin: &arg.thin,
             group: arg.group,
             whole_archive: arg.state.whole_archive,

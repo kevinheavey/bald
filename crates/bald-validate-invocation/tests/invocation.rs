@@ -362,3 +362,50 @@ fn static_rust_flags_retain_their_image_obligations() {
         raw.pop();
     }
 }
+
+#[test]
+fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
+    let cwd = Path::new("/cwd");
+    let valid = [
+        "ld.bfd",
+        "-plugin",
+        "/gcc/liblto_plugin.so",
+        "-plugin-opt=/gcc/lto-wrapper",
+        "-plugin-opt=-fresolution=/tmp/driver.res",
+        "-plugin-opt=-pass-through=/sdk/libgcc.a",
+        "-plugin-opt=-pass-through=-lc",
+        "-static",
+        "--no-incremental",
+        "-L/sdk",
+        "entry.o",
+        "/sdk/libgcc.a",
+        "-lc",
+    ];
+    let read = |path: &Path| Ok(path.as_os_str().as_encoded_bytes().to_vec());
+    let cmd = capture_with(cwd, &args(&valid), read).unwrap();
+    let toolchain = cmd.gcc_plugin.unwrap();
+    assert_eq!(toolchain.plugin.1.as_ref(), b"/gcc/liblto_plugin.so");
+    assert_eq!(toolchain.wrapper.1.as_ref(), b"/gcc/lto-wrapper");
+    assert_eq!(cmd.inputs.len(), 3);
+    for (i, bad) in [
+        (0, "ld.lld"),
+        (2, "/gcc/unrecognized.so"),
+        (3, "-plugin-opt=/other/lto-wrapper"),
+        (4, "-plugin-opt=-fresolution="),
+        (5, "-plugin-opt=-pass-through=/sdk/other.a"),
+        (6, "-plugin-opt=-pass-through=-lmissing"),
+        (6, "-plugin-opt=save-temps"),
+        (7, "-shared"),
+    ] {
+        let mut words = valid;
+        words[i] = bad;
+        assert!(matches!(capture_with(cwd, &args(&words), read), Err(Error::Unsupported(_))), "{bad}");
+    }
+    let missing = capture_with(cwd, &args(&valid), |path| {
+        if path.ends_with("lto-wrapper") {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        read(path)
+    });
+    assert!(matches!(missing, Err(Error::Io(_))));
+}

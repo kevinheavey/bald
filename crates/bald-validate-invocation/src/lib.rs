@@ -4,6 +4,7 @@
 //! with no linker overrides. Only explicit search directories are in scope.
 #![forbid(unsafe_code)]
 
+mod gcc;
 mod options;
 mod response;
 mod script;
@@ -62,7 +63,15 @@ pub struct Script {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GccPlugin {
+    pub plugin: (PathBuf, Arc<[u8]>),
+    pub wrapper: (PathBuf, Arc<[u8]>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Invocation {
+    /// Requires native objects throughout, including unused archive members.
+    pub gcc_plugin: Option<GccPlugin>,
     pub cwd: PathBuf,
     /// Includes the spelling of argv[0], even when the driver was a symlink.
     pub argv: Vec<OsString>,
@@ -168,7 +177,7 @@ pub fn inventory_with(
     let (driver, args) = options::driver(argv)?;
     let mut responses = Vec::new();
     let expanded = response::expand(cwd, args, &mut responses, &mut files)?;
-    let mut flags = options::parse(&expanded)?;
+    let (mut flags, gcc_plugin) = gcc::parse(driver, &expanded, &mut files)?;
     let version_script = if let Some(name) = flags.version_script {
         let path = cwd.join(name);
         let bytes = files.require(&path)?;
@@ -180,6 +189,7 @@ pub fn inventory_with(
         flags.directories.iter().map(|dir| search::expand(cwd, driver, flags.sysroot, dir, true)).collect::<Vec<_>>();
     let (inputs, scripts) = script::discover(cwd, driver, &directories, &mut flags, &mut files)?;
     Ok(Invocation {
+        gcc_plugin,
         cwd: cwd.into(),
         argv: argv.into(),
         driver,

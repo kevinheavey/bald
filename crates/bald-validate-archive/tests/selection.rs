@@ -395,3 +395,19 @@ fn embedded_bitcode_requires_excluded_section_on_native_object() {
         assert!(matches!(select(&[&entry, &lib]), Err(Error::Unsupported(reason)) if reason.contains("bitcode-only")));
     }
 }
+
+#[test]
+fn plugin_cannot_hide_a_fat_lto_object_in_an_unused_archive_member() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let root = object(dir, "start.o", ".globl _start\n_start: ret\n");
+    fs::write(dir.join("dead.c"), "int dead(void){return 9;}\n").unwrap();
+    run(dir, "gcc", &["-ffat-lto-objects", "-flto", "-c", "dead.c", "-o", "dead.o"]);
+    let fat = fs::read(dir.join("dead.o")).unwrap();
+    let archive = archive(dir, "libdead.a", &["dead.o"]);
+    for input in [&fat, &archive] {
+        let inputs = [file(&root), Input { native_only: true, ..file(input) }];
+        let result = select_with(Mode::BaldGnu, &inputs, None);
+        assert!(matches!(result,Err(Error::Unsupported(s)) if s.contains("native-only")));
+    }
+}
