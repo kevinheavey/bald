@@ -287,7 +287,7 @@ pub fn write_time_trace(
             &mut first,
             format_args!(
                 "{{\"pid\":{pid},\"tid\":{pid},\"ph\":\"X\",\"ts\":{ts_us},\"dur\":{dur_us},\"name\":\"{}\",\"args\":{{\"cpu ms\":{:.3},\"child cpu ms\":{:.3},\"minor faults\":{},\"arena MB\":{:.1}}}}}",
-                json_escape(&s.name),
+                TraceName(&s.name),
                 s.cpu_ns as f64 / 1e6,
                 s.child_cpu_ns as f64 / 1e6,
                 s.minor_faults,
@@ -309,21 +309,39 @@ pub fn write_time_trace(
     Ok(())
 }
 
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
+struct TraceName<'a>(&'a str);
+
+impl std::fmt::Display for TraceName<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        json_escape(self.0.chars(), out)
+    }
+}
+
+// Stream the string interior directly into the event without allocating
+// a temporary string for the phase or for each escaped control.
+fn json_escape(name: impl IntoIterator<Item = char>, out: &mut impl std::fmt::Write) -> std::fmt::Result {
+    for c in name {
         match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+            '"' => out.write_str("\\\"")?,
+            '\\' => out.write_str("\\\\")?,
+            '\n' => out.write_str("\\n")?,
+            '\t' => out.write_str("\\t")?,
+            c if c < ' ' => {
+                // All remaining controls are U+0000..U+001F.
+                const HEX: &[u8; 16] = b"0123456789abcdef";
+                out.write_str("\\u00")?;
+                out.write_char(char::from(HEX[c as usize >> 4]))?;
+                out.write_char(char::from(HEX[c as usize & 15]))?;
+            }
+            c => out.write_char(c)?,
         }
     }
-    out
+    Ok(())
 }
 
 fn wall_duration_ns(duration: Duration) -> u64 {
     duration.as_nanos().min(u64::MAX as u128) as u64
 }
+
+#[cfg(kani)]
+mod proofs;
