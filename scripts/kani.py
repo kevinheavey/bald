@@ -55,6 +55,7 @@ LONG_CRATE_SECONDS = {
     "bald-layout-placement": 120,
     "bald-pe-icf-candidates": 120,
     "bald-wasm-tables": 120,
+    "bald-wasm-segments": 80,
     "bald-elf-replace-symtab": 110,
     "bald-layout-bin-merge-grouped": 110,
     "bald-resolve-comdat": 110,
