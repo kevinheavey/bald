@@ -78,6 +78,7 @@ fn reserved_size(size: u64) -> Result<u64, Error> {
 #[derive(Default)]
 pub struct Layout {
     sizes: BTreeMap<&'static [u8], u64>,
+    gnu: bool,
     offsets: BTreeMap<Input, (&'static [u8], u64)>,
 }
 
@@ -91,7 +92,7 @@ impl Layout {
         gc: bool,
         reserved: bool,
     ) -> Result<Self, Error> {
-        let mut layout = Self::default();
+        let mut layout = Self { gnu, ..Self::default() };
         if bss_prefix != 0 {
             layout.sizes.insert(b".bss", bss_prefix);
         }
@@ -178,7 +179,17 @@ impl Layout {
                 }
                 return Err(Error::Contradiction(format!("unexplained output section {idx}")));
             };
-            if s.size != size || sections.insert(name, idx).is_some() {
+            // The GNU script aligns the end of .bss to a machine word.
+            let expected = if self.gnu && name == b".bss" {
+                s.addr
+                    .checked_add(size)
+                    .and_then(|v| v.checked_next_multiple_of(8))
+                    .map(|end| end - s.addr)
+                    .ok_or_else(|| Error::Contradiction("BSS extent overflow".into()))?
+            } else {
+                size
+            };
+            if s.size != expected || sections.insert(name, idx).is_some() {
                 return Err(Error::Contradiction(format!(
                     "duplicate or wrong extent for {:?}",
                     String::from_utf8_lossy(name)

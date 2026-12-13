@@ -15,8 +15,10 @@ pub enum Error {
     Contradiction(String),
 }
 
+pub const GOTTPOFF: u32 = 22;
+
 pub fn is_got(kind: u32) -> bool {
-    matches!(kind, 9 | 41 | 42) // GOTPCREL, GOTPCRELX, REX_GOTPCRELX
+    matches!(kind, 9 | GOTTPOFF | 41 | 42) // GOTPCREL, GOTPCRELX, REX_GOTPCRELX
 }
 
 pub fn generated(name: &[u8]) -> bool {

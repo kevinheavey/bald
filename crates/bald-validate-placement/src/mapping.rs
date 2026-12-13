@@ -1,6 +1,6 @@
 //! Verify ELF64 mappings using only the output headers and requested bases.
-use crate::ReadError::{Malformed as Contradiction, Unsupported};
-use crate::{Elf, ReadError as Error, Section, Segment};
+use bald_validate_elf::ReadError::{Malformed as Contradiction, Unsupported};
+use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 
 const PAGE: u64 = 4096;
 const LOAD: u32 = 1;
@@ -15,7 +15,7 @@ fn end(start: u64, len: u64) -> Result<u64, Error> {
 }
 
 pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
-    check_static(elf, text, data, replaced, replaced.is_some())
+    check_static(elf, text, data, replaced, replaced.is_some(), false)
 }
 
 pub fn check_static(
@@ -24,11 +24,12 @@ pub fn check_static(
     data: Option<u64>,
     replaced: Option<&[u8]>,
     frame_header: bool,
+    clone_table: bool,
 ) -> Result<(), Error> {
     if elf.kind != 2 {
         return Err(Contradiction("expected ET_EXEC".into()));
     }
-    check_loads(elf, text, data, replaced, false, frame_header)
+    check_loads(elf, text, data, replaced, false, frame_header, clone_table)
 }
 
 /// Check the mapping part of the PIE profile. The dynamic checker must
@@ -37,7 +38,7 @@ pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
     if elf.kind != 3 {
         return Err(Contradiction("expected ET_DYN".into()));
     }
-    check_loads(elf, None, None, None, false, false)
+    check_loads(elf, None, None, None, false, false, false)
 }
 
 /// A shared library has no executable entry in this profile.
@@ -45,7 +46,7 @@ pub fn check_shared(elf: &Elf<'_>) -> Result<(), Error> {
     if elf.kind != 3 || elf.entry != 0 {
         return Err(Contradiction("expected shared ET_DYN with no entry".into()));
     }
-    check_loads(elf, None, None, None, true, false)
+    check_loads(elf, None, None, None, true, false, false)
 }
 
 fn check_loads(
@@ -55,6 +56,7 @@ fn check_loads(
     replaced: Option<&[u8]>,
     shared: bool,
     frame_header: bool,
+    clone_table: bool,
 ) -> Result<(), Error> {
     let pie = elf.kind == 3;
     if elf.sections.is_empty() {
@@ -167,7 +169,7 @@ fn check_loads(
             if frame_header && !frames && group.iter().any(|s| s.name == b".eh_frame_hdr") {
                 return Err(Unsupported("expected adjacent read-only unwind sections".into()));
             }
-            check_contents(p, group, prefix, frames, pie, &mut relro)?;
+            check_contents(p, group, prefix, frames, pie, &mut relro, clone_table)?;
         }
         pending = &pending[count..];
     }
@@ -253,6 +255,7 @@ fn check_contents(
     frames: bool,
     pie: bool,
     relro: &mut Option<&Segment>,
+    clone_table: bool,
 ) -> Result<(), Error> {
     let header_end = end(p.vaddr, prefix)?;
     let mut cursor = header_end;
@@ -264,7 +267,9 @@ fn check_contents(
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
-            b".init" | b".fini" if !pie => 5,
+            b".init" | b".fini" | b".iplt" if !pie => 5,
+            b".rela.iplt" if !pie => 4,
+            b".igot" if !pie => 6,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"
             | b".relr.dyn" | b".interp"
@@ -324,7 +329,14 @@ fn check_contents(
     // and/or on disk, even if only BSS (or nothing) follows.
     let page_tail = protected == sections.len() && p.memsz == relro_size;
     let file_tail = protected != 0 && p.filesz == relro_size;
-    if (!page_tail && cursor - p.vaddr != p.memsz) || (!file_tail && initialized != p.filesz) {
+    // A discarded empty GCC clone table can still align the end of
+    // file-backed data. BSS itself must remain entirely zero-filled.
+    let marker = clone_table
+        && matches!(sections, [.., data, bss]
+        if data.name == b".data" && bss.name == b".bss"
+        && bss.offset == end(p.offset, p.filesz)?
+        && end(p.vaddr, initialized)?.checked_next_multiple_of(8) == Some(end(p.vaddr, p.filesz)?));
+    if (!page_tail && cursor - p.vaddr != p.memsz) || (!file_tail && !marker && initialized != p.filesz) {
         return Err(Contradiction(format!("wrong PT_LOAD extent at {:#x}", p.vaddr)));
     }
     Ok(())

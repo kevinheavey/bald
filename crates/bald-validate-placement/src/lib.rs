@@ -5,6 +5,7 @@
 //! output symbols to decide *which* contributions to check.
 #![forbid(unsafe_code)]
 
+pub mod mapping;
 pub mod ordinary;
 
 use bald_validate_elf::{Elf, Section, Symbol};

@@ -127,7 +127,15 @@ impl<'a> Object<'a> {
             if s.bind > elf::STB_WEAK
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
-                || !matches!(s.kind, elf::STT_NOTYPE | elf::STT_OBJECT | elf::STT_FUNC | elf::STT_TLS | elf::STT_COMMON)
+                || !matches!(
+                    s.kind,
+                    elf::STT_NOTYPE
+                        | elf::STT_OBJECT
+                        | elf::STT_FUNC
+                        | elf::STT_GNU_IFUNC
+                        | elf::STT_TLS
+                        | elf::STT_COMMON
+                )
             {
                 return Err(unsupported("unsupported binding, name or type"));
             }

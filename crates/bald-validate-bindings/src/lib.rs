@@ -82,10 +82,22 @@ impl<'a> Bindings<'a> {
             }
             if s.bind > 2
                 || s.vis != 0 && (s.bind == 0 || !matches!(s.vis, 2 | 3))
-                || s.kind > 3 && s.kind != 6
+                || s.kind > 3 && !matches!(s.kind, 6 | 10)
                 || s.bind != 0 && (s.kind == 3 || s.name.is_empty())
             {
                 return Err(Error::Unsupported(format!("symbol {row} metadata")));
+            }
+            if s.kind == 10 {
+                if s.bind == 0
+                    || matches!(s.name, b"_start" | b"_init" | b"_fini")
+                    || !obj
+                        .sections
+                        .get(s.section)
+                        .is_some_and(|t| family(t.name) == Some(b".text") && s.value < t.size)
+                {
+                    return Err(Error::Unsupported("expected a defined global IFUNC resolver in code".into()));
+                }
+                self.special = true;
             }
             if s.vis != 0 {
                 // STV_HIDDEN (2) is more restrictive than STV_PROTECTED (3).
@@ -103,10 +115,9 @@ impl<'a> Bindings<'a> {
             }
             if s.name == b"_GLOBAL_OFFSET_TABLE_" {
                 if (s.section, s.bind, s.kind, s.size, s.value, s.vis) != (0, 1, 0, 0, 0, 0)
-                    || !obj
-                        .relas
-                        .iter()
-                        .any(|r| bald_validate_got::is_got(r.kind) || bald_validate_tls::is_tpoff(r.kind))
+                    // Some assembler outputs keep this undefined marker
+                    // even when no instruction references the table.
+                    || obj.relas.iter().any(|r| r.symbol == row)
                 {
                     return Err(Error::Unsupported("unexpected GOT symbol".into()));
                 }
@@ -213,6 +224,7 @@ impl<'a> Bindings<'a> {
         locations: &Locations,
         out: &Elf<'_>,
         stripped: bool,
+        lld: bool,
         dead: &Discarded,
     ) -> Result<(), Error> {
         if out.kind != 2 && !self.visibility.is_empty() {
@@ -250,6 +262,9 @@ impl<'a> Bindings<'a> {
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
+            if s.kind == 10 && (s.bind == 0 || !self.defs.contains_key(s.name)) {
+                return Err(Error::Contradiction("unexplained IFUNC definition".into()));
+            }
             if bald_validate_startup::is_boundary(s.name) {
                 continue;
             }
@@ -275,9 +290,11 @@ impl<'a> Bindings<'a> {
             {
                 continue;
             }
-            if local(s) {
-                *locals.entry((s.name, s.kind, s.size, s.section, s.value)).or_insert(0usize) += 1;
-            } else if s.bind != 0 && globals.insert(s.name, s).is_some() {
+            // LLD localizes a hidden global and keeps STV_HIDDEN. Keep it
+            // distinct from a same-named ordinary STB_LOCAL in another file.
+            if local(s) && !(lld && s.vis == 2) {
+                *locals.entry((s.name, s.kind, s.size, s.section, s.value, s.vis)).or_insert(0usize) += 1;
+            } else if (s.bind != 0 || lld && s.vis == 2) && globals.insert(s.name, s).is_some() {
                 return Err(Error::Contradiction(format!("duplicate output symbol {:?}", label(s.name))));
             }
         }
@@ -294,9 +311,10 @@ impl<'a> Bindings<'a> {
             }
             let vis = self.visibility.get(name).copied().unwrap_or_default();
             let (section, address) = placed(expected, d.file)?;
+            let bind = if lld && vis == 2 { 0 } else { expected.bind };
             if !globals.get(name).is_some_and(|s| {
                 (s.section, s.value, s.size, s.kind, s.bind, s.vis)
-                    == (section, address, expected.size, expected.kind, expected.bind, vis)
+                    == (section, address, expected.size, expected.kind, bind, vis)
             }) {
                 return Err(Error::Contradiction(format!("wrong output definition {:?}", label(name))));
             }
@@ -316,7 +334,7 @@ impl<'a> Bindings<'a> {
                 }
                 let (section, address) = placed(s, file)?;
                 let count = locals
-                    .get_mut(&(s.name, s.kind, s.size, section, address))
+                    .get_mut(&(s.name, s.kind, s.size, section, address, s.vis))
                     .filter(|n| **n > 0)
                     .ok_or_else(|| Error::Contradiction(format!("input {file}: missing local {:?}", label(s.name))))?;
                 *count -= 1;

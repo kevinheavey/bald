@@ -22129,7 +22129,6 @@ name = "bald-validate-bindings"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
- "bald-validate-got",
  "bald-validate-groups",
  "bald-validate-placement",
  "bald-validate-startup",
@@ -22238,6 +22237,7 @@ name = "bald-validate-pie"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-placement",
  "object",
  "tempfile",
 ]
@@ -22247,6 +22247,7 @@ name = "bald-validate-placement"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "object",
 ]
 
 [[package]]

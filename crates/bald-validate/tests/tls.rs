@@ -133,3 +133,43 @@ fn gcc_local_exec_data_only_zero_only_and_mixed() {
         }
     }
 }
+
+#[test]
+fn initial_exec_loads_relax_to_the_selected_tls_offset() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let code = r#"
+.text
+.globl _start
+_start:
+mov x@GOTTPOFF(%rip),%rax
+mov y@GOTTPOFF(%rip),%r13
+mov %fs:(%rax),%edi
+ret
+.section .note.GNU-stack,"",@progbits
+"#;
+    let entry = assemble(dir, "entry.o", code);
+    let vars = assemble(dir, "vars.o", FIRST);
+    let inputs = [&entry[..], &vars];
+    for gc in [false, true] {
+        let options = Options { gc_sections: gc, ..Options::default() };
+        let image = link(dir, &["entry.o", "vars.o"], gc, false);
+        assert_eq!(validate(&options, &inputs, &image).unwrap().fields, 2);
+        let elf = parse(&image).unwrap();
+        let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+        assert_eq!(&text.data[..3], &[0x48, 0xc7, 0xc0]);
+        assert_eq!(&text.data[7..10], &[0x49, 0xc7, 0xc5]);
+        // Signed immediates differ only by 32, the distance between x
+        // and y. Also change the extended-register bit and every other
+        // byte, including the first unrelocated instruction.
+        for at in 0..text.data.len() {
+            let mut bad = image.clone();
+            bad[text.offset as usize + at] ^= if at == 3 { 32 } else { 1 };
+            assert!(matches!(validate(&options, &inputs, &bad), Err(Error::Contradiction(_))), "{at}");
+        }
+        let mut bad = image.clone();
+        let at = text.offset as usize;
+        bad[at..at + 3].copy_from_slice(&[0x48, 0x8d, 0x05]); // LEA instead of signed MOV
+        assert!(matches!(validate(&options, &inputs, &bad), Err(Error::Contradiction(_))));
+    }
+}

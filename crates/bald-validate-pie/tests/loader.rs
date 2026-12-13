@@ -1,8 +1,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
 #![forbid(unsafe_code)]
 
-use bald_validate_elf::{Elf, ReadError, Rela, Section, mapping, parse, parse_pie};
+use bald_validate_elf::{Elf, ReadError, Rela, Section, parse, parse_pie};
 use bald_validate_pie::{Mode, check};
+use bald_validate_placement::mapping;
 use std::fs;
 use std::process::Command;
 

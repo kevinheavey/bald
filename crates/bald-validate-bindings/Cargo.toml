@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 bald-validate-tls = { path = "../bald-validate-tls" }
-bald-validate-got = { path = "../bald-validate-got" }
 bald-validate-groups = { path = "../bald-validate-groups" }
 bald-validate-startup = { path = "../bald-validate-startup" }
 bald-validate-placement = { path = "../bald-validate-placement" }
