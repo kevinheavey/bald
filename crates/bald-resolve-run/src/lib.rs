@@ -35,7 +35,7 @@ pub struct ResolveOptions<'a> {
     pub symbols: bald_args_elf::SymbolPolicy,
     pub undef_action: UndefAction,
     pub wrap: &'a [String],
-    pub script: Option<&'a bald_script_sections::Sections>,
+    pub script: Option<bald_script_sections::Frozen<&'a bald_script_sections::Sections>>,
 }
 
 /// Inputs consumed by the merge-and-classify tail of symbol resolution.
@@ -356,6 +356,7 @@ pub fn resolve_finish<'link>(
         wrap,
         script: script_layout,
     } = *options;
+    let script_layout = script_layout.as_deref();
     // With no replacing SECTIONS script, define the standard image bounds.
     let standard_symbols = script_layout.is_none_or(|script| script.insert().is_some());
     let version_nodes =

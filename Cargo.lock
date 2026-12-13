@@ -4682,7 +4682,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-script-constraints"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
@@ -21230,7 +21230,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-id",

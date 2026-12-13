@@ -399,8 +399,44 @@ pub struct Sections {
     linker_file: bald_par::Once<Box<bald_input_origin::OwnedSource>>,
     pub lazy_warnings: bald_script_decls::LazyWarnings,
 }
+/// A command sequence sealed for constraint decisions and subsequent readers.
+///
+/// ```compile_fail,E0596
+/// let mut script = bald_script_sections::Sections::default().freeze();
+/// script.decide_constraints(&[]);
+/// script.edit_commands(Vec::clear);
+/// ```
+///
+/// ```compile_fail,E0596
+/// let script = std::sync::Arc::new(bald_script_sections::Sections::default());
+/// let mut frozen = script.freeze_shared();
+/// frozen.decide_live_constraints(&[]);
+/// frozen.replace_commands(Vec::new());
+/// ```
+#[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
+pub struct Frozen<S = Sections>(S);
+impl<S: std::borrow::Borrow<Sections>> std::ops::Deref for Frozen<S> {
+    type Target = Sections;
+    fn deref(&self) -> &Sections {
+        self.0.borrow()
+    }
+}
+impl Frozen {
+    pub fn resolve_types<E>(&mut self, eval: impl FnMut(&Expr) -> Result<u32, E>) -> Result<(), E> {
+        self.0.resolve_types(eval)
+    }
+}
 const SHF_WRITE: u64 = 0x1;
 impl Sections {
+    pub fn freeze(self) -> Frozen {
+        Frozen(self)
+    }
+    /// The ELF driver already shares this allocation between GC and layout.
+    /// Borrow it for resolution without cloning commands or the Arc.
+    pub fn freeze_shared(self: &std::sync::Arc<Self>) -> Frozen<&Self> {
+        Frozen(self)
+    }
     #[doc(hidden)]
     pub fn from_parsed(
         commands: Vec<Command>,
@@ -411,44 +447,14 @@ impl Sections {
         phdrs: Vec<PhdrDecl>,
     ) -> Self {
         let mut sections = Self {
-            outputs: bald_par::Once::new(),
-            at_effects: bald_par::Once::new(),
-            cli_defined: Default::default(),
-            classes: None,
-            type_observations: bald_par::Once::new(),
-            assignment_dependencies: bald_par::Once::new(),
-            location_symbols: bald_par::Once::new(),
-            has_output_addresses: false,
-            has_ordering_fragments: false,
-            relro_commands: 0..0,
-            has_deferred_types: false,
-            default_precedes: false,
-            common_before_default: false,
-            default_bounds_provided: false,
             commands: commands.into(),
-            check_assignment_arithmetic: false,
             spec_flags,
             inserts,
             regions,
             aliases: bald_script_aliases::Aliases::new(aliases),
             phdrs,
-            discard_orphans: false,
-            sane_expr: false,
-            lld: false,
-            pending_inserts: false,
-            match_source_order: false,
-            noinhibit_exec: false,
             common_page_size: 0x1000,
-            z: Default::default(),
-            bloom: 0,
-            index: SpecIndex::default(),
-            constrained: false,
-            file_sensitive: false,
-            has_common: false,
-            overrides: AddressOverrides::default(),
-            dropped: bald_par::Once::new(),
-            linker_file: bald_par::Once::new(),
-            lazy_warnings: Default::default(),
+            ..Self::default()
         };
         sections.rebuild();
         sections

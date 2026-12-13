@@ -117,12 +117,13 @@ fn edits_after_constraint_decisions_are_rejected_before_mutation() {
 #[test]
 #[expect(clippy::wildcard_enum_match_arm)]
 fn resolving_types_is_valid_after_decisions_and_changes_no_derived_query() {
-    let mut sections = from_commands(vec![Command::Output(Box::new(OutputSection {
+    let sections = from_commands(vec![Command::Output(Box::new(OutputSection {
         name: ".typed".into(),
         type_expression: Some(Box::new(bald_script_expr::Expr::Num(7))),
         body: vec![SecCommand::Input(spec(0, "*", ".data"))],
         ..Default::default()
     }))]);
+    let mut sections = sections.freeze();
     sections.decide_constraints(&[]);
     sections
         .resolve_types(|expression| match expression {
@@ -152,6 +153,7 @@ fn argument_preparation_can_reorder_before_input_constraints() {
     let mut reversed = sections.commands().to_vec();
     reversed.reverse();
     sections.replace_commands(reversed);
+    let sections = sections.freeze();
     sections.decide_constraints(&[]);
     assert!(!sections.dropped(0));
     assert!(sections.dropped(1));
@@ -223,9 +225,21 @@ fn output_lookup_skips_only_dropped_duplicates() {
             }))
         })
         .collect();
-    let sections = from_commands(outputs);
+    let sections = from_commands(outputs).freeze();
     assert_eq!(sections.output(b".same").unwrap().sh_type, Some(1));
     sections.decide_constraints(&[]);
     assert_eq!(sections.output(b".same").unwrap().sh_type, Some(2));
     assert_eq!(sections.clone().output(b".same").unwrap().sh_type, Some(2));
+}
+
+#[test]
+fn frozen_resolution_uses_the_layout_allocation() {
+    let script = std::sync::Arc::new(sections());
+    let frozen = script.freeze_shared();
+    assert_eq!(std::sync::Arc::strong_count(&script), 1);
+    assert!(std::ptr::eq(&*frozen, script.as_ref()));
+    assert_eq!(std::mem::size_of_val(&frozen), std::mem::size_of::<&Sections>());
+    frozen.decide_constraints(&[]);
+    assert!(script.dropped(0));
+    assert!(!script.dropped(1));
 }

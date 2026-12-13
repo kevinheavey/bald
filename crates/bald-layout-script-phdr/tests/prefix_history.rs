@@ -35,6 +35,7 @@ fn rejected_tag_seeds_the_prefix_independently_of_declaration_order() {
     ] {
         let script =
             parse(declarations, ".text : { *(.text) } .drop : ONLY_IF_RW { *(.text) } :bad .data : { *(.data) } :good");
+        let script = script.freeze();
         script.decide_constraints(&[(false, vec![1])]);
         assert_eq!(members(&script, &[output(b".text", Some(1), 1), output(b".data", Some(3), 1)]), expected);
     }
@@ -56,12 +57,14 @@ fn ordinary_forward_prefix_belongs_to_the_first_tagged_load() {
 fn only_a_future_rejected_tag_can_seed_the_prefix() {
     for tag in ["bad", "NONE"] {
         let script = parse("bad PT_LOAD;", &format!(".text : {{ *(.text) }} .drop : ONLY_IF_RW {{ *(.text) }} :{tag}"));
+        let script = script.freeze();
         script.decide_constraints(&[(false, vec![1])]);
         assert_eq!(
             members(&script, &[output(b".text", Some(1), 1)]),
             if tag == "bad" { vec![vec![0]] } else { vec![vec![]] }
         );
         let script = parse("bad PT_LOAD;", &format!(".drop : ONLY_IF_RW {{ *(.text) }} :{tag} .text : {{ *(.text) }}"));
+        let script = script.freeze();
         script.decide_constraints(&[(false, vec![0])]);
         assert!(
             phdr_members_with_anchors(&script, &[output(b".text", Some(2), 1)], &[OutputSectionId::from_u32(0)], &[])
@@ -95,6 +98,7 @@ fn stripped_zero_input_seeds_state_and_keep_retains_its_anchor() {
                     ".zero : {{ {selector} }} .drop : ONLY_IF_RW {{ *(.text) }} :bad .text : {{ *(.text) }} .data : {{ *(.data) }} :good"
                 ),
             );
+            let script = script.freeze();
             script.decide_constraints(&[(false, vec![1])]);
             let mut zero = output(b".zero", Some(1), 0);
             zero.inputs = if present { HostedInputs::ORDINARY } else { HostedInputs::NONE };
