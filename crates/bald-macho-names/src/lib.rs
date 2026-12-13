@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use std::ops::Index;
 
 use bald_macho_ids::InputSymbolId;
+use bald_macho_input::SymbolName;
 use bald_name_table::hash_bytes as name_hash;
 
 /// Render a Mach-O symbol for a linker diagnostic.
@@ -233,9 +234,9 @@ impl<'n> NameTable<'n> {
     }
 
     /// Intern a name that lives as long as the table, borrowing it.
-    /// `hash` must be the result of `name_hash(name)`.
     #[inline]
-    pub fn intern_hashed_unchecked(&mut self, name: &'n [u8], hash: u64) -> NameId {
+    pub fn intern_hashed_unchecked(&mut self, symbol: SymbolName<'n>) -> NameId {
+        let (name, hash) = (symbol.bytes(), symbol.raw_hash());
         bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, next| {
             storage.push_borrowed(name, hash);
             Some(NameId::from_usize_unchecked(next))
@@ -350,10 +351,10 @@ mod tests {
     fn borrowed_and_copied_names_share_one_table() {
         let input = b"_borrowed_copied".to_vec();
         let mut table = NameTable::with_capacity(2);
-        let borrowed = table.intern_hashed_unchecked(&input[..9], name_hash(&input[..9]));
+        let borrowed = table.intern_hashed_unchecked(SymbolName::new(&input[..9]));
         let copied = table.intern_unchecked(b"_copied");
         assert_eq!(table.intern_unchecked(b"_borrowed"), borrowed);
-        assert_eq!(table.intern_hashed_unchecked(&input[9..], name_hash(&input[9..])), copied);
+        assert_eq!(table.intern_hashed_unchecked(SymbolName::new(&input[9..])), copied);
         assert_eq!(&table[borrowed], b"_borrowed");
         assert_eq!(&table[copied], b"_copied");
         assert_eq!(table.name_bytes(), 16);

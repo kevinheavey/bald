@@ -10587,6 +10587,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
+ "bald-macho-order-file",
  "bald-macho-profile-chain",
  "bald-macho-types",
  "rustc-hash",
@@ -12042,10 +12043,11 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-demangle",
  "bald-macho-ids",
+ "bald-macho-input",
  "bald-name-table",
  "hashbrown 0.15.5",
 ]

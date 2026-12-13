@@ -69,9 +69,9 @@ fn merge_impl<const ROUTED: bool>(
     routing: &bald_macho_section_renames::Routing,
 ) -> Result<Plan> {
     use rayon::prelude::*;
-    let (mut visit, prefix) = bald_macho_order_file::order(order_file, objects);
+    let mut visit = bald_macho_order_file::order(order_file, objects);
     if profiled {
-        bald_macho_call_graph_order::order(objects, folds, live, &mut visit, prefix)?;
+        bald_macho_call_graph_order::order(objects, folds, live, &mut visit)?;
     }
     // Key atoms in parallel, then number output sections by first use.
     let keys: Vec<(&str, &str)> = par
@@ -95,7 +95,7 @@ fn merge_impl<const ROUTED: bool>(
         .collect();
     let key_ids: FxHashMap<(&str, &str), usize> = keys.iter().enumerate().map(|(id, &key)| (key, id)).collect();
     let mut kept: Vec<Kept> = par
-        .iter(&visit)
+        .iter(visit.atoms())
         .map_init(
             || None,
             |previous, &atom| {

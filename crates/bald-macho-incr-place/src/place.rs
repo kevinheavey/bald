@@ -169,8 +169,8 @@ pub fn prepare(
     let mut object_names = ObjectNamesBuilder::with_capacity(objects.len(), symbol_count);
     for object in &objects {
         let mut row = object_names.start_object();
-        for (name, hash) in object.symbol_names() {
-            row.push(names.intern_hashed_unchecked(name, hash));
+        for name in object.symbol_names() {
+            row.push(names.intern_hashed_unchecked(name));
         }
     }
     let object_names = object_names.finish();

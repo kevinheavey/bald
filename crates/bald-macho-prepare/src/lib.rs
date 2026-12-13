@@ -94,7 +94,7 @@ pub fn prepare<'link>(
     // Interning reads only names, and atom splitting rewrites only sections
     // and each symbol's section index, so the two run concurrently; so do
     // literal folding and the unwind edges, which read only the atoms.
-    let symbol_names: Vec<Vec<(&[u8], u64)>> = {
+    let symbol_names: Vec<_> = {
         use rayon::prelude::*;
         par.iter(&objects).map(MachoObject::symbol_names).collect()
     };
@@ -128,8 +128,9 @@ pub fn prepare<'link>(
             let mut boundary_names = Vec::new();
             for object in &symbol_names {
                 let mut row = object_names.start_object();
-                for &(name, hash) in object {
-                    let id = names.intern_hashed_unchecked(name, hash);
+                for &symbol in object {
+                    let id = names.intern_hashed_unchecked(symbol);
+                    let name = symbol.bytes();
                     row.push(id);
                     if name.starts_with(b"section$") || name.starts_with(b"segment$") {
                         boundary_names.push((id, name));

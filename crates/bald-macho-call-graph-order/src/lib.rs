@@ -10,9 +10,10 @@ pub fn order(
     objects: &[MachoObject],
     folds: &Folds,
     live: Option<&bald_macho_live_state::LiveSections>,
-    visit: &mut [AtomId],
-    prefix: usize,
+    order: &mut bald_macho_order_file::AtomOrder,
 ) -> Result<()> {
+    let total = order.atoms().len();
+    let visit = order.unpinned_mut();
     let max_cluster_size = objects
         .first()
         .and_then(|object| bald_macho_core::Arch::from_cputype(object.cputype))
@@ -20,19 +21,18 @@ pub fn order(
     if objects.len() == 1
         && folds.is_empty()
         && live.is_none()
-        && bald_macho_profile_chain::order(&objects[0], visit, prefix, max_cluster_size).is_some()
+        && bald_macho_profile_chain::order(&objects[0], visit, max_cluster_size).is_some()
     {
         return Ok(());
     }
     let mut nodes: Vec<Vec<_>> = objects.iter().map(|object| vec![None; object.sections.len()]).collect();
-    ensure!(visit.len() < u32::MAX as usize, "Mach-O call graph has too many nodes");
+    ensure!(total < u32::MAX as usize, "Mach-O call graph has too many nodes");
     let mut eligible: Vec<Vec<_>> = objects.iter().map(|object| vec![false; object.sections.len()]).collect();
     let mut sizes = Vec::with_capacity(visit.len());
     let mut atoms = Vec::with_capacity(visit.len());
-    for (index, &atom) in visit.iter().enumerate() {
+    for &atom in visit.iter() {
         let section = &objects[atom.object().index()].sections[atom.section().index()];
-        if index >= prefix
-            && section.is_code()
+        if section.is_code()
             && !folds.contains_key(&atom)
             && live.is_none_or(|sections| sections.get(atom) == Some(true))
         {
@@ -115,14 +115,14 @@ pub fn order(
         }
         bald_call_graph_sort::c3::sort_with_max_cluster_size(&sizes, &combined, max_cluster_size)
     });
-    let mut ranked = vec![false; if order.len() == visit.len() - prefix { 0 } else { sizes.len() }];
+    let mut ranked = vec![false; if order.len() == visit.len() { 0 } else { sizes.len() }];
     let fallback = if ranked.is_empty() {
         Vec::new()
     } else {
         for node in &order {
             ranked[node.index()] = true;
         }
-        visit[prefix..]
+        visit
             .iter()
             .copied()
             .filter(|atom| {
@@ -130,7 +130,7 @@ pub fn order(
             })
             .collect()
     };
-    let mut at = prefix;
+    let mut at = 0;
     for node in order {
         visit[at] = atoms[node.index()];
         at += 1;
