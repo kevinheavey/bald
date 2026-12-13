@@ -660,6 +660,19 @@ Adler-32 probe linked this form across Bald, incremental Bald and LLD
 with GC enabled and disabled. Full application captures, general data
 initialization, indirect calls and shared modules remain open.
 
+**P1 evidence.** The [Windows x64 profile](../crates/bald-validate-pe)
+checks direct COFF objects, COMDATs, both import-library indexes, named
+imports and exports, TLS, unwind and base relocations. It applies the
+image's fixups and rechecks all fields at another base. In the
+[zlib campaign](../scripts/verify-validator-pe.py), LLD, fresh Bald and
+incremental Bald each published five DLL/EXE pairs. All 30 images passed
+and all 15 pairs ran under Wine. The checks rejected 75 negative controls
+and 15 stale images, including swapped calls with identical checksums.
+The incremental history used five patch links and three no-ops across
+both images. Next cover debug builds with independent PDB identity and
+range checks, then broader library and CRT inputs for native Windows
+application edits. ARM64 and i386 remain separate targets.
+
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.
 Use [Mach-O and Wasm histories](../crates/bald-test-support-fuzz/examples/fuzz-incremental-foreign)

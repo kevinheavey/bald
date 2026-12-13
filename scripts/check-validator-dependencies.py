@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the resolved Cargo graph in both directions across the validator boundary.
 
-Pass --built VALIDATOR LINKER immediately after cargo build on Linux to also
+Pass --built VALIDATOR LINKER or --built-pe VALIDATOR LINKER immediately after cargo build on Linux to also
 check direct source inclusions such as include! and include_bytes!. This
 requires Cargo's default absolute dep-info paths. It trusts fresh Cargo output
 and checks the first-party crate files recorded for those builds. It cannot
@@ -86,6 +86,7 @@ def check_built(root, binary, package):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--built", type=Path, nargs=2, metavar=("VALIDATOR", "LINKER"))
+    parser.add_argument("--built-pe", type=Path, nargs=2, metavar=("VALIDATOR", "LINKER"))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     data = subprocess.check_output(
@@ -93,8 +94,9 @@ if __name__ == "__main__":
     )
     try:
         validators, others = check(json.loads(data))
-        if args.built:
-            for binary, package in zip(args.built, ("bald-validate", "bald-elf")):
+        for binaries, packages in [(args.built, ("bald-validate", "bald-elf")),
+                                   (args.built_pe, ("bald-validate-pe", "bald-pe"))]:
+            for binary, package in zip(binaries or [], packages):
                 count = check_built(root, binary, package)
                 print(f"{package}: {count} first-party build inputs checked")
     except (OSError, ValueError) as error:
