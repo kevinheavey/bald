@@ -93,14 +93,19 @@ def changed_manifests(paths):
 
 
 def scope_workspace(paths, before, after):
-    # A release updates both the crate manifest and the version requirement
-    # for its local path. Leave every other workspace setting in the comparison.
+    # Registering a local crate or bumping its version also changes its
+    # manifest. The new graph already follows every consumer of that path.
     old, new = tomllib.loads(before), tomllib.loads(after)
     previous = old["workspace"].get("dependencies", {})
     current = new["workspace"].get("dependencies", {})
-    bumped = False
+    scoped = False
     for name in changed_manifests(paths):
         dep, updated = previous.get(name), current.get(name)
+        if name not in previous and isinstance(updated, dict) and set(updated) == {"path", "version"}:
+            if updated["path"] == f"crates/{name}" and isinstance(updated["version"], str):
+                del current[name]
+                scoped = True
+            continue
         if not isinstance(dep, dict) or not isinstance(updated, dict):
             continue
         if dep.get("path") != f"crates/{name}" or dep.get("package", name) != name:
@@ -109,10 +114,10 @@ def scope_workspace(paths, before, after):
             continue
         if dep["version"] != updated["version"]:
             dep["version"] = updated["version"]
-            bumped = True
+            scoped = True
     # Python equates true and 1, but Cargo distinguishes them (e.g. profile
     # debug levels). Treat table reordering conservatively as a global edit.
-    if bumped and repr(old) == repr(new):
+    if scoped and repr(old) == repr(new):
         return [path for path in paths if path != "Cargo.toml"]
     return paths
 
@@ -141,6 +146,17 @@ def scope_roadmap(paths, before, after):
 
     if strip_lines(before) == strip_lines(after):
         return [path for path in paths if path != "clanker-docs/kani-roadmap.md"]
+    return paths
+
+
+def scope_covers(paths, before, after):
+    # Each table applies to one proof suite. A source edit in that crate
+    # already schedules the entire suite with its new witness requirements.
+    old, new = tomllib.loads(before), tomllib.loads(after)
+    touched = {path.split("/")[1] for path in paths if path.startswith("crates/")}
+    changed = {crate for crate, table in new.items() if table != old.get(crate)}
+    if old.keys() <= new.keys() and changed <= touched:
+        return [path for path in paths if path != "scripts/kani-covers.toml"]
     return paths
 
 
@@ -214,6 +230,7 @@ def main():
     else:
         if args.base:
             for file, scope in (("Cargo.toml", scope_workspace), ("Cargo.lock", scope_lockfile),
+                                ("scripts/kani-covers.toml", scope_covers),
                                 ("clanker-docs/kani-roadmap.md", scope_roadmap)):
                 if file not in paths or not (ROOT / file).is_file():
                     continue

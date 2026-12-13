@@ -141,6 +141,42 @@ class Selection(unittest.TestCase):
             external = f'\n[[package]]\nname = "base"\nsource = "{source}"\nversion = "1"'
             self.assertEqual(scope(paths, before + external, after + external.replace('"1"', '"2"')), paths)
 
+    def test_register_local_paths_alongside_a_version_bump(self):
+        scope = selector["scope_workspace"]
+        paths = ["Cargo.toml", "crates/base/Cargo.toml", "crates/via/Cargo.toml", "crates/dev/Cargo.toml"]
+        before = '[workspace.dependencies]\ndev = { path = "crates/dev", version = "1" }\n'
+        after = ('[workspace.dependencies]\n'
+                 'base = { path = "crates/base", version = "1" }\n'
+                 'dev = { path = "crates/dev", version = "2" }\n'
+                 'via = { path = "crates/via", version = "1" }\n')
+        scoped = scope(paths, before, after)
+        self.assertEqual(scoped, paths[1:])
+        self.assertEqual(self.selected(*scoped), {
+            "crates": ["client", "dev", "other", "outside"], "mutations": ["X1", "X1.width", "Y2"],
+        })
+        self.assertEqual(scope(paths[:-1], before, after), paths[:-1])
+        missing_via = [path for path in paths if path != "crates/via/Cargo.toml"]
+        self.assertEqual(scope(missing_via, before, after), missing_via)
+        for edit in (after.replace("crates/via", "vendor/via"),
+                     after.replace("crates/via", "crates/other"),
+                     after.replace('path = "crates/via"', 'package = "alias", path = "crates/via"'),
+                     after.replace('path = "crates/base"', 'features = ["f"], path = "crates/base"'),
+                     after + '[profile.release]\ndebug = true\n'):
+            self.assertEqual(scope(paths, before, edit), paths)
+
+    def test_witness_requirements_follow_only_already_selected_crates(self):
+        scope = selector["scope_covers"]
+        paths = ["scripts/kani-covers.toml", "crates/client/tests/kani.rs"]
+        before = "[outside]\nother = 1\n"
+        after = before + "[client]\nproof = 4\n"
+        for old in (before, after.replace("4", "3")):
+            scoped = scope(paths, old, after)
+            self.assertEqual(scoped, paths[1:])
+            self.assertEqual(self.selected(*scoped), {"crates": ["client"], "mutations": ["X1"]})
+        self.assertEqual(scope(paths[:1], before, after), paths[:1])
+        self.assertEqual(scope(paths, before, after.replace("1", "2")), paths)
+        self.assertEqual(scope(paths, after, before), paths)
+
     def test_matrix_never_schedules_an_empty_selection(self):
         matrix = selector["matrix"]
         self.assertEqual(matrix({"crates": [], "mutations": []}, {}, None), {"include": []})
