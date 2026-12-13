@@ -1,6 +1,8 @@
 //! A PE32 state's small auxiliary records share its atomic publication.
 //! Fixed prefix capacities let ordinary patches keep the immutable name table
 //! and update counts without moving it. Oversized counts spill to side files.
+use std::borrow::Cow;
+
 /// Raw state version shared by the encoder and its optional PE32 container.
 pub const STATE_MAGIC: &[u8; 8] = b"BPEINCST";
 pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPS";
@@ -79,13 +81,22 @@ impl<'a> View<'a> {
     /// Prefix edits, and full tables to publish separately if either outgrows
     /// its prefix capacity. The ordinary state tail follows the fixed prefix.
     pub fn update(&self, snapshot: Option<&[u8]>, counts: Option<&[FileWrites; 2]>) -> Option<Updates> {
+        self.update_with_snapshot(snapshot.map(Cow::Borrowed), counts)
+    }
+
+    /// Move an owned replacement snapshot directly into the prefix writes.
+    pub fn update_with_snapshot(
+        &self,
+        snapshot: Option<Cow<'_, [u8]>>,
+        counts: Option<&[FileWrites; 2]>,
+    ) -> Option<Updates> {
         let mut flags = self.flags & 2;
         let mut writes = Vec::new();
         if let Some(snapshot) = snapshot {
             if snapshot.len() != self.snapshot_len {
                 return None;
             }
-            writes.push((HEADER as u64, snapshot.to_vec()));
+            writes.push((HEADER as u64, snapshot.into_owned()));
             flags |= 1;
         }
         let mut spill = None;

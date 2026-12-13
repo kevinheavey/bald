@@ -136,7 +136,7 @@ pub fn replace(
     let mut next_snapshot = None;
     let patched = if let Some((patched, snapshot)) = narrow {
         if packed.is_some() {
-            next_snapshot = Some(snapshot);
+            next_snapshot = Some(snapshot.into());
             c.removes.clear();
         } else if let Some(path) = c.removes.pop() {
             c.saves.push((path, snapshot));
@@ -201,8 +201,11 @@ pub fn replace(
     let prefix = packed
         .as_ref()
         .map(|p| {
-            p.update(next_snapshot.as_deref(), patched.pdb.as_ref().and_then(|p| p.uses.as_ref().map(|t| t.as_wire())))
-                .ok_or("packed state update exceeds its proof")
+            p.update_with_snapshot(
+                next_snapshot,
+                patched.pdb.as_ref().and_then(|p| p.uses.as_ref().map(|t| t.as_wire())),
+            )
+            .ok_or("packed state update exceeds its proof")
         })
         .transpose()?;
     if let Some(tables) = prefix.as_ref().and_then(|p| p.spill.as_ref()) {

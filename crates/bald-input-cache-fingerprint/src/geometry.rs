@@ -104,12 +104,15 @@ pub fn write_placement(old: &[u8], placement: &Placement<'_>, blob: &mut [u8]) -
         put(shape.dynsym_slots + i * 8, &slot.input.get().to_le_bytes());
         put(shape.dynsym_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
     }
-    for i in 0..header.fde_count {
-        let row = shape.fdes + i * 16;
-        let input = read_u32_le(old, row)?;
-        let slot = placement.fde_slots.iter().find(|slot| slot.input_offset == input);
-        put(row + 8, &slot.map_or(u64::MAX, |slot| slot.output_offset).to_le_bytes());
-    }
+    super::write_fdes(
+        header.fde_count,
+        placement.fde_slots,
+        |i| read_u32_le(old, shape.fdes + i * 16),
+        |i, offset| {
+            put(shape.fdes + i * 16 + 8, &offset.to_le_bytes());
+            Some(())
+        },
+    )?;
     // Whether a job's section was dropped is the placement's too.
     for job in placement.jobs {
         *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index())? &= !128;

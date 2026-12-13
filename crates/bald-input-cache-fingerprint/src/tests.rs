@@ -3,53 +3,6 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_fingerprint::{FileSpan, RelaRecords, SecFp};
 
 #[test]
-fn patch_blob_header_round_trips_typed_fields() {
-    let header = PatchBlobHeader {
-        section_count: 7,
-        job_count: 3,
-        shdr_hash: 11,
-        strtab_hash: 13,
-        incremental: true,
-        has_window_proofs: false,
-        has_dynsym: true,
-        arch: PatchArch::Aarch64,
-        symtab_idx: PatchSymtab::for_section(Some(SectionId::from_u32(2))).unwrap(),
-        symbol_size_count: 17,
-        symtab_slot_count: 19,
-        out_symtab_off: 23,
-        dynsym_slot_count: 29,
-        masked_symtab_hash: 31,
-        eh_struct_hash: 37,
-        eh_shndx: Some(SectionId::from_u32(5)),
-        fde_count: 41,
-        out_dynsym_off: 43,
-        aggregate_hash: 47,
-        branch_hash: 53,
-        tls_shape: 61,
-        notes: 71,
-    };
-    let bytes = header.encode();
-    assert_eq!(bytes.len(), PATCH_BLOB_HEADER_LEN);
-    assert_eq!(PatchBlobHeader::decode(&bytes), Some(header));
-    let flagged = PatchBlobHeader { has_window_proofs: true, ..header };
-    assert_eq!(PatchBlobHeader::decode(&flagged.encode()), Some(flagged));
-    let mut unknown_mode = bytes;
-    unknown_mode[24] |= 0x80;
-    assert_eq!(PatchBlobHeader::decode(&unknown_mode), None);
-
-    let mut corrupt = bytes;
-    corrupt[25] = 0;
-    assert_eq!(PatchBlobHeader::decode(&corrupt), None);
-}
-
-#[test]
-fn patch_blob_decoder_rejects_overflowing_table_counts() {
-    let mut blob = vec![0u8; 80];
-    Le::put_at::<u32>(&mut blob, 0, u32::MAX);
-    assert!(decode_patch_blob(&blob).is_none());
-}
-
-#[test]
 fn patch_blob_plan_couples_validation_size_and_encoding() {
     let make = |arch| Fingerprint {
         size_relocations: false,

@@ -1025,7 +1025,7 @@ bald-pe-incr-archive = { path = "crates/bald-pe-incr-archive", version = "1.0.0"
 bald-pe-incr-boundary-proof = { path = "crates/bald-pe-incr-boundary-proof", version = "1.0.0" }
 bald-pe-incr-cold = { path = "crates/bald-pe-incr-cold", version = "1.0.0" }
 bald-pe-incr-common = { path = "crates/bald-pe-incr-common", version = "1.0.0" }
-bald-pe-incr-container = { path = "crates/bald-pe-incr-container", version = "1.0.0" }
+bald-pe-incr-container = { path = "crates/bald-pe-incr-container", version = "1.1.0" }
 bald-pe-incr-dependencies = { path = "crates/bald-pe-incr-dependencies", version = "2.0.0" }
 bald-pe-incr-directories = { path = "crates/bald-pe-incr-directories", version = "1.0.0" }
 bald-pe-incr-emit = { path = "crates/bald-pe-incr-emit", version = "1.0.0" }
