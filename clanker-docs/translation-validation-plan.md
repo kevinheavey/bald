@@ -42,21 +42,21 @@ checks can be reproduced without importing linker internals.
 ### Linux x86-64 V1 exit criteria
 
 **Local acceptance passed on 13 December 2026.** The final native self-link,
-23 executable links in the `bald-elf` build, both structural self-link
+all 24 native links in the `bald-elf` build, both structural self-link
 histories, Cargo workspace edits and C application crash recovery all
 passed with their controls. See [toolchain results](#v1-build-evidence)
 and [application results](#6-application-corpus-and-continuous-use).
 Large self-link measurements remain local. The deep workflow runs the
-smaller structural histories and fresh executable checks.
+smaller structural histories and fresh native link checks.
 
 V1 covers the supported Linux x86-64 profiles in the
 [validator contract](../crates/bald-validate/README.md). Use rebuildable
 programs to check both the successful links and what happens after edits.
 
-* **Self-hosting.** Check Bald's final native link and every executable
-  in a fresh `bald-elf` build, including build scripts. Pair the sealed
-  links with Cargo's published outputs. Require independent contradictions
-  for a changed entry instruction and a changed relocation on every link.
+* **Self-hosting.** Check Bald's final native link and every native link
+  in a fresh `bald-elf` build. Pair the sealed links with Cargo's published
+  outputs. Require contradictions for entry instruction and relocation
+  changes in executables and metadata, count and pointer changes in macros.
 * **Incremental links.** Validate every publication in the named histories.
   Include actual function addition and removal by replacement, dependency
   changes, full fallback, no-ops, interruption, recovery and a further
@@ -488,15 +488,24 @@ A separate [fresh build](../scripts/verify-validator-cargo-build.py) of
 `bald-lto-build` paired 12 build scripts and the CLI itself with their
 sealed links. All 13 executable links passed and all 26 changes to entry
 instructions and entry references were rejected. The Cargo driver and
-rustc remain trusted. Proc-macro shared libraries are outside this check.
+rustc remain trusted.
 
-A fresh development build of `bald-elf` linked by Bald passed **23 of
-23 executable links**. The final application covered 2,442,046 relocation
-fields and 559,175 unwind records. All 22 build scripts passed, and all
-46 changes to entry instructions and references were rejected. The
-`bytemuck_derive` proc-macro library was excluded.
+A fresh development build of `bald-elf` linked by Bald passed **24 of 24
+native links**. The application covered 2,443,611 relocation fields and
+559,698 unwind records. All 22 build scripts passed. The checker rejected
+46 changes to entry instructions and references across these executables.
 
-The previous checker passed 22 of the very same 23 sealed links.
+The remaining link was the `bytemuck_derive` proc-macro library. Its 33,239
+relocation fields, 6,074 unwind records and 2,077 dynamic fields passed.
+Replays with a changed metadata byte, declaration count or pointer addend
+each contradicted the unchanged library. A [compiler test](../crates/bald-validate/tests/proc_macro.rs)
+also checks actual macro expansion and rejects changes to the output
+metadata, both exported addresses and local TLS pairs, including an
+exchange of two valid offsets. A separate capture of `serde_derive` 1.0.229
+passed 50,038 relocation fields, 7,961 unwind records and 2,557 dynamic
+fields. All three stale-object controls failed as expected on that library.
+
+An earlier executable-only campaign first passed 22 of 23 links.
 An anonymous eight-byte zero in `bald-args-spelling` looked like padding.
 The [pool check](../crates/bald-validate-pool/src/lib.rs) now verifies
 the ordering of independently located atoms and every alignment gap
@@ -792,9 +801,9 @@ rejection behavior.
 1. **Self-link.** Repeat the large structural histories on a dedicated
    runner. Measure retained memory and per-stage costs before setting
    budgets for scheduled checks.
-2. **Build coverage.** Track proc-macro libraries separately from the
-   executable links. Extend the application recovery controls to larger
-   dependency graphs and measure costs on dedicated runners.
+2. **Build coverage.** Repeat the native link inventory on a build with
+   several different proc macros. Extend the application recovery controls
+   to larger dependency graphs and measure costs on dedicated runners.
 3. **Application evidence.** Replay captured project links with their
    original flags and report blockers, validation costs and mutations
    separately from any benchmark times. Keep all seven application

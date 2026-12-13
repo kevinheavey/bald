@@ -45,7 +45,7 @@ properties covered by that profile for the supplied bytes.
 | Did this link use the right definitions and values? | Check selected inputs, placements, copied bytes, relocations and the supported generated tables. The static, hosted and replacement profiles below specify which layouts qualify. |
 | Did this build use those exact files? | The harness checks lookup order and snapshot digests. Trust the capture process and independent pins. An omitted digest is invalid, while explicit `null` records a failed lookup. |
 | Did the program behave correctly? | Execution tests exercise the compiler, loader and runtime separately. The checker assumes trusted source compilation and native objects. Non-allocated DWARF may be excluded and counted separately. |
-| Did every link in a build pass? | The [Cargo harness](../../scripts/validator-corpus.md#check-the-executable-links-in-a-fresh-cargo-build) pairs each executable, including build scripts, with its capture. It lists proc-macro libraries separately. A single final-image check cannot certify an entire build. |
+| Did every link in a build pass? | The [Cargo harness](../../scripts/validator-corpus.md#check-the-native-links-in-a-fresh-cargo-build) pairs the application, build scripts and proc-macro libraries with their captures. A single final-image check cannot certify an entire build. |
 
 [Smoke CI](../../.github/workflows/validator-smoke.yml) checks the Cargo
 graph and the source paths Cargo lists for the two binaries. This catches
@@ -435,9 +435,30 @@ export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/ci-test/bald-elf"
 export BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot"
 cargo test --locked --profile ci-test -p bald-validate \
   --test hosted_totals --test hosted_rust --test hosted_dynamic --test static_cpp --test hosted_vtables \
-  --test hosted_tls --test hosted_ifunc --test hosted_replacement --test hosted_shared --test hosted_service \
+  --test hosted_tls --test proc_macro --test hosted_ifunc --test hosted_replacement --test hosted_shared --test hosted_service \
   --test glibc --test executable_exports --test pie_local -- --ignored
 ```
+
+### Rust procedural macros
+
+The [proc-macro test](tests/proc_macro.rs) links a Linux x86-64 library,
+checks it, then asks rustc to load it and expand a macro. The GNU profile
+requires a non-incremental shared link with section GC, no SONAME and an
+anonymous version script naming exactly two Rust exports with the same
+crate hash. Other definitions become local after resolution. The checker
+compares the compiler's file-only `.rustc` payload byte for byte, checks
+the mapped declaration slice and its relocation, and checks both dynamic
+symbols. It also checks localized GD and LD thread-local references,
+including the module writes and offsets in interleaved GOT pairs.
+
+A later, single-use private PC-relative constant can refer to either of
+two independently located, byte-identical copies when an over-aligned
+input forced a second copy. The field cannot establish the existence of
+either copy. The checker still rejects interior or misaligned targets.
+
+This validates the link. Rust metadata semantics, the macro's behavior
+and compiler code generation remain trusted. Arbitrary version scripts
+and unrelated shared libraries fall outside this profile.
 
 ### Hosted GNU replacements
 

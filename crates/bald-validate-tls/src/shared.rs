@@ -12,6 +12,7 @@ type Key = (usize, u64);
 type Site = (usize, usize, u64);
 
 pub struct Slots {
+    localized: bool,
     descriptor: bool,
     helper: Option<u64>,
     writes: usize,
@@ -202,7 +203,7 @@ fn singles(reloc: Section<'_>, kind: u32, start: u64, stride: u64) -> Result<Slo
     if entries.is_empty() {
         return Err("empty TLS slot table".into());
     }
-    Ok(Slots { descriptor, helper: None, writes: entries.len(), entries })
+    Ok(Slots { localized: false, descriptor, helper: None, writes: entries.len(), entries })
 }
 
 fn local_offset(
@@ -243,8 +244,21 @@ impl Slots {
     ) -> Result<Plan, ReadError> {
         let mut plan = Plan { writes: self.writes, helper: self.calls_helper(), ..Plan::default() };
         let mut used = BTreeSet::new();
+        let mut definitions = BTreeMap::new();
+        if self.localized {
+            for (i, obj) in objects.iter().enumerate() {
+                for &d in &obj.symbols {
+                    if d.kind == elf::STT_TLS && d.bind != 0 && d.section != 0 {
+                        definitions.entry(d.name).and_modify(|v| *v = None).or_insert(Some((i, d)));
+                    }
+                }
+            }
+        }
         for (file, obj) in objects.iter().enumerate() {
             let mut rows = obj.relas.clone();
+            if self.localized {
+                rows.retain(|r| address(file, r.section).is_some());
+            }
             rows.sort_by_key(|r| (r.section, r.offset));
             let mut previous_end = None;
             let mut local_base = BTreeSet::new();
@@ -266,7 +280,22 @@ impl Slots {
                 if code.flags & 6 != 6 || s.kind != elf::STT_TLS {
                     return Err(Unsupported("expected shared TLS code".into()));
                 }
-                let key = if marker(&s) && self.descriptor && base.is_some() {
+                let key = if self.localized {
+                    let (f, def) = if s.bind == elf::STB_LOCAL {
+                        (file, s)
+                    } else {
+                        let &(i, d) = definitions
+                            .get(s.name)
+                            .and_then(Option::as_ref)
+                            .filter(|(_, d)| d.bind == elf::STB_GLOBAL)
+                            .ok_or_else(|| Unsupported("expected one strong localized TLS definition".into()))?;
+                        (i, d)
+                    };
+                    if r.kind == elf::R_X86_64_DTPOFF32 && r.addend as u64 >= def.size {
+                        return Err(Unsupported("offset outside localized TLS object".into()));
+                    }
+                    (0, local_offset(&objects[f], def, |idx| address(f, idx), base.ok_or("missing TLS module")?)?)
+                } else if marker(&s) && self.descriptor && base.is_some() {
                     (0, 0)
                 } else if s.section == 0 {
                     // A shared consumer can be entirely free of its own
@@ -285,7 +314,8 @@ impl Slots {
                     }
                 };
                 let (kind, target) = if r.kind == elf::R_X86_64_DTPOFF32 {
-                    if !local_base.contains(&r.section) || key.0 != 0 || marker(&s) || r.addend != 0 {
+                    if !local_base.contains(&r.section) || key.0 != 0 || marker(&s) || !self.localized && r.addend != 0
+                    {
                         return Err(Unsupported("nonlocal DTPOFF32 reference".into()));
                     }
                     (elf::R_X86_64_32S, key.1)
@@ -294,7 +324,7 @@ impl Slots {
                         return Err(Unsupported("unexpected TLS GOT addend".into()));
                     }
                     let key = if let Some(plt) = self.helper {
-                        if gd != (key.0 != 0) {
+                        if !self.localized && gd != (key.0 != 0) {
                             return Err(Unsupported("wrong TLS module reference kind".into()));
                         }
                         let call = iter.next().ok_or("missing __tls_get_addr call")?;
@@ -417,6 +447,7 @@ fn pairs(got: Section<'_>, rela: Section<'_>, plt: u64, early: Option<&[u8; 24]>
         return Err("unexplained TLS module relocation".into());
     }
     Ok(Slots {
+        localized: false,
         descriptor: false,
         helper: Some(plt),
         writes: rela.data.len() / 24 + 1 + usize::from(early.is_some()),

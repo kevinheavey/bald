@@ -32,7 +32,7 @@ pub fn link_with_input(
     saved
 }
 
-pub fn capture(dir: &std::path::Path, cc: impl AsRef<OsStr>, driver: &str, source: &str, extra: &[&str]) -> Replay {
+pub fn compiler(dir: &std::path::Path, cc: impl AsRef<OsStr>, driver: &str) -> Command {
     let linker = format!("ld.{driver}");
     let tool = dir.join(&linker);
     symlink(fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap(), &tool).unwrap();
@@ -42,14 +42,17 @@ pub fn capture(dir: &std::path::Path, cc: impl AsRef<OsStr>, driver: &str, sourc
     let ld = shim.join(linker);
     fs::write(&ld, "#!/bin/sh\nexec \"$SNAPSHOT\" run frozen \"$DRIVER\" \"$@\" >pin\n").unwrap();
     fs::set_permissions(&ld, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut cmd = Command::new(cc);
+    cmd.current_dir(dir).env("SNAPSHOT", snapshot).env("DRIVER", tool);
+    cmd
+}
+
+pub fn capture(dir: &std::path::Path, cc: impl AsRef<OsStr>, driver: &str, source: &str, extra: &[&str]) -> Replay {
     fs::write(dir.join("main.c"), source).unwrap();
     let flags = if extra.contains(&"-Wl,--incremental") { "-Wl,--no-fork" } else { "-Wl,--no-incremental,--no-fork" };
-    let status = Command::new(cc)
-        .current_dir(dir)
-        .env("SNAPSHOT", snapshot)
-        .env("DRIVER", tool)
+    let status = compiler(dir, cc, driver)
         .arg("-B")
-        .arg(&shim)
+        .arg(dir.join("shim"))
         .arg(format!("-fuse-ld={driver}"))
         .args(["-O2", flags, "main.c", "-o", "app"])
         .args(extra)

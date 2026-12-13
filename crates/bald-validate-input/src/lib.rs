@@ -3,6 +3,7 @@
 //! to a dedicated checker, explicitly excluded, or rejected.
 #![forbid(unsafe_code)]
 
+pub mod plugin;
 mod probes;
 
 use bald_validate_bindings::{debug, gc};
@@ -13,7 +14,18 @@ use bald_validate_placement::{
 };
 use std::collections::BTreeMap;
 
+pub fn objects<'a>(inputs: &[&'a [u8]]) -> Result<Vec<Elf<'a>>, Error> {
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(file, bytes)| {
+            bald_validate_elf::parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))
+        })
+        .collect()
+}
+
 pub struct Policy {
+    pub metadata: Option<(usize, usize)>,
     pub gc: bool,
     pub fold: bool,
     pub reserved: bool,
@@ -74,7 +86,7 @@ pub fn inventory(
                     return Err(Error::Unsupported("SystemTap probes need ordinary placement".into()));
                 }
                 probes::check(obj, idx).map_err(|why| Error::Unsupported(format!("input {file}: {why}")))?;
-            } else if s.flags & 2 == 0 {
+            } else if s.flags & 2 == 0 && policy.metadata != Some((file, idx)) {
                 if s.name == b".llvm_addrsig" {
                     if !policy.fold {
                         bald_validate_icf::check_addrsig(obj).map_err(|e| match e {
@@ -99,7 +111,8 @@ pub fn inventory(
                 continue; // Checked separately below.
             }
             let discarded = dead.contains(&(file, idx));
-            if !bald_validate_tls::is_tls(s)
+            if policy.metadata != Some((file, idx))
+                && !bald_validate_tls::is_tls(s)
                 && !bald_validate_startup::is_array(s)
                 && !bald_validate_merge::is_merge(s)
                 && !(policy.fold && bald_validate_icf::code(s))

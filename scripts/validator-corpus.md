@@ -6,7 +6,7 @@ private build data. No command below downloads a corpus.
 
 The original Mold suite measures scalability separately from the Linux
 x86-64 V1 application checks. See the [exit criteria](../clanker-docs/translation-validation-plan.md#linux-x86-64-v1-exit-criteria)
-and [fresh Cargo build](#check-the-executable-links-in-a-fresh-cargo-build)
+and [fresh Cargo build](#check-the-native-links-in-a-fresh-cargo-build)
 for the local campaign.
 
 ## Inventory a provisioned benchmark host
@@ -224,7 +224,7 @@ coverage.
 Exit 2 retains the unsupported capture, pin and measured cost up to the
 blocker. Replay later with `--replay-capture` and the report's `pin` field.
 
-## Check the executable links in a fresh Cargo build
+## Check the native links in a fresh Cargo build
 
 With the locked dependencies already cached, run
 
@@ -236,17 +236,19 @@ python3 scripts/verify-validator-cargo-build.py --package bald-lto-build \
 
 The driver starts with an empty target directory, uses the dev profile
 with incremental compilation and debug information disabled, and invokes
-the supplied Bald in GNU mode. It pairs every Cargo build-script executable
-and the final application with one independently sealed link. The output
-digest must match the published Cargo artifact. Every verified link must
-reject two independently pinned changes in the object defining Rust
-`main`. The harness runs after Cargo has already executed build scripts,
-so use trusted sources. It records proc-macro shared libraries separately
-and makes no claim about them or compiler code generation.
+the supplied Bald in GNU mode. It pairs each Cargo build script,
+proc-macro library and final application with one independently sealed
+link. The output digest must match the published Cargo artifact. Every
+executable must reject two independently pinned changes to the object
+defining Rust `main`. Every proc macro must reject three changes to its
+compiler metadata, declaration count and declaration pointer, one at a
+time. The JSON report records these checks under each native link.
+Cargo executes build scripts and loads macros before this offline check,
+so use trusted sources. Compiler code generation remains trusted.
 
-The same command accepts `--package bald-elf` and `--package bald`.
-These larger builds need several GiB of free space. An unsupported script
-or application makes the overall command fail even if the rest pass.
+Use `--package bald-elf` to exercise all three artifact kinds. The same
+command accepts `--package bald`. These larger builds need several GiB
+of free space. Any unsupported native link makes the overall command fail.
 Temporary snapshots are removed on exit. For a reusable capture of just
 the final application use the preceding section.
 

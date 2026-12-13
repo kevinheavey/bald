@@ -70,7 +70,7 @@ impl<'a> Fixed<'a> {
             || (s.link, s.info) != (0, 0)
             || !matches!(width, 2 | 4 | 8 | 16 | 32)
             || !s.align.is_power_of_two()
-            || (live && s.align != width && (s.align > width || s.name == crate::SEPARATE))
+            || (live && s.align != width && s.name == crate::SEPARATE)
             || !s.size.is_multiple_of(width)
             || s.data.len() as u64 != s.size
         {

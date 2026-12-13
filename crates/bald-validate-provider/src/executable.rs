@@ -16,6 +16,7 @@ struct Definition<'a> {
 pub struct Exports<'a> {
     definitions: BTreeMap<&'a [u8], Definition<'a>>,
     soname: Option<&'a [u8]>,
+    pub plugin: bool,
 }
 
 impl<'a> Exports<'a> {
@@ -24,6 +25,7 @@ impl<'a> Exports<'a> {
     pub fn derive<'b>(
         requested: impl Iterator<Item = &'b [u8]>,
         soname: Option<&'a [u8]>,
+        plugin: Option<[&[u8]; 2]>,
         objects: &[Elf<'_>],
         definitions: impl Iterator<Item = (usize, Symbol<'a>)>,
         libraries: impl Iterator<Item = &'b Library<'b>>,
@@ -48,10 +50,13 @@ impl<'a> Exports<'a> {
                 }
             }
         }
-        let mut exports = Self { definitions: BTreeMap::new(), soname };
+        let mut exports = Self { definitions: BTreeMap::new(), soname, plugin: plugin.is_some() };
         for (file, symbol) in definitions {
             let name = symbol.name;
-            let explicit = soname.is_some() || explicit.contains(name);
+            if plugin.is_some_and(|names| !names.contains(&name)) {
+                continue;
+            }
+            let explicit = exports.shared() || explicit.contains(name);
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
@@ -64,7 +69,7 @@ impl<'a> Exports<'a> {
                 && weak_objects.get(name) == Some(&symbol.size);
             if !(symbol.kind == elf::STT_FUNC
                 || weak_object
-                || soname.is_some() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
+                || exports.shared() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
                 || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT
                 || symbol.size == 0
@@ -76,7 +81,7 @@ impl<'a> Exports<'a> {
                 Definition { file, symbol, explicit, clashes: providers.remove(name).unwrap_or_default() },
             );
         }
-        if soname.is_some() {
+        if exports.shared() {
             for object in objects {
                 if object.sections.iter().any(|s| s.kind == elf::SHT_PREINIT_ARRAY) {
                     return Err(ReadError::Unsupported("preinitializers in hosted shared object".into()));
@@ -86,7 +91,7 @@ impl<'a> Exports<'a> {
         Ok(exports)
     }
 
-    /// A hosted shared object names itself and never requests DT_DEBUG
+    /// An anonymous plugin has no SONAME. Neither DSO requests DT_DEBUG
     /// or DF_1_PIE. All other loader checks are shared with executables.
     pub fn tags<'b>(
         &self,
@@ -108,7 +113,7 @@ impl<'a> Exports<'a> {
                 return Err("wrong shared SONAME".into());
             }
             names.insert(actual);
-        } else {
+        } else if !self.plugin {
             view.tags.require(elf::DT_DEBUG, 0)?;
             if image.kind == elf::ET_DYN {
                 flags |= elf::DF_1_PIE;
@@ -121,7 +126,7 @@ impl<'a> Exports<'a> {
     }
 
     pub fn shared(&self) -> bool {
-        self.soname.is_some()
+        self.soname.is_some() || self.plugin
     }
 
     pub fn roots(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
@@ -171,7 +176,11 @@ impl<'a> Exports<'a> {
             || record[5] != symbol.vis
             || matches!(symbol.kind, elf::STT_FUNC | elf::STT_GNU_IFUNC) && section.flags & 6 != 6
             || symbol.kind == elf::STT_OBJECT
-                && bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
+                && if self.plugin && name.starts_with(b"rust_metadata_") {
+                    section.name != b".rustc"
+                } else {
+                    bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
+                }
             || value < section.addr
             || value.checked_add(symbol.size).is_none_or(|end| end > section.addr.saturating_add(section.size))
             || record[8..16] != encoded.to_le_bytes()

@@ -37,6 +37,7 @@ pub struct Pool {
     // Checked current references to edited strings have no address
     // until the whole current contribution is independently located.
     targets: BTreeMap<(usize, usize, u64), Option<u64>>,
+    alternatives: BTreeMap<(usize, usize, u64), u64>,
     awaiting: BTreeSet<SectionId>,
 }
 
@@ -109,6 +110,22 @@ impl Pool {
     /// This exact non-dot section is separate from the .rodata family.
     pub fn owns_separate(&self, name: &[u8]) -> bool {
         self.separate && name == SEPARATE
+    }
+
+    /// For an anonymous single-use constant, check membership in the
+    /// independently proved set of exact copies. Never discover a copy
+    /// by looking at a displacement. All other fields have one target.
+    pub fn field(&self, file: usize, r: &Rela, base: u64, bytes: &[u8]) -> Option<u64> {
+        let primary = self.resolve(file, r)?;
+        if let Some(&other) = self.alternatives.get(&(file, r.section, r.offset))
+            && let Some(expected) = other.checked_add_signed(r.addend)
+            && let Some(place) = base.checked_add(r.offset)
+            && let Ok(delta) = i32::try_from(i128::from(expected) - i128::from(place))
+            && bytes.get(r.offset as usize..).is_some_and(|tail| tail.starts_with(&delta.to_le_bytes()))
+        {
+            return Some(other);
+        }
+        Some(primary)
     }
 
     /// Expected S in S + A or S + A - P for a field referring to the pool.
@@ -591,6 +608,24 @@ pub fn check_pool(
                 &obj.sections[r.section],
                 &tables,
             )?;
+            let input = obj.sections[s.section];
+            if strings.mixed
+                && retired.is_empty()
+                && (r.kind, r.addend) == (2, -4)
+                && obj.sections[r.section].flags & 4 != 0
+                && s.kind == 1
+                && s.bind == 0
+                && s.name.starts_with(b".L")
+                && input.flags & 32 == 0
+                && input.align == input.entsize
+                && s.size == input.align
+                && let Some(&atom) = atoms.get(&s.value)
+                && let Some(other) = strings.copies.stronger_constant(atom, (file, s.section))
+                && addr != Some(other)
+                && obj.relas.iter().filter(|other| other.symbol == r.symbol).count() == 1
+            {
+                pool.alternatives.insert((file, r.section, r.offset), other);
+            }
             if pool.targets.insert((file, r.section, r.offset), addr).is_some() {
                 return Err(Error::Unsupported("overlapping string references".into()));
             }

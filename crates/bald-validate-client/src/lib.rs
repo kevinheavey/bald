@@ -323,8 +323,14 @@ pub fn check<'a>(
     let mut names = BTreeSet::new();
     interpreter(image, &view, request.interpreter)?;
     search(&mut view, request, &needed, &mut names)?;
-    let prefix =
-        bald_validate_tls::shared::hosted::Prefix::read(objects, image, &mut view, exports.shared(), request.now)?;
+    let prefix = bald_validate_tls::shared::hosted::Prefix::read(
+        objects,
+        image,
+        &mut view,
+        exports.shared(),
+        request.now,
+        exports.plugin,
+    )?;
     exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls)?;
     let local = dispatch::local_slots(image, &prefix, reserved, stub, tls_spare)?;
 

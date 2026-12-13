@@ -81,6 +81,17 @@ impl<'a> Copies<'a> {
         self.lower.range((atom, align)..=(atom, u64::MAX)).next().map(|(_, va)| va).or(Some(primary)).copied()
     }
 
+    /// A later natural-alignment input may reuse either verified copy
+    /// once an over-aligned section has forced a second representative.
+    pub fn stronger_constant(&self, data: &[u8], id: SectionId) -> Option<u64> {
+        let atom = Atom::constant(data);
+        let (&high, &(file, section, _)) = self.origins.get(&atom)?.last_key_value()?;
+        if !atom.constant || high <= data.len() as u64 || id <= (file, section) {
+            return None;
+        }
+        self.locations.get(&atom).copied()
+    }
+
     pub fn record_constant(&mut self, data: &'a [u8], align: u64, id: SectionId, start: u64) {
         self.record(Atom::constant(data), align, id, start);
     }
@@ -485,14 +496,13 @@ fn group(atom: Atom<'_>) -> usize {
 }
 
 fn ordered_padding<'a>(
-    copies: &Copies<'a>,
+    copies: &mut Copies<'a>,
     occupied: &Occupied<'a>,
     zeroes: &Locations<'a>,
     plain: u64,
-    size: u64,
+    out: &Section<'_>,
 ) -> Option<Locations<'a>> {
-    // Require one whole representative of each unnamed zero. A split
-    // zero needs its own independent proof for the lower-alignment copy.
+    // Account for every copy here or leave this to the named/gap witnesses.
     if !copies.zero.is_empty() || copies.lower.keys().any(|(atom, _)| zeroes.contains_key(atom)) {
         return None;
     }
@@ -504,20 +514,33 @@ fn ordered_padding<'a>(
     }
     let mut holes = BTreeMap::new();
     let mut result = Locations::new();
+    let mut lower = BTreeMap::new();
     for (&z, &align) in zeroes {
-        let key = (group(z), *copies.origins[&z].values().min()?);
-        let i = rows.partition_point(|row| row.2 < key);
-        let &(end, _, next) = rows.get(i)?;
-        // Each zero must end exactly at an independently located right
-        // neighbour in its own class. Never infer one zero from another.
-        if i == 0 || next <= key || next.0 != key.0 {
-            return None;
+        let variants = &copies.origins[&z];
+        let mut origins: Vec<_> = variants.iter().map(|(&a, &o)| (o, a)).collect();
+        origins.sort_unstable();
+        for (origin, required) in origins {
+            let key = (group(z), origin);
+            let i = rows.partition_point(|row| row.2 < key);
+            let &(end, _, next) = rows.get(i)?;
+            // Require an independently located right neighbour for each
+            // copy, including any weaker copy forced by input order.
+            if i == 0 || next <= key || next.0 != key.0 {
+                return None;
+            }
+            let at = end.checked_sub(z.data.len() as u64)?;
+            if !at.is_multiple_of(required) || holes.insert(i, (at, z, key)).is_some() {
+                return None;
+            }
+            if at.is_multiple_of(align) {
+                result.insert(z, at);
+                break;
+            }
+            if variants.len() != 2 {
+                return None;
+            }
+            lower.insert((z, required), out.addr + at);
         }
-        let at = end.checked_sub(z.data.len() as u64)?;
-        if !at.is_multiple_of(align) || holes.insert(i, (at, z, key)).is_some() {
-            return None;
-        }
-        result.insert(z, at);
     }
 
     // Every inter-atom gap, including those before a proposed zero,
@@ -543,7 +566,11 @@ fn ordered_padding<'a>(
             cursor = at.checked_add(atom.data.len() as u64)?;
         }
     }
-    (cursor == size).then_some(result)
+    if cursor != out.size {
+        return None;
+    }
+    copies.lower.extend(lower);
+    Some(result)
 }
 
 fn locate<'a>(
@@ -609,6 +636,12 @@ fn locate<'a>(
         gaps.push((cursor, out.size, 1));
     }
 
+    if !zeroes.is_empty()
+        && let Some(slots) = ordered_padding(copies, &occupied, &zeroes, plain, out)
+    {
+        locations.extend(slots.into_iter().map(|(atom, at)| (atom, out.addr + at)));
+        return Ok(locations);
+    }
     // A lower-alignment copy can be forced by an extra gap. Admit
     // only a unique exact fill where no primary slot could fit.
     // Include pending interior witnesses in this count. Otherwise a
@@ -676,10 +709,7 @@ fn locate<'a>(
         }
     }
     if gaps.len() != zeroes.len() {
-        let slots = ordered_padding(copies, &occupied, &zeroes, plain, out.size)
-            .ok_or_else(|| Error::Unsupported("zeroes hidden in mixed pool padding".into()))?;
-        locations.extend(slots.into_iter().map(|(atom, at)| (atom, out.addr + at)));
-        return Ok(locations);
+        return Err(Error::Unsupported("zeroes hidden in mixed pool padding".into()));
     }
     let single = gaps.len() == 1;
     while !gaps.is_empty() {

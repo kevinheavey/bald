@@ -12,6 +12,7 @@ pub struct Prefix<'a> {
     pub plt: Option<Section<'a>>,
     pub jumps: Option<Section<'a>>,
     pub data: Option<Section<'a>>,
+    pub module_words: std::collections::BTreeSet<u64>,
     pub static_tls: bool,
     pairs: Option<(Section<'a>, Section<'a>)>,
     singles: Option<Slots>,
@@ -57,6 +58,7 @@ impl<'a> Prefix<'a> {
             plt: view.section(b".plt"),
             jumps: view.section(b".rela.plt"),
             data: view.section(b".rela.dyn"),
+            module_words: Default::default(),
             static_tls: false,
             pairs: None,
             singles: None,
@@ -82,6 +84,7 @@ impl<'a> Prefix<'a> {
         view: &mut Tables<'a>,
         shared: bool,
         now: bool,
+        localized: bool,
     ) -> Result<Self, ReadError> {
         let mut layout = Self::ordinary(view);
         if !shared {
@@ -109,6 +112,41 @@ impl<'a> Prefix<'a> {
         match model {
             Model::Module => {
                 let rows = records(&mut layout.data, &[elf::R_X86_64_DTPMOD64, elf::R_X86_64_DTPOFF64])?;
+                // rustc localizes every TLS definition. DTPMOD64 writes
+                // one word, the next holds a link-time module offset.
+                // The pairs may be interleaved with ordinary GOT words.
+                if localized {
+                    let mut entries = std::collections::BTreeMap::new();
+                    for r in rows.data.as_chunks::<24>().0 {
+                        let slot = super::long(r);
+                        let pair = slot
+                            .checked_sub(got.addr)
+                            .and_then(|d| got.data.get(d as usize..))
+                            .and_then(|s| s.get(..16))
+                            .ok_or("TLS pair outside GOT")?;
+                        if !slot.is_multiple_of(8)
+                            || super::long(&r[8..]) != u64::from(elf::R_X86_64_DTPMOD64)
+                            || super::long(&r[16..]) != 0
+                            || super::long(pair) != 0
+                            || !layout.module_words.insert(slot)
+                            || !layout.module_words.insert(slot + 8)
+                            || entries.insert((0, super::long(&pair[8..])), slot).is_some()
+                        {
+                            return Err("invalid localized TLS module pair".into());
+                        }
+                    }
+                    if entries.is_empty() {
+                        return Err("missing localized TLS module".into());
+                    }
+                    layout.singles = Some(Slots {
+                        localized: true,
+                        descriptor: false,
+                        helper: None,
+                        writes: entries.len(),
+                        entries,
+                    });
+                    return Ok(layout);
+                }
                 layout.early = layout
                     .data
                     .ok_or("missing TLS data")?
@@ -173,7 +211,10 @@ impl<'a> Prefix<'a> {
     ) -> Result<Plan, ReadError> {
         let slots = if let Some((got, rows)) = self.pairs {
             pairs(got, rows, helper.ok_or("missing hosted TLS helper")?, self.early.map(|(_, r)| r))?
-        } else if let Some(slots) = self.singles {
+        } else if let Some(mut slots) = self.singles {
+            if slots.localized {
+                slots.helper = Some(helper.ok_or("missing localized TLS helper")?);
+            }
             slots
         } else {
             return Ok(Plan::default());
