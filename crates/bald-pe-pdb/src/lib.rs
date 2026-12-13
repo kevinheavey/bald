@@ -3,7 +3,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_pdb_index::index;
 mod stripped;
 use bald_pdb_model::{
-    Contribution, Module, ModuleStream, OutputWriter, TypeSource, hash_string_v1, info_stream, injected, names, push32,
+    Contribution, Module, ModuleStream, OutputWriter, TypeSource, info_stream, injected, names, push32,
 };
 use bald_pdb_msf::msf;
 use bald_pdb_sections::sections;
@@ -631,6 +631,12 @@ fn release<T>(value: T) {
 /// their symbols while the names are still being looked up.
 type NameIds = FxHashMap<Box<str>, u32>;
 
+/// Both full and stripped tables start with the reserved empty string.
+fn name_entry(name: &str, id: u32) -> names::Entry {
+    let offset = std::num::NonZeroU32::new(id).expect("assigned /names offsets start at one");
+    names::Entry::new(&bald_input_file_name::restore(name.as_bytes()), offset)
+}
+
 /// The /names stream and its IDs.
 fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[String]) -> Result<(Vec<u8>, NameIds)> {
     // Every name in order, hashed in parallel: millions for a large link,
@@ -662,7 +668,7 @@ fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[
         buffer.extend_from_slice(&bald_input_file_name::restore(source));
         buffer.push(0);
     }
-    let entries = ids.iter().map(|(name, &id)| (hash_string_v1(&bald_input_file_name::restore(name.as_bytes())), id));
+    let entries = ids.iter().map(|(name, &id)| name_entry(name, id));
     let out = names::encode(&buffer, entries)?;
     Ok((out, ids))
 }

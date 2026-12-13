@@ -5,9 +5,10 @@ use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{u16_at, u32_at};
 use bald_error::implementation::integer_context as int_context;
-use bald_pdb_model::{hash_string_v1, names, push16, push32};
+use bald_pdb_model::{names, push16, push32};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
+use std::num::NonZeroU32;
 
 /// `/names` with the `wanted` strings it lacks added, its hash rebuilt as
 /// Bald's writer builds it; `None` if it has them all.
@@ -44,7 +45,8 @@ pub fn extend_names<'a>(stream: &[u8], wanted: impl IntoIterator<Item = &'a str>
     if !added {
         return Ok(None);
     }
-    let entries = ids.iter().map(|(name, &id)| (hash_string_v1(name), id));
+    let entries =
+        ids.iter().map(|(name, &id)| names::Entry::new(name, NonZeroU32::new(id).expect("name follows offset zero")));
     names::encode(&buffer, entries).map(Some)
 }
 
