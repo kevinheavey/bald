@@ -71,7 +71,8 @@ pub fn check_reserved_pie(
         return Err(Contradiction("expected ET_DYN".into()));
     }
     let retired = if replaced { retired::prefix(elf, image, previous)? } else { None };
-    let profile = Profile { frames: replaced, retired, ..Profile::default() };
+    let relr = if replaced { retired::relr(elf, image, previous)? } else { None };
+    let profile = Profile { frames: replaced, retired, relr, ..Profile::default() };
     check_loads(elf, None, None, replaced.then_some(image), profile, Padding::Reserved(image))?;
     if replaced {
         frame_spare(elf, image, previous)?;
@@ -133,6 +134,7 @@ struct Profile {
     client: bool,
     frames: bool,
     retired: Option<(u64, u64)>,
+    relr: Option<(u64, u64)>,
 }
 
 /// Check a hosted executable. The client checker additionally verifies the
@@ -201,7 +203,7 @@ fn check_loads(
     profile: Profile,
     padding: Padding<'_>,
 ) -> Result<(), Error> {
-    let Profile { shared, client, frames: frame_header, retired } = profile;
+    let Profile { shared, client, frames: frame_header, retired, .. } = profile;
     let dynamic = elf.kind == 3 || client;
     let tls = !dynamic || shared || client || matches!(padding, Padding::Reserved(_));
     if elf.sections.is_empty() {
@@ -222,7 +224,12 @@ fn check_loads(
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
         .filter(|s| !(tls && s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
-        .filter(|s| s.flags & 2 != 0 && (s.size != 0 || replaced.is_some() && s.name.starts_with(b".bald.")))
+        .filter(|s| {
+            s.flags & 2 != 0
+                && (s.size != 0
+                    || replaced.is_some() && s.name.starts_with(b".bald.")
+                    || profile.relr.is_some() && s.name == b".relr.dyn")
+        })
         .collect();
     sections.sort_unstable_by_key(|s| s.addr);
     let properties = sections.iter().any(|s| s.name == b".note.gnu.property");
@@ -543,7 +550,12 @@ fn check_contents(
                 (Padding::Hosted(image, _), b".eh_frame") => Some((image, 0x40000)),
                 _ => None,
             };
-            if let Some((image, extra)) = reserve {
+            if let Some((base, remaining)) = profile.relr
+                && s.name == b".relr.dyn"
+                && s.addr == base
+            {
+                cursor = end(cursor, remaining)?;
+            } else if let Some((image, extra)) = reserve {
                 let capacity = if s.name == b".eh_frame" && hosted_spares(elf) {
                     hosted::frame_padding(elf, s)?
                 } else {

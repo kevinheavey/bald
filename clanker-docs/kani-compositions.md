@@ -203,6 +203,34 @@ and rescue cache across 80 cases. Ignoring the retained reference during
 weak registration failed the liveness check. Whole-cache parsing and
 whole-process execution remain outside the proof.
 
+## Checking complete images over longer histories
+
+These x86-64 Linux runs exercise real linker processes and the
+[independent validator](../crates/bald-validate/README.md#checks). They
+extend the examples beyond the bounds above. The symbolic coverage
+counts stay unchanged. Both the incremental and fresh images have to
+validate against the current objects at every stage.
+
+* [Weak caller and GC](../scripts/verify-validator-edits.py) takes the
+  surviving caller through ten stages. The callee moves twice, shrinks,
+  loses its last root, changes while dead, returns and moves again.
+  Restoring the previous displacement at each move must fail, even on
+  the move that preserves the program's result. The driver also compares
+  fresh Bald and GNU links for the cycle, archive and ownership cases.
+* [Field publication](../scripts/validator_edit_history.py) patches an
+  unaligned absolute word nine times, including a change of binding with
+  a compensating addend and both signed 64-bit extremes. Ten image pairs
+  agree byte for byte. A final null link recovers the initial image.
+  Eight stale values and damage to either neighbor must fail.
+* [Packed relocations](../crates/bald-validate/tests/dynamic_history.rs)
+  crosses the 63-slot bitmap boundary, grows a second bitmap, shrinks to
+  one word, empties the table and regrows it. The twelve stages require
+  one full link, one null link and ten replacements. Fresh placement can
+  change when the table disappears. The test compares symbol-relative
+  results and runs both images under the system loader. It rejects a
+  stale RELA addend, a stale bitmap, changes in
+  retired or unused space and a damaged ancestor of a valid final image.
+
 ## Reproducing the checks
 
 The writer landed in `7037658b15`, settlement in `19d214a42d` and the

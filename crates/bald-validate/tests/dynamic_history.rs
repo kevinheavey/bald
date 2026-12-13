@@ -54,7 +54,10 @@ impl Harness<'_> {
         let route = ["patch", "null", "replace"]
             .into_iter()
             .find(|r| stderr.contains(&format!("bald: {r}-link")))
-            .unwrap_or("full");
+            .unwrap_or_else(|| {
+                assert!(stderr.contains("bald:  startup:"), "{stderr}");
+                "full"
+            });
         (fs::read(self.dir.join(name)).unwrap(), route)
     }
 
@@ -465,4 +468,209 @@ _start: mov $60,%eax; xor %edi,%edi; syscall
     let mut bad = image;
     bad[addend] ^= 1;
     assert!(matches!(validate(&bad),Err(Error::Contradiction(s)) if s.contains("RELA site")));
+}
+
+// Compare the active table and all pointer bytes relative to the input
+// symbols. Removing the last packed write changes the fresh link's bases.
+fn relative_table(image: &[u8], slots: &[usize]) -> (Vec<u64>, Vec<u8>, u64) {
+    let elf = parse_pie(image).unwrap();
+    let data = elf.sections.iter().find(|s| s.name == b".data").unwrap();
+    let relr = elf.sections.iter().find(|s| s.name == b".relr.dyn").map_or(&[][..], |s| s.data);
+    let words = relr
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|&word| {
+            let w = u64::from_le_bytes(word);
+            if w & 1 == 0 { w - data.addr } else { w }
+        })
+        .collect();
+    let mut pointers = data.data.to_vec();
+    for at in slots.iter().map(|i| i * 8).chain([529]) {
+        let field = &mut pointers[at..at + 8];
+        let value = u64::from_le_bytes(field[..].try_into().unwrap());
+        field.copy_from_slice(&value.wrapping_sub(elf.entry).to_le_bytes());
+    }
+    let rela = &image[section(image, b".rela.dyn")];
+    assert_eq!(u64::from_le_bytes(rela[..8].try_into().unwrap()), data.addr + 529);
+    let addend = u64::from_le_bytes(rela[16..].try_into().unwrap()).wrapping_sub(elf.entry);
+    (words, pointers, addend)
+}
+
+fn packed_object(h: &Harness<'_>, slots: &[usize], delta: u8) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut source = String::from(
+        r#"
+.text
+.globl _start
+.type _start,@function
+_start:
+.cfi_startproc
+  # Recover delta from the odd RELA pointer. Every nonzero packed
+  # pointer must equal the runtime entry address plus delta and slot.
+  lea table(%rip),%rax
+  lea _start(%rip),%rdx
+  mov %rdx,%rdi
+  sub 529(%rax),%rdi
+  add %rdi,%rdx
+  xor %ecx,%ecx
+1:
+  mov (%rax,%rcx,8),%rsi
+  test %rsi,%rsi
+  jz 2f
+  cmp %rdx,%rsi
+  jne 3f
+  add $16,%edi
+2:
+  inc %rdx
+  inc %ecx
+  cmp $65,%ecx
+  jb 1b
+  mov $60,%eax
+  syscall
+3:
+  mov $255,%edi
+  mov $60,%eax
+  syscall
+.cfi_endproc
+.size _start,.-_start
+.data
+.balign 8
+.globl table
+table:
+"#,
+    );
+    for &slot in slots {
+        writeln!(source, ".org {}\n.quad _start+{}", slot * 8, usize::from(delta) + slot).unwrap();
+    }
+    writeln!(source, ".org 529\n.quad _start-{delta}\n.size table,.-table").unwrap();
+    h.assemble("entry", &source)
+}
+
+// Extend the two-edit RELR proof through real re-placement. The odd
+// pointer keeps RELA active even when the last packed site is removed.
+#[test]
+fn packed_edits_match_fresh_images() {
+    use bald_validate::validate_client_history;
+    use bald_validate_invocation::Driver;
+
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let linker = fs::canonicalize(linker).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let h = Harness { linker: &linker, dir: tmp.path(), threads: "--threads=1" };
+    let a = h.provider("a", 1, 7, 0);
+    let library = a.validate().unwrap();
+    let deps = [Dependency { library: &library, as_needed: false }];
+    let args = [
+        "-pie",
+        "-e",
+        "_start",
+        "--eh-frame-hdr",
+        "--dynamic-linker",
+        LOADER,
+        "-z",
+        "pack-relative-relocs",
+        "--no-as-needed",
+        "liba.so",
+        "entry.o",
+    ];
+    let request =
+        Request { libraries: &deps, interpreter: Some(LOADER.as_bytes()), search: None, hashes: Both, now: false };
+    let options = Options { driver: Some(Driver::Gnu), replaced: true, pie: Some(Mode::Relr), ..Options::default() };
+    let mut prior = Vec::<(Vec<u8>, Vec<u8>)>::new();
+    // Slots 63 and 64 straddle the first bitmap's upper boundary.
+    const LAST: u64 = 1 << 63 | 1;
+    let edits: &[(&[usize], u8, &[u64])] = &[
+        (&[0, 1], 1, &[0, 3]),
+        (&[0, 1], 2, &[0, 3]),
+        (&[0, 1], 2, &[0, 3]),
+        (&[0, 2], 2, &[0, 5]),
+        (&[1, 2], 3, &[8, 3]),
+        (&[0, 63], 4, &[0, LAST]),
+        (&[0, 64], 5, &[0, 512]),
+        (&[0, 63, 64], 6, &[0, LAST, 3]),
+        (&[0], 7, &[0]),
+        (&[], 8, &[]),
+        (&[0, 2], 9, &[0, 5]),
+        (&[0, 1], 1, &[0, 3]),
+    ];
+    for (step, &(slots, delta, expected_words)) in edits.iter().enumerate() {
+        let object = if step == 2 { fs::read(h.dir.join("entry.o")).unwrap() } else { packed_object(&h, slots, delta) };
+        let (image, route) = h.link("app", &args);
+        let expected = match step {
+            0 => "full",
+            2 => "null",
+            _ => "replace",
+        };
+        assert_eq!(route, expected, "step {step}");
+        // Use the identical invocation and inputs in an empty directory.
+        // The fresh linker has neither the previous output nor a cache.
+        let empty = tempfile::tempdir().unwrap();
+        fs::write(empty.path().join("liba.so"), &a.image).unwrap();
+        fs::write(empty.path().join("entry.o"), &object).unwrap();
+        let cold = Harness { dir: empty.path(), ..h };
+        let (fresh, route) = cold.link("app", &args);
+        assert_eq!(route, "full");
+        let check = |bytes: &[u8]| {
+            let earlier = prior.iter().map(|(img, obj)| (img.as_slice(), vec![obj.as_slice()]));
+            validate_client_history(earlier, &[&object], bytes, request, &options).map(|(coverage, _)| coverage)
+        };
+        let current = check(&image).unwrap_or_else(|e| panic!("step {step}: {e}"));
+        let (reference, _) = validate_client_with_layout(&[&object], &fresh, request, &options).unwrap();
+        assert_eq!(current, reference);
+        assert_eq!((current.frames, current.dynamic_fields), (1, slots.len() + 1));
+        let table = relative_table(&image, slots);
+        assert_eq!(table, relative_table(&fresh, slots), "step {step}");
+        assert_eq!(table.0, expected_words);
+        assert_eq!(table.2, u64::from(delta).wrapping_neg());
+
+        for dir in [h.dir, cold.dir] {
+            let result = Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).status().unwrap();
+            assert_eq!(result.code(), Some(i32::from(delta) + 16 * slots.len() as i32), "step {step}");
+        }
+
+        let reject = |bad: &[u8], reason: &str| {
+            let error = check(bad).unwrap_err();
+            assert!(matches!(&error, Error::Contradiction(msg) if msg.contains(reason)), "step {step}: {error}");
+        };
+        let packed = section(&image, b".relr.dyn");
+        if step == 1 || step == 3 {
+            let old = &prior.last().unwrap().0;
+            let (at, reason) = if step == 1 {
+                (section(&image, b".rela.dyn").start + 16, "unexpected RELA site")
+            } else {
+                (packed.start + 8, "unexpected RELR site")
+            };
+            let mut bad = image.clone();
+            bad[at..at + 8].copy_from_slice(&old[at..at + 8]);
+            reject(&bad, reason);
+        }
+        if step == 8 {
+            // The retained words must have a verified source.
+            let alone = validate_client_with_layout(&[&object], &image, request, &options);
+            assert!(matches!(alone, Err(Error::Contradiction(msg)) if msg.contains("spare after .relr.dyn")));
+        }
+        if (8..=10).contains(&step) {
+            // Damage a retired word, then a byte beyond the high-water mark.
+            for at in [packed.end, packed.start + 24] {
+                let mut bad = image.clone();
+                bad[at] ^= 1;
+                reject(&bad, "unexplained retired RELR bytes");
+            }
+        }
+        if step == 11 {
+            // A fresh link may reset the slot to its original capacity and zero fill.
+            assert_eq!(check(&fresh).unwrap(), reference);
+            // A valid final image cannot excuse a corrupted ancestor.
+            let (old, _) = &mut prior[8];
+            old[packed.start + 8] ^= 1;
+            let history = prior.iter().map(|(img, obj)| (img.as_slice(), vec![obj.as_slice()]));
+            let error = validate_client_history(history, &[&object], &image, request, &options).err().unwrap();
+            assert!(
+                matches!(&error, Error::Contradiction(msg) if msg.contains("history stage 8") && msg.contains("retired RELR")),
+                "{error}"
+            );
+        }
+        prior.push((image, object));
+    }
 }
