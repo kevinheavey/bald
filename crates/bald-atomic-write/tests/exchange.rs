@@ -30,6 +30,12 @@ fn replacement_preserves_old_readers_and_hard_link_peers() {
 
 #[test]
 fn concurrent_readers_always_observe_complete_images() {
+    for replace in [publish, bald_atomic_write::replace] {
+        race_reader(replace);
+    }
+}
+
+fn race_reader(publish: fn(&Path, &[u8]) -> io::Result<()>) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("cache");
     publish(&path, &[3; 8192]).unwrap();

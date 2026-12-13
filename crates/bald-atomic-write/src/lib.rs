@@ -30,26 +30,48 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
     use {bald_output_rename::rename, bald_path_exchange::exchange, std::fs::symlink_metadata};
 
     let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    write(file.as_file_mut())?;
-    // Exchanging regular files preserves atomic publication without ext4's
-    // rename-over-existing writeback. The temporary name now holds the old
-    // file, which its guard removes. Other platforms retain ordinary rename.
-    if EXCHANGE
-        && symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-        && exchange(file.path(), path).is_ok()
-    {
+    publish::<EXCHANGE, _, _, _>(
+        tempfile::NamedTempFile::new_in(parent),
+        |file| write(file.as_file_mut()),
+        || symlink_metadata(path).map(|metadata| metadata.is_file()),
+        |file| exchange(file.path(), path),
+        tempfile::NamedTempFile::into_temp_path,
+        // std's rename replaces a destination that another handle has open or
+        // mapped. tempfile's persist uses MoveFileEx on Windows, which refuses.
+        |temporary| rename(temporary, path),
+        // keep() can update attributes on Windows. The source name is
+        // already gone, so disarm the guard without touching the path.
+        |mut temporary| temporary.disable_cleanup(true),
+    )
+}
+
+// Keep the publication and guard lifetime decisions here. The filesystem
+// operations above and their Kani models follow the same control flow.
+fn publish<const EXCHANGE: bool, F, T, E>(
+    file: Result<F, E>,
+    write: impl FnOnce(&mut F) -> Result<(), E>,
+    regular: impl FnOnce() -> Result<bool, E>,
+    exchange: impl FnOnce(&F) -> Result<(), E>,
+    close: impl FnOnce(F) -> T,
+    rename: impl FnOnce(&T) -> Result<(), E>,
+    disarm: impl FnOnce(T),
+) -> Result<(), E> {
+    let mut file = file?;
+    write(&mut file)?;
+    // After exchange the temporary name holds the old file. Its guard
+    // must remove it. Other platforms fall back to ordinary rename.
+    if EXCHANGE && matches!(regular(), Ok(true)) && exchange(&file).is_ok() {
         return Ok(());
     }
-    // std's rename replaces a destination that another handle has open or
-    // mapped (POSIX semantics on Windows, as on Unix), so older readers keep
-    // their view. tempfile's persist uses MoveFileEx there, which refuses.
-    let temporary = file.into_temp_path();
-    rename(&temporary, path)?;
-    // The name is gone; nothing is left for the guard to remove.
-    drop(temporary.keep());
+    let temporary = close(file);
+    rename(&temporary)?;
+    // After rename the temporary name can already belong to someone else.
+    disarm(temporary);
     Ok(())
 }
+
+#[cfg(kani)]
+mod proofs;
 
 #[cfg(test)]
 mod tests {
