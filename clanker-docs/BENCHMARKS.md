@@ -3,7 +3,22 @@
 How Bald is measured, and the current results. Raw benchmark evidence stays
 outside Git.
 
-From the repository root, run the canonical scorecard with:
+The README's cold-link table cites one benchmark per format:
+
+| Format | README benchmark | Runner | Threads |
+| --- | --- | --- | --- |
+| ELF | [ELF Linux application links](#elf-linux-application-links) | `scripts/bench-large-cpp.py` | Each linker's default |
+| Mach-O | [Mach-O](#mach-o) | `scripts/bench-macho-captures.py` | Each linker's default |
+| PE/COFF | [PE/COFF (Windows)](#pecoff-windows) | `scripts/bench-windows-apps.py` | Each linker's default |
+| WebAssembly | [WebAssembly and many-core](#webassembly-and-many-core) | `scripts/bench-wasm-scorecard.py` | 8 |
+
+The [ELF canonical scorecard](#elf-canonical-scorecard)
+(`scripts/bench-scorecard.py`) is not the README's ELF headline. The README
+has cited the application links since 2026-12-02. The scorecard is a fixed
+regression and comparison matrix: every linker runs at four threads, with
+1-thread, all-CPU and default-thread rows on six workloads. Its "headline"
+means the 4-thread rows of that matrix. Run it from the repository root
+with:
 
 ```sh
 uv run --script scripts/bench-scorecard.py
@@ -275,9 +290,11 @@ Mold/Bald 1.328 [1.307, 1.352].
 ### ELF Linux application links
 
 On 2026-12-03, `scripts/bench-large-cpp.py` compared Bald `bf090fac41` with
-Mold on seven workloads from the Mold README corpus. Each workload used 12
-paired rounds with fresh outputs on ext4, warm inputs, fork mode, and Bald's
-cache disabled. The equal-workload geometric mean speedup was **1.56×**.
+Mold on the 21 workloads of the Mold README corpus. Each workload used 12
+paired rounds with fresh outputs on ext4, warm inputs, fork mode, each
+linker's default thread count, and Bald's cache disabled. Bald won all 21.
+The README's **1.56×** is the equal-workload geometric mean of the seven rows
+below; over all 21 it was 1.52×.
 
 | Workload | Mold/Bald |
 | --- | ---: |
