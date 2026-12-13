@@ -49,16 +49,27 @@ pub struct Needed {
 
 /// A PE thunk write and the range checked for it must have the same width.
 #[derive(Clone, Copy)]
-struct ThunkWidth(u64);
+#[repr(u64)]
+enum ThunkWidth {
+    Pe32 = 4,
+    Pe32Plus = 8,
+}
 impl ThunkWidth {
     fn checked(entry: u64) -> DiagnosticResult<Self> {
         match entry {
-            4 | 8 => Ok(Self(entry)),
+            4 => Ok(Self::Pe32),
+            8 => Ok(Self::Pe32Plus),
             _ => Err(invariant(format!("invalid PE import thunk width {entry}"))),
         }
     }
 }
 
+/// The planned offsets and thunk width stay together through alignment and emission.
+///
+/// ```compile_fail,E0616
+/// let mut table = bald_pe_import::plan(&[], 8).unwrap();
+/// table.entry = 0;
+/// ```
 pub struct Idata {
     pub size: u64,
     pub dir_off: u64,
@@ -66,18 +77,23 @@ pub struct Idata {
     pub iat_off: u64,
     pub iat_size: u64,
     pub slot_off: FxHashMap<BString, u64>,
-    pub entry: u64,
+    entry: ThunkWidth,
     dlls: Vec<DllPlan>,
 }
 
 impl Idata {
+    /// Size in bytes of each import lookup and address table entry.
+    pub const fn entry_width(&self) -> u64 {
+        self.entry as u64
+    }
+
     /// Keep pointer tables naturally aligned when the directory joins a section at a four-byte boundary.
     pub fn align_tables(&mut self, base: u64) {
         let Some(first) = self.dlls.first() else {
             return;
         };
         let old = first.ilt_off;
-        let desired = (base + self.dir_off + self.dir_size).next_multiple_of(self.entry) - base;
+        let desired = (base + self.dir_off + self.dir_size).next_multiple_of(self.entry_width()) - base;
         if desired == old {
             return;
         }
@@ -165,8 +181,9 @@ fn plan_at(
     dir_size: u64,
     ilt_off: u64,
     iat_off: u64,
-    ThunkWidth(entry): ThunkWidth,
+    width: ThunkWidth,
 ) -> DiagnosticResult<Idata> {
+    let entry = width as u64;
     let mut ilt_cur = ilt_off;
     let mut iat_cur = iat_off;
     let mut slot_off: FxHashMap<BString, u64> = FxHashMap::default();
@@ -218,7 +235,7 @@ fn plan_at(
         cur = add(cur, d.name.len() as u64 + 1)?;
     }
 
-    Ok(Idata { size: cur, dir_off, dir_size, iat_off, iat_size, slot_off, entry, dlls })
+    Ok(Idata { size: cur, dir_off, dir_size, iat_off, iat_size, slot_off, entry: width, dlls })
 }
 
 /// Plan the `.idata` layout: import directory, then per-DLL ILTs, then all
@@ -244,7 +261,7 @@ fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResul
             iat_off: 0,
             iat_size: 0,
             slot_off: FxHashMap::default(),
-            entry,
+            entry: width,
             dlls: Vec::new(),
         });
     }
@@ -339,7 +356,7 @@ fn visit_writes<'a, const OVERLAY: bool>(
     planned_size: usize,
     mut visit: impl FnMut(ValidatedWrite<'a>),
 ) -> DiagnosticResult<()> {
-    let ThunkWidth(width) = ThunkWidth::checked(idata.entry)?;
+    let width = idata.entry_width();
     if OVERLAY && !idata.dlls.is_empty() {
         let null = add(idata.dir_off, bytes_for::<0>(idata.dlls.len(), 20)?)?;
         visit(ValidatedWrite::Zero(checked_range(null, 20, planned_size, "null descriptor")?, 20));

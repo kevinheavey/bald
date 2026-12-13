@@ -288,7 +288,8 @@ fn merge_traditional_imports<'a>(
     let descriptor_insert =
         traditional.dir_off.checked_add(descriptor_end).context("mixed import layout exceeds 64 bits")?;
     let output = &mut sections.outsecs[traditional.out.index()];
-    let descriptor_growth = align_up(descriptor_size, output.align.max(idata.entry));
+    let entry = idata.entry_width();
+    let descriptor_growth = align_up(descriptor_size, output.align.max(entry));
     shift_placements(&mut sections.placements, traditional.out, descriptor_insert, descriptor_growth)?;
     output.size = output.size.checked_add(descriptor_growth).context("mixed import layout exceeds 64 bits")?;
     traditional.dir_size =
@@ -298,14 +299,13 @@ fn merge_traditional_imports<'a>(
 
     let iat_insert =
         traditional.iat_off.checked_add(traditional.iat_size).context("mixed import layout exceeds 64 bits")?;
-    let iat_growth = align_up(idata.iat_size, output.align.max(idata.entry));
+    let iat_growth = align_up(idata.iat_size, output.align.max(entry));
     shift_placements(&mut sections.placements, traditional.out, iat_insert, iat_growth)?;
     output.size = output.size.checked_add(iat_growth).context("mixed import layout exceeds 64 bits")?;
     traditional.iat_size =
         traditional.iat_size.checked_add(iat_growth).context("mixed import layout exceeds 64 bits")?;
 
     let body_offset = align_up(output.size, 8);
-    let entry = idata.entry;
     *idata = import::plan_mixed(needed, descriptor_insert, iat_insert, body_offset, entry)?;
     output.size = idata.size;
     output.align = output.align.max(8);
