@@ -79,3 +79,25 @@ fn general_alignment_finds_the_block_after_the_preceding_byte() {
     let aligned = super::next_block(previous, align, remainder);
     assert_eq!(aligned.map(u128::from), (first <= u128::from(u64::MAX)).then_some(first));
 }
+
+#[kani::proof]
+#[kani::stub(Cursor::full, diagnostic)]
+fn aligned_tail_preserves_the_used_prefix() {
+    let (next, end, size): (u64, u64, u64) = kani::any();
+    kani::assume(next <= end);
+    let align = 1u64 << (kani::any::<u8>() % 64);
+    let mut cursor = Cursor { next, end };
+    let result = cursor.take_tail(size, align);
+    let mask = u128::from(align - 1);
+    let first = (u128::from(next) + mask) & !mask;
+    assert_eq!(result.is_ok(), first + u128::from(size) <= u128::from(end));
+    assert_eq!(cursor.next(), next);
+    if let Ok(at) = result {
+        assert_eq!(cursor.end(), at);
+        assert!(at >= next && at & (align - 1) == 0);
+        let limit = u128::from(at) + u128::from(size);
+        assert!(limit <= u128::from(end) && limit + u128::from(align) > u128::from(end));
+    } else {
+        assert_eq!(cursor.end(), end);
+    }
+}

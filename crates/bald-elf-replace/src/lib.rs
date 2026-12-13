@@ -184,11 +184,24 @@ pub fn patch(
     state.overlaps(|key| keys.contains(key), replaced)?;
     let rodata_end = bald_elf_replace_dynsym::rodata_limit(&state)?;
     let rodata = Area { capacity: rodata_end - state.rodata.vaddr, ..state.rodata };
+    // A previous template may occupy the tail of either writable area.
+    // Keep the segment's full capacity for file layout, but bound both
+    // ends of the free space for this patch by the active PT_TLS.
+    let writable = |area: Area| -> Result<Cursor, String> {
+        let mut free = cursor(area)?;
+        if !first
+            && let Some(tls) = image.tls
+            && (area.vaddr..free.end()).contains(&tls.start)
+        {
+            free.take_tail(free.end() - tls.start, 1)?;
+        }
+        Ok(free)
+    };
     let mut areas = Areas {
         code: cursor(state.code)?,
         rodata: cursor(rodata)?,
-        data: cursor(state.data)?,
-        relro: cursor(state.relro)?,
+        data: writable(state.data)?,
+        relro: writable(state.relro)?,
         room: state.relro.vaddr,
     };
     let objects: Vec<_> = changed.iter().map(|c| (&c.object, &c.old)).collect();

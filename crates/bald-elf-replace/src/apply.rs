@@ -57,10 +57,15 @@ pub fn apply(
     writes: &mut Writes,
 ) -> Result<Applied, String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
+    // The first patch's new data segment has no file mapping in the
+    // previous image. Give its TLS template a separate zeroed span.
+    let tail = areas.data.end();
+    let size = plan.template.filter(|t| t.start == tail).map_or(0, |t| t.initialized);
     let mut spans = [
         Span::new(state.code, areas.code.next(), machine.trap()),
         Span::new(state.rodata, areas.rodata.next(), 0),
         Span::new(state.data, areas.data.next(), 0),
+        Span::new(Area { used: tail - state.data.vaddr, ..state.data }, tail + size, 0),
     ];
     // What the patch writes (start, size), which `pads` leaves alone.
     let mut written: Vec<(u64, u64)> = spans.iter().map(|span| (span.start, span.bytes.len() as u64)).collect();
