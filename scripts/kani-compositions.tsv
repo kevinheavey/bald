@@ -40,3 +40,6 @@ X38	layout-script-segments/lld.rs	crates/bald-layout-script-segments/src/proofs.
 X39	x86-got-relax	crates/bald-x86-got-relax/src/proofs.rs	legacy_sites_are_only_complete_mov_or_call	&& rtype != R_X86_64_GOTPCREL	&& { let _ = rtype; true }	!matches!(plan, GotWrite::Immediate(_))	4
 X40	x86-got-relax	crates/bald-output-apply-x86-64/src/got/proofs.rs	legacy_mov_preserves_its_neighbors	&& rtype != R_X86_64_GOTPCREL	&& { let _ = rtype; true }	dst[1] == original[1]	3
 X41	got-reach	crates/bald-got-reach/src/proofs.rs	legacy_mov_scan_covers_layout_drift	&& rtype != R_X86_64_GOTPCREL	&& true	reachable == expected	5
+X42	macho-arm	crates/bald-macho-arm/src/proofs.rs	branch_modes_preserve_targets_and_link_intent	0x9000_0000 if target_thumb => Some(raw),	0x9000_0000 => Some((raw & !0x1000_0000) | (u32::from(target_thumb) << 28)),	opcode.is_some() == legal	7
+X43	macho-arm	crates/bald-macho-arm/src/proofs.rs	imported_branches_reach_the_arm_stub_without_changing_link_intent	let tail = thumb && is_thumb_tail(raw);	let _ = (raw, thumb); let tail = false;	target_thumb == tail	7
+X44	response	crates/bald-response/tests/kani/discovery.rs	automatic_discovery_matches_a_fresh_expansion	automatic && !msvc && spans.iter()	automatic && !msvc && has_defaults && spans.iter()	args.quoting == expected	3

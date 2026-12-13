@@ -135,6 +135,10 @@ pub mod response {
     }
 
     include!("kani/frame.rs");
+    #[allow(dead_code, reason = "Kani substitutes the response pass and startup boundaries")]
+    mod discovery {
+        include!("kani/discovery.rs");
+    }
     pub(super) mod order {
         include!("kani/order.rs");
     }

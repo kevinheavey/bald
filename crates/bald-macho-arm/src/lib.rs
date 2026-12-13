@@ -95,3 +95,26 @@ pub fn branch_opcode(raw: u32, thumb: bool, target_thumb: bool) -> Option<u32> {
         Some(raw)
     }
 }
+
+/// Select an entry address and instruction set for an imported branch.
+/// A Thumb tail jump needs its own non-linking path into the ARM stub.
+#[inline(always)]
+pub fn import_entry(raw: u32, thumb: bool, stub: u64, veneer: impl FnOnce() -> Option<u64>) -> (Option<u64>, bool) {
+    let tail = thumb && is_thumb_tail(raw);
+    let entry = if tail { veneer() } else { Some(stub) };
+    (entry, tail)
+}
+
+#[inline(always)]
+pub fn branch_bias(thumb: bool) -> i64 {
+    if thumb { 4 } else { 8 }
+}
+
+/// Apply the Thumb BLX alignment rule after adding the pipeline bias.
+#[inline(always)]
+pub fn branch_pc(biased: i64, thumb: bool, target_thumb: bool) -> i64 {
+    if thumb && !target_thumb { biased & !3 } else { biased }
+}
+
+#[cfg(kani)]
+mod proofs;
