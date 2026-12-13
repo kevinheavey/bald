@@ -1,7 +1,6 @@
 use crate::support::{self, WalkOptions};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_script_parse::parse_linking_for;
-use std::num::NonZeroU32;
 
 #[test]
 fn fixed_vma_keeps_frontend_memory_eligibility_and_explicit_region_controls() {
@@ -27,7 +26,7 @@ fn fixed_vma_keeps_frontend_memory_eligibility_and_explicit_region_controls() {
                     };
                     let sections = parsed.sections.unwrap();
                     let mut outputs = [OutputSection {
-                        script_command: NonZeroU32::new(1),
+                        script_command: Some(SectionOrigin::command(0)),
                         ..bald_test_support_output_section::section(b".text", 6, 1, 12, 1, 0)
                     }];
                     let result = support::try_walk(

@@ -48,3 +48,44 @@ fn gnu_text_permission_policy_applies_after_backend_flag_merging() {
         assert_eq!(out.secs[text].flags & (SHF_ALLOC | SHF_EXECINSTR), SHF_ALLOC | SHF_EXECINSTR);
     }
 }
+
+#[test]
+fn backend_permissions_use_only_script_commands_not_combined_hosts() {
+    let script = bald_script_parse::parse_linking_for("SECTIONS { .out (READONLY) : { *(.got) } }", None, false, false)
+        .unwrap()
+        .sections
+        .unwrap();
+    let made = [LinkerMade {
+        sh_type: SHT_PROGBITS,
+        name: b".got",
+        id: None,
+        size: 8,
+        align: 8,
+        flags: SHF_ALLOC | SHF_WRITE,
+    }];
+    let mut out = OutSecs::default();
+    let owner = out.add_unique(b".host", SHF_ALLOC, SHT_PROGBITS);
+    let id = out.add_unique(b".out", SHF_ALLOC, SHT_PROGBITS);
+    let plan = ScriptSecPlan {
+        input_policy: 0,
+        memory_eligible: true,
+        zero_contents: false,
+        address_sensitive: true,
+        out_sec: id,
+        subalign: None,
+        order_groups: Vec::new(),
+        items: vec![ScriptItem::Synthetic { name: b".got" }],
+    };
+    // Command zero is READONLY. A combined host with the same ordinal must
+    // neither index the script with its tag nor inherit that command's flags.
+    assert_eq!(owner.index(), 0);
+    apply_backend_inputs(&plan, &made, &mut out.secs, &script, (false, false, false));
+    assert_eq!(out.secs[id].flags, SHF_ALLOC | SHF_WRITE);
+    out.secs[id].set_script_index(0);
+    apply_backend_inputs(&plan, &made, &mut out.secs, &script, (false, false, false));
+    assert_eq!(out.secs[id].flags, SHF_ALLOC);
+    out.secs[id].combine_with::<true>(owner);
+    apply_backend_inputs(&plan, &made, &mut out.secs, &script, (false, false, false));
+    assert_eq!(out.secs[id].flags, SHF_ALLOC | SHF_WRITE);
+    assert_eq!(out.secs[id].combined_host(), Some(owner));
+}

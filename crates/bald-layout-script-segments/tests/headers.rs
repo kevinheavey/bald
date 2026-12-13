@@ -162,7 +162,7 @@ fn declared_lld_offsets_follow_sections_and_shared_first_members() {
         let script = parsed.sections.unwrap();
         let mut outputs = [output(b".text", 0x100b0, 6), output(b".rodata", 0x100b4, 2), output(b".data", 0x100b8, 3)];
         for (i, o) in outputs.iter_mut().enumerate() {
-            o.script_command = std::num::NonZeroU32::new(i as u32 + 1);
+            o.set_script_index(i);
         }
         let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)];
         layout(
@@ -201,7 +201,7 @@ fn later_lld_nobits_offsets_ignore_virtual_alignment_padding() {
         .unwrap();
         let mut outputs = [output(b".one", 0x1000, 3), output(b".last", 0x1010, 3)];
         for (i, section) in outputs.iter_mut().enumerate() {
-            section.script_command = std::num::NonZeroU32::new(i as u32 + 1);
+            section.set_script_index(i);
         }
         outputs[1].sh_type = 8;
         outputs[1].align = 16;
@@ -243,7 +243,7 @@ fn gnu_explicit_load_base_adjusts_initialized_sections_before_file_placement() {
         .unwrap();
         let mut outputs = vec![output(b".data", 0x401000, 3), output(b".next", 0x401004, 3)];
         for (i, o) in outputs.iter_mut().enumerate() {
-            o.script_command = std::num::NonZeroU32::new(i as u32 + 1);
+            o.set_script_index(i);
         }
         outputs[1].lma = Lma::new(0x411004);
         let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
@@ -284,7 +284,7 @@ fn lld_absent_selectors_do_not_split_loads_but_empty_inputs_and_symbols_do() {
         let mut outputs =
             [output(b".before", 0x10000, 6), output(b".middle", 0x10004, 3), output(b".after", 0x10004, 6)];
         for (i, section) in outputs.iter_mut().enumerate() {
-            section.script_command = std::num::NonZeroU32::new(i as u32 + 1);
+            section.set_script_index(i);
         }
         outputs[1].size = 0;
         if !input {

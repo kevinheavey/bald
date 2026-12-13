@@ -1,6 +1,5 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_script_types::OutSecs;
-use std::num::NonZeroU32;
 
 #[test]
 fn inputless_symbol_description_ends_the_gap_without_becoming_an_anchor() {
@@ -36,7 +35,7 @@ fn inputless_symbol_description_ends_the_gap_without_becoming_an_anchor() {
                 _ => continue,
             };
             by_command[command] = Some(id.index());
-            outputs.secs[id].script_command = NonZeroU32::new(command as u32 + 1);
+            outputs.secs[id].set_script_index(command);
         }
         let mut fed = vec![false; outputs.secs.len()];
         for id in [text, sdata, sbss] {

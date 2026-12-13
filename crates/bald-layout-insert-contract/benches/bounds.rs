@@ -2,7 +2,7 @@ use bald_elf_types::{Arch, SHF_ALLOC, SHF_WRITE, SHT_PROGBITS};
 use bald_layout_script_types::OutSecs;
 use bald_script_decls::Insert;
 use bald_script_sections::{Command, Sections};
-use std::{hint::black_box, num::NonZeroU32, time::Instant};
+use std::{hint::black_box, time::Instant};
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let count: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(128);
@@ -17,7 +17,7 @@ fn main() {
         outputs.secs[id].size = 16;
         outputs.secs[id].align = 8;
         if i == count - 1 {
-            outputs.secs[id].script_command = NonZeroU32::new(1);
+            outputs.secs[id].set_script_index(0);
         }
         order.push(id);
     }

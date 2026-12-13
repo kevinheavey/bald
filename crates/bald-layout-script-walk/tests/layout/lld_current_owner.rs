@@ -21,7 +21,7 @@ fn lld_restores_nonalloc_dot_without_restoring_the_current_output_owner() {
                     })
                     .collect();
             let order: Vec<_> = (0..4).map(OutputSectionId::from_u32).collect();
-            let anchors: Vec<_> = outputs.iter().map(|o| i64::from(o.script_command.unwrap().get() - 1)).collect();
+            let anchors: Vec<_> = outputs.iter().map(|o| o.script_index().unwrap() as i64).collect();
             let dots = script
                 .effective_assignments()
                 .filter(|a| a.name.as_bytes().starts_with(b"inside"))

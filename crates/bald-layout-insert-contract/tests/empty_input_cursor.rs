@@ -1,7 +1,6 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_insert_contract::bounds::{evaluate, replay_assignments};
 use bald_layout_script_types::OutSecs;
-use std::num::NonZeroU32;
 
 #[test]
 fn kept_empty_inputs_advance_bounds_but_removed_labels_do_not() {
@@ -32,7 +31,7 @@ fn kept_empty_inputs_advance_bounds_but_removed_labels_do_not() {
             outputs.secs[id].inputs.add_ordinary();
         }
         for (command, id) in [data_end, image_end].into_iter().enumerate() {
-            outputs.secs[id].script_command = NonZeroU32::new(command as u32 + 1);
+            outputs.secs[id].set_script_index(command);
         }
         let order = [data, data_end, bss, image_end];
         for arch in [Arch::X86_64, Arch::Aarch64] {

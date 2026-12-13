@@ -4,7 +4,6 @@ use bald_layout_script_state::{PassResult, Replayed};
 use bald_layout_script_types::OutSecs;
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
-use std::num::NonZeroU32;
 #[test]
 fn default_bounds_replace_only_final_definitions_and_skip_appended_sections() {
     let mut outputs = OutSecs::default();
@@ -13,13 +12,15 @@ fn default_bounds_replace_only_final_definitions_and_skip_appended_sections() {
         (b".text".as_slice(), 0x401000, 32, SHT_PROGBITS, None),
         (b".data".as_slice(), 0x402000, 4, SHT_PROGBITS, None),
         (b".bss".as_slice(), 0x402004, 8, SHT_NOBITS, None),
-        (b"data".as_slice(), 0x800000, 4, SHT_PROGBITS, NonZeroU32::new(1)),
+        (b"data".as_slice(), 0x800000, 4, SHT_PROGBITS, Some(0)),
     ] {
         let id = outputs.add_unique(name, SHF_ALLOC | SHF_WRITE, kind);
         let output = &mut outputs.secs[id];
         output.addr = address;
         output.size = size;
-        output.script_command = command;
+        if let Some(index) = command {
+            output.set_script_index(index);
+        }
         order.push(id);
     }
     let mut script = bald_script_parse::parse("end = ABSOLUTE(0x1234);").unwrap().sections.unwrap();

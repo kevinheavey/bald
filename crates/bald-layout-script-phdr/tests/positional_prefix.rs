@@ -1,12 +1,12 @@
 use bald_address_domains::FileOffset;
 use bald_address_domains::Lma;
 use bald_elf_abi::Phdr;
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_layout_script_phdr::apply_at_padding;
 
-fn output(name: &[u8], address: u64, lma: u64, offset: u64, command: Option<u32>) -> OutputSection {
+fn output(name: &[u8], address: u64, lma: u64, offset: u64, command: Option<usize>) -> OutputSection {
     OutputSection {
-        script_command: command.and_then(std::num::NonZeroU32::new),
+        script_command: command.map(SectionOrigin::command),
         lma: Lma::new(lma),
         offset: FileOffset::new(offset),
         ..bald_test_support_output_section::section(
@@ -40,8 +40,8 @@ fn physical_prefix_rebase_retains_logical_queries_and_default_rodata_offsets() {
             sections.push(output(b".rodata", 0x401000, 0x401000, 8192, None));
         }
         sections.extend([
-            output(b".probe", 0x500000, 0xa00000, 0x601000, Some(2)),
-            output(b".tail", 0x600000, 0xb00000, 0x701000, Some(3)),
+            output(b".probe", 0x500000, 0xa00000, 0x601000, Some(1)),
+            output(b".tail", 0x600000, 0xb00000, 0x701000, Some(2)),
         ]);
         let order = (0..sections.len()).map(OutputSectionId::from_usize_unchecked).collect::<Vec<_>>();
         let mut headers = [Phdr {

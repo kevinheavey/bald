@@ -1,11 +1,10 @@
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId, SectionOrigin};
 use bald_layout_placement::{LldSegments, Paging, SegmentRules};
 use bald_layout_script_state::{PassInputs, PassResult, ScriptLayoutInputs};
 use bald_layout_script_types::{LinkerMade, ScriptSecPlan};
 use bald_script_expr::AssignId;
 use bald_script_sections::{Command, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::num::NonZeroU32;
 
 pub fn script_section(
     script: &Sections,
@@ -20,7 +19,7 @@ pub fn script_section(
         .commands()
         .iter()
         .position(|command| matches!(command, Command::Output(output) if output.name.as_bytes() == name))
-        .and_then(|index| NonZeroU32::new(index as u32 + 1));
+        .map(SectionOrigin::command);
     section
 }
 

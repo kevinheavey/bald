@@ -3,7 +3,6 @@ use bald_layout_insert_contract::bounds::{evaluate, replay_assignments};
 use bald_layout_script_types::OutSecs;
 use bald_script_decls::Insert;
 use bald_script_sections::{Command, Sections};
-use std::num::NonZeroU32;
 
 #[test]
 fn before_bss_splices_precede_only_the_targets_final_bss_assignment() {
@@ -16,7 +15,7 @@ fn before_bss_splices_precede_only_the_targets_final_bss_assignment() {
         outputs.secs[id].size = 8;
         outputs.secs[id].align = 8;
     }
-    outputs.secs[keep].script_command = NonZeroU32::new(1);
+    outputs.secs[keep].set_script_index(0);
     let order = [data, keep, bss];
     let script = Sections::from_parsed(
         vec![Command::Discard(vec![].into())],
@@ -73,7 +72,7 @@ fn x86_edata_includes_orphan_sdata_but_precedes_after_data1_fragments() {
         let insert = outputs.add_unique(b".insert", SHF_ALLOC, SHT_PROGBITS);
         outputs.secs[insert].addr = expected;
         outputs.secs[insert].size = 4;
-        outputs.secs[insert].script_command = NonZeroU32::new(1);
+        outputs.secs[insert].set_script_index(0);
         let bss = outputs.add_unique(b".bss", SHF_ALLOC | SHF_WRITE, SHT_NOBITS);
         outputs.secs[bss].addr = (expected + 4).next_multiple_of(8);
         outputs.secs[bss].size = 8;
@@ -109,7 +108,7 @@ fn an_orphan_sbss_after_bss_is_inside_the_clear_range_without_moving_its_start()
         outputs.secs[id].size = 8;
         outputs.secs[id].align = 8;
     }
-    outputs.secs[keep].script_command = NonZeroU32::new(1);
+    outputs.secs[keep].set_script_index(0);
     let order = [data, keep, bss, sbss];
     let script = Sections::from_parsed(
         vec![Command::Discard(vec![].into())],

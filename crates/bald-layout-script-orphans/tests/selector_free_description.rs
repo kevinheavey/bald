@@ -1,6 +1,5 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_DYNAMIC, SHT_DYNSYM, SHT_PROGBITS};
 use bald_layout_script_types::OutSecs;
-use std::num::NonZeroU32;
 
 #[test]
 fn selector_free_ordinary_descriptions_do_not_end_the_final_orphan_gap() {
@@ -42,7 +41,7 @@ fn check(memory: bool, name: &str, body: &str, after_description: bool) {
             description_command = command;
             description
         };
-        outputs.secs[id].script_command = NonZeroU32::new(command as u32 + 1);
+        outputs.secs[id].set_script_index(command);
         by_command[command] = Some(id.index());
     }
     for id in [text, description, dynsym, dynamic] {

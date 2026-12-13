@@ -72,7 +72,7 @@ fn omitted_empty_tls_symbols_use_the_first_description_even_without_a_tls_header
         }
         for order in [[0, 1], [1, 0]] {
             for (position, &id) in order.iter().enumerate() {
-                outputs[id as usize].script_command = std::num::NonZeroU32::new(position as u32 + 1);
+                outputs[id as usize].set_script_index(position);
             }
             let prep = prepare(&outputs, &[], false, None);
             let base = outputs[order[0] as usize].addr;
