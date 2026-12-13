@@ -10,7 +10,10 @@ pub fn first_by_key<'a, T>(rows: &'a [T], key: impl Fn(&'a T) -> &'a [u8]) -> im
     let mut budget = rows.len().saturating_mul(2);
     let mut index = FxHashMap::default();
     move |wanted| {
-        if rows.len() <= 8 || budget != 0 {
+        if rows.len() <= 24 {
+            return rows.iter().position(|row| key(row) == wanted);
+        }
+        if budget != 0 {
             let found = rows.iter().position(|row| key(row) == wanted);
             budget = budget.saturating_sub(found.map_or(rows.len(), |i| i + 1));
             return found;

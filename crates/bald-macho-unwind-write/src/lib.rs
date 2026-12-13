@@ -321,6 +321,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
     let obj = &objects[oi];
     let mut entries: Vec<UnwindEntry> = Vec::new();
     let mut end_off = 0u32;
+    let mut pointer_symbol = obj.pointer_symbols();
     for sec in &obj.sections {
         if !sec.is_section(bald_macho_types::SectionKind::CompactUnwind) {
             continue;
@@ -361,7 +362,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             if let Some(r) = personality {
                 // A personality defined in this object may be named by
                 // section; it is the external symbol at that address.
-                let Some(symbol_id) = obj.pointer_symbol(cu, r) else {
+                let Some(symbol_id) = pointer_symbol(cu, r) else {
                     bail!(
                         "{}: compact-unwind record {e} names its personality by section, at an \
                          address no symbol is defined at",

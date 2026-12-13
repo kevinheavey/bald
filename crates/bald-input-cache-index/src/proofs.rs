@@ -1,4 +1,4 @@
-use super::{Decision, Unset, decode_rows, replace, shard_of};
+use super::{Decision, Unset, decode_rows, replace};
 use std::cell::Cell;
 
 // Observe stores by their destination address, independent of decode's
@@ -104,7 +104,9 @@ fn colliding_paths_keep_the_last_serial_row() {
     let hashes = [0; 4];
     let mut pairs = Pairs { rows: [(0, 0); 3], len: 0 };
     (|| {
-        index_shard!(entries, hashes, 0, table, pairs);
+        for at in 0..4 {
+            index_row!(entries, hashes, at, table, pairs);
+        }
         Some(())
     })()
     .unwrap();

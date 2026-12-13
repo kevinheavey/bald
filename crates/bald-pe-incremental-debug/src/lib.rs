@@ -118,16 +118,29 @@ fn call(machine: u16, bytes: &[u8], at: usize, kind: u16) -> bool {
 // Indices let prepare update section lengths without borrowing the entire context.
 type Bindings = FxHashMap<(usize, u16), (usize, usize)>;
 
-fn local_bindings<'a>(relocs: &'a [Reloc]) -> impl Fn((usize, u16)) -> Option<&'a Reloc> {
+// Calls often reuse a few bindings. Ignore the first eight comparisons
+// per lookup and index only after a full section's worth of extra work.
+fn local_bindings<'a>(relocs: &'a [Reloc]) -> impl FnMut((usize, u16)) -> Option<&'a Reloc> {
+    let mut budget = relocs.len();
     let mut index = FxHashMap::default();
-    if relocs.len() > 16 {
+    move |key| {
+        if relocs.len() <= 48 {
+            return relocs.iter().find(|r| (r.symbol, r.kind) == key);
+        }
+        if !index.is_empty() {
+            return index.get(&key).copied();
+        }
+        if budget != 0 {
+            let found = relocs.iter().position(|r| (r.symbol, r.kind) == key);
+            let scanned = found.map_or(relocs.len(), |i| i + 1);
+            budget = budget.saturating_sub(scanned.saturating_sub(8));
+            return found.map(|i| &relocs[i]);
+        }
         index.reserve(relocs.len());
         for r in relocs {
             index.entry((r.symbol, r.kind)).or_insert(r);
         }
-    }
-    move |key| {
-        if index.is_empty() { relocs.iter().find(|r| (r.symbol, r.kind) == key) } else { index.get(&key).copied() }
+        index.get(&key).copied()
     }
 }
 
@@ -305,9 +318,9 @@ fn apply(o: &CoffObject<'_>, si: usize, c: &Context, previous: Option<&Bindings>
     let input = o.section_data(o.sections.get(si)?);
     let mut bytes = input.to_vec();
     let mut bases = Vec::new();
-    let local = previous.map(|_| local_bindings(&section.relocs));
+    let mut local = previous.map(|_| local_bindings(&section.relocs));
     for (i, r) in o.relocs(si).enumerate() {
-        let target = if let Some(local) = &local {
+        let target = if let Some(local) = &mut local {
             let key = (r.symbol.index(), r.rtype);
             local(key).or_else(|| {
                 if !call(o.header.machine, input, r.virtual_address as usize, r.rtype) {
@@ -962,7 +975,7 @@ fn cached_relocation_place_rejects_unrecordable_combinations() {
 
 #[test]
 fn local_bindings_match_first_symbol_and_kind_even_after_reordering() {
-    for len in [0, 1, 16, 17, 2048] {
+    for len in [0, 1, 17, 48, 49, 2048] {
         let rows: Vec<_> = (0..len)
             .map(|i| Reloc {
                 symbol: i % 73,
@@ -973,7 +986,10 @@ fn local_bindings_match_first_symbol_and_kind_even_after_reordering() {
                 place: Place::None,
             })
             .collect();
-        let lookup = local_bindings(&rows);
+        let mut lookup = local_bindings(&rows);
+        for _ in 0..len {
+            assert_eq!(lookup((0, 0)).unwrap().rva, 0);
+        }
         for symbol in (0..75).rev() {
             for kind in 0..4 {
                 let first = rows.iter().find(|r| r.symbol == symbol && r.kind == kind);

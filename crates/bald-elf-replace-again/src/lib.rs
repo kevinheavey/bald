@@ -95,6 +95,7 @@ pub fn plan<'a>(
     for (input, (at, signature)) in inputs.iter().zip(signatures?) {
         let record = &state.objects[at];
         let elf = bald_elf_replace_elf::Elf::parse(input.data)?;
+        let mut placed = placements(&record.placed, signature.sections.len());
         for (index, windows) in signature.sections {
             let bytes: &'a [u8] = elf.bytes(index)?;
             let offset = if elf.sections.get(index)?.flags & bald_elf_types::SHF_ALLOC == 0 {
@@ -105,10 +106,9 @@ pub fn plan<'a>(
                     DebugPlacement::Placed(offset) => offset,
                 }
             } else {
-                let placed = |&&(section, _): &&(u32, u64)| section as usize == index;
                 // A section the image does not have (one nothing uses, or
                 // another object's copy of an inline function) is not written.
-                let Some(&(_, address)) = record.placed.iter().find(placed) else { continue };
+                let Some(address) = placed(index) else { continue };
                 let Some(last) = bytes.len().checked_sub(1) else { continue };
                 // One a patch placed is within the file's loaded bytes.
                 let offset = usize::try_from(image.elf.offset_of(address)?).ok()?;
@@ -235,4 +235,30 @@ impl Plan<'_> {
         timer.phase("replace-link");
         Ok(())
     }
+}
+
+// Signatures visit sections in input order. Walk the recorded placements
+// alongside them, retaining first-match semantics for older unordered rows.
+fn placements(rows: &[(u32, u64)], queries: usize) -> impl FnMut(usize) -> Option<u64> {
+    let ordered = queries > 1 && rows.is_sorted_by_key(|row| row.0);
+    let mut remaining = rows;
+    move |index| {
+        if !ordered {
+            return rows.iter().find(|row| row.0 as usize == index).map(|row| row.1);
+        }
+        while remaining.first().is_some_and(|row| (row.0 as usize) < index) {
+            remaining = &remaining[1..];
+        }
+        remaining.first().filter(|row| row.0 as usize == index).map(|row| row.1)
+    }
+}
+
+#[test]
+fn sparse_placements_keep_the_first_address() {
+    for rows in [[(1, 10), (1, 11), (4, 40), (5, 50)], [(5, 50), (1, 10), (4, 40), (1, 11)]] {
+        assert_eq!(placements(&rows, 1)(1), Some(10));
+        let mut lookup = placements(&rows, 5);
+        assert_eq!([0, 1, 3, 5, 6].map(&mut lookup), [None, Some(10), None, Some(50), None]);
+    }
+    assert_eq!(placements(&[], 1)(1), None);
 }

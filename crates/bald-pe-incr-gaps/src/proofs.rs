@@ -1,4 +1,4 @@
-use super::{FreeGap, Gaps, OutputState, Pinned, SectionState};
+use super::{ByCapacity, FreeGap, Gaps, OutputState, Pinned, SectionState};
 
 fn gap(capacity: u64) -> SectionState {
     SectionState { key: b"\0cold\0".to_vec(), out: 0, off: 0, len: capacity, capacity }
@@ -20,7 +20,9 @@ fn a_pin_excludes_exactly_its_half_open_gap() {
         cursor: capacity,
     };
     let pinned = Pinned { key: 1, rva: pin, thunk_room: 16 };
-    let eligible = FreeGap::eligible(&gap(capacity), &[pinned], &[output]);
+    let outputs = [output];
+    let eligible = FreeGap::eligible(&gap(capacity), &[pinned], None, &outputs);
+    assert_eq!(eligible, FreeGap::eligible(&gap(capacity), &[], Some(&[pin]), &outputs));
     let blocked = pin.checked_sub(rva).is_some_and(|offset| offset < capacity);
     assert_eq!(eligible, !blocked);
     kani::cover!(capacity > 0 && pin == rva + capacity, "a pin just beyond the gap permits reuse");
@@ -45,13 +47,14 @@ fn aligned_allocation_accounts_for_padding_growth_and_remainder() {
     kani::assume(rva <= u64::MAX - (align - 1));
     let allow: bool = kani::any();
     let padding = rva.wrapping_neg() & (align - 1);
-    let mut gaps = vec![FreeGap(gap(len))];
+    let mut gaps = ByCapacity::Small(vec![FreeGap(gap(len))]);
     let mut split = Vec::new();
     let result = Gaps::take_from(&mut gaps, &mut split, (0, rva), align, size, |start, capacity| {
         assert_eq!(start, rva + padding);
         assert_eq!(capacity, len - padding);
         allow
     });
+    let ByCapacity::Small(gaps) = gaps else { unreachable!() };
     assert_eq!(result.is_some(), allow && u128::from(padding) + u128::from(size) <= u128::from(len));
     if let Some((off, capacity, _)) = result {
         assert_eq!(off, padding);

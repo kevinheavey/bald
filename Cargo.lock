@@ -16882,7 +16882,6 @@ name = "bald-pe-incr-narrow"
 version = "1.0.0"
 dependencies = [
  "bald-cache-generation",
- "bald-coff",
  "bald-coff-types",
  "bald-par",
  "bald-pdb-uses",
@@ -16897,7 +16896,6 @@ dependencies = [
  "bald-pe-incr-tables",
  "bald-pe-incremental",
  "bald-pe-pdb",
- "bald-pe-write-plan",
 ]
 
 [[package]]
@@ -20664,9 +20662,9 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-names",
+ "bald-version-script",
  "bytemuck",
  "rustc-hash",
- "bald-version-script",
 ]
 
 [[package]]

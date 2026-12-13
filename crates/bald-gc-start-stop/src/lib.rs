@@ -244,12 +244,14 @@ pub fn unbracket_script(
     }
     let mut live = vec![false; names.len()];
     keep_explicit(Some(script), &names, &mut live);
-    // Start and stop can share a name, and only weak markers need this scan.
-    let mut pending: FxHashMap<_, _> =
-        markers.iter().map(|&(_, index)| index as usize).filter(|&i| !live[i]).map(|i| (names[i], i)).collect();
-    if pending.is_empty() {
+    markers.retain(|&(_, i)| !live[i as usize]);
+    if markers.is_empty() {
         return;
     }
+    // With just a few names, compare directly instead of hashing every
+    // output name. Start and stop can share a single pending name.
+    let mut pending = (names.len() > 3)
+        .then(|| markers.iter().map(|&(_, i)| (names[i as usize], i as usize)).collect::<FxHashMap<_, _>>());
     let lengths = name_lengths(&names);
     for (fi, file) in files.iter().enumerate() {
         for (si, header) in file.sections.iter().enumerate().skip(1) {
@@ -258,7 +260,10 @@ pub fn unbracket_script(
             }
             let input = file.section_name(header);
             // GNU requires an unchanged name. LLD also accepts renamed inputs.
-            if !script.lld && (lengths & (1u64 << input.len().min(63)) == 0 || !pending.contains_key(input)) {
+            if !script.lld
+                && (lengths & (1u64 << input.len().min(63)) == 0
+                    || !pending.as_ref().map_or_else(|| names.contains(&input), |map| map.contains_key(input)))
+            {
                 continue;
             }
             let output = match bald_layout_bin_names::script_place::<true>(script, file, input, header.sh_flags) {
@@ -266,11 +271,21 @@ pub fn unbracket_script(
                 Some(bald_script_sections::Place::Into { name, .. }) => name,
                 None => input,
             };
-            if (script.lld || input == output)
-                && let Some(index) = pending.remove(output)
+            if !script.lld && input != output {
+                continue;
+            }
+            if let Some(map) = &mut pending {
+                if let Some(index) = map.remove(output) {
+                    live[index] = true;
+                    if map.is_empty() {
+                        return;
+                    }
+                }
+            } else if let Some(index) = names.iter().position(|&name| name == output)
+                && !live[index]
             {
                 live[index] = true;
-                if pending.is_empty() {
+                if markers.iter().all(|&(_, i)| live[i as usize]) {
                     return;
                 }
             }

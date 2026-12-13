@@ -35,7 +35,7 @@ fn local_no_strip(object: &Object<'_>, s: &Symbol<'_>) -> bool {
         && s.local()
         && s.flags & 0x80 != 0
         // A local export_name roots its function through the export instead.
-        && !(s.kind == 0 && object.exports.iter().any(|&(_, index)| index == s.index))
+        && !(s.kind == 0 && object.export_name(s.index).is_some())
 }
 
 fn root_file(queue: &mut Vec<(usize, usize)>, live_data: &mut Reachable, object: &Object<'_>, oi: usize) {
@@ -210,9 +210,10 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             // body's explicit name, even if the original named symbol lost.
             let owner = &selection.objects[r.0];
             let winner = &owner.symbols[r.1];
-            let renamed =
-                (winner.kind == 0).then(|| owner.exports.iter().find(|&&(_, index)| index == winner.index)).flatten();
-            if export && let Some((body_name, _)) = renamed {
+            if export
+                && winner.kind == 0
+                && let Some(body_name) = owner.export_name(winner.index)
+            {
                 if r.0 == i
                     && let Some(slot) = export_symbols.get_mut(winner.index as usize)
                 {
@@ -489,7 +490,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                     || symbol.flags & 4 != 0
                     || object.discarded(symbol)
                     || resolve(r) != r
-                    || (symbol.kind == 0 && object.exports.iter().any(|&(_, index)| index == symbol.index))
+                    || (symbol.kind == 0 && object.export_name(symbol.index).is_some())
                 {
                     continue;
                 }
@@ -503,10 +504,6 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                     };
                 if live {
                     live_symbols.insert(r);
-                    // An explicit export name replaces the weak symbol name too.
-                    if symbol.kind == 0 && object.exports.iter().any(|&(_, index)| index == symbol.index) {
-                        continue;
-                    }
                     add_export(
                         &mut selection.exports,
                         bald_wasm_wrap::wrap::output_name(opts, symbol.name).to_owned(),

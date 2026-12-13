@@ -1,6 +1,5 @@
 //! Fixed-layout edits retain both snapshots. GNU PE links with section GC
 //! reuse the recorded live set only while the inputs' shape still proves it.
-use bald_coff::CoffObject;
 use bald_pe_incr::Patched;
 use bald_pe_incr_image::image::{self, Image};
 use bald_pe_incr_pdb::{PdbInput, PdbWrites};
@@ -35,12 +34,10 @@ pub fn patch<D: AsRef<[u8]>>(
     // The output's chunk hashes, which a GC patch's proof reads last.
     let chunks = std::cell::OnceCell::new();
     let chunks_of = || chunks.get_or_init(|| image::chunk_hashes(par, output));
-    let mut plan = if gc {
-        incremental::prepare_gc(par, snapshot, changed, output, &|| image::digest_of(output.len(), chunks_of()))
-    } else {
-        incremental::prepare(par, snapshot, changed, output)
-    }
-    .ok()?;
+    let digest = || image::digest_of(output.len(), chunks_of());
+    let mut parsed = BTreeMap::new();
+    let mut plan =
+        incremental::prepare_narrow(par, snapshot, changed, output, gc.then_some(&digest), &mut parsed).ok()?;
     if !plan.is_shallow() {
         return None;
     }
@@ -71,9 +68,9 @@ pub fn patch<D: AsRef<[u8]>>(
             }
         }
     }
-    for (name, data) in changed {
+    for name in changed.keys() {
         let index = state.objects.iter().position(|o| &o.name == name)?;
-        let object = CoffObject::parse(name, data.as_ref()).ok()?;
+        let (object, digest) = parsed.remove(name)?;
         let roles = bald_pe_comdat::comdat_info(&object).ok()?;
         let keys = bald_pe_incr_model::keys::section_keys(par, &object, &roles);
         let mut section = bald_pe_incr_model::keys::first_by_key(&keys, Vec::as_slice);
@@ -83,7 +80,7 @@ pub fn patch<D: AsRef<[u8]>>(
                 return None;
             }
         }
-        state.objects[index].digest = bald_pe_write_plan::coff_content_digest(&object);
+        state.objects[index].digest = digest;
     }
     let (mut plan, pdb) = match pdb {
         None => (plan.into_image(), None),
