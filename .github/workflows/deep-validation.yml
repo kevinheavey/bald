@@ -60,21 +60,34 @@ jobs:
         run: scripts/test-all.sh --release-checks
       - name: Validate static ELF images from their input objects
         run: |
+          python3 scripts/test_validator_dependencies.py
+          python3 scripts/check-validator-dependencies.py
           cargo build --locked --profile ci-test -p bald-validate
+          cargo build --locked --profile ci-test -p bald-validate-capture --example link_snapshot
           cargo test --locked --profile ci-test -p 'bald-validate*'
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf"
           export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/ci-test/bald-validate"
           cargo test --locked --profile ci-test -p bald-validate --tests
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/ci-test/examples/link_snapshot" \
+            cargo test --locked --profile ci-test -p bald-validate --test musl -- --ignored
           python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
           python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
           python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           python3 scripts/verify-validator-publication.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
           python3 scripts/test_validator_library_survey.py
           probes="$(mktemp -d)"
+          trap 'rm -rf "$probes"' EXIT
           python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
           mv "$probes/original" "$probes/moved"
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
+          BALD_INTERNAL_TEST_LIBRARY_SURVEY="$probes/moved" \
+            cargo test --locked --profile ci-test -p bald-validate --test inventory -- --ignored
           cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
+      - name: Check published images across interrupted commits
+        run: |
+          cargo build --locked --profile ci-test -p bald-elf -p bald-env --no-default-features --features bald-env/test-hooks
+          python3 scripts/verify-validator-publication.py --commit-crash \
+            --linker target/ci-test/bald-elf --validator target/ci-test/bald-validate
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20

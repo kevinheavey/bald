@@ -1,0 +1,54 @@
+name: Validator smoke tests
+
+on:
+  pull_request:
+    paths: &paths
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/bald-validate*/**'
+      - 'scripts/*validator*'
+      - 'scripts/verify-static-*.py'
+      - '.github/workflows/validator-smoke.yml'
+      - '.github/workflows/deep-validation.yml'
+      - '.github/actions/pinned-ubuntu/**'
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validator-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          disable-host-core-handler: 'false'
+      - name: Check both directions of the Cargo graph
+        run: |
+          python3 scripts/test_validator_dependencies.py
+          python3 scripts/check-validator-dependencies.py
+      - name: Validate GNU links and reject malformed records and stale fields
+        # Apply the limits only to test processes, leaving the compiler unrestricted.
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'timeout 45s prlimit --as=1073741824 --'
+        run: |
+          cargo test --locked -p bald-validate-elf --test records
+          cargo test --locked -p bald-validate --test static_link --test inventory

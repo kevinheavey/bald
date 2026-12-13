@@ -31,4 +31,5 @@ bald-validate-frames = { path = "../bald-validate-frames" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 
 [dev-dependencies]
+serde_json = "1"
 tempfile.workspace = true

@@ -10,6 +10,9 @@ inputs:
   rust:
     description: Install rustup and the repository's pinned Rust toolchain
     default: 'true'
+  disable-host-core-handler:
+    description: Set the runner VM's core pattern for crash-heavy tests (requires a privileged container)
+    default: 'true'
   packages:
     description: Further packages to install from the snapshot
     default: ''
@@ -60,6 +63,7 @@ runs:
     # container's --ulimit core=0 writes nothing. (A privileged container
     # sets this for the whole runner VM, which the job owns.)
     - name: Write no core files
+      if: inputs.disable-host-core-handler == 'true'
       shell: bash
       run: echo core > /proc/sys/kernel/core_pattern
     # The base image uses gzip to restore the verified indexes and the .debs
