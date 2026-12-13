@@ -366,3 +366,142 @@ fn lld_mode_android_typed_input_section_is_not_taken_for_the_packed_table() {
     // Reversed `ES Flg Lk Inf Al` tail: Al, Inf, Lk, Flg.
     assert_eq!(foo[2], "0", ".foo keeps sh_link 0: {foo:?}");
 }
+
+/// Derive the loader's addresses from the emitted tags. A second link moves
+/// one site within a bitmap without growing the table. An odd site must stay
+/// in RELA, and a script may remove the input's alignment guarantee entirely.
+#[test]
+fn relr_sites_follow_placement_even_when_the_reservation_does_not_change() {
+    use bald_elf_types::{DT_RELR, DT_RELRENT, DT_RELRSZ, R_X86_64_RELATIVE};
+    use bald_test_support_host_tools::elf_image::Image;
+    let dir = &scratch_dir();
+    std::fs::write(dir.join("cap.ld"), "SECTIONS { .data : SUBALIGN(1) { *(.data) } } INSERT AFTER .text;").unwrap();
+    for (cap, got) in [(false, false), (false, true), (true, false)] {
+        let mut previous = None;
+        for gap in [0, 8] {
+            let code = if got { "movq target@GOTPCREL(%rip), %rax" } else { "" };
+            assemble(
+                dir,
+                "x86_64-linux-gnu",
+                "move",
+                &format!(
+                    ".text\n.globl _start\n_start:\n{code}\nret\ntarget: ret\n.data\n.p2align 3\n\
+                 first: .quad target+1\n.space {gap}\nsecond: .quad target+2\n.space {}\nodd: .quad target+3\n",
+                    9 - gap
+                ),
+            );
+            let mut args = vec!["-pie", "--no-relax", "--pack-dyn-relocs=relr", "move.o", "-o", "moved"];
+            if cap {
+                args.extend(["-T", "cap.ld"]);
+            }
+            linked(dir, "ld.lld", &args);
+            let image = Image::read(&dir.join("moved"));
+            let tags = image.dynamic();
+            let syms = image.symbols();
+            let mut ordinary = Vec::new();
+            for record in image.records(".rela.dyn") {
+                assert_eq!(record.kind, R_X86_64_RELATIVE);
+                ordinary.push((record.offset, record.addend));
+            }
+            ordinary.sort_unstable();
+            let target = syms["target"];
+            let first = syms["first"];
+            let second = syms["second"];
+            assert_eq!(second - first, 8 + gap);
+            let mut expected = vec![(syms["odd"], target + 3)];
+            if cap {
+                expected.extend([(first, target + 1), (second, target + 2)]);
+                expected.sort_unstable();
+                assert_eq!(ordinary, expected);
+                assert!(!tags.contains_key(&(DT_RELR as u64)));
+                assert!(!image.has(".relr.dyn"));
+                continue;
+            }
+            assert_eq!(ordinary, expected);
+            let table = image.expect(".relr.dyn");
+            assert_eq!(tags[&(DT_RELR as u64)], table.addr);
+            assert_eq!(tags[&(DT_RELRSZ as u64)], table.size);
+            assert_eq!(tags[&(DT_RELRENT as u64)], 8);
+            let mut sites = Vec::new();
+            let mut cursor = None;
+            let bytes = image.contents(table);
+            let (words, tail) = bytes.as_chunks::<8>();
+            assert!(tail.is_empty());
+            for &entry in words {
+                let w = u64::from_le_bytes(entry);
+                if w & 1 == 0 {
+                    sites.push(w);
+                    cursor = Some(w.checked_add(8).unwrap());
+                } else {
+                    let start = cursor.expect("literal before bitmap");
+                    for i in 0..63 {
+                        if w & (2 << i) != 0 {
+                            sites.push(start + 8 * i);
+                        }
+                    }
+                    cursor = Some(start.checked_add(504).unwrap());
+                }
+            }
+            let mut wanted = vec![first, second];
+            if got {
+                let section = image.expect(".got");
+                assert_eq!(section.size, 8);
+                wanted.push(section.addr);
+                wanted.sort_unstable();
+            }
+            assert_eq!(sites, wanted);
+            if let Some(old) = previous.replace(bytes.to_vec()) {
+                assert_eq!(old.len(), bytes.len());
+                assert_ne!(old, bytes);
+            }
+        }
+    }
+}
+
+/// A script can put the last two sites in range while the cursor *after*
+/// their bitmap no longer fits. The writer emits the right addresses.
+/// Incremental rewrite requires the entire window and must refuse cleanly.
+#[test]
+fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
+    use bald_elf_replace_elf::Writes;
+    use bald_elf_replace_image::Image as Input;
+    use bald_elf_replace_relr::{relatives, rewrite};
+    use bald_elf_replace_state::{Area, State};
+    use bald_elf_types::R_X86_64_RELATIVE;
+    use bald_test_support_host_tools::elf_image::Image;
+
+    let dir = &scratch_dir();
+    assemble(
+        dir,
+        "x86_64-linux-gnu",
+        "high",
+        ".text\n.globl _start\n_start: ret\n.data\n.p2align 3\n.quad _start\n.quad _start\n",
+    );
+    for base in [u64::MAX - 519, u64::MAX - 511] {
+        let script = format!("SECTIONS {{ .data {base:#x} : {{ *(.data) }} }} INSERT AFTER .dynamic;");
+        std::fs::write(dir.join("high.ld"), script).unwrap();
+        linked(dir, "ld.lld", &["-pie", "--pack-dyn-relocs=relr", "high.o", "-T", "high.ld", "-o", "high"]);
+        let path = dir.join("high");
+        let image = Image::read(&path);
+        let relr = image.expect(".relr.dyn");
+        assert_eq!(image.expect(".data").addr, base);
+        assert_eq!(image.contents(relr), [base.to_le_bytes(), 3u64.to_le_bytes()].concat());
+        let data = std::fs::read(path).unwrap();
+        let parsed = Input::parse(&data).unwrap();
+        let area = Area { vaddr: relr.addr, offset: relr.offset, capacity: 16, used: 16 };
+        let mut state = State { relr: area, ..State::default() };
+        let mut writes = Writes::default();
+        let result = rewrite(&parsed, &mut state, &|_| false, &[], R_X86_64_RELATIVE, &mut writes);
+        if base.checked_add(512).is_some() {
+            let places: Vec<_> = relatives(&parsed, R_X86_64_RELATIVE).iter().map(|r| r.offset).collect();
+            assert_eq!(places, [base, base + 8]);
+            let (remaining, extent) = result.unwrap();
+            assert!(remaining.is_empty());
+            assert_eq!(extent, Some((relr.addr, relr.offset, 16)));
+        } else {
+            assert!(result.is_err());
+            assert!(writes.bytes.is_empty());
+            assert_eq!(state.relr.used, 16);
+        }
+    }
+}
