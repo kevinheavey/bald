@@ -117,6 +117,57 @@ class CargoEdits(unittest.TestCase):
                         expected = (self.args.work / "cold", "cold") if needed else None
                         self.assertEqual(edits.baseline(self.args, stages, name), expected)
 
+    def publication(self, label):
+        index = edits.STAGES.index(label)
+        main = "c" if index >= 3 else "b"
+        lib = "e" if index >= 4 else "d"
+        files = [dict(path="/source/main.o", sha256=main * 64),
+                 dict(path="/source/" + self.dep, sha256=lib * 64), dict(path="/missing", sha256=None)]
+        image = str([0, 1, 1, 3, 4, 4][index]) * 64
+        return dict(self.origin, files=files, output_sha256=image)
+
+    def prepared(self):
+        return dict(archive=self.dep, artifacts={
+            "base.o": "b" * 64, "edited.o": "c" * 64,
+            "libs/" + self.dep: "d" * 64, "edited/" + self.dep: "e" * 64,
+        })
+
+    def test_older_history_has_only_the_archive_name_and_no_decline_text(self):
+        report = dict(origin=dict(linker_sha256=self.origin["driver_sha256"]), dependency=self.dep)
+        stage = dict(stage="dependency", route="startup")
+        old, new = self.publication("leaf"), self.publication("dependency")
+        edits.check_publication(report, stage, new, old)
+        new["files"][0]["sha256"] = "8" * 64
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            edits.check_publication(report, stage, new, old)
+
+    def test_edit_boundaries_and_full_restart(self):
+        origin = dict(linker_sha256=self.origin["driver_sha256"], share_inputs=True)
+        report = dict(origin=origin, prepared=self.prepared())
+        before = self.publication("leaf")
+        after = self.publication("dependency")
+        edit = dict(stage="dependency", route="replace-link")
+        edits.check_publication(report, edit, after, before)
+        for index in (0, 1, 2):
+            bad = copy.deepcopy(after)
+            bad["files"][index]["sha256"] = "9" * 64
+            with self.assertRaises(ValueError):
+                edits.check_publication(report, edit, bad, before)
+        for bad in [dict(after, files=after["files"][::-1]),
+                    dict(after, files=after["files"] + after["files"][:1]),
+                    dict(after, driver_sha256="7" * 64),
+                    dict(after, record=dict(after["record"], argv=["-o", "elsewhere"])),
+                    dict(after, output_sha256=before["output_sha256"])]:
+            with self.assertRaises(ValueError):
+                edits.check_publication(report, edit, bad, before)
+        full = dict(stage="restart", route="startup", fallback="inspection limit")
+        fresh = dict(after, output_sha256="f" * 64)
+        edits.check_publication(report, full, fresh, after)
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            edits.check_publication(report, dict(stage="restart", route="null-link"), fresh, after)
+        with self.assertRaisesRegex(ValueError, "route"):
+            edits.check_publication(report, dict(stage="restart", route="startup"), fresh, after)
+
     def test_frozen_history_uses_trusted_initial_stage_without_relinking(self):
         require_linux_x86_64(self)
         args = self.args
@@ -128,7 +179,10 @@ class CargoEdits(unittest.TestCase):
         for i, label in enumerate(edits.STAGES):
             root = args.capture if not i else args.work / label
             root.mkdir(parents=True)
-            data = dict(self.origin, files=[], output_sha256=str(i) * 64)
+            data = self.publication(label)
+            for row in data["files"]:
+                if row["sha256"]:
+                    (root / row["sha256"]).write_bytes(b"fixture")
             (root / data["output_sha256"]).write_bytes(bytes([i]))
             manifest = root / "manifest.json"
             manifest.write_text(json.dumps(data))
@@ -136,7 +190,8 @@ class CargoEdits(unittest.TestCase):
         args.pin = stages[0]["pin"]
         origin = dict(package=args.package, pin=args.pin, linker_sha256=self.origin["driver_sha256"])
         path = args.work / "history.json"
-        path.write_text(json.dumps(dict(origin=origin, stages=stages)))
+        report = dict(origin=origin, stages=stages, prepared=self.prepared())
+        path.write_text(json.dumps(report))
         trusted = sha256_file(path)
         seen = {}
 
@@ -157,6 +212,22 @@ class CargoEdits(unittest.TestCase):
                 edits.history(args)
             self.assertFalse(seen)
             cold.write_bytes(before)
+            # Even fresh, matching pins cannot justify an unrelated change on a no-op.
+            restart = args.work / "restart/manifest.json"
+            good = restart.read_bytes()
+            changed = json.loads(good)
+            changed["files"].pop()
+            restart.write_text(json.dumps(changed))
+            stages[-1]["pin"] = sha256_file(restart)
+            path.write_text(json.dumps(report))
+            args.replay_only = sha256_file(path)
+            with self.assertRaisesRegex(ValueError, "restart: unexpected"):
+                edits.history(args)
+            self.assertFalse(seen)
+            restart.write_bytes(good)
+            stages[-1]["pin"] = sha256_file(restart)
+            path.write_text(json.dumps(report))
+            args.replay_only = trusted
             self.assertEqual(edits.history(args), 0)
             publish.assert_not_called()
         self.assertEqual(sha256_file(path), trusted)
