@@ -5,14 +5,17 @@ Use --check to lint the working tree without Kani. Otherwise select roadmap
 IDs or individual named cases, e.g. scripts/kani-mutations.py DRV6 PUB4 X03.
 Without selectors the whole catalog runs. Use --exact for a nonempty list
 of individual cases, or --list to inspect a selection. Shards keep edits
-with the same baseline together. No developer files are edited.
+with the same baseline together. With --parallel, two workers use separate
+copies of the archive and independent Cargo targets. No developer files are edited.
 """
 import argparse
 import csv
 import os
 import re
+import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -218,17 +221,52 @@ def replay(root, case, verified):
     print(f"{case.name} caught at {case.assertion}", flush=True)
 
 
-def run_cases(root, cases):
+def replay_batch(root, cases):
     verified = {}
-    failures = {}
-    passed = []
+    results = {}
     for case in cases:
         reason = replay(root, case, verified)
+        results[case.name] = reason
         if reason:
-            failures[case.name] = reason
             print(f"{case.name} {reason}", flush=True)
-        else:
-            passed.append(case.name)
+    return results
+
+
+def parallel_batches(cases):
+    # Response expansion needs several GiB. Keep it and the trace-heavy
+    # directory and lookup proofs alone on the runner.
+    exclusive = {"bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order"}
+    shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
+    _, workers = balanced_shards(mutation_groups(shared.values()), 2)
+    if len(workers) < 2:
+        return cases, []
+    serial = [case for case in cases if case.name not in shared]
+    return serial, [[shared[name] for name in names] for names in workers]
+
+
+def replay_parallel(root, cases):
+    serial, workers = parallel_batches(cases)
+    if not workers:
+        return replay_batch(root, serial)
+
+    # Copy the pristine archive before any edits or builds. Each worker owns
+    # its source files, target directory and verified baseline counts.
+    with tempfile.TemporaryDirectory(prefix="kani-mutations-") as tmp:
+        other = Path(tmp) / "checkout"
+        shutil.copytree(root, other, symlinks=True)
+        first, second = workers
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(replay_batch, other, second)
+            results = replay_batch(root, first)
+            results.update(pending.result())
+    results.update(replay_batch(root, serial))
+    return results
+
+
+def run_cases(root, cases, *, parallel=False):
+    results = replay_parallel(root, cases) if parallel else replay_batch(root, cases)
+    passed = [case.name for case in cases if results[case.name] is None]
+    failures = {case.name: results[case.name] for case in cases if results[case.name] is not None}
     print(f"Caught {len(passed)} of {len(cases)} mutations: {' '.join(passed)}", flush=True)
     if failures:
         for name, reason in failures.items():
@@ -243,6 +281,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list", action="store_true", help="print selected working-tree case names without verification")
     mode.add_argument("--check", action="store_true", help="validate working tree only")
+    parser.add_argument("--parallel", action="store_true", help="replay independent harness groups in two checkouts")
     parser.add_argument("--exact", action="store_true", help="select individual cases only, without their families")
     parser.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"), help="select one shard, numbered from 1")
     parser.add_argument("selectors", nargs="*")
@@ -271,7 +310,7 @@ def main():
         if not selected:
             print(f"No mutations assigned to shard {shard[0]} of {shard[1]}")
             return
-        run_cases(root, selected)
+        run_cases(root, selected, parallel=args.parallel)
 
 
 if __name__ == "__main__":

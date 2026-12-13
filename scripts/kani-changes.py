@@ -230,16 +230,21 @@ def batch_paths(root, base):
     return sorted(set(changed_paths(raw)))
 
 
-def matrix(selection, cases):
+def matrix(selection, cases, *, full_review=False):
     selected = set(selection["mutations"])
     groups = {
         "crates": crate_groups(selection["crates"]),
         "mutations": mutation_groups(case for name, case in cases.items() if name in selected),
     }
-    # Keep the 9 + 9 split for full runs. For smaller selections, use the
-    # time estimate for six suites or five mutations per job as a ceiling.
-    counts = {kind: min(9, (len(selection[kind]) + per_job - 1) // per_job)
-              for kind, per_job in (("crates", 6), ("mutations", 5))}
+    # Two mutation workers per runner leave room for another proof job
+    # within the same 18-runner budget on a full review.
+    if full_review:
+        counts = {"crates": 10, "mutations": 8}
+    else:
+        # For smaller selections, use the time estimate for six suites or
+        # five mutations per job as a ceiling.
+        counts = {kind: min(9, (len(selection[kind]) + per_job - 1) // per_job)
+                  for kind, per_job in (("crates", 6), ("mutations", 5))}
     plans = {kind: balanced_shards(work, counts[kind]) for kind, work in groups.items()}
     if sum(counts.values()) < 18:
         # Proofs and mutations run concurrently. Choose the fewest runners
@@ -306,7 +311,8 @@ def main():
         selection = select(ROOT, paths, suites, cases)
     if args.proofs_only:
         selection["mutations"] = []
-    result = matrix(selection, cases) if args.matrix else selection
+    full_review = selection["crates"] == suites and selection["mutations"] == sorted(cases)
+    result = matrix(selection, cases, full_review=full_review) if args.matrix else selection
     print(json.dumps(result, separators=(",", ":")))
 
 

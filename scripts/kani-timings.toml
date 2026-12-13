@@ -173,7 +173,9 @@ colliding_imports_reach_the_demand_list = 10
 colliding_paths_keep_the_last_serial_row = 20
 collision_owners_compare_complete_names = 40
 collisions_preserve_earliest_class = 5
-compact_bounds_match_every_fragment_search = 5
+# INIT14.compact took 140 s including its baseline in run 49151653303.
+# The earlier timing sample for this case was zero seconds.
+compact_bounds_match_every_fragment_search = 70
 competing_groups_charge_each_copied_section_once = 65
 constructed_index_keeps_original_owner_after_empty_gap = 25
 counts_drive_stable_publication = 30

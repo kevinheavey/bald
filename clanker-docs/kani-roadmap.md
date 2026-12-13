@@ -223,12 +223,16 @@ time estimate for the previous split of six suites or five cases per job.
 
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
-Full runs split the work across nine proof jobs and, when requested,
-nine mutation jobs on the same checkout. In runs 49110011036 and
+A full review uses ten proof jobs and eight mutation jobs on the same
+revision. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 49113448224 the proofs used 250–269 runner minutes and the mutations
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
-A replay job applies its edits in an isolated archive.
+CI uses `--parallel` to replay independent mutations in two copies of
+the same archive, each with a separate Cargo target directory. Cases
+sharing a baseline stay on one worker. Response expansion, PDB MSF
+and GNU lookup checks run alone to limit peak memory. Local replay
+remains serial unless requested.
 
 ## Verification runs
 
