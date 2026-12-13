@@ -677,6 +677,7 @@ dependencies = [
  "bald-driver-options",
  "bald-env",
  "bald-error",
+ "bald-input-file-name",
  "bald-input-format",
  "bald-native-argv",
  "bald-par",

@@ -30,6 +30,7 @@ bald-args-last-wins.workspace = true
 bald-args-gnu-clusters.workspace = true
 bald-args-coff-error-limit.workspace = true
 bald-driver-options.workspace = true
+bald-input-file-name.workspace = true
 bald-input-format.workspace = true
 bald-native-argv.workspace = true
 bald-special-output.workspace = true

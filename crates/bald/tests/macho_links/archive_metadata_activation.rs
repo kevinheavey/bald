@@ -143,7 +143,7 @@ fn native_metadata_activates_ir_and_autolinked_libraries() {
     let library = std::path::PathBuf::from(String::from_utf8_lossy(&config.stdout).trim()).join("libLTO.so");
     assert!(library.is_file(), "{}", library.display());
     let library = library.display().to_string();
-    let t = DylibLinks::new();
+    let t = DylibLinks::default();
     let search = format!("-L{}", t.path("").display());
     for arch in ARCHES {
         let bitcode = t.md.compile(

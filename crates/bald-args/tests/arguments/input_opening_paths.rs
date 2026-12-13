@@ -1,6 +1,7 @@
 #![cfg(unix)]
 #[cfg(target_os = "linux")]
 use bald_args_common::InputKind;
+#[cfg(target_os = "linux")]
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
 #[cfg(target_os = "linux")]

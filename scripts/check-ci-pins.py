@@ -29,6 +29,7 @@ OTHER_SETUP = {"macos": "./.github/actions/pinned-macos", "windows": "./.github/
 # (workflow, job): why the job runs on the runner image itself.
 UNPINNED = {
     ("ci.yml", "duplicates"): "runs only a pinned Node and uv; no toolchain shapes its report",
+    ("kani.yml", "plan"): "selects proofs using Git and Python's standard library; only the pinned jobs build and run them",
     ("ci-linux.yml", "newer-llvm"): "tests against the newest apt.llvm.org release by design",
     ("ci-source-install.yml", "install-without-llvm"): "checks installing on a stock runner",
     ("ci-source-install.yml", "install-with-llvm"): "checks installing on a stock runner",
