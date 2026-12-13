@@ -26,14 +26,11 @@ use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
 pub struct AssignOptions<'a> {
-    pub no_cross_refs: bool,
     pub localize_hidden: bool,
     pub dynamic_list: Option<&'a bald_version_script::DynamicList>,
     pub sections: SectionOptions<'a>,
     pub finish: FinishOptions<'a>,
-    pub relax_gp: bool,
     pub strip_all: bool,
-    pub emit_relocs: bool,
     pub discard_locals: bool,
     pub temporaries: bald_args_common::Temporaries,
     pub unique_locals: bool,
@@ -114,7 +111,7 @@ pub fn assign_addresses<'link>(
             }
         }
     }
-    if options.no_cross_refs {
+    if options.sections.no_cross_refs {
         bald_elf_cross_refs::record(
             par,
             resolution,
@@ -171,7 +168,7 @@ pub fn assign_addresses<'link>(
     });
     let prep = prepare_globals(GlobalPrepRequest {
         placed_data,
-        crossrefs: options.no_cross_refs,
+        crossrefs: options.sections.no_cross_refs,
         script: options.sections.script,
         vaddr: symbols.vaddr,
         base: layout.image.base,
@@ -188,10 +185,10 @@ pub fn assign_addresses<'link>(
         outsecs: &layout.sections.outsecs,
         by_name: &symbols.by_name,
         arch: target.arch,
-        relax_gp: options.relax_gp && !image.pie,
+        relax_gp: target.relax_gp && !image.pie,
         shared: image.shared,
         strip_all: options.strip_all,
-        emit_relocs: options.emit_relocs,
+        emit_relocs: options.sections.emit_relocs,
         resolution,
         dyn_info: &mut layout.dyn_info,
         common_sec: symbols.common_sec,
@@ -308,7 +305,7 @@ pub fn assign_addresses<'link>(
             headers.auto(g.name()) && matches!(g.def, Definition::LinkerDefined | Definition::WeakUndef)
         });
     let all_relocation_needed = missing_header
-        || options.emit_relocs
+        || options.sections.emit_relocs
         || resolution
             .undefined
             .iter()
@@ -366,7 +363,7 @@ pub fn assign_addresses<'link>(
     // discards most definitions and relaxation repeats this pass.
     let symbols_per_task =
         if relaxing && resolution.globals.len() / rayon::current_num_threads() >= 128 { 128 } else { 1 };
-    let folded = (prep.emit_symtab && !options.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
+    let folded = (prep.emit_symtab && !options.sections.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
     // A global defined in a folded section keeps its `.symtab` entry at the
     // kept copy's address, as in LLD and gold (Mold #1762).
     let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
@@ -521,7 +518,7 @@ pub fn assign_addresses<'link>(
             }
         }
     }
-    if options.no_cross_refs {
+    if options.sections.no_cross_refs {
         let mut owners = resolution.cross_ref_sections.take().unwrap_or_default();
         for (index, global) in resolution.globals.iter().enumerate() {
             if !matches!(global.def, Definition::LinkerDefined) || symbols.script_syms.contains_key(global.name()) {
@@ -783,7 +780,7 @@ pub fn assign_addresses<'link>(
             &mut global_syms,
             &mut local_chunks[file],
             &mut local_idxs[file],
-            options.emit_relocs,
+            options.sections.emit_relocs,
         );
     }
     let present = |symbol: &Sym, name: &[u8]| 1 + u8::from(local_record(symbol, name));

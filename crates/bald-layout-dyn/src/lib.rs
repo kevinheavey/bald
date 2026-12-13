@@ -131,8 +131,8 @@ pub fn build_dynamic_shape(
 ) -> Result<DynShape> {
     let pic = opts.output.pie || opts.output.shared;
     let relr = RelrPolicy {
-        enabled: opts.pack_relative_relocs && pic,
-        provider: (opts.pack_relative_relocs && opts.pack_relative_relocs_glibc && (pic || opts.output.lld))
+        enabled: opts.scan.pack_relative_relocs && pic,
+        provider: (opts.scan.pack_relative_relocs && opts.pack_relative_relocs_glibc && (pic || opts.output.lld))
             .then(|| dsos.iter().position(|dso| dso.provides_relr_ver))
             .flatten()
             .map(DsoId::from_usize_unchecked),
@@ -509,7 +509,7 @@ pub fn build_dynamic_shape(
             outsecs,
             info,
             opts.script,
-            opts.pack_relative_relocs && (auth_data_sites.is_some() || !got.authenticated().is_empty()),
+            opts.scan.pack_relative_relocs && (auth_data_sites.is_some() || !got.authenticated().is_empty()),
             auth_hints,
         )?;
     }
