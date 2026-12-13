@@ -1,5 +1,6 @@
 //! Concrete archive-extraction worklist setup and ordered seed merging.
 pub mod conditional;
+mod filtered;
 pub mod libcalls;
 use bald_input_name::NameHashKeys;
 use bald_input_types::FileId;
@@ -12,6 +13,7 @@ use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_lazy_table::{Definition, LazyTable};
 use bald_resolve_types::{name_confirm, name_hash};
+use filtered::Run;
 use rayon::prelude::*;
 #[derive(Default)]
 pub struct CodegenSeeds<'link, 'table> {
@@ -232,42 +234,34 @@ pub fn queue_file_seeds<'link, 'table>(
     let filter = |file_index: usize, file: &FileSeed<'link, 'table>| {
         let held_library = held.binary_search_by_key(&file_index, |library| library.library).is_ok();
         let referrer = WhyReferrer::File(FileId::from_usize_unchecked(file_index));
-        let mut entries = Vec::new();
-        let mut file_causes = Vec::new();
-        let mut kept = QueueWriter::new(&mut entries, want_why.then_some(&mut file_causes));
-        for (symbol_index, entry) in file.queue.iter().enumerate() {
-            // Script reads attached to this input boundary outlive a dropped DSO.
-            let keep = (!held_library || entry.expression)
-                && (keeps_seed(lazy, entry)
-                    || entry.local
-                        && entry.entry.regular_state(lazy) == Definition::Common
-                        && commons.reopened(order, entry.entry.key(), order.read(file_index)))
-                && !shadows.hides(entry, file_index, order, !file.dso)
-                && !(file.dso
-                    && !entry.expression
-                    && !order.is_lld()
-                    && !shadows.conditional_for(entry, file_index, order).is_empty());
-            if keep {
-                // Ordered replay can require a file ID without a report name.
-                kept.push(*entry, || (file.names.get(symbol_index).copied().unwrap_or_default(), referrer));
+        Run::collect(want_why, |kept| {
+            for (symbol_index, entry) in file.queue.iter().enumerate() {
+                // Script reads attached to this input boundary outlive a dropped DSO.
+                let keep = (!held_library || entry.expression)
+                    && (keeps_seed(lazy, entry)
+                        || entry.local
+                            && entry.entry.regular_state(lazy) == Definition::Common
+                            && commons.reopened(order, entry.entry.key(), order.read(file_index)))
+                    && !shadows.hides(entry, file_index, order, !file.dso)
+                    && !(file.dso
+                        && !entry.expression
+                        && !order.is_lld()
+                        && !shadows.conditional_for(entry, file_index, order).is_empty());
+                if keep {
+                    // Ordered replay can require a file ID without a report name.
+                    kept.push(*entry, || (file.names.get(symbol_index).copied().unwrap_or_default(), referrer));
+                }
             }
-        }
-        (entries, file_causes)
+        })
     };
     if !parallel {
         for (file_index, file) in file_seeds.iter().enumerate() {
-            let (entries, file_causes) = filter(file_index, file);
-            queue.extend(entries);
-            causes.extend(file_causes);
+            filter(file_index, file).append(queue, causes);
         }
         return;
     }
-    let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> =
-        par.iter(file_seeds).enumerate().map(|(file_index, file)| filter(file_index, file)).collect();
-    let (entries, file_causes): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
-    // In place: extending from a flattened copy moves it all serially.
-    bald_parallel_write::append_runs(par, None, queue, entries.iter().map(Vec::as_slice));
-    bald_parallel_write::append_runs(par, None, causes, file_causes.iter().map(Vec::as_slice));
+    let kept: Vec<_> = par.iter(file_seeds).enumerate().map(|(index, file)| filter(index, file)).collect();
+    Run::append_parallel(par, &kept, queue, causes);
 }
 
 /// Whether a seed reference still needs a provider once every definition is

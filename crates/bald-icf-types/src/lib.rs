@@ -4,7 +4,6 @@ pub mod target_record;
 use bald_elf_abi::Rela;
 use bald_input_types::{InputSectionId, InputSymbolId, SectionFold, SectionId};
 use bald_reloc_records::Relocations;
-use target_record::CompactTarget;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IcfMode {
@@ -63,26 +62,6 @@ pub enum Target {
     /// offset: each function's `.gcc_except_table.<suffix>` is a distinct
     /// section, whose contents join the identity separately.
     Lsda(u64),
-}
-
-pub struct Cand {
-    pub section: InputSectionId,
-    /// The function's associated .gcc_except_table section, when one
-    /// exists. Byte-identical functions catching DIFFERENT types differ
-    /// only here (the typeinfo lives in the LSDA, not the code) — folding
-    /// across that difference silently rewrites catch behavior, so the
-    /// LSDA is part of the identity: its bytes and relocation targets
-    /// join the digest, the refinement, and the exact verify.
-    pub lsda: Option<SectionId>,
-    /// Range in this file's FdeIndex for the section (usually one FDE).
-    /// Its CFI opcodes and CIE join the digest and exact verification.
-    pub fdes: std::ops::Range<u32>,
-    /// Masked-content + structure digest (round-0 class seed).
-    pub seed: u64,
-    /// One entry per relocation: the function's, then each FDE's and its
-    /// CIE's but pc_begin (the LSDA pointer, the personality), then the
-    /// LSDA's.
-    pub targets: Vec<CompactTarget>,
 }
 
 /// One FDE attributed to a section, plus its CIE: byte ranges within the

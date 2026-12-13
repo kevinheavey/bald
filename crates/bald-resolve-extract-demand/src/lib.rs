@@ -6,9 +6,9 @@ use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::definers;
-use bald_resolve_demand_state::{DemandSlot, FirstSeen, PluginRescan};
+use bald_resolve_demand_state::{FirstSeen, PluginRescan};
 use bald_resolve_extract_demand_interest::Interest;
-use bald_resolve_extract_types::demand::{Kind as DemandKind, group_limit, settled_shared};
+use bald_resolve_extract_types::demand::{DemandSlot, Hit, group_limit, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
 use bald_resolve_types::name_confirm;
@@ -177,20 +177,20 @@ impl DemandScan {
     }
     pub fn omit_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8]) {
         if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
-            Arc::make_mut(&mut self.seen).omit_ir_reference(DemandSlot(slot));
+            Arc::make_mut(&mut self.seen).omit_ir_reference(slot);
         }
     }
     pub fn script_events(&mut self, keys: &NameHashKeys, events: &[(&[u8], usize, bool)]) {
         self.kept.retain(|library| !events.iter().any(|&(_, at, defined)| defined && at <= *library));
         for &(name, at, defined) in events {
             if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
-                Arc::make_mut(&mut self.seen).script_event(DemandSlot(slot), at, defined);
+                Arc::make_mut(&mut self.seen).script_event(slot, at, defined);
             }
         }
     }
     pub fn root_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8], library: usize) {
         if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
-            Arc::make_mut(&mut self.seen).root_ir_reference(DemandSlot(slot), library);
+            Arc::make_mut(&mut self.seen).root_ir_reference(slot, library);
         }
     }
     pub fn retain_ir_dependencies(&mut self) -> bool {
@@ -204,7 +204,7 @@ impl DemandScan {
         self.interest
             .names
             .find(name_confirm(keys, name), name.len())
-            .is_some_and(|slot| self.seen.replaced_ir(DemandSlot(slot), library, end))
+            .is_some_and(|slot| self.seen.replaced_ir(slot, library, end))
     }
     pub fn catalog(&self) -> DemandCatalog {
         self.clone().into_catalog()
@@ -282,8 +282,9 @@ impl DemandScan {
             return never;
         }
         let names = &self.interest.names;
-        let shared =
-            referrers.referenced_slots(names.slots.len(), |name| names.find(name_confirm(keys, name), name.len()));
+        let shared = referrers.referenced_slots(names.slots.len(), |name| {
+            names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0)
+        });
         let (never_at, focus) = bald_resolve_demand_state::focus(&probe.seen, &self.slots, &shared);
         for (&library, never_at) in self.libraries.iter().zip(never_at) {
             never[library] = never_at;
@@ -524,12 +525,7 @@ impl DemandScan {
             .collect();
         Some(Self::empty(interest, Arc::new(slots), Arc::new(libraries), limit))
     }
-    pub fn note_object(
-        &self,
-        name_hash_keys: &NameHashKeys,
-        object: &ObjectFile<'_>,
-        hits: &mut Vec<(usize, DemandKind)>,
-    ) {
+    pub fn note_object(&self, name_hash_keys: &NameHashKeys, object: &ObjectFile<'_>, hits: &mut Vec<Hit>) {
         preparation::object::scan_object(name_hash_keys, object, (&self.interest.names, &self.interest.renames), hits);
     }
     pub fn note_summary<const PLUGIN: bool>(
@@ -537,7 +533,7 @@ impl DemandScan {
         name_hash_keys: &NameHashKeys,
         syms: &[LazySym<'_>],
         meta: &[GsymMeta],
-        hits: &mut Vec<(usize, DemandKind)>,
+        hits: &mut Vec<Hit>,
     ) {
         preparation::summary::scan::<PLUGIN>(
             name_hash_keys,
@@ -548,7 +544,7 @@ impl DemandScan {
             hits,
         );
     }
-    pub fn absorb(&mut self, hits: impl Iterator<Item = Vec<(usize, DemandKind)>>, live: &[bool], rescan: bool) {
+    pub fn absorb(&mut self, hits: impl Iterator<Item = Vec<Hit>>, live: &[bool], rescan: bool) {
         self.merge(hits);
         let limit = self.scanned.len();
         if rescan {
@@ -557,14 +553,14 @@ impl DemandScan {
             self.scanned.copy_from_slice(&live[..limit]);
         }
     }
-    fn merge(&mut self, hits: impl Iterator<Item = Vec<(usize, DemandKind)>>) {
+    fn merge(&mut self, hits: impl Iterator<Item = Vec<Hit>>) {
         if self.plugin_rescan.is_some() || !self.arrivals.is_empty() {
             self.merge_impl::<true>(hits);
         } else {
             self.merge_impl::<false>(hits);
         }
     }
-    fn merge_impl<const LATE: bool>(&mut self, hits: impl Iterator<Item = Vec<(usize, DemandKind)>>) {
+    fn merge_impl<const LATE: bool>(&mut self, hits: impl Iterator<Item = Vec<Hit>>) {
         let mut files = hits.enumerate().filter(|(_, hits)| !hits.is_empty());
         // Empty scans must not clone a shared history.
         let Some(first) = files.next() else { return };
@@ -579,7 +575,7 @@ impl DemandScan {
                 } else {
                     file
                 };
-                batch.file(arrival, policy, hits.into_iter().map(|(slot, kind)| (DemandSlot(slot), kind)));
+                batch.file(arrival, policy, hits);
                 next = files.next();
             }
         });
@@ -747,7 +743,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                         par,
                         &scan.seen,
                         (&referrers, &self.shared),
-                        |name| scan.interest.names.find(name_confirm(keys, name), name.len()),
+                        |name| scan.interest.names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0),
                         (library, boundary, referrers_until, original),
                         dso,
                         (slots, focus),
@@ -898,8 +894,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                                 || scan.seen.settled_before_plugin(
                                     scan.interest
                                         .names
-                                        .find(name_confirm(self.name_hash_keys, reference.name), reference.name.len())
-                                        .map(DemandSlot),
+                                        .find(name_confirm(self.name_hash_keys, reference.name), reference.name.len()),
                                     self.plugin_rescan.as_deref(),
                                 )))
                         && !self.shared_definition_before(par, scan, library, reference.name)

@@ -225,7 +225,7 @@ pub fn load<'a>(
         u32::try_from(bald_input_file_name::of_path(&paths[loc.0]).len())?
     };
     let rank = u32::try_from(loc.0)?;
-    let arrival = gnu.map_or(0, |gnu| gnu.loaded(frontier.event()));
+    let arrival = gnu.map(|gnu| gnu.loaded(frontier.event())).transpose()?.unwrap_or(0);
     let object = if let Some(object) = caches.objects.get_mut(&loc) {
         set_origin(object, length, rank, arrival);
         object.clone()

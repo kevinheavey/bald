@@ -8,7 +8,7 @@
 //! GNU ld walks the first linker member's order. Queued members load first in
 //! first out after the command line; a definition later on the command line
 //! does not cancel a queued member.
-use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
+use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, DefinitionSlots};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
@@ -32,7 +32,7 @@ pub struct Inputs<'s, 'a> {
     pub slots: &'s [usize],
     /// Each object's place for its definitions: its slot, or 0 for an object
     /// the link generated (LTO output, directives) rather than read.
-    pub definition_slots: &'s [usize],
+    pub definition_slots: &'s DefinitionSlots,
     pub definers: &'s [Option<(usize, u64)>],
     pub ranks: &'s [u32],
     pub archives: &'s FxHashMap<usize, CachedArchive<'a>>,
@@ -49,7 +49,7 @@ pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(u
     let Inputs { summaries, slots, definition_slots, definers, ranks, archives, symbol_count: count, by_name } = inputs;
     const NONE: usize = usize::MAX;
     let mut first_definition = vec![NONE; count];
-    for (symbols, &slot) in summaries.iter().zip(definition_slots) {
+    for (symbols, &slot) in summaries.iter().zip(definition_slots.as_slice()) {
         for &id in &symbols.defined {
             if first_definition[id] == NONE {
                 first_definition[id] = slot;

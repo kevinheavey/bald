@@ -13,7 +13,7 @@ pub fn scan_input(
     view: bald_resolve_extract_types::ExtractionView<'_, '_>,
     plugin: bool,
     (names, renames): (&bald_resolve_demand_state::catalog::Names, &object::Renames),
-) -> Vec<(usize, bald_resolve_extract_types::demand::Kind)> {
+) -> Vec<bald_resolve_extract_types::demand::Hit> {
     use bald_resolve_extract_types::ExtractionView;
     let mut hits = Vec::new();
     match view {

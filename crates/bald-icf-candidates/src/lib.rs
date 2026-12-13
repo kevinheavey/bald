@@ -8,8 +8,8 @@ use bald_elf_types::{
     SHT_X86_64_UNWIND, STT_GNU_IFUNC, STT_SECTION,
 };
 use bald_icf_relocations::{field, preserved, size_value};
-use bald_icf_types::{Cand, CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
-use bald_icf_unwind::FdeIndex;
+use bald_icf_types::{CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
+use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex};
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
@@ -170,27 +170,65 @@ impl CandidateIds {
 /// and whether a bare `.gcc_except_table` exists.
 pub type LsdaIndex<'link> = (FxHashMap<&'link [u8], SectionId>, bool);
 
+/// Candidate order owns the correspondence between section, ordinal and
+/// prefilter fingerprint.
+///
+/// ```compile_fail,E0616
+/// use bald_icf_candidates::CandidateLocations;
+/// fn reorder(candidates: &mut CandidateLocations<'_>) {
+///     candidates.order.swap(0, 1);
+/// }
+/// ```
 pub struct CandidateLocations<'link> {
-    pub ids: CandidateIds,
-    pub order: Vec<InputSectionId>,
-    /// Retained candidate count per file, for bounded unwind-index reservation.
-    pub counts: Vec<usize>,
-    /// Prefilter fingerprints in retained order, or empty when unpriced.
-    pub fingerprints: Vec<u64>,
-    /// Per file: its exception tables (see `LsdaIndex`).
-    pub lsda_indexes: Vec<LsdaIndex<'link>>,
-    /// Per file: its `.eh_frame` sections, for `fde_index`.
-    pub eh_frames: Vec<Vec<SectionId>>,
+    ids: CandidateIds,
+    order: Vec<InputSectionId>,
+    counts: Vec<usize>,
+    fingerprints: Vec<u64>,
+    lsda_indexes: Vec<LsdaIndex<'link>>,
+    eh_frames: Vec<Vec<SectionId>>,
 }
 
-impl CandidateLocations<'_> {
-    /// Only retained candidate ordinals index prices. The prefilter leaves
-    /// this column empty when the population is too small to price.
+/// One retained section and its corresponding prefilter result.
+pub struct CandidateLocation {
+    id: CandidateId,
+    section: InputSectionId,
+    fingerprint: Option<u64>,
+}
+
+impl<'link> CandidateLocations<'link> {
+    pub fn ids(&self) -> &CandidateIds {
+        &self.ids
+    }
+
+    pub fn order(&self) -> &[InputSectionId] {
+        &self.order
+    }
+
+    /// Retained candidate count per file, for bounded unwind-index reservation.
+    pub fn counts(&self) -> &[usize] {
+        &self.counts
+    }
+
+    pub fn lsda_indexes(&self) -> &[LsdaIndex<'link>] {
+        &self.lsda_indexes
+    }
+
+    pub fn eh_frames(&self) -> &[Vec<SectionId>] {
+        &self.eh_frames
+    }
+
+    /// The prefilter leaves the fingerprint column empty for small populations.
     #[inline]
-    pub fn fingerprint(&self, candidate: CandidateId) -> u64 {
-        self.fingerprints.get(candidate.index()).copied().unwrap_or(0)
+    pub fn retained(&self, par: &bald_par::Par) -> impl IndexedParallelIterator<Item = CandidateLocation> + '_ {
+        par.iter(&self.order).enumerate().map(|(index, &section)| {
+            let id = CandidateId::from_usize_unchecked(index);
+            CandidateLocation { id, section, fingerprint: self.fingerprints.get(id.index()).copied() }
+        })
     }
 }
+
+#[cfg(test)]
+mod location_tests;
 
 /// Candidates and unwind sections from one header walk. Files without
 /// candidates skip their exception and unwind tables.
@@ -777,11 +815,13 @@ fn hash_cfi(
 
 pub fn build_candidate(
     context: &CandidateContext<'_>,
-    section: InputSectionId,
-    fingerprint: u64,
+    location: CandidateLocation,
     finish: impl FnOnce(&mut Cand, &[u8]),
 ) -> Option<Cand> {
     let relocations = &context.relocations;
+    let CandidateLocation { id, section, fingerprint } = location;
+    debug_assert_eq!(relocations.candidate_ids.get(section), Some(id));
+    let fingerprint = fingerprint.unwrap_or(0);
     let file = section.file();
     let input = section.section();
     let obj = &relocations.files[file.index()];
@@ -793,9 +833,7 @@ pub fn build_candidate(
         None if name == b".text" && *has_bare_lsda => return None,
         None => None,
     };
-    let fde_index = context.fde_indexes[file.index()].as_ref()?;
-    let fdes = fde_index.span(input);
-    let records = fde_index.records(&fdes);
+    let (frames, fde_index, records) = CandidateFrames::lookup(context.fde_indexes, section)?;
     let mut seed = h(0xB0_1D, 0);
     // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
     seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
@@ -829,7 +867,7 @@ pub fn build_candidate(
     for target in targets.iter() {
         seed = h(seed, target.seed(relocations.target_context));
     }
-    let mut candidate = Cand { section, lsda, fdes, seed, targets: targets.into_vec() };
+    let mut candidate = Cand { frames, lsda, seed, targets: targets.into_vec() };
     finish(&mut candidate, name);
     Some(candidate)
 }

@@ -51,3 +51,50 @@ fn batches_assign_serial_ids() {
         assert_eq!(batched.intern_owned(name(i)), serial.intern_owned(name(i)));
     }
 }
+
+#[test]
+fn hashes_follow_ids_through_serial_and_batch_interning() {
+    let serial: Vec<Vec<u8>> = (0..100).map(|i| format!("serial-{i}").into_bytes()).collect();
+    let batch: Vec<Vec<u8>> = (0..40_000).map(|i| format!("batch-{}", i % 30_000).into_bytes()).collect();
+    let mut names = ArchiveNames::default();
+    for name in &serial {
+        names.intern(name);
+    }
+    bald_test_support_par::par(|par| {
+        names.intern_all(par, batch.iter().map(|name| std::borrow::Cow::Borrowed(name.as_slice())).collect())
+    });
+    for (id, name) in names.iter() {
+        assert_eq!(names.hash_of(id), Some(bald_name_table::hash_slice(name)), "{id}");
+    }
+    assert_eq!(names.hash_of(names.symbol_count()), None);
+}
+
+#[test]
+fn serial_and_parallel_batches_cache_import_names_once_with_final_ids() {
+    let mut names = ArchiveNames::default();
+    let seeded = names.intern(b"__imp_seeded");
+    assert_eq!(names.intern(b"__imp_seeded"), seeded);
+    let batch = (0..20_000)
+        .map(|i| {
+            Cow::Owned(if i % 997 == 0 {
+                b"__imp_later".to_vec()
+            } else if i % 991 == 0 {
+                b"__imp_seeded".to_vec()
+            } else {
+                format!("ordinary{i}").into_bytes()
+            })
+        })
+        .collect();
+    bald_test_support_par::par(|par| names.intern_all(par, batch));
+    let slots = names.import_names().map(|(id, name)| (id, name.to_vec())).collect::<Vec<_>>();
+    assert_eq!(slots.len(), 2);
+    for (id, name) in &slots {
+        assert_eq!(names.lookup(name), Some(*id));
+        assert_eq!(id & (1usize << 31), 0, "a pending batch ID cannot escape");
+    }
+    let aliases = bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names));
+    for (slot, name) in slots {
+        let public = names.lookup(&name[6..]).expect("bare names are interned before lazy references");
+        assert!(aliases.contains(&(public, slot)));
+    }
+}

@@ -1,4 +1,5 @@
 //! Immutable keyed names shared by independent demand scans.
+use bald_resolve_extract_types::demand::DemandSlot;
 use rustc_hash::FxHashMap;
 
 #[derive(Clone)]
@@ -23,11 +24,11 @@ impl Names {
         self.bloom.get((bit / 64) as usize).is_some_and(|word| word & (1 << (bit % 64)) != 0)
     }
     #[inline]
-    pub fn find(&self, confirm: u64, len: usize) -> Option<usize> {
+    pub fn find(&self, confirm: u64, len: usize) -> Option<DemandSlot> {
         if !self.may_contain(confirm) {
             return None;
         }
-        self.slots.get(&(confirm, len)).copied()
+        self.slots.get(&(confirm, len)).copied().map(DemandSlot)
     }
     /// Rebuild the membership filter while retaining stable name slots.
     pub fn resize_bloom(&mut self, bits: usize) {

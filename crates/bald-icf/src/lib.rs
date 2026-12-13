@@ -27,8 +27,8 @@ use bald_icf_candidates::{
 };
 use bald_icf_refine::refine_classes;
 use bald_icf_types::target_record::TargetContext;
-use bald_icf_types::{Cand, CandidateId, Folds, IcfMode};
-use bald_icf_unwind::fde_index;
+use bald_icf_types::{Folds, IcfMode};
+use bald_icf_unwind::{Cand, fde_index};
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
@@ -93,20 +93,20 @@ pub fn compute(
         policy.keep_unique,
         significant.as_ref(),
     );
-    if locations.order.len() < 2 {
+    if locations.order().len() < 2 {
         return Ok(Vec::new());
     }
     let fde_indexes: Vec<_> = par
         .iter(files)
-        .zip(&locations.eh_frames)
+        .zip(locations.eh_frames())
         .enumerate()
         .map(|(file, (obj, eh_frames))| {
-            let count = locations.counts[file];
+            let count = locations.counts()[file];
             if count == 0 {
                 return None;
             }
             fde_index(obj, eh_frames, count, |section| {
-                locations.ids.contains(InputSectionId::from_usize_unchecked(file, section.index()))
+                locations.ids().contains(InputSectionId::from_usize_unchecked(file, section.index()))
             })
         })
         .collect();
@@ -118,7 +118,7 @@ pub fn compute(
         relocations: RelocationContext {
             files,
             resolution,
-            candidate_ids: &locations.ids,
+            candidate_ids: locations.ids(),
             globals: &globals,
             merges: &merges,
             arch,
@@ -126,17 +126,15 @@ pub fn compute(
             binding: policy.binding,
         },
         fde_indexes: &fde_indexes,
-        lsda_indexes: &locations.lsda_indexes,
+        lsda_indexes: locations.lsda_indexes(),
     };
     // Without a script, LLD folds only within one output section.
     let builtin_outputs = policy.script.is_none() && policy.binding.lld;
     let keep_text_prefix = policy.keep_text_prefix;
-    let mut candidates: Vec<Option<Cand>> = par
-        .iter(&locations.order)
-        .enumerate()
-        .map(|(index, &section)| {
-            let fingerprint = locations.fingerprint(CandidateId::from_usize_unchecked(index));
-            build_candidate(&context, section, fingerprint, |candidate, name| {
+    let mut candidates: Vec<Option<Cand>> = locations
+        .retained(par)
+        .map(|location| {
+            build_candidate(&context, location, |candidate, name| {
                 if builtin_outputs {
                     candidate.seed = bald_icf_types::h(candidate.seed, lld_output_group(name, keep_text_prefix));
                 }
@@ -150,7 +148,7 @@ pub fn compute(
             policy.script,
             policy.keep_text_prefix,
             policy.prescan,
-            (&locations.order, &locations.counts),
+            (locations.order(), locations.counts()),
             (&mut candidates, &mut classes),
             |candidates| refine_classes(par, files, &fde_indexes, candidates, arch, &target_context),
         );
@@ -170,13 +168,13 @@ pub fn compute(
             .iter(&classes)
             .enumerate()
             .filter(|&(i, &class)| i != class as usize)
-            .map(|(i, &class)| SectionFold::new(locations.order[i], locations.order[class as usize]))
+            .map(|(i, &class)| SectionFold::new(locations.order()[i], locations.order()[class as usize]))
             .collect());
     }
     // The representative must satisfy every member's alignment. Selecting
     // the most aligned input preserves that without changing input headers.
     let alignment = |i: usize| {
-        let section = locations.order[i];
+        let section = locations.order()[i];
         files[section.file().index()].sections[section.section().index()].sh_addralign
     };
     let mut leaders = rustc_hash::FxHashMap::default();
@@ -193,7 +191,7 @@ pub fn compute(
         .iter(&classes)
         .enumerate()
         .filter(|&(i, &representative)| i != leader(representative))
-        .map(|(i, &representative)| SectionFold::new(locations.order[i], locations.order[leader(representative)]))
+        .map(|(i, &representative)| SectionFold::new(locations.order()[i], locations.order()[leader(representative)]))
         .collect())
 }
 

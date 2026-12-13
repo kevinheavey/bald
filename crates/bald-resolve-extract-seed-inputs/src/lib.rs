@@ -6,7 +6,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
 use bald_resolve_extract_queue::{QueueEntry, QueueWriter};
 use bald_resolve_extract_shadows::common_names::Names;
-use bald_resolve_extract_types::demand::Kind as DemandKind;
+use bald_resolve_extract_types::demand::Hit;
 use bald_resolve_lazy_providers::MemberIndex;
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyMatch, LazyTable};
 use bald_resolve_types::{name_confirm, name_hash};
@@ -81,7 +81,7 @@ pub struct FileSeed<'link, 'table> {
     /// Archive upgrades raised after earlier references queue their lookups.
     pub deferred_commons: Vec<DefinitionSeed<'table>>,
     /// Native reference, COMMON or definition facts for `DemandScan` names.
-    pub demand_hits: Vec<(usize, DemandKind)>,
+    pub demand_hits: Vec<Hit>,
 }
 impl<'link, 'table> FileSeed<'link, 'table> {
     /// Add a reference with its reason name only when reporting.

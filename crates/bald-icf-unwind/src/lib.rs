@@ -1,8 +1,8 @@
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_read::{Entry, Format, records};
 use bald_elf_abi::Rela;
-use bald_icf_types::FdeRef;
-use bald_input_types::{ObjectFile, SectionId};
+use bald_icf_types::{FdeRef, target_record::CompactTarget};
+use bald_input_types::{InputSectionId, ObjectFile, SectionId};
 use bald_reloc_records::Relocations;
 use rustc_hash::FxHashMap;
 
@@ -48,7 +48,7 @@ impl FdeIndex {
 
     /// Record range for a section, retaining the table's stable FDE order.
     #[inline]
-    pub fn span(&self, section: SectionId) -> std::ops::Range<u32> {
+    fn span(&self, section: SectionId) -> std::ops::Range<u32> {
         match self.offsets.get(section.index()..).and_then(|tail| tail.get(..2)) {
             Some(pair) => pair[0]..pair[1],
             None => {
@@ -57,17 +57,77 @@ impl FdeIndex {
             }
         }
     }
-    /// Resolve a range obtained from this index.
-    #[inline]
-    pub fn records(&self, span: &std::ops::Range<u32>) -> &[FdeRef] {
-        self.checked_records(span).expect("range obtained from this index")
-    }
-
     /// Resolve a candidate's cached record range without treating an
     /// out-of-bounds range as an empty unwind description.
     #[inline]
-    pub fn checked_records(&self, span: &std::ops::Range<u32>) -> Option<&[FdeRef]> {
+    fn checked_records(&self, span: &std::ops::Range<u32>) -> Option<&[FdeRef]> {
         self.fdes.get(span.start as usize..span.end as usize)
+    }
+}
+
+pub struct Cand {
+    pub frames: CandidateFrames,
+    /// The function's associated .gcc_except_table section, when one
+    /// exists. Byte-identical functions catching DIFFERENT types differ
+    /// only here (the typeinfo lives in the LSDA, not the code) — folding
+    /// across that difference silently rewrites catch behavior, so the
+    /// LSDA is part of the identity: its bytes and relocation targets
+    /// join the digest, the refinement, and the exact verify.
+    pub lsda: Option<SectionId>,
+    /// Masked-content + structure digest (round-0 class seed).
+    pub seed: u64,
+    /// One entry per relocation: the function's, then each FDE's and its
+    /// CIE's but pc_begin (the LSDA pointer, the personality), then the
+    /// LSDA's.
+    pub targets: Vec<CompactTarget>,
+}
+
+/// Cache the span together with the section that selects its file.
+/// Callers never supply an independent file number or record range.
+///
+/// ```compile_fail,E0616
+/// use bald_icf_unwind::CandidateFrames;
+/// fn detach(frames: &mut CandidateFrames) {
+///     frames.span = 0..1;
+/// }
+/// ```
+pub struct CandidateFrames {
+    section: InputSectionId,
+    span: std::ops::Range<u32>,
+}
+
+pub type FrameRecords<'a> = (&'a FdeIndex, &'a [FdeRef]);
+
+impl CandidateFrames {
+    #[inline]
+    pub fn lookup(indexes: &[Option<FdeIndex>], section: InputSectionId) -> Option<(Self, &FdeIndex, &[FdeRef])> {
+        let index = indexes[section.file().index()].as_ref()?;
+        let span = index.span(section.section());
+        let records = index.checked_records(&span)?;
+        Some((Self { section, span }, index, records))
+    }
+
+    #[inline]
+    pub fn section(&self) -> InputSectionId {
+        self.section
+    }
+
+    /// Select both files before checking either range, as in exact refinement.
+    /// No section lookup is repeated for an already-built candidate.
+    #[inline]
+    pub fn pair<'a>(
+        &self,
+        other: &Self,
+        indexes: &'a [Option<FdeIndex>],
+    ) -> Option<(FrameRecords<'a>, FrameRecords<'a>)> {
+        let (Some(left), Some(right)) = (&indexes[self.section.file().index()], &indexes[other.section.file().index()])
+        else {
+            return None;
+        };
+        let (Some(a), Some(b)) = (left.checked_records(&self.span), right.checked_records(&other.span)) else {
+            return None;
+        };
+        Some(((left, a), (right, b)))
     }
 }
 

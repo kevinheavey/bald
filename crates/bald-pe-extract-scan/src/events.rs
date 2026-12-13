@@ -1,7 +1,7 @@
 //! Eager definitions and references become visible at their actual input read.
 use crate::providers::Providers;
 use bald_archive_providers::Symbols;
-use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
+use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, ParsedCoff};
 use std::sync::Arc;
 
 pub struct Reads {
@@ -12,20 +12,20 @@ impl Reads {
     pub fn new(
         providers: &Providers,
         initial: &[Arc<ArchiveSymbols>],
-        (slots, objects, definition_slots, eager_count): (&[usize], &[ParsedCoff<'_>], &[usize], usize),
+        (slots, objects, definition_slots, eager_count): (&[usize], &[ParsedCoff<'_>], &DefinitionSlots, usize),
         eager: &Symbols<usize>,
         command_line: &[(usize, bool)],
         timed: &[(u64, usize, bool)],
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         let mut definitions = Vec::new();
         for (index, symbols) in initial.iter().enumerate() {
             let event = if index < eager_count {
-                providers.event(definition_slots[index])
+                providers.event(definition_slots.as_slice()[index])
             } else {
                 // A restart also replays members earlier passes loaded,
                 // which `slots` does not list: their rank is their archive.
                 let slot = slots.get(index).copied().unwrap_or(objects[index].origin.rank() as usize);
-                providers.key(slot, objects[index].origin.load_order()).0
+                providers.load_event(slot, objects[index].origin.load_order())?
             };
             definitions.extend(symbols.defined.iter().map(|&id| (event, id)));
         }
@@ -40,6 +40,6 @@ impl Reads {
         definitions.sort_unstable_by_key(|read| std::cmp::Reverse(read.0));
         references.sort_by_key(|read| read.0);
         references.reverse();
-        Self { definitions, references }
+        Ok(Self { definitions, references })
     }
 }

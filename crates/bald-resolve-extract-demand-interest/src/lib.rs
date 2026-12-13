@@ -6,8 +6,8 @@ use bald_par::Par;
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::catalog::Names;
 use bald_resolve_demand_state::hits::HitCache;
-use bald_resolve_demand_state::{DemandSlot, FirstSeen, PluginRescan};
-use bald_resolve_extract_types::demand::Kind as DemandKind;
+use bald_resolve_demand_state::{FirstSeen, PluginRescan};
+use bald_resolve_extract_types::demand::Hit;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_types::name_confirm;
 use rayon::prelude::*;
@@ -21,7 +21,7 @@ pub struct Interest {
     pub names: Arc<Names>,
     pub renames: FxHashMap<(u64, usize), (u64, usize)>,
     /// Each input's matches against these names and renames.
-    pub hits: Arc<HitCache<(usize, DemandKind)>>,
+    pub hits: Arc<HitCache<Hit>>,
 }
 impl Interest {
     /// The names `dsos` define, and each one's slots, in definition order.
@@ -65,7 +65,7 @@ impl Interest {
         plugin_rescan: Option<&PluginRescan>,
         limit: usize,
         scanned: &[bool],
-    ) -> Vec<Vec<(usize, DemandKind)>> {
+    ) -> Vec<Vec<Hit>> {
         par.iter(&files[..limit])
             .zip(&live[..limit])
             .zip(scanned)
@@ -104,6 +104,6 @@ impl Interest {
             && self
                 .names
                 .find(name_confirm(keys, reference.name), reference.name.len())
-                .is_none_or(|slot| seen.definition(DemandSlot(slot)) >= library)
+                .is_none_or(|slot| seen.definition(slot) >= library)
     }
 }

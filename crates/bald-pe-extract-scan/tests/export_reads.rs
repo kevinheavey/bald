@@ -17,11 +17,12 @@ fn selected(def_slot: usize) -> Vec<u64> {
     let reads = Reads::new(
         &providers,
         &summaries,
-        (&slots, &[], &slots, 1),
+        (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 1),
         &Symbols::default(),
         &[],
         &[(providers.event(def_slot), id, false)],
-    );
+    )
+    .unwrap();
     let mut selected = Vec::new();
     walk::extend(
         IdState::new(1).unwrap(),

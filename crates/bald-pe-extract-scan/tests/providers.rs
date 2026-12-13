@@ -189,10 +189,12 @@ fn restoring_event_zero_does_not_change_natural_order() {
     let mut events = vec![];
     let providers =
         Providers::new(&paths, &FxHashMap::default(), Default::default(), &ArchiveNames::default(), &[], &[]).unwrap();
-    let loaded = providers.loaded(0);
+    let loaded = providers.loaded(0).unwrap();
     providers.restore_events(&mut events);
-    let restored = Providers::from_state(providers.into_state());
+    let mut restored = Providers::from_state(providers.into_state());
     restored.restore_events(&mut events);
-    assert_eq!(restored.key(1, 0), (1 << 32, 0));
-    assert_eq!(restored.key(1, loaded), (0, 1));
+    let loads = restored.loads();
+    assert_eq!(loads.key(1, 0), Some((1 << 32, 0)));
+    assert_eq!(loads.key(1, loaded), Some((0, 1)));
+    assert_eq!(loads.key(1, loaded + 1), None);
 }

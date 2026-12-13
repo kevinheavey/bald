@@ -32,9 +32,35 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
     let candidates = Arc::new(Providers::candidates(&archives, &index));
     let providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries[..2], &slots).unwrap();
     // The member arrived in an earlier pass, at its archive's event.
-    let arrival = providers.loaded(providers.event(2));
+    let arrival = providers.loaded(providers.event(2)).unwrap();
     let objects = [object(0, 0), object(1, 0), object(2, arrival)];
-    let reads = Reads::new(&providers, &summaries, (&slots, &objects, &slots, 2), &Symbols::default(), &[], &[]);
-    let member = providers.key(2, arrival).0;
+    let reads = Reads::new(
+        &providers,
+        &summaries,
+        (&slots, &objects, &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 2),
+        &Symbols::default(),
+        &[],
+        &[],
+    )
+    .unwrap();
+    let member = providers.load_event(2, arrival).unwrap();
     assert!(reads.definitions.contains(&(member, value)), "{:?}", reads.definitions);
+}
+
+#[test]
+fn restored_orders_use_the_current_directory_and_reject_missing_events() {
+    let paths = ["a.a", "b.a", "a.a"].map(PathBuf::from);
+    let mut providers =
+        Providers::new(&paths, &Default::default(), Default::default(), &ArchiveNames::default(), &[], &[]).unwrap();
+    let mut restored = vec![2 << 32, 0];
+    providers.restore_events(&mut restored);
+    let mut objects = [object(2, 1), object(0, 0), object(2, 2)];
+    let loads = providers.loads();
+    loads.order(&mut objects).unwrap();
+    assert_eq!(objects.each_ref().map(|object| object.origin.load_order()), [0, 2, 1]);
+    assert_eq!(loads.insertion(&objects, &object(1, 0)), Some(2));
+    assert!(loads.order(&mut [object(1, 3)]).is_err());
+    assert!(loads.order(&mut [object(0, 0), object(1, 3), object(1, 0)]).is_err());
+    assert!(loads.insertion(&[object(2, 3)], &object(1, 0)).is_none());
+    assert!(providers.load_event(1, 3).is_err());
 }

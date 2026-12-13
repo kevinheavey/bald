@@ -14,6 +14,30 @@ use names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
 
+/// Definition positions in object order. Generated objects define their
+/// symbols at the start of the command line, but keep their reference slots.
+pub struct DefinitionSlots(Vec<usize>);
+
+impl DefinitionSlots {
+    /// Returns the first invalid input slot before asking whether it is generated.
+    #[inline]
+    pub fn derive(slots: &[usize], inputs: usize, generated: impl Fn(usize) -> bool) -> Result<Self, usize> {
+        let mut definitions = Vec::with_capacity(slots.len());
+        for &slot in slots {
+            if slot >= inputs {
+                return Err(slot);
+            }
+            definitions.push(if generated(slot) { 0 } else { slot });
+        }
+        Ok(Self(definitions))
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[usize] {
+        &self.0
+    }
+}
+
 /// Direct COFF inputs share their slot with no archive member. Offset zero
 /// is a real member of a /START-LIB archive, so reserve MAX for direct input.
 #[inline]
@@ -22,6 +46,31 @@ pub const fn direct_object_key(slot: usize) -> (usize, u64) {
 }
 
 type Member = (usize, u64);
+
+/// Only a native archive member can be replayed after code generation.
+/// START-LIB members use offset zero and are eligible for replay.
+///
+/// ```compile_fail,E0308
+/// use bald_pe_extract_types::{ExtractionCache, ParsedCoff, direct_object_key};
+/// fn replay<'a>(cache: &mut ExtractionCache<'a>, object: ParsedCoff<'a>) {
+///     cache.retained_native_members.push((direct_object_key(0), object));
+/// }
+/// ```
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct RetainedMember(Member);
+
+impl RetainedMember {
+    fn from_object(key: Member) -> Option<Self> {
+        (key != direct_object_key(key.0)).then_some(Self(key))
+    }
+
+    #[inline]
+    pub fn location(self) -> (usize, u64) {
+        self.0
+    }
+}
+
 type Repeats = rustc_hash::FxHashMap<usize, Vec<usize>>;
 
 /// Count rows while filtering a live archive scan, in slot order.
@@ -213,7 +262,7 @@ pub struct ExtractionCache<'a> {
     /// Optional requests activated while undefined are GC roots after selection.
     pub optional_gc_roots: std::collections::BTreeSet<Vec<u8>>,
     /// Committed before codegen: later generated definitions cannot unload them.
-    pub retained_native_members: Vec<((usize, u64), ParsedCoff<'a>)>,
+    pub retained_native_members: Vec<(RetainedMember, ParsedCoff<'a>)>,
     pub names: ArchiveNames<'a>,
     pub indexed_inputs: usize,
     pub object_slots: Vec<usize>,
@@ -298,8 +347,11 @@ impl<'a> ExtractionCache<'a> {
         let locations: rustc_hash::FxHashMap<_, _> = self
             .objects
             .iter()
-            .filter(|(loc, o)| **loc != direct_object_key(loc.0) && selected.contains(&Arc::as_ptr(o)))
-            .map(|(loc, o)| (Arc::as_ptr(o), *loc))
+            .filter_map(|(&key, object)| {
+                let member = RetainedMember::from_object(key)?;
+                let pointer = Arc::as_ptr(object);
+                selected.contains(&pointer).then_some((pointer, member))
+            })
             .collect();
         self.retained_native_members =
             objects.iter().filter_map(|o| locations.get(&Arc::as_ptr(o)).map(|loc| (*loc, Arc::clone(o)))).collect();

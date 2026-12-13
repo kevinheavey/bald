@@ -1,6 +1,6 @@
-use super::FdeIndex;
+use super::{CandidateFrames, FdeIndex};
 use bald_icf_types::FdeRef;
-use bald_input_types::SectionId;
+use bald_input_types::{InputSectionId, SectionId};
 
 fn record(ordinal: u32) -> FdeRef {
     FdeRef {
@@ -13,6 +13,27 @@ fn record(ordinal: u32) -> FdeRef {
         fde_relas: (ordinal, 0),
         cie_relas: (0, 0),
     }
+}
+
+#[test]
+fn equal_sized_frame_indexes_select_the_candidates_own_file() {
+    let indexes =
+        [FdeIndex::new(2, vec![(0, record(7))], vec![]), FdeIndex::new(2, vec![(0, record(19))], vec![]), None];
+    for (file, expected) in [(0, 7), (1, 19)] {
+        let section = InputSectionId::from_u32(file, 0);
+        let (frames, _, first) = CandidateFrames::lookup(&indexes, section).unwrap();
+        assert_eq!(frames.section(), section);
+        assert_eq!(first[0].off, expected);
+        let (other, _, _) = CandidateFrames::lookup(&indexes, InputSectionId::from_u32(1 - file, 0)).unwrap();
+        let ((_, left), (_, right)) = frames.pair(&other, &indexes).unwrap();
+        assert_eq!(left[0].off, expected);
+        assert_ne!(left[0].off, right[0].off);
+        let (empty, _, _) = CandidateFrames::lookup(&indexes, InputSectionId::from_u32(file, 1)).unwrap();
+        assert_eq!(empty.span, 1..1);
+        let ((_, terminal), _) = empty.pair(&frames, &indexes).unwrap();
+        assert!(terminal.is_empty());
+    }
+    assert!(CandidateFrames::lookup(&indexes, InputSectionId::from_u32(2, 0)).is_none());
 }
 
 #[test]
@@ -43,7 +64,7 @@ fn dense_ranges_preserve_sparse_sections_and_stable_duplicate_record_order() {
                 keys.iter().enumerate().filter_map(|(i, &key)| (key as usize == section).then_some(i as u32)).collect();
             let span = index.span(SectionId::from_usize_unchecked(section));
             assert_eq!(span, prefix..prefix + expected.len() as u32);
-            let actual: Vec<_> = index.records(&span).iter().map(|fde| fde.off).collect();
+            let actual: Vec<_> = index.checked_records(&span).unwrap().iter().map(|fde| fde.off).collect();
             assert_eq!(actual, expected);
             prefix = span.end;
         }

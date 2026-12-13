@@ -1,5 +1,5 @@
-use bald_resolve_demand_state::{DemandSlot, FirstSeen};
-use bald_resolve_extract_types::demand::Kind;
+use bald_resolve_demand_state::FirstSeen;
+use bald_resolve_extract_types::demand::{DemandSlot, Kind};
 
 #[test]
 fn only_a_live_strong_ir_demand_supplies_the_rooted_regular_flag() {
