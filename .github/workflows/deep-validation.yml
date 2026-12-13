@@ -60,10 +60,14 @@ jobs:
         run: scripts/test-all.sh --release-checks
       - name: Validate static ELF images from their input objects
         run: |
-          cargo build --locked --release --no-default-features -p bald-elf -p bald-validate
-          cargo test --locked --release -p bald-validate -p bald-validate-elf -p bald-validate-archive -p bald-validate-frames
-          BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf" cargo test --locked --release -p bald-validate --test gc --test suffix --test archive
-          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate
+          cargo build --locked --profile ci-test -p bald-validate
+          cargo test --locked --profile ci-test -p bald-validate -p bald-validate-elf -p bald-validate-archive -p bald-validate-frames
+          export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/release/bald-elf"
+          export BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/ci-test/bald-validate"
+          cargo test --locked --profile ci-test -p bald-validate --test gc --test suffix --test archive
+          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
+          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/ci-test/bald-validate
+          cargo test --locked --profile ci-test -p bald-test-support-fuzz --example fuzz-incremental validate_generated_edits -- --ignored
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20
