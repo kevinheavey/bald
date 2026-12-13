@@ -60,11 +60,77 @@ fn empty_zlib_streams_are_valid_at_every_level() {
     );
 }
 
-// The in-process checks use ruzstd for both encoding and decoding.
-// Exercise the emitted stream with the independent reference decoder.
+// Cover block and shard boundaries plus reproducible, irregular lengths.
+// Every full shard is distinct, even for mostly repetitive input.
+fn samples() -> impl Iterator<Item = Vec<u8>> {
+    let edges = [0, 1, 31744, 31745, 31746, 65535, 65536, SHARD - 1, SHARD, SHARD + 1, 2 * SHARD, 3 * SHARD + 17];
+    let mut seed = 0x14f09a3cu32;
+    let irregular = (0..6).map(move |_| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as usize % (3 * SHARD)
+    });
+    edges.into_iter().chain(irregular).enumerate().map(|(case, len)| {
+        let mut bytes = data(len, case % 2 == 0);
+        for (index, shard) in bytes.chunks_mut(SHARD).enumerate() {
+            shard[0] ^= index as u8;
+        }
+        bytes
+    })
+}
+
+fn pool(workers: usize) -> rayon::ThreadPool {
+    rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap()
+}
+
+fn available(tool: &str) -> bool {
+    match std::process::Command::new(tool).arg("--version").output() {
+        Ok(output) => {
+            assert!(output.status.success(), "{tool} failed: {output:?}");
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("skipping independent decoder: {tool} unavailable");
+            false
+        }
+        Err(error) => panic!("cannot run {tool}: {error}"),
+    }
+}
+
+// Python's system zlib is independent of miniz_oxide. Send all pairs to
+// one process so the cost of starting Python is independent of case count.
+#[test]
+fn reference_zlib_checks_the_complete_stream() {
+    use std::io::{Seek, Write};
+    if !available("python3") {
+        return;
+    }
+    let (one, four) = (pool(1), pool(4));
+    let mut pairs = tempfile::tempfile().unwrap();
+    for bytes in samples() {
+        for level in [0, 1, 6, 9] {
+            let encode = |pool| bald_test_support_par::install(pool, |par| zlib(par, &bytes, level));
+            let stream = encode(&four);
+            assert!(stream == encode(&one), "worker-dependent zlib stream, len {}, level {level}", bytes.len());
+            for part in [&bytes, &stream] {
+                pairs.write_all(&(part.len() as u64).to_le_bytes()).unwrap();
+                pairs.write_all(part).unwrap();
+            }
+        }
+    }
+    pairs.rewind().unwrap();
+    let result = std::process::Command::new("python3")
+        .args(["-I", "-c", include_str!("reference_zlib.py")])
+        .stdin(pairs)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+
+// Decoding a prefix of whole frames can succeed. Require the complete
+// original bytes as well as successful decompression.
 #[test]
 fn reference_zstd_decodes_every_shard_and_detects_damaged_frames() {
-    use std::io::{ErrorKind, Seek, Write};
+    use std::io::{Seek, Write};
     use std::process::{Command, Output};
 
     fn decode(stream: &[u8]) -> Output {
@@ -79,35 +145,33 @@ fn reference_zstd_decodes_every_shard_and_detects_damaged_frames() {
         assert!(status.code().is_some_and(|code| code != 0), "{damage}, {} bytes: {status}", stream.len());
     }
 
-    match Command::new("zstd").arg("--version").output() {
-        Ok(output) => assert!(output.status.success(), "zstd failed: {output:?}"),
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            eprintln!("skipping: zstd unavailable");
-            return;
-        }
-        Err(error) => panic!("cannot run zstd: {error}"),
+    if !available("zstd") {
+        return;
     }
-
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let encode = |bytes: &[u8]| bald_test_support_par::install(&pool, |par| zstd(par, bytes));
-    for len in [0, SHARD - 1, SHARD, SHARD + 1, 2 * SHARD + 17] {
-        let bytes = data(len, len == SHARD || len > 2 * SHARD);
-        let mut stream = encode(&bytes);
+    let (one, four) = (pool(1), pool(4));
+    for bytes in samples() {
+        let len = bytes.len();
+        let encode = |data: &[u8]| bald_test_support_par::install(&one, |par| zstd(par, data));
+        let mut stream = bald_test_support_par::install(&four, |par| zstd(par, &bytes));
+        assert!(stream == encode(&bytes), "worker-dependent zstd stream, len {len}");
         let result = decode(&stream);
         assert!(result.status.success(), "len {len}: {}", String::from_utf8_lossy(&result.stderr));
         assert!(result.stdout == bytes, "len {len}");
-        reject(&stream[..stream.len() - 1], "truncated frame");
-        // Each frame carries a content checksum, including the empty frame.
-        let last = stream.len() - 1;
-        stream[last] ^= 1;
-        reject(&stream, "corrupt final checksum");
-        stream[last] ^= 1;
 
-        // Damage the second frame if present. Accepting the first frame
-        // alone would leave a plausible, incomplete debug section.
-        let at = if len > SHARD { encode(&bytes[..SHARD]).len() } else { 0 };
-        assert_eq!(stream[at..at + 4], [0x28, 0xb5, 0x2f, 0xfd]);
-        stream[at] ^= 1;
-        reject(&stream, "corrupt magic");
+        let mut start = 0;
+        for offset in (0..len.max(1)).step_by(SHARD) {
+            let shard = &bytes[offset..len.min(offset + SHARD)];
+            let end = if len <= SHARD { stream.len() } else { start + encode(shard).len() };
+            let frame = decode(&stream[start..end]);
+            assert!(frame.status.success() && frame.stdout == shard, "bad frame at {offset}, len {len}");
+            reject(&stream[..end - 1], "truncated frame");
+            for (at, damage) in [(start, "corrupt magic"), (end - 1, "corrupt checksum")] {
+                stream[at] ^= 1;
+                reject(&stream, damage);
+                stream[at] ^= 1;
+            }
+            start = end;
+        }
+        assert_eq!(start, stream.len());
     }
 }

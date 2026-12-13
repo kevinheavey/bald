@@ -197,3 +197,6 @@ ALT1.fallback	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	exc
 ALT3.drain	lto-session-wire	drain_after_first_claim_error	let frame = frame?;	if result.is_err() { break; } let frame = frame?;	read == len
 ALT3.callbacks	lto-session-wire	drain_after_first_claim_error	if result.is_ok() {	if result.is_ok() || result.is_err() {	called == first.map_or(len, |i| i + 1)
 ALT3.error	lto-session-wire	drain_after_first_claim_error	result = claim(frame);	result = claim(frame).or(Ok(()));	result.err() == first
+ALT4.length	debug-compress/store.rs	references_and_literals_restore_exact_bytes	(out.len() == len).then_some(out)	(out.len() <= len).then_some(out)	decoded.is_some() == valid
+ALT4.literal	debug-compress/store.rs	references_and_literals_restore_exact_bytes	out.extend_from_slice(part);	out.extend_from_slice(part); if kind == 0 { *out.last_mut().unwrap() ^= 1; }	bytes[2] == literal
+ALT4.adler	debug-compress	combine_matches_one_adler_step	u64::from(second & 0xffff) + BASE - 1	u64::from(second & 0xffff) + BASE	combined == (low | high << 16)

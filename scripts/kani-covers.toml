@@ -26,3 +26,7 @@ relr_bitmap_emits_exactly_the_advertised_slots = 2
 
 [bald-lto-session-wire]
 "proofs::drain_after_first_claim_error" = 5
+
+[bald-debug-compress]
+"proofs::references_and_literals_restore_exact_bytes" = 4
+"proofs::combine_matches_one_adler_step" = 3
