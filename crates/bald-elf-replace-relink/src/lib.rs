@@ -214,7 +214,6 @@ pub fn run(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     timer: &mut bald_timing::Timer,
 ) -> Result<(), String> {
-    bald_elf_replace_elf::KEEPS_CALLS.store(attempt.shared, std::sync::atomic::Ordering::Relaxed);
     let small = attempt.state.as_ref().is_some_and(bald_elf_replace_state::Fetching::small);
     let state = attempt.state.as_ref().map_or(Ok(None), bald_elf_replace_state::Fetching::take);
     let quiet = state
@@ -289,11 +288,13 @@ fn place(
             .get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation).map(Proof::session))
     };
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|calls| !calls.proof().is_empty());
+    use bald_elf_replace_elf::TlsCalls;
+    let tls_calls = if attempt.shared { TlsCalls::Keep } else { TlsCalls::Relax };
     // A full link can rewrite individual landing pads even when another
     // input cleared the image-wide feature bit. Restore them on address
     // takes and keep them on forwarding jumps. GNU ignores this option
     // outside x86-64, while LLD also supports AArch64.
-    let mut parsed = bald_elf_replace_image::Image::parse_with_rewrites(image, |machine| {
+    let mut parsed = bald_elf_replace_image::Image::parse_with_rewrites(image, tls_calls, |machine| {
         attempt.code.restores_pads(machine, attempt.lld)
     })?;
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
@@ -527,7 +528,7 @@ fn place(
         if attempt.named_order && changed.iter().any(thread_local) {
             return Err("a link that sorts sections by name places a changed object's thread-local data afresh".into());
         }
-        bald_elf_replace_writable::preflight(par, changed, attempt.gc.enabled())?;
+        bald_elf_replace_writable::preflight(par, changed, attempt.gc.enabled(), parsed.tls_calls)?;
         bald_elf_replace_demand_order::unchanged(
             par,
             (loaded, &shelf),
@@ -725,8 +726,7 @@ fn place(
     }
     #[cfg(target_os = "linux")]
     bald_output_spare::release(output, cache_path);
-    bald_output_io::stage_for_patch(output, &file, transaction, bald_output_io::OutputMode::Executable)
-        .map_err(|error| error.to_string())?;
+    let provisional = bald_elf_replace_again::ProvisionalImage::stage(output, &file, transaction)?;
     let mut dirty = Vec::with_capacity(patched.writes.bytes.len());
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;
@@ -754,13 +754,7 @@ fn place(
         }
         Ok(())
     };
-    let saved = bald_elf_replace_again::write_and_publish(
-        par,
-        &state,
-        (output, cache_path, transaction),
-        attempt.parallel,
-        write,
-    )?;
+    let saved = provisional.write_and_publish(par, &state, cache_path, attempt.parallel, write)?;
     timer.phase("replace-write");
     commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
     if attempt.stats {

@@ -18,7 +18,12 @@ fn unsupported(changed: &Changed<'_>, section: usize) -> bool {
 /// Follow only pinned, unique strong definitions outside COMDAT groups.
 /// Every reached section is live in a successful late plan; weak/ambiguous
 /// providers and COMDAT selection remain the ordinary planner's decision.
-pub fn preflight(par: &bald_par::Par, changed: &[Changed<'_>], gc: bool) -> Result<(), String> {
+pub fn preflight(
+    par: &bald_par::Par,
+    changed: &[Changed<'_>],
+    gc: bool,
+    tls_calls: bald_elf_replace_elf::TlsCalls,
+) -> Result<(), String> {
     if !changed.iter().any(|c| c.old.present.is_some() && (0..c.object.elf.sections.len()).any(|i| unsupported(c, i))) {
         return Ok(());
     }
@@ -73,7 +78,7 @@ pub fn preflight(par: &bald_par::Par, changed: &[Changed<'_>], gc: bool) -> Resu
                 String::from_utf8_lossy(c.object.section_name(section))
             ));
         }
-        for relocation in c.object.applied_relocations_of(par, section) {
+        for relocation in c.object.applied_relocations_of(par, section, tls_calls) {
             let i = relocation.sym as usize;
             let Some(symbol) = c.object.symbols.get(i) else {
                 continue;

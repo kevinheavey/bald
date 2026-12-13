@@ -26,7 +26,7 @@ pub fn copies_still_read(
         for c in changed.iter().filter(|c| c.old.present.is_none() && named(&c.key, name)) {
             let reads = (0..c.object.elf.sections.len()).any(|section| {
                 let writable = c.object.elf.sections[section].flags & SHF_WRITE != 0;
-                c.object.applied_relocations_of(par, section).iter().any(|rela| {
+                c.object.applied_relocations_of(par, section, image.tls_calls).iter().any(|rela| {
                     c.object.symbol_name(rela.sym as usize) == name && machine.reads_directly(rela.kind, !writable)
                 })
             });
@@ -116,7 +116,7 @@ pub fn published(
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         for section in 0..c.object.elf.sections.len() {
-            for rela in c.object.applied_relocations_of(par, section) {
+            for rela in c.object.applied_relocations_of(par, section, image.tls_calls) {
                 if !machine.loader_bound(rela.kind) && unbound.contains(c.object.symbol_name(rela.sym as usize)) {
                     return Err("a weak reference nothing defines needs a full link to bind".into());
                 }

@@ -5,7 +5,7 @@ use bald_elf_types::{
 };
 
 impl Object<'_> {
-    /// Whether section `index`, relocated as `new`, is what the image has
+    /// Whether a section relocated as `new` is what the image has
     /// where the link folded it (`old`, another section's bytes too). A
     /// field may give another address for a mergeable constant, which a
     /// patch places again and a full link shares, if the constant at the
@@ -13,8 +13,7 @@ impl Object<'_> {
     /// patch puts a section, `image` the image's bytes at an address.
     pub fn still_folded<'i>(
         &self,
-        par: &bald_par::Par,
-        index: usize,
+        relocations: &[bald_elf_replace_elf::Rela],
         (new, old): (&[u8], &[u8]),
         placed: &dyn Fn(usize) -> Option<u64>,
         image: &dyn Fn(u64, usize) -> Option<&'i [u8]>,
@@ -27,7 +26,7 @@ impl Object<'_> {
         }
         let read = |field: &[u8]| field.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte));
         let mut same = new.to_vec();
-        for rela in self.applied_relocations_of(par, index) {
+        for rela in relocations {
             let width = match rela.kind {
                 R_X86_64_64 => 8,
                 R_X86_64_PC32 | R_X86_64_32 | R_X86_64_32S => 4,

@@ -6,7 +6,7 @@ pub mod aliases;
 pub mod folded;
 pub(crate) mod trim;
 
-use bald_elf_replace_elf::{Elf, KEEPS_CALLS, Rela, Section, Symbol, u32_at};
+use bald_elf_replace_elf::{Elf, Rela, Section, Symbol, TlsCalls, u32_at};
 use bald_elf_types::{
     EM_AARCH64, EM_RISCV, EM_X86_64, ET_REL, SHF_ALLOC, SHT_FINI_ARRAY, SHT_GROUP, SHT_INIT_ARRAY, SHT_NOTE,
     SHT_PREINIT_ARRAY, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB, STT_SECTION,
@@ -220,14 +220,14 @@ impl<'a> Object<'a> {
     /// The relocations against section `index` a patch applies: all but
     /// the `__tls_get_addr` calls of x86-64's general- and local-dynamic
     /// accesses, which become local-exec in an executable and call nothing.
-    pub fn applied_relocations_of(&self, par: &bald_par::Par, index: usize) -> Vec<Rela> {
+    pub fn applied_relocations_of(&self, par: &bald_par::Par, index: usize, tls_calls: TlsCalls) -> Vec<Rela> {
         let mut relocations = self.relocations_of(par, index);
         // The same numbers are other types on other machines. RISC-V's
         // marks of what a link may relax apply nothing.
         if self.elf.header.machine == EM_RISCV {
             relocations.retain(|r| !matches!(r.kind, bald_elf_types::R_RISCV_NONE | bald_elf_types::R_RISCV_RELAX));
         }
-        if self.elf.header.machine != EM_X86_64 || KEEPS_CALLS.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.elf.header.machine != EM_X86_64 || tls_calls == TlsCalls::Keep {
             return relocations;
         }
         let calls: Vec<u64> = (relocations.iter())

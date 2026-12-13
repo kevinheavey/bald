@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-elf-replace.workspace = true
+bald-elf-replace-elf.workspace = true
 bald-elf-types.workspace = true
 rustc-hash.workspace = true
 
@@ -19,6 +20,5 @@ workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-bald-elf-replace-elf = { path = "../bald-elf-replace-elf" }
 bald-elf-replace-object = { path = "../bald-elf-replace-object" }
 bald-elf-replace-plan = { path = "../bald-elf-replace-plan" }

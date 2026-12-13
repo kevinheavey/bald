@@ -3471,6 +3471,7 @@ dependencies = [
  "bald-output-spare",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-timing",
  "memmap2",
  "rustc-hash",
@@ -3722,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-elf"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -4040,7 +4041,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-object"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-elf-crel",

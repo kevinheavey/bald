@@ -35,6 +35,7 @@ pub struct ParsedImage<'a> {
     pub pads: bald_elf_replace_arch::LandingPadPolicy,
     pub dynamic: Option<Dynamic>,
     pub tls: Option<Tls>,
+    pub tls_calls: bald_elf_replace_elf::TlsCalls,
 }
 
 impl<'a> std::ops::Deref for Image<'a> {
@@ -137,10 +138,14 @@ impl<'a> Image<'a> {
     }
 
     pub fn parse(data: &'a [u8]) -> Result<Self, String> {
-        Self::parse_with_rewrites(data, |_| false)
+        Self::parse_with_rewrites(data, bald_elf_replace_elf::TlsCalls::Relax, |_| false)
     }
 
-    pub fn parse_with_rewrites(data: &'a [u8], rewrites: impl FnOnce(u16) -> bool) -> Result<Self, String> {
+    pub fn parse_with_rewrites(
+        data: &'a [u8],
+        tls_calls: bald_elf_replace_elf::TlsCalls,
+        rewrites: impl FnOnce(u16) -> bool,
+    ) -> Result<Self, String> {
         let elf = Elf::parse(data).ok_or("the output is not ELF64 little-endian")?;
         let symtab = (0..elf.sections.len()).find(|&i| elf.sections[i].kind == SHT_SYMTAB);
         let dynsym = (0..elf.sections.len()).find(|&i| elf.sections[i].kind == SHT_DYNSYM);
@@ -194,7 +199,7 @@ impl<'a> Image<'a> {
         let mut pads = bald_elf_replace_arch::LandingPadPolicy::from_note(ibt);
         pads.include_rewrites(rewrites(elf.header.machine));
         Ok(Self {
-            parsed: ParsedImage { elf, tls, machine, pads, symtab, dynsym, pie, dynamic },
+            parsed: ParsedImage { elf, tls, tls_calls, machine, pads, symtab, dynsym, pie, dynamic },
             symbols: RaceOnce::new(),
             named: RaceOnce::new(),
             relocations: RaceOnce::new(),

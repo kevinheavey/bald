@@ -134,7 +134,7 @@ pub fn resolve<'a>(
         let laid = &plan.objects[k];
         let mut used: Vec<(usize, Vec<bald_elf_replace_elf::Rela>)> = (0..object.elf.sections.len())
             .filter(|&i| laid.live[i])
-            .map(|i| (i, object.applied_relocations_of(par, i)))
+            .map(|i| (i, object.applied_relocations_of(par, i, image.tls_calls)))
             .collect();
         if let (Some(eh), Some(section)) = (&laid.eh, laid.eh_section) {
             used.push((section, eh.relocations.clone()));
