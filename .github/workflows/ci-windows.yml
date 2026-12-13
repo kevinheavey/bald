@@ -156,7 +156,9 @@ jobs:
           if [[ "$DOWNLOADED" == success ]]; then
             # Consume trailing padding from snapshots written with larger
             # tar records without forcing large reads through the MSYS pipe.
-            if zstd -dc --long=27 "$archive" | tar --ignore-zeros -xf - -C /d/b; then
+            # Windows bsdtar adds creation time to each PAX header. GNU tar
+            # only needs the modification time and warns for every unknown key.
+            if zstd -dc --long=27 "$archive" | tar --ignore-zeros --pax-option=delete=LIBARCHIVE.creationtime -xf - -C /d/b; then
               echo "restored=true" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::Incomplete Cargo build, compiling from scratch"
