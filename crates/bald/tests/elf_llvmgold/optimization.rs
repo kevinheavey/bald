@@ -463,7 +463,6 @@ fn time_trace() {
 }
 
 #[test]
-#[ignore = "selective dynamic exports still allow LLVMgold to devirtualize the exported vtable"]
 fn devirt_vcall_vis_export_dynamic_gold_1_16() {
     let Some(t) = devirt_case("X86/v1.16/devirt_vcall_vis_export_dynamic.ll") else { return };
     let check_export = |flag| {

@@ -253,7 +253,9 @@ pub fn prepare_link_expanded<'link>(
                             || args.elf.output_kind.is_relocatable(),
                         allow_multiple_definitions: args.common.allow_multiple_def,
                         demangle: diagnostics.demangles(),
-                        dynamic_list: bald_elf_common_policy::dynamic_list(args.elf, has_dsos),
+                        // The plugin needs explicit exports before it optimizes, even when
+                        // the final GNU executable has no dynamic symbol table.
+                        dynamic_list: args.elf.dynamic.dynamic_list.as_ref(),
                         needed: &needed.libraries,
                         extraction: bald_resolve_extract_types::Roots { undefined: &lto_roots, ..roots },
                     },
