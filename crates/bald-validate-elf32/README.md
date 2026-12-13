@@ -25,19 +25,22 @@ output. Exit 2 indicates unsupported inputs, layout, or invocation.
   implicit addend from the four input bytes. Check the word modulo 2^32.
   Segment and section extents cannot wrap around the address space.
 * No GC, archives, scripts, requested bases, dynamic loading, GOT, TLS,
-  weak resolution, debug information or unwind tables are covered.
+  weak resolution, debug information or general unwind tables are covered.
 
 ## ARMv7 profile
 
 The `--arm` profile accepts the Clang ARMv7-A EABI5 soft-float attribute
-sets in the fixtures. It requires one aligned function per object, with
-a consistent ARM or Thumb mapping symbol. Check the Thumb bit on function
-symbols, entry and R_ARM_ABS32 callbacks. Decode BL and BLX with the
-appropriate PC bias and call state. Check split MOVW/MOVT immediates
+sets in the fixtures. Each text section must be fully covered by aligned,
+contiguous functions and have one ARM or Thumb mapping symbol. Check the
+Thumb bit on function symbols, entry and R_ARM_ABS32 callbacks.
+Decode BL and BLX with the appropriate PC bias and call state.
+A direct A32 tail call must remain
+an unconditional B to an ARM function. Check split MOVW/MOVT immediates
 and unchanged register fields. Reject veneers and noncanonical call addends.
 
-The final object has one PREL31-linked CANTUNWIND entry. Earlier assembly
-has no unwind entries. The linked index must end at the end of text and
+Each C object must have one PREL31-linked CANTUNWIND entry per function,
+in address order. Earlier assembly has one function per object and no
+unwind entries. The linked index must end at the end of text and
 may extend CANTUNWIND to cover the assembly prefix. Check both records
 and PT_ARM_EXIDX separately from the reported ordinary field count.
 General EHABI merging, personalities and exception handling are outside
@@ -71,3 +74,23 @@ data edit patches in place and the ARM data edit falls back to a full link.
 ```sh
 BALD_INTERNAL_TEST_GC_LINKER="$ld" cargo test --release -p bald-validate-elf32 -- --include-ignored
 ```
+
+## Zlib application probe
+
+Use the pinned [Debian zlib archive](https://deb.debian.org/debian/pool/main/z/zlib/zlib_1.3.dfsg+really1.3.1.orig.tar.gz)
+shared with the Wasm probe and a fresh destination. The script needs
+Clang 18, LLD and both QEMU runners. It also accepts their `-static` names.
+
+```sh
+cargo build --release -p bald-validate-elf32 --example validate-elf32
+python3 scripts/verify-validator-elf32.py --linker "$ld" --zlib "$archive" \
+    --validator target/release/examples/validate-elf32 --destination "$dest"
+```
+
+Each link uses assembly startup, a C wrapper and zlib's `adler32.c`.
+The wrapper computes nine checksums spanning the 16-byte and 5,552-byte
+loop boundaries. The script compares the results with Python's zlib and
+checks the executable against all three objects. It changes the seed,
+then switches the target to `adler32_z`. The two interfaces return the same
+values, but the stale call must fail validation. ARM controls also alter
+the tail call, shorten the unwind index and duplicate an input entry.

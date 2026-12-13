@@ -1,4 +1,4 @@
-//! A single trailing C contribution with an explicit CANTUNWIND entry.
+//! Consecutive C contributions, one explicit CANTUNWIND per function.
 //! Earlier assembly supplies no index. The output may extend CANTUNWIND
 //! over that prefix but must end exactly after the covered contribution.
 use crate::{Error, Places, Unsupported};
@@ -46,46 +46,60 @@ fn attributes(file: &Elf<'_>) -> Result<bool, Error> {
     Ok(c.is_some())
 }
 
-fn state(object: &Elf<'_>, text: usize) -> Result<bool, Error> {
+fn state(object: &Elf<'_>, text: usize) -> Result<(bool, Vec<u64>), Error> {
     let symbols = object.symbols.iter().filter(|s| s.section == text);
     if symbols.clone().any(|s| !matches!(s.kind, elf::STT_NOTYPE | elf::STT_FUNC | elf::STT_SECTION)) {
         return Err(Unsupported("mixed data and code in ARM text".into()));
     }
     let mark = only(symbols.clone().filter(|s| s.kind == 0), "expected one ARM mapping symbol")?;
-    let function = only(symbols.filter(|s| s.kind == 2), "expected one ARM function per object")?;
+    let mut functions: Vec<_> = symbols.filter(|s| s.kind == elf::STT_FUNC).collect();
+    functions.sort_unstable_by_key(|s| s.value);
     let code = object.sections[text];
     let thumb = mark.name.starts_with(b"$t.");
+    let mut end = 0;
+    let mut starts = Vec::new();
+    for function in functions {
+        if function.value != end + u64::from(thumb) || function.size == 0 || !function.size.is_multiple_of(4) {
+            return Err(Unsupported("ARM function state or extent".into()));
+        }
+        starts.push(end);
+        end += function.size;
+    }
     if (!thumb && !mark.name.starts_with(b"$a."))
         || (mark.bind, mark.value, mark.size) != (0, 0, 0)
-        || (function.value, function.size) != (u64::from(thumb), code.size)
+        || end != code.size
         || code.align < 4
         || !code.size.is_multiple_of(4)
         || code.size == 0
     {
         return Err(Unsupported("ARM function state or extent".into()));
     }
-    Ok(thumb)
+    Ok((thumb, starts))
 }
 
-fn source_index(obj: &Elf<'_>, text: usize) -> Result<(), Error> {
+fn source_index(obj: &Elf<'_>, text: usize, functions: &[u64]) -> Result<(), Error> {
     let (id, section) = only(
         obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_ARM_EXIDX),
         "expected one input ARM index",
     )?;
     let rel =
         only(obj.sections.iter().filter(|s| s.kind == elf::SHT_REL && s.info == id), "expected ARM index relocation")?;
-    let [row] =
-        object::pod::slice_from_all_bytes::<elf::Rel32<Le>>(rel.data).map_err(|_| "partial index relocation")?
-    else {
-        return Err(Unsupported("expected one PREL31 row".into()));
-    };
+    let rows = object::pod::slice_from_all_bytes::<elf::Rel32<Le>>(rel.data).map_err(|_| "partial index relocation")?;
     if (section.link, section.info, section.align, section.entsize) != (text, 0, 4, 0)
-        || section.data != [0, 0, 0, 0, 1, 0, 0, 0]
-        || row.r_type(Le) != elf::R_ARM_PREL31
-        || row.r_offset.get(Le) != 0
-        || !obj.symbols.get(row.r_sym(Le) as usize).is_some_and(|s| s.section == text && section_symbol(s))
+        || rows.len() != functions.len()
+        || section.size != rows.len() as u64 * 8
     {
-        return Err(Unsupported("expected PREL31 to the start of CANTUNWIND text".into()));
+        return Err(Unsupported("expected one PREL31 per ARM function".into()));
+    }
+    for (i, (row, &start)) in rows.iter().zip(functions).enumerate() {
+        let at = i * 8;
+        if target(&section.data[at..at + 8], 0).ok() != Some(start)
+            || row.r_type(Le) != elf::R_ARM_PREL31
+            || row.r_offset.get(Le) as usize != at
+            || !obj.symbols.get(row.r_sym(Le) as usize).is_some_and(|s| s.section == text && section_symbol(s))
+        {
+            return Err(Unsupported("expected PREL31 to the start of CANTUNWIND function".into()));
+        }
     }
     Ok(())
 }
@@ -106,18 +120,20 @@ pub(super) fn check(
 ) -> Result<Vec<bool>, Error> {
     let mut states = Vec::new();
     let mut begin = None;
+    let mut has_assembly = false;
     let mut text_end = 0;
     for (file, obj) in inputs.iter().enumerate() {
         let (text, _) =
             only(obj.sections.iter().enumerate().filter(|(_, s)| s.name == b".text"), "expected one ARM text section")?;
-        states.push(state(obj, text)?);
-        if file + 1 == inputs.len() {
-            if !attributes(obj)? {
-                return Err(Unsupported("expected final ARM C object".into()));
-            }
-            source_index(obj, text)?;
+        let (thumb, functions) = state(obj, text)?;
+        states.push(thumb);
+        if attributes(obj)? {
+            source_index(obj, text, &functions)?;
             let address = places.get(&(file, text)).ok_or("missing ARM placement")?.address;
-            begin = Some(address);
+            if begin.is_some() && text_end != address {
+                return Err(Unsupported("padding between ARM index contributions".into()));
+            }
+            begin.get_or_insert(address);
             let bytes = obj.sections[text].size;
             let extent = if reserved {
                 bald_validate_placement::ordinary::reserved_size(bytes).map_err(crate::placement)?
@@ -125,12 +141,14 @@ pub(super) fn check(
                 bytes
             };
             text_end = address + extent;
-        } else if attributes(obj)? || obj.sections.iter().any(|s| s.kind == elf::SHT_ARM_EXIDX) {
+        } else if begin.is_some() || functions.len() != 1 || obj.sections.iter().any(|s| s.kind == elf::SHT_ARM_EXIDX) {
             return Err(Unsupported("expected assembly prefix without unwind tables".into()));
+        } else {
+            has_assembly = true;
         }
     }
-    let begin = begin.ok_or("no ARM inputs")?;
-    if !attributes(image)? && inputs.len() == 1 {
+    let begin = begin.ok_or_else(|| Unsupported("expected ARM C objects at end".into()))?;
+    if !attributes(image)? && !has_assembly {
         return Err("missing C attributes".into());
     }
     let (text, code) = only(
