@@ -57,11 +57,16 @@ pub fn eval_assignment(
     script: &Sections,
 ) -> bald_error_core::Result<(u64, bald_script_expr::eval::SymbolSection)> {
     // GNU's location-counter rules (no `ADDR` of the section being laid
-    // out) govern moves of `.`, not a section's ASSERT.
-    if dot && !env.lld() && !is_section_assert(e) {
+    // out, numbers as offsets) govern moves of `.`; a section's ASSERT
+    // leaves it where it is.
+    let assert = dot && is_section_assert(e);
+    if dot && !env.lld() && !assert {
         return bald_script_expr::eval::eval_dot(e, env, section);
     }
     let result = bald_script_expr::eval::eval_in_section(e, env, section)?;
+    if assert {
+        return Ok(result);
+    }
     // GNU ld: a number assigned to `.` inside an output section is an offset
     // from the section's start (`.foo 0x10000 : { . = 4; }`), in every
     // personality (gold PRs 13023, 13163).
