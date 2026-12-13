@@ -258,6 +258,18 @@ impl<'link> Bin<'link> {
         true
     }
 
+    /// Whether the script body of `output` lays out input `section` of
+    /// `file`, so that [`Self::insert_at_input`] can make room before it.
+    pub fn scripts_input(&self, output: OutputSectionId, file: usize, section: usize) -> bool {
+        let plan = (self.script_plans.iter()).find(|plan| plan.out_sec == output);
+        plan.is_some_and(|plan| {
+            plan.items.iter().any(|item| {
+                matches!(item,
+                ScriptItem::Input { section: id, .. } if id.file().index() == file && id.section().index() == section)
+            })
+        })
+    }
+
     /// A landing pad goes right before the input it precedes: stretching the
     /// previous input across script items (`. += N`) would replay them.
     pub fn insert_before_input(&mut self, output: OutputSectionId, position: u64, bytes: u64) -> bool {

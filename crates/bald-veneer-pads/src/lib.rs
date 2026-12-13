@@ -33,6 +33,9 @@ pub const PAD_TAG: u64 = 1;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PadSection {
     pub output: OutputSectionId,
+    /// The output section's alignment, to which each group is padded so
+    /// that the inputs after it keep theirs.
+    align: u64,
     /// Island-free offsets of the input sections the groups precede,
     /// ascending.
     positions: Vec<u64>,
@@ -43,13 +46,16 @@ pub struct PadSection {
 }
 
 impl PadSection {
-    fn new(output: OutputSectionId, groups: Vec<(u64, Vec<u64>)>) -> Self {
+    fn new(output: OutputSectionId, align: u64, groups: Vec<(u64, Vec<u64>)>) -> Self {
+        // Every input's alignment divides its output's: padding each group
+        // to that keeps the input it precedes, and all after it, aligned.
+        let align = align.max(1);
         let mut prefix = vec![0];
         for (_, targets) in &groups {
-            prefix.push(prefix.last().unwrap() + targets.len() as u64 * PAD_SIZE);
+            prefix.push(prefix.last().unwrap() + (targets.len() as u64 * PAD_SIZE).next_multiple_of(align));
         }
         let (positions, targets) = groups.into_iter().unzip();
-        Self { output, positions, targets, prefix }
+        Self { output, align, positions, targets, prefix }
     }
 
     /// Pad bytes in groups at or before `offset` (`inclusive`), or strictly
@@ -115,7 +121,7 @@ impl Pads {
                 })
                 .filter(|(_, targets): &(u64, Vec<u64>)| !targets.is_empty())
                 .collect();
-            (!groups.is_empty()).then(|| PadSection::new(section.output, groups))
+            (!groups.is_empty()).then(|| PadSection::new(section.output, section.align, groups))
         });
         Self { sections: sections.collect() }
     }
@@ -123,12 +129,15 @@ impl Pads {
     /// Pads for those of `targets` (addresses in the island-free `layout`)
     /// whose first instruction is not a landing pad. Targets outside every
     /// input section (PLT entries and other linker-made code, which carry
-    /// their own pads) need none.
+    /// their own pads) need none. `leads` are erratum stub groups that
+    /// precede an input, as (output section, input offset, group offset):
+    /// a pad before that input goes before the stubs.
     pub fn plan(
         par: &bald_par::Par,
         files: &[FileRef],
         layout: VeneerLayout<'_, '_>,
         mut targets: Vec<u64>,
+        leads: Vec<(OutputSectionId, u64, u64)>,
     ) -> Result<Self> {
         par.sort_unstable(&mut targets);
         targets.dedup();
@@ -195,6 +204,8 @@ impl Pads {
                 let next = inputs.get(after).filter(|&&(o, ..)| o == output).map(|&(_, offset, ..)| offset);
                 let next = next.unwrap_or(start + bytes.len() as u64);
                 let position = if target - start > PAD_REACH && next - target <= PAD_REACH { next } else { start };
+                let lead = leads.iter().find(|&&(o, at, _)| o == output && at == position);
+                let position = lead.map_or(position, |&(.., stubs)| stubs);
                 Ok(Some((output, position, target)))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -208,7 +219,7 @@ impl Pads {
                 _ => groups.push((start, vec![target])),
             }
             if found.get(at + 1).is_none_or(|&(next, ..)| next != output) {
-                sections.push(PadSection::new(output, std::mem::take(&mut groups)));
+                sections.push(PadSection::new(output, layout.outsecs[output].align, std::mem::take(&mut groups)));
             }
         }
         Ok(Self { sections })
@@ -228,7 +239,7 @@ mod tests {
     use super::*;
 
     fn section(groups: Vec<(u64, Vec<u64>)>) -> PadSection {
-        PadSection::new(OutputSectionId::from_u32(3), groups)
+        PadSection::new(OutputSectionId::from_u32(3), 16, groups)
     }
 
     #[test]
@@ -242,6 +253,16 @@ mod tests {
         assert_eq!(pads.total(), 48);
         let all: Vec<_> = pads.pads().collect();
         assert_eq!(all, [(0x100, 0, 0x100), (0x100, 16, 0x140), (0x400, 32, 0x480)]);
+    }
+
+    #[test]
+    fn groups_are_padded_to_the_output_alignment() {
+        let pads =
+            PadSection::new(OutputSectionId::from_u32(3), 0x1000, vec![(0, vec![0]), (0x2000, vec![0x2000, 0x2010])]);
+        assert_eq!(pads.shift(0x2000, false), 0x1000);
+        assert_eq!(pads.total(), 0x2000);
+        let all: Vec<_> = pads.pads().collect();
+        assert_eq!(all, [(0, 0, 0), (0x2000, 0x1000, 0x2000), (0x2000, 0x1010, 0x2010)]);
     }
 
     #[test]

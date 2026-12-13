@@ -217,6 +217,15 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
     }
 }
 
+/// Prefer a following input boundary. A call near the start of a single
+/// oversized input can instead reach a group placed before that input.
+#[inline]
+pub fn group_boundary(first: u64, reach: u64, mut below: impl FnMut(u64) -> Option<u64>) -> Option<u64> {
+    below(first.saturating_add(reach))
+        .filter(|&position| position > first)
+        .or_else(|| below(first.saturating_add(1)).filter(|&position| first.saturating_sub(position) < reach))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,5 +434,36 @@ mod gap_tests {
             assert_eq!(search.below(par, 0x7f00000), Some(8));
             assert_eq!(search.below(par, 8), Some(0));
         });
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::group_boundary;
+
+    fn select(first: u64, reach: u64, boundaries: &[u64]) -> Option<u64> {
+        group_boundary(first, reach, |limit| boundaries.iter().copied().filter(|&at| at < limit).max())
+    }
+
+    #[test]
+    fn oversized_powerpc_and_aarch64_inputs_can_use_their_leading_boundary() {
+        for range in [1 << 25, 1 << 27] {
+            let reach = range - (1 << 20);
+            let boundaries = [0, range + 4096];
+            assert_eq!(select(0, reach, &boundaries), Some(0));
+            assert_eq!(select(4, reach, &boundaries), Some(0));
+            assert_eq!(select(range, reach, &boundaries), Some(range + 4096));
+            assert_eq!(select(range / 2, reach, &[0, range * 2]), Some(0));
+            assert_eq!(select(range, reach, &[0, range * 2]), None);
+        }
+    }
+
+    #[test]
+    fn normal_forward_preference_and_strict_reach_are_unchanged() {
+        assert_eq!(select(100, 100, &[0, 80, 120, 160, 200]), Some(160));
+        assert_eq!(select(100, 100, &[0]), None);
+        assert_eq!(select(100, 100, &[1]), Some(1));
+        assert_eq!(select(0, 100, &[]), None);
+        assert_eq!(select(u64::MAX - 8, 16, &[u64::MAX - 12]), Some(u64::MAX - 12));
     }
 }

@@ -659,3 +659,79 @@ fn cached_links_with_erratum_fixes_patch_in_place() {
         assert!(std::fs::read(t.path("out")).unwrap() == std::fs::read(t.path("scratch")).unwrap(), "{value}");
     }
 }
+
+/// A site near the start of an input section larger than the branch range
+/// (narrowed here by a test-only knob) reaches no stub after that section,
+/// and with a script's `. += N` before it no stub after the previous input
+/// either: its stubs go right before the section, behind the landing pad a
+/// far `bl` to the section's start needs. lld reaches the stub after the
+/// section through range-extension thunks instead
+/// (aarch64-cortex-a53-843419-thunk-relocation-crash.s); bald stopped with
+/// "Cortex-A53 erratum stub ... is out of range".
+#[test]
+fn erratum_843419_stubs_precede_a_section_beyond_branch_reach() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let src = |org: u64| {
+        format!(
+            r#"
+    .section .text.a, "ax", %progbits
+    .globl first
+first:
+    ret
+
+    .section .text.big, "ax", %progbits
+    .globl big
+    .type big, %function
+big:
+    b 1f
+    .org {org:#x}
+1:  adrp x0, sym
+    ldr x1, [sp]
+    .globl moved
+moved:
+    ldr x0, [x0, :lo12:sym]
+    b 2f
+    .space 0x10000
+2:  ret
+
+    .section .farcode, "ax", %progbits
+    .globl _start
+    .type _start, %function
+_start:
+    bl big
+    mov x8, #93
+    svc #0
+
+    .data
+    .balign 8
+    .globl sym
+sym: .quad 42
+"#
+        )
+    };
+    let t = A::new();
+    let script = write_fixture(
+        t.path("big.ld"),
+        "SECTIONS {\n  .text 0x800000 : { *(.text.a) . += 0x10000; *(.text.big) }\n  \
+         .data 0x10000000 : { *(.data) }\n  .farcode 0x20000000 : { *(.farcode) }\n}\n",
+    );
+    let plain = ["-Ttext=0x800000", "-Tdata=0x10000000", "--section-start=.farcode=0x20000000"];
+    let scripted = ["-T", script.to_str().unwrap()];
+    for (name, layout) in [("plain", &plain[..]), ("scripted", &scripted[..])] {
+        let args = [&["-z", "force-bti"][..], layout].concat();
+        // The unfixed layout, which the first erratum scan sees, puts the
+        // ADRP at page offset 0xff8.
+        let o = assemble(&t, "big.s", &src(8));
+        let big = sym_addr(&link(&t, "unfixed", &[&o], &args, Some(1 << 16)), "big");
+        let org = (0xff8 - big) & 0xfff;
+        let o = assemble(&t, "big.s", &src(if org < 4 { org + 0x1000 } else { org }));
+        let args = [&args[..], &["--fix-cortex-a53-843419=adrp"]].concat();
+        let exe = link(&t, name, &[&o], &args, Some(1 << 16));
+        let moved = sym_addr(&exe, "moved");
+        let stub = assert_patched(&exe, moved, ldr64(0, 0, sym_addr(&exe, "sym")));
+        assert!(stub < sym_addr(&exe, "big"), "{name}: stub at {stub:#x}");
+        if let Some(status) = run(&exe) {
+            assert_eq!(status, 42, "{name}");
+        }
+    }
+}

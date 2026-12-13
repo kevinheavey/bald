@@ -658,6 +658,56 @@ fn bti_pads_survive_a_linker_script() {
     }
 }
 
+/// A pad group goes in front of its target's input and must keep that
+/// input's alignment: `far_local` opens a 4096-aligned section and once sat
+/// 16 bytes past the boundary, behind its pad.
+#[test]
+fn bti_pads_keep_the_alignment_of_the_input_they_precede() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let object = object(
+        &t,
+        "aligned_far.s",
+        Some(BTI),
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+    .type _start, %function
+_start:
+    bti c
+    bl far_local
+    mov x8, #93
+    svc #0
+    .section .text.fill,"ax"
+    .space 0x200000
+    .section .text.far,"ax"
+    .balign 4096
+    .type far_local, %function
+far_local:
+    mov x0, #42
+    ret
+"#,
+    );
+    let script = write_fixture(
+        t.path("aligned.ld"),
+        "SECTIONS { .text 0x400000 : { *(.text.start) *(.text.fill) *(.text.far) } }",
+    );
+    for (name, args) in [("aligned_plain", vec![]), ("aligned_script", vec!["-T", script.to_str().unwrap()])] {
+        let exe = link_far_with(&t, name, &object, &args);
+        let local = sym_addr(&exe, "far_local");
+        assert_eq!(local % 4096, 0, "{name}: far_local at {local:#x}");
+        let start = sym_addr(&exe, "_start");
+        let pad = veneer_target(&exe, branch_target(&exe, start + 4));
+        assert_eq!(words_at(&exe, pad, 1), [BTI_C], "{name}");
+        assert_eq!(branch_target(&exe, pad + 4), local, "{name}");
+        if let Some(qemu) = qemu {
+            let status = Command::new(qemu).args(["-cpu", "max"]).arg(&exe).status().unwrap();
+            assert_eq!(status.code(), Some(42), "{name}: {status:?}");
+        }
+    }
+}
+
 /// mold's arch-aarch64-note-property also checks that the merged note is
 /// exposed to the loader via PT_GNU_PROPERTY.
 #[test]

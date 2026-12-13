@@ -6,7 +6,7 @@ use bald_layout_records::Veneer;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::{thunk_slots, thunk_slots_bound};
 use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
-use bald_veneer_boundaries::BoundarySearch;
+use bald_veneer_boundaries::{BoundarySearch, group_boundary};
 use bald_veneer_calls::{VeneerLayout, aarch64_target, file_calls, group_bytes, in_range, shares_addresses};
 use bald_veneer_moves::Moves;
 use bald_veneer_pads::{PAD_SIZE, PAD_TAG, Pads};
@@ -285,14 +285,15 @@ fn preceding_shift(groups: &IslandSection, offset: u64, stride: u64) -> u64 {
 /// `None` means the island-free layout has no out-of-range branch: the
 /// ordinary AArch64 link, like every x86-64 link, needs no thunks.
 /// `stub_ends` says where erratum stubs end in their output sections: a
-/// group after the last input section goes past any there.
+/// group after the last input section goes past any there; stubs flagged
+/// as preceding the input at their end take no island between them.
 pub fn plan(
     par: &bald_par::Par,
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
     reach: BranchReach,
     skip_near: bool,
-    stub_ends: &[(OutputSectionId, u64, u64)],
+    stub_ends: &[(OutputSectionId, u64, u64, bool)],
 ) -> anyhow::Result<Option<Plan>> {
     plan_spaced(par, files, layout, reach, IslandSpacing(reach.ordinary()), skip_near, stub_ends)
 }
@@ -306,7 +307,7 @@ fn plan_spaced(
     reach: BranchReach,
     spacing: IslandSpacing,
     skip_near: bool,
-    stub_ends: &[(OutputSectionId, u64, u64)],
+    stub_ends: &[(OutputSectionId, u64, u64, bool)],
 ) -> anyhow::Result<Option<Plan>> {
     let range = reach.ordinary();
     if range <= 0 {
@@ -367,7 +368,9 @@ fn plan_spaced(
     let by_file: Vec<Vec<Call>> = par
         .into_iter(walked)
         .map(|mut walk| {
-            if layout.arm.is_some() {
+            // A full plan keeps the near ones too: an island padded to a
+            // large section alignment can push them out of range.
+            if layout.arm.is_some() && skip_near {
                 walk.far.retain(|call| !call.in_reach(reach.with_margin()));
             }
             walk.far
@@ -383,7 +386,8 @@ fn plan_spaced(
     let aarch64 = layout.arm.is_none() && layout.ppc32.is_none() && layout.ppc64.is_none();
     let pads = if layout.bti && aarch64 {
         let targets = by_file.iter().flatten().map(|call| call.target).collect();
-        Pads::plan(par, files, layout, targets)?
+        let leads = stub_ends.iter().filter(|s| s.3).map(|&(output, start, end, _)| (output, end, start)).collect();
+        Pads::plan(par, files, layout, targets, leads)?
     } else {
         Pads::default()
     };
@@ -413,10 +417,11 @@ fn plan_spaced(
             anchors: Vec::new(),
         };
         let section_index = sections.len();
-        let stubs = stub_ends.iter().filter(|&&(o, _, _)| o == output);
-        let end = (stubs.clone().map(|&(_, _, end)| end)).fold(inputs_end, u64::max);
+        let stubs = stub_ends.iter().filter(|&&(o, _, _, lead)| o == output && !lead);
+        let end = (stubs.clone().map(|&(_, _, end, _)| end)).fold(inputs_end, u64::max);
         // An island at an input's end goes past the stubs a group opens there.
-        let past_stubs = |end: u64| stubs.clone().find(|&&(_, start, _)| start == end).map_or(end, |&(_, _, to)| to);
+        let past_stubs =
+            |end: u64| stubs.clone().find(|&&(_, start, ..)| start == end).map_or(end, |&(_, _, to, _)| to);
         let past_stubs = &past_stubs;
         let mut boundaries = BoundarySearch::new(layout, output, end, range).with_index(index);
         if layout.outsecs[output].script_index().is_some() {
@@ -429,6 +434,14 @@ fn plan_spaced(
                 })
             }));
         }
+        // An island never splits erratum stubs from the input they precede.
+        let leads: Vec<u64> = stub_ends.iter().filter(|s| s.0 == output && s.3).map(|s| s.2).collect();
+        let below = |mut limit: u64| loop {
+            match boundaries.below(par, limit) {
+                Some(at) if leads.contains(&at) => limit = at,
+                at => break at,
+            }
+        };
         // Calls below this offset belong to groups already placed.
         let mut lower = 0u64;
         loop {
@@ -446,62 +459,77 @@ fn plan_spaced(
                 .checked_sub(osec.addr)
                 .ok_or_else(|| bald_error::internal("aarch64 branch site precedes its output section"))?;
             // Prefer a forward boundary within reach.
-            let mut group_position = group_boundary(first_offset, leading_reach, |limit| boundaries.below(par, limit))
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
+            let mut group_position = group_boundary(first_offset, leading_reach, below).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
                          boundary is reachable — an input section exceeds the {range}-byte \
                          branch range",
-                        first.site,
-                        first.target & !(1u64 << 63),
-                    )
-                })?;
+                    first.site,
+                    first.target & !(1u64 << 63),
+                )
+            })?;
             let mut batch_end = if layout.arm.is_some() || group_position <= first_offset {
                 group_position.saturating_add(leading_reach)
             } else {
                 group_position
             };
+            // The bytes this group is taken to put between a site after it
+            // and a destination before it.
+            let mut crossing = 0u64;
             let (needed_calls, count, keys) = loop {
                 // All calls in a batch see the same already-finalized groups, so
-                // their relocation decisions are data-parallel.
-                let needs_thunk = |call: &bald_veneer_bins::Binned| {
+                // their relocation decisions are data-parallel. `None` asks for
+                // a thunk; `Some` is the slack left to a direct branch which
+                // this group crosses (`u64::MAX` for any other).
+                let needs_thunk = |call: &bald_veneer_bins::Binned| -> Option<u64> {
                     let site_offset = call.site.wrapping_sub(osec.addr);
                     if site_offset < lower || site_offset >= batch_end {
-                        return false;
+                        return Some(u64::MAX);
                     }
                     // Destinations before the leading cursor have their final
                     // address: every group which can move them is already
-                    // fixed. Everything else is conservatively thunked.
-                    let known_direct = allocated
+                    // fixed, but this one moves the sites after it. Everything
+                    // else is conservatively thunked.
+                    let after = site_offset >= group_position;
+                    allocated
                         .local_target_offset(output, osec, call.target)
                         .filter(|_| layout.ppc64.is_none() || call.target & 2 == 0)
                         .filter(|&target_offset| target_offset < group_position)
-                        .is_some_and(|target_offset| {
+                        .and_then(|target_offset| {
                             let final_site = call.site
                                 + preceding_shift(&section, site_offset, stride)
-                                + pads.shift::<true>(output, site_offset);
+                                + pads.shift::<true>(output, site_offset)
+                                + if after { crossing } else { 0 };
                             let final_target = osec.addr
                                 + target_offset
                                 + preceding_shift(&section, target_offset, stride)
                                 + pads.shift::<true>(output, target_offset);
-                            in_range(final_site, final_target, range as i64)
-                        });
-                    !known_direct
+                            let slack =
+                                if after { (final_target + range).saturating_sub(final_site) } else { u64::MAX };
+                            in_range(final_site, final_target, range as i64).then_some(slack)
+                        })
                 };
                 let batch = bins.between(output, lower, batch_end);
                 let chunk = batch.len().div_ceil(rayon::current_num_threads()).max(1 << 14);
-                let (needed_calls, keys): (Vec<Vec<u32>>, Vec<FxHashSet<u64>>) = par
+                let parts: Vec<(Vec<u32>, FxHashSet<u64>, u64)> = par
                     .chunks(batch, chunk)
                     .map(|part| {
-                        let mut needed = Vec::new();
-                        let mut keys = FxHashSet::default();
-                        for call in part.iter().filter(|call| needs_thunk(call)) {
-                            needed.push(call.index);
-                            keys.insert(call.target);
+                        let (mut needed, mut keys, mut slack) = (Vec::new(), FxHashSet::default(), u64::MAX);
+                        for call in part {
+                            match needs_thunk(call) {
+                                Some(left) => slack = slack.min(left),
+                                None => {
+                                    needed.push(call.index);
+                                    keys.insert(call.target);
+                                }
+                            }
                         }
-                        (needed, keys)
+                        (needed, keys, slack)
                     })
-                    .unzip();
+                    .collect();
+                let slack = parts.iter().map(|part| part.2).min().unwrap_or(u64::MAX);
+                let (needed_calls, keys): (Vec<Vec<u32>>, Vec<FxHashSet<u64>>) =
+                    parts.into_iter().map(|(needed, keys, _)| (needed, keys)).unzip();
                 let keys = merge_keys(par, keys);
                 let count = match layout.ppc64 {
                     Some(_) => {
@@ -519,7 +547,13 @@ fn plan_spaced(
                 } else {
                     pads.shift::<false>(output, group_position).saturating_sub(pads.shift::<true>(output, first_offset))
                 };
-                let bytes = section.bytes(group_position, count, stride) + pads_between;
+                let own = section.bytes(group_position, count, stride);
+                // A direct branch across this group must survive its bytes.
+                if own.saturating_sub(crossing) > slack {
+                    crossing = own;
+                    continue;
+                }
+                let bytes = own + pads_between;
                 if bytes <= margin {
                     break (needed_calls, count, keys);
                 }
@@ -542,7 +576,7 @@ fn plan_spaced(
                 }
                 // A dense batch can need more stubs than its reserved gap.
                 let midpoint = first_offset + group_position.saturating_sub(first_offset) / 2;
-                let Some(position) = boundaries.below(par, midpoint + 1).filter(|&p| p > first_offset) else {
+                let Some(position) = below(midpoint + 1).filter(|&p| p > first_offset) else {
                     if group_position.saturating_sub(first_offset).saturating_add(bytes) < range {
                         break (needed_calls, count, keys);
                     }
@@ -593,15 +627,6 @@ fn plan_spaced(
         groups,
         routes: planned_routes,
     }))
-}
-
-/// Prefer a following input boundary. A call near the start of a single
-/// oversized input can instead reach a group placed before that input.
-#[inline]
-fn group_boundary(first: u64, reach: u64, mut below: impl FnMut(u64) -> Option<u64>) -> Option<u64> {
-    below(first.saturating_add(reach))
-        .filter(|&position| position > first)
-        .or_else(|| below(first.saturating_add(1)).filter(|&position| first.saturating_sub(position) < reach))
 }
 
 /// Exact routing result for a concrete layout.
@@ -944,35 +969,4 @@ fn group_routes(
         .collect();
     group_veneers.sort_unstable_by_key(|veneer| veneer.target);
     Ok((redirects, group_veneers))
-}
-
-#[cfg(test)]
-mod boundary_tests {
-    use super::group_boundary;
-
-    fn select(first: u64, reach: u64, boundaries: &[u64]) -> Option<u64> {
-        group_boundary(first, reach, |limit| boundaries.iter().copied().filter(|&at| at < limit).max())
-    }
-
-    #[test]
-    fn oversized_powerpc_and_aarch64_inputs_can_use_their_leading_boundary() {
-        for range in [1 << 25, 1 << 27] {
-            let reach = range - (1 << 20);
-            let boundaries = [0, range + 4096];
-            assert_eq!(select(0, reach, &boundaries), Some(0));
-            assert_eq!(select(4, reach, &boundaries), Some(0));
-            assert_eq!(select(range, reach, &boundaries), Some(range + 4096));
-            assert_eq!(select(range / 2, reach, &[0, range * 2]), Some(0));
-            assert_eq!(select(range, reach, &[0, range * 2]), None);
-        }
-    }
-
-    #[test]
-    fn normal_forward_preference_and_strict_reach_are_unchanged() {
-        assert_eq!(select(100, 100, &[0, 80, 120, 160, 200]), Some(160));
-        assert_eq!(select(100, 100, &[0]), None);
-        assert_eq!(select(100, 100, &[1]), Some(1));
-        assert_eq!(select(0, 100, &[]), None);
-        assert_eq!(select(u64::MAX - 8, 16, &[u64::MAX - 12]), Some(u64::MAX - 12));
-    }
 }
