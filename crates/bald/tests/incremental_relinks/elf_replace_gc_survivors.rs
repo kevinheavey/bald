@@ -69,3 +69,51 @@ fn replace_keeps_what_a_surviving_section_calls_when_the_edit_drops_its_other_us
     ];
     relink_without(&sources, "+ f9(2) + g(1)", 13);
 }
+
+/// Rebuilding an archive because one member changed leaves its other
+/// members as they were. Here `f2` in a plain object stops calling `f8`, and
+/// `f8` itself changes, in a member of `libu.a`; `f5`, in another member of
+/// the same archive, still calls `f8`. The re-placed image must keep `f8`, as
+/// a full link does: the unchanged member's call counts though its archive
+/// changed.
+#[test]
+fn replace_keeps_what_an_unchanged_member_of_a_rebuilt_archive_still_calls() {
+    bald_test_support_host_tools::skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    write(
+        dir,
+        "entry.c",
+        "int f2(int); int f5(int);\nvoid _start(void) { int r = f2(1) + f5(2); \
+         __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(r & 255)); __builtin_unreachable(); }\n",
+    );
+    write(dir, "u0.c", "int f8(int);\nint f2(int x) { return x + f8(x); }\n");
+    write(dir, "u1.c", "int f8(int);\nint f5(int x) { return x + f8(x); }\n");
+    write(dir, "u2.c", "int f8(int x) { return x * 3; }\n");
+    // Optimized: unoptimized, the patch lays `u1` out again, which hides the miss.
+    let compile = |files: &[&str]| checked(dir, "gcc", "0", &[&["-O1", "-ffunction-sections", "-c"], files].concat());
+    let archive = || {
+        let _ = std::fs::remove_file(dir.join("libu.a"));
+        checked(dir, "ar", "0", &["rcs", "libu.a", "u1.o", "u2.o"]);
+    };
+    compile(&["entry.c", "u0.c", "u1.c", "u2.c"]);
+    archive();
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    let link = |out: &str, cache: &str, extra: &[&str]| {
+        let options = ["--incremental", "--no-fork", "-static", "-e", "_start", "--gc-sections", "-o", out];
+        checked(dir, "./ld", cache, &[&options[..], &["entry.o", "u0.o", "libu.a"], extra].concat())
+    };
+    link("out", cache, &[]);
+    write(dir, "u0.c", "int f2(int x) { return x; }\n");
+    write(dir, "u2.c", "int f8(int x) { return x * 5; }\n");
+    compile(&["u0.c", "u2.c"]);
+    archive();
+    let stats = link("out", cache, &["--stats"]);
+    link("fresh", "0", &[]);
+    let status = |image: &str| Command::new(dir.join(image)).current_dir(dir).status().unwrap();
+    let fresh = status("fresh");
+    assert_eq!(fresh.code(), Some(13), "fresh: {fresh:?}");
+    let relinked = status("out");
+    assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
+}

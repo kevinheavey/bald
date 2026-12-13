@@ -38,11 +38,15 @@ impl Shelf<'_, '_, '_> {
             })
             .flatten_iter()
             .collect();
-        // Those of them that are the link's inputs now.
+        // Those of them that are the link's inputs now. A changed archive
+        // still holds unchanged members: every read takes in the changed
+        // inputs as they are now (`objects`), and the changed objects of
+        // them are `skip`.
         let files: FxHashSet<&str> = users.iter().map(|&(_, file)| file).collect();
+        let changed: FxHashSet<&str> = (self.changes.files.iter()).map(|input| input.cache_path.as_str()).collect();
         let linked: FxHashSet<String> =
             self.listed(par, &|key, _| files.contains(key)).into_iter().map(|p| p.0).collect();
-        users.retain(|&(_, file)| linked.contains(file));
+        users.retain(|&(_, file)| linked.contains(file) || changed.contains(file));
         par.sort_unstable(&mut users);
         users.dedup();
         let (mut live, mut read, mut most): (FxHashSet<Vec<u8>>, _, _) =
@@ -55,8 +59,9 @@ impl Shelf<'_, '_, '_> {
             if files.is_empty() {
                 break;
             }
+            let unchanged = files.iter().filter(|file| !changed.contains(*file));
             let tables =
-                self.tables_of(par, &self.read(par, files.iter().map(|file| ((*file).to_owned(), false)).collect()));
+                self.tables_of(par, &self.read(par, unchanged.map(|file| ((*file).to_owned(), false)).collect()));
             live.extend(tables.live_references(par, names, skip, (self.state, self.loaded, Some(kept)))?);
             read.extend(files);
             most *= 4;
