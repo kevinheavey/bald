@@ -1,7 +1,7 @@
 //! An expression's reference at a DSO boundary, queued apart from the
 //! references an as-needed library holds.
 use bald_input_name::NameHashContext;
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_shadows::DsoShadows;
@@ -23,8 +23,7 @@ fn expression_at_a_dso_boundary_is_queued_independently_of_its_held_references()
         rank: 0,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(&symbols),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
     };
     let lazy =
         bald_test_support_par::par(|par| build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 1)]));

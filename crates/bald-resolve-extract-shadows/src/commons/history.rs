@@ -1,7 +1,6 @@
 //! Replay only initialized-DSO/COMMON names that can cross native weak definitions.
 use super::Provider;
 use bald_input_name::NameHashKeys;
-use bald_input_types::LazySym::{StrongDef, StrongUndef, WeakUndef};
 use bald_input_types::{GsymMeta, LazySym};
 use bald_par::Once;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -154,8 +153,8 @@ impl History {
                         let event = match symbol {
                             LazySym::Def(_) => Some(Event::Weak(local)),
                             LazySym::Common(_) => None,
-                            StrongUndef(_) | WeakUndef(_) | StrongDef(_) if local => Some(Event::Local),
-                            StrongUndef(_) | WeakUndef(_) | StrongDef(_) => continue,
+                            _ if local => Some(Event::Local),
+                            LazySym::StrongUndef(_) | LazySym::WeakUndef(_) | LazySym::StrongDef(_) => continue,
                         };
                         weak(symbol.name(), meta.get(index), if lazy { None } else { event });
                     }
@@ -226,7 +225,7 @@ impl History {
                 LazySym::Def(_) => Event::Weak(local),
                 LazySym::Common(_) => Event::Common(local),
                 _ if local => Event::Local,
-                StrongDef(_) | StrongUndef(_) | WeakUndef(_) => continue,
+                LazySym::StrongDef(_) | LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => continue,
             };
             if let Some(entry) = entry
                 && data.watched.get(entry.key()) != UNWATCHED

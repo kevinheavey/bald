@@ -106,14 +106,13 @@ fn rewritten_member<'link>(
 ) -> Result<RawInput<'link>> {
     let data = storage.retain(data).as_slice();
     let summary = scan_member_retained(par, storage, original.name, data)?;
-    let (syms, meta) = retained_catalog(storage, original, summary.symbols, summary.metadata);
+    let symbols = retained_catalog(storage, original, summary.symbols);
     Ok(storage.with_arena(|arena| {
         // SAFETY: member bytes, name and symbol views belong to link storage.
         RawInput::Member(unsafe {
             arena.boxed_borrowed(MemberUnit {
                 data,
-                syms,
-                meta,
+                symbols,
                 grouped: original.grouped.load(Ordering::Relaxed).into(),
                 read_until: original.read_until.load(Ordering::Relaxed).into(),
                 has_deplibs: has_deplibs.unwrap_or(summary.has_deplibs),
@@ -128,23 +127,20 @@ fn rewritten_member<'link>(
 fn retained_catalog<'link>(
     storage: &'link LinkStorage,
     original: &MemberUnit<'link>,
-    symbols: bald_input_types::LazyRows<'link>,
-    metadata: &'link [bald_input_types::GsymMeta],
-) -> (bald_input_types::LazyRows<'link>, &'link [bald_input_types::GsymMeta]) {
+    summary: bald_input_types::MemberSymbols<'link>,
+) -> bald_input_types::MemberSymbols<'link> {
+    let symbols = summary.lazy();
     use bald_input_types::LazySym;
-    if original.syms.len() == symbols.len() {
-        return (symbols, metadata);
+    if original.symbols.lazy().len() == symbols.len() {
+        return summary;
     }
     let definitions: rustc_hash::FxHashSet<_> =
-        original.syms.iter().filter(|symbol| symbol.kind().is_definition()).map(LazySym::name).collect();
+        original.symbols.rows().iter().filter(|symbol| symbol.kind().is_definition()).map(LazySym::name).collect();
     let retained = |symbol: &LazySym<'_>| !symbol.kind().is_definition() || definitions.contains(symbol.name());
     if symbols.iter().all(retained) {
-        return (symbols, metadata);
+        return summary;
     }
-    let (symbols, metadata): (Vec<_>, Vec<_>) =
-        symbols.iter().copied().zip(metadata.iter().copied()).filter(|(symbol, _)| retained(symbol)).unzip();
-    // SAFETY: every symbol name refers to this link's retained input bytes.
-    (unsafe { storage.retain_borrowed(symbols) }.as_slice().into(), storage.retain(metadata).as_slice())
+    summary.filtered(storage, retained)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

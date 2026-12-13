@@ -29,18 +29,22 @@ impl<'link> ExtractionInput<'link> for Input<'link> {
 
 #[test]
 fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() {
-    use LazySym::{Common, StrongDef, StrongUndef};
     let context = NameHashContext::default();
     let keys = context.keys();
     let symbols = [
-        vec![StrongDef(b"helper"), StrongUndef(b"backward")],
-        vec![StrongDef(b"extra"), StrongUndef(b"member_need")],
-        vec![StrongDef(b"application"), StrongUndef(b"irrelevant")],
-        vec![StrongDef(b"root"), StrongUndef(b"helper"), StrongUndef(b"wrap_me"), Common(b"common_need")],
-        vec![StrongDef(b"backward"), StrongDef(b"common_need"), StrongUndef(b"helper")],
-        vec![StrongDef(b"helper"), StrongUndef(b"other_need")],
-        vec![StrongDef(b"wrap_me"), StrongUndef(b"raw_need")],
-        vec![StrongDef(b"__wrap_wrap_me"), StrongUndef(b"wrap_need")],
+        vec![LazySym::StrongDef(b"helper"), LazySym::StrongUndef(b"backward")],
+        vec![LazySym::StrongDef(b"extra"), LazySym::StrongUndef(b"member_need")],
+        vec![LazySym::StrongDef(b"application"), LazySym::StrongUndef(b"irrelevant")],
+        vec![
+            LazySym::StrongDef(b"root"),
+            LazySym::StrongUndef(b"helper"),
+            LazySym::StrongUndef(b"wrap_me"),
+            LazySym::Common(b"common_need"),
+        ],
+        vec![LazySym::StrongDef(b"backward"), LazySym::StrongDef(b"common_need"), LazySym::StrongUndef(b"helper")],
+        vec![LazySym::StrongDef(b"helper"), LazySym::StrongUndef(b"other_need")],
+        vec![LazySym::StrongDef(b"wrap_me"), LazySym::StrongUndef(b"raw_need")],
+        vec![LazySym::StrongDef(b"__wrap_wrap_me"), LazySym::StrongUndef(b"wrap_need")],
     ];
     let metadata: Vec<Vec<_>> = symbols
         .iter()
@@ -49,7 +53,7 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
                 .iter()
                 .map(|symbol| {
                     let name = match symbol {
-                        StrongDef(name) | StrongUndef(name) | Common(name) => name,
+                        LazySym::StrongDef(name) | LazySym::StrongUndef(name) | LazySym::Common(name) => name,
                         LazySym::WeakUndef(_) | LazySym::Def(_) => unreachable!(),
                     };
                     GsymMeta { len: name.len() as u32, flags: 0, h: name_bytes_hash(name), c: name_confirm(keys, name) }
@@ -66,7 +70,7 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
         .iter()
         .zip(&symbols)
         .map(|(meta, symbols)| {
-            (meta.as_slice(), symbols.iter().filter(|symbol| !matches!(symbol, StrongUndef(_))).count())
+            (meta.as_slice(), symbols.iter().filter(|symbol| !matches!(symbol, LazySym::StrongUndef(_))).count())
         })
         .collect();
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));

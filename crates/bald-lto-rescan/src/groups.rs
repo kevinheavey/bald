@@ -46,7 +46,7 @@ pub fn weak_ir_references<'link>(raw: &[RawInput<'link>], live: &[bool]) -> Vec<
             && let RawInput::Member(unit) = unit
             && unit.grouped.load(Ordering::Relaxed)
         {
-            for symbol in unit.syms {
+            for symbol in unit.symbols.lazy() {
                 if let LazySym::WeakUndef(name) = symbol {
                     references.entry(unit.rank).or_default().entry(name).or_insert(index);
                 }

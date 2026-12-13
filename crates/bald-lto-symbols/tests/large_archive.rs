@@ -1,4 +1,4 @@
-use bald_input_types::{LazyRows, MemberUnit, RawInput};
+use bald_input_types::{MemberUnit, RawInput};
 use bald_lto_symbols::initial_bindings::preserve;
 
 #[test]
@@ -11,8 +11,7 @@ fn large_archive_without_kept_providers_preserves_every_member() {
         rank: 1024,
         read_until: 1024.into(),
         data: &[],
-        syms: LazyRows::EMPTY,
-        meta: &[],
+        symbols: bald_input_types::MemberSymbols::EMPTY,
     };
     let mut inputs: Vec<_> = (0..100_000).map(|_| RawInput::Member(&member)).collect();
     let names: Vec<_> = (0u32..16_384).map(u32::to_le_bytes).collect();

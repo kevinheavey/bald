@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::{FileId, GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{FileId, GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::reasons::Index;
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_types::WhyReferrer;
@@ -28,8 +28,7 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: LazyRows::Ready(&symbols),
-            meta: &metadata,
+            symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
         },
         MemberUnit {
             grouped: false.into(),
@@ -39,8 +38,7 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         },
     ];
     let files = units.each_ref().map(LoadedFile::Lazy);

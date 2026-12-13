@@ -182,7 +182,7 @@ pub fn names<'a>(
             }
             (RawInput::Object(_), Source::Own) => Pending::Object,
             (RawInput::Member(member), Source::Own) => {
-                Pending::Counted(member.syms.iter().filter(|s| defines(s)).count())
+                Pending::Counted(member.symbols.rows().iter().filter(|s| defines(s)).count())
             }
             (RawInput::Dso(dso), Source::Own) => {
                 Pending::Counted(dso.defs.len() + dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed).count())
@@ -208,8 +208,10 @@ pub fn names<'a>(
                 }
             }
             // A member's definitions carry its own metadata rows.
-            (Pending::Counted(_), RawInput::Member(member)) if len != 0 && member.meta.len() == member.syms.len() => {
-                push_names(&mut parts, at..at + len, member.meta.as_ptr() as usize);
+            (Pending::Counted(_), RawInput::Member(member))
+                if len != 0 && member.symbols.metadata().len() == member.symbols.lazy().len() =>
+            {
+                push_names(&mut parts, at..at + len, member.symbols.metadata().as_ptr() as usize);
             }
             _ if len != 0 => push_names(&mut parts, at..at + len, 0),
             _ => {}
@@ -227,8 +229,14 @@ pub fn names<'a>(
             match (count, unit, source) {
                 (Pending::Names(names), _, _) => names.into_iter().for_each(&mut put),
                 (Pending::Counted(_), RawInput::Member(member), Source::Own) => {
-                    let meta = |at: usize| member.meta.get(at).filter(|_| member.meta.len() == member.syms.len());
-                    for (at, s) in member.syms.iter().enumerate() {
+                    let meta = |at: usize| {
+                        member
+                            .symbols
+                            .metadata()
+                            .get(at)
+                            .filter(|_| member.symbols.metadata().len() == member.symbols.lazy().len())
+                    };
+                    for (at, s) in member.symbols.rows().iter().enumerate() {
                         if let LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) = s {
                             put((position, *n, Insertion::Lazy, meta(at)));
                         }

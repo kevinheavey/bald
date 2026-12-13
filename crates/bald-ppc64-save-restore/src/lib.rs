@@ -291,8 +291,7 @@ pub fn append_member<'link>(
             rank: u32::MAX - 1,
             read_until: 0.into(),
             data,
-            syms: scan.symbols,
-            meta: scan.metadata,
+            symbols: scan.symbols,
         })
     })));
     Ok(())

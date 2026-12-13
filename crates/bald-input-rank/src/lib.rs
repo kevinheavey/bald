@@ -152,8 +152,7 @@ mod tests {
             rank: u32::MAX - 1,
             read_until: 0.into(),
             data: &[],
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         let ordinary = bald_input_types::MemberUnit {
             grouped: false.into(),
@@ -163,8 +162,7 @@ mod tests {
             rank: (1 << 31) + 2048,
             read_until: 0.into(),
             data: &[],
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         let units = [bald_input_types::RawInput::Member(&synthetic), bald_input_types::RawInput::Member(&ordinary)];
         assert_eq!(super::rank_after(&units), ordinary.rank);

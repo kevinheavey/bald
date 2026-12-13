@@ -3,7 +3,7 @@ use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
 use bald_input_parse::parse_object;
 use bald_input_scan::retain_summary;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{LazyRows, LazySym, MemberUnit, RawInput};
+use bald_input_types::{LazySym, MemberUnit, RawInput};
 use bald_lto_abi::IrFacts;
 use bald_resolve_extract::select_live_raw_pipelined;
 use bald_resolve_extract_types::{LtoObjects, Roots};
@@ -58,7 +58,7 @@ fn post_codegen_selection_keeps_original_ir_barriers_and_independent_helper_dema
                     } else {
                         vec![LazySym::StrongDef(b"target")]
                     };
-                    let (syms, meta) = retain_summary(&storage, keys, syms.len(), syms.into_iter());
+                    let symbols = retain_summary(&storage, keys, syms.len(), syms.into_iter());
                     let member_bytes = object_bytes(&[(b"target", false), (b"helper", false)]);
                     let member = MemberUnit {
                         grouped: false.into(),
@@ -68,8 +68,7 @@ fn post_codegen_selection_keeps_original_ir_barriers_and_independent_helper_dema
                         rank: 2,
                         read_until: u32::MAX.into(),
                         data: &member_bytes,
-                        syms: LazyRows::Ready(syms),
-                        meta,
+                        symbols,
                     };
                     let files = [
                         RawInput::Object(main),

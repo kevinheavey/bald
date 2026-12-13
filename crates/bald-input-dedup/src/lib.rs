@@ -196,8 +196,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: first_bytes.as_slice(),
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         let repeated_name = String::from("a(member)");
         let repeated = MemberUnit {
@@ -208,8 +207,7 @@ mod tests {
             rank: 0,
             read_until: 7.into(),
             data: first_bytes.as_slice(),
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         let alias = MemberUnit {
             grouped: false.into(),
@@ -219,8 +217,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: first_bytes.as_slice(),
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         let different = MemberUnit {
             grouped: false.into(),
@@ -230,8 +227,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: other_bytes.as_slice(),
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         let lto = LtoUnit {
             read_until: 0,
@@ -280,8 +276,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: &data,
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
         };
         for bytes in [0, (256 << 20) - 1] {
             let mut units = vec![RawInput::Member(&member), RawInput::Member(&member)];

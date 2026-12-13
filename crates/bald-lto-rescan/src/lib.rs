@@ -44,7 +44,7 @@ pub fn weak_member_references<'link>(
         if let RawInput::Member(member) = input
             && member.read_until.load(std::sync::atomic::Ordering::Relaxed) == u32::MAX
         {
-            for symbol in member.syms {
+            for symbol in member.symbols.lazy() {
                 if let LazySym::StrongDef(name) | LazySym::Def(name) | LazySym::Common(name) = symbol
                     && weak.get(name).is_some_and(|&(rank, at)| member.rank <= rank && index < at)
                 {
@@ -114,7 +114,7 @@ pub fn omit_root_ir_references<'link>(
                     }
                 }
                 RawInput::Member(member) => {
-                    for symbol in member.syms {
+                    for symbol in member.symbols.lazy() {
                         if let LazySym::StrongDef(name) | LazySym::Def(name) | LazySym::Common(name) = symbol {
                             names.remove(name);
                         }

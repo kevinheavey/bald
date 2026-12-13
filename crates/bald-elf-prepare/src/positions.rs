@@ -64,8 +64,7 @@ mod tests {
             rank: 2,
             grouped: false.into(),
             read_until: Default::default(),
-            syms: bald_input_types::LazyRows::EMPTY,
-            meta: &[],
+            symbols: bald_input_types::MemberSymbols::EMPTY,
             has_deplibs: false,
         };
         let old = [member(b"old"), member(b"same listing")];

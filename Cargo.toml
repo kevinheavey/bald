@@ -438,7 +438,7 @@ bald-input-dedup = { path = "crates/bald-input-dedup", version = "8.0.0" }
 bald-input-elf32 = { path = "crates/bald-input-elf32", version = "3.1.0" }
 bald-input-expansion-group = { path = "crates/bald-input-expansion-group", version = "6.0.0" }
 bald-input-expansion-units = { path = "crates/bald-input-expansion-units", version = "2.0.0" }
-bald-input-facts = { path = "crates/bald-input-facts", version = "1.1.0" }
+bald-input-facts = { path = "crates/bald-input-facts", version = "1.2.0" }
 bald-input-file-name = { path = "crates/bald-input-file-name", version = "2.0.0" }
 bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "9.0.0" }
 bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "1.0.0" }
@@ -469,7 +469,7 @@ bald-input-probe-digests = { path = "crates/bald-input-probe-digests", version =
 bald-input-shared-digests = { path = "crates/bald-input-shared-digests", version = "3.0.0" }
 bald-input-rank = { path = "crates/bald-input-rank", version = "8.0.0" }
 bald-input-relocations = { path = "crates/bald-input-relocations", version = "6.0.0" }
-bald-input-scan = { path = "crates/bald-input-scan", version = "8.0.0" }
+bald-input-scan = { path = "crates/bald-input-scan", version = "9.0.0" }
 bald-input-script = { path = "crates/bald-input-script", version = "8.0.0" }
 bald-input-script-depth = { path = "crates/bald-input-script-depth", version = "1.0.0" }
 bald-input-section-classify = { path = "crates/bald-input-section-classify", version = "5.0.0" }
@@ -479,7 +479,7 @@ bald-input-snapshots = { path = "crates/bald-input-snapshots", version = "4.0.1"
 bald-input-splice = { path = "crates/bald-input-splice", version = "2.0.0" }
 bald-input-staged-transcode = { path = "crates/bald-input-staged-transcode", version = "1.0.1" }
 bald-input-storage = { path = "crates/bald-input-storage", version = "5.0.0" }
-bald-input-types = { path = "crates/bald-input-types", version = "8.0.0" }
+bald-input-types = { path = "crates/bald-input-types", version = "9.0.0" }
 bald-input-window-proof = { path = "crates/bald-input-window-proof", version = "8.0.0" }
 bald-itanium-context = { path = "crates/bald-itanium-context", version = "2.0.0" }
 bald-itanium-demangle = { path = "crates/bald-itanium-demangle", version = "1.0.1" }

@@ -3,7 +3,7 @@ use crate::MemberScan;
 use bald_input_types::LazySym;
 pub(super) fn matches(scan: &MemberScan<'_>, mut bytes: &[u8], count: usize) -> bool {
     let mut seen = 0;
-    for symbol in scan.symbols {
+    for symbol in scan.symbols.lazy() {
         let (LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name)) = *symbol else {
             continue;
         };

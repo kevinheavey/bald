@@ -60,31 +60,21 @@ pub fn preserve<'link>(
             RawInput::Member(member) => {
                 // Definitions settled before codegen, whether native or IR,
                 // must not extract another provider during the final replay.
-                if !member.syms.iter().any(|symbol| {
+                if !member.symbols.rows().iter().any(|symbol| {
                     matches!(symbol,
                     LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) if settled(name))
                 }) {
                     continue;
                 }
-                let (symbols, metadata): (Vec<_>, Vec<_>) = member
-                    .syms
-                    .iter()
-                    .copied()
-                    .zip(member.meta.iter().copied())
-                    .filter(|(symbol, _)| {
-                        !matches!(symbol,
-                        LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) if settled(name))
-                    })
-                    .unzip();
-                // SAFETY: all symbol-name borrows refer to this link's storage.
-                let symbols = unsafe { storage.retain_borrowed(symbols) }.as_slice();
-                let metadata = storage.retain(metadata).as_slice();
+                let symbols = member.symbols.filtered(storage, |symbol| {
+                    !matches!(symbol,
+                    LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) if settled(name))
+                });
                 *unit = storage.with_arena(|arena| {
                     RawInput::Member(unsafe {
                         arena.boxed_borrowed(MemberUnit {
                             grouped: member.grouped.load(Ordering::Relaxed).into(),
-                            syms: symbols.into(),
-                            meta: metadata,
+                            symbols,
                             read_until: member.read_until.load(Ordering::Relaxed).into(),
                             ..**member
                         })
@@ -127,7 +117,7 @@ fn shared_positions<'link>(
     let mut names: FxHashMap<&'link [u8], usize> = FxHashMap::default();
     for unit in raw {
         let RawInput::Member(member) = unit else { continue };
-        for symbol in member.syms.iter() {
+        for symbol in member.symbols.rows().iter() {
             if let LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) = symbol
                 && native.dynamic.contains(lookup_name(name, true))
             {

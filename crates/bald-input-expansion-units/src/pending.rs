@@ -99,7 +99,7 @@ fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
         if scan.is_lto() {
             return false;
         }
-        let plain = scan.metadata.first().is_some_and(|row| row.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0);
+        let plain = scan.symbols.metadata().first().is_some_and(|row| row.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0);
         let rest = if plain {
             group::<true>(record, scan, bytes, rows.len())
         } else {
@@ -122,7 +122,7 @@ fn group<'a, const PLAIN: bool>(
     expected: usize,
 ) -> Option<&'a [u8]> {
     let mut count = 0;
-    for symbol in scan.symbols {
+    for symbol in scan.symbols.lazy() {
         let (LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name)) = *symbol else {
             continue;
         };
@@ -198,8 +198,7 @@ mod tests {
         let mut metadata = [GsymMeta { len: 0, flags: 0, h: 0, c: 0 }; 3];
         metadata[0].flags = GsymMeta::PLAIN_NATIVE_MEMBER;
         let scan = MemberScan {
-            symbols: bald_input_types::LazyRows::Ready(&symbols),
-            metadata: &metadata,
+            symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
             summary: bald_input_scan::Summary::Native,
             has_deplibs: false,
             has_object_only: false,
@@ -233,7 +232,7 @@ mod tests {
             }
         }
         let unproven = [GsymMeta { len: 0, flags: 0, h: 0, c: 0 }; 3];
-        let scan = MemberScan { metadata: &unproven, ..scan };
+        let scan = MemberScan { symbols: bald_input_types::MemberSymbols::checked(&symbols, &unproven), ..scan };
         let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"right\0"].concat();
         let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
         assert!(!certify(
@@ -320,7 +319,7 @@ mod native_tests {
             let storage = LinkStorage::new();
             let scan =
                 bald_test_support_par::par(|par| scan_member_retained(par, &storage, "native.o", &data)).unwrap();
-            let row = scan.metadata[0];
+            let row = scan.symbols.metadata()[0];
             let before = (row.len, row.flags, row.h, row.c);
             assert_eq!(row.flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
             if info == 0x22 {
@@ -339,11 +338,18 @@ mod native_tests {
                 disposition: Disposition::Scanned(scan),
             }];
             assert!(certify(&index, &records));
-            let row = scan.metadata[0];
+            let row = scan.symbols.metadata()[0];
             assert_eq!((row.len, row.flags, row.h, row.c), before);
-            assert!(matches!(scan.symbols[0], LazySym::Def(_) | LazySym::Common(_)));
-            let outside = [LazySym::Def(b"outside")];
-            let fake = bald_input_scan::MemberScan { symbols: bald_input_types::LazyRows::Ready(&outside), ..scan };
+            assert!(matches!(scan.symbols.rows()[0], LazySym::Def(_) | LazySym::Common(_)));
+            let outside = [if matches!(scan.symbols.rows()[0], LazySym::Def(_)) {
+                LazySym::Def(b"outside")
+            } else {
+                LazySym::Common(b"outside")
+            }];
+            let fake = bald_input_scan::MemberScan {
+                symbols: bald_input_types::MemberSymbols::checked(&outside, scan.symbols.metadata()),
+                ..scan
+            };
             let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"outside\0"].concat();
             let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
             assert!(!certify(

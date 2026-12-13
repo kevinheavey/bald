@@ -3,8 +3,6 @@ use super::{MemberScan, checked_elf64_view, elf32, scan_member_impl};
 use anyhow::{Context, Result, ensure};
 use bald_elf_types::SHT_GNU_OBJECT_ONLY;
 use bald_input_storage::LinkStorage;
-use bald_input_types::GsymMeta;
-use bald_input_types::LazyRows;
 use bald_par::Par;
 
 /// Read only when the existing section scan found the native container.
@@ -41,26 +39,15 @@ pub(super) fn with_native_symbols<'link>(
     data: &'link [u8],
     mut scan: MemberScan<'link>,
 ) -> Result<MemberScan<'link>> {
-    let mut symbols = scan.symbols.to_vec();
-    let mut metadata = scan.metadata.to_vec();
-    for payload in payloads(par, storage, name, data)? {
+    let parts = payloads(par, storage, name, data)?.into_iter().map(|payload| -> Result<_> {
         let native = scan_member_impl::<false>(par, storage, name, payload)?;
         ensure!(
             !native.is_lto() && !native.has_object_only,
             "{name}: native partial payload contains IR or nested payloads"
         );
-        symbols.extend_from_slice(native.symbols.rows());
-        metadata.extend_from_slice(native.metadata);
         scan.has_deplibs |= native.has_deplibs;
-    }
-    // This combined summary is not a plain native member, even when the
-    // IR part has no symbol rows and the first row came from its payload.
-    if let Some(first) = metadata.first_mut() {
-        first.flags = (first.flags & !GsymMeta::PLAIN_NATIVE_MEMBER) | GsymMeta::NATIVE_PLUGIN_SUMMARY;
-    }
-    // SAFETY: symbol names borrow retained input bytes; dropping these rows
-    // never reads the borrowed content, and link storage outlives the view.
-    scan.symbols = LazyRows::Ready(unsafe { storage.retain_borrowed(symbols) }.as_slice());
-    scan.metadata = storage.retain(metadata).as_slice();
+        Ok(native.symbols)
+    });
+    scan.symbols = scan.symbols.with_native(storage, parts)?;
     Ok(scan)
 }

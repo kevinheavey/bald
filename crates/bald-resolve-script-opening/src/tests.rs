@@ -10,8 +10,7 @@ fn x_member(metadata: &[GsymMeta], rank: u32) -> MemberUnit<'_> {
         rank,
         read_until: Default::default(),
         data: &[],
-        syms: bald_input_types::LazyRows::Ready(&[LazySym::StrongDef(b"x")]),
-        meta: metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&[LazySym::StrongDef(b"x")], metadata),
         grouped: false.into(),
         has_deplibs: false,
     }
@@ -197,7 +196,7 @@ fn retained_definition_after_script_settles_only_a_later_archive_fallback() {
     let empty = MemberUnit {
         name: "empty.a()",
         archive_name_len: 7,
-        syms: bald_input_types::LazyRows::EMPTY,
+        symbols: bald_input_types::MemberSymbols::EMPTY,
         ..x_member(&[], 1)
     };
     let files = [LoadedFile::Lazy(&empty), LoadedFile::Lazy(&empty), LoadedFile::Lazy(&member)];

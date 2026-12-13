@@ -151,8 +151,7 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
             read_until: if rescan { u32::MAX } else { 0 }.into(),
             grouped: group.into(),
             has_deplibs: false,
-            syms: LazyRows::Ready(&symbols),
-            meta: &defined,
+            symbols: bald_input_types::MemberSymbols::checked(&symbols, &defined),
         };
         let mut files = [LoadedFile::Lazy(&provider), LoadedFile::Eager(reference)];
         let mut metadata = [(&defined[..], 1), (&[][..], 0)];
@@ -189,8 +188,7 @@ fn split_object_keeps_reference_names_across_the_symbol_range_boundary() {
         read_until: Default::default(),
         grouped: false.into(),
         has_deplibs: false,
-        syms: LazyRows::Ready(&definitions),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&definitions, &metadata),
     };
 
     // The final symbol falls in a separate scan. Only its string offset differs.

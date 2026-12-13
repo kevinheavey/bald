@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_shadows::DsoShadows;
@@ -26,8 +26,7 @@ fn serial_and_parallel_merges_preserve_order_causes_and_held_libraries() {
         rank: 0,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(&symbols),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
     };
     let lazy =
         bald_test_support_par::par(|par| build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&metadata, 3)]));

@@ -74,7 +74,7 @@ fn accepts_well_formed_empty_global_symbol_table() {
     let storage = LinkStorage::new();
     let data = elf_with_symtab(1, 24, 24);
     let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "valid.o", &data)).unwrap();
-    assert!(scan.symbols.is_empty());
+    assert!(scan.symbols.lazy().is_empty());
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn extended_section_indices_mark_grouped_definitions() {
         let data = elf_with_grouped_weak_definition(xindex);
         let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "grouped.o", &data)).unwrap();
         assert!(matches!(scan.symbols.rows(), [LazySym::Def(b"w")]));
-        assert_ne!(scan.metadata[0].flags & GsymMeta::GROUPED_DEFINITION, 0);
+        assert_ne!(scan.symbols.metadata()[0].flags & GsymMeta::GROUPED_DEFINITION, 0);
     }
 }
 
@@ -180,6 +180,6 @@ fn follows_extended_section_name_index_for_lto_detection() {
     let fallback =
         bald_test_support_par::par(|par| bald_input_scan::scan_elf_member(par, &storage, "extended.o", &data)).unwrap();
     assert!(fallback.is_lto() && fallback.summary_known());
-    assert!(fallback.symbols.is_empty());
+    assert!(fallback.symbols.lazy().is_empty());
     assert_eq!(fallback.has_object_only, scan.has_object_only);
 }

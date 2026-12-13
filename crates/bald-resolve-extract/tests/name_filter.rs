@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{build_lazy_table, raise_definition_state};
 use bald_resolve_types::{name_confirm, name_hash};
@@ -28,8 +28,7 @@ fn route_filter_collisions_still_require_keyed_name_identity() {
         rank: 0,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(&symbols),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
     }];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&metadata, 1)]));

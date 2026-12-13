@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
-use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_types::expressions::{Provide, Read};
 use bald_resolve_lazy_table::build_lazy_table;
@@ -20,8 +20,7 @@ fn accepted_default_waits_for_rhs_without_suppressing_expression_archive_demand(
         rank: 2,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(&symbols),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
     };
     let files = [LoadedFile::Lazy(&member)];
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(metadata.as_slice(), 1)]));
@@ -77,8 +76,7 @@ fn earlier_accepted_default_rhs_activates_the_later_default_without_a_tracked_re
         rank: 2,
         read_until: Default::default(),
         data: &[],
-        syms: LazyRows::Ready(&symbols),
-        meta: &metadata,
+        symbols: bald_input_types::MemberSymbols::checked(&symbols, &metadata),
     };
     let files = [LoadedFile::Lazy(&member)];
     let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(metadata.as_slice(), 2)]));

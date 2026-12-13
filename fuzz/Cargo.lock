@@ -2288,10 +2288,14 @@ dependencies = [
 
 [[package]]
 name = "bald-input-facts"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-input-storage",
+ "bald-par",
+ "bald-parallel-write",
+ "bytemuck",
 ]
 
 [[package]]
@@ -2612,7 +2616,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-scan"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-byte-search",
@@ -2628,7 +2632,6 @@ dependencies = [
  "bald-input-types",
  "bald-llvm-irsymtab",
  "bald-par",
- "bald-parallel-write",
  "memchr",
 ]
 
@@ -2745,7 +2748,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2759,7 +2762,6 @@ dependencies = [
  "bald-input-relocations",
  "bald-input-script",
  "bald-input-storage",
- "bald-par",
  "bald-parallel-write",
  "bald-reloc-records",
  "bald-section-class",

@@ -71,13 +71,13 @@ fn native_summary_and_materialization_preserve_distinct_ownership() {
     let scan =
         bald_test_support_par::par(|par| scan_member_retained(par, &storage, "lib.a(combined.o)", &outer)).unwrap();
     assert!(scan.is_lto() && scan.summary_known() && scan.has_object_only);
-    assert_eq!(scan.symbols.len(), 2);
-    assert!(matches!(scan.symbols[0], LazySym::StrongDef(b"ir_part")));
-    assert!(matches!(scan.symbols[1], LazySym::StrongDef(b"native_part")));
-    assert_ne!(scan.metadata[0].flags & GsymMeta::PLUGIN_IR_DEFINITION, 0);
-    assert_eq!(scan.metadata[1].flags & GsymMeta::PLUGIN_IR_DEFINITION, 0);
-    assert_eq!(scan.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
-    assert_ne!(scan.metadata[0].flags & GsymMeta::NATIVE_PLUGIN_SUMMARY, 0);
+    assert_eq!(scan.symbols.lazy().len(), 2);
+    assert!(matches!(scan.symbols.rows()[0], LazySym::StrongDef(b"ir_part")));
+    assert!(matches!(scan.symbols.rows()[1], LazySym::StrongDef(b"native_part")));
+    assert_ne!(scan.symbols.metadata()[0].flags & GsymMeta::PLUGIN_IR_DEFINITION, 0);
+    assert_eq!(scan.symbols.metadata()[1].flags & GsymMeta::PLUGIN_IR_DEFINITION, 0);
+    assert_eq!(scan.symbols.metadata()[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
+    assert_ne!(scan.symbols.metadata()[0].flags & GsymMeta::NATIVE_PLUGIN_SUMMARY, 0);
     let loaded =
         bald_test_support_par::par(|par| object_only::load(par, &storage, "lib.a(combined.o)", &outer, (5, 17)))
             .unwrap();
@@ -162,8 +162,8 @@ fn renamed_native_metadata_is_not_a_second_plugin_input() {
     renamed[offset..offset + old_name.len()].copy_from_slice(b".renamed_payload\0");
     let summary = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "renamed.o", &renamed)).unwrap();
     assert!(summary.is_lto() && !summary.has_object_only);
-    assert_eq!(summary.symbols.len(), 1);
-    assert!(matches!(summary.symbols[0], LazySym::StrongDef(b"ir_part")));
+    assert_eq!(summary.symbols.lazy().len(), 1);
+    assert!(matches!(summary.symbols.rows()[0], LazySym::StrongDef(b"ir_part")));
     assert!(
         bald_test_support_par::par(|par| object_only::load(par, &storage, "renamed.o", &renamed, (0, 0)))
             .unwrap()

@@ -18,8 +18,7 @@ fn archive_member<'a>(storage: &'a LinkStorage, name: &'a str, data: &'a [u8]) -
         rank: 4,
         read_until: u32::MAX.into(),
         data,
-        syms: summary.symbols,
-        meta: summary.metadata,
+        symbols: summary.symbols,
     }
 }
 
@@ -90,12 +89,12 @@ fn settled_native_definitions_do_not_reopen_lazy_providers_after_codegen() {
                 })
                 .unwrap();
                 let RawInput::Member(actual) = &raw.units()[0] else { panic!("lazy provider changed kind") };
-                let has = |name: &[u8]| {
-                    actual
-                        .syms
-                        .iter()
-                        .any(|symbol| matches!(symbol, bald_input_types::LazySym::StrongDef(found) if *found == name))
-                };
+                let has =
+                    |name: &[u8]| {
+                        actual.symbols.rows().iter().any(
+                            |symbol| matches!(symbol, bald_input_types::LazySym::StrongDef(found) if *found == name),
+                        )
+                    };
                 assert_eq!(has(b"target"), common && !keep_commons);
                 assert!(has(b"other"), "a new backend reference must still extract this member");
                 assert_eq!(actual.data.as_ptr(), payload.as_ptr(), "keep real later-definition diagnostics");
@@ -139,7 +138,7 @@ fn late_member_definition_strength_and_duplicate_policy_survive_codegen() {
                     let rewritten = match &raw[0] {
                         RawInput::Object(object) => object.symbols[object.first_global].is_undef(),
                         RawInput::Member(member) => matches!(
-                            member.syms[0],
+                            member.symbols.rows()[0],
                             bald_input_types::LazySym::StrongUndef(_) | bald_input_types::LazySym::WeakUndef(_)
                         ),
                         RawInput::Lto(_) | RawInput::Dso(_) => panic!("native input changed kind"),
@@ -177,7 +176,8 @@ fn settled_shared_definitions_do_not_reopen_lazy_providers_after_codegen() {
         .unwrap();
         let RawInput::Member(actual) = &raw.units()[0] else { panic!("lazy provider changed kind") };
         let definitions: Vec<_> = actual
-            .syms
+            .symbols
+            .rows()
             .iter()
             .filter_map(|symbol| match symbol {
                 bald_input_types::LazySym::StrongDef(name) => Some(*name),
@@ -186,7 +186,7 @@ fn settled_shared_definitions_do_not_reopen_lazy_providers_after_codegen() {
             .collect();
         assert_eq!(definitions.contains(&b"api".as_slice()), !dynamic);
         assert!(definitions.contains(&b"new_backend_call".as_slice()));
-        assert_eq!(actual.syms.len(), actual.meta.len());
+        assert_eq!(actual.symbols.rows().len(), actual.symbols.metadata().len());
         assert_eq!(actual.data.as_ptr(), payload.as_ptr(), "loading for another name still exposes real definitions");
     }
 }
@@ -205,7 +205,7 @@ fn late_weak_definition_survives_an_internalized_ir_winner() {
         })
         .unwrap();
         let RawInput::Member(actual) = &raw[0] else { panic!("lazy provider changed kind") };
-        assert!(matches!(actual.syms[0], LazySym::Def(b"target")), "IR={ir_kind}");
+        assert!(matches!(actual.symbols.rows()[0], LazySym::Def(b"target")), "IR={ir_kind}");
         assert_eq!(actual.data.as_ptr(), bytes.as_ptr(), "keep the late member's own weak definition");
     }
 }
