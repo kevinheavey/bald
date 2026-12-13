@@ -83,3 +83,23 @@ fn heap_and_tls_with_real_libc_resolvers() {
     let (index, initial_pc) = sites[&symbol(b"main").value];
     change(out.sections[index].offset + initial_pc + 4, "wrong range");
 }
+
+#[test]
+#[ignore = "requires GCC, static glibc, Bald and the link_snapshot example"]
+fn static_glibc_with_section_gc() {
+    // The full puts path introduces aligned all-zero constants and distinct
+    // copies of the same string, in addition to the libc startup objects.
+    let source = "#include <stdio.h>\nint main(void) { puts(\"Hello\"); }\n";
+    let args = ["-static", "-Wl,--build-id=0x1234abcd,--gc-sections"];
+    let saved = hosted::link("gcc", "bfd", source, &args, b"Hello\n");
+    assert!(saved.invocation.gcc_plugin.is_some() && saved.invocation.gc_sections);
+    let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
+    assert!(coverage.fields > 0 && coverage.frames > 0 && coverage.dynamic_fields > 0);
+    let out = parse(&saved.image).unwrap();
+    let puts = out.symbols.iter().find(|s| s.name == b"puts").unwrap();
+    let text = out.sections[puts.section];
+    let mut bad = saved.image.clone();
+    bad[(text.offset + puts.value - text.addr) as usize] ^= 1;
+    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+    assert!(matches!(&err, Error::Contradiction(s) if s.contains("unrelocated byte")), "{err}");
+}

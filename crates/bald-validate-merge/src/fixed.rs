@@ -13,6 +13,10 @@ pub(super) struct Fixed<'a> {
 }
 
 impl<'a> Fixed<'a> {
+    pub fn uniform(&self, width: u64) -> bool {
+        self.widths.len() == 1 && self.widths.contains(&width)
+    }
+
     pub fn add(&mut self, id: SectionId, s: &Section<'a>, live: bool, gc: bool) -> Result<(), Error> {
         let width = s.entsize;
         if !(s.name == b".rodata" || s.name.starts_with(b".rodata.") || (s.name == crate::SEPARATE && width == 32))

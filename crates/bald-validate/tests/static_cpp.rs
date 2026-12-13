@@ -1,0 +1,126 @@
+//! An ordinary compiler link with libstdc++, its unwinder and glibc.
+//! All three translation units instantiate the same non-inlined template.
+#![cfg(all(target_arch = "x86_64", target_os = "linux", not(kani)))]
+#![forbid(unsafe_code)]
+
+mod hosted;
+
+use bald_validate::{Error, validate_invocation};
+use bald_validate_elf::parse;
+use std::fs;
+
+const SHARED: &str = r#"
+template<typename T> __attribute__((noinline)) T bump(T n) { return n+1; }
+extern int count;
+int call(int n);
+int run(int n);
+"#;
+const MAIN: &str = r#"
+int count;
+struct Boot { Boot() { count = bump(4); } };
+Boot boot;
+int main() {
+    int a = run(0);
+    int b = run(11);
+    int c = run(-1);
+    return count != 8 || a != 1 || b != 12 || c != 23;
+}
+"#;
+const CALL: &str = r#"
+struct Guard { ~Guard(){ count = bump(count); } };
+int call(int n) {
+    Guard guard;
+    if (n > 0) throw n;
+    if (n < 0) throw 'x';
+    return bump(n);
+}
+"#;
+const HANDLER: &str = r#"
+int run(int n) {
+    try { return call(n); }
+    catch (int caught) { return bump(caught); }
+    catch (...) { return 23; }
+}
+"#;
+
+#[test]
+#[ignore = "requires g++, static libstdc++ and glibc, Bald and the link_snapshot example"]
+fn static_constructor_and_cleanup_on_both_exception_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let unit = |name: &str, body: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, format!("{SHARED}{body}")).unwrap();
+        path
+    };
+    let call = unit("call.cc", CALL);
+    let handler = unit("handler.cc", HANDLER);
+    // Keep an explicit build ID so a damaged field reaches its semantic check.
+    let saved = hosted::link(
+        "g++",
+        "bfd",
+        &format!("{SHARED}{MAIN}"),
+        &["-static", "-O0", "-fPIE", "-Wl,--build-id=0x1234abcd", call.to_str().unwrap(), handler.to_str().unwrap()],
+        b"",
+    );
+    let coverage = validate_invocation(&saved.invocation, &saved.image).unwrap();
+    assert!(coverage.frames > 0 && coverage.fields > 0);
+    let image = parse(&saved.image).unwrap();
+    let symbol = |name: &[u8]| {
+        let mut rows = image.symbols.iter().filter(|s| s.name == name);
+        let s = *rows.next().unwrap_or_else(|| panic!("missing {:?}", String::from_utf8_lossy(name)));
+        assert!(rows.next().is_none());
+        s
+    };
+    let section = |name: &[u8]| *image.sections.iter().find(|s| s.name == name).unwrap();
+    let reject = |bad: &[u8], reason: &str| {
+        let err = validate_invocation(&saved.invocation, bad).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains(reason)), "{err}");
+    };
+    let change = |offset: u64, reason: &str| {
+        let mut bad = saved.image.clone();
+        bad[offset as usize] ^= 1;
+        reject(&bad, reason);
+    };
+
+    let template = symbol(b"_Z4bumpIiET_S0_");
+    let text = section(b".text");
+    change(text.offset + template.value - text.addr, "unrelocated byte");
+    let startup = section(b".init_array");
+    let slot = startup
+        .data
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .position(|b| {
+            image.symbols.iter().any(|s| s.name.starts_with(b"_GLOBAL__sub_I_") && *b == s.value.to_le_bytes())
+        })
+        .unwrap();
+    change(startup.offset + slot as u64 * 8, "relocation type");
+    let data = section(b".data");
+    for name in [b"DW.ref.__gxx_personality_v0".as_slice(), b"DW.ref._ZTIi"] {
+        change(data.offset + symbol(name).value - data.addr, "relocation type");
+    }
+
+    // Redirect a typed handler to a different valid LSDA from the
+    // throwing function. Both FDEs retain their original code ranges.
+    let sites = bald_validate_frames::initial_pc_sites(&image).unwrap();
+    let reference = |name: &[u8]| {
+        let (index, pc) = sites[&symbol(name).value];
+        let frame = image.sections[index];
+        let field = pc + 9;
+        let at = field as usize;
+        assert_eq!(frame.data[at - 1], 4);
+        let disp = i32::from_le_bytes(frame.data[at..at + 4].try_into().unwrap());
+        let addr = frame.addr + field;
+        (frame.offset + field, addr, addr.checked_add_signed(disp.into()).unwrap())
+    };
+    let (offset, addr, typed) = reference(b"_Z3runi");
+    let (_, _, cleanup) = reference(b"_Z4calli");
+    assert_ne!(typed, cleanup);
+    let table = section(b".gcc_except_table");
+    change(table.offset + typed - table.addr, "unrelocated byte");
+    let mut bad = saved.image.clone();
+    let delta = i32::try_from(i128::from(cleanup) - i128::from(addr)).unwrap();
+    bad[offset as usize..offset as usize + 4].copy_from_slice(&delta.to_le_bytes());
+    reject(&bad, "wrong personality or LSDA");
+}

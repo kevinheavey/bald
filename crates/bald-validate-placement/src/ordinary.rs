@@ -195,7 +195,7 @@ impl Layout {
             {
                 continue;
             }
-            if !(ordinary(s, gc, s.name) || pooled_size.is_some() && s.name == b".rodata" && s.flags & 0x32 == 0x32) {
+            if !(ordinary(s, gc, s.name) || pooled_size.is_some() && s.name == b".rodata" && s.flags & 0x12 == 0x12) {
                 return Err(Error::Contradiction(format!("unexpected allocated output section {idx}")));
             }
             let Some((&name, &size)) = self.sizes.get_key_value(s.name) else {
